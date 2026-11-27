@@ -27,7 +27,7 @@ pub(crate) struct Capture<'a> {
     pub(crate) base: Option<&'a CheckpointPlan>,
     pub(crate) stop: &'a tokio_util::sync::CancellationToken,
     /// The tree the task's current checkpoint resolves to, when this run
-    /// committed it: what a pin that read only what changed builds on.
+    /// committed it: what a quiesce that read only what changed builds on.
     pub(crate) lineage: Option<&'a Lineage>,
 }
 

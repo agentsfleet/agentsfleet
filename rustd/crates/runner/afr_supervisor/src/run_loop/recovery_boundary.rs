@@ -11,7 +11,7 @@ use afr_engine::Sandbox;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::{Run, recovery::State, recovery_capture::Pinned};
+use super::{Run, recovery::State, recovery_capture::Quiescence};
 use crate::{error, recovery::RecoveryResources, report::Ending};
 
 #[derive(Debug)]
@@ -155,7 +155,7 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
         ending
     }
 
-    /// Pins under the pause and answers the run, then publishes beside it;
+    /// Quiesces under the pause and answers the run, then publishes beside it;
     /// the run's ending, when it ended meanwhile. Dropping the reply's
     /// receiver never drops the save, and the run's end waits for the
     /// publication rather than cancelling it.
@@ -170,24 +170,24 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
             publishing,
         } = job;
         let stop = self.stop.clone();
-        // Poll work too: its stop grace can end while the pin waits.
-        let (pinned, mut ended) = {
-            let mut pin = Box::pin(self.pin(snapshot));
+        // Poll work too: its stop grace can end while the quiesce waits.
+        let (quiesced, mut ended) = {
+            let mut quiesce = Box::pin(self.quiesce(snapshot));
             tokio::select! {
                 biased;
-                pinned = &mut pin => (pinned, None),
+                quiesced = &mut quiesce => (quiesced, None),
                 ending = work.as_mut() => {
                     stop.cancel();
-                    (pin.await, Some(ending))
+                    (quiesce.await, Some(ending))
                 }
             }
         };
-        let publish = match pinned {
-            Pinned::Answered(saved) => {
+        let publish = match quiesced {
+            Quiescence::Answered(saved) => {
                 let _gone = reply.send(saved);
                 return ended;
             }
-            Pinned::Publish(publish) => publish,
+            Quiescence::Publish(publish) => publish,
         };
         let (receipt, publication) = Publication::channel();
         let _gone = reply.send(Ok(RecoverySave::Publishing(publication)));

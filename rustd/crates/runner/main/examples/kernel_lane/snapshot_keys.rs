@@ -6,6 +6,7 @@
 //! files, environment or `/proc`, and finds a canary planted on purpose; the
 //! monitor that ran before the take runs after the restore.
 
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -110,7 +111,7 @@ async fn across(sandbox: &dyn Sandbox, sealing: &Sealing, procs: &Path) -> Resul
         .await?;
     let snapshot = snapshots.take(fresh_sandbox_id()).await?;
     snapshots.restore(&snapshot).await?;
-    let search = search(&sealing.tokens());
+    let search = search(&sealing.tokens())?;
     let after_restore = run(agent, shell(&search)).await?.output;
     agent
         .write_file(PLANTED, Bytes::from_static(LINK.as_bytes()))
@@ -128,22 +129,24 @@ async fn across(sandbox: &dyn Sandbox, sealing: &Sealing, procs: &Path) -> Resul
 /// environment and command line, that holds one of `tokens`. Each token is
 /// spelled in two halves joined in an unexported variable, so no command
 /// line or environment of the search itself holds it.
-fn search(tokens: &[String]) -> String {
-    let script: String = tokens
-        .iter()
-        .enumerate()
-        .map(|(index, token)| {
-            let (head, tail) = token.split_at(token.len() / 2);
-            format!("a{index}='{head}'; b{index}='{tail}'; ")
-        })
-        .collect();
-    let joined: String = (0..tokens.len())
-        .map(|index| format!(" \"$a{index}$b{index}\""))
-        .collect();
-    format!(
+fn search(tokens: &[String]) -> Result<String, fmt::Error> {
+    let script =
+        tokens
+            .iter()
+            .enumerate()
+            .try_fold(String::new(), |mut script, (index, token)| {
+                let (head, tail) = token.split_at(token.len() / 2);
+                write!(script, "a{index}='{head}'; b{index}='{tail}'; ")?;
+                Ok::<_, fmt::Error>(script)
+            })?;
+    let joined = (0..tokens.len()).try_fold(String::new(), |mut joined, index| {
+        write!(joined, " \"$a{index}$b{index}\"")?;
+        Ok::<_, fmt::Error>(joined)
+    })?;
+    Ok(format!(
         "{script}printf '%s\\n'{joined} | grep -rlsF -D skip --exclude-dir=lost+found -f - \
          /workspace /tmp /run /etc /home /root /var /proc/[0-9]*/environ /proc/[0-9]*/cmdline; true"
-    )
+    ))
 }
 
 /// What the sealing store has used, and how many objects it read back.

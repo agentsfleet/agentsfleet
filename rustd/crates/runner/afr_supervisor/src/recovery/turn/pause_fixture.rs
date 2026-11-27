@@ -4,7 +4,7 @@
 use super::super::capture_tests::{Checked, Remote, snapshot};
 use super::super::scope;
 use crate::recovery::NativeTurn;
-use crate::run_loop::pin::{Pinned as PinSource, Pinning, pin_sandbox, release};
+use crate::run_loop::quiesce::{QuiesceSource, Quiescing, quiesce_sandbox, release};
 use crate::staging::Staging;
 use crate::test_support::FakeEngine;
 use crate::{error, test_support};
@@ -12,7 +12,8 @@ use af_chunk_store::Change;
 use af_core::id::Uuid7;
 use af_wire::run::{TurnCheckpointAction as Action, TurnCheckpointCommand, TurnResume};
 use afr_engine::{
-    GuestPin, GuestVolume, Paused, PausedWork, Quiesced, Resumed, Sandbox, WorkspaceVolume, quiesce,
+    GuestQuiesce, GuestVolume, Paused, PausedWork, Quiesced, Resumed, Sandbox, WorkspaceVolume,
+    quiesce,
 };
 use futures_util::stream::BoxStream;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -72,7 +73,7 @@ impl<'a> Recording<'a> {
 
 #[async_trait::async_trait]
 impl WorkspaceVolume for Recording<'_> {
-    type Pin = GuestPin;
+    type Quiesce = GuestQuiesce;
 
     async fn pause(&self) -> afr_engine::Result<()> {
         self.drain_sandbox();
@@ -80,10 +81,14 @@ impl WorkspaceVolume for Recording<'_> {
         self.inner.pause().await
     }
 
-    async fn pin(&self, paused: &Paused, parent: Option<&Uuid7>) -> afr_engine::Result<GuestPin> {
-        let pin = self.inner.pin(paused, parent).await;
-        self.log.push("pin");
-        pin
+    async fn quiesce_under(
+        &self,
+        paused: &Paused,
+        parent: Option<&Uuid7>,
+    ) -> afr_engine::Result<GuestQuiesce> {
+        let quiesce = self.inner.quiesce_under(paused, parent).await;
+        self.log.push("walk");
+        quiesce
     }
 
     async fn resume(&self) -> afr_engine::Result<()> {
@@ -93,22 +98,22 @@ impl WorkspaceVolume for Recording<'_> {
 
     fn changes<'a>(
         &'a self,
-        pin: &'a Resumed<GuestPin>,
+        quiesce: &'a Resumed<GuestQuiesce>,
     ) -> BoxStream<'a, afr_engine::Result<Change>> {
-        self.inner.changes(pin)
+        self.inner.changes(quiesce)
     }
 
-    fn paused_work(&self, pin: &Resumed<GuestPin>) -> PausedWork {
-        self.inner.paused_work(pin)
+    fn paused_work(&self, quiesce: &Resumed<GuestQuiesce>) -> PausedWork {
+        self.inner.paused_work(quiesce)
     }
 
-    fn parent<'a>(&self, pin: &'a Resumed<GuestPin>) -> Option<&'a Uuid7> {
-        self.inner.parent(pin)
+    fn parent<'a>(&self, quiesce: &'a Resumed<GuestQuiesce>) -> Option<&'a Uuid7> {
+        self.inner.parent(quiesce)
     }
 
     async fn release(
         &self,
-        pin: Resumed<GuestPin>,
+        quiesce: Resumed<GuestQuiesce>,
         committed: Option<&Uuid7>,
     ) -> afr_engine::Result<()> {
         self.log.push(if committed.is_some() {
@@ -116,7 +121,7 @@ impl WorkspaceVolume for Recording<'_> {
         } else {
             "release uncommitted"
         });
-        self.inner.release(pin, committed).await
+        self.inner.release(quiesce, committed).await
     }
 }
 
@@ -175,19 +180,23 @@ pub(super) fn owner(remote: &Mutex<Remote>) -> Checked<std::sync::MutexGuard<'_,
     Ok(remote.lock().map_err(|_poisoned| "the owner panicked")?)
 }
 
-/// The pin files the staging directory at `root` holds.
-pub(super) fn pin_files(root: &std::path::Path) -> Checked<usize> {
+/// The quiesce files the staging directory at `root` holds.
+pub(super) fn quiesce_files(root: &std::path::Path) -> Checked<usize> {
     let mut found = 0;
     for entry in std::fs::read_dir(root)? {
-        if entry?.path().extension().is_some_and(|ext| ext == "pin") {
+        if entry?
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "quiesce")
+        {
             found += 1;
         }
     }
     Ok(found)
 }
 
-/// Pins `volume` over `sandbox` against `parent`, or fails the test.
-pub(super) async fn pinned<'a>(
+/// Quiesces `volume` over `sandbox` against `parent`, or fails the test.
+pub(super) async fn quiesced<'a>(
     sandbox: &dyn Sandbox,
     volume: &'a Recording<'_>,
     parent: Option<&Uuid7>,
@@ -196,9 +205,9 @@ pub(super) async fn pinned<'a>(
         let held = quiesce(volume, parent).await?;
         Ok(Box::new(held) as Box<dyn Quiesced + 'a>)
     };
-    match pin_sandbox(sandbox, quiesced).await? {
-        Pinning::Pinned(pin) => Ok(pin),
-        Pinning::Skipped(reason) => Err(format!("the save skipped as {reason:?}").into()),
+    match quiesce_sandbox(sandbox, quiesced).await? {
+        Quiescing::Quiesced(quiesce) => Ok(quiesce),
+        Quiescing::Skipped(reason) => Err(format!("the save skipped as {reason:?}").into()),
     }
 }
 
@@ -213,7 +222,7 @@ pub(super) async fn save(
     save_against(native, sandbox, volume, parent.as_ref(), stop).await
 }
 
-/// As [`save`], its pin read against `parent`; none reads the whole
+/// As [`save`], its quiesce read against `parent`; none reads the whole
 /// workspace, as a guest agent that lost its identities does.
 pub(super) async fn save_against(
     native: &mut NativeTurn<'_>,
@@ -222,14 +231,14 @@ pub(super) async fn save_against(
     parent: Option<&Uuid7>,
     stop: &CancellationToken,
 ) -> Checked<crate::Result<TurnResume>> {
-    let pin = pinned(sandbox, volume, parent).await?;
+    let quiesce = quiesced(sandbox, volume, parent).await?;
     let saved = native
-        .capture(snapshot(scope()), Some(&PinSource(&*pin)), stop)
+        .capture(snapshot(scope()), Some(&QuiesceSource(&*quiesce)), stop)
         .await;
     let committed = match &saved {
         Ok(head) => Some(Uuid7::parse(&head.checkpoint_id.0)?),
         Err(_) => None,
     };
-    release(pin, committed.as_ref()).await;
+    release(quiesce, committed.as_ref()).await;
     Ok(saved)
 }

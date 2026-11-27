@@ -19,7 +19,7 @@ use super::Workspace;
 use af_guest_wire::Imported;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::transfer_chunk_bytes;
-use af_guest_wire::tree::{self, PinWalk, Pins, Tracker};
+use af_guest_wire::tree::{self, QuiesceWalk, Quiesces, Tracker};
 
 impl Workspace {
     /// A fresh spool on the workspace disk that no name reaches.
@@ -67,28 +67,28 @@ impl Workspace {
         Ok(chunks)
     }
 
-    /// Walks the workspace for a pin against `parent`, recording its
-    /// identities in `pins`, and starts packing what changed into `sender`
+    /// Walks the workspace for a quiesce against `parent`, recording its
+    /// identities in `quiesces`, and starts packing what changed into `sender`
     /// as [`Workspace::export`] packs. With a `tracker`, the walk reads only
     /// what it says was touched since `parent`'s walk. The answer it gives
     /// travels in a frame of `frame_bytes`.
     ///
     /// # Errors
     /// The walk could not read the workspace; nothing is packed or kept.
-    pub(in crate::server) fn pin_walk(
+    pub(in crate::server) fn quiesce_walk(
         &self,
-        pins: &Mutex<Pins>,
+        quiesces: &Mutex<Quiesces>,
         tracker: Option<&dyn Tracker>,
         parent: Option<&str>,
         frame_bytes: usize,
         sender: SyncSender<Result<Vec<u8>>>,
-    ) -> Result<PinWalk> {
-        let mut pins = pins.lock().unwrap_or_else(PoisonError::into_inner);
+    ) -> Result<QuiesceWalk> {
+        let mut quiesces = quiesces.lock().unwrap_or_else(PoisonError::into_inner);
         let walked = match tracker {
-            Some(tracker) => pins.walk_tracked(&self.dir, parent, frame_bytes, tracker),
-            None => pins.walk(&self.dir, parent, frame_bytes),
+            Some(tracker) => quiesces.walk_tracked(&self.dir, parent, frame_bytes, tracker),
+            None => quiesces.walk(&self.dir, parent, frame_bytes),
         }?;
-        drop(pins);
+        drop(quiesces);
         self.pack_into(
             walked.roots.clone(),
             transfer_chunk_bytes(frame_bytes),

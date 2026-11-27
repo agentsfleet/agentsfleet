@@ -19,7 +19,7 @@ impl Session {
     /// supervisor as any process's does. The next save reads every entry:
     /// what it tracked was the old environment's.
     pub(super) fn renew(&mut self, id: Id<'static>, params: Result<RenewParams>) {
-        self.pins
+        self.quiesces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .renewed();

@@ -71,7 +71,7 @@ fn entry(change: &Change) -> Option<&CheckpointEntry> {
 /// a link and a second name are entries, the second name read again from the
 /// first; a pipe is nothing; and a reader that stops is not read further.
 #[tokio::test]
-async fn test_a_pin_reads_as_entries_with_each_files_chunks_after_it() {
+async fn test_a_quiesce_reads_as_entries_with_each_files_chunks_after_it() {
     let big = vec![1; usize::try_from(CHECKPOINT_OBJECT_BYTES).unwrap() + 1];
     let spool = spooled(&stream(&[
         ("./dir/", EntryType::Directory, b""),
@@ -110,7 +110,7 @@ async fn test_a_pin_reads_as_entries_with_each_files_chunks_after_it() {
 /// shorter than its size each end the read with a failure; a dropped reader
 /// ends it with none.
 #[tokio::test]
-async fn test_a_pin_no_walk_packs_is_refused() {
+async fn test_a_quiesce_no_walk_packs_is_refused() {
     for refused in [
         stream(&[("/etc/passwd", EntryType::Regular, b"x")]),
         stream(&[("../out", EntryType::Regular, b"x")]),

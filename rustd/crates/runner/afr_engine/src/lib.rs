@@ -11,7 +11,7 @@
 //! The traits and the facts an engine states, the egress plan every engine
 //! enforces through [`enforce`], boot admission ([`Backend`], [`boot`]) and
 //! [`WarmSlots`], which wraps any engine; [`FileSnapshots`], what an engine
-//! whose guest agent pins and renews serves snapshots with. Nothing here calls the operating
+//! whose guest agent quiesces and renews serves snapshots with. Nothing here calls the operating
 //! system: each engine lives in a crate of its own, over the building blocks
 //! it composes, and only the runner binary names one. The supervisor depends
 //! on this crate alone.
@@ -34,7 +34,7 @@ pub use self::boot::{Backend, Booted, HostPaths, Resources, Started, boot};
 #[cfg(any(test, feature = "test-util"))]
 pub use self::engine::fresh_sandbox_id;
 pub use self::engine::volume::{
-    Paused, PausedWork, Quiesced, QuiescedVolume, Resumed, WorkspaceVolume, pin_paused, quiesce,
+    Paused, PausedWork, Quiesced, QuiescedVolume, Resumed, WorkspaceVolume, quiesce, quiesce_paused,
 };
 pub use self::engine::{
     AdmissionBound, Cap, Capabilities, DEFAULT_CPU_MILLIS, DEFAULT_DISK_BYTES,
@@ -47,7 +47,7 @@ pub use self::engine::{
 pub use self::error::ambiguous;
 pub use self::error::{EgressRefusal, EngineFailure, Error, Result, SnapshotRefusal};
 pub use self::file_snapshots::{
-    Bounded, FREEZE_TENANT, FileSnapshots, GuestPin, GuestVolume, quiesce_workspace,
+    Bounded, FREEZE_TENANT, FileSnapshots, GuestQuiesce, GuestVolume, quiesce_workspace,
     restore_workspace,
 };
 pub use self::network::{

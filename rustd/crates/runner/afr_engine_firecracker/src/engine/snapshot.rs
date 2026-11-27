@@ -3,7 +3,7 @@
 //! was handed, and restored inside the running VM.
 //!
 //! ```text
-//!   quiesce(parent)  freeze tenant ─► pin walk ─► thaw         the fleet runs on
+//!   quiesce(parent)  freeze tenant ─► walk ─► thaw             the fleet runs on
 //!   publish(q, id)   changes ─► store ─► release(q, id)
 //!   restore_from(ref, source)
 //!                    environment? ─► tree ─► renew ─► import ─► hosts ─► plan read back

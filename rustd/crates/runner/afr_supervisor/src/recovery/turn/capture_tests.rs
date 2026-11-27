@@ -642,7 +642,7 @@ async fn a_commit_receipt_naming_another_generation_commits_no_head() -> Checked
     Ok(())
 }
 
-/// The tree `root` holds, read as a save reads its pin.
+/// The tree `root` holds, read as a save reads its quiesce.
 fn tree(root: &tempfile::TempDir, stop: &CancellationToken) -> crate::recovery::Tree {
     crate::recovery::Tree::new(root.path().to_owned(), stop.clone())
 }

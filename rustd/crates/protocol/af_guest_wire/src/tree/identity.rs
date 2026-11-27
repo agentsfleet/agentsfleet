@@ -1,4 +1,4 @@
-//! What a pin's walk keeps of each entry: its kind and the stat fields that
+//! What a quiesce's walk keeps of each entry: its kind and the stat fields that
 //! move when its content or its metadata does, and the tick the walk began on.
 //!
 //! The fields are git's index identity: device, inode, size, mode and the

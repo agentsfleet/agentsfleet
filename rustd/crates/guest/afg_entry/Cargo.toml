@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 af_core.workspace = true
-# The tenant leaf's kernel files and the freezer a save's pin pause uses.
+# The tenant leaf's kernel files and the freezer a save's quiesce pause uses.
 af_cgroup.workspace = true
 # What the guest kernel's command line says, and the vsock port and user.
 af_guest_wire.workspace = true

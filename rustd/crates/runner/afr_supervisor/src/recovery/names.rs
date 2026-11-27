@@ -24,7 +24,7 @@ pub(super) enum Naming {
 /// Decides, once per file the scan finds, how that name is saved.
 pub(super) trait SecondNames {
     /// Asked once for each file name, in the inventory's path order, with the
-    /// identity the scan pinned for it: its device and inode among it.
+    /// identity the scan recorded for it: its device and inode among it.
     fn naming(&mut self, path: &str, identity: &Identity) -> Naming;
 }
 

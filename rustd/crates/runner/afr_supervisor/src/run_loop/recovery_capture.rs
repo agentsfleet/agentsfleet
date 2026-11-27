@@ -1,5 +1,5 @@
 //! A boundary's save in two steps. Under the pause, the guest agent and tenant
-//! are proved idle and the workspace is pinned; the run then resumes, and the
+//! are proved idle and the workspace is quiesced; the run then resumes, and the
 //! publication registers, seals, uploads, writes pages and commits after it.
 
 use std::panic::AssertUnwindSafe;
@@ -14,7 +14,7 @@ use afr_engine::{Quiesced, Sandbox};
 use futures_util::FutureExt as _;
 
 use super::{
-    pin::{Pinned as PinSource, Pinning, agent_idle, pin_sandbox, release},
+    quiesce::{QuiesceSource, Quiescing, agent_idle, quiesce_sandbox, release},
     recovery::{State, api_toolbox},
     recovery_boundary::{BoundaryOwner, Workspace},
 };
@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// How a boundary's pause ended.
-pub(super) enum Pinned<'a> {
+pub(super) enum Quiescence<'a> {
     /// The save is answered already: it skipped, or failed.
     Answered(afr_agent::Result<RecoverySave>),
     /// The run may resume; this publishes after it.
@@ -43,29 +43,29 @@ pub(super) struct Publish<'a> {
 
 impl<'a> BoundaryOwner<'a, '_> {
     /// Everything a save does under the pause; no daemon call runs here.
-    pub(super) async fn pin(&self, snapshot: RecoverySnapshot) -> Pinned<'a> {
+    pub(super) async fn quiesce(&self, snapshot: RecoverySnapshot) -> Quiescence<'a> {
         if snapshot.run_id != self.run.ids.run.as_str()
             || snapshot.turn_id != self.run.payload.event.turn_id
             || snapshot.fencing_token != self.run.payload.fencing_token
         {
             self.run.interrupt.cancel();
-            return Pinned::Answered(Err(afr_agent::Error::checkpoint(error::config(
+            return Quiescence::Answered(Err(afr_agent::Error::checkpoint(error::config(
                 "capture belongs to a different run, event or fence",
             ))));
         }
-        match AssertUnwindSafe(Box::pin(self.pin_ready(snapshot)))
+        match AssertUnwindSafe(Box::pin(self.quiesce_ready(snapshot)))
             .catch_unwind()
             .await
         {
-            Ok(Ok(pinned)) => pinned,
-            Ok(Err(failure)) => Pinned::Answered(Err(self.failed(failure))),
+            Ok(Ok(quiesced)) => quiesced,
+            Ok(Err(failure)) => Quiescence::Answered(Err(self.failed(failure))),
             Err(_panic) => {
-                Pinned::Answered(Err(self.failed(error::config("live capture panicked"))))
+                Quiescence::Answered(Err(self.failed(error::config("live capture panicked"))))
             }
         }
     }
 
-    async fn pin_ready(&self, mut snapshot: RecoverySnapshot) -> Result<Pinned<'a>> {
+    async fn quiesce_ready(&self, mut snapshot: RecoverySnapshot) -> Result<Quiescence<'a>> {
         let reservation = snapshot.file_permit.take();
         let sandbox: &'a dyn Sandbox = match self.workspace {
             Workspace::ApiOnly => {
@@ -74,7 +74,7 @@ impl<'a> BoundaryOwner<'a, '_> {
                 {
                     return Err(error::config("file capture requires a ready sandbox"));
                 }
-                return Ok(Pinned::Publish(Box::new(Publish {
+                return Ok(Quiescence::Publish(Box::new(Publish {
                     _reservation: reservation,
                     state: snapshot.state,
                     files: None,
@@ -93,27 +93,27 @@ impl<'a> BoundaryOwner<'a, '_> {
         let parent = self.parent(&snapshot.state)?;
         let spools = self.run.lessee.staging.root();
         let quiesce = afr_engine::quiesce_workspace(sandbox, spools, parent.as_ref());
-        let pinning = pin_sandbox(sandbox, quiesce).await?;
-        let pin = match pinning {
-            Pinning::Skipped(reason) => return Ok(skipped(reason)),
-            Pinning::Pinned(pin) => pin,
+        let quiescing = quiesce_sandbox(sandbox, quiesce).await?;
+        let quiesce = match quiescing {
+            Quiescing::Skipped(reason) => return Ok(skipped(reason)),
+            Quiescing::Quiesced(quiesce) => quiesce,
         };
-        // The pin skipped a sandbox whose root is not our toolbox.
+        // The quiesce skipped a sandbox whose root is not our toolbox.
         let Some(taken) = Taken::in_sandbox(sandbox.environment()) else {
-            release(pin, None).await;
+            release(quiesce, None).await;
             return Ok(skipped(RecoverySkip::Unavailable));
         };
-        Ok(Pinned::Publish(Box::new(Publish {
+        Ok(Quiescence::Publish(Box::new(Publish {
             _reservation: reservation,
             state: snapshot.state,
             taken,
-            files: Some(pin),
+            files: Some(quiesce),
             recovery: recovery.get(),
         })))
     }
 
     /// The generation the owner's last save committed, when this run holds
-    /// the tree it resolves to: what the pin reads only the changes since.
+    /// the tree it resolves to: what the quiesce reads only the changes since.
     /// None reads the whole workspace.
     fn parent(&self, state: &RecoveryState) -> Result<Option<Uuid7>> {
         match state {
@@ -132,15 +132,15 @@ impl<'a> BoundaryOwner<'a, '_> {
         }
     }
 
-    /// The whole save at once, pin then publication, as a test drives it.
+    /// The whole save at once, quiesce then publication, as a test drives it.
     #[cfg(test)]
     pub(super) async fn capture(
         &mut self,
         snapshot: RecoverySnapshot,
     ) -> afr_agent::Result<RecoverySave> {
-        match self.pin(snapshot).await {
-            Pinned::Answered(saved) => saved,
-            Pinned::Publish(publish) => self.publish(publish).await,
+        match self.quiesce(snapshot).await {
+            Quiescence::Answered(saved) => saved,
+            Quiescence::Publish(publish) => self.publish(publish).await,
         }
     }
 
@@ -165,13 +165,13 @@ impl<'a> BoundaryOwner<'a, '_> {
             taken,
             recovery,
         } = *publish;
-        let Some(pin) = files else {
+        let Some(quiesce) = files else {
             return self.publish_state(state, None, &taken, recovery).await;
         };
         let saved = self
-            .publish_state(state, Some(&PinSource(&*pin)), &taken, recovery)
+            .publish_state(state, Some(&QuiesceSource(&*quiesce)), &taken, recovery)
             .await;
-        release(pin, committed(&saved).as_ref()).await;
+        release(quiesce, committed(&saved).as_ref()).await;
         saved
     }
 
@@ -307,7 +307,7 @@ fn skip_durable_task(failure: crate::Error) -> Result<RecoverySave> {
     Err(failure)
 }
 
-/// The generation a save committed, which its pin is released as; none for
+/// The generation a save committed, which its quiesce is released as; none for
 /// a save that skipped or failed.
 fn committed(saved: &Result<RecoverySave>) -> Option<Uuid7> {
     let Ok(RecoverySave::Committed(receipt)) = saved else {
@@ -320,8 +320,8 @@ fn committed(saved: &Result<RecoverySave>) -> Option<Uuid7> {
     Uuid7::parse(id).ok()
 }
 
-const fn skipped(reason: RecoverySkip) -> Pinned<'static> {
-    Pinned::Answered(Ok(RecoverySave::Skipped(reason)))
+const fn skipped(reason: RecoverySkip) -> Quiescence<'static> {
+    Quiescence::Answered(Ok(RecoverySave::Skipped(reason)))
 }
 
 impl super::Run<'_> {

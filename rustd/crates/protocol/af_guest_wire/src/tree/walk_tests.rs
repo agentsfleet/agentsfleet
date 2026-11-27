@@ -117,7 +117,7 @@ fn an_entry_that_changed_kind_is_changed_and_its_old_children_removed() {
     assert_eq!(paths(&walked.removed), ["was_directory/child"]);
 }
 
-/// A rewrite inside the previous pin's clock tick, at the same size, with
+/// A rewrite inside the previous quiesce's clock tick, at the same size, with
 /// its modification time set back, can leave every stat field the cache
 /// holds as it was. The guard reads an entry whose change time is at or
 /// after that tick again; one before it is trusted. This fixes the form:

@@ -1,5 +1,5 @@
-//! A guest agent whose workspace is a map: it pins by packing what changed
-//! since the generation its last released pin committed, renews by emptying
+//! A guest agent whose workspace is a map: it quiesces by packing what changed
+//! since the generation its last released quiesce committed, renews by emptying
 //! it, and imports a tar stream back into it.
 
 use std::collections::BTreeMap;
@@ -7,7 +7,7 @@ use std::io::Read as _;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use af_core::id::Uuid7;
-use af_guest_wire::protocol::PinWalked;
+use af_guest_wire::protocol::QuiesceWalked;
 use af_guest_wire::{DirEntry, EntryKind, Imported, Listing};
 use afr_guest_client::{GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
@@ -43,7 +43,7 @@ pub(super) struct Held {
     pub(super) released: Vec<Option<String>>,
     /// Each path an import landed, in the order its stream held them.
     pub(super) imported: Vec<String>,
-    pins: u64,
+    quiesces: u64,
     pending: BTreeMap<u64, BTreeMap<String, Node>>,
     committed: Option<(String, BTreeMap<String, Node>)>,
 }
@@ -177,11 +177,11 @@ impl GuestAgent for Guest {
         Ok(())
     }
 
-    async fn pin_walk(
+    async fn quiesce_walk(
         &self,
         parent: Option<&str>,
         into: &mut (dyn AsyncWrite + Send + Unpin),
-    ) -> af_guest_wire::Result<PinWalked> {
+    ) -> af_guest_wire::Result<QuiesceWalked> {
         let (stream, walked) = {
             let held = &mut *self.held();
             held.walked.push(parent.map(str::to_owned));
@@ -202,10 +202,10 @@ impl GuestAgent for Guest {
                 .filter(|path| !held.nodes.contains_key(*path))
                 .cloned()
                 .collect();
-            held.pins += 1;
-            held.pending.insert(held.pins, held.nodes.clone());
-            let walked = PinWalked {
-                pin: held.pins,
+            held.quiesces += 1;
+            held.pending.insert(held.quiesces, held.nodes.clone());
+            let walked = QuiesceWalked {
+                quiesce: held.quiesces,
                 transfer_id: 0,
                 delta: base.is_some(),
                 removed,
@@ -218,12 +218,16 @@ impl GuestAgent for Guest {
         Ok(walked)
     }
 
-    async fn pin_release(&self, pin: u64, generation: Option<&str>) -> af_guest_wire::Result<()> {
+    async fn quiesce_release(
+        &self,
+        quiesce: u64,
+        generation: Option<&str>,
+    ) -> af_guest_wire::Result<()> {
         let held = &mut *self.held();
         held.released.push(generation.map(str::to_owned));
-        let pinned = held.pending.remove(&pin);
-        if let (Some(generation), Some(pinned)) = (generation, pinned) {
-            held.committed = Some((generation.to_owned(), pinned));
+        let quiesced = held.pending.remove(&quiesce);
+        if let (Some(generation), Some(quiesced)) = (generation, quiesced) {
+            held.committed = Some((generation.to_owned(), quiesced));
         }
         if self.fault == Fault::ReleaseFails {
             return Err(refused());

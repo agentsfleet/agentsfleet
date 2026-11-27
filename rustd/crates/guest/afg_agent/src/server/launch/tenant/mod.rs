@@ -14,7 +14,7 @@
 //! same way. The leaf's `pids.events` counts each fork refused at its process
 //! cap, which the host reads once a run ends.
 //!
-//! The leaf is also what a save's pin pause freezes: the guest hands in a
+//! The leaf is also what a save's quiesce pause freezes: the guest hands in a
 //! [`LeafFreezer`] over it with the three descriptors, and the guest agent,
 //! outside the leaf, freezes every tenant process — a detached one too, as
 //! the leaf holds whatever a placed process forks — while it keeps answering.

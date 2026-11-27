@@ -44,15 +44,15 @@ Harness::save_boundary                         afr_agent loop/recovery_boundary.
          -> quiesce_workspace                  afr_engine file_snapshots/mod.rs
               Firecracker: Snapshots::quiesce; the debug engine: the same walk
               -> pause: freeze the tenant leaf
-              -> pin: the guest agent walks the workspace, copying into a host
+              -> walk: the guest agent walks the workspace, copying into a host
                  spool only what changed since the parent generation
               -> resume: the run goes on
          -> register the changed chunks, seal, upload, write the delta's pages
          -> commit the exact root and manifest under the run's fence
-         -> release the pin, naming the committed generation
+         -> release the quiesce, naming the committed generation
 ```
 
-A save pauses for one identity read per entry and a copy of the changed bytes. The guest agent keeps each path's device, inode, size, mode and nanosecond modification and change times at the last committed pin; an entry whose identity is unchanged is skipped unless its change time falls at or after that pin's coarse clock tick, which re-reads it. The record is a hint a restore never trusts. A guest agent without it (a new connection or host) copies everything once, and that save writes a full manifest ([walk](../../rustd/crates/protocol/af_guest_wire/src/tree/pins.rs), [volume](../../rustd/crates/runner/afr_engine/src/file_snapshots/volume.rs)). The spool is held to the disk the run was granted, and so is the content its files claim, holes included.
+A save pauses for one identity read per entry and a copy of the changed bytes. The guest agent keeps each path's device, inode, size, mode and nanosecond modification and change times at the last committed quiesce; an entry whose identity is unchanged is skipped unless its change time falls at or after that quiesce's coarse clock tick, which re-reads it. The record is a hint a restore never trusts. A guest agent without it (a new connection or host) copies everything once, and that save writes a full manifest ([walk](../../rustd/crates/protocol/af_guest_wire/src/tree/quiesces.rs), [volume](../../rustd/crates/runner/afr_engine/src/file_snapshots/volume.rs)). The spool is held to the disk the run was granted, and so is the content its files claim, holes included.
 
 A save over its parent writes a delta: the changed entries and a `Remove` for each path gone, with `parent_checkpoint_id` naming the parent. A restore applies the chain's full manifest, then each delta in order ([chain](../../rustd/crates/protocol/af_chunk_store/src/chain.rs)). A save writes a full manifest, with no parent, once the chain's delta pages with its own would outnumber a full manifest's pages; both counts come from the save's own layout ([lineage](../../rustd/crates/runner/afr_supervisor/src/recovery/lineage.rs)). The foreign key has no cascade, so Postgres refuses to delete an ancestor a delta names, and purge skips it; a superseded chain goes newest first.
 
@@ -94,7 +94,7 @@ If a refused replay leaves a pending generation, the owner must prove it was aba
 
 ### Snapshots
 
-A Firecracker sandbox serves `Snapshots`: `quiesce` holds the workspace for one pin and returns once the fleet runs on, and `publish` reads that pin's changes after it ([seam](../../rustd/crates/runner/afr_engine/src/engine/snapshots/mod.rs), [Firecracker](../../rustd/crates/runner/afr_engine_firecracker/src/engine/snapshot.rs)). A recovery save is a `quiesce` followed by the daemon's own publication above, so the daemon still mints the checkpoint at begin, the history root still rides the commit, and the pin is released naming the committed generation. `take` is a `quiesce` against the last take, then a `publish` into the chunk store the supervisor handed the build; `restore` and `forget` read and drop from that store.
+A Firecracker sandbox serves `Snapshots`: `quiesce` holds the workspace for one walk and returns once the fleet runs on, and `publish` reads that walk's changes after it ([seam](../../rustd/crates/runner/afr_engine/src/engine/snapshots/mod.rs), [Firecracker](../../rustd/crates/runner/afr_engine_firecracker/src/engine/snapshot.rs)). A recovery save is a `quiesce` followed by the daemon's own publication above, so the daemon still mints the checkpoint at begin, the history root still rides the commit, and the quiesce is released naming the committed generation. `take` is a `quiesce` against the last take, then a `publish` into the chunk store the supervisor handed the build; `restore` and `forget` read and drop from that store.
 
 ```text
 take(id)       quiesce(last take) -> publish into the store -> release(id)

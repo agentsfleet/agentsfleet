@@ -1,4 +1,4 @@
-//! The pin pause on a real microVM: the guest agent freezes the guest's tenant
+//! The quiesce pause on a real microVM: the guest agent freezes the guest's tenant
 //! leaf from outside it, so a detached tenant loop stops where it stands
 //! while the guest agent answers file calls, runs on after the thaw, and the
 //! monitor that ran before runs after: the VM never stopped.
@@ -35,9 +35,9 @@ const FIRST_COUNT_WITHIN: Duration = Duration::from_secs(5);
 /// The most of the counter file a read takes: a count is a short line.
 const COUNT_BYTES: u64 = 64;
 
-/// The pin pause's trial, by the name the lane reports it under.
+/// The quiesce pause's trial, by the name the lane reports it under.
 pub(crate) const TRIALS: &[(&str, Body)] = &[(
-    "test_the_pin_pause_freezes_tenant_code_and_keeps_the_agent_answering",
+    "test_the_quiesce_pause_freezes_tenant_code_and_keeps_the_agent_answering",
     freezes_tenant_code,
 )];
 
@@ -45,7 +45,7 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[(
 /// the guest agent lists the workspace, and advances after the thaw; the
 /// monitor's process identifier is the one from before the pause.
 fn freezes_tenant_code(lane: &Lane) -> Result<(), Failed> {
-    let id = id_of("pin-pause");
+    let id = id_of("quiesce-pause");
     runtime().block_on(async {
         let engine = lane.microvms()?;
         let procs = engine

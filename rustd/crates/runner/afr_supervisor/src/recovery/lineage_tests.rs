@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 
 pub(super) type Checked<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// What a pin that read only the changes since `parent` yields: a removal for
+/// What a quiesce that read only the changes since `parent` yields: a removal for
 /// each of `removed`, then the tree of what changed, every chunk counted.
 struct Delta {
     removed: Vec<String>,

@@ -15,7 +15,7 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
-# What a pinned workspace yields to the save that reads it.
+# What a quiesced workspace yields to the save that reads it.
 af_chunk_store.workspace = true
 af_core.workspace = true
 # A warm slot's sandbox identifier, minted the one way identifiers are.
@@ -27,10 +27,10 @@ af_wire.workspace = true
 bytes = { workspace = true, optional = true }
 # The conformance suite's trials fail as the kernel lane's do (`test-util`).
 libtest-mimic = { workspace = true, optional = true }
-# A snapshot's pin is read, and its saved tree packed for an import, as the
+# A snapshot's quiesce is read, and its saved tree packed for an import, as the
 # guest agent's tar stream.
 tar.workspace = true
-# A snapshot's pin and its restored tree wait in spools only the runner reads.
+# A snapshot's quiesce and its restored tree wait in spools only the runner reads.
 tempfile.workspace = true
 # A chunk's plaintext is wiped when dropped.
 zeroize.workspace = true
@@ -39,7 +39,7 @@ zeroize.workspace = true
 afr_guest_client.workspace = true
 af_guest_wire.workspace = true
 async-trait.workspace = true
-# A pin's changes are read as a stream, and the warm-slot suite polls a
+# A quiesce's changes are read as a stream, and the warm-slot suite polls a
 # claim once.
 futures-util.workspace = true
 # A warm slot's refill and an egress plan's read-back wait without a

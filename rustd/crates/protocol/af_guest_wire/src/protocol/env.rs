@@ -80,6 +80,6 @@ pub enum RecoveryProof {
     /// No call runs and no process placed in the tenant leaf remains.
     FileJobs,
     /// No call runs; a tenant process left behind is not counted, since the
-    /// pin pause freezes it.
+    /// quiesce pause freezes it.
     Calls,
 }

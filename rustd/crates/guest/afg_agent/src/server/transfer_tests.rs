@@ -1,15 +1,15 @@
 //! What a save's walk says of how it read the workspace.
 
 use af_core::test_util::trace::Capture;
-use af_guest_wire::tree::{PinWalk, Whole};
+use af_guest_wire::tree::{QuiesceWalk, Whole};
 
 use super::said;
 
 #[test]
 fn a_walk_says_whether_it_read_what_was_touched_or_every_entry_and_why() {
     let capture = Capture::install();
-    let walked = |whole| PinWalk {
-        pin: 0,
+    let walked = |whole| QuiesceWalk {
+        quiesce: 0,
         delta: true,
         roots: Vec::new(),
         removed: Vec::new(),

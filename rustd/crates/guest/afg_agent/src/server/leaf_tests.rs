@@ -1,5 +1,5 @@
 //! The tenant leaf as a save asks of it: which proof counts a tenant
-//! process left behind, and the pin pause's freeze and thaw over the wire.
+//! process left behind, and the quiesce pause's freeze and thaw over the wire.
 
 #![expect(
     clippy::unwrap_used,

@@ -5,8 +5,8 @@
 //! The guest agent sits outside the leaf it freezes, so it keeps answering
 //! and the VM never stops. A guest agent with no leaf holds nothing, so its
 //! sandbox must prove no tenant process runs. The guest agent keeps each
-//! pinned entry's identity, so a walk against the generation its last
-//! committed pin published copies only what changed; with none for it,
+//! quiesced entry's identity, so a walk against the generation its last
+//! committed quiesce published copies only what changed; with none for it,
 //! everything, once.
 
 use std::path::Path;
@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use af_chunk_store::Change;
 use af_core::id::Uuid7;
-use af_guest_wire::protocol::PinWalked;
+use af_guest_wire::protocol::QuiesceWalked;
 use af_wire::durable_task::CheckpointEntry;
 use futures_util::{StreamExt as _, stream::BoxStream};
 use tokio::io::AsyncWriteExt as _;
@@ -31,9 +31,9 @@ pub const FREEZE_TENANT: &str = "freeze a running tenant process";
 /// The event a thaw that failed after a failed freeze is logged under.
 const EVENT_UNTHAWED: &str = "checkpoint_tenant_unthawed";
 /// What every spool's name ends with, so a sweep knows its leftovers.
-const SPOOL_SUFFIX: &str = ".pin";
+const SPOOL_SUFFIX: &str = ".quiesce";
 
-/// The workspace `sandbox` serves, its pins spooled under `spools`, which
+/// The workspace `sandbox` serves, its quiesces spooled under `spools`, which
 /// only the runner reaches, and held to the disk the run was granted.
 #[derive(Debug)]
 pub struct GuestVolume<'a> {
@@ -44,7 +44,7 @@ pub struct GuestVolume<'a> {
 }
 
 impl<'a> GuestVolume<'a> {
-    /// `sandbox`'s workspace, its pins spooled under `spools`.
+    /// `sandbox`'s workspace, its quiesces spooled under `spools`.
     #[must_use]
     pub const fn new(sandbox: &'a dyn Sandbox, spools: &'a Path) -> Self {
         Self {
@@ -55,18 +55,18 @@ impl<'a> GuestVolume<'a> {
     }
 }
 
-/// One pin: its spool, what the walk found, and the generation its changes
+/// One quiesce: its spool, what the walk found, and the generation its changes
 /// are the difference from, when they are.
 #[derive(Debug)]
-pub struct GuestPin {
+pub struct GuestQuiesce {
     spool: tempfile::NamedTempFile,
-    walked: PinWalked,
+    walked: QuiesceWalked,
     parent: Option<Uuid7>,
 }
 
 #[async_trait::async_trait]
 impl WorkspaceVolume for GuestVolume<'_> {
-    type Pin = GuestPin;
+    type Quiesce = GuestQuiesce;
 
     /// Freezes the tenant leaf. A guest agent with no leaf holds nothing, so
     /// a tenant process its sandbox reports running refuses the pause.
@@ -97,8 +97,12 @@ impl WorkspaceVolume for GuestVolume<'_> {
     }
 
     /// Walks the workspace into a fresh spool, held to the granted disk: a
-    /// pin a guest streams past it is refused, and its spool goes.
-    async fn pin(&self, _paused: &Paused, parent: Option<&Uuid7>) -> Result<GuestPin> {
+    /// quiesce a guest streams past it is refused, and its spool goes.
+    async fn quiesce_under(
+        &self,
+        _paused: &Paused,
+        parent: Option<&Uuid7>,
+    ) -> Result<GuestQuiesce> {
         let spool = tempfile::Builder::new()
             .prefix(&format!("{}-", self.sandbox.id()))
             .suffix(SPOOL_SUFFIX)
@@ -106,13 +110,13 @@ impl WorkspaceVolume for GuestVolume<'_> {
         let mut stream = Bounded::new(spool.reopen()?.into(), self.disk_bytes());
         let label = parent.map(ToString::to_string);
         let agent = self.sandbox.agent();
-        let walked = agent.pin_walk(label.as_deref(), &mut stream).await;
+        let walked = agent.quiesce_walk(label.as_deref(), &mut stream).await;
         if stream.outgrown() {
             return Err(std::io::Error::from(std::io::ErrorKind::FileTooLarge).into());
         }
         let walked = walked?;
         stream.flush().await?;
-        Ok(GuestPin {
+        Ok(GuestQuiesce {
             spool,
             parent: parent.filter(|_| walked.delta).cloned(),
             walked,
@@ -129,45 +133,51 @@ impl WorkspaceVolume for GuestVolume<'_> {
 
     /// A removal for each path the parent held that is gone, then every
     /// entry the spool holds, their content held to the granted disk.
-    fn changes<'a>(&'a self, pin: &'a Resumed<GuestPin>) -> BoxStream<'a, Result<Change>> {
-        let pinned = pin.pin();
-        let removed = pinned.walked.removed.iter().map(|path| {
+    fn changes<'a>(&'a self, quiesce: &'a Resumed<GuestQuiesce>) -> BoxStream<'a, Result<Change>> {
+        let quiesced = quiesce.quiesce();
+        let removed = quiesced.walked.removed.iter().map(|path| {
             Ok(Change::Entry(CheckpointEntry::Remove {
                 path: path.clone(),
             }))
         });
-        let spool = pinned.spool.path().to_owned();
+        let spool = quiesced.spool.path().to_owned();
         futures_util::stream::iter(removed)
             .chain(pack::changes(spool, self.disk_bytes()))
             .boxed()
     }
 
-    fn paused_work(&self, pin: &Resumed<GuestPin>) -> PausedWork {
-        let walked = &pin.pin().walked;
+    fn paused_work(&self, quiesce: &Resumed<GuestQuiesce>) -> PausedWork {
+        let walked = &quiesce.quiesce().walked;
         PausedWork {
             entries: walked.entries,
             changed_bytes: walked.changed_bytes,
         }
     }
 
-    fn parent<'a>(&self, pin: &'a Resumed<GuestPin>) -> Option<&'a Uuid7> {
-        pin.pin().parent.as_ref()
+    fn parent<'a>(&self, quiesce: &'a Resumed<GuestQuiesce>) -> Option<&'a Uuid7> {
+        quiesce.quiesce().parent.as_ref()
     }
 
-    /// Tells the guest agent which generation the pin committed as, if any,
+    /// Tells the guest agent which generation the quiesce committed as, if any,
     /// then removes its spool, whatever the guest agent said.
-    async fn release(&self, pin: Resumed<GuestPin>, committed: Option<&Uuid7>) -> Result<()> {
-        let GuestPin { spool, walked, .. } = pin.into_pin();
+    async fn release(
+        &self,
+        quiesce: Resumed<GuestQuiesce>,
+        committed: Option<&Uuid7>,
+    ) -> Result<()> {
+        let GuestQuiesce { spool, walked, .. } = quiesce.into_quiesce();
         let label = committed.map(ToString::to_string);
         let agent = self.sandbox.agent();
-        let released = agent.pin_release(walked.pin, label.as_deref()).await;
+        let released = agent
+            .quiesce_release(walked.quiesce, label.as_deref())
+            .await;
         spool.close()?;
         Ok(released?)
     }
 }
 
 impl GuestVolume<'_> {
-    /// The disk the run was granted: what a pin's stream, and the content
+    /// The disk the run was granted: what a quiesce's stream, and the content
     /// its files claim, are held to.
     fn disk_bytes(&self) -> u64 {
         self.sandbox.granted().limits().disk_bytes

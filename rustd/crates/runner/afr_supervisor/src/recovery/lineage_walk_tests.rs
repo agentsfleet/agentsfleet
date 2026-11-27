@@ -1,15 +1,15 @@
-//! A save over a real pin: the guest agent's walk copies only what changed,
+//! A save over a real quiesce: the guest agent's walk copies only what changed,
 //! and the catalog registers only those chunks; the pause's work grows with
 //! entries and changed bytes, never with untouched bytes.
 
 use super::tests::{Checked, catalog, files, id, objects, resolve};
 use crate::recovery::tree::Tree;
-use crate::run_loop::pin::{Pinned, Pinning, pin_sandbox, release};
+use crate::run_loop::quiesce::{QuiesceSource, Quiescing, quiesce_sandbox, release};
 use crate::staging::Staging;
 use crate::test_support::FakeEngine;
 use af_core::id::Uuid7;
 use af_guest_wire::protocol::MAX_FRAME_BYTES;
-use af_guest_wire::tree::Pins;
+use af_guest_wire::tree::Quiesces;
 use afr_engine::{GuestVolume, PausedWork, Quiesced, Sandbox, quiesce};
 use cap_std::{ambient_authority, fs::Dir};
 use std::fs;
@@ -17,22 +17,22 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
-/// The three files every test rewrites after the first pin, at new sizes.
+/// The three files every test rewrites after the first quiesce, at new sizes.
 const REWRITTEN: [(&str, usize); 3] = [("file-0001", 3), ("file-0400", 70_000), ("file-0998", 5)];
 
-/// A sandbox serving `root`, its tenant leaf frozen for each pin, and its
-/// guest agent's pin record.
-async fn sandbox(root: &Path) -> Checked<(Box<dyn Sandbox>, Arc<Mutex<Pins>>)> {
+/// A sandbox serving `root`, its tenant leaf frozen for each quiesce, and its
+/// guest agent's quiesce record.
+async fn sandbox(root: &Path) -> Checked<(Box<dyn Sandbox>, Arc<Mutex<Quiesces>>)> {
     let engine = FakeEngine {
         workspace: Some(root.to_owned()),
         toolbox: Some("b".repeat(64)),
         freezes: true,
         ..FakeEngine::default()
     };
-    Ok((engine.sandbox().await?, Arc::clone(&engine.pins)))
+    Ok((engine.sandbox().await?, Arc::clone(&engine.quiesces)))
 }
 
-async fn pinned<'a>(
+async fn quiesced<'a>(
     sandbox: &dyn Sandbox,
     volume: &'a GuestVolume<'_>,
     parent: Option<&Uuid7>,
@@ -41,9 +41,9 @@ async fn pinned<'a>(
         let held = quiesce(volume, parent).await?;
         Ok(Box::new(held) as Box<dyn Quiesced + 'a>)
     };
-    match pin_sandbox(sandbox, quiesced).await? {
-        Pinning::Pinned(pin) => Ok(pin),
-        Pinning::Skipped(reason) => Err(format!("the save skipped as {reason:?}").into()),
+    match quiesce_sandbox(sandbox, quiesced).await? {
+        Quiescing::Quiesced(quiesce) => Ok(quiesce),
+        Quiescing::Skipped(reason) => Err(format!("the save skipped as {reason:?}").into()),
     }
 }
 
@@ -60,19 +60,19 @@ fn rewrite(root: &Path) -> Checked<u64> {
 async fn a_save_reads_and_registers_only_the_changed_files() -> Checked {
     let (root, staged) = (tempfile::tempdir()?, tempfile::tempdir()?);
     files(root.path(), 1_000, 32)?;
-    let (sandbox, _pins) = sandbox(root.path()).await?;
+    let (sandbox, _quiesces) = sandbox(root.path()).await?;
     let staging = Staging::new(staged.path().to_owned());
     let volume = GuestVolume::new(sandbox.as_ref(), staging.root());
     let ceiling = af_wire::run::TURN_CHECKPOINT_PAGE_BYTES;
-    let first = pinned(sandbox.as_ref(), &volume, None).await?;
-    let base = catalog(&Pinned(&*first), None, ceiling).await?;
+    let first = quiesced(sandbox.as_ref(), &volume, None).await?;
+    let base = catalog(&QuiesceSource(&*first), None, ceiling).await?;
     let head = id()?;
     let lineage = base.lineage(head.clone());
     release(first, Some(&head)).await;
     let changed = rewrite(root.path())?;
 
-    let second = pinned(sandbox.as_ref(), &volume, Some(&head)).await?;
-    let delta = catalog(&Pinned(&*second), Some(&lineage), ceiling).await?;
+    let second = quiesced(sandbox.as_ref(), &volume, Some(&head)).await?;
+    let delta = catalog(&QuiesceSource(&*second), Some(&lineage), ceiling).await?;
 
     assert_eq!(
         second.paused_work().changed_bytes,
@@ -107,13 +107,15 @@ async fn a_save_reads_and_registers_only_the_changed_files() -> Checked {
     Ok(())
 }
 
-/// Records a walk of `root` as the pin `head` committed, as the guest agent
+/// Records a walk of `root` as the quiesce `head` committed, as the guest agent
 /// does, without packing it.
-fn committed(pins: &Mutex<Pins>, root: &Path, head: &Uuid7) -> Checked {
-    let mut pins = pins.lock().map_err(|_poisoned| "the pin record panicked")?;
+fn committed(quiesces: &Mutex<Quiesces>, root: &Path, head: &Uuid7) -> Checked {
+    let mut quiesces = quiesces
+        .lock()
+        .map_err(|_poisoned| "the quiesce record panicked")?;
     let dir = Dir::open_ambient_dir(root, ambient_authority())?;
-    let first = pins.walk(&dir, None, MAX_FRAME_BYTES)?;
-    pins.release(first.pin, Some(&head.to_string()))?;
+    let first = quiesces.walk(&dir, None, MAX_FRAME_BYTES)?;
+    quiesces.release(first.quiesce, Some(&head.to_string()))?;
     Ok(())
 }
 
@@ -126,17 +128,17 @@ async fn paused_work(untouched: u64) -> Checked<(PausedWork, u64)> {
         .write(true)
         .open(root.path().join("file-0000"))?
         .set_len(untouched)?;
-    let (sandbox, pins) = sandbox(root.path()).await?;
-    // The first pin is recorded as committed without packing the workspace:
+    let (sandbox, quiesces) = sandbox(root.path()).await?;
+    // The first quiesce is recorded as committed without packing the workspace:
     // only its identities matter to the pause after it.
     let head = id()?;
-    committed(&pins, root.path(), &head)?;
+    committed(&quiesces, root.path(), &head)?;
     let changed = rewrite(root.path())?;
     let staging = Staging::new(staged.path().to_owned());
     let volume = GuestVolume::new(sandbox.as_ref(), staging.root());
-    let pin = pinned(sandbox.as_ref(), &volume, Some(&head)).await?;
-    let work = pin.paused_work();
-    release(pin, None).await;
+    let quiesce = quiesced(sandbox.as_ref(), &volume, Some(&head)).await?;
+    let work = quiesce.paused_work();
+    release(quiesce, None).await;
     Ok((work, changed))
 }
 

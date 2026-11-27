@@ -77,7 +77,7 @@ async fn a_boundary_finding_a_publication_running_skips() -> Checked {
         resources: &resources,
     };
 
-    // The owner pauses for the first save and answers once its pin is taken;
+    // The owner pauses for the first save and answers once its quiesce is taken;
     // its upload is held, so its publication keeps the owner's one permit.
     let (first, held) = tokio::join!(sink.save(boundary()), async {
         let job = paused
@@ -91,7 +91,7 @@ async fn a_boundary_finding_a_publication_running_skips() -> Checked {
         Checked::Ok((receipt, job.publishing))
     });
     let RecoverySave::Publishing(publication) = first? else {
-        return Err("the first save did not resume its run at the pin".into());
+        return Err("the first save did not resume its run at the quiesce".into());
     };
     let (receipt, permit) = held?;
 

@@ -29,7 +29,7 @@ cap-std.workspace = true
 clap.workspace = true
 jsonrpsee-types.workspace = true
 # The signal number an ending names, the file flags a tree opens with, and a
-# pin's walk: `statx` through directory descriptors and the clock file
+# quiesce's walk: `statx` through directory descriptors and the clock file
 # timestamps are read from.
 rustix = { workspace = true, features = ["time"] }
 serde.workspace = true
@@ -44,7 +44,7 @@ tokio = { workspace = true, features = ["io-util", "rt"] }
 # Random changes to a workspace, over which a walk of what was touched is
 # proved equal to a walk of every entry.
 proptest.workspace = true
-# The workspaces a pin's walk is proved over.
+# The workspaces a quiesce's walk is proved over.
 tempfile.workspace = true
 # The codec both ends frame lines with, proved against the frame bound.
 tokio-util = { workspace = true, features = ["codec"] }

@@ -13,7 +13,7 @@
 //!                          ├─► what is touched on vdb recorded from here on,
 //!                          │   so a save reads only that
 //!                          ├─► the tenant leaf, its memory counted, its
-//!                          │   processes capped and frozen for a pin,
+//!                          │   processes capped and frozen for a quiesce,
 //!                          │   opened as root
 //!                          └─► the inner environment every tenant process runs in,
 //!                              each placed in the tenant leaf
@@ -32,7 +32,7 @@
 //! tenant process any out-of-memory killer ends, which is how the guest agent
 //! tells a run out of memory from any other kill. Its `pids.max` is the run's
 //! process cap: a fork bomb stops there, and the guest agent, outside the leaf,
-//! still answers. A save's pin pause freezes the leaf the same way: every
+//! still answers. A save's quiesce pause freezes the leaf the same way: every
 //! tenant process stops, a detached one too, and the guest agent answers on.
 
 use std::ffi::CString;
@@ -277,7 +277,7 @@ fn tenant(leaf: &Path) -> Result<Tenant> {
 }
 
 /// The tenant leaf's own cgroup freezer, its files opened as user 0: the
-/// guest agent freezes it for a save's pin pause from outside the leaf.
+/// guest agent freezes it for a save's quiesce pause from outside the leaf.
 #[derive(Debug)]
 struct LeafCgroup(Freezer);
 

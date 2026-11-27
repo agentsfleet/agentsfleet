@@ -1,20 +1,20 @@
 //! Where a sandbox's files wait on the host on their way in or out.
 //!
 //! A repository is checked out here before it is imported, and what a save's
-//! pin copied out of a workspace waits here before a checkpoint reads it. A
+//! quiesce copied out of a workspace waits here before a checkpoint reads it. A
 //! checkpoint's restore packs its tree in a spool here on its way in.
 //!
 //! ```text
-//!   <home>/staging/<sandbox>-<random>/      one step's tree: 0700, the runner's,
-//!                                           removed when the step ends
-//!   <home>/staging/<sandbox>-<random>.pin   one save's pinned bytes on an engine
-//!                                           with no snapshots: 0600, the runner's,
-//!                                           removed when it is released
-//!   <home>/staging/                         emptied at boot of what a crash left
+//!   <home>/staging/<sandbox>-<random>/        one step's tree: 0700, the runner's,
+//!                                             removed when the step ends
+//!   <home>/staging/<sandbox>-<random>.quiesce  one save's quiesced bytes on an engine
+//!                                             with no snapshots: 0600, the runner's,
+//!                                             removed when it is released
+//!   <home>/staging/                           emptied at boot of what a crash left
 //! ```
 //!
 //! The workspace itself stays the engine's: files cross only through the
-//! guest agent's `import`, `export` and pin walk, and both ends check the stream with the
+//! guest agent's `import`, `export` and quiesce walk, and both ends check the stream with the
 //! same [`af_guest_wire::tree`] functions. A tree crosses through an anonymous
 //! spool beside the stage, never inside it, so no spool is packed or
 //! unpacked over.
@@ -96,7 +96,7 @@ impl Staging {
         })
     }
 
-    /// Where every stage, and every save's pin spool, is made.
+    /// Where every stage, and every save's quiesce spool, is made.
     #[must_use]
     pub(crate) fn root(&self) -> &Path {
         &self.root

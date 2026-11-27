@@ -1,9 +1,9 @@
-//! What a save reads out of a pinned workspace.
+//! What a save reads out of a quiesced workspace.
 
 use af_wire::durable_task::CheckpointEntry;
 use zeroize::Zeroizing;
 
-/// One thing a pin saw change: an entry its manifest lists, or the bytes of
+/// One thing a quiesce saw change: an entry its manifest lists, or the bytes of
 /// one chunk a file entry holds.
 ///
 /// A file's chunks follow its entry, in index order, so a reader that keeps

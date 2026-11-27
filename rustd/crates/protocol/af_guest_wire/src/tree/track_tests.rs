@@ -63,7 +63,7 @@ fn a_path_touched_twice_is_kept_once_and_stays_rebound() {
 }
 
 #[test]
-fn what_a_walk_read_goes_when_its_pin_or_a_later_one_commits() {
+fn what_a_walk_read_goes_when_its_quiesce_or_a_later_one_commits() {
     let mut touches = Touches::default();
     let held = Touched {
         held: true,
@@ -72,16 +72,16 @@ fn what_a_walk_read_goes_when_its_pin_or_a_later_one_commits() {
     touches.take(3, Tracked::Touched(vec![at("read"), held]));
 
     touches.commit(2, 4);
-    let after_an_earlier_pin = kept(&touches).len();
+    let after_an_earlier_quiesce = kept(&touches).len();
     touches.commit(3, 4);
     let after_its_own: Vec<_> = kept(&touches).into_iter().map(|(touch, _)| touch).collect();
     touches.commit(4, 5);
 
-    assert_eq!(after_an_earlier_pin, 2, "pin 2 read neither");
+    assert_eq!(after_an_earlier_quiesce, 2, "quiesce 2 read neither");
     assert_eq!(
         after_its_own,
         [Touch::Path(PathBuf::from("held"))],
-        "a held file waits for the pin after"
+        "a held file waits for the quiesce after"
     );
     assert_eq!(kept(&touches), []);
 }
@@ -99,13 +99,13 @@ fn a_path_that_names_nothing_below_the_workspace_loses_the_record() {
 }
 
 #[test]
-fn a_loss_stands_until_a_pin_walked_after_it_commits() {
+fn a_loss_stands_until_a_quiesce_walked_after_it_commits() {
     let mut touches = Touches::default();
     touches.take(5, Tracked::Lost(Whole::Overflowed));
 
     touches.commit(4, 6);
     let before = touches.lost();
-    // An older loss never replaces one a later pin must clear.
+    // An older loss never replaces one a later quiesce must clear.
     touches.lose(3, Whole::Renewed);
     let still = touches.lost();
     touches.commit(5, 6);
@@ -123,10 +123,10 @@ fn a_commit_behind_a_newer_one_loses_the_record_until_a_new_walk_commits() {
     touches.commit(6, 8);
     let behind = touches.lost();
     touches.commit(7, 8);
-    let an_old_pin_again = touches.lost();
+    let an_old_quiesce_again = touches.lost();
     touches.commit(8, 9);
 
     assert_eq!(behind, Some(Whole::Unordered));
-    assert_eq!(an_old_pin_again, Some(Whole::Unordered));
-    assert_eq!(touches.lost(), None, "pin 8 walked after the loss");
+    assert_eq!(an_old_quiesce_again, Some(Whole::Unordered));
+    assert_eq!(touches.lost(), None, "quiesce 8 walked after the loss");
 }

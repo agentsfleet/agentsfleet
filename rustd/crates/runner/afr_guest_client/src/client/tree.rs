@@ -1,4 +1,4 @@
-//! `import`, `export` and a pin's walk: a tar stream crossing the link a
+//! `import`, `export` and a quiesce's walk: a tar stream crossing the link a
 //! chunk per frame.
 
 use std::borrow::Cow;
@@ -12,8 +12,8 @@ use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
     ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
     METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_PIN_WALK, METHOD_TRANSFER_DROP, PinWalkParams, PinWalked,
-    TransferOpened, TransferParams, transfer_chunk_bytes,
+    METHOD_IMPORT_WRITE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP, QuiesceWalkParams,
+    QuiesceWalked, TransferOpened, TransferParams, transfer_chunk_bytes,
 };
 
 impl Client {
@@ -88,17 +88,17 @@ impl Client {
         self.read_export(transfer_id, into).await
     }
 
-    /// Walks the workspace for a save's pin and copies the export of what
+    /// Walks the workspace for a save's quiesce and copies the export of what
     /// changed into `into`.
-    pub(super) async fn walk_pin(
+    pub(super) async fn walk_quiesce(
         &self,
         parent: Option<&str>,
         into: &mut (dyn AsyncWrite + Send + Unpin),
-    ) -> Result<PinWalked> {
-        let walk = PinWalkParams {
+    ) -> Result<QuiesceWalked> {
+        let walk = QuiesceWalkParams {
             parent: parent.map(str::to_owned),
         };
-        let walked: PinWalked = self.fetch(METHOD_PIN_WALK, &walk).await?;
+        let walked: QuiesceWalked = self.fetch(METHOD_QUIESCE_WALK, &walk).await?;
         self.read_export(walked.transfer_id, into).await?;
         Ok(walked)
     }

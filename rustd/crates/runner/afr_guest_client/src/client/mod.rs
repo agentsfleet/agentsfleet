@@ -38,9 +38,9 @@ use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::{
     CountParams, Counted, HostsParams, KillParams, Leaf, LeafParams, METHOD_COUNT,
     METHOD_DELETE_FILE, METHOD_FREEZE, METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR,
-    METHOD_PIN_RELEASE, METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH,
-    METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE, PathParams, PinReleaseParams,
-    PinWalked, ReadParams, ReadResult, RecoveryParams, RecoveryProof, RenewParams,
+    METHOD_QUIESCE_RELEASE, METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH,
+    METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE, PathParams, QuiesceReleaseParams,
+    QuiesceWalked, ReadParams, ReadResult, RecoveryParams, RecoveryProof, RenewParams,
     RenewedWorkspace, SpawnParams, WriteFileParams, WriteParams, decoded, request,
 };
 use af_guest_wire::{FileContent, Found, Imported, Listing, Search};
@@ -310,20 +310,20 @@ impl GuestAgent for Client {
         self.export_tree(paths, into).await
     }
 
-    async fn pin_walk(
+    async fn quiesce_walk(
         &self,
         parent: Option<&str>,
         into: &mut (dyn AsyncWrite + Send + Unpin),
-    ) -> Result<PinWalked> {
-        self.walk_pin(parent, into).await
+    ) -> Result<QuiesceWalked> {
+        self.walk_quiesce(parent, into).await
     }
 
-    async fn pin_release(&self, pin: u64, generation: Option<&str>) -> Result<()> {
-        let params = PinReleaseParams {
-            pin,
+    async fn quiesce_release(&self, quiesce: u64, generation: Option<&str>) -> Result<()> {
+        let params = QuiesceReleaseParams {
+            quiesce,
             generation: generation.map(str::to_owned),
         };
-        self.order(METHOD_PIN_RELEASE, &params).await
+        self.order(METHOD_QUIESCE_RELEASE, &params).await
     }
 
     async fn renew(&self) -> Result<()> {

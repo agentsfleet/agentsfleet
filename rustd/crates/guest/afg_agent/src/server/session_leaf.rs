@@ -1,5 +1,5 @@
 //! What a save asks of the tenant leaf: whether anything still runs, and the
-//! pin pause.
+//! quiesce pause.
 //!
 //! ```text
 //!   fs/recovery_idle  calls    no call runs; a tenant process may
@@ -9,7 +9,7 @@
 //! ```
 //!
 //! The guest agent sits outside the leaf, so it answers every call while the
-//! leaf is frozen: the export a pin reads, a listing, a file read.
+//! leaf is frozen: the export a quiesce reads, a listing, a file read.
 
 use std::sync::Arc;
 
@@ -23,7 +23,7 @@ use af_guest_wire::protocol::{Leaf, LeafParams, RecoveryParams, RecoveryProof};
 impl Session {
     /// Answers whether the work `params` names is idle. No call of this
     /// session may run for either proof; only the file-jobs proof also
-    /// counts a process a call started and left behind, which the pin pause
+    /// counts a process a call started and left behind, which the quiesce pause
     /// freezes rather than waits out.
     pub(super) fn recovery_idle(&mut self, id: Id<'static>, params: Result<RecoveryParams>) {
         let idle = params.and_then(|params| {

@@ -1,4 +1,4 @@
-//! A spool that takes no more than a bound: what an export's or a pin's
+//! A spool that takes no more than a bound: what an export's or a quiesce's
 //! stream is written through, so a guest decides nothing about how much host
 //! disk its stream takes.
 

@@ -1,6 +1,6 @@
 //! What a walk of the touched entries leaves of the snapshot it read
 //! against: the entries it read anew and the paths that are gone, applied
-//! when its pin commits, so no walk copies a snapshot it barely changes.
+//! when its quiesce commits, so no walk copies a snapshot it barely changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

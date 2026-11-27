@@ -48,7 +48,7 @@ impl<'a> NativeTurn<'a> {
         }
     }
 
-    /// The generation a pin may read only what changed since: the head, when
+    /// The generation a quiesce may read only what changed since: the head, when
     /// this run's own save committed it and holds the tree it resolves to.
     pub(crate) fn parent(&self) -> Option<&Uuid7> {
         let lineage = self.publication.lineage.as_ref()?;

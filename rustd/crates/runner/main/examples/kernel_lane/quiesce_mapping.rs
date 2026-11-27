@@ -1,29 +1,29 @@
 //! A write through a shared mapping, on a real microVM, is saved by the next
-//! pin (Dimension 3.4), whichever way the tenant holds the file.
+//! quiesce (Dimension 3.4), whichever way the tenant holds the file.
 //!
-//! The tenant writes a page through `MAP_SHARED` before one pin and writes
+//! The tenant writes a page through `MAP_SHARED` before one quiesce and writes
 //! the same page again after it. A page still dirty would take no fault on
 //! the second write and move no file time, and the walk trusts an entry
-//! whose stat fields did not move; the pin writes the workspace back first,
+//! whose stat fields did not move; the quiesce writes the workspace back first,
 //! so the second write faults. The kernel sends no event for a write through
-//! a mapping either, so a pin that reads only what was touched reads each
-//! file a tenant holds mapped or open again, at that pin and the next:
+//! a mapping either, so a quiesce that reads only what was touched reads each
+//! file a tenant holds mapped or open again, at that quiesce and the next:
 //!
 //! ```text
-//!   held      mapped and open across both pins
-//!   unmapped  mapped, its descriptor closed, before the first pin; written
+//!   held      mapped and open across both quiesces
+//!   unmapped  mapped, its descriptor closed, before the first quiesce; written
 //!             and unmapped between the two: nothing holds it at the second
-//!   open      open across both pins, with no mapping at either: mapped,
+//!   open      open across both quiesces, with no mapping at either: mapped,
 //!             written and unmapped between the two
 //! ```
 //!
-//! Each trial passes when the second pin's export carries the new bytes,
-//! and when that pin read fewer entries than the workspace holds: it read
+//! Each trial passes when the second quiesce's export carries the new bytes,
+//! and when that quiesce read fewer entries than the workspace holds: it read
 //! what was touched, not everything.
 
 use std::time::{Duration, Instant};
 
-use af_guest_wire::protocol::PinWalked;
+use af_guest_wire::protocol::QuiesceWalked;
 use afr_engine::Engine as _;
 use afr_guest_client::GuestAgent;
 use bytes::Bytes;
@@ -33,7 +33,7 @@ use crate::lane::{Lane, id_of, isolated};
 use crate::run::{expect, run, runtime, shell};
 use crate::trials::Body;
 
-/// Files nothing touches, so a pin that reads every entry reads more than
+/// Files nothing touches, so a quiesce that reads every entry reads more than
 /// this many and one that reads what was touched reads far fewer.
 pub(crate) const UNTOUCHED: u64 = 300;
 /// Makes the untouched files.
@@ -78,7 +78,7 @@ time.sleep(600)
 ";
 /// The bytes the second write puts through the mapping.
 const AFTER: &[u8] = b"after!";
-/// Past a tick of the coarse clock file times come from, so the first pin's
+/// Past a tick of the coarse clock file times come from, so the first quiesce's
 /// tick falls after the first write and the racy-clean guard cannot be what
 /// saves the second.
 const PAST_A_TICK: Duration = Duration::from_millis(50);
@@ -101,11 +101,11 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
     ),
 ];
 
-/// The second pin, against the first's committed generation, exports the
+/// The second quiesce, against the first's committed generation, exports the
 /// page the tenant wrote through its mapping after the first, having read
 /// only what was touched.
 fn saved_by_the_next_save(lane: &Lane, held: &str) -> Result<(), Failed> {
-    let id = id_of(&format!("pin-mapping-{held}"));
+    let id = id_of(&format!("quiesce-mapping-{held}"));
     runtime().block_on(async {
         let engine = lane.microvms()?;
         let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
@@ -113,11 +113,11 @@ fn saved_by_the_next_save(lane: &Lane, held: &str) -> Result<(), Failed> {
         let observed = mapped_twice(agent, held).await;
         sandbox.destroy().await?;
         let (second, stream) = observed?;
-        expect(second.delta, "the second pin reads against the first")?;
+        expect(second.delta, "the second quiesce reads against the first")?;
         expect(
             second.entries < UNTOUCHED,
             format!(
-                "the second pin read {} entries: every one, not what was touched",
+                "the second quiesce read {} entries: every one, not what was touched",
                 second.entries
             ),
         )?;
@@ -128,9 +128,12 @@ fn saved_by_the_next_save(lane: &Lane, held: &str) -> Result<(), Failed> {
     })
 }
 
-/// Pins once after the first mapped write and once after the second, and
-/// gives the second pin's answer and export.
-async fn mapped_twice(agent: &dyn GuestAgent, held: &str) -> Result<(PinWalked, Vec<u8>), Failed> {
+/// Quiesces once after the first mapped write and once after the second, and
+/// gives the second quiesce's answer and export.
+async fn mapped_twice(
+    agent: &dyn GuestAgent,
+    held: &str,
+) -> Result<(QuiesceWalked, Vec<u8>), Failed> {
     run(agent, shell(SEED)).await?;
     let start = format!(
         "setsid python3 -c \"$1\" {held} >/dev/null 2>&1 </dev/null & \
@@ -138,21 +141,21 @@ async fn mapped_twice(agent: &dyn GuestAgent, held: &str) -> Result<(PinWalked, 
     );
     run(agent, shell(&start).arg("sh").arg(MAPPER)).await?;
     tokio::time::sleep(PAST_A_TICK).await;
-    let (first, _whole) = pin(agent, None).await?;
-    agent.pin_release(first.pin, Some("g1")).await?;
+    let (first, _whole) = quiesce(agent, None).await?;
+    agent.quiesce_release(first.quiesce, Some("g1")).await?;
     agent.write_file("go", Bytes::new()).await?;
     said(agent, "done").await?;
-    pin(agent, Some("g1")).await
+    quiesce(agent, Some("g1")).await
 }
 
-/// One pin as a save takes it: the tenant frozen for the walk alone.
-pub(crate) async fn pin(
+/// One quiesce as a save takes it: the tenant frozen for the walk alone.
+pub(crate) async fn quiesce(
     agent: &dyn GuestAgent,
     parent: Option<&str>,
-) -> Result<(PinWalked, Vec<u8>), Failed> {
+) -> Result<(QuiesceWalked, Vec<u8>), Failed> {
     agent.freeze_tenant().await?;
     let mut stream = Vec::new();
-    let walked = agent.pin_walk(parent, &mut stream).await;
+    let walked = agent.quiesce_walk(parent, &mut stream).await;
     agent.thaw_tenant().await?;
     Ok((walked?, stream))
 }

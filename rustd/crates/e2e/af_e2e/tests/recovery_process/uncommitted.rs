@@ -2,8 +2,8 @@
 //! last committed generation, and another host restores exactly that.
 //!
 //! ```text
-//!   save 1   pin ─► resume ─► begin ─► register ─► PUT ─► commit   the head
-//!   save 2   pin ─► resume ─► begin ─► register …                  held
+//!   save 1   quiesce ─► resume ─► begin ─► register ─► PUT ─► commit   the head
+//!   save 2   quiesce ─► resume ─► begin ─► register …                  held
 //!   SIGKILL                                     the head is still save 1
 //!   host two restores save 1, byte for byte
 //! ```

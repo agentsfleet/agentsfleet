@@ -1,15 +1,16 @@
-//! The pin pause over the workspace's own volume: a running tenant process
-//! is frozen for the pin alone, the thaw runs whether or not the pin was
+//! The quiesce pause over the workspace's own volume: a running tenant process
+//! is frozen for the quiesce alone, the thaw runs whether or not the quiesce was
 //! taken, and a call in flight skips the save before anything is frozen.
 
-use super::{Pinning, pin_sandbox, release};
+use super::{Quiescing, quiesce_sandbox, release};
 use crate::staging::Staging;
 use crate::test_support::{FakeEngine, Parking};
 use af_chunk_store::Change;
 use af_core::id::Uuid7;
 use afr_agent::RecoverySkip;
 use afr_engine::{
-    GuestPin, GuestVolume, Paused, PausedWork, Quiesced, Resumed, Sandbox, WorkspaceVolume, quiesce,
+    GuestQuiesce, GuestVolume, Paused, PausedWork, Quiesced, Resumed, Sandbox, WorkspaceVolume,
+    quiesce,
 };
 use futures_util::stream::BoxStream;
 use tokio::sync::mpsc;
@@ -17,7 +18,7 @@ use tokio::sync::mpsc;
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// How one save's pause ended: the skip, if it skipped; each step in order;
-/// the pin files held while it was pinned, and those left once released.
+/// the quiesce files held while it was quiesced, and those left once released.
 #[derive(Debug, PartialEq, Eq)]
 struct Saved {
     skipped: Option<RecoverySkip>,
@@ -26,7 +27,7 @@ struct Saved {
     left: usize,
 }
 
-/// The workspace's own volume, reporting its pin on the channel the fake
+/// The workspace's own volume, reporting its quiesce on the channel the fake
 /// sandbox reports its quiescence, freeze and thaw on.
 struct Ordered<'a> {
     inner: GuestVolume<'a>,
@@ -35,18 +36,24 @@ struct Ordered<'a> {
 
 #[async_trait::async_trait]
 impl WorkspaceVolume for Ordered<'_> {
-    type Pin = GuestPin;
+    type Quiesce = GuestQuiesce;
 
     async fn pause(&self) -> afr_engine::Result<()> {
         self.inner.pause().await
     }
 
-    async fn pin(&self, paused: &Paused, parent: Option<&Uuid7>) -> afr_engine::Result<GuestPin> {
-        let pin = self.inner.pin(paused, parent).await;
-        let _reader_gone = self
-            .steps
-            .send(if pin.is_ok() { "pin" } else { "pin refused" });
-        pin
+    async fn quiesce_under(
+        &self,
+        paused: &Paused,
+        parent: Option<&Uuid7>,
+    ) -> afr_engine::Result<GuestQuiesce> {
+        let quiesce = self.inner.quiesce_under(paused, parent).await;
+        let _reader_gone = self.steps.send(if quiesce.is_ok() {
+            "walk"
+        } else {
+            "walk refused"
+        });
+        quiesce
     }
 
     async fn resume(&self) -> afr_engine::Result<()> {
@@ -55,25 +62,25 @@ impl WorkspaceVolume for Ordered<'_> {
 
     fn changes<'a>(
         &'a self,
-        pin: &'a Resumed<GuestPin>,
+        quiesce: &'a Resumed<GuestQuiesce>,
     ) -> BoxStream<'a, afr_engine::Result<Change>> {
-        self.inner.changes(pin)
+        self.inner.changes(quiesce)
     }
 
-    fn paused_work(&self, pin: &Resumed<GuestPin>) -> PausedWork {
-        self.inner.paused_work(pin)
+    fn paused_work(&self, quiesce: &Resumed<GuestQuiesce>) -> PausedWork {
+        self.inner.paused_work(quiesce)
     }
 
-    fn parent<'a>(&self, pin: &'a Resumed<GuestPin>) -> Option<&'a Uuid7> {
-        self.inner.parent(pin)
+    fn parent<'a>(&self, quiesce: &'a Resumed<GuestQuiesce>) -> Option<&'a Uuid7> {
+        self.inner.parent(quiesce)
     }
 
     async fn release(
         &self,
-        pin: Resumed<GuestPin>,
+        quiesce: Resumed<GuestQuiesce>,
         committed: Option<&Uuid7>,
     ) -> afr_engine::Result<()> {
-        self.inner.release(pin, committed).await
+        self.inner.release(quiesce, committed).await
     }
 }
 
@@ -102,11 +109,11 @@ async fn paused(
         let held = quiesce(&volume, None).await?;
         Ok(Box::new(held) as Box<dyn Quiesced + '_>)
     };
-    let (skipped, held) = match pin_sandbox(sandbox.as_ref() as &dyn Sandbox, quiesced).await? {
-        Pinning::Skipped(reason) => (Some(reason), pinned(staged.path())?),
-        Pinning::Pinned(pin) => {
-            let held = pinned(staged.path())?;
-            release(pin, None).await;
+    let (skipped, held) = match quiesce_sandbox(sandbox.as_ref() as &dyn Sandbox, quiesced).await? {
+        Quiescing::Skipped(reason) => (Some(reason), spooled(staged.path())?),
+        Quiescing::Quiesced(quiesce) => {
+            let held = spooled(staged.path())?;
+            release(quiesce, None).await;
             (None, held)
         }
     };
@@ -114,7 +121,7 @@ async fn paused(
     while let Ok(step) = recorded.try_recv() {
         order.push(step);
     }
-    let left = pinned(staged.path())?;
+    let left = spooled(staged.path())?;
     Ok(Saved {
         skipped,
         order,
@@ -123,17 +130,22 @@ async fn paused(
     })
 }
 
-/// The pin files under `staged`.
-fn pinned(staged: &std::path::Path) -> Checked<usize> {
+/// The quiesce files under `staged`.
+fn spooled(staged: &std::path::Path) -> Checked<usize> {
     let mut found = 0;
     for entry in std::fs::read_dir(staged)? {
-        found += usize::from(entry?.path().extension().is_some_and(|ext| ext == "pin"));
+        found += usize::from(
+            entry?
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "quiesce"),
+        );
     }
     Ok(found)
 }
 
 #[tokio::test]
-async fn a_running_tenant_is_frozen_for_the_pin_and_thawed_after_it() -> Checked {
+async fn a_running_tenant_is_frozen_for_the_quiesce_and_thawed_after_it() -> Checked {
     let workspace = tempfile::tempdir()?;
     std::fs::write(workspace.path().join("kept"), b"kept")?;
 
@@ -143,7 +155,7 @@ async fn a_running_tenant_is_frozen_for_the_pin_and_thawed_after_it() -> Checked
         saved,
         Saved {
             skipped: None,
-            order: vec!["quiesce", "freeze", "pin", "thaw"],
+            order: vec!["quiesce", "freeze", "walk", "thaw"],
             held: 1,
             left: 0,
         }
@@ -151,17 +163,17 @@ async fn a_running_tenant_is_frozen_for_the_pin_and_thawed_after_it() -> Checked
     Ok(())
 }
 
-/// The pin fails while the tenant is frozen, and the thaw still runs: the
+/// The quiesce fails while the tenant is frozen, and the thaw still runs: the
 /// save skips, and no tenant process is left held.
 #[tokio::test]
-async fn a_pin_that_fails_still_thaws_the_tenant() -> Checked {
+async fn a_quiesce_that_fails_still_thaws_the_tenant() -> Checked {
     let saved = paused(Parking::BusyTenant, true, None).await?;
 
     assert_eq!(
         saved,
         Saved {
             skipped: Some(RecoverySkip::Unavailable),
-            order: vec!["quiesce", "freeze", "pin refused", "thaw"],
+            order: vec!["quiesce", "freeze", "walk refused", "thaw"],
             held: 0,
             left: 0,
         }
@@ -170,9 +182,9 @@ async fn a_pin_that_fails_still_thaws_the_tenant() -> Checked {
 }
 
 /// A call still in flight skips the save before the tenant is read, frozen
-/// or pinned.
+/// or quiesced.
 #[tokio::test]
-async fn a_call_in_flight_skips_the_save_before_any_freeze_or_pin() -> Checked {
+async fn a_call_in_flight_skips_the_save_before_any_freeze_or_quiesce() -> Checked {
     let workspace = tempfile::tempdir()?;
 
     let saved = paused(Parking::BusyAgent, true, Some(workspace.path())).await?;
@@ -190,16 +202,16 @@ async fn a_call_in_flight_skips_the_save_before_any_freeze_or_pin() -> Checked {
 }
 
 /// Where nothing can freeze it, a running tenant process still skips the
-/// save, and no pin is taken.
+/// save, and no quiesce is taken.
 #[tokio::test]
-async fn a_tenant_no_leaf_can_freeze_skips_the_save_unpinned() -> Checked {
+async fn a_tenant_no_leaf_can_freeze_skips_the_save_unquiesced() -> Checked {
     let workspace = tempfile::tempdir()?;
 
     let saved = paused(Parking::BusyTenant, false, Some(workspace.path())).await?;
 
     assert_eq!(saved.skipped, Some(RecoverySkip::BusyProcesses));
     assert!(
-        !saved.order.iter().any(|step| step.starts_with("pin")),
+        !saved.order.iter().any(|step| step.starts_with("walk")),
         "{:?}",
         saved.order
     );

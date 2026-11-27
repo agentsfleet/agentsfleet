@@ -14,7 +14,7 @@ use proptest::prelude::*;
 
 use super::super::identity;
 use super::super::model_tests::{Change, Tenant, change};
-use super::{PinWalk, Pins};
+use super::{QuiesceWalk, Quiesces};
 use crate::protocol::MAX_FRAME_BYTES;
 use crate::tree::{Tracked, Whole};
 
@@ -51,7 +51,7 @@ fn save() -> impl Strategy<Value = Save> {
 
 /// What two walks of one tree must agree on: everything but how many
 /// entries each read, and why.
-fn answer(walked: &PinWalk) -> (bool, &[PathBuf], &[String], u64) {
+fn answer(walked: &QuiesceWalk) -> (bool, &[PathBuf], &[String], u64) {
     (
         walked.delta,
         &walked.roots,
@@ -78,14 +78,14 @@ proptest! {
     ) {
         let (root, dir) = workspace();
         let mut tenant = Tenant::of(root.path());
-        let (mut whole, mut tracked) = (Pins::default(), Pins::default());
+        let (mut whole, mut tracked) = (Quiesces::default(), Quiesces::default());
         let _before_the_record = tenant.makes(&first);
         let mut tick = identity::tick();
-        for pins in [&mut whole, &mut tracked] {
-            let walked = pins
+        for quiesces in [&mut whole, &mut tracked] {
+            let walked = quiesces
                 .walk_at(&dir, None, MAX_FRAME_BYTES, Tracked::Touched(Vec::new()), tick)
                 .unwrap();
-            pins.release(walked.pin, Some("g0")).unwrap();
+            quiesces.release(walked.quiesce, Some("g0")).unwrap();
         }
         let mut parent = "g0".to_owned();
         for (number, save) in saves.iter().enumerate() {
@@ -102,8 +102,8 @@ proptest! {
             prop_assert_eq!(only.whole, None, "the walk read only what was touched");
             prop_assert_eq!(answer(&only), answer(&every));
             let generation = save.commits.then(|| format!("g{}", number + 1));
-            whole.release(every.pin, generation.as_deref()).unwrap();
-            tracked.release(only.pin, generation.as_deref()).unwrap();
+            whole.release(every.quiesce, generation.as_deref()).unwrap();
+            tracked.release(only.quiesce, generation.as_deref()).unwrap();
             prop_assert_eq!(&tracked.committed, &whole.committed);
             parent = generation.unwrap_or(parent);
         }

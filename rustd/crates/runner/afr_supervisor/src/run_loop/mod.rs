@@ -46,7 +46,7 @@ mod durable_task_workspace;
 mod lessee;
 mod lost;
 mod park;
-pub(crate) mod pin;
+pub(crate) mod quiesce;
 mod recovery;
 mod recovery_boundary;
 mod recovery_capture;

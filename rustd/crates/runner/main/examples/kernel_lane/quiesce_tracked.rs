@@ -1,13 +1,13 @@
-//! A pin that reads only what was touched, on a real microVM, saves what a
-//! pin that reads every entry saves.
+//! A quiesce that reads only what was touched, on a real microVM, saves what a
+//! quiesce that reads every entry saves.
 //!
 //! ```text
-//!   pin 1, every entry        committed as g1
+//!   quiesce 1, every entry        committed as g1
 //!   the tenant changes the workspace: writes, cuts, modes, moves, removals,
 //!     a directory replaced under its own name, names added to one file
-//!   pin 2 against g1          only what the guest's kernel reported
-//!   pin 3 against nothing     every entry, the same frozen workspace
-//!   g1 with pin 2's delta applied  ==  pin 3
+//!   quiesce 2 against g1          only what the guest's kernel reported
+//!   quiesce 3 against nothing     every entry, the same frozen workspace
+//!   g1 with quiesce 2's delta applied  ==  quiesce 3
 //! ```
 //!
 //! The three exports are unpacked by the guest agent itself, and compared
@@ -20,17 +20,17 @@ use afr_guest_client::GuestAgent;
 use libtest_mimic::Failed;
 
 use crate::lane::{Lane, id_of, isolated};
-use crate::pin_mapping::{SEED, UNTOUCHED, pin};
+use crate::quiesce_mapping::{SEED, UNTOUCHED, quiesce};
 use crate::run::{expect, run, runtime, shell};
 use crate::trials::Body;
 
-/// What the first pin saves beside the untouched files.
+/// What the first quiesce saves beside the untouched files.
 const BEFORE: &str = "cd /workspace && mkdir -p src/deep build/old keep && \
      echo one > src/a && echo one > src/deep/b && echo one > build/old/c && \
      echo one > build/kept && echo one > keep/first && ln keep/first keep/second && \
      echo one > was_file && mkdir was_directory && echo one > was_directory/inside && \
      echo one > moved && echo one > mode && echo one > cut && ln -s src/a link";
-/// Every kind of change a save tracks, made by the tenant between the pins.
+/// Every kind of change a save tracks, made by the tenant between the quiesces.
 const CHANGES: &str = "cd /workspace && \
      echo two > src/a && echo more >> src/deep/b && : > cut && chmod 600 mode && \
      mv moved src/landed && mv src/deep src/deeper && \
@@ -87,7 +87,7 @@ differ = sorted(key for key in set(ours) | set(theirs) if ours.get(key) != their
 print('same' if not differ else 'differ: ' + ' '.join(differ))
 ";
 /// Where the guest unpacks the three exports, inside the workspace, after
-/// the last pin.
+/// the last quiesce.
 const CHECK: &str = ".check";
 
 /// The trial, by the name the lane reports it under.
@@ -96,10 +96,10 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[(
     tracked_equals_whole,
 )];
 
-/// The delta a tracked pin exports, applied to the generation it was read
-/// against, is the tree a pin of every entry exports of the same workspace.
+/// The delta a tracked quiesce exports, applied to the generation it was read
+/// against, is the tree a quiesce of every entry exports of the same workspace.
 fn tracked_equals_whole(lane: &Lane) -> Result<(), Failed> {
-    let id = id_of("pin-tracked");
+    let id = id_of("quiesce-tracked");
     runtime().block_on(async {
         let engine = lane.microvms()?;
         let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
@@ -108,7 +108,7 @@ fn tracked_equals_whole(lane: &Lane) -> Result<(), Failed> {
         let (entries, said) = compared?;
         expect(
             entries < UNTOUCHED,
-            format!("the second pin read {entries} entries: every one, not what was touched"),
+            format!("the second quiesce read {entries} entries: every one, not what was touched"),
         )?;
         expect(
             said == "same",
@@ -117,13 +117,13 @@ fn tracked_equals_whole(lane: &Lane) -> Result<(), Failed> {
     })
 }
 
-/// The entries the tracked pin read, and what the guest says of the two
+/// The entries the tracked quiesce read, and what the guest says of the two
 /// trees.
 async fn compared(agent: &dyn GuestAgent) -> Result<(u64, String), Failed> {
     run(agent, shell(SEED)).await?;
     run(agent, shell(BEFORE)).await?;
-    let (first, base) = pin(agent, None).await?;
-    agent.pin_release(first.pin, Some("g1")).await?;
+    let (first, base) = quiesce(agent, None).await?;
+    agent.quiesce_release(first.quiesce, Some("g1")).await?;
     let changed = run(agent, shell(CHANGES)).await?;
     expect(
         changed.output.trim().is_empty(),
@@ -131,12 +131,12 @@ async fn compared(agent: &dyn GuestAgent) -> Result<(u64, String), Failed> {
     )?;
     agent.freeze_tenant().await?;
     let mut delta = Vec::new();
-    let tracked = agent.pin_walk(Some("g1"), &mut delta).await;
+    let tracked = agent.quiesce_walk(Some("g1"), &mut delta).await;
     let mut whole = Vec::new();
-    let every = agent.pin_walk(None, &mut whole).await;
+    let every = agent.quiesce_walk(None, &mut whole).await;
     agent.thaw_tenant().await?;
     let (tracked, _every) = (tracked?, every?);
-    expect(tracked.delta, "the second pin reads against the first")?;
+    expect(tracked.delta, "the second quiesce reads against the first")?;
     for (name, stream) in [("chain", base), ("delta", delta), ("whole", whole)] {
         agent
             .import(&format!("{CHECK}/{name}"), &mut Cursor::new(stream))

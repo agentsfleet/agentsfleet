@@ -1,7 +1,7 @@
-//! The identities a save's pins keep, so the next pin reads only what changed.
+//! The identities a save's quiesces keep, so the next quiesce reads only what changed.
 //!
 //! ```text
-//!   walk(parent) ─► pin n, its snapshot pending
+//!   walk(parent) ─► quiesce n, its snapshot pending
 //!   release(n, Some(generation))   n's snapshot becomes the committed one,
 //!                                  labelled by the generation it published
 //!   release(n, None)               n's snapshot is dropped
@@ -16,7 +16,7 @@
 //! The record is a hint a restore never trusts: it says which entries to
 //! read again, never what a generation holds. One lost to a reconnect or a
 //! reboot costs one walk that reads everything. A tracked walk keeps what it
-//! read as a patch on the committed snapshot, applied when its pin commits,
+//! read as a patch on the committed snapshot, applied when its quiesce commits,
 //! so a save of a few changed files copies no record of every entry.
 
 use std::collections::HashMap;
@@ -34,21 +34,21 @@ use crate::error::{self, Result};
 use crate::protocol::transfer_chunk_bytes;
 
 /// Why a release was refused.
-const DETAIL_NO_PIN: &str = "no pin with that number";
+const DETAIL_NO_QUIESCE: &str = "no quiesce with that number";
 
-/// The committed pin's snapshot and every open pin's.
+/// The committed quiesce's snapshot and every open quiesce's.
 #[derive(Debug, Default)]
-pub struct Pins {
-    /// The last committed pin's snapshot, by the generation it published.
+pub struct Quiesces {
+    /// The last committed quiesce's snapshot, by the generation it published.
     pub(crate) committed: Option<(String, Snapshot)>,
-    /// What each open pin's walk keeps, by its number.
+    /// What each open quiesce's walk keeps, by its number.
     pending: HashMap<u64, Kept>,
     next: u64,
-    /// What was touched since the committed pin's walk.
+    /// What was touched since the committed quiesce's walk.
     touches: Touches,
 }
 
-/// What an open pin's walk keeps for its commit.
+/// What an open quiesce's walk keeps for its commit.
 #[derive(Debug)]
 enum Kept {
     /// Every entry: the walk read them all.
@@ -58,11 +58,11 @@ enum Kept {
     Patch { base: String, patch: Patch },
 }
 
-/// One pin's walk: what its export carries and what its answer says.
+/// One quiesce's walk: what its export carries and what its answer says.
 #[derive(Debug)]
-pub struct PinWalk {
+pub struct QuiesceWalk {
     /// The number its release names it by.
-    pub pin: u64,
+    pub quiesce: u64,
     /// Whether `roots` and `removed` are only what changed since the parent.
     pub delta: bool,
     /// The paths to pack, each with what is below it: `.` for the whole.
@@ -88,31 +88,36 @@ struct Found {
     whole: Option<Whole>,
 }
 
-impl Pins {
-    /// Walks `dir` for a new pin against `parent`, reading every entry and
+impl Quiesces {
+    /// Walks `dir` for a new quiesce against `parent`, reading every entry and
     /// exporting only what changed when the committed snapshot is
     /// `parent`'s; the answer travels in one frame of `frame_bytes`.
     ///
     /// # Errors
-    /// The workspace could not be written back or read; no pin is kept.
-    pub fn walk(&mut self, dir: &Dir, parent: Option<&str>, frame_bytes: usize) -> Result<PinWalk> {
+    /// The workspace could not be written back or read; no quiesce is kept.
+    pub fn walk(
+        &mut self,
+        dir: &Dir,
+        parent: Option<&str>,
+        frame_bytes: usize,
+    ) -> Result<QuiesceWalk> {
         self.walk_tracked(dir, parent, frame_bytes, &Untracked)
     }
 
-    /// [`Pins::walk`], reading only what `tracker` says was touched since
+    /// [`Quiesces::walk`], reading only what `tracker` says was touched since
     /// the committed snapshot, when that snapshot is `parent`'s and the
     /// tracker lost nothing; the answer says when it read every entry
     /// instead, and why.
     ///
     /// # Errors
-    /// As [`Pins::walk`].
+    /// As [`Quiesces::walk`].
     pub fn walk_tracked(
         &mut self,
         dir: &Dir,
         parent: Option<&str>,
         frame_bytes: usize,
         tracker: &dyn Tracker,
-    ) -> Result<PinWalk> {
+    ) -> Result<QuiesceWalk> {
         written_back(dir)?;
         // Drained after the write-back and before the first stat, so what
         // is touched from here on is the next walk's to read.
@@ -128,9 +133,9 @@ impl Pins {
         frame_bytes: usize,
         drained: Tracked,
         tick: Tick,
-    ) -> Result<PinWalk> {
-        let pin = self.next;
-        self.touches.take(pin, drained);
+    ) -> Result<QuiesceWalk> {
+        let quiesce = self.next;
+        self.touches.take(quiesce, drained);
         let found = self.found(dir, parent, tick)?;
         let removed = found.removed.and_then(|gone| listed(&gone, frame_bytes));
         let delta = removed.is_some();
@@ -140,9 +145,9 @@ impl Pins {
             self.file_bytes(&found.kept)
         };
         self.next += 1;
-        self.pending.insert(pin, found.kept);
-        Ok(PinWalk {
-            pin,
+        self.pending.insert(quiesce, found.kept);
+        Ok(QuiesceWalk {
+            quiesce,
             delta,
             roots: if delta {
                 found.roots
@@ -205,21 +210,21 @@ impl Pins {
         })
     }
 
-    /// Ends `pin`: with `generation`, its snapshot is what a walk against
+    /// Ends `quiesce`: with `generation`, its snapshot is what a walk against
     /// `generation` reads against; with none, the committed one stays.
     ///
     /// # Errors
-    /// No open pin has that number.
-    pub fn release(&mut self, pin: u64, generation: Option<&str>) -> Result<()> {
+    /// No open quiesce has that number.
+    pub fn release(&mut self, quiesce: u64, generation: Option<&str>) -> Result<()> {
         let kept = self
             .pending
-            .remove(&pin)
-            .ok_or_else(|| error::invalid_params(DETAIL_NO_PIN))?;
+            .remove(&quiesce)
+            .ok_or_else(|| error::invalid_params(DETAIL_NO_QUIESCE))?;
         if let Some(generation) = generation {
             let snapshot = match kept {
                 Kept::Whole(snapshot) => Some(snapshot),
                 // A patch fits only the snapshot it was read against; with
-                // another committed since, no snapshot is this pin's.
+                // another committed since, no snapshot is this quiesce's.
                 Kept::Patch { base, patch } => self
                     .committed
                     .take()
@@ -230,12 +235,12 @@ impl Pins {
                     }),
             };
             self.committed = snapshot.map(|snapshot| (generation.to_owned(), snapshot));
-            self.touches.commit(pin, self.next);
+            self.touches.commit(quiesce, self.next);
         }
         Ok(())
     }
 
-    /// The tenant's environment was ended and built again: until a pin
+    /// The tenant's environment was ended and built again: until a quiesce
     /// walked from now on commits, every walk reads every entry.
     pub fn renewed(&mut self) {
         self.touches.lose(self.next, Whole::Renewed);
@@ -291,7 +296,7 @@ fn listed(removed: &[PathBuf], frame_bytes: usize) -> Option<Vec<String>> {
 #[path = "equivalence_tests.rs"]
 mod equivalence_tests;
 #[cfg(test)]
-#[path = "pins_tests.rs"]
+#[path = "quiesces_tests.rs"]
 mod tests;
 #[cfg(test)]
 #[path = "tracked_tests.rs"]

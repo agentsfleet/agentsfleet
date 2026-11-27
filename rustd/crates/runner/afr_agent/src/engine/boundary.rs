@@ -91,7 +91,7 @@ pub enum RecoverySkip {
 pub enum RecoverySave {
     /// Native publication and cleanup both completed.
     Committed(Box<RecoveryReceipt>),
-    /// The run resumed at the pin; the save publishes on, and its receipt
+    /// The run resumed at the quiesce; the save publishes on, and its receipt
     /// follows.
     Publishing(Publication),
     /// No new generation was acknowledged.

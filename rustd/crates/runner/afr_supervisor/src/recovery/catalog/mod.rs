@@ -1,7 +1,7 @@
-//! A save's manifest, built from the changes a pin yields: each entry listed,
+//! A save's manifest, built from the changes a quiesce yields: each entry listed,
 //! each chunk hashed once, then only the missing chunks uploaded.
 //!
-//! A pin that read only what changed since its parent yields a delta, which
+//! A quiesce that read only what changed since its parent yields a delta, which
 //! [`super::lineage`] lays over the parent's tree before the save chooses
 //! between writing it and writing the whole tree again.
 
@@ -31,7 +31,7 @@ pub(super) type HistoryChunk<'a> = (&'a str, Zeroizing<Vec<u8>>);
 pub(super) const PLACEHOLDER: &str = "00000000-0000-7000-8000-000000000000";
 
 /// One distinct chunk: what is registered for it, and where history's bytes
-/// sit when it is history. A file chunk's bytes are read again from the pin.
+/// sit when it is history. A file chunk's bytes are read again from the quiesce.
 #[derive(Clone)]
 pub(super) struct Chunk {
     pub(super) descriptor: CheckpointPlaintext,
@@ -39,7 +39,7 @@ pub(super) struct Chunk {
 }
 
 impl Chunk {
-    /// A file chunk, its bytes read from the pin.
+    /// A file chunk, its bytes read from the quiesce.
     pub(super) const fn file(descriptor: CheckpointPlaintext) -> Self {
         Self {
             descriptor,

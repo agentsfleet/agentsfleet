@@ -1,8 +1,8 @@
 //! A fake guest agent has explicit recovery proof and no hidden host work.
 
 use super::{AGENT_GONE, FREEZE, Parking, THAW};
-use af_guest_wire::protocol::PinWalked;
-use af_guest_wire::tree::Pins;
+use af_guest_wire::protocol::QuiesceWalked;
+use af_guest_wire::tree::Quiesces;
 use af_guest_wire::{DirEntry, EntryKind, FileContent, Imported, Listing, Sizes};
 use afr_guest_client::{GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
@@ -35,9 +35,9 @@ pub(super) struct FakeGuest {
     pub(super) freezes: bool,
     /// Where it reports each freeze and thaw.
     pub(super) steps: Option<mpsc::UnboundedSender<&'static str>>,
-    /// Each save pin's identities, kept as the guest agent keeps them: a
-    /// test seeds them by walking and releasing a pin through it.
-    pub(super) pins: std::sync::Arc<Mutex<Pins>>,
+    /// Each save quiesce's identities, kept as the guest agent keeps them: a
+    /// test seeds them by walking and releasing a quiesce through it.
+    pub(super) quiesces: std::sync::Arc<Mutex<Quiesces>>,
 }
 
 #[async_trait::async_trait]
@@ -132,16 +132,16 @@ impl GuestAgent for FakeGuest {
         Ok(into.flush().await?)
     }
 
-    /// Walks its workspace with the guest agent's own pin record and packs
+    /// Walks its workspace with the guest agent's own quiesce record and packs
     /// what changed into `into`.
-    async fn pin_walk(
+    async fn quiesce_walk(
         &self,
         parent: Option<&str>,
         into: &mut (dyn AsyncWrite + Send + Unpin),
-    ) -> af_guest_wire::Result<PinWalked> {
+    ) -> af_guest_wire::Result<QuiesceWalked> {
         let dir = Dir::open_ambient_dir(self.served()?, ambient_authority())?;
         let walked = self
-            .pins
+            .quiesces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .walk(&dir, parent, Sizes::DEFAULT.max_frame_bytes)?;
@@ -152,9 +152,9 @@ impl GuestAgent for FakeGuest {
         rewind.seek(SeekFrom::Start(0))?;
         tokio::io::copy(&mut tokio::fs::File::from_std(spool), into).await?;
         into.flush().await?;
-        Ok(PinWalked {
-            pin: walked.pin,
-            transfer_id: walked.pin,
+        Ok(QuiesceWalked {
+            quiesce: walked.quiesce,
+            transfer_id: walked.quiesce,
             delta: walked.delta,
             removed: walked.removed,
             entries: walked.entries,
@@ -162,11 +162,15 @@ impl GuestAgent for FakeGuest {
         })
     }
 
-    async fn pin_release(&self, pin: u64, generation: Option<&str>) -> af_guest_wire::Result<()> {
-        self.pins
+    async fn quiesce_release(
+        &self,
+        quiesce: u64,
+        generation: Option<&str>,
+    ) -> af_guest_wire::Result<()> {
+        self.quiesces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .release(pin, generation)
+            .release(quiesce, generation)
     }
 }
 

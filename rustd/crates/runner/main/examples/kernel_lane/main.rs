@@ -56,11 +56,11 @@ mod lane;
 #[cfg(target_os = "linux")]
 mod microvm_pool;
 #[cfg(target_os = "linux")]
-mod pin_mapping;
+mod quiesce_mapping;
 #[cfg(target_os = "linux")]
-mod pin_pause;
+mod quiesce_pause;
 #[cfg(target_os = "linux")]
-mod pin_tracked;
+mod quiesce_tracked;
 #[cfg(target_os = "linux")]
 mod release;
 #[cfg(target_os = "linux")]

@@ -1,7 +1,7 @@
 //! Ordinary and task checkpoints register their chunks, then seal and PUT only
 //! the missing ones, in batches of bounded ciphertext.
 //!
-//! A file chunk's bytes are read a second time from the pin's changes rather
+//! A file chunk's bytes are read a second time from the quiesce's changes rather
 //! than held from the first read, so a save holds at most one batch of
 //! plaintext. The seal checks each chunk against its registration, so bytes
 //! that changed between the two reads are never uploaded.

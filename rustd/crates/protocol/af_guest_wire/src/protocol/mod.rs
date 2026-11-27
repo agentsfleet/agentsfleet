@@ -20,15 +20,16 @@ use serde_json::value::RawValue;
 use crate::{Ending, Stream};
 
 mod env;
-mod pin;
+mod quiesce;
 mod transfer;
 
 pub use self::env::{
     CountParams, Counted, HostsParams, Leaf, LeafParams, RecoveryParams, RecoveryProof,
     RenewParams, RenewedWorkspace,
 };
-pub use self::pin::{
-    METHOD_PIN_RELEASE, METHOD_PIN_WALK, PinReleaseParams, PinWalkParams, PinWalked,
+pub use self::quiesce::{
+    METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, QuiesceReleaseParams, QuiesceWalkParams,
+    QuiesceWalked,
 };
 pub use self::transfer::TRANSFER_CHUNK_BYTES;
 pub use self::transfer::{

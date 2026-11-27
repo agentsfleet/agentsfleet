@@ -1,4 +1,4 @@
-//! A save's pin over the real session: the second walk exports only what
+//! A save's quiesce over the real session: the second walk exports only what
 //! changed since the committed one.
 
 #![expect(
@@ -14,8 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use af_guest_wire::protocol::{
-    ExportChunk, ExportReadParams, METHOD_EXPORT_READ, METHOD_PIN_RELEASE, METHOD_PIN_WALK,
-    METHOD_RENEW, PinReleaseParams, PinWalkParams, PinWalked, RenewParams, RenewedWorkspace,
+    ExportChunk, ExportReadParams, METHOD_EXPORT_READ, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK,
+    METHOD_RENEW, QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, RenewParams,
+    RenewedWorkspace,
 };
 use af_guest_wire::tree::{Touched, Tracked, Tracker};
 use cap_std::ambient_authority;
@@ -24,23 +25,23 @@ use cap_std::fs::Dir;
 use super::bind;
 use super::host_tests::Host;
 
-/// Files in the workspace before the first pin.
+/// Files in the workspace before the first quiesce.
 const FILES: usize = 1_000;
 /// Each untouched file's bytes.
 const UNTOUCHED: usize = 100;
 /// Each rewritten file's bytes.
 const REWRITTEN: usize = 333;
 /// Longer than the coarse clock file times come from takes to tick, so the
-/// first pin's tick falls after every write before it.
+/// first quiesce's tick falls after every write before it.
 const PAST_A_TICK: Duration = Duration::from_millis(50);
 
-/// Walks for a pin against `parent`; its answer, and the export read whole.
-async fn walk(host: &mut Host, parent: Option<&str>) -> (PinWalked, Vec<u8>) {
-    let params = PinWalkParams {
+/// Walks for a quiesce against `parent`; its answer, and the export read whole.
+async fn walk(host: &mut Host, parent: Option<&str>) -> (QuiesceWalked, Vec<u8>) {
+    let params = QuiesceWalkParams {
         parent: parent.map(str::to_owned),
     };
-    let answer = host.ask(METHOD_PIN_WALK, &params).await;
-    let walked: PinWalked = result(answer);
+    let answer = host.ask(METHOD_QUIESCE_WALK, &params).await;
+    let walked: QuiesceWalked = result(answer);
     let mut stream = Vec::new();
     loop {
         let read = ExportReadParams {
@@ -96,11 +97,11 @@ async fn a_save_reads_and_registers_only_the_changed_files() {
     let mut host = Host::connect(&socket).await;
 
     let (first, whole) = walk(&mut host, None).await;
-    let release = PinReleaseParams {
-        pin: first.pin,
+    let release = QuiesceReleaseParams {
+        quiesce: first.quiesce,
         generation: Some("g1".to_owned()),
     };
-    let answered = host.ask(METHOD_PIN_RELEASE, &release).await;
+    let answered = host.ask(METHOD_QUIESCE_RELEASE, &release).await;
     for index in [7, 500, 998] {
         fs::write(root.join(format!("f-{index:04}")), [b'r'; REWRITTEN]).unwrap();
     }
@@ -171,16 +172,16 @@ async fn a_tracked_save_reads_only_what_was_touched_until_the_environment_is_ren
     let mut host = Host::connect(&socket).await;
 
     let (first, _whole) = walk(&mut host, None).await;
-    let release = |pin, generation: &str| PinReleaseParams {
-        pin,
+    let release = |quiesce, generation: &str| QuiesceReleaseParams {
+        quiesce,
         generation: Some(generation.to_owned()),
     };
-    host.ask(METHOD_PIN_RELEASE, &release(first.pin, "g1"))
+    host.ask(METHOD_QUIESCE_RELEASE, &release(first.quiesce, "g1"))
         .await;
     fs::write(root.join("f-0007"), [b'r'; REWRITTEN]).unwrap();
     fs::remove_file(root.join("f-0999")).unwrap();
     let (second, changed) = walk(&mut host, Some("g1")).await;
-    host.ask(METHOD_PIN_RELEASE, &release(second.pin, "g2"))
+    host.ask(METHOD_QUIESCE_RELEASE, &release(second.quiesce, "g2"))
         .await;
     let emptied = RenewParams {
         workspace: RenewedWorkspace::Emptied,

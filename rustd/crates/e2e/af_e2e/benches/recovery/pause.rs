@@ -4,7 +4,7 @@
 //! 100,000 files walked warm and cold, each beside one rewritten 1 MiB file.
 //!
 //! Each workspace is walked once to record its identities, as the first
-//! committed pin does, then ten times after rewriting the one file: first
+//! committed quiesce does, then ten times after rewriting the one file: first
 //! reading every entry, then reading only what the guest's watch says was
 //! touched, which a microVM's guest agent does. A cold run first evicts the
 //! workspace's cached inodes, directory entries and pages, as a guest under
@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use af_guest_wire::protocol::MAX_FRAME_BYTES;
-use af_guest_wire::tree::{Pins, Tracker, Whole, pack};
+use af_guest_wire::tree::{Quiesces, Tracker, Whole, pack};
 use cap_std::{ambient_authority, fs::Dir};
 
 use crate::Checked;
@@ -186,9 +186,9 @@ fn workspace_runs(
     let changed = root.join("changed");
     fs::write(&changed, vec![0_u8; CHANGED_BYTES])?;
     let dir = Dir::open_ambient_dir(root, ambient_authority())?;
-    let mut pins = Pins::default();
+    let mut quiesces = Quiesces::default();
     let mut generation = 0_u32;
-    let (mut parent, _) = committed(&mut pins, &dir, None, &mut generation, tracker)?;
+    let (mut parent, _) = committed(&mut quiesces, &dir, None, &mut generation, tracker)?;
     let mut runs = Vec::with_capacity(RUNS);
     for run in 0..RUNS {
         fs::write(&changed, vec![u8::try_from(run % 255)? + 1; CHANGED_BYTES])?;
@@ -203,7 +203,8 @@ fn workspace_runs(
             return Ok(None);
         }
         let started = Instant::now();
-        let (label, walk) = committed(&mut pins, &dir, Some(&parent), &mut generation, tracker)?;
+        let (label, walk) =
+            committed(&mut quiesces, &dir, Some(&parent), &mut generation, tracker)?;
         runs.push(Run {
             pause: started.elapsed(),
             walk,
@@ -216,13 +217,13 @@ fn workspace_runs(
     Ok(Some(runs))
 }
 
-/// One pin's walk and copy, released as committed under a fresh label, and
+/// One quiesce's walk and copy, released as committed under a fresh label, and
 /// how long the walk took. With a `tracker`, a walk against a `parent` must
 /// read only what was touched: one that fell back to every entry is not
 /// what is timed. The first walk has no parent, reads every entry, and
 /// empties the tracker of what writing the workspace queued.
 fn committed(
-    pins: &mut Pins,
+    quiesces: &mut Quiesces,
     dir: &Dir,
     parent: Option<&str>,
     generation: &mut u32,
@@ -230,8 +231,8 @@ fn committed(
 ) -> Checked<(String, Duration)> {
     let started = Instant::now();
     let walked = match tracker {
-        Some(tracker) => pins.walk_tracked(dir, parent, MAX_FRAME_BYTES, tracker)?,
-        None => pins.walk(dir, parent, MAX_FRAME_BYTES)?,
+        Some(tracker) => quiesces.walk_tracked(dir, parent, MAX_FRAME_BYTES, tracker)?,
+        None => quiesces.walk(dir, parent, MAX_FRAME_BYTES)?,
     };
     let walk = started.elapsed();
     if let (Some(_), Some(_), Some(why)) = (tracker, parent, walked.whole.map(Whole::as_str)) {
@@ -245,7 +246,7 @@ fn committed(
     pack(dir, &roots, std::io::sink())?;
     *generation += 1;
     let label = format!("generation-{generation}");
-    pins.release(walked.pin, Some(&label))?;
+    quiesces.release(walked.quiesce, Some(&label))?;
     Ok((label, walk))
 }
 

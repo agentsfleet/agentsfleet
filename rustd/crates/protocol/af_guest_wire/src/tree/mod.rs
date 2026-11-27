@@ -11,8 +11,8 @@
 //! ignored, so what lands is the unpacking user's; the mode's permission bits
 //! are kept and its set-id bits are not.
 //!
-//! A save's pin walks the tree first ([`Pins`]): it keeps each entry's
-//! identity, so the next pin packs only what changed since one committed.
+//! A save's quiesce walks the tree first ([`Quiesces`]): it keeps each entry's
+//! identity, so the next quiesce packs only what changed since one committed.
 //! Where the guest tracks what is touched between walks ([`Tracker`]), a
 //! walk reads those entries alone and answers what reading all would.
 //!
@@ -36,13 +36,13 @@ mod identity;
 mod model_tests;
 mod pack;
 mod patch;
-mod pins;
+mod quiesces;
 mod track;
 mod unpack;
 mod walk;
 
 pub use self::pack::pack;
-pub use self::pins::{PinWalk, Pins};
+pub use self::quiesces::{QuiesceWalk, Quiesces};
 pub use self::track::{Touched, Tracked, Tracker, Whole};
 pub use self::unpack::unpack;
 

@@ -1,15 +1,15 @@
-//! A turn save holds the run only for its pin: every daemon call follows the
+//! A turn save holds the run only for its quiesce: every daemon call follows the
 //! resume, a publication that fails or dies keeps the previous generation, and
-//! the pin's staging file goes with it.
+//! the quiesce's staging file goes with it.
 
 use self::fixture::{
-    Log, Recording, owner, pin_files, pinned, recorded_plane, sandbox, save, save_against,
+    Log, Recording, owner, quiesce_files, quiesced, recorded_plane, sandbox, save, save_against,
 };
 use super::capture_tests::{Checked, Remote, snapshot, workspace};
 use super::{Encrypted, ID, encrypted, scope};
 use crate::recovery::NativeTurn;
 use crate::recovery::transfer::http_tests::server::Server;
-use crate::run_loop::pin::Pinned as PinSource;
+use crate::run_loop::quiesce::QuiesceSource;
 use crate::staging::Staging;
 use af_core::{id::Uuid7, test_util::trace::Capture};
 use afr_engine::Sandbox;
@@ -40,14 +40,18 @@ async fn a_save_resumes_before_it_registers_or_uploads() -> Checked {
     assert_eq!(
         steps,
         [
-            "quiesce", "pause", "pin", "resume", "begin", "register", "seal", "pages", "commit",
+            "quiesce", "pause", "walk", "resume", "begin", "register", "seal", "pages", "commit",
             "release"
         ]
     );
     for _ in 0..4 {
         assert_eq!(server.seen.try_recv()?.method, http::Method::PUT);
     }
-    assert_eq!(pin_files(staged.path())?, 0, "the pin's file went with it");
+    assert_eq!(
+        quiesce_files(staged.path())?,
+        0,
+        "the quiesce's file went with it"
+    );
     server.finish().await
 }
 
@@ -89,12 +93,12 @@ async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> C
     assert_eq!(
         native.parent().map(ToString::to_string),
         Some(previous.checkpoint_id.0.clone()),
-        "the next pin reads against it"
+        "the next quiesce reads against it"
     );
     assert_eq!(
-        pin_files(staged.path())?,
+        quiesce_files(staged.path())?,
         0,
-        "the failed pin's file is gone"
+        "the failed quiesce's file is gone"
     );
     assert!(log.steps().ends_with(&["release uncommitted"]));
     let failed = logs.only("checkpoint_publication_failed");
@@ -141,9 +145,9 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
         "the head names the previous generation"
     );
     assert_eq!(
-        pin_files(staged.path())?,
+        quiesce_files(staged.path())?,
         1,
-        "the dead runner left its pin's file"
+        "the dead runner left its quiesce's file"
     );
     Staging::sweep(staged.path())?;
     assert_eq!(
@@ -155,7 +159,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
 }
 
 /// Starts a save and kills it once its uploads are authorized: the
-/// publication is dropped mid-flight and its pin is never released, as a
+/// publication is dropped mid-flight and its quiesce is never released, as a
 /// `SIGKILL` leaves both.
 async fn killed_mid_publication(
     native: &mut NativeTurn<'_>,
@@ -164,9 +168,9 @@ async fn killed_mid_publication(
     log: &Log,
     stop: &CancellationToken,
 ) -> Checked {
-    let pin = pinned(sandbox, volume, None).await?;
+    let quiesce = quiesced(sandbox, volume, None).await?;
     {
-        let source = PinSource(&*pin);
+        let source = QuiesceSource(&*quiesce);
         let publication = native.capture(snapshot(scope()), Some(&source), stop);
         tokio::pin!(publication);
         while !log.steps().contains(&"seal") {
@@ -177,7 +181,7 @@ async fn killed_mid_publication(
             }
         }
     }
-    // A killed process runs no destructor: its pin's file stays on disk.
-    let _killed = std::mem::ManuallyDrop::new(pin);
+    // A killed process runs no destructor: its quiesce's file stays on disk.
+    let _killed = std::mem::ManuallyDrop::new(quiesce);
     Ok(())
 }

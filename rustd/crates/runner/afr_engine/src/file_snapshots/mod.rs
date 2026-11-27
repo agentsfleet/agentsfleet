@@ -1,9 +1,9 @@
 //! Snapshots of a sandbox's workspace as files, published into the chunk
 //! store the supervisor handed its build: what an engine whose guest agent
-//! pins and renews serves [`crate::Snapshots`] with.
+//! quiesces and renews serves [`crate::Snapshots`] with.
 //!
 //! ```text
-//!   quiesce(parent)  pause ─► pin(parent) ─► resume        tenant code held only here
+//!   quiesce(parent)  pause ─► walk(parent) ─► resume       tenant code held only here
 //!   publish(q, id)   changes ─► the store ─► release(q, id)  after it runs on
 //!   take(id)         quiesce(last) ─► publish
 //!   restore(ref)   restore_from(ref, the store)
@@ -41,12 +41,12 @@ mod volume;
 
 pub use self::bounded::Bounded;
 pub use self::restore::restore_workspace;
-pub use self::volume::{FREEZE_TENANT, GuestPin, GuestVolume};
+pub use self::volume::{FREEZE_TENANT, GuestQuiesce, GuestVolume};
 
 /// Where an import lands a restored tree: the whole workspace.
 const WHOLE: &str = ".";
-/// The event a pin whose release failed after its commit is logged under.
-const EVENT_RELEASE_FAILED: &str = "snapshot_pin_release_failed";
+/// The event a quiesce whose release failed after its commit is logged under.
+const EVENT_RELEASE_FAILED: &str = "snapshot_quiesce_release_failed";
 
 /// One sandbox's snapshots: the store its build was handed, if any, where
 /// its spools go, and the generation the next take is a delta on.
@@ -60,7 +60,7 @@ pub struct FileSnapshots {
 }
 
 impl FileSnapshots {
-    /// Snapshots published into `store`, each pin spooled under `spools`,
+    /// Snapshots published into `store`, each quiesce spooled under `spools`,
     /// which only the runner reaches. With no store, a sandbox still
     /// quiesces for the daemon's publication, and takes and restores nothing.
     #[must_use]
@@ -72,7 +72,7 @@ impl FileSnapshots {
         }
     }
 
-    /// Holds `sandbox`'s tenant code only for the pin against `parent`, and
+    /// Holds `sandbox`'s tenant code only for the quiesce against `parent`, and
     /// returns once it runs on.
     ///
     /// # Errors
@@ -152,7 +152,7 @@ impl FileSnapshots {
         let packed = restore::packed(sandbox, &self.spools, snapshot, source).await?;
         let agent = sandbox.agent();
         agent.renew().await?;
-        // The renewed workspace holds nothing the last take's pin saw.
+        // The renewed workspace holds nothing the last take's quiesce saw.
         *self.last() = None;
         restore::import(agent, packed).await
     }
@@ -196,7 +196,7 @@ impl FileSnapshots {
     }
 }
 
-/// Holds `sandbox` still for a pin against `parent` and returns once it runs
+/// Holds `sandbox` still for a quiesce against `parent` and returns once it runs
 /// on: through its snapshots when its engine offers them, otherwise through
 /// its guest agent's walk, spooled under `spools`.
 ///

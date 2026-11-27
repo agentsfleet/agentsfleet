@@ -2,9 +2,9 @@
 //! it, kept until a walk that read it commits.
 //!
 //! ```text
-//!   walk n drains the tracker     each thing touched is kept for pin n,
-//!                                 or for pin n + 1 while a tenant holds it
-//!   release(p, Some(generation))  everything kept for a pin up to p goes
+//!   walk n drains the tracker     each thing touched is kept for quiesce n,
+//!                                 or for quiesce n + 1 while a tenant holds it
+//!   release(p, Some(generation))  everything kept for a quiesce up to p goes
 //!   release(p, None)              all of it stays for the next walk
 //! ```
 //!
@@ -62,7 +62,7 @@ pub enum Whole {
     TrackerFailed,
     /// The tenant's environment was ended and built again.
     Renewed,
-    /// A pin committed after a later one had.
+    /// A quiesce committed after a later one had.
     Unordered,
     /// The clock stands before the committed walk's tick.
     ClockBack,
@@ -110,7 +110,7 @@ pub(crate) enum Touch {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Mark {
     pub(crate) bound: bool,
-    /// The first pin whose commit lets it go.
+    /// The first quiesce whose commit lets it go.
     until: u64,
 }
 
@@ -118,31 +118,31 @@ pub(crate) struct Mark {
 #[derive(Debug, Default)]
 pub(crate) struct Touches {
     pub(crate) kept: BTreeMap<Touch, Mark>,
-    /// The first pin whose commit makes the record whole again, and why it
+    /// The first quiesce whose commit makes the record whole again, and why it
     /// is not.
     lost: Option<(u64, Whole)>,
-    /// The newest pin committed.
+    /// The newest quiesce committed.
     newest: Option<u64>,
 }
 
 impl Touches {
-    /// Keeps what pin `pin`'s walk drained.
-    pub(crate) fn take(&mut self, pin: u64, drained: Tracked) {
+    /// Keeps what quiesce `quiesce`'s walk drained.
+    pub(crate) fn take(&mut self, quiesce: u64, drained: Tracked) {
         let touched = match drained {
             Tracked::Touched(touched) => touched,
-            Tracked::Lost(why) => return self.lose(pin, why),
+            Tracked::Lost(why) => return self.lose(quiesce, why),
         };
         for one in touched {
             let mark = Mark {
                 bound: one.bound,
-                until: pin.saturating_add(u64::from(one.held)),
+                until: quiesce.saturating_add(u64::from(one.held)),
             };
             if let Some(inode) = one.inode {
                 self.keep(Touch::Inode(inode), mark);
             }
             match one.path {
                 Some(path) if inside(&path) => self.keep(Touch::Path(path), mark),
-                Some(_outside) => self.lose(pin, Whole::TrackerFailed),
+                Some(_outside) => self.lose(quiesce, Whole::TrackerFailed),
                 None => {}
             }
         }
@@ -154,7 +154,7 @@ impl Touches {
         kept.until = kept.until.max(mark.until);
     }
 
-    /// The record is not whole until a pin numbered `from` or later commits.
+    /// The record is not whole until a quiesce numbered `from` or later commits.
     pub(crate) fn lose(&mut self, from: u64, why: Whole) {
         if self.lost.is_none_or(|(until, _)| until <= from) {
             self.lost = Some((from, why));
@@ -166,18 +166,18 @@ impl Touches {
         self.lost.map(|(_, why)| why)
     }
 
-    /// Pin `pin` committed: what its walk read goes. `next` is the number
+    /// Quiesce `quiesce` committed: what its walk read goes. `next` is the number
     /// the next walk takes, so a commit behind a newer one loses the record
     /// until a walk still to come commits.
-    pub(crate) fn commit(&mut self, pin: u64, next: u64) {
-        self.kept.retain(|_, mark| mark.until > pin);
-        if self.lost.is_some_and(|(until, _)| until <= pin) {
+    pub(crate) fn commit(&mut self, quiesce: u64, next: u64) {
+        self.kept.retain(|_, mark| mark.until > quiesce);
+        if self.lost.is_some_and(|(until, _)| until <= quiesce) {
             self.lost = None;
         }
-        if self.newest.is_some_and(|newest| newest > pin) {
+        if self.newest.is_some_and(|newest| newest > quiesce) {
             self.lose(next, Whole::Unordered);
         }
-        self.newest = self.newest.max(Some(pin));
+        self.newest = self.newest.max(Some(quiesce));
     }
 }
 

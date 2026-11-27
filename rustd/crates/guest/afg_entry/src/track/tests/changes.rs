@@ -7,7 +7,7 @@ use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use af_guest_wire::protocol::MAX_FRAME_BYTES;
-use af_guest_wire::tree::{PinWalk, Pins};
+use af_guest_wire::tree::{QuiesceWalk, Quiesces};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use proptest::prelude::*;
@@ -86,7 +86,7 @@ fn make(root: &Path, change: &Change) {
 
 /// What two walks of one tree must agree on: everything but how many
 /// entries each read, and why.
-fn answer(walked: &PinWalk) -> (bool, &[PathBuf], &[String], u64) {
+fn answer(walked: &QuiesceWalk) -> (bool, &[PathBuf], &[String], u64) {
     (
         walked.delta,
         &walked.roots,
@@ -124,13 +124,13 @@ proptest! {
             make(&watched.workspace, change);
         }
         std::thread::sleep(PAST_A_TICK);
-        let (mut whole, mut tracked) = (Pins::default(), Pins::default());
+        let (mut whole, mut tracked) = (Quiesces::default(), Quiesces::default());
         let every = whole.walk(&dir, None, MAX_FRAME_BYTES).unwrap();
         let only = tracked
             .walk_tracked(&dir, None, MAX_FRAME_BYTES, &watched.watch)
             .unwrap();
-        whole.release(every.pin, Some("g0")).unwrap();
-        tracked.release(only.pin, Some("g0")).unwrap();
+        whole.release(every.quiesce, Some("g0")).unwrap();
+        tracked.release(only.quiesce, Some("g0")).unwrap();
         let mut parent = "g0".to_owned();
         for (number, (changes, commits)) in saves.iter().enumerate() {
             for change in changes {
@@ -144,8 +144,8 @@ proptest! {
             prop_assert_eq!(only.whole, None, "the walk read only what was reported");
             prop_assert_eq!(answer(&only), answer(&every));
             let generation = commits.then(|| format!("g{}", number + 1));
-            whole.release(every.pin, generation.as_deref()).unwrap();
-            tracked.release(only.pin, generation.as_deref()).unwrap();
+            whole.release(every.quiesce, generation.as_deref()).unwrap();
+            tracked.release(only.quiesce, generation.as_deref()).unwrap();
             parent = generation.unwrap_or(parent);
         }
     }

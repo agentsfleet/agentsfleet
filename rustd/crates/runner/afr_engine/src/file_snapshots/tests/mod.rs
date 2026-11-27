@@ -11,7 +11,7 @@ use af_wire::runner::SandboxEngine;
 use self::guest::{Fault, Guest, Node};
 use super::volume::GuestVolume;
 use super::{FREEZE_TENANT, FileSnapshots, quiesce_workspace};
-use crate::engine::volume::{Quiesced as _, WorkspaceVolume as _, pin_paused};
+use crate::engine::volume::{Quiesced as _, WorkspaceVolume as _, quiesce_paused};
 use crate::engine::{EgressPlan, Generation, Limits, ParkMode, Sandbox, SandboxState};
 use crate::engine::{Environment, Root, SnapshotFormat, SnapshotRef, fresh_sandbox_id};
 use crate::error::SnapshotRefusal;
@@ -50,7 +50,7 @@ fn snapshots(store: &Arc<MemoryStore>) -> (FileSnapshots, tempfile::TempDir) {
     (snapshots, spools)
 }
 
-/// A take holds tenant code only for the pin and publishes every entry; a
+/// A take holds tenant code only for the quiesce and publishes every entry; a
 /// restore renews the workspace and lands each saved name, a second name
 /// as a file of its own, and nothing written after the take.
 #[tokio::test]
@@ -160,7 +160,7 @@ async fn test_a_forgotten_snapshot_is_refused_and_the_next_take_is_whole() {
     assert_eq!(guest.held().walked.last(), Some(&None));
 }
 
-/// A pause the guest refuses, a pin streamed past the granted disk and a
+/// A pause the guest refuses, a quiesce streamed past the granted disk and a
 /// publication the store refuses each fail the take, and name nothing; a
 /// release the guest refuses after a commit costs only the next delta.
 #[tokio::test]
@@ -196,18 +196,18 @@ async fn test_a_take_that_fails_names_nothing() {
     assert!(held.is_ok(), "{held:?}");
 }
 
-/// A pin states the work its pause did: the entries the walk read.
+/// A quiesce states the work its pause did: the entries the walk read.
 #[tokio::test]
-async fn test_a_pin_states_the_work_its_pause_did() {
+async fn test_a_quiesce_states_the_work_its_pause_did() {
     let guest = Guest::default();
     guest.put("a", file(b"a", false));
     guest.put("b", Node::Directory);
     let spools = tempfile::tempdir().unwrap();
     let volume = GuestVolume::new(&guest, spools.path());
 
-    let pin = pin_paused(&volume, None).await.unwrap();
-    let work = volume.paused_work(&pin);
-    volume.release(pin, None).await.unwrap();
+    let quiesce = quiesce_paused(&volume, None).await.unwrap();
+    let work = volume.paused_work(&quiesce);
+    volume.release(quiesce, None).await.unwrap();
     let held = crate::engine::volume::quiesce(&volume, None).await.unwrap();
     let told = format!("{held:?}");
     Box::new(held).release(None).await.unwrap();
@@ -215,7 +215,7 @@ async fn test_a_pin_states_the_work_its_pause_did() {
     assert_eq!(work.entries, 2);
     assert_eq!(
         told, "QuiescedVolume { .. }",
-        "a pin tells no tenant content"
+        "a quiesce tells no tenant content"
     );
 }
 

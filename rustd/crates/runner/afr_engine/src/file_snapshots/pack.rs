@@ -1,8 +1,8 @@
-//! A pin's tar stream read as the changes a store publishes, and a saved tree
+//! A quiesce's tar stream read as the changes a store publishes, and a saved tree
 //! packed back into the tar stream a guest agent's import takes.
 //!
 //! ```text
-//!   pin spool ─► entries in stream order, each file's chunks after it
+//!   quiesce spool ─► entries in stream order, each file's chunks after it
 //!   saved tree ─► directory · link · file (its objects read in order) ─► spool
 //! ```
 //!

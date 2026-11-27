@@ -1,7 +1,7 @@
 //! Trees crossing in chunks: each import spooled on the workspace disk under
 //! a number, each export packed as it is read, its chunks on the blocking
-//! pool. A save's pin walk is an export of what changed since the last
-//! committed pin.
+//! pool. A save's quiesce walk is an export of what changed since the last
+//! committed quiesce.
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -17,11 +17,11 @@ use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::{
     ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
     METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_PIN_RELEASE, METHOD_PIN_WALK, METHOD_TRANSFER_DROP,
-    PinReleaseParams, PinWalkParams, PinWalked, TransferOpened, TransferParams,
+    METHOD_IMPORT_WRITE, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP,
+    QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, TransferOpened, TransferParams,
     transfer_chunk_bytes,
 };
-use af_guest_wire::tree::{PinWalk, Whole};
+use af_guest_wire::tree::{QuiesceWalk, Whole};
 
 /// A transfer the session does not hold: never opened, finished, or given up.
 const DETAIL_NO_TRANSFER: &str = "no transfer with that identifier";
@@ -60,8 +60,8 @@ impl Session {
             METHOD_IMPORT_COMMIT => self.commit_import(id, params(request)),
             METHOD_EXPORT_OPEN => self.open_export(id, params(request)),
             METHOD_EXPORT_READ => self.read_export(id, params(request)),
-            METHOD_PIN_WALK => self.pin_walk(id, params(request)),
-            METHOD_PIN_RELEASE => self.pin_release(id, params(request)),
+            METHOD_QUIESCE_WALK => self.quiesce_walk(id, params(request)),
+            METHOD_QUIESCE_RELEASE => self.quiesce_release(id, params(request)),
             METHOD_TRANSFER_DROP => {
                 let dropped = params(request).and_then(|forget: TransferParams| {
                     self.transfers
@@ -181,23 +181,24 @@ impl Session {
         }
     }
 
-    /// Walks the workspace for a save's pin and holds the export of what
+    /// Walks the workspace for a save's quiesce and holds the export of what
     /// changed under a number of its own, answered with the walk; the export
     /// is read as `fs/export_read` reads one. The walk runs on the blocking
     /// pool; one that fails forgets its export.
-    fn pin_walk(&mut self, id: Id<'static>, params: Result<PinWalkParams>) {
+    fn quiesce_walk(&mut self, id: Id<'static>, params: Result<QuiesceWalkParams>) {
         let walk = match params {
             Ok(walk) => walk,
-            Err(failure) => return self.answer::<PinWalked>(id, Err(failure)),
+            Err(failure) => return self.answer::<QuiesceWalked>(id, Err(failure)),
         };
         let (sender, chunks) = sync_channel(1);
         let stream = Arc::new(Mutex::new(Exporting { chunks, offset: 0 }));
         let transfer_id = self.hold(Transfer::Export { stream });
-        let (pins, frame_bytes) = (Arc::clone(&self.pins), self.sizes.max_frame_bytes);
+        let (quiesces, frame_bytes) = (Arc::clone(&self.quiesces), self.sizes.max_frame_bytes);
         let tracker = self.tracker.clone();
         self.blocking(id, move |workspace| {
             let parent = walk.parent.as_deref();
-            let walked = workspace.pin_walk(&pins, tracker.as_deref(), parent, frame_bytes, sender);
+            let walked =
+                workspace.quiesce_walk(&quiesces, tracker.as_deref(), parent, frame_bytes, sender);
             match walked {
                 Ok(walked) => {
                     said(&walked);
@@ -208,15 +209,20 @@ impl Session {
         });
     }
 
-    /// Ends a pin, keeping its identities when it names the generation the
+    /// Ends a quiesce, keeping its identities when it names the generation the
     /// daemon committed from it.
-    fn pin_release(&mut self, id: Id<'static>, params: Result<PinReleaseParams>) {
-        let pins = Arc::clone(&self.pins);
-        self.on_files(id, params, move |_workspace, release: PinReleaseParams| {
-            pins.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .release(release.pin, release.generation.as_deref())
-        });
+    fn quiesce_release(&mut self, id: Id<'static>, params: Result<QuiesceReleaseParams>) {
+        let quiesces = Arc::clone(&self.quiesces);
+        self.on_files(
+            id,
+            params,
+            move |_workspace, release: QuiesceReleaseParams| {
+                quiesces
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .release(release.quiesce, release.generation.as_deref())
+            },
+        );
     }
 
     /// The spool of import `transfer_id`.
@@ -230,7 +236,7 @@ impl Session {
 
 /// Logs how a save's walk read the workspace: only what was touched since
 /// the last committed one, or every entry and why.
-fn said(walked: &PinWalk) {
+fn said(walked: &QuiesceWalk) {
     let (entries, changed_bytes) = (walked.entries, walked.changed_bytes);
     match walked.whole.map(Whole::as_str) {
         None => {
@@ -244,10 +250,10 @@ fn said(walked: &PinWalk) {
     }
 }
 
-/// A pin's walk as its answer names it, its export held as `transfer_id`.
-fn answered(walked: PinWalk, transfer_id: u64) -> PinWalked {
-    PinWalked {
-        pin: walked.pin,
+/// A quiesce's walk as its answer names it, its export held as `transfer_id`.
+fn answered(walked: QuiesceWalk, transfer_id: u64) -> QuiesceWalked {
+    QuiesceWalked {
+        quiesce: walked.quiesce,
         transfer_id,
         delta: walked.delta,
         removed: walked.removed,
