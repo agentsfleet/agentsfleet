@@ -25,7 +25,7 @@ use af_core::error_code::{self, ErrorCode};
 pub mod detail;
 mod raise;
 
-pub(crate) use self::raise::{query, row_malformed};
+pub(crate) use self::raise::{absent, invalid, query, row_malformed, stored};
 
 /// The result every fallible function in this crate returns.
 ///
@@ -41,45 +41,13 @@ af_core::error_shell!(
     pub struct Error(ErrorKind);
 );
 
-/// What actually went wrong. Crate-visible so a raise site can name the variant.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum ErrorKind {
-    #[error("the datastore backing the fleet lifecycle would not answer")]
-    Datastore {
-        #[source]
-        source: afd_db::Error,
-    },
-
-    #[error("statement failed during {context}")]
-    Query {
-        context: &'static str,
-        #[source]
-        source: sqlx::Error,
-    },
-
-    #[error("fleet.fleets.{column} holds {stored}, which this build does not know")]
-    RowMalformed {
-        column: &'static str,
-        /// The stored bytes, so the log names what a newer daemon wrote.
-        stored: Box<str>,
-    },
-
-    #[error("no fleet with that id lives in this workspace")]
-    NotFound,
-
-    /// The purge found a schedule still on the fleet, so the scheduler may
-    /// still hold its registration.
-    ///
-    /// Refused rather than cascaded: a registration whose row is gone keeps
-    /// firing at a fleet nobody can find. The caller removes the fleet's
-    /// schedules upstream first; a row here is one it could not remove, or
-    /// one written since, and a repeated delete removes it.
-    #[error("the fleet still holds a schedule the scheduler may have registered")]
-    SchedulesRegistered,
-}
+mod kind;
+pub(crate) use self::kind::ErrorKind;
 
 /// The state a refused purge names: the fleet's delete stopped part way.
 const STATE_DELETING: &str = "deleting";
+/// The state an archived fleet's refusal names: the fleet's stored status.
+const STATE_ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 
 impl Error {
     /// The code and the sentence, decided together — see the module note.
@@ -89,10 +57,10 @@ impl Error {
                 error_code::INTERNAL_DB_UNAVAILABLE,
                 detail::DATABASE_UNAVAILABLE,
             ),
-            // Two internal failures, one fixed sentence: a failed statement and
-            // an unreadable row are this process's problem, and naming which
-            // would leak the cause to whoever provoked it.
-            ErrorKind::Query { .. } | ErrorKind::RowMalformed { .. } => {
+            // Three internal failures, one fixed sentence: a failed statement
+            // and an unreadable row are this process's problem, and naming
+            // which would leak the cause to whoever provoked it.
+            ErrorKind::Query { .. } | ErrorKind::RowMalformed { .. } | ErrorKind::Stored { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             ErrorKind::NotFound => (error_code::AGENTSFLEET_NOT_FOUND, detail::NOT_FOUND),
@@ -100,6 +68,26 @@ impl Error {
                 error_code::SCHEDULE_STILL_REGISTERED,
                 detail::SCHEDULES_REGISTERED,
             ),
+            ErrorKind::Archived => (error_code::AGENTSFLEET_ARCHIVED, detail::ARCHIVED),
+            ErrorKind::Invalid { detail } => (error_code::INVALID_REQUEST, detail),
+            ErrorKind::Validation { .. } | ErrorKind::Name { .. } => {
+                (error_code::INVALID_REQUEST, detail::OUT_OF_BOUNDS)
+            }
+            // A sibling store's refusal keeps the code and sentence it chose.
+            ErrorKind::Credential { source } => (source.code(), source.detail()),
+            ErrorKind::TurnWrite { source } => (source.code(), titled(source.code())),
+            ErrorKind::Approval { source } => (source.code(), titled(source.code())),
+            ErrorKind::Triggers { source } => (source.code(), source.detail()),
+            ErrorKind::Hidden => titled_answer(error_code::AUTH_FORBIDDEN),
+            ErrorKind::NameExists => titled_answer(error_code::AGENTSFLEET_NAME_EXISTS),
+            ErrorKind::Stale { .. } => titled_answer(error_code::FLEET_STALE),
+            ErrorKind::Precondition => titled_answer(error_code::FLEET_PRECONDITION),
+            ErrorKind::Replay => titled_answer(error_code::FLEET_REPLAY),
+            ErrorKind::Gone => titled_answer(error_code::FLEET_GONE),
+            ErrorKind::Model => titled_answer(error_code::FLEET_MODEL),
+            ErrorKind::Identifier { .. } | ErrorKind::Entropy { .. } => {
+                titled_answer(error_code::INTERNAL_OPERATION_FAILED)
+            }
         }
     }
 
@@ -122,16 +110,15 @@ impl Error {
     /// caller's to correct (RULE ECL).
     #[must_use]
     pub fn is_datastore_unavailable(&self) -> bool {
-        // Every variant is named rather than falling through a catch-all: a
-        // future datastore-backed kind would otherwise classify itself as a
-        // 500 in silence, where here it is a compile error until somebody
-        // decides. `answer()` above is exhaustive for the same reason.
-        match &self.inner.kind {
-            ErrorKind::Datastore { .. } => true,
-            ErrorKind::Query { .. }
-            | ErrorKind::RowMalformed { .. }
-            | ErrorKind::NotFound
-            | ErrorKind::SchedulesRegistered => false,
+        self.code() == error_code::INTERNAL_DB_UNAVAILABLE
+    }
+
+    /// The current tag a precondition refusal carries.
+    #[must_use]
+    pub fn etag(&self) -> Option<&str> {
+        match self.kind() {
+            ErrorKind::Stale { etag } => Some(etag),
+            _ => None,
         }
     }
 
@@ -140,13 +127,26 @@ impl Error {
     pub const fn current_state(&self) -> Option<&'static str> {
         match self.kind() {
             ErrorKind::SchedulesRegistered => Some(STATE_DELETING),
-            ErrorKind::Datastore { .. }
-            | ErrorKind::Query { .. }
-            | ErrorKind::RowMalformed { .. }
-            | ErrorKind::NotFound => None,
+            ErrorKind::Archived => Some(STATE_ARCHIVED),
+            ErrorKind::Replay => Some("accepted"),
+            ErrorKind::NameExists => Some("name_exists"),
+            ErrorKind::Model => Some("unavailable"),
+            _ => None,
         }
     }
 }
 
+/// A code answered with its problem entry's own title.
+fn titled_answer(code: ErrorCode) -> (ErrorCode, &'static str) {
+    (code, titled(code))
+}
+
+/// The title `code`'s problem entry gives.
+fn titled(code: ErrorCode) -> &'static str {
+    af_core::problem::Problem::of(code).title()
+}
+
+#[cfg(test)]
+mod answer_tests;
 #[cfg(test)]
 mod tests;

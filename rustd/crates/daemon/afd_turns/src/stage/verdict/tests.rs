@@ -1,6 +1,6 @@
 //! The refusal order `decide` names, one fact set at a time.
 
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use super::{Answer, Bound, decide};
 use crate::Error;

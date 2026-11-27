@@ -19,7 +19,7 @@ use afd_turns::view::History;
 use afd_turns::view::stop::{Stop, hold_thread, stop_on};
 use sqlx::Connection as _;
 
-use crate::lane::{LOCK_FLEET, Lane, Window};
+use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane, Window};
 
 const APPROVER: &str = "human:approver";
 
@@ -212,7 +212,10 @@ async fn a_fleet_delete_finishes_against_a_resolution_and_a_stop() {
             "stopping={stopping}: the contender queues behind the delete"
         );
         let deleted = async {
-            afd_fleet_lifecycle::delete_locked(&mut deleting, &lane.workspace, &lane.fleet)
+            sqlx::query(DELETE_FLEET)
+                .bind(&lane.fleet)
+                .bind(&lane.workspace)
+                .fetch_one(&mut *deleting)
                 .await
                 .map_err(|error| format!("{error:?}"))?;
             deleting

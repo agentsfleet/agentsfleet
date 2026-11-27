@@ -19,7 +19,7 @@ async fn staging_admits_on_an_archived_fleet() -> Fallible {
         .ok_or("an archived fleet takes no runnable send")?;
     assert_eq!(
         refused.not_runnable(),
-        Some(afd_fleet_lifecycle::FleetStatus::Archived)
+        Some(afd_state::FleetStatus::Archived)
     );
     let staged_key = mint_id();
     let prepared = turns
@@ -113,7 +113,7 @@ async fn an_archived_fleet_refusal_counts_no_turn() -> Fallible {
         .ok_or("the lane's fleet is archived")?;
     assert_eq!(
         refused.not_runnable(),
-        Some(afd_fleet_lifecycle::FleetStatus::Archived)
+        Some(afd_state::FleetStatus::Archived)
     );
     let refusal_lines = capture
         .events()

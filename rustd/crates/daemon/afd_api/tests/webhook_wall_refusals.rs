@@ -31,7 +31,7 @@ use self::harness::webhook as signed;
 use self::harness::{Fleet, Scripted, refusal_code, send_with_headers};
 use af_core::error_code;
 use af_webhook::Scheme;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use http::{Method, StatusCode};
 
 /// A failed run — a delivery that WOULD wake the fleet if it proved itself.

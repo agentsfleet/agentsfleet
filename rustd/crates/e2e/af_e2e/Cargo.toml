@@ -79,7 +79,8 @@ afd_fleet_lifecycle.workspace = true
 afd_gate.workspace = true
 afd_identity.workspace = true
 afd_runner.workspace = true
-afd_setup.workspace = true
+# The trigger rows a fixture fleet is installed with.
+afd_ingress.workspace = true
 afd_state.workspace = true
 afd_tenant.workspace = true
 afd_turns.workspace = true

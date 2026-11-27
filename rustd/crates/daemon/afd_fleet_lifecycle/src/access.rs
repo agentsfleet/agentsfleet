@@ -11,7 +11,9 @@ use af_core::id::Uuid7;
 use afd_api_wire::grant::status::APPROVED;
 
 use crate::error::{self, Result};
-use crate::{FleetStatus, Fleets, sql};
+use afd_state::FleetStatus;
+
+use crate::{Fleets, sql};
 
 /// What the access read was doing, for the operator's log line.
 const CONTEXT_ACCESS: &str = "read secret access by fleet";

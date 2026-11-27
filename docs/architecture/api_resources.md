@@ -90,7 +90,7 @@ Sending the same body with the same `operation_id` again answers `200` with the 
 | Retry keys | `POST W/fleets` and `POST F/messages` take the key only as the body's `operation_id` |
 
 A create's receipt is scoped to the workspace and the person, and authorization runs before replay.
-The same key with another body is `409 UZ-SETUP-005`, and a repeat after that fleet was deleted is `410 UZ-SETUP-013`.
+The same key with another body is `409 UZ-AGT-029`, and a repeat after that fleet was deleted is `410 UZ-AGT-031`.
 The receipt holds for `[setup] replay_window_hours`, 24 hours by default ([configuration](./config_reference.md)).
 
 Every message is 1 to 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`); a longer one is refused `UZ-REQ-004`.
@@ -134,7 +134,7 @@ A schedule's `source` is `api` for a person's schedule and `fleet` for one the f
 | `GET W/fleets` | paging; optional `?name=` | 200 page of `FleetSummary` | INPUT, CURSOR, AUTH, DEPENDENCY |
 
 `POST W/fleets` writes the fleet, its thread and its first turn in one transaction.
-With no usable model it answers `409 UZ-SETUP-008` and writes nothing.
+With no usable model it answers `409 UZ-AGT-030` and writes nothing.
 [Data flow](./data_flow.md) owns the create transaction and its recovery.
 
 `W/secrets`, `W/turns`, `W/turns/stream` and `W/approvals` also stand.
@@ -202,13 +202,13 @@ A 409 adds `current_state`, and a 412 adds the current `etag`.
 | AUTH | `UZ-AUTH-002` / `UZ-AUTH-022` | 401 / 403 | invalid authentication, or a missing scope |
 | PERSON | `UZ-AUTH-001` | 403 | an API key on a write that needs a signed-in person |
 | INPUT | `UZ-REQ-001` / `UZ-UUIDV7-009` | 400 | bad body, bound or unknown field; a bad path UUIDv7 |
-| STATE | `UZ-SETUP-002` | 409 | wrong lifecycle state, such as a schedule being deleted |
-| STALE | `UZ-SETUP-003` | 412 | the `If-Match` tag is stale |
-| PRECONDITION | `UZ-SETUP-004` | 428 | `If-Match` is missing; read the resource first |
-| REPLAY | `UZ-SETUP-005` | 409 | a create key reused with another body or person |
-| MODEL | `UZ-SETUP-008` | 409 | no usable model; nothing is written |
-| CURSOR | `UZ-SETUP-011` | 400 | a cursor that is malformed or bound to another query |
-| GONE | `UZ-SETUP-013` | 410 | the fleet a create key made was deleted |
+| STATE | `UZ-AGT-026` | 409 | wrong lifecycle state, such as a schedule being deleted |
+| STALE | `UZ-AGT-027` | 412 | the `If-Match` tag is stale |
+| PRECONDITION | `UZ-AGT-028` | 428 | `If-Match` is missing; read the resource first |
+| REPLAY | `UZ-AGT-029` | 409 | a create key reused with another body or person |
+| MODEL | `UZ-AGT-030` | 409 | no usable model; nothing is written |
+| CURSOR | `UZ-MODELS-005` | 400 | a cursor that is malformed or bound to another query |
+| GONE | `UZ-AGT-031` | 410 | the fleet a create key made was deleted |
 | NAME | `UZ-AGT-006` | 409 | the name is taken in the workspace |
 | TASK | `UZ-DT-001` / `003` / `004` / `005` / `013` | 404 / 409 / 409 / 429 / 412 | finished or foreign task; second plan; source not a person's message; unfinished-task cap; stale tag |
 | DEPENDENCY | `UZ-INTERNAL-001` | 503 | a required datastore is unavailable |

@@ -109,7 +109,7 @@ async fn refusals(
     )
     .await;
     assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
-    assert_eq!(crate::harness::code_of(missing).await, "UZ-SETUP-004");
+    assert_eq!(crate::harness::code_of(missing).await, "UZ-AGT-028");
     for invalid in ["*", "W/\"weak\"", "\"stale\"", "\"a\", \"b\""] {
         let response = send_with_headers(
             router,

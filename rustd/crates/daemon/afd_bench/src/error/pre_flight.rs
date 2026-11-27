@@ -68,7 +68,7 @@ impl Error {
             | ErrorKind::IdentifierRefused { .. }
             | ErrorKind::CeilingRefused { .. }
             | ErrorKind::RunUnreadable { .. }
-            | ErrorKind::SetupPathFaulted { .. }
+            | ErrorKind::CreatePathFaulted { .. }
             | ErrorKind::SamplerUnavailable { .. }
             | ErrorKind::LiveSetFaulted { .. }
             | ErrorKind::NothingIssued { .. }

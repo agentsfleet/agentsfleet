@@ -17,7 +17,9 @@ use {tokio as _, tracing_subscriber as _};
 
 pub mod credentials;
 pub mod error;
+mod fleet;
 pub mod sql;
 
 pub use self::credentials::Credentials;
 pub use self::error::Result;
+pub use self::fleet::FleetStatus;

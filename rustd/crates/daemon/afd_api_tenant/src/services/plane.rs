@@ -143,7 +143,7 @@ pub trait TenantPlane: Shared {
 
     /// A fleet's create from its first message, its read, change and delete,
     /// its trigger rows and the workspace's model choices.
-    fn creations(&self) -> &afd_setup::Creations;
+    fn creations(&self) -> &afd_fleet_lifecycle::Creations;
 
     /// The workspace whose vault holds this deployment's own platform secrets,
     /// or `None` for a deployment that configured none: every surface that

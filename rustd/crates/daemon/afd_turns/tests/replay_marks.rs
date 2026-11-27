@@ -21,7 +21,7 @@ use af_core::test_util::trace::{Capture, install_subscriber};
 const SEEDED_AT: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
 /// The status that keeps every run path off the fixture fleet.
-const FLEET_ARCHIVED: &str = afd_fleet_lifecycle::FleetStatus::Archived.as_str();
+const FLEET_ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 
 /// The line a lost notification is logged under.
 const RING_FAILED: &str = "turn_wake_ring_failed";

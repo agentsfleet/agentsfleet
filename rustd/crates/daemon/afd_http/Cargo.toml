@@ -26,7 +26,6 @@ hex.workspace = true
 afd_admin.workspace = true
 afd_approval.workspace = true
 afd_auth.workspace = true
-afd_setup.workspace = true
 afd_billing.workspace = true
 afd_credential.workspace = true
 afd_connector.workspace = true
@@ -38,6 +37,7 @@ afd_turns.workspace = true
 afd_db.workspace = true
 afd_fleet.workspace = true
 afd_fleet_lifecycle.workspace = true
+afd_state.workspace = true
 afd_fleet_ops.workspace = true
 af_fleet_runtime.workspace = true
 # The text ceiling every text-carrying body is sized from.

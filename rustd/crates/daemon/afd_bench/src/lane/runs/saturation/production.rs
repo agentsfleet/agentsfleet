@@ -19,8 +19,8 @@ use af_wire::{
     run::TaggedRun,
     usage::RequestLines,
 };
+use afd_fleet_lifecycle::Creations;
 use afd_gateway::{Gateway, test_util::RunnerConnection};
-use afd_setup::Creations;
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;

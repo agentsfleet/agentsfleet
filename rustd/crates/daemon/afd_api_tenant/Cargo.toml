@@ -35,7 +35,6 @@ afd_cron.workspace = true
 afd_connector.workspace = true
 afd_approval.workspace = true
 afd_auth.workspace = true
-afd_setup.workspace = true
 afd_billing.workspace = true
 # The tenant's provider selection: the row the Models page reads and writes.
 afd_credential.workspace = true
@@ -49,6 +48,8 @@ afd_turns.workspace = true
 # Native task ownership and keyset values used by fleet task reads.
 afd_fleet.workspace = true
 afd_fleet_lifecycle.workspace = true
+# The fleet status a steer refuses an archived fleet by.
+afd_state.workspace = true
 af_fleet_runtime.workspace = true
 afd_http.workspace = true
 # The memory page's view, boundary and row, read by the memory routes.

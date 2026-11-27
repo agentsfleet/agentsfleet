@@ -115,10 +115,10 @@ pub(crate) enum ErrorKind {
         #[source]
         source: af_context::Error,
     },
-    #[error("the setup run could not complete")]
-    Setup {
+    #[error("the fleet's trigger rows could not be read or written")]
+    Triggers {
         #[source]
-        source: afd_setup::Error,
+        source: afd_ingress::Error,
     },
     #[error("the datastore backing the runner plane would not answer")]
     Datastore {

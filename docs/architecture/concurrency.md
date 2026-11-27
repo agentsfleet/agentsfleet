@@ -174,7 +174,7 @@ A fleet's writers take the fleet `KEY SHARE`, then the thread, then turns, runs 
 | Run issue | Fleet `KEY SHARE`, runner, thread, head turn `FOR SHARE` at the fence | `afd_fleet`'s `run/sql/run/insert_run_with_turn.sql` |
 | Fold retry | Fleet `KEY SHARE`, thread `NO KEY UPDATE`, run `FOR SHARE`, the folded turns | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
 | Gate answer | Fleet `KEY SHARE`, thread `NO KEY UPDATE`, gate, turns | `afd_approval`'s `sql/resolve_gate.sql` |
-| Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_setup`'s `creation/sql/lock.sql` |
+| Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_fleet_lifecycle`'s `creation/sql/lock.sql` |
 | Fleet delete | Fleet `FOR UPDATE`, then a cascade to gates and thread | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
 | Assignment | Runner row, thread, earlier run, head turn | `afd_fleet`'s `run/sql/run/assign_turn_head.sql` |
 | Renewal batch | Runner `FOR SHARE`, then each run's thread and row in fleet order | `afd_fleet`'s `run/renew/batch/` |

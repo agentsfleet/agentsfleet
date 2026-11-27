@@ -21,7 +21,7 @@ pub(super) struct Common {
     pub(super) github_client: reqwest::Client,
     pub(super) turns: Turns,
     pub(super) biller: Arc<dyn Biller>,
-    pub(super) creations: afd_setup::Creations,
+    pub(super) creations: afd_fleet_lifecycle::Creations,
 }
 
 impl Common {
@@ -47,10 +47,13 @@ impl Common {
             })
             .with_notice_fanout(tuning.server.max_live_activity_notices);
         let biller = crate::billing::biller(parts.database.clone());
-        let creations =
-            afd_setup::Creations::new(parts.database.clone(), Entropy::new(), turns.clone())
-                .with_tuning(setup_tuning(tuning.setup))
-                .with_list_page(pages(&tuning.api).list);
+        let creations = afd_fleet_lifecycle::Creations::new(
+            parts.database.clone(),
+            Entropy::new(),
+            turns.clone(),
+        )
+        .with_tuning(setup_tuning(tuning.setup))
+        .with_list_page(pages(&tuning.api).list);
         Self {
             providers,
             github_client,
@@ -223,8 +226,10 @@ pub(super) const fn pages(api: &crate::config::tuning::ApiTuning) -> afd_http::p
 }
 
 /// A fleet create's settings from the deployment file's `[setup]`.
-fn setup_tuning(setup: crate::config::tuning::SetupTuning) -> afd_setup::tuning::SetupTuning {
-    afd_setup::tuning::SetupTuning {
+fn setup_tuning(
+    setup: crate::config::tuning::SetupTuning,
+) -> afd_fleet_lifecycle::tuning::FleetTuning {
+    afd_fleet_lifecycle::tuning::FleetTuning {
         replay_window: std::time::Duration::from_secs(u64::from(setup.replay_window_hours) * 3_600),
     }
 }

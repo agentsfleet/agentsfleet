@@ -1,8 +1,8 @@
 //! Shared request parsing and refusal rendering for every API plane.
 
 pub mod encoding;
-mod setup;
-pub use setup::setup_refusal;
+mod fleet_refusal;
+pub use fleet_refusal::fleet_refusal;
 mod id_path;
 pub use self::encoding::BrokenEscape;
 pub use self::id_path::{IdPath, IdSegment};

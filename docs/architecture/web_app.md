@@ -80,7 +80,7 @@ Its suggestion buttons fill the composer with editable text from `public/fleet-s
 `/w/{workspaceId}/fleets` redirects to the first fleet, or to **New fleet** when the workspace has none.
 
 Sending calls `POST /v1/workspaces/{workspace_id}/fleets`, and the browser replaces the URL with the fleet's page.
-A refused create returns the text to the composer with **Resend** and names the code, such as `UZ-SETUP-008` when no model is usable.
+A refused create returns the text to the composer with **Resend** and names the code, such as `UZ-AGT-030` when no model is usable.
 [Data flow](./data_flow.md) owns the create transaction and its retry key.
 
 ### The fleet page

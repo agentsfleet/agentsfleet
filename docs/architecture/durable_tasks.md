@@ -98,7 +98,7 @@ An empty list, a duplicate key or a missing criterion is refused, never filled i
 
 A person edits the statements on the task panel, which sends `PATCH F/durable_tasks/{id}` with `{questions, expected_generation}` and `If-Match`.
 The edit writes new `questions` and `goal_digest` and raises the generation by one, so a decision prepared earlier is stale.
-A stale tag answers 412 `UZ-DT-013`, a missing tag 428 `UZ-SETUP-004`, and an API key 403.
+A stale tag answers 412 `UZ-DT-013`, a missing tag 428 `UZ-AGT-028`, and an API key 403.
 
 ### How a task runs
 

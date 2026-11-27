@@ -42,8 +42,8 @@ afd_credential.workspace = true
 afd_approval.workspace = true
 # The saturation shape starts its chat fleets through `Creations::create`, the
 # route's own write path, from the first-message body the route reads
-# (`afd_api_wire`), proved inside its bounds (`garde`).
-afd_setup.workspace = true
+# (`afd_api_wire`), proved inside its bounds (`garde`): `afd_fleet_lifecycle`,
+# below.
 afd_api_wire.workspace = true
 garde.workspace = true
 # The live set a wall's viewers re-read every tick, read beside the poll so the

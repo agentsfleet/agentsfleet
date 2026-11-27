@@ -113,7 +113,7 @@ async fn fleets_named_finds_an_archived_fleet_in_its_own_workspace() {
         .expect("the name read runs")
         .expect("the archived fleet is found");
     assert_eq!(found.id, fleet.as_str());
-    assert_eq!(found.status, afd_fleet_lifecycle::FleetStatus::Archived);
+    assert_eq!(found.status, afd_state::FleetStatus::Archived);
 
     let neighbour = lane.another_workspace().await;
     let elsewhere = lane

@@ -48,7 +48,7 @@ fn budget() -> tokio::time::Instant {
 }
 
 /// Opens the transaction a fleet's delete holds: the fleet's row locked
-/// `FOR UPDATE`, as `afd_setup`'s `hold_delete` locks it.
+/// `FOR UPDATE`, as `afd_fleet_lifecycle`'s `hold_delete` locks it.
 async fn hold(lane: &CronLane) -> sqlx::Transaction<'static, sqlx::Postgres> {
     let mut transaction = sqlx::Transaction::begin(lane.connection().await, None)
         .await

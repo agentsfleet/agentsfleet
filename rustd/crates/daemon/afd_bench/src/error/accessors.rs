@@ -61,7 +61,7 @@ impl Error {
             | ErrorKind::RunUnreadable { .. }
             | ErrorKind::UnknownShape { .. }
             | ErrorKind::ShapeNeedsRig { .. }
-            | ErrorKind::SetupPathFaulted { .. }
+            | ErrorKind::CreatePathFaulted { .. }
             | ErrorKind::LiveSetFaulted { .. }
             | ErrorKind::NothingIssued { .. }
             | ErrorKind::InvariantBroken { .. }

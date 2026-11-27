@@ -17,7 +17,7 @@ use af_core::id::Uuid7;
 use af_wire::trigger_verb::{TriggerAddRequest, TriggerKind, TriggerVerifier};
 use afd_fleet::run::standing::Standing;
 use afd_fleet::run::write_fence::WriteFence;
-use afd_setup::trigger::TriggerRow;
+use afd_ingress::trigger::TriggerRow;
 use serde_json::json;
 
 use crate::report_seed::{Held, held};

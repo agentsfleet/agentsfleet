@@ -274,8 +274,8 @@ pub(crate) enum ErrorKind {
     #[error("the saturation sampler's own Postgres connection would not open or answer")]
     SamplerUnavailable { source: sqlx::Error },
 
-    #[error("the setup chat path would not run")]
-    SetupPathFaulted { source: afd_setup::Error },
+    #[error("the fleet create path would not run")]
+    CreatePathFaulted { source: afd_fleet_lifecycle::Error },
 
     #[error("the fleet live set would not be read")]
     LiveSetFaulted { source: afd_fleet_lifecycle::Error },

@@ -171,7 +171,7 @@ impl TenantPlane for Fleet {
         &self.tasks
     }
 
-    fn creations(&self) -> &afd_setup::Creations {
+    fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }
 

@@ -51,7 +51,7 @@ afd_db.workspace = true
 af_fleet_runtime.workspace = true
 # `FleetStatus`, so "will this fleet take work" is asked of a type rather than
 # of a string compare this crate would own a second copy of.
-afd_fleet_lifecycle.workspace = true
+afd_state.workspace = true
 # Opening the one secret a signature is checked against.
 afd_vault.workspace = true
 # `Scheme`, so a binding resolves its provider to the SAME value the wall then
@@ -70,6 +70,8 @@ serde.workspace = true
 serde_json.workspace = true
 # The instant a channel binding's or a notice's id is minted at.
 jiff.workspace = true
+# A trigger row's `created_at` decodes through the `TIMESTAMPTZ(3)` bridge.
+jiff-sqlx.workspace = true
 # That digest is rendered lowercase hex, one spelling, so every redelivery of
 # the same body claims the same key.
 hex.workspace = true

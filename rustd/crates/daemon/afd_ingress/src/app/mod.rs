@@ -26,7 +26,7 @@
 
 use af_core::id::Uuid7;
 use af_wire::trigger_verb::TriggerKind;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use crate::binding::{Binding, StoredTrigger};
 use crate::error::{self, Result};

@@ -116,8 +116,8 @@ mod durable_task;
 mod fleet;
 mod integration;
 mod invite;
+mod lifecycle;
 mod request;
-mod setup;
 
 /// The families, in `REGISTRY` order — which is the order [`ENTRIES`] takes.
 ///
@@ -132,7 +132,7 @@ const FAMILIES: [&[Problem]; 7] = [
     fleet::FLEET,
     integration::INTEGRATION,
     invite::INVITE,
-    setup::SETUP,
+    lifecycle::LIFECYCLE,
 ];
 
 /// How many entries the families hold between them.

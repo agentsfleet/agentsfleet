@@ -5,7 +5,7 @@
 //! the ways to produce one. A reader asking "what can go wrong here" and a
 //! reader asking "where does this get raised" are looking for different things.
 
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use super::{COLUMN_STATUS, Error, ErrorKind, Result};
 
@@ -36,12 +36,21 @@ pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
 
 /// Refuses a fleet row this build cannot make sense of, naming the column.
 ///
-/// Not a default, for the reason [`afd_fleet_lifecycle::FleetStatus::parse`]
+/// Not a default, for the reason [`afd_state::FleetStatus::parse`]
 /// gives about its own half: a newer daemon's status read as `archived` here
 /// would let this one act on a state it does not understand. The delivery is
 /// refused and the column is named, so an operator has somewhere to look.
 pub(crate) fn row_unreadable(column: &'static str) -> Error {
     ErrorKind::RowUnreadable { column }.into()
+}
+
+/// A trigger row's stored kind this build cannot read. The cause keeps only
+/// serde's position and expected type, never the stored text.
+pub(crate) fn stored_trigger(source: serde_json::Error) -> Error {
+    ErrorKind::TriggerUnreadable {
+        source: af_core::json::Unreadable::from(source),
+    }
+    .into()
 }
 
 /// A fleet status as a row stores it, refused rather than defaulted — see
@@ -89,6 +98,10 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
     let config =
         af_fleet_runtime::FleetName::parse("").expect_err("an empty fleet name is refused");
     let identifier = Uuid7::parse("").expect_err("an empty identifier is refused");
+    let trigger = serde_json::from_value::<af_wire::trigger_verb::TriggerKind>(
+        serde_json::Value::from("carrier-pigeon"),
+    )
+    .expect_err("an unknown trigger kind is refused");
     let (entropy, control) = af_crypto::entropy::Entropy::new_mocked();
     control.fail_next();
     let entropy = entropy
@@ -159,6 +172,7 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         ),
         ("row unreadable status", row_unreadable(COLUMN_STATUS)),
         ("row unreadable workspace", row_unreadable(COLUMN_WORKSPACE)),
+        ("trigger unreadable", stored_trigger(trigger)),
         ("entropy", ErrorKind::Entropy { source: entropy }.into()),
         (
             "identifier",

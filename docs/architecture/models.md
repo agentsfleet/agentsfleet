@@ -30,7 +30,7 @@ Different fleets in one account can use different postures.
 | Where are prices? | Dated tiers per model | `model.platform_model_prices` |
 | What is the platform default? | A pointer to one catalogue row, plus the admin workspace holding its key | `model.platform_defaults` |
 | Where are an owner's models? | One row per `(tenant_id, workspace_id, model_name, secret_ref)` | `model.tenant_models` |
-| What does a new fleet get? | The body's `model_ref`, else the workspace's selected model | the create in `afd_setup` |
+| What does a new fleet get? | The body's `model_ref`, else the workspace's selected model | the create in `afd_fleet_lifecycle` |
 | Where does the key go? | To the runner's supervisor, outside the sandbox | `ExecutionPolicy.api_key` |
 
 ## Why it exists
@@ -162,7 +162,7 @@ Replacing a model's coding prices deletes only coding rows, so decision prices s
 
 `PATCH F` with `{model_ref}`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`, changes the model and writes one `model_changed` turn.
 The command line is `agentsfleet fleet model use <fleet> <model_ref>`, and the dashboard header's model picker sends the same `PATCH`.
-An ineligible reference is refused `409 UZ-SETUP-008` and changes nothing.
+An ineligible reference is refused `409 UZ-AGT-030` and changes nothing.
 
 ## Limits
 

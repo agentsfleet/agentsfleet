@@ -1,7 +1,7 @@
 //! The one turn statement, on whatever connection the caller holds.
 
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use sqlx::PgConnection;
 
 use super::verdict::{self, Answer, Bound};

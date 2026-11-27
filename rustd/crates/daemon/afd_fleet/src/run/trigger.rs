@@ -13,7 +13,7 @@ use af_core::id::Uuid7;
 use af_fleet_runtime::config::{WEBHOOK_SOURCE_APPROVAL, WEBHOOK_SOURCE_GITHUB, parse_triggers};
 use af_wire::trigger_verb::{TriggerAddRequest, TriggerKind};
 use afd_db::Precondition as _;
-use afd_setup::trigger::{self as store, NewTrigger, TriggerRow};
+use afd_ingress::trigger::{self as store, NewTrigger, TriggerRow};
 use serde_json::{Map, Value, json};
 use sqlx::Connection as _;
 

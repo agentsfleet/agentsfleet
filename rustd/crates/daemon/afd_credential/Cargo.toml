@@ -61,6 +61,9 @@ reqwest.workspace = true
 # A credential's bytes are wiped when the value holding them is dropped.
 zeroize.workspace = true
 serde.workspace = true
+# A model list's query is bounded on its type, under the deployment's list page.
+garde.workspace = true
+af_validate.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["json"] }
 thiserror.workspace = true

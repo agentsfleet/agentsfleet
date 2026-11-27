@@ -16,6 +16,8 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
+# The fleet chat's compaction store implements its checkpoint port.
+af_context.workspace = true
 serde.workspace = true
 futures-util.workspace = true
 afd_api_wire.workspace = true
@@ -28,8 +30,6 @@ af_core = { workspace = true, features = ["sqlx"] }
 af_crypto.workspace = true
 # The Postgres pool the ledger lives on.
 afd_db.workspace = true
-# The fleet status a runnable turn binds, and the one a refusal names.
-afd_fleet_lifecycle.workspace = true
 # The live run status the steer's run facts read.
 afd_state.workspace = true
 # Turn outcome counters.

@@ -164,7 +164,7 @@ impl Error {
 
     /// The status of a fleet that takes no new work, when that refused the steer.
     #[must_use]
-    pub const fn not_runnable(&self) -> Option<afd_fleet_lifecycle::FleetStatus> {
+    pub const fn not_runnable(&self) -> Option<afd_state::FleetStatus> {
         match self.kind() {
             ErrorKind::TurnWrite { source } => source.not_runnable(),
             ErrorKind::Query { .. }

@@ -14,8 +14,8 @@ use afd_api_wire::grant::{grant_type, status};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, GrantSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_fleet_lifecycle::FleetStatus;
 use afd_gate::policy::approved::{Approved, ApprovedGrant, hold_approved_on};
+use afd_state::FleetStatus;
 
 /// The scope an approved GitHub grant stores.
 const SCOPE: &str = r#"{"repositories":["acme/widgets"],"access":"read"}"#;

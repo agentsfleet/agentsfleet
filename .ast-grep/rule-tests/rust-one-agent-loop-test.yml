@@ -13,7 +13,7 @@ valid:
     fn f() {}
   # Another crate's item of the same name.
   - |
-    use afd_setup::drive;
+    use afd_fleet_lifecycle::drive;
   # A local function named `drive`.
   - |
     async fn f() { drive(&engine, &run, &stop).await; }

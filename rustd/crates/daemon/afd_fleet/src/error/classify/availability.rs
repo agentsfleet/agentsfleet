@@ -23,7 +23,7 @@ impl Error {
                 source.is_datastore_unavailable()
             }
             ErrorKind::Runner { ref source } => source.is_datastore_unavailable(),
-            ErrorKind::Setup { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Triggers { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Memory { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Approval { ref source } => source.is_datastore_unavailable(),
             ErrorKind::DurableTaskStorageSigning { .. }
@@ -108,7 +108,7 @@ impl Error {
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
-            | ErrorKind::Setup { .. }
+            | ErrorKind::Triggers { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
             | ErrorKind::Gate { .. }
@@ -171,7 +171,7 @@ impl Error {
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
-            | ErrorKind::Setup { .. }
+            | ErrorKind::Triggers { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
             | ErrorKind::Gate { .. }

@@ -25,10 +25,10 @@ use af_wire::turn::TurnKind;
 use afd_api_wire::fleet::CreateFleetRequest;
 use afd_credential::provider::PLATFORM_MODEL_REF;
 use afd_db::test_util::{UserSeed, WalletSeed};
-use afd_setup::{Access, Creations};
+use afd_fleet_lifecycle::{Access, Creations};
 
 use crate::datastores::Datastores;
-use crate::error::{Result, seed_refused};
+use crate::error::{Result, create_faulted, seed_refused};
 use crate::fixture::{FixtureLedger, RunPrefix};
 use crate::lane::runs::Parameters;
 use crate::lane::runs::drain::platform;
@@ -196,8 +196,11 @@ async fn queue(creations: &Creations, tenant: &SeededFleet, index: u64) -> Resul
         };
         let request = garde::Unvalidated::new(request)
             .validate()
-            .map_err(afd_setup::Error::from)?;
-        creations.create(access, &request, now).await?;
+            .map_err(|report| create_faulted(report.into()))?;
+        creations
+            .create(access, &request, now)
+            .await
+            .map_err(create_faulted)?;
     }
     Ok(CHATS_PER_TENANT)
 }

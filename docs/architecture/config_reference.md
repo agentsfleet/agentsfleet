@@ -261,7 +261,7 @@ Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply 
 |---|---|---|
 | `replay_window_hours` | 24 | A repeated fleet create should replay its first answer for longer or shorter |
 
-The section takes its name from `afd_setup`, the crate that creates a fleet.
+Its settings reach `afd_fleet_lifecycle`, the crate that creates a fleet, as `FleetTuning`.
 Within the window, a create that repeats its `operation_id` answers the first fleet ([API resources](./api_resources.md#shared-wire-rules)).
 
 #### `[auth]`

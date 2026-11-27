@@ -136,20 +136,13 @@ async fn unreachable() -> Result<afd_db::Error, &'static str> {
 }
 
 #[tokio::test]
-async fn a_lost_datastore_asks_for_a_retry_directly_and_through_setup() -> Proof {
+async fn a_lost_datastore_asks_for_a_retry() -> Proof {
     assert_class(
         &Error::from(unreachable().await?),
         error_code::INTERNAL_DB_UNAVAILABLE,
         "The database did not confirm the operation. Retain the last confirmed run deadline.",
         true,
         "database",
-    );
-    assert_class(
-        &Error::from(afd_setup::Error::from(unreachable().await?)),
-        error_code::INTERNAL_DB_UNAVAILABLE,
-        "Service unavailable",
-        true,
-        "service",
     );
     Ok(())
 }

@@ -11,8 +11,8 @@ use af_crypto::entropy::Entropy;
 use af_wire::runner::{NetworkPolicy, SandboxTier};
 use af_wire::trigger_verb::TriggerKind;
 use afd_db::test_util::{FleetSeed, GrantSeed};
+use afd_ingress::trigger::NewTrigger;
 use afd_runner::Runners;
-use afd_setup::trigger::NewTrigger;
 use afd_state::sql::FLEET_STATUS_ACTIVE;
 use agentsfleetd::serve::Booted;
 use jiff::Timestamp;
@@ -237,7 +237,7 @@ async fn subscribe(
     channel: &str,
 ) {
     let id = unique_ids().0;
-    afd_setup::trigger::insert(
+    afd_ingress::trigger::insert(
         connection,
         NewTrigger {
             id: &id,

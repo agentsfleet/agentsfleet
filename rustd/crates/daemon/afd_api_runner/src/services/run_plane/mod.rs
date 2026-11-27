@@ -15,9 +15,9 @@ use afd_fleet::run::access::AccessAsked;
 use afd_fleet::run::effect::{Claim, Effect};
 use afd_fleet::run::message::SteerSender;
 use afd_fleet::run::write_fence::WriteFence;
+use afd_ingress::trigger::TriggerRow;
 use afd_memory::Captured;
 use afd_outbound::Interim;
-use afd_setup::trigger::TriggerRow;
 use jiff::Timestamp;
 
 /// The fenced HTTP operations that remain outside the host session.

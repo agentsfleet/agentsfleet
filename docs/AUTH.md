@@ -557,7 +557,7 @@ carry the address or the email body.
 ### Platform crossing
 
 A platform operator holding `workspace:any` passes the outer ownership check for any account's workspace.
-The fleet routes still check current membership (`rustd/crates/daemon/afd_setup/src/access.rs`).
+The fleet routes still check current membership (`rustd/crates/daemon/afd_fleet_lifecycle/src/person/mod.rs`).
 The ownership layer logs each crossing once, before the handler runs (`rustd/crates/daemon/afd_tenant/src/workspace/crossing.rs`).
 
 The connector callback authorizes outside that layer and calls the same audit.

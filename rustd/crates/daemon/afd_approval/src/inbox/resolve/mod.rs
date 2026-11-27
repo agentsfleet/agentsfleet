@@ -147,7 +147,7 @@ impl Inbox {
             .bind(GRANT_APPROVED)
             .bind(GRANT_REVOKED)
             .bind(KIND_INTEGRATION_GRANT)
-            .bind(afd_fleet_lifecycle::FleetStatus::Archived.as_str())
+            .bind(afd_state::FleetStatus::Archived.as_str())
             .fetch_optional(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_RESOLVE))?;

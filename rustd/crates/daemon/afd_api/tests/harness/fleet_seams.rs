@@ -138,7 +138,7 @@ impl Fleet {
                     bus.clone(),
                     afd_turns::view::activity::DEFAULT_ACTIVITY_NOTICES,
                 ));
-        self.creations = afd_setup::Creations::new(
+        self.creations = afd_fleet_lifecycle::Creations::new(
             database.clone(),
             Entropy::new(),
             afd_turns::Turns::for_tests(database.clone(), bus).with_budgets(budgets),

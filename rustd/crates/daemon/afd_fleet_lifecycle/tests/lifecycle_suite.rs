@@ -9,6 +9,7 @@
 
 mod support;
 
+mod fleet;
 mod integration_fleet_page;
 mod integration_live_set;
 mod integration_purge_ledger_identity;

@@ -71,8 +71,8 @@ impl Operator {
         Ok(())
     }
 
-    pub(super) fn access<'a>(&'a self, scene: &'a Scenario) -> afd_setup::Access<'a> {
-        afd_setup::Access {
+    pub(super) fn access<'a>(&'a self, scene: &'a Scenario) -> afd_fleet_lifecycle::Access<'a> {
+        afd_fleet_lifecycle::Access {
             workspace: &scene.workspace,
             subject: self.user.as_str(),
         }

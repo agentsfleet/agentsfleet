@@ -9,7 +9,7 @@
 #![cfg(feature = "test-util")]
 
 use afd_cron::DesiredStatus;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use http::StatusCode;
 
 use crate::integration_qstash_fire::fixture::Fixture;

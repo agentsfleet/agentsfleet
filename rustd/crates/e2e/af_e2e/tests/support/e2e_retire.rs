@@ -9,7 +9,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use afd_state::sql::{RUN_STATUS_ACTIVE, RUN_STATUS_EXPIRED};
 use agentsfleetd::serve::Booted;
 

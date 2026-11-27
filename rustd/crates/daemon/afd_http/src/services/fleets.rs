@@ -3,17 +3,16 @@
 //! One trait over what the shared fleet store still answers — list, live set,
 //! counters, ingress status and purge — because they are one store and a suite
 //! that stubbed them separately would be stubbing an implementation detail.
-//! Setup writes (Save, Apply, rename, status) belong to the native setup
-//! authority, `afd_setup::Creations`, never to this seam. Every method
+//! A person's writes (create, rename, status) belong to
+//! `afd_fleet_lifecycle::Creations`, never to this seam. Every method
 //! takes ALREADY-PARSED values, so no implementation carries a validation arm.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use af_core::id::Uuid7;
 use afd_api_wire::tail::FleetCounters;
-use afd_fleet_lifecycle::{
-    After, FleetPage, FleetRow, FleetStatus, Result as FleetResult, SecretAccess,
-};
+use afd_fleet_lifecycle::{After, FleetPage, FleetRow, Result as FleetResult, SecretAccess};
+use afd_state::FleetStatus;
 
 /// Everything the workspace fleets routes act through.
 ///

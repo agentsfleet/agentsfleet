@@ -319,7 +319,7 @@ pub(crate) struct SetupTuning {
 
 impl Default for SetupTuning {
     fn default() -> Self {
-        let setup = afd_setup::tuning::SetupTuning::default();
+        let setup = afd_fleet_lifecycle::tuning::FleetTuning::default();
         Self {
             replay_window_hours: whole(setup.replay_window, HOUR),
         }

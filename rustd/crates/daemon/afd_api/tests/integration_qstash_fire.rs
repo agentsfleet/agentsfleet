@@ -40,7 +40,7 @@ use crate::webhook_qstash_route::{
 };
 use af_core::id::Uuid7;
 use afd_cron::DesiredStatus;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use http::StatusCode;
 use serde_json::Value;
 

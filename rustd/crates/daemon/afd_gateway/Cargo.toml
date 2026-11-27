@@ -25,7 +25,6 @@ af_stream.workspace = true
 af_validate.workspace = true
 af_wire.workspace = true
 afd_auth.workspace = true
-afd_setup.workspace = true
 afd_bus.workspace = true
 afd_db.workspace = true
 afd_fleet.workspace = true

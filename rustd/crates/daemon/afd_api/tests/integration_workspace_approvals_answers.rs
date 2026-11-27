@@ -114,7 +114,7 @@ async fn a_question_takes_an_answer_that_stands_and_an_archived_fleet_takes_none
 
     sqlx::query("UPDATE fleet.fleets SET status = $2 WHERE id = $1")
         .bind(&fixture.fleet)
-        .bind(afd_fleet_lifecycle::FleetStatus::Archived.as_str())
+        .bind(afd_state::FleetStatus::Archived.as_str())
         .execute(&mut *fixture.database.acquire().await.expect("an API connection"))
         .await
         .expect("the fleet archives");

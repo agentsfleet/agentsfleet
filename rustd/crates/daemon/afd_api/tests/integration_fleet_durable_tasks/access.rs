@@ -6,7 +6,7 @@ use af_wire::durable_task::DurableTaskState;
 use afd_api_wire::grant::{grant_type, status};
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::test_util::{FleetSeed, GrantSeed, TestDatabase, mint_id};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use axum::Router;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};

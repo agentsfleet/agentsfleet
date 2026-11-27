@@ -42,7 +42,7 @@ const TASK_MOVES: [&str; 3] = [
 const RECEIPTED: &str = "UPDATE runner.decision_calls SET status = $2, \
     canonical_receipt_digest = 'late receipt', updated_at = now() WHERE id = $1";
 
-/// Fleet delete's first hold (`afd_setup/src/creation/sql/lock.sql`).
+/// Fleet delete's first hold (`afd_fleet_lifecycle/src/creation/sql/lock.sql`).
 const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $1 FOR UPDATE";
 
 /// A call of the same run holding the usage number after `$1`'s, under its own operation

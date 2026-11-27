@@ -106,11 +106,6 @@ pub(crate) enum ErrorKind {
         #[source]
         source: afd_fleet::Error,
     },
-    #[error("The setup service could not complete the operation.")]
-    Setup {
-        #[source]
-        source: afd_setup::Error,
-    },
     #[error("The runner stream worker stopped before completing its work.")]
     Worker {
         #[source]

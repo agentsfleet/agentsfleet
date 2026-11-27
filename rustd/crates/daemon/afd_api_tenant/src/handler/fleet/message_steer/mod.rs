@@ -46,7 +46,7 @@ use axum::response::{IntoResponse as _, Response};
 use garde::Validate as _;
 use http::StatusCode;
 
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;

@@ -88,7 +88,7 @@ fn assert_status_is_one_a_client_handles(entry: &Problem) {
     );
 
     if entry.status() == 428 {
-        assert_eq!(entry.code(), error_code::SETUP_PRECONDITION);
+        assert_eq!(entry.code(), error_code::FLEET_PRECONDITION);
     }
 }
 

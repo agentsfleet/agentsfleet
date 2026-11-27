@@ -205,7 +205,7 @@ impl RunPlane for NoWork {
         _item_id: &Uuid7,
         _request: &af_wire::trigger_verb::TriggerAddRequest<'_>,
         _guard: &afd_fleet::run::write_fence::WriteFence,
-    ) -> impl Future<Output = afd_fleet::Result<afd_setup::trigger::TriggerRow>> + Send {
+    ) -> impl Future<Output = afd_fleet::Result<afd_ingress::trigger::TriggerRow>> + Send {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
     }
 
@@ -213,7 +213,7 @@ impl RunPlane for NoWork {
     fn triggers(
         &self,
         _standing: &afd_fleet::run::Standing,
-    ) -> impl Future<Output = afd_fleet::Result<Vec<afd_setup::trigger::TriggerRow>>> + Send {
+    ) -> impl Future<Output = afd_fleet::Result<Vec<afd_ingress::trigger::TriggerRow>>> + Send {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
     }
 

@@ -13354,7 +13354,7 @@
           "Fleets"
         ],
         "summary": "Start a fleet with its first message",
-        "description": "Creates an active fleet, its thread and its first turn in one transaction. The fleet runs on `model_ref`, or on the workspace's selected model when it is omitted. It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. The same key with another body answers 409 `UZ-SETUP-005`. A key whose fleet was deleted answers 410 `UZ-SETUP-013`.",
+        "description": "Creates an active fleet, its thread and its first turn in one transaction. The fleet runs on `model_ref`, or on the workspace's selected model when it is omitted. It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. The same key with another body answers 409 `UZ-AGT-029`. A key whose fleet was deleted answers 410 `UZ-AGT-031`.",
         "operationId": "create_fleet",
         "parameters": [
           {
@@ -13453,7 +13453,7 @@
             }
           },
           "409": {
-            "description": "No usable model (`UZ-SETUP-008`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-SETUP-005`)",
+            "description": "No usable model (`UZ-AGT-030`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-AGT-029`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13463,7 +13463,7 @@
             }
           },
           "410": {
-            "description": "The key's fleet was deleted (`UZ-SETUP-013`)",
+            "description": "The key's fleet was deleted (`UZ-AGT-031`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13895,7 +13895,7 @@
             }
           },
           "409": {
-            "description": "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-SETUP-008`), or the name is taken (`UZ-AGT-006`)",
+            "description": "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-AGT-030`), or the name is taken (`UZ-AGT-006`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20624,7 +20624,7 @@
           },
           "operation_id": {
             "type": "string",
-            "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). A retry with the same `operation_id` and request answers the\nfirst fleet; the same key with other text answers 409 `UZ-SETUP-005`.",
+            "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). A retry with the same `operation_id` and request answers the\nfirst fleet; the same key with other text answers 409 `UZ-AGT-029`.",
             "maxLength": 36,
             "minLength": 36
           }

@@ -11,7 +11,7 @@ use super::*;
 use af_crypto::entropy::Entropy;
 use afd_api_wire::fleet::PatchFleetRequest;
 use afd_db::test_util::{UserSeed, mint_id};
-use afd_setup::{Access, Creations, types::SavedFleet};
+use afd_fleet_lifecycle::{Access, Creations, types::SavedFleet};
 use serde_json::{Value, json};
 
 use crate::seed::{MODEL, PROVIDER};

@@ -10,7 +10,7 @@ use af_core::id::Uuid7;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_wire::trigger_verb::TriggerKind;
 use afd_api_wire::grant::status;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use crate::error::{self, Result};
 use crate::{Ingress, sql};

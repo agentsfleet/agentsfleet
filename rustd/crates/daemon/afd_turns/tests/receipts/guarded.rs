@@ -90,7 +90,7 @@ async fn guarded_turn_writes_nothing_when_the_fleet_is_not_runnable() -> Fallibl
         .ok_or("an archived fleet takes no runnable send")?;
     assert_eq!(
         refused.not_runnable(),
-        Some(afd_fleet_lifecycle::FleetStatus::Archived)
+        Some(afd_state::FleetStatus::Archived)
     );
     assert_eq!(rows(&lane).await?, before, "a refusal writes no row");
     lane.cleanup().await;

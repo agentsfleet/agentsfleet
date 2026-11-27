@@ -52,7 +52,6 @@ af_core::error_lifts!(Error, ErrorKind:
     afd_turns::view::Error => SteerPathFaulted,
     afd_fleet::Error => RunPathFaulted,
     afd_outbound::Error => OutboundPathFaulted,
-    afd_setup::Error => SetupPathFaulted,
     afd_fleet_lifecycle::Error => LiveSetFaulted,
     afd_turns::Error => LedgerUnreadable,
     afd_runner::Error => RunnerUnenrollable,
@@ -70,6 +69,13 @@ af_core::error_lifts!(Error, ErrorKind:
 
 /// A shared seed's refusal, under its own kind: `afd_db`'s error lifts to
 /// [`ErrorKind::DatabaseUnavailable`] by default, which a refused row is not.
+/// A fleet create on the saturation shape's own write path, refused or
+/// faulted: the lifecycle's error lifts as the live set's, so the path is
+/// named here.
+pub(crate) fn create_faulted(source: afd_fleet_lifecycle::Error) -> Error {
+    ErrorKind::CreatePathFaulted { source }.into()
+}
+
 pub(crate) fn seed_refused(source: afd_db::Error) -> Error {
     ErrorKind::FixtureRefused { source }.into()
 }

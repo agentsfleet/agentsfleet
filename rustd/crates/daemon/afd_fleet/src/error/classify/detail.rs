@@ -41,7 +41,7 @@ impl Error {
             ErrorKind::TurnCheckpointRefused { reason } | ErrorKind::TurnCheckpointFailure { reason, .. } => reason.detail(),
             ErrorKind::Memory { ref source } => source.detail(),
             ErrorKind::Runner { ref source } => source.detail(),
-            ErrorKind::Setup { ref source } => source.detail(),
+            ErrorKind::Triggers { ref source } => source.detail(),
             ErrorKind::TurnWrite { ref source } | ErrorKind::DurableTaskControlTurn { ref source, .. } => source.detail(),
             ErrorKind::Datastore { .. } | ErrorKind::DurableTaskReadTimeout { .. } | ErrorKind::DurableTaskStatementCancelled { .. } => DETAIL_DATABASE_UNAVAILABLE,
             // A corrupt sequence joins the two row faults: all three are the

@@ -51,7 +51,7 @@ pub type Authenticator = Planes<Credentials, Capabilities, Sessions>;
 /// sit here, and each surface's stores sit in the group its builder returns.
 #[derive(Debug)]
 pub struct ServingPlane {
-    creations: afd_setup::Creations,
+    creations: afd_fleet_lifecycle::Creations,
     tenant: stores::Tenant,
     admin: stores::Admin,
     activity: stores::Activity,

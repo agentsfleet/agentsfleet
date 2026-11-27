@@ -319,7 +319,7 @@ async fn an_approval_for_an_archived_fleet_is_refused_and_the_gate_stays_pending
     let mut connection = fixture.database.acquire().await.expect("an API connection");
     sqlx::query("UPDATE fleet.fleets SET status = $2 WHERE id = $1")
         .bind(&fixture.fleet)
-        .bind(afd_fleet_lifecycle::FleetStatus::Archived.as_str())
+        .bind(afd_state::FleetStatus::Archived.as_str())
         .execute(&mut *connection)
         .await
         .expect("the fleet archives");

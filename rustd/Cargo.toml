@@ -109,7 +109,6 @@ members = [
     "crates/daemon/afd_memory",
     "crates/daemon/afd_outbound",
     "crates/daemon/afd_runner",
-    "crates/daemon/afd_setup",
     "crates/daemon/afd_sse",
     "crates/daemon/afd_state",
     "crates/daemon/afd_tenant",
@@ -327,7 +326,6 @@ afd_outbound = { path = "crates/daemon/afd_outbound" }
 afd_runner = { path = "crates/daemon/afd_runner" }
 # A fleet's create, read, change and delete, the workspace's model choices, and
 # a fleet chat's context checkpoint store.
-afd_setup = { path = "crates/daemon/afd_setup" }
 # One SSE connection's frames and the fan-in behind a workspace stream. Its own
 # crate rather than a module in `afd_api`: the frame shapes, the sequence
 # discipline and the concurrent-stream ceiling are decided with no router in
@@ -1069,6 +1067,10 @@ netlink-packet-netfilter = { version = "0.4.0", default-features = false }
 # binary cannot run it by accident; this gives it libtest's reporting and
 # filters anyway.
 libtest-mimic = { version = "0.8.2", default-features = false }
+# Random sequences of file changes, shrunk to the shortest that fails: a
+# save's walk of what was touched is proved to answer what its walk of every
+# entry does. `std` alone: no forked runner, no timeout thread.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # `/proc/<pid>/status`, parsed: the thread count and capability sets a sandbox
 # checks before it serves, without a hand-written field reader.
 procfs-core = { version = "0.18.0", default-features = false }

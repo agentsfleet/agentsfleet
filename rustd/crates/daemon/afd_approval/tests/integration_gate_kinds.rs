@@ -15,7 +15,7 @@ use afd_turns::view::History;
 use afd_turns::view::stop::Stop;
 use sqlx::Connection as _;
 
-use crate::lane::{LOCK_FLEET, Lane, Window};
+use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane, Window};
 use crate::tail_watch::{NOTE, OPERATOR};
 
 /// The first answer to `action`, which wins.
@@ -102,7 +102,10 @@ async fn a_fleet_delete_takes_its_cards_and_questions_with_it() {
         .fetch_one(&mut *deleting)
         .await
         .expect("delete holds the fleet");
-    afd_fleet_lifecycle::delete_locked(&mut deleting, &lane.workspace, &lane.fleet)
+    sqlx::query(DELETE_FLEET)
+        .bind(&lane.fleet)
+        .bind(&lane.workspace)
+        .fetch_one(&mut *deleting)
         .await
         .expect("the delete runs");
     deleting.commit().await.expect("the delete commits");

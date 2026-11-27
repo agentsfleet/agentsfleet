@@ -135,16 +135,16 @@ mod durable_task;
 mod fleet;
 mod integration;
 mod invite;
+mod lifecycle;
 mod request;
-mod setup;
 
 pub use self::auth::*;
 pub use self::durable_task::*;
 pub use self::fleet::*;
 pub use self::integration::*;
 pub use self::invite::*;
+pub use self::lifecycle::*;
 pub use self::request::*;
-pub use self::setup::*;
 
 /// Every code this crate declares, in declaration order.
 ///
@@ -285,6 +285,7 @@ pub const REGISTRY: &[ErrorCode] = &[
     MODELS_SECRET_NOT_FOUND,
     MODELS_DUPLICATE_ENTRY,
     MODELS_ENTRY_NOT_FOUND,
+    MODELS_CURSOR,
     API_BACKPRESSURE,
     SSE_STREAM_CAP,
     CRED_INTEGRATION_NOT_CONNECTED,
@@ -305,11 +306,10 @@ pub const REGISTRY: &[ErrorCode] = &[
     INVITE_CONFLICT,
     MEMBER_LAST_OWNER,
     INVITE_EMAIL_UNAVAILABLE,
-    SETUP_STATE,
-    SETUP_STALE,
-    SETUP_PRECONDITION,
-    SETUP_REPLAY,
-    SETUP_MODEL,
-    SETUP_CURSOR,
-    SETUP_GONE,
+    FLEET_STATE,
+    FLEET_STALE,
+    FLEET_PRECONDITION,
+    FLEET_REPLAY,
+    FLEET_MODEL,
+    FLEET_GONE,
 ];

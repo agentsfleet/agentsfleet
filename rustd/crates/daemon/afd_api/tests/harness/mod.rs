@@ -243,7 +243,7 @@ const FIXTURE_APP_URL: &str = "https://app.fixture.test";
 #[derive(Debug)]
 pub(crate) struct Fleet {
     native: Option<Db>,
-    creations: afd_setup::Creations,
+    creations: afd_fleet_lifecycle::Creations,
     ready: ReadyInputs,
     mock_directory: MockDirectory,
     directory: Directory,

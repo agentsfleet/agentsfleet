@@ -166,7 +166,7 @@ async fn a_stale_fleet_tag_refuses_before_any_schedule_is_removed() {
     assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{refused}");
     assert_eq!(
         field(&refused, "error_code"),
-        error_code::SETUP_STALE.as_str()
+        error_code::FLEET_STALE.as_str()
     );
     let kept = schedule(&router, &fixture, &id).await;
     assert_eq!(

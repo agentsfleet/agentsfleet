@@ -66,7 +66,7 @@ A wake the bus drops without a gap waits for the next of those events; the turn 
 ### Create and recovery
 
 `POST /v1/workspaces/{workspace_id}/fleets {message, operation_id, model_ref?, name?}` needs the `fleet:write` scope.
-`afd_setup`'s create writes four rows in one transaction, in this order:
+`afd_fleet_lifecycle`'s create writes four rows in one transaction, in this order:
 
 1. The replay receipt, keyed by `operation_id` under `<workspace>:fleet:create:<person>`. It comes first, so two callers with one key create one fleet.
 2. The `fleet.fleets` row, `active`, with its name, its resolved `model_ref` and both network toggles off.
@@ -80,9 +80,9 @@ The answer is 201 with the fleet and `accepted: {turn_id, disposition}`.
 |---|---|---|
 | A first call | 201, `replayed: false` | The receipt, fleet, thread and turn 1 |
 | Same `operation_id` and text | 200, same fleet and turn, `replayed: true` | None |
-| Same `operation_id`, other text | 409 `UZ-SETUP-005` | None |
-| Same `operation_id` after the fleet is deleted | 410 `UZ-SETUP-013` | None |
-| No usable model | 409 `UZ-SETUP-008` | None |
+| Same `operation_id`, other text | 409 `UZ-AGT-029` | None |
+| Same `operation_id` after the fleet is deleted | 410 `UZ-AGT-031` | None |
+| No usable model | 409 `UZ-AGT-030` | None |
 | A name the workspace already holds | 409 `UZ-AGT-006` | None |
 
 The create checks no wallet. The first run's assignment does, and an empty wallet refuses the turn `balance_exhausted` while the fleet stays `active`.

@@ -19,7 +19,7 @@ use crate::harness;
 use af_webhook::Scheme;
 use afd_connector::Provider;
 use afd_connector::slack::Thread;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 
