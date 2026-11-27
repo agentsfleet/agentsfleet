@@ -7,8 +7,8 @@
 //!   G3  delta on G1, the same changes       the head; G1's tree with them
 //! ```
 //!
-//! G3 follows once G2's writer pin has lapsed, which is when the daemon gives
-//! back the content G2 registered.
+//! G3 follows at once: abandoning G2 releases its writer pin, and the daemon
+//! gives back the content G2 registered.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +16,6 @@ use super::{
     Checked,
     key_fixture::{open, save},
     manifest::Pending,
-    no_read_back::expire_writers,
     publication::root,
     storage::{self, Files},
 };
@@ -286,7 +285,7 @@ async fn generations(files: &Files) -> Checked<Vec<(String, bool, bool, Option<S
 // the head on the previous generation, and the save after it is a delta on
 // that generation which restores byte for byte; fails_when=the failed
 // generation becomes ready or the head, the next save names the failed one
-// as its parent or cannot store the content it lost, or a restore differs by
+// as its parent or finds the content it lost busy, or a restore differs by
 // one byte; why_new=the supervisor's case of this failure answers from a
 // fake daemon; seam=the production turn verbs over live Postgres and real
 // SDK requests to the private HTTPS fixture.
@@ -322,9 +321,9 @@ async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> C
     assert_eq!(files.case.counts().await?.3, Some(Uuid7::parse(&head)?));
     assert_eq!(restored(&files).await?, (head.clone(), before));
 
-    // The daemon gives back the content the failed save registered once
-    // that save's writer pin lapses; until then it answers it busy.
-    expire_writers(&files).await?;
+    // The abandon released the failed save's writer pin, so the content it
+    // registered is given back now, with the pin's time still left: every
+    // chunk registers missing, never busy.
     let next = begun(&files, &previous, &after).await?;
     let (objects, accepted) = uploaded(&files, &next).await?;
     let saved = committed(&files, &next, &objects, accepted).await?;

@@ -38,8 +38,8 @@ pub(crate) async fn accept(
 }
 
 /// Gives back the content of every unverified object of another plan that can
-/// no longer upload, because no writer pin of its plan outlives now: a
-/// publication that failed after its PUTs left them so. Deleting the row
+/// no longer upload, because no writer pin of its plan is unreleased and
+/// outlives now: a publication abandoned or dead after its PUTs left them so. Deleting the row
 /// records its purge, which waits out every link it was signed for, and the
 /// registration that follows makes a new object in its place.
 pub(crate) async fn supersede(

@@ -8,7 +8,7 @@ use super::{
 };
 use af_core::{error_code, id::Uuid7};
 use af_wire::{
-    durable_task::{CheckpointObject, CheckpointPage},
+    durable_task::{CheckpointObject, CheckpointObjectStatus, CheckpointPage},
     run::{
         CheckpointOperationId, TurnCheckpointAbandon, TurnCheckpointAction as Action,
         TurnCheckpointCommit, TurnCheckpointPageWrite, TurnCheckpointRef,
@@ -72,20 +72,24 @@ async fn a_publication_reads_no_object_back() -> Checked {
 }
 
 // Value: protects=content a failed publication uploaded can be saved again
-// once its writer can no longer upload, as a new object, while a live writer's
-// stays its own; fails_when=registration keeps answering the abandoned object
-// busy, reuses it unverified, or forgets to purge it; why_new=registration's
+// as soon as that publication is abandoned, as a new object, while a live
+// writer's stays its own; fails_when=registration answers the abandoned
+// object busy while its released writer pin has time left, reuses it
+// unverified, or forgets to purge it; why_new=registration's
 // hand-back of an unverified object had no case; seam=the production turn
 // verbs over live Postgres and the private HTTPS fixture.
 #[tokio::test]
 #[ignore = "needs live datastores: make test-integration-rustd"]
-async fn a_failed_publication_gives_its_content_back_once_its_writer_lapses() -> Checked {
+async fn an_abandoned_publication_gives_its_content_back_at_once() -> Checked {
     let files = Files::new().await?;
     let (saved, _) = save(&files, &[b"base state"], None).await?;
     let (_, abandoned) = unreported(&files, &saved).await?;
-    expire_writers(&files).await?;
     let (_, again) = save(&files, &[b"kept state", b"lost state"], Some(&saved)).await?;
     let fresh = again.last().ok_or("the lost content again")?;
+    assert!(
+        matches!(fresh.status, CheckpointObjectStatus::Missing),
+        "the released writer pin holds nothing"
+    );
     assert_ne!(fresh.object_id, abandoned.object_id, "a new object");
     assert!(verified(&files, fresh).await?);
     let mut connection = files.case.fixtures.database.acquire().await?;
@@ -178,18 +182,4 @@ async fn verified(files: &Files, object: &CheckpointObject) -> Checked<bool> {
     .fetch_one(&mut *connection)
     .await?;
     Ok(verified)
-}
-
-/// Every writer pin of the turn ends, as a writer that died after its PUTs.
-pub(super) async fn expire_writers(files: &Files) -> Checked {
-    let mut connection = files.case.fixtures.database.acquire().await?;
-    sqlx::query(
-        "UPDATE runner.checkpoint_pins p SET expires_at = now() - interval '1 minute'
-         FROM runner.checkpoints c
-         WHERE c.id = p.checkpoint_id AND c.turn_id = $1 AND p.kind = 'writer'",
-    )
-    .bind(&files.case.acquired.turn_id)
-    .execute(&mut *connection)
-    .await?;
-    Ok(())
 }

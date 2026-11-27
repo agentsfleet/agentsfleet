@@ -5,4 +5,4 @@ WHERE o.workspace_id = $1 AND o.repository = $2 AND o.content_identity = ANY($3:
   AND NOT EXISTS (
       SELECT 1 FROM runner.checkpoint_pins p
       WHERE p.checkpoint_id = o.owner_checkpoint_id AND p.kind = $7
-        AND p.expires_at > clock_timestamp())
+        AND p.released_at IS NULL AND p.expires_at > clock_timestamp())
