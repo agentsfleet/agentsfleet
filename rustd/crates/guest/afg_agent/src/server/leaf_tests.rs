@@ -54,6 +54,7 @@ async fn only_the_file_jobs_proof_counts_a_process_left_in_the_leaf() {
         Arc::new(Workspace::open(root.path()).unwrap()),
         Arc::new(tenant),
         None,
+        None,
         outbound,
         output,
         Sizes::DEFAULT,

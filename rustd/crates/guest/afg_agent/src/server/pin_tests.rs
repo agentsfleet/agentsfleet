@@ -6,15 +6,18 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the agent"
 )]
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use af_guest_wire::protocol::{
     ExportChunk, ExportReadParams, METHOD_EXPORT_READ, METHOD_PIN_RELEASE, METHOD_PIN_WALK,
-    PinReleaseParams, PinWalkParams, PinWalked,
+    METHOD_RENEW, PinReleaseParams, PinWalkParams, PinWalked, RenewParams, RenewedWorkspace,
 };
+use af_guest_wire::tree::{Touched, Tracked, Tracker};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 
@@ -119,4 +122,78 @@ async fn a_save_reads_and_registers_only_the_changed_files() {
         expected,
         "only the rewritten files' bytes"
     );
+}
+
+/// A tracker that answers each drain with the next of what it was told,
+/// and with nothing touched once those run out.
+#[derive(Debug)]
+struct Told(Mutex<VecDeque<Tracked>>);
+
+impl Tracker for Told {
+    fn touched(&self) -> Tracked {
+        let next = self.0.lock().unwrap().pop_front();
+        next.unwrap_or_else(|| Tracked::Touched(Vec::new()))
+    }
+}
+
+/// `path` touched, its name rebound when `bound`.
+fn touched(path: &str, bound: bool) -> Touched {
+    Touched {
+        path: Some(PathBuf::from(path)),
+        inode: None,
+        bound,
+        held: false,
+    }
+}
+
+/// With a tracker, the second save reads the identity of the touched
+/// entries alone; after `env/renew`, which this agent refuses for want of
+/// an inner environment, the next save reads every entry all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tracked_save_reads_only_what_was_touched_until_the_environment_is_renewed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("w");
+    fs::create_dir(&root).unwrap();
+    for index in 0..FILES {
+        fs::write(root.join(format!("f-{index:04}")), [b'u'; UNTOUCHED]).unwrap();
+    }
+    tokio::time::sleep(PAST_A_TICK).await;
+    let told = VecDeque::from([
+        Tracked::Touched(Vec::new()),
+        Tracked::Touched(vec![touched("f-0007", false), touched("f-0999", true)]),
+    ]);
+    let socket = dir.path().join("agent.sock");
+    let server = bind(&socket)
+        .unwrap()
+        .with_tracker(Arc::new(Told(Mutex::new(told))));
+    let workspace = root.clone();
+    let _serving = tokio::spawn(async move { server.serve(&workspace).await });
+    let mut host = Host::connect(&socket).await;
+
+    let (first, _whole) = walk(&mut host, None).await;
+    let release = |pin, generation: &str| PinReleaseParams {
+        pin,
+        generation: Some(generation.to_owned()),
+    };
+    host.ask(METHOD_PIN_RELEASE, &release(first.pin, "g1"))
+        .await;
+    fs::write(root.join("f-0007"), [b'r'; REWRITTEN]).unwrap();
+    fs::remove_file(root.join("f-0999")).unwrap();
+    let (second, changed) = walk(&mut host, Some("g1")).await;
+    host.ask(METHOD_PIN_RELEASE, &release(second.pin, "g2"))
+        .await;
+    let emptied = RenewParams {
+        workspace: RenewedWorkspace::Emptied,
+    };
+    let renewed = host.ask(METHOD_RENEW, &emptied).await;
+    let (third, _nothing) = walk(&mut host, Some("g2")).await;
+
+    assert_eq!(first.entries, 1_000, "no record yet: every entry is read");
+    assert!(second.delta);
+    assert_eq!(second.entries, 2, "only the touched entries are read");
+    assert_eq!(second.removed, ["f-0999"]);
+    assert_eq!(unpacked(&changed), [("f-0007".to_owned(), 333)]);
+    assert!(renewed.get("error").is_some(), "{renewed}");
+    assert!(third.delta);
+    assert_eq!(third.entries, 999, "renewed: every entry is read again");
 }

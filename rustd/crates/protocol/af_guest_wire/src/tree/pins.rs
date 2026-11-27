@@ -7,11 +7,17 @@
 //!   release(n, None)               n's snapshot is dropped
 //!   walk(parent) reads against the committed snapshot only when its label
 //!   is `parent`; any other walk reads the whole workspace
+//!   walk_tracked(parent, tracker) answers as walk(parent) does, having
+//!   read only the entries the tracker says were touched since the committed
+//!   snapshot; it reads every entry, and says why, when that cannot be
+//!   trusted
 //! ```
 //!
 //! The record is a hint a restore never trusts: it says which entries to
 //! read again, never what a generation holds. One lost to a reconnect or a
-//! reboot costs one walk that reads everything.
+//! reboot costs one walk that reads everything. A tracked walk keeps what it
+//! read as a patch on the committed snapshot, applied when its pin commits,
+//! so a save of a few changed files copies no record of every entry.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,7 +25,11 @@ use std::path::PathBuf;
 use cap_std::fs::Dir;
 
 use super::CURRENT_DIRECTORY;
-use super::walk::{Snapshot, walk};
+use super::follow::follow;
+use super::identity::{self, Tick};
+use super::patch::Patch;
+use super::track::{Touches, Tracked, Tracker, Untracked, Whole};
+use super::walk::{Snapshot, walk_at};
 use crate::error::{self, Result};
 use crate::protocol::transfer_chunk_bytes;
 
@@ -31,9 +41,21 @@ const DETAIL_NO_PIN: &str = "no pin with that number";
 pub struct Pins {
     /// The last committed pin's snapshot, by the generation it published.
     pub(crate) committed: Option<(String, Snapshot)>,
-    /// Each open pin's snapshot, by its number.
-    pending: HashMap<u64, Snapshot>,
+    /// What each open pin's walk keeps, by its number.
+    pending: HashMap<u64, Kept>,
     next: u64,
+    /// What was touched since the committed pin's walk.
+    touches: Touches,
+}
+
+/// What an open pin's walk keeps for its commit.
+#[derive(Debug)]
+enum Kept {
+    /// Every entry: the walk read them all.
+    Whole(Snapshot),
+    /// What the walk read, against the snapshot `base`'s generation
+    /// committed.
+    Patch { base: String, patch: Patch },
 }
 
 /// One pin's walk: what its export carries and what its answer says.
@@ -51,44 +73,135 @@ pub struct PinWalk {
     pub entries: u64,
     /// The bytes of the regular files the roots carry.
     pub changed_bytes: u64,
+    /// Why the walk read every entry; none when it read only what was
+    /// touched since the parent.
+    pub whole: Option<Whole>,
+}
+
+/// What one walk found, whichever way it read.
+struct Found {
+    kept: Kept,
+    roots: Vec<PathBuf>,
+    removed: Option<Vec<PathBuf>>,
+    entries: u64,
+    changed_bytes: u64,
+    whole: Option<Whole>,
 }
 
 impl Pins {
-    /// Walks `dir` for a new pin against `parent`, reading only what changed
-    /// when the committed snapshot is `parent`'s; the answer travels in one
-    /// frame of `frame_bytes`.
+    /// Walks `dir` for a new pin against `parent`, reading every entry and
+    /// exporting only what changed when the committed snapshot is
+    /// `parent`'s; the answer travels in one frame of `frame_bytes`.
     ///
     /// # Errors
     /// The workspace could not be written back or read; no pin is kept.
     pub fn walk(&mut self, dir: &Dir, parent: Option<&str>, frame_bytes: usize) -> Result<PinWalk> {
+        self.walk_tracked(dir, parent, frame_bytes, &Untracked)
+    }
+
+    /// [`Pins::walk`], reading only what `tracker` says was touched since
+    /// the committed snapshot, when that snapshot is `parent`'s and the
+    /// tracker lost nothing; the answer says when it read every entry
+    /// instead, and why.
+    ///
+    /// # Errors
+    /// As [`Pins::walk`].
+    pub fn walk_tracked(
+        &mut self,
+        dir: &Dir,
+        parent: Option<&str>,
+        frame_bytes: usize,
+        tracker: &dyn Tracker,
+    ) -> Result<PinWalk> {
         written_back(dir)?;
-        let before = self
-            .committed
-            .as_ref()
-            .filter(|(label, _)| Some(label.as_str()) == parent)
-            .map(|(_, snapshot)| snapshot);
-        let walked = walk(dir, before)?;
-        let removed = before.and_then(|_| listed(&walked.removed, frame_bytes));
+        // Drained after the write-back and before the first stat, so what
+        // is touched from here on is the next walk's to read.
+        let drained = tracker.touched();
+        self.walk_at(dir, parent, frame_bytes, drained, identity::tick())
+    }
+
+    /// The walk itself, begun on `tick` with `drained` from the tracker.
+    pub(crate) fn walk_at(
+        &mut self,
+        dir: &Dir,
+        parent: Option<&str>,
+        frame_bytes: usize,
+        drained: Tracked,
+        tick: Tick,
+    ) -> Result<PinWalk> {
         let pin = self.next;
-        self.next += 1;
-        self.pending.insert(pin, walked.snapshot);
+        self.touches.take(pin, drained);
+        let found = self.found(dir, parent, tick)?;
+        let removed = found.removed.and_then(|gone| listed(&gone, frame_bytes));
         let delta = removed.is_some();
         let changed_bytes = if delta {
-            walked.changed_bytes
+            found.changed_bytes
         } else {
-            self.pending.get(&pin).map_or(0, Snapshot::file_bytes)
+            self.file_bytes(&found.kept)
         };
+        self.next += 1;
+        self.pending.insert(pin, found.kept);
         Ok(PinWalk {
             pin,
             delta,
             roots: if delta {
-                walked.roots
+                found.roots
             } else {
                 vec![PathBuf::from(CURRENT_DIRECTORY)]
             },
             removed: removed.unwrap_or_default(),
-            entries: walked.entries,
+            entries: found.entries,
             changed_bytes,
+            whole: found.whole,
+        })
+    }
+
+    /// The bytes of every regular file the workspace holds, as `kept` has
+    /// it: what an export of everything carries.
+    fn file_bytes(&self, kept: &Kept) -> u64 {
+        match (kept, &self.committed) {
+            (Kept::Whole(snapshot), _) => snapshot.file_bytes(),
+            (Kept::Patch { patch, .. }, Some((_, before))) => patch.file_bytes(before),
+            (Kept::Patch { .. }, None) => 0,
+        }
+    }
+
+    /// Reads what changed since `parent`'s snapshot: only what was touched
+    /// when that can be trusted, and every entry when it cannot.
+    fn found(&self, dir: &Dir, parent: Option<&str>, tick: Tick) -> Result<Found> {
+        let before = self
+            .committed
+            .as_ref()
+            .filter(|(label, _)| Some(label.as_str()) == parent);
+        let why = match (self.touches.lost(), before) {
+            (Some(lost), _) => lost,
+            (None, None) => Whole::NoRecord,
+            (None, Some((_, snapshot))) if tick < snapshot.tick => Whole::ClockBack,
+            (None, Some((label, snapshot))) => match follow(dir, snapshot, &self.touches, tick)? {
+                Some(followed) => {
+                    return Ok(Found {
+                        kept: Kept::Patch {
+                            base: label.clone(),
+                            patch: followed.patch,
+                        },
+                        roots: followed.roots,
+                        removed: Some(followed.removed),
+                        entries: followed.entries,
+                        changed_bytes: followed.changed_bytes,
+                        whole: None,
+                    });
+                }
+                None => Whole::Inconsistent,
+            },
+        };
+        let walked = walk_at(dir, before.map(|(_, snapshot)| snapshot), tick)?;
+        Ok(Found {
+            kept: Kept::Whole(walked.snapshot),
+            roots: walked.roots,
+            removed: before.map(|_| walked.removed),
+            entries: walked.entries,
+            changed_bytes: walked.changed_bytes,
+            whole: Some(why),
         })
     }
 
@@ -98,14 +211,34 @@ impl Pins {
     /// # Errors
     /// No open pin has that number.
     pub fn release(&mut self, pin: u64, generation: Option<&str>) -> Result<()> {
-        let snapshot = self
+        let kept = self
             .pending
             .remove(&pin)
             .ok_or_else(|| error::invalid_params(DETAIL_NO_PIN))?;
         if let Some(generation) = generation {
-            self.committed = Some((generation.to_owned(), snapshot));
+            let snapshot = match kept {
+                Kept::Whole(snapshot) => Some(snapshot),
+                // A patch fits only the snapshot it was read against; with
+                // another committed since, no snapshot is this pin's.
+                Kept::Patch { base, patch } => self
+                    .committed
+                    .take()
+                    .filter(|(label, _)| *label == base)
+                    .map(|(_, mut snapshot)| {
+                        patch.apply(&mut snapshot);
+                        snapshot
+                    }),
+            };
+            self.committed = snapshot.map(|snapshot| (generation.to_owned(), snapshot));
+            self.touches.commit(pin, self.next);
         }
         Ok(())
+    }
+
+    /// The tenant's environment was ended and built again: until a pin
+    /// walked from now on commits, every walk reads every entry.
+    pub fn renewed(&mut self) {
+        self.touches.lose(self.next, Whole::Renewed);
     }
 }
 
@@ -114,7 +247,7 @@ impl Snapshot {
     fn file_bytes(&self) -> u64 {
         self.seen
             .values()
-            .filter(|seen| seen.kind == super::identity::Kind::File)
+            .filter(|seen| seen.kind == identity::Kind::File)
             .fold(0, |sum, seen| sum.saturating_add(seen.identity.size))
     }
 }
@@ -155,5 +288,11 @@ fn listed(removed: &[PathBuf], frame_bytes: usize) -> Option<Vec<String>> {
 }
 
 #[cfg(test)]
+#[path = "equivalence_tests.rs"]
+mod equivalence_tests;
+#[cfg(test)]
 #[path = "pins_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tracked_tests.rs"]
+mod tracked_tests;

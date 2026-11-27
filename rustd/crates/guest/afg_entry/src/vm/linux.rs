@@ -10,6 +10,8 @@
 //!                  reaches the inner environment, downstream of this namespace
 //!               ─► fork ─► guest agent: root, never the out-of-memory killer's
 //!                          pick, its files as the sandbox user, on vsock
+//!                          ├─► what is touched on vdb recorded from here on,
+//!                          │   so a save reads only that
 //!                          ├─► the tenant leaf, its memory counted, its
 //!                          │   processes capped and frozen for a pin,
 //!                          │   opened as root
@@ -51,6 +53,7 @@ use rustix::fs::{Gid, Uid};
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
 
+use super::tracker::tracker;
 use super::{PeerConnections, host_connection, loopback};
 use crate::error::Result;
 
@@ -61,6 +64,8 @@ const NAMES_DRIVE: &str = "/dev/vdc";
 /// Where each drive is mounted.
 const TOOLBOX: &str = "/toolbox";
 const DISK: &str = "/disk";
+/// The workspace's tree on the disk.
+const DISK_WORKSPACE: &str = "workspace";
 /// The toolbox's trees the guest takes as its own, and the merged-`/usr`
 /// links Debian keeps beside them.
 const TOOLBOX_TREES: [&str; 2] = ["usr", "etc"];
@@ -73,7 +78,7 @@ const USR_LINKS: [(&str, &str); 4] = [
 /// The disk's two trees, each with the mode it is bound with: the workspace,
 /// and the scratch space beside it that shares the disk's limit.
 const DISK_TREES: [(&str, &str, u32); 2] = [
-    ("workspace", WORKSPACE_ROOT, 0o755),
+    (DISK_WORKSPACE, WORKSPACE_ROOT, 0o755),
     ("tmp", "/tmp", 0o1777),
 ];
 /// Where the names drive's files are written, and where each is bound: a
@@ -291,7 +296,11 @@ impl LeafFreezer for LeafCgroup {
 /// starts placed in the tenant leaf.
 fn agent(entry: GuestEntry) -> Result<()> {
     let workspace = Path::new(WORKSPACE_ROOT);
-    let tenant = Arc::new(tenant(&leaf(Path::new(CGROUP_ROOT), entry.pids_max)?)?);
+    let leaf = leaf(Path::new(CGROUP_ROOT), entry.pids_max)?;
+    // Before the inner environment, so before any tenant process.
+    let on_disk = Path::new(DISK).join(DISK_WORKSPACE);
+    let tracker = tracker(Path::new(DISK), &on_disk, &leaf.join(CGROUP_PROCS));
+    let tenant = Arc::new(tenant(&leaf)?);
     // The guest agent's choice, made here once: every tenant process is
     // hardened, and no request names another confinement.
     let inner: Arc<dyn InnerEnvironment> = Arc::new(Namespaced::build(
@@ -314,6 +323,7 @@ fn agent(entry: GuestEntry) -> Result<()> {
                 .with_sizes(entry.sizes())
                 .with_inner(Arc::clone(&inner))
                 .with_tenant(Arc::clone(&tenant))
+                .with_tracker(Arc::clone(&tracker))
                 .serve(workspace)
                 .await?;
         }

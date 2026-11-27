@@ -5,7 +5,9 @@
 //! is the guest kernel's process 1 with a vsock device ([`admit`]); then it
 //! mounts the guest's drives, builds the tenant leaf and the inner
 //! environment, and serves `afg_agent` to the host. Its death ends the
-//! microVM, and the run resumes from its checkpoint on a fresh one.
+//! microVM, and the run resumes from its checkpoint on a fresh one. Before any
+//! tenant process starts it has the kernel record what is touched on the
+//! workspace's file system ([`track`]), so a save reads only that.
 //!
 //! A guest crate: it links `foundation/` and `protocol/` crates and its own
 //! layer's alone, never the runner's. Linux only past the admission check.
@@ -16,6 +18,8 @@
 pub mod error;
 
 mod admit;
+#[cfg(target_os = "linux")]
+pub mod track;
 mod vm;
 
 use af_guest_wire::GuestEntry;

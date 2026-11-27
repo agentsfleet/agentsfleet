@@ -34,6 +34,7 @@ use self::session::Session;
 use af_guest_wire::AgentStream;
 use af_guest_wire::Sizes;
 use af_guest_wire::error::Result;
+use af_guest_wire::tree::Tracker;
 
 /// Output lines that may wait for the writer, across every process on the
 /// connection: 64 pipe reads, about 1 MiB of output. Past it a process's
@@ -88,6 +89,9 @@ pub struct Server {
     /// The read clamp and the frame cap: the defaults, unless
     /// [`Server::with_sizes`] names its starter's.
     sizes: Sizes,
+    /// What records the workspace's changes between a save's walks: none,
+    /// unless [`Server::with_tracker`] names one.
+    tracker: Option<Arc<dyn Tracker>>,
 }
 
 /// Claims `socket` for the guest agent, which serves the first connection.
@@ -119,6 +123,19 @@ impl Server {
             placement: Arc::new(Inherit),
             inner: None,
             sizes: Sizes::DEFAULT,
+            tracker: None,
+        }
+    }
+
+    /// Has a save's walk read only what `tracker` says was touched since
+    /// the last committed one. Shared, so every connection a guest serves in
+    /// turn drains one record; a guest agent given none reads every entry
+    /// at every save.
+    #[must_use]
+    pub fn with_tracker(self, tracker: Arc<dyn Tracker>) -> Self {
+        Self {
+            tracker: Some(tracker),
+            ..self
         }
     }
 
@@ -164,7 +181,7 @@ impl Server {
     pub async fn serve(self, root: &Path) -> Result<()> {
         let event = EVENT_SERVE_STARTED;
         tracing::info!(event, "the guest agent is waiting for its supervisor");
-        let served = accept(self.link, self.placement, self.inner, self.sizes, root).await;
+        let served = accept(self, root).await;
         match &served {
             Ok(()) => {
                 let event = EVENT_SERVE_COMPLETED;
@@ -189,23 +206,25 @@ pub async fn serve(socket: &Path, root: &Path) -> Result<()> {
     bind(socket)?.serve(root).await
 }
 
-/// Takes the one connection and serves it to its end.
-async fn accept(
-    link: Link,
-    placement: Arc<dyn Placement>,
-    inner: Option<Arc<dyn InnerEnvironment>>,
-    sizes: Sizes,
-    root: &Path,
-) -> Result<()> {
+/// Takes `server`'s one connection and serves it over `root` to its end.
+async fn accept(server: Server, root: &Path) -> Result<()> {
     let workspace = Arc::new(Workspace::open(root)?);
-    let stream = link.connection().await?;
+    let stream = server.link.connection().await?;
     let (read, write) = tokio::io::split(stream);
     let (answers, answered) = mpsc::unbounded_channel();
     let (output, said) = mpsc::channel(OUTPUT_LINES_IN_FLIGHT);
     let writer = tokio::spawn(write_lines(write, answered, said));
-    Session::new(workspace, placement, inner, answers, output, sizes)
-        .run(read)
-        .await;
+    Session::new(
+        workspace,
+        server.placement,
+        server.inner,
+        server.tracker,
+        answers,
+        output,
+        server.sizes,
+    )
+    .run(read)
+    .await;
     // The session dropped the last senders, so the writer drains and ends.
     Ok(writer.await?)
 }

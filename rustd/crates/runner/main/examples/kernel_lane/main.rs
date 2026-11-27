@@ -60,6 +60,8 @@ mod pin_mapping;
 #[cfg(target_os = "linux")]
 mod pin_pause;
 #[cfg(target_os = "linux")]
+mod pin_tracked;
+#[cfg(target_os = "linux")]
 mod release;
 #[cfg(target_os = "linux")]
 mod run;

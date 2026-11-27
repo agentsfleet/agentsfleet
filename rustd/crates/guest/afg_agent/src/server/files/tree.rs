@@ -19,7 +19,7 @@ use super::Workspace;
 use af_guest_wire::Imported;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::transfer_chunk_bytes;
-use af_guest_wire::tree::{self, PinWalk, Pins};
+use af_guest_wire::tree::{self, PinWalk, Pins, Tracker};
 
 impl Workspace {
     /// A fresh spool on the workspace disk that no name reaches.
@@ -69,23 +69,26 @@ impl Workspace {
 
     /// Walks the workspace for a pin against `parent`, recording its
     /// identities in `pins`, and starts packing what changed into `sender`
-    /// as [`Workspace::export`] packs. The answer it gives travels in a frame
-    /// of `frame_bytes`.
+    /// as [`Workspace::export`] packs. With a `tracker`, the walk reads only
+    /// what it says was touched since `parent`'s walk. The answer it gives
+    /// travels in a frame of `frame_bytes`.
     ///
     /// # Errors
     /// The walk could not read the workspace; nothing is packed or kept.
     pub(in crate::server) fn pin_walk(
         &self,
         pins: &Mutex<Pins>,
+        tracker: Option<&dyn Tracker>,
         parent: Option<&str>,
         frame_bytes: usize,
         sender: SyncSender<Result<Vec<u8>>>,
     ) -> Result<PinWalk> {
-        let walked = pins.lock().unwrap_or_else(PoisonError::into_inner).walk(
-            &self.dir,
-            parent,
-            frame_bytes,
-        )?;
+        let mut pins = pins.lock().unwrap_or_else(PoisonError::into_inner);
+        let walked = match tracker {
+            Some(tracker) => pins.walk_tracked(&self.dir, parent, frame_bytes, tracker),
+            None => pins.walk(&self.dir, parent, frame_bytes),
+        }?;
+        drop(pins);
         self.pack_into(
             walked.roots.clone(),
             transfer_chunk_bytes(frame_bytes),

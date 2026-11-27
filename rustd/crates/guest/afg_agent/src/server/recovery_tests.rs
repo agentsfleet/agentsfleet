@@ -31,6 +31,7 @@ async fn a_file_worker_remains_busy_after_its_call_has_left_the_agent() -> TestR
         workspace,
         Arc::new(Inherit),
         None,
+        None,
         outbound,
         output,
         Sizes::DEFAULT,

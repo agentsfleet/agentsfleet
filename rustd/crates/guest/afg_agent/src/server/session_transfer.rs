@@ -21,12 +21,16 @@ use af_guest_wire::protocol::{
     PinReleaseParams, PinWalkParams, PinWalked, TransferOpened, TransferParams,
     transfer_chunk_bytes,
 };
-use af_guest_wire::tree::PinWalk;
+use af_guest_wire::tree::{PinWalk, Whole};
 
 /// A transfer the session does not hold: never opened, finished, or given up.
 const DETAIL_NO_TRANSFER: &str = "no transfer with that identifier";
 /// An export read that does not start where the last one ended.
 const DETAIL_OUT_OF_ORDER: &str = "an export is read in order, from where the last read ended";
+/// A save's walk read only the entries touched since the last committed one.
+const EVENT_QUIESCE_TRACKED: &str = "agent_quiesce_tracked";
+/// A save's walk read every entry, for the reason the record names.
+const EVENT_QUIESCE_WALKED_WHOLE: &str = "agent_quiesce_walked_whole";
 
 /// One tree crossing, held until it is committed, read to its end or given
 /// up, or the connection closes.
@@ -190,10 +194,15 @@ impl Session {
         let stream = Arc::new(Mutex::new(Exporting { chunks, offset: 0 }));
         let transfer_id = self.hold(Transfer::Export { stream });
         let (pins, frame_bytes) = (Arc::clone(&self.pins), self.sizes.max_frame_bytes);
+        let tracker = self.tracker.clone();
         self.blocking(id, move |workspace| {
-            let walked = workspace.pin_walk(&pins, walk.parent.as_deref(), frame_bytes, sender);
+            let parent = walk.parent.as_deref();
+            let walked = workspace.pin_walk(&pins, tracker.as_deref(), parent, frame_bytes, sender);
             match walked {
-                Ok(walked) => (Ok(answered(walked, transfer_id)), None),
+                Ok(walked) => {
+                    said(&walked);
+                    (Ok(answered(walked, transfer_id)), None)
+                }
                 Err(failure) => (Err(failure), Some(transfer_id)),
             }
         });
@@ -219,6 +228,22 @@ impl Session {
     }
 }
 
+/// Logs how a save's walk read the workspace: only what was touched since
+/// the last committed one, or every entry and why.
+fn said(walked: &PinWalk) {
+    let (entries, changed_bytes) = (walked.entries, walked.changed_bytes);
+    match walked.whole.map(Whole::as_str) {
+        None => {
+            let event = EVENT_QUIESCE_TRACKED;
+            tracing::info!(event, entries, changed_bytes);
+        }
+        Some(reason) => {
+            let event = EVENT_QUIESCE_WALKED_WHOLE;
+            tracing::info!(event, reason, entries, changed_bytes);
+        }
+    }
+}
+
 /// A pin's walk as its answer names it, its export held as `transfer_id`.
 fn answered(walked: PinWalk, transfer_id: u64) -> PinWalked {
     PinWalked {
@@ -235,3 +260,7 @@ fn answered(walked: PinWalk, transfer_id: u64) -> PinWalked {
 fn no_transfer() -> error::Error {
     error::invalid_params(DETAIL_NO_TRANSFER)
 }
+
+#[cfg(test)]
+#[path = "transfer_tests.rs"]
+mod tests;

@@ -4,7 +4,7 @@
 //! names through replaced.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use jsonrpsee_types::Id;
 
@@ -16,8 +16,13 @@ use af_guest_wire::protocol::{HostsParams, RenewParams};
 impl Session {
     /// Renews the inner environment, answering once the new one stands. The
     /// processes the old one ran end with it, and each ending reaches the
-    /// supervisor as any process's does.
+    /// supervisor as any process's does. The next save reads every entry:
+    /// what it tracked was the old environment's.
     pub(super) fn renew(&mut self, id: Id<'static>, params: Result<RenewParams>) {
+        self.pins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .renewed();
         self.on_inner(id, params, |inner, _emptied: RenewParams| inner.renew());
     }
 

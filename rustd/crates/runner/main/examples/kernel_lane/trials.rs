@@ -137,6 +137,7 @@ pub(crate) fn run(arguments: &Arguments, lane: &Arc<Lane>) -> Conclusion {
         .chain(crate::microvm_pool::TRIALS)
         .chain(crate::pin_pause::TRIALS)
         .chain(crate::pin_mapping::TRIALS)
+        .chain(crate::pin_tracked::TRIALS)
         .chain(crate::snapshot_keys::TRIALS)
         .chain(ENGINE_TRIALS)
         .chain(crate::egress::TRIALS)

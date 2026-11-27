@@ -16,6 +16,8 @@ use af_guest_wire::HOST_CID;
 mod linux;
 #[cfg(target_os = "linux")]
 mod loopback;
+#[cfg(target_os = "linux")]
+mod tracker;
 
 #[cfg(target_os = "linux")]
 pub(crate) use self::linux::serve_vm;

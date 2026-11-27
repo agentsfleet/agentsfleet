@@ -28,7 +28,7 @@ use af_guest_wire::protocol::{
     METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE,
     PathParams, ReadParams, SpawnParams, SpawnResult, WriteFileParams, WriteParams,
 };
-use af_guest_wire::tree::Pins;
+use af_guest_wire::tree::{Pins, Tracker};
 
 /// A line that is not JSON-RPC at all.
 const DETAIL_UNREADABLE: &str = "the message is not a JSON-RPC request";
@@ -79,6 +79,8 @@ pub(super) struct Session {
     next_transfer: u64,
     /// Each save pin's identities; a new connection holds none.
     pins: Arc<Mutex<Pins>>,
+    /// The record of what is touched between saves, when the guest keeps one.
+    tracker: Option<Arc<dyn Tracker>>,
     /// The read clamp and the frame cap its starter chose.
     sizes: Sizes,
 }
@@ -86,11 +88,13 @@ pub(super) struct Session {
 impl Session {
     /// A session answering through `outbound`, its processes placed by
     /// `placement`, run inside `inner` and speaking through `output`, its
-    /// reads and lines held to `sizes`.
+    /// saves reading what `tracker` says was touched, its reads and lines
+    /// held to `sizes`.
     pub(super) fn new(
         workspace: Arc<Workspace>,
         placement: Arc<dyn Placement>,
         inner: Option<Arc<dyn InnerEnvironment>>,
+        tracker: Option<Arc<dyn Tracker>>,
         outbound: mpsc::UnboundedSender<Bytes>,
         output: mpsc::Sender<Bytes>,
         sizes: Sizes,
@@ -108,6 +112,7 @@ impl Session {
             transfers: HashMap::new(),
             next_transfer: 0,
             pins: Arc::default(),
+            tracker,
             sizes,
         }
     }

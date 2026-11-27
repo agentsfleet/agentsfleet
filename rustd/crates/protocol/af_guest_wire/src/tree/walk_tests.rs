@@ -9,7 +9,14 @@ use std::path::{Path, PathBuf};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 
-use super::{Snapshot, walk};
+use super::{Snapshot, Walked, walk_at};
+use crate::error::Result;
+use crate::tree::identity;
+
+/// A walk begun now.
+fn walk(dir: &Dir, before: Option<&Snapshot>) -> Result<Walked> {
+    walk_at(dir, before, identity::tick())
+}
 
 /// A workspace on disk and its handle.
 fn workspace() -> (tempfile::TempDir, Dir) {

@@ -179,6 +179,16 @@ impl InnerEnvironment for Namespaced {
     }
 }
 
+/// Runs `step` with the calling thread acting on files as user 0, then as
+/// `user` again, a user and group identifier, even when `step` panics.
+///
+/// A guest agent built over a [`Namespaced`] environment acts on files as the
+/// guest user, and the kernel drops user 0's file capabilities while it
+/// does; opening a file by its handle needs one of them.
+pub fn files_as_root<T>(user: (u32, u32), step: impl FnOnce() -> T) -> T {
+    FilesAs::root((Uid::from_raw(user.0), Gid::from_raw(user.1)), step)
+}
+
 /// Every tree a tenant process writes that outlives it: `workspace`, then
 /// [`SCRATCH`].
 fn written(workspace: &Path) -> impl Iterator<Item = &Path> {

@@ -31,9 +31,13 @@ tokio = { workspace = true, features = ["rt"] }
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The fork into the agent, the reaping, and the power-off that ends the
-# virtual machine.
+# The fork into the agent, the reaping, the power-off that ends the virtual
+# machine, and the kernel's change notification group with the file handles
+# its events carry, which no safe wrapper this workspace links reads.
 libc.workspace = true
+# `/proc/<pid>/maps`, parsed: the files a tenant process maps shared, which
+# a save reads again since a write through a mapping sends no event.
+procfs-core.workspace = true
 # Loopback, raised over route netlink in the one request it takes.
 netlink-sys.workspace = true
 netlink-packet-core.workspace = true
@@ -46,3 +50,11 @@ tokio-vsock.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The workspace handle a save's walk reads through, as the guest agent opens
+# one.
+cap-std.workspace = true
+# Random changes to a workspace on a real kernel, over which a walk of what
+# the watch reports is proved equal to a walk of every entry.
+proptest.workspace = true

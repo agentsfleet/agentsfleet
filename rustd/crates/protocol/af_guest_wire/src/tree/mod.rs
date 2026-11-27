@@ -13,6 +13,8 @@
 //!
 //! A save's pin walks the tree first ([`Pins`]): it keeps each entry's
 //! identity, so the next pin packs only what changed since one committed.
+//! Where the guest tracks what is touched between walks ([`Tracker`]), a
+//! walk reads those entries alone and answers what reading all would.
 //!
 //! A stream carries each byte its tree holds on disk once: a file with
 //! several names is packed under the first and as a link to it under each
@@ -28,14 +30,20 @@ use rustix::io::Errno;
 
 use crate::error::{self, Error, Result};
 
+mod follow;
 mod identity;
+#[cfg(test)]
+mod model_tests;
 mod pack;
+mod patch;
 mod pins;
+mod track;
 mod unpack;
 mod walk;
 
 pub use self::pack::pack;
 pub use self::pins::{PinWalk, Pins};
+pub use self::track::{Touched, Tracked, Tracker, Whole};
 pub use self::unpack::unpack;
 
 /// A directory named relative to itself.
