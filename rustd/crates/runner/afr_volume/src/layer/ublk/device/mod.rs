@@ -65,6 +65,8 @@ struct Shared {
 #[derive(Debug)]
 pub(super) struct Device {
     id: u32,
+    /// The disk served, asked whether it ended before it is written back to.
+    disk: Arc<dyn DiskBackend>,
     path: PathBuf,
     node: DeviceNode,
     shared: Arc<Shared>,
@@ -83,7 +85,7 @@ impl Device {
         let shared = Arc::new(Shared::default());
         let (started, starting) = mpsc::channel();
         let serving = Serving {
-            disk,
+            disk: Arc::clone(&disk),
             shared: Arc::clone(&shared),
             owner: owner.to_owned(),
             within,
@@ -102,6 +104,7 @@ impl Device {
         testing::serves(owner, id, &shared);
         Ok(Self {
             id,
+            disk,
             path,
             node: DeviceNode {
                 major: libc::major(node),
@@ -123,8 +126,13 @@ impl Device {
         // What the monitor wrote and the host still holds reaches the
         // disk before its device goes: a parked sandbox's disk is whole.
         // Until then a server that ends is still attached again. A
-        // write-back that fails is told once the device is stopped.
-        let settled = written_back(&self.path);
+        // write-back that fails is told once the device is stopped. A disk
+        // that ended closed takes no write, so none is tried.
+        let settled = if self.disk.closed() {
+            Ok(())
+        } else {
+            written_back(&self.path)
+        };
         self.shared.removing.store(true, Ordering::Release);
         UblkCtrl::new_simple(number(self.id))
             .and_then(|control| control.kill_dev())

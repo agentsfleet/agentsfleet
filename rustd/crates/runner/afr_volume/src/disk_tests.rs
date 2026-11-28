@@ -75,6 +75,10 @@ impl DiskBackend for Keeping {
     }
 
     fn detached(&self) {}
+
+    fn closed(&self) -> bool {
+        false
+    }
 }
 
 /// A request its backend kept is answered once the backend finishes it on
@@ -113,4 +117,8 @@ fn a_kept_request_is_answered_when_its_backend_signals() {
     let grown = disk.resize_grow(0).map(|info| info.capacity_bytes);
     assert_eq!(grown.ok(), Some(0));
     disk.detached();
+    assert!(
+        !disk.closed(),
+        "a disk that keeps requests is told, and decides"
+    );
 }

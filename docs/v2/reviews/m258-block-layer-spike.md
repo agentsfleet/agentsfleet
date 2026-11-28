@@ -351,7 +351,31 @@ Firecracker 1.18.0 can offer it. Its `BlockDeviceConfig` carries a `discard` fie
 
 The dev host logged a `firecracker` task blocked for over 362 seconds during §5's work. The cause is recorded where it was fixed, in `afr_volume/src/layer/ublk/device/queue.rs`. A queue that ended for any reason but the driver taking it down was dropped with commands still in flight. Dropping the queue unregisters its ring's files, and this kernel waits for a ring's commands before it lets the files go, so the drop never returned and the server never came back. The monitor's `fsync` then waited on writeback that no server answered, and that wait takes no signal.
 
-The queue now closes its ring first. The driver takes the commands back and holds the device for the next server, and the queue's drop returns. Dimension 5.9's trial, which stalls a server past the guest's timeout and checks that no task stays in uninterruptible sleep, is not written yet.
+The queue now closes its ring first. The driver takes the commands back and holds the device for the next server, and the queue's drop returns.
+
+### A stalled origin, with and without the fix
+
+Dimension 5.9's trial restores a guest lazily, makes the origin hold a read and never answer, has the guest read, then kills and destroys the sandbox. It holds each step to `kernel.hung_task_timeout_secs`, the kernel's own bound.
+
+With the fix it passed: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 4.71s`. A kill and a destroy now tell the volume it is detached first, so the read the origin holds fails at once and the monitor waits on nothing when the signal lands.
+
+Run once without those two calls, on the host's clone only, the trial never ended and was stopped after 600 seconds. It left a device no command can remove:
+
+| Task | State | Where it waits, from `/proc/PID/task/TID/stack` |
+|---|---|---|
+| the monitor's `fc_vcpu 0`, exiting | `D` | `bdev_release`, `blkdev_flush_mapping`, `truncate_inode_pages_range`, `folio_wait_bit_common`: it holds the disk's open lock and waits on a page under the read no server answers |
+| the lane's last thread, exiting | `D` | `blkdev_open`, `bdev_open`: it waits for that lock, and it still holds the queue's ring and the driver's device open |
+| a helper sent to delete the device | `D` | `ublk_ctrl_del_dev`, `ublk_stop_dev`, `ublk_wait_tagset_rqs_idle`: it waits for the read to end |
+
+`/sys/kernel/debug/block/ublkb0/hctx0/busy` showed one `READ` with `state=in_flight`. The driver fails a dead server's requests only when the server's ring closes. The ring stays open while one thread of its process lives, that thread waits on the monitor, and the monitor waits on the read. A thread that only exits cancels nothing on the ring, so the three wait on each other for good.
+
+The fix removes the first step: the read fails before the monitor is signalled. The same lock order is still reachable if a runner thread opens the drive while its monitor exits on a read nothing answers.
+
+**The dev host still holds that device.** `/dev/ublkb0`, `/dev/ublkc0` and `/dev/ublk-control` are present, `ublk_drv` is loaded with a use count of 4, `loop` shows a use count of 4 against 2 before, and the three tasks above cannot be killed. A reboot clears them. The runner service is as it was: `MainPID=505404`, `NRestarts=0`, `active`. `/root/m258` is deleted, and `/proc/mounts` and `ip -br link` match their state before the run.
+
+### An origin that fails mid-fill
+
+Dimension 5.10's trial fails every read of the origin once the guest has booted on a lazily restored volume. The guest's read of the file fails, the sandbox reads ended, and a later save is refused and opens no publication: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 4.53s`.
 
 ### The host after this run
 

@@ -44,6 +44,10 @@ pub struct Volume {
     counted: Counters,
     /// What a disk raises for a request it kept; the volume keeps none.
     signal: Signal,
+    /// Whether the volume ended closed, told to every fetch that waits on
+    /// its source: a request blocked on a chunk fails at once, so no
+    /// monitor waits on a disk that serves nothing more.
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 /// Everything the lock guards.
@@ -128,6 +132,7 @@ impl Volume {
             }),
             counted: Counters::default(),
             signal: Signal::default(),
+            closing: tokio::sync::watch::Sender::new(false),
         })
     }
 
@@ -180,10 +185,12 @@ impl Volume {
         self.state().closed
     }
 
-    /// Ends the volume closed: its device has no server, so nothing more is
-    /// served or saved from it.
+    /// Ends the volume closed: its device has no server, or its sandbox is
+    /// being ended, so nothing more is served or saved from it and every
+    /// request waiting on a chunk fails now.
     pub(crate) fn end(&self) {
         self.state().closed = true;
+        self.closing.send_replace(true);
     }
 
     /// What it has done since it was opened.

@@ -128,4 +128,8 @@ impl DiskBackend for Volume {
     fn detached(&self) {
         self.end();
     }
+
+    fn closed(&self) -> bool {
+        self.ended()
+    }
 }

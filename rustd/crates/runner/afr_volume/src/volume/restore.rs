@@ -130,6 +130,7 @@ impl Volume {
         state.base = Some(staged.id);
         state.epoch += 1;
         state.closed = false;
+        self.closing.send_replace(false);
         Ok(())
     }
 

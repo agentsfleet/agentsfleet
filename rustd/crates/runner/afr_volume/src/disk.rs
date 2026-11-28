@@ -6,7 +6,8 @@
 //!                                                        completions, after the signal
 //!   quiesce ─► flush          every completed write is on the host's disk
 //!   grow    ─► resize_grow    between requests, never with one in flight
-//!   no server left ─► detached   the disk serves and saves nothing more
+//!   no server left, or the sandbox ends ─► detached   the disk serves and saves
+//!                                                      nothing more; closed() says so
 //! ```
 //!
 //! A request owns its buffer, so a backend may keep it across threads, and
@@ -151,9 +152,14 @@ pub trait DiskBackend: Send + Sync + std::fmt::Debug {
     /// The disk would not sync.
     fn flush(&self) -> Result<()>;
 
-    /// Told that no server answers the disk's device any more: nothing
-    /// more is served or saved from it.
+    /// Told that no server answers the disk's device any more, or that its
+    /// sandbox is ending: nothing more is served or saved from it, and a
+    /// request it still holds fails now.
     fn detached(&self);
+
+    /// Whether the disk ended closed: a layer writes nothing back to one
+    /// that did.
+    fn closed(&self) -> bool;
 }
 
 /// Submits `request` to `disk` and waits for its completion.

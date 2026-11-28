@@ -138,6 +138,7 @@ pub(crate) fn run(arguments: &Arguments, lane: &Arc<Lane>) -> Conclusion {
         .chain(crate::snapshot_keys::TRIALS)
         .chain(crate::volume_lazy::TRIALS)
         .chain(crate::volume_server::TRIALS)
+        .chain(crate::volume_faults::TRIALS)
         .chain(ENGINE_TRIALS)
         .chain(crate::egress::TRIALS)
         .chain(crate::supervisor_trials::TRIALS)

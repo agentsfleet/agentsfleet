@@ -40,7 +40,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 # A read miss on the device's own thread waits on the runner's runtime for
 # its chunk.
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
 # A chunk's plaintext is wiped when dropped.
 zeroize.workspace = true

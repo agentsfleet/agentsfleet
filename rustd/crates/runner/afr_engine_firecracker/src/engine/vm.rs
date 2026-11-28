@@ -171,8 +171,11 @@ impl Sandbox for Vm {
     }
 
     /// Ends the monitor and waits until it has: nothing of the guest runs
-    /// after it, so nothing writes to its disk.
+    /// after it, so nothing writes to its disk. The disk ends first, so a
+    /// request its server still holds fails and the monitor waits on none
+    /// when the signal lands.
     async fn kill(&self) -> Killed {
+        afr_volume::DiskBackend::detached(&*self.kept.volume);
         let held = self.parts.monitor_pid().map(i32::try_from);
         let Some(Ok(pid)) = held.map(|pid| pid.map(Pid::from_raw)) else {
             return Killed::Settled;
@@ -188,7 +191,10 @@ impl Sandbox for Vm {
         }
     }
 
+    /// The disk ends first, as a kill's does: the monitor's release waits
+    /// on no request a stalled source still holds.
     async fn destroy(self: Box<Self>) -> Result<()> {
+        afr_volume::DiskBackend::detached(&*self.kept.volume);
         let kept = self.release().await;
         fs::remove_dir_all(kept.layout.dir())?;
         Ok(())

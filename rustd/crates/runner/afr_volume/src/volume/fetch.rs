@@ -3,12 +3,16 @@
 //!
 //! A chunk its source refuses, or that is not the length of its place, ends
 //! the volume closed: every later read, write and save is refused, so no
-//! run goes on over a hole.
+//! run goes on over a hole. A volume ended while a fetch still waits on its
+//! source fails that fetch at once: a source that stalls holds no request,
+//! and so no monitor, past the end of its sandbox.
 
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use af_chunk_store::{BlockMap, ChunkSource, READ_WINDOW};
+use futures_util::future::{Either, select};
 use tokio::runtime::Handle;
 use zeroize::Zeroizing;
 
@@ -83,8 +87,16 @@ impl Volume {
     /// runtime's own: the device's queue, or a blocking thread.
     pub(super) fn fetch(&self, wanted: &Wanted) -> Result<()> {
         let source = &wanted.remote.source;
-        let read = wanted.remote.runtime.block_on(source.read(&wanted.object));
-        self.filled(wanted, read)
+        let mut closing = self.closing.subscribe();
+        let read = wanted.remote.runtime.block_on(async {
+            let ended = pin!(closing.wait_for(|closed| *closed));
+            match select(source.read(&wanted.object), ended).await {
+                Either::Left((read, _)) => Some(read),
+                Either::Right(_ended) => None,
+            }
+        });
+        // Ended while its source still held the read: nothing is served.
+        read.map_or_else(|| Err(closed()), |read| self.filled(wanted, read))
     }
 
     /// Fetches every chunk the cache still lacks, a window at a time, and
@@ -156,6 +168,7 @@ impl Volume {
         let mut state = self.state();
         if state.epoch == wanted.epoch {
             state.closed = true;
+            self.closing.send_replace(true);
         }
         drop(state);
         let (object_id, event) = (wanted.object.as_str(), EVENT_CHUNK_REFUSED);

@@ -79,7 +79,7 @@ fn a_layers_requests_are_answered_on_the_calling_thread() {
     assert!(disk.chunk(0) == first, "the refused requests wrote nothing");
     DiskBackend::flush(&*disk.volume).unwrap();
     disk.volume.detached();
-    assert!(disk.volume.ended(), "a disk no server answers ends closed");
+    assert!(disk.volume.closed(), "a disk no server answers ends closed");
     assert_eq!(served(&disk, 7, Request::Flush).status, Status::Failed);
 }
 
@@ -186,4 +186,50 @@ fn a_restored_volume_keeps_the_chunk_size_its_generation_was_saved_with() {
     let whole = disk.volume.switch(Some(&id)).unwrap();
     assert!(whole.parent().is_none(), "a volume cut again saves whole");
     assert_eq!(whole.chunks().len(), usize::try_from(CHUNKS).unwrap());
+}
+
+/// A source that never answers.
+#[derive(Debug)]
+struct Stalled;
+
+#[async_trait::async_trait]
+impl af_chunk_store::ChunkSource for Stalled {
+    async fn tree(
+        &self,
+        _id: &af_core::id::Uuid7,
+    ) -> af_chunk_store::Result<af_chunk_store::Stored> {
+        std::future::pending().await
+    }
+
+    async fn read(&self, _object: &str) -> af_chunk_store::Result<zeroize::Zeroizing<Vec<u8>>> {
+        std::future::pending().await
+    }
+}
+
+/// A request waiting on a source that stalls fails the moment its disk is
+/// told no server answers it, and every request after it fails at once: a
+/// stalled source holds no monitor in a read past the end of its sandbox.
+/// A restore opens the volume again.
+#[test]
+fn a_request_waiting_on_a_stalled_source_fails_when_its_disk_ends() {
+    let disk = Disk::new();
+    let mut map = BlockMap::default();
+    map.set(2, "stalled".to_owned());
+    disk.restore(map, Arc::new(Stalled));
+    let volume = Arc::clone(&disk.volume);
+    let reader = std::thread::spawn(move || volume.read(2 * BLOCK_BYTES, &mut [0; 8]));
+    // No chunk arrives, so the reader is parked on its source by now or
+    // finds the volume ended when it gets there: either way it fails.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    disk.volume.detached();
+
+    let read = reader.join().unwrap();
+    assert!(read.is_err_and(|refused| refused.is_closed()));
+    assert!(disk.volume.read(2 * BLOCK_BYTES, &mut [0; 8]).is_err());
+    assert_eq!(disk.volume.counted().fetched, 0);
+    let source = Arc::new(Sealed::default());
+    disk.restore(BlockMap::default(), Arc::<Sealed>::clone(&source));
+    assert!(!disk.volume.ended(), "a restored volume serves again");
+    assert!(disk.chunk(2) == vec![0; CHUNK]);
 }
