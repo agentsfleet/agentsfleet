@@ -58,7 +58,7 @@ E entries · B bytes · C chunks · N new chunks · P manifest pages · RTT one 
 
 **Solution summary.** §1 seals every checkpoint with one vault key per workspace, behind a cipher the daemon's file selects, so no table stores a key. §2 splits a save at the quiesce: under the pause the guest agent copies only changed bytes, then the run resumes and publication follows, with no read-back. §3 makes the walk read only what changed.
 
-§4 serves M258_001's `Snapshots` on Firecracker. §5 and §6 put the workspace on a host ublk device over a block-level chunk map in Postgres: §5 restores lazily, and §6 uploads dirty chunks continuously, so the host disk is only a cache.
+§4 serves M258_001's `Snapshots` on Firecracker. §5 was a lazy restore on a host ublk device and is cut; file saves stay. §6 keeps one Dimension of its own, the collection of checkpoint objects no generation names, with its production caller. Dimensions 3.11 and 3.12 make a restore faster: chunks are compressed before they are sealed, and eight are fetched at once.
 
 **Design flow:**
 
@@ -105,7 +105,7 @@ restore
 2. The run continues before its save commits. A crash in between falls back to the previous checkpoint, as a skipped save does today.
 3. A background process the run left behind is frozen for the quiesce, where today it keeps running through a save.
 4. After §5, a restored run starts before every chunk is fetched, and `/tmp` is a separate disk that no save holds (D19).
-5. After §6, a held workspace keeps nothing on its host.
+5. After §6, objects no committed generation names are collected, and none an ancestor names.
 
 ## PR Intent & comprehension handshake
 
@@ -115,7 +115,7 @@ restore
   1. M258_001 and M258_003 land first on the branch. This spec builds on `import`, `export`, `Snapshots` and its trials, the inner environment and `GuestAgent::renew`, and adds only the quiesce pause (D22).
   2. Every ruling in Discovery holds; D23 is ruled: the quiesce flushes the workspace.
   3. Nothing is backward compatible. The manifest format, the checkpoint tables and the runner protocol edit in place, with one `VERSION` move, and the dev database is torn down.
-  4. One commit per Section. §5 and §6 build only after their spikes pass.
+  4. One commit per Section. §5 is cut and §6 holds only Dimension 6.5.
 - **Implementer handshake:** recorded in the Pull Request Session Notes at PLAN, before any edit (SPEC-HANDSHAKE).
 
 ## Implementing agent — read these first
@@ -132,14 +132,14 @@ restore
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/pending/M258_002_P1_API_DOCS_INFRA_OBS_SAVES_PAUSE_ONLY_FOR_WHAT_CHANGED.md` | EDIT | this spec; moves to `active/`, then `done/` |
-| `docs/v2/reviews/m258-block-layer-spike.md`, `docs/v2/reviews/m258-writeback-spike.md` | CREATE | §5's and §6's spike records; helpers stay outside the repository |
+| `docs/v2/reviews/m258-block-layer-spike.md`, `docs/v2/reviews/m260-lazy-restore-eval.md` | CREATE | §5's ublk spike record and the lazy-restore evaluation that chose file saves; helpers stay outside the repository. The writeback spike of §6 is retired |
 | `rustd/crates/foundation/af_crypto/{Cargo.toml,src/checkpoint.rs,src/aad.rs}` | EDIT | §1: `ChunkCipher` with `Aes256Gcm` and `Plain`; `PreparedCheckpointKey`, `WrappedCheckpointKey` and `Aad::checkpoint_identity` go |
 | `rustd/crates/daemon/afd_db/schema/20261122090000_runner_checkpoint_identity_keys.sql` | DELETE | §1 |
 | `rustd/crates/daemon/afd_db/schema/{20261122090200_runner_checkpoints,20261122090400_runner_checkpoint_purges,20261122090500_runner_checkpoint_objects}.sql` | EDIT | edited in place: §1 drops the identity-key and envelope columns; §3 adds `parent_checkpoint_id` |
 | `rustd/crates/daemon/afd_db/{src/migration.rs,tests/integration_migrate/**}` | EDIT | §1: the identity table's entry, grant and immutability rows go; Dimension 1.2 |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/{storage,checkpoint}/**`, `afd_fleet/src/durable_task/types.rs`, `afd_fleet/src/run/turn_checkpoint/**`, `afd_gateway/src/{lib.rs,connection/**}` | EDIT | §1: secret, derivation, bucket path; §2: read-back, its semaphores and budget gone, checksum probe, `verified_at` at commit; §3: parents; §5: single-chunk links, pin renewal; §6: writeback |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/secret/**` | EDIT, if D24 is ruled as recommended | the secret routes refuse the checkpoint secret's name |
-| `rustd/crates/protocol/af_chunk_store/**` | CREATE | §2 to §5: the one storage crate both binaries share |
+| `rustd/crates/protocol/af_chunk_store/**` | CREATE | §2 to §5: the one storage crate both binaries share; §3 (Dimensions 3.11, 3.12): per-chunk compression before the seal and the eight-wide fetch window |
 | `rustd/crates/protocol/af_wire/src/{durable_task/checkpoint/**,run/turn_checkpoint/**,protocol/mod.rs}`, `public/openapi.json` | EDIT | `parent` on both plans; a block manifest; the read-back budget goes; `VERSION` moves once; OpenAPI regenerated with `--no-banner` |
 | `rustd/crates/runner/afr_engine/**` | EDIT | `WorkspaceVolume`, `SnapshotRef`'s fields, the guest agent digest in `Environment`, two trials |
 | `rustd/crates/{guest/afg_agent,guest/afg_confine,guest/afg_entry,runner/afr_engine_firecracker}/**` | EDIT | §2: the quiesce pause verbs and the tenant-leaf freeze; §3: the identity walk, its cache and staging; §4: `Snapshots`; §5: the flush, the ublk and `/tmp` drives, rewind, boot refusal |
@@ -147,10 +147,10 @@ restore
 | `rustd/crates/runner/afr_engine_unsandboxed/**`, `afr_supervisor/src/{staging/**,test_support/**}`, `rustd/crates/runner/main/Cargo.toml` | EDIT | §4: the debug engine's new `Environment` and spec fields, `Bounded` moved into `afr_engine`, the lane's Linux dev-dependencies (Indy, Nov 27, 2026: "Yes, add them") |
 | `rustd/crates/daemon/{afd_setup,afd_fleet_lifecycle,afd_turns,afd_ingress,afd_credential,afd_state}/**`, their dependents' imports, `rustd/crates/foundation/af_core/src/error_code/**`, `docs/architecture/config_reference.md` | MOVE, DELETE `afd_setup` | `afd_setup` broken up (Indy, Nov 27, 2026: "In this PR") |
 | `Makefile`, `make/**`, `.github/workflows/test-integration-rustd.yml`, `docs/architecture/testing.md`, `.orly/LOCAL.md` | EDIT | the build glue cleaned (Indy, Nov 28, 2026) |
-| `rustd/crates/runner/afr_volume/**` | CREATE | §5, §6: the ublk server, its chunk cache, fetch, dirty bitmap and writeback |
+| `rustd/crates/runner/afr_volume/**` | RETIRED | the ublk server, cut (Indy, Nov 28, 2026) and block-level writeback retired with §6 (Indy, Nov 29, 2026) |
 | `rustd/crates/daemon/afd_fleet/tests/**`, `rustd/crates/e2e/af_e2e/{tests/recovery_process/**,benches/recovery/**}`, `rustd/crates/runner/main/examples/kernel_lane/**` | EDIT | keys, pins, chains, ancestors and collection against live Postgres, `identity_retention.rs` deleted; §3's chain restore and bench shape; the kernel trials of §2 to §5 |
-| `rustd/crates/daemon/main/src/**` | EDIT | §6: the production caller of checkpoint maintenance (`checkpoints.md:172`) |
-| `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | `libublk` for §5; `aws-lc-rs` in `af_crypto` only if Dimension 1.8 picks it |
+| `rustd/crates/daemon/main/src/**` | EDIT | §6, Dimension 6.5: the production caller of checkpoint maintenance (`checkpoints.md:172`) |
+| `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | a pure-Rust compressor for Dimension 3.11; `libublk` went with §5's cut; `aws-lc-rs` in `af_crypto` only if Dimension 1.8 picks it |
 | `deploy/baremetal/agentsfleet-runner.service`, `playbooks/lib/runner/prepare.sh` | EDIT | §5: `ublk_drv` loads beside `erofs` (`agentsfleet-runner.service:23`) |
 | `docs/architecture/{checkpoints,runner_execution}.md` | EDIT | keys, no read-back, the pause, the chain, the block layer, what a snapshot never crosses |
 | `~/Projects/docs` `changelog.mdx` | EDIT, on that repository's own branch after merge | saves pause only for changed bytes |
@@ -186,7 +186,7 @@ restore
 
 ## Sections (implementation slices)
 
-Build order: §1 lands first, because every later Section seals under its keys. Stage 1 is §2 and §3, which need no new block layer, and §4's snapshots build on them. Stages 2 and 3 are §5 and §6, and each opens with a spike that commits only its record.
+Build order: §1 lands first, because every later Section seals under its keys. Stage 1 is §2 and §3, which need no new block layer, and §4's snapshots build on them. Stages 2 and 3 are cut (Indy, Nov 28 and 29, 2026); §6 keeps only Dimension 6.5.
 
 ### §1 — One vault key per workspace seals every checkpoint, behind a cipher the daemon's file selects
 
@@ -267,6 +267,8 @@ A restore still runs every check of "What stays" item 3. A runner that registere
 - **Dimension 3.8** — ✅ DONE — an ancestor outlives every delta that names it → Test `an_ancestor_of_a_ready_delta_is_never_purged` (integration, live Postgres). Deleting a parent that a ready delta names fails on `parent_checkpoint_id`'s constraint, and purge skips it. Once a full manifest supersedes the chain and it settles, purge removes the chain newest first.
 - **Dimension 3.9** — a delta chain moves hosts → Test `a_killed_runner_restores_a_delta_chain_on_another_host` (e2e, `af_e2e`, mirroring `killed_runner_mid_turn_restarts_on_another_host` at `af_e2e/tests/recovery_process/mod.rs:33`). A source runner saves a full manifest and three deltas through the real routes, frames and R2, then is killed. The replacement restores byte for byte, and its first model call follows the restore.
 - **Dimension 3.10** — ✅ DONE — the measured pause stays flat as the workspace grows → Test `make bench-recovery` with the large-workspace, small-change shape (manual). Aiwa runs it for 100 MiB and 10 GiB of untouched files with one changed 1 MiB file. The larger's median pause falls within the spread of ten runs of the smaller, and the numbers go in the Session Notes.
+- **Dimension 3.11** — a chunk is compressed before it is sealed → Test `a_compressed_chunk_restores_byte_for_byte` (unit, `af_chunk_store`). A chunk is compressed, then sealed, since ciphertext does not compress. Its format is recorded per chunk, so one chain may hold compressed and uncompressed chunks. A restore of a compressed chunk and of an uncompressed one are both byte-identical to the source. The compressor is a pure-Rust crate, so native code stays `aws-lc-sys` and `boring-sys`, and the crate is chosen at build from the maintained ones by ratio and speed on the evaluation's workspace. The force: that workspace shrank to between a fifth and a sixth, and at 50 MB/s plain chunks took 140 s to fetch against 25 to 28 s compressed (`docs/v2/reviews/m260-lazy-restore-eval.md`, §Restore on a second host). Indy, Nov 29, 2026: "Yes, both in this PR".
+- **Dimension 3.12** — a restore fetches eight chunks at once → Test `a_restore_fetches_eight_chunks_at_once_and_never_nine` (unit, `af_chunk_store`, a counting store). With 32 chunks to fetch, the store sees eight requests in flight at the peak and never nine, where the window is four today (`af_chunk_store/src/store.rs:30`). The comment beside the constant names its force: eight connections moved 7.0 GB in 4 to 5 s in the evaluation (`docs/v2/reviews/m260-lazy-restore-eval.md`, §Restore on a second host). Indy, Nov 29, 2026: "Yes, both in this PR".
 
 ### §4 — Snapshots on Firecracker, and what a snapshot never crosses
 
@@ -330,24 +332,18 @@ Stage 2 makes a restore wait only for the chunks a run reads. **Gate:** Indy app
 - **Dimension 5.15** — a replacement runner never repeats an effect → Test `a_replacement_runner_reuses_the_receipt_and_repeats_no_effect` (e2e, kernel lane, Firecracker, live Postgres). An effect claim is keyed by turn and tool call, not by run; a runner killed after the call and replaced returns the stored output, and the effect's destination sees exactly one request. M259's web reservations adopt the same receipt when its branch rebases onto merged M258.
 - **Dimension 5.16** — ✅ DONE — the run's summary separates model time from save time → Test `the_run_summary_reports_checkpoint_time_apart_from_model_time` (unit, `afr_agent`). `model_ms` counts only model calls; checkpoint time is its own field.
 
-### §6 — Stage 3: the workspace rooted in R2, the host disk a cache
+### §6 — Collection: maintenance removes the checkpoint objects no generation names
 
-Stage 3 makes R2 the workspace's home. **Gate:** §5 passes, Indy approves the spike's run on the dev host, and Dimension 6.1 passes.
+**Retired** (Indy, Nov 29, 2026: "Retire §6, keep 6.5"). Block-level writeback needs the ublk layer, which was cut (Indy, Nov 28, 2026), and Indy chose file saves for M258 (Nov 29, 2026; quoted in Discovery). Dimensions 6.1 to 6.4 and 6.6 stay below as a record, marked RETIRED. They are not built, and no gate reads them.
 
-**Mechanism.** Between quiesces the server uploads dirty chunks in the background, each a new write-once object with its own nonce. Each is sealed under the key derived for the pending generation it joins (§1), so no key is minted or stored per chunk. A quiesce publishes the map once its chunks' PUTs are accepted, so time to current grows only with chunks dirtied since the last upload.
+**Collection.** A save with a new full manifest makes older objects garbage. No production code calls checkpoint maintenance today (`checkpoints.md:172`), so Dimension 6.5 adds that caller in the daemon. It collects an object only once no committed generation names it, and it keeps every ancestor a newer delta names.
 
-**Backpressure.** When R2 is slower than writes, writes stall rather than outrun local space, and the host disk is the bound the operating system forces. A failed upload is retried as a new object, never an overwrite.
-
-**Holds and loss.** A `Stop` hold whose last quiesce published drops the local cache, so a held workspace needs nothing on its host. A host death loses only writes after the last accepted upload. For a turn, files newer than its conversation checkpoint are unused anyway (`checkpoints.md:89-102`).
-
-**Collection.** Overwritten chunks become garbage that refs collect, which is Fly's log-structured disk lesson. No production code calls checkpoint maintenance today (`checkpoints.md:172`), so §6 adds that caller in the daemon. It collects only objects no generation or ancestor names.
-
-- **Dimension 6.1** — spike: writeback's rate and stalls are measured → Test `a_writeback_spike_measures_upload_rate_and_stalls` (manual). On the dev host a fixture fleet clones and builds a repository under continuous writeback at D18's chunk size. `docs/v2/reviews/m258-writeback-spike.md` records PUTs and object rows per minute, publish lag, and what a writer sees under a throttled bucket.
-- **Dimension 6.2** — every writeback is a new object → Test `dirty_chunks_upload_between_quiesces_as_new_objects` (integration, live Postgres). Writes between two quiesces become objects whose upload links all bind `If-None-Match: *` and a checksum, each with its own nonce under its generation's derived key. A replayed upload to the same key is refused, and the bucket holds one copy.
-- **Dimension 6.3** — no generation names an unaccepted chunk → Test `a_server_killed_at_each_ordered_step_never_publishes_an_unaccepted_chunk` (integration, fault injection). The server dies after a write, after registration, after the PUT and before commit. No generation names an object without `verified_at`, and the current generation restores byte for byte.
-- **Dimension 6.4** — a slow bucket stalls writes and fails none → Test `writes_stall_while_the_bucket_is_slower_than_the_cache_fills` (unit, `afr_volume`, a throttled store). With the cache at its disk bound, guest writes block, none fails, and no generation names a chunk not yet uploaded. Writes resume when the store drains, and `checkpoint_writeback_stalled` is logged once per stall.
-- **Dimension 6.5** — maintenance collects garbage and keeps ancestors → Test `maintenance_collects_an_overwritten_chunk_once_nothing_names_it` (integration, live Postgres, through the daemon's production caller). An object superseded and named by no generation or ancestor is tombstoned. An object a ready delta's ancestor names is kept.
-- **Dimension 6.6** — a workspace survives moves → Test `the_write_checkpoint_hold_move_restore_soak_verifies_every_byte` (integration, kernel lane, Firecracker, two runner processes). Two hundred cycles of write, checkpoint, hold, move to the other runner and restore run in turn. Every byte verifies each cycle, no generation is lost, and a held workspace leaves no cache file behind.
+- **Dimension 6.1** — RETIRED — block-level writeback, ublk cut (Indy, Nov 29, 2026) — spike: writeback's rate and stalls are measured → Test `a_writeback_spike_measures_upload_rate_and_stalls` (manual). On the dev host a fixture fleet clones and builds a repository under continuous writeback at D18's chunk size. `docs/v2/reviews/m258-writeback-spike.md` records PUTs and object rows per minute, publish lag, and what a writer sees under a throttled bucket.
+- **Dimension 6.2** — RETIRED — block-level writeback, ublk cut (Indy, Nov 29, 2026) — every writeback is a new object → Test `dirty_chunks_upload_between_quiesces_as_new_objects` (integration, live Postgres). Writes between two quiesces become objects whose upload links all bind `If-None-Match: *` and a checksum, each with its own nonce under its generation's derived key. A replayed upload to the same key is refused, and the bucket holds one copy.
+- **Dimension 6.3** — RETIRED — block-level writeback, ublk cut (Indy, Nov 29, 2026) — no generation names an unaccepted chunk → Test `a_server_killed_at_each_ordered_step_never_publishes_an_unaccepted_chunk` (integration, fault injection). The server dies after a write, after registration, after the PUT and before commit. No generation names an object without `verified_at`, and the current generation restores byte for byte.
+- **Dimension 6.4** — RETIRED — block-level writeback, ublk cut (Indy, Nov 29, 2026) — a slow bucket stalls writes and fails none → Test `writes_stall_while_the_bucket_is_slower_than_the_cache_fills` (unit, `afr_volume`, a throttled store). With the cache at its disk bound, guest writes block, none fails, and no generation names a chunk not yet uploaded. Writes resume when the store drains, and `checkpoint_writeback_stalled` is logged once per stall.
+- **Dimension 6.5** — maintenance collects a checkpoint object once no generation names it, and keeps ancestors → Test `maintenance_collects_a_checkpoint_object_once_no_generation_names_it` (integration, live Postgres, through the daemon's production caller). An object that no committed generation names, and no ancestor of a ready delta names, is tombstoned. An object an ancestor of a ready delta names is kept, and a chain of deltas loses no ancestor while a newer delta names it.
+- **Dimension 6.6** — RETIRED — block-level writeback, ublk cut (Indy, Nov 29, 2026) — a workspace survives moves → Test `the_write_checkpoint_hold_move_restore_soak_verifies_every_byte` (integration, kernel lane, Firecracker, two runner processes). Two hundred cycles of write, checkpoint, hold, move to the other runner and restore run in turn. Every byte verifies each cycle, no generation is lost, and a held workspace leaves no cache file behind.
 
 ## Interfaces
 
@@ -403,9 +399,9 @@ The runner protocol `VERSION` (`af_wire/src/protocol/mod.rs:15`) moves once, for
 | Tampered chunk | security | ciphertext changed in R2 | an I/O error; no byte served; the run ends closed | `a_tampered_chunk_fails_its_read_and_serves_no_byte` |
 | Block layer missing or killed | dependency | no `ublk_drv`, or the server dies | boot refuses; re-attach, or the run ends closed | `a_block_layer_that_is_missing_or_killed_ends_closed` |
 | Pin expires mid-fill | timeout | a long fill, or a moved fence | the pin renews, or reads stop and the run ends closed | `a_lazy_restore_outliving_its_pin_renews_or_ends_closed` |
-| Server killed mid-writeback | failure | a crash at any ordered step | no generation names an unaccepted chunk | `a_server_killed_at_each_ordered_step_never_publishes_an_unaccepted_chunk` |
-| Bucket slower than writes | capacity | R2 throttles | writes stall; none fails | `writes_stall_while_the_bucket_is_slower_than_the_cache_fills` |
-| Replayed upload | replay | a retried PUT to a used key | `If-None-Match: *` refuses it | `dirty_chunks_upload_between_quiesces_as_new_objects` |
+| Server killed mid-writeback | failure | RETIRED with Dimension 6.3 | n/a | n/a |
+| Bucket slower than writes | capacity | RETIRED with Dimension 6.4 | n/a | n/a |
+| Replayed upload | replay | a retried PUT to a used key | `If-None-Match: *` refuses it | RETIRED with Dimension 6.2; no test names it today |
 
 ## Invariants
 
@@ -414,7 +410,7 @@ The runner protocol `VERSION` (`af_wire/src/protocol/mod.rs:15`) moves once, for
 3. One publication runs per owner. A one-permit semaphore per owner is taken with `try_acquire`, and a failed take skips the boundary (Dimension 2.4).
 4. A generation is current only after every object it names has `verified_at`. The commit refuses any other, and records `verified_at` only for objects whose bound PUT was accepted (Dimensions 2.7, 6.3).
 5. An ancestor of a ready delta cannot be deleted, because `parent_checkpoint_id` is a foreign key with no cascade (Dimension 3.8).
-6. Every object is written once. Each upload link binds `If-None-Match: *` and the ciphertext's checksum, and the runner refuses a link without them (Dimension 6.2).
+6. Every object is written once. Each upload link binds `If-None-Match: *` and the ciphertext's checksum, and the runner refuses a link without them (Invariant 2's links; Dimension 6.2 is retired).
 7. A snapshot restores only into the environment it names. `restore` compares `SnapshotRef.environment` with the sandbox's before any read (Dimension 4.2).
 8. No guest receives a key, a link or a bucket token. `ChunkStore` lives in the supervisor, and no guest agent verb carries a key or a link (Dimension 4.4).
 
@@ -427,17 +423,17 @@ The runner protocol `VERSION` (`af_wire/src/protocol/mod.rs:15`) moves once, for
 | `checkpoint_published` (log) | operator | a background commit succeeds | `owner_kind`, `generation`, `delta`, `new_objects`, `uploaded_bytes`, `publish_ms` | as above | `a_save_resumes_before_it_registers_or_uploads` |
 | `checkpoint_publication_failed` (log) | operator | publication ends without a commit | `owner_kind`, `step`, `error_code` | as above | `a_publication_failing_after_resume_keeps_the_previous_generation` |
 | `checkpoint_chunk_refused` (log) | operator | a fetched chunk fails its check | `object_id`, `check` | no plaintext, key or link | `a_tampered_chunk_fails_its_read_and_serves_no_byte` |
-| `checkpoint_writeback_stalled` (log) | operator | writes block on uploads | `engine`, `pending_chunks`, `stalled_ms` | host facts only | `writes_stall_while_the_bucket_is_slower_than_the_cache_fills` |
+| `checkpoint_writeback_stalled` (log) | operator | RETIRED with Dimension 6.4 | n/a | n/a | n/a |
 
 ## Acceptance Rubric (single scoring surface)
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | Every open owner decision is ruled (Discovery) | `git grep -n -E "^  - \*\*[A-Z][0-9]+\*\* .\[\?\]" -- "docs/v2/*/M258_002_*"` | no output | P0 | |
-| R2 | Both spike records are committed (§5, §6) | `git ls-files docs/v2/reviews/m258-block-layer-spike.md docs/v2/reviews/m258-writeback-spike.md` | two lines | P0 | |
+| R2 | Both records are committed (§5) | `git ls-files docs/v2/reviews/m258-block-layer-spike.md docs/v2/reviews/m260-lazy-restore-eval.md` | two lines | P0 | |
 | R3 | Keys derive from one vault secret, and none is stored (§1) | `make test-integration-rustd` | exit 0; `no_checkpoint_table_holds_key_material ... ok`, `a_restore_on_another_runner_opens_chunks_under_daemon_derived_keys ... ok`, `concurrent_first_saves_create_one_checkpoint_secret ... ok` | P0 | |
 | R4 | Keys derive deterministically, a save resumes before publication, one per owner, and the pause does work in entries and changed bytes only (§1 to §3) | `make test-unit-all` | exit 0; `a_chunk_key_derives_from_its_secret_and_checkpoint_alone`, `a_save_resumes_before_it_registers_or_uploads`, `a_boundary_finding_a_publication_running_skips`, `a_pause_does_work_in_entries_and_changed_bytes_only` pass | P0 | |
-| R5 | Publication reads nothing back, failed and killed saves keep the previous generation, chains keep ancestors and move hosts, and writeback never publishes an unaccepted chunk (§2, §3, §6) | `make test-integration-rustd` | exit 0; `a_publication_reads_no_object_back ... ok`, `a_runner_killed_between_resume_and_commit_keeps_the_previous_generation ... ok`, `an_ancestor_of_a_ready_delta_is_never_purged ... ok`, `a_killed_runner_restores_a_delta_chain_on_another_host ... ok`, `a_server_killed_at_each_ordered_step_never_publishes_an_unaccepted_chunk ... ok` | P0 | |
+| R5 | Publication reads nothing back, failed and killed saves keep the previous generation, chains keep ancestors and move hosts, and maintenance collects only what nothing names (§2, §3, §6) | `make test-integration-rustd` | exit 0; `a_publication_reads_no_object_back ... ok`, `a_runner_killed_between_resume_and_commit_keeps_the_previous_generation ... ok`, `an_ancestor_of_a_ready_delta_is_never_purged ... ok`, `a_killed_runner_restores_a_delta_chain_on_another_host ... ok`, `maintenance_collects_a_checkpoint_object_once_no_generation_names_it ... ok` | P0 | |
 | R6 | Snapshots hold to one behaviour, and a lazy restore starts first (§4, §5) | `make test-runner-kernel` | exit 0; zero failed trials; `firecracker_passes_every_snapshot_trial` and `the_first_model_call_starts_before_every_chunk_is_fetched` passed | P0 | |
 | R7 | The key table and the read-back are gone (§1, §2) | `git grep -n -w -e checkpoint_identity_keys -e checkpoint_identity_key_id -e remote_scope -e read_object -e VERIFY_ANSWER_TIMEOUT -- rustd docs/architecture` | no output | P0 | |
 | S1 | Lint | `make lint-all` | exit 0 | P0 | |
@@ -530,6 +526,9 @@ The runner protocol `VERSION` (`af_wire/src/protocol/mod.rs:15`) moves once, for
   - **D23** ruled (Indy, Nov 27, 2026: "Flush at the pin"). Tested before the fix (Indy: "test the theory and then fix"): with `sync -f /workspace` before the pin the times moved and the next save held the write, 5 of 5; without it neither, 5 of 5. Fix approved (Indy, Nov 27, 2026: "Approve the flush"). It does not: on the dev host's KVM, five runs of `a_shared_mapping_write_is_saved_by_the_next_save` saw modified and change time unmoved by a second write to a still-dirty mapped page (`split-lane-922.log`). The guest agent calls `syncfs` on the workspace at the pin, with the tenant frozen; writeback write-protects the mapped pages, so the next write faults and moves the times.
   - **D24** ruled. > Owner (Indy, Nov 27, 2026): chose "Tenant vault, read-only" — "Daemon only must write it, the name can be the <short form workspace id>checkpoint just like short git commit ids, Ideally leave it visible, but not manageble by an enduser" and "These are system artifacts so how do we manage it in the vault? if a naming convention is followed there is no reason for refusal and dups." — context: the checkpoint secret is a row in the tenant's own `vault.secrets`, listed to the tenant, written by the daemon alone; the secret routes refuse a replace or delete of its name beside the connector-grant check (`afd_api_tenant/src/handler/secret/support.rs:77-79`). The row is one per workspace under the table's unique `(workspace_id, key_name)`, so its name is one fixed constant and needs no workspace id in it.
   - **D25** ruled. > Owner (Indy, Nov 27, 2026): "What is HKDF? I would say just use the same key for chunks and checkpoint that we coined in D24. So we know per workspace this is the key used.", then "i want to go with one raw key. But first i need to test hence what i would suggest is the implementation on minting keys and such can be build. But have noop trait or whatever or unsecure trait for now which passes thru the encrypt and decrypt. have your encrypt decrypt built too. But in the toml have a flag that uses no op. So essentially everything happens but its just we turn in on after measuring how the unencrypted plan chunk, full checkpoint or whatever take time. And what will be the secure one take?" — context: §1 uses the workspace key as stored for chunks, the history root and identities, behind `ChunkCipher` with `Aes256Gcm` and `Plain`, chosen by `[checkpoint] cipher`. Then: chose "Raw key to the runner, accepted"; "can you use tnay other crate since we use aws-lc-sys?"; "but we will have to think on the case where keys are compromised or invalid. but i know our vault inherently offers way to rotate" — context: the runner holds the workspace's key in memory during a save or restore, so a compromised runner host that also reads the bucket reads that workspace's checkpoints; Dimension 1.8 measures both AES libraries; §1's rotation paragraph and Dimension 1.5. Rotation ruled: chose "Retire and re-key (Recommended)" and "Operator route + CLI (Recommended)" — context: Dimensions 1.5 and 1.9; master-key rotation is not built in the vault (`af_crypto/src/lib.rs:58`, `envelope.rs:169-172`) and is out of scope here. AES library ruled: "aws-lc across everywhere including getting rid of tokio-quic* (we do a separate elephane goldfish discussion and move to quinn) since i wanna use https/2/3 gRPC as opposed to rest api." — context: `af_crypto` seals with `aws-lc-rs` in M258; the runner channel's move to quinn, gRPC over HTTP/2 and HTTP/3, and every other crypto caller moving behind `af_crypto` are a separate spec.
+- **Compression and an eight-wide fetch are in this PR** (Indy, Nov 29, 2026: "Yes, both in this PR"). They are the two changes the evaluation ranked first and second (`docs/v2/reviews/m260-lazy-restore-eval.md`, §Verdict): chunks shrank to between a fifth and a sixth, and eight connections moved 7.0 GB in 4 to 5 s. They are Dimensions 3.11 and 3.12. Their evidence, as measured on a stand-in store and not on R2: plain chunks took 140 s to fetch at 50 MB/s and compressed ones 25 to 28 s.
+- **§6 is retired but for its collection** (Indy, Nov 29, 2026: "Retire §6, keep 6.5"). Dimensions 6.1 to 6.4 and 6.6 are RETIRED, since block-level writeback needs the cut ublk layer. Dimension 6.5 stays and is reworded to file saves, with its production caller in the daemon.
+- **The baseline is chosen, and M258 closes with file saves** (Indy, Nov 29, 2026: "I think to close M258, M260 (both) i choose baseline - with files and you can make the udpates in M260 on teh analysis you did and make the workstream/milestone parked saying a future update or so. I might even plug a different opensource project like agent-substrate from google or r*vio or so YC sandbox opensource one. I think lets test and decide."). The evaluation scored the baseline first (35 of 39, against 26 for a monitor that serves its disk and 23 for copy-on-write on the host). M260_001 is DEFERRED in `done/`, and its Discovery holds the results and the conditions for reopening. The §5 Dimensions marked `MOVED to M260_001` (5.2 to 5.6 and 5.8 to 5.11) stay retired until M260_001 reopens.
 - **Consults** — the research reports named in Provenance; Fly's design post (L76-84) and block-device post (L22-64) are cited sources, not mechanisms to copy. The report's bubblewrap halves lapsed when M258_003 deleted the engine.
 - **Model reviews** — none yet. The Elephant-Goldfish Model (EGM) review runs at `orly-spec` before the docs Pull Request.
 - **Open blockers** — none; Indy approved dev host access on Nov 27, 2026 ("Dev host access: yes go ahead"), which the spikes in Dimensions 5.1 and 6.1 use.
