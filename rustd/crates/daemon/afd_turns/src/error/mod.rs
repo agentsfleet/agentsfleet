@@ -134,7 +134,16 @@ impl Error {
                 error_code::MESSAGE_IMAGE_UNSUPPORTED,
                 af_core::problem::Problem::of(error_code::MESSAGE_IMAGE_UNSUPPORTED).title(),
             ),
-            ErrorKind::Credential { code, .. } => (*code, DETAIL_DATABASE_ERROR),
+            ErrorKind::Credential {
+                code, unavailable, ..
+            } => (
+                *code,
+                if *unavailable {
+                    DETAIL_DATABASE_UNAVAILABLE
+                } else {
+                    DETAIL_DATABASE_ERROR
+                },
+            ),
             ErrorKind::Datastore { .. }
             | ErrorKind::OverBudget { .. }
             | ErrorKind::Exhausted { .. }

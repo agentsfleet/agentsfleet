@@ -285,3 +285,47 @@ impl afd_turns::ImageModelLookup for ImageModels {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use afd_db::DbRole;
+    use afd_db::test_util::{TestDatabase, mint_id};
+    use afd_turns::ImageModelLookup as _;
+    use sqlx::Connection as _;
+
+    use super::ImageModels;
+
+    #[tokio::test]
+    #[ignore = "needs live Postgres: make test-integration-rustd"]
+    async fn image_admission_distinguishes_a_missing_model_from_a_failed_lookup()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let database = TestDatabase::shared().open(DbRole::Api, &[]).await;
+        let mut connection = database.acquire().await?;
+        let owner = mint_id();
+        let reference = mint_id();
+        assert_eq!(
+            ImageModels
+                .refusing_model(&mut connection, &owner, reference.as_str())
+                .await?,
+            Some(reference.as_str().to_owned()),
+        );
+
+        // A read-only transaction cannot lock the selected catalogue generation.
+        // Its failure must not tell the person their model lacks image support.
+        let mut transaction = connection.begin().await?;
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *transaction)
+            .await?;
+        let refusal = ImageModels
+            .refusing_model(&mut transaction, &owner, reference.as_str())
+            .await;
+        let failure = refusal
+            .err()
+            .ok_or("model lookup on a read-only transaction unexpectedly returned a capability")?;
+        assert_eq!(failure.code(), af_core::error_code::INTERNAL_DB_QUERY);
+        assert_eq!(failure.detail(), af_core::error::DETAIL_DATABASE_ERROR);
+        assert_eq!(failure.image_model(), None);
+        transaction.rollback().await?;
+        Ok(())
+    }
+}

@@ -9,6 +9,7 @@
 )]
 
 mod create;
+mod create_image;
 mod delete;
 mod fixture;
 mod patch;

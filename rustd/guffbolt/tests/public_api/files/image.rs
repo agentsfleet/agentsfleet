@@ -66,6 +66,28 @@ fn dimensions(bytes: &[u8], format: ImageFormat) -> (u32, u32) {
     (decoded.width(), decoded.height())
 }
 
+#[test]
+fn a_message_attachment_checks_its_declared_format_and_size_before_forwarding() {
+    use guffbolt::tools::files::image::message_image;
+
+    let png = encoded(&picture(3, 2), ImageKind::Png);
+    let attached = message_image(ImageKind::Png, png.clone().into()).expect("valid attachment");
+    assert_eq!(attached.data.as_ref(), png.as_slice());
+    let mismatch = message_image(ImageKind::Gif, png.clone().into()).expect_err("mislabeled PNG");
+    assert_eq!(
+        mismatch.text,
+        "[not_an_image] The attached image does not match its declared media type"
+    );
+
+    let mut oversized = png;
+    oversized.resize(IMAGE_MAX + 1, 0);
+    let refused = message_image(ImageKind::Png, oversized.into()).expect_err("too many bytes");
+    assert_eq!(
+        refused.text,
+        "[file_too_large] An attached image exceeds 5 MiB"
+    );
+}
+
 #[tokio::test]
 async fn image_attaches_each_kind_the_wires_take() {
     let desk = Desk::new();

@@ -47,6 +47,39 @@ fn is_outage(label: &str) -> bool {
 }
 
 #[test]
+fn image_model_lookup_preserves_the_retry_decision_and_its_cause() {
+    for (source, code, unavailable, detail) in [
+        (
+            sqlx::Error::PoolTimedOut,
+            error_code::INTERNAL_DB_UNAVAILABLE,
+            true,
+            DETAIL_DATABASE_UNAVAILABLE,
+        ),
+        (
+            sqlx::Error::RowNotFound,
+            error_code::INTERNAL_DB_QUERY,
+            false,
+            DETAIL_DATABASE_ERROR,
+        ),
+    ] {
+        let expected_cause = source.to_string();
+        let error = super::Error::image_model_lookup(source, code, unavailable);
+        assert_eq!(error.code(), code);
+        assert_eq!(error.detail(), detail);
+        assert_eq!(error.is_datastore_unavailable(), unavailable);
+        assert_eq!(
+            error.source().expect("the lookup cause").to_string(),
+            expected_cause
+        );
+        assert_eq!(
+            error.image_model(),
+            None,
+            "an inconclusive lookup cannot identify an incompatible model"
+        );
+    }
+}
+
+#[test]
 fn every_kind_renders_leading_with_its_code() {
     let kinds = one_of_each_kind();
     assert!(
