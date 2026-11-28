@@ -78,10 +78,16 @@ async fn test_rust_runner_run_roundtrip() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
-    let left = std::fs::read_dir(lease.sandboxes())
-        .expect("the engine's sandbox base still exists")
-        .count();
-    assert_eq!(left, 0, "no sandbox outlives its run");
+    assert_eq!(
+        lease.left(),
+        Vec::<std::path::PathBuf>::new(),
+        "no sandbox outlives its run"
+    );
+    assert_eq!(
+        lease.monitors(),
+        Vec::<u32>::new(),
+        "no microVM outlives its run"
+    );
     lease.close().expect("the toolbox unmounts");
     drop(tail);
     supervisor.shutdown().await;

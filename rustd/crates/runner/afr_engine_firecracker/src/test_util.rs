@@ -10,10 +10,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use af_cgroup::{CGROUP_ROOT, SUBTREE_CONTROL};
+use af_cgroup::{CGROUP_PROCS, CGROUP_ROOT, SUBTREE_CONTROL};
 use af_core::env::{EnvSource as _, ProcessEnv};
 use af_crypto::signature::testing::EcdsaP256Signer;
-use afr_engine::{HostPaths, HostProbe, Limits, REQUIRED_CONTROLLERS, Resources, boot};
+use afr_cgroup::RunCgroup;
+use afr_engine::{HostPaths, HostProbe, Limits, REQUIRED_CONTROLLERS, Resources, Sweep, boot};
 use afr_image::{
     MANIFEST_SUFFIX, Release, SIGNATURE_SUFFIX, TOOLBOX_PREFIX, TOOLBOX_SUFFIX, ToolboxHome,
 };
@@ -32,6 +33,8 @@ pub const GUEST_INITRD_VARIABLE: &str = "AFR_GUEST_INITRD";
 const STATE_PARENT: &str = "/var/tmp";
 /// What a boot's state directory and cgroup are named for.
 const PREFIX: &str = "afr-kvm-";
+/// The state directory's folder the engine keeps each sandbox's directory in.
+const RUNS: &str = "runs";
 /// The manifest's extension, beside an image's `.erofs`.
 const MANIFEST_EXTENSION: &str = "json";
 
@@ -47,18 +50,55 @@ pub struct KvmHost {
 }
 
 /// The state and the toolbox mount behind a [`KvmHost`]'s engine.
+///
+/// Dropped, as a failing suite drops it mid-run, it releases what [`close`]
+/// does: whatever sandbox is left is killed through its cgroup, the toolbox
+/// unmounted, and the boot's cgroup and state removed, so no suite leaves a
+/// cgroup at the host's root.
+///
+/// [`close`]: Lease::close
 #[derive(Debug)]
 pub struct Lease {
-    resources: Box<dyn Resources>,
+    /// Taken by the first release: the boot's own, once it has booted.
+    resources: Option<Box<dyn Resources>>,
     cgroup: PathBuf,
     state: tempfile::TempDir,
 }
 
 impl Lease {
-    /// Where the engine keeps each sandbox's directory.
+    /// What still stands of the engine's sandboxes: each sandbox directory in
+    /// the state directory, as the engine's sweep names one, and each cgroup
+    /// leaf under the boot's cgroup. Empty once every run's sandbox is gone.
     #[must_use]
-    pub fn sandboxes(&self) -> PathBuf {
-        self.state.path().join("runs")
+    pub fn left(&self) -> Vec<PathBuf> {
+        let runs = self.runs();
+        let entries = fs::read_dir(&runs)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| {
+                let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                (entry.file_name().to_string_lossy().into_owned(), is_dir)
+            });
+        let directories = crate::sweep::selected(Sweep::Leftovers, entries)
+            .into_iter()
+            .map(|id| runs.join(id.as_str()));
+        directories.chain(self.leaves()).collect()
+    }
+
+    /// The process identifier of every monitor running in a sandbox's cgroup
+    /// leaf: the host's own view of each microVM.
+    #[must_use]
+    pub fn monitors(&self) -> Vec<u32> {
+        let mut found = Vec::new();
+        let mut cgroups = self.leaves();
+        while let Some(cgroup) = cgroups.pop() {
+            if let Ok(procs) = fs::read_to_string(cgroup.join(CGROUP_PROCS)) {
+                found.extend(procs.lines().filter_map(|pid| pid.parse::<u32>().ok()));
+            }
+            cgroups.extend(children(&cgroup));
+        }
+        found
     }
 
     /// Unmounts the toolbox and removes the state and the cgroup. Call it
@@ -66,12 +106,51 @@ impl Lease {
     ///
     /// # Errors
     /// The toolbox stayed mounted.
-    pub fn close(self) -> afr_engine::Result<()> {
-        let closed = self.resources.close();
+    pub fn close(mut self) -> afr_engine::Result<()> {
+        self.release()
+    }
+
+    /// Where the engine keeps each sandbox's directory.
+    fn runs(&self) -> PathBuf {
+        self.state.path().join(RUNS)
+    }
+
+    /// The cgroup leaves below the boot's cgroup: one per sandbox.
+    fn leaves(&self) -> Vec<PathBuf> {
+        children(&self.cgroup)
+    }
+
+    /// Kills and removes every sandbox left, then unmounts the toolbox and
+    /// removes the boot's cgroup. A second release finds nothing to do.
+    fn release(&mut self) -> afr_engine::Result<()> {
+        let _swept = crate::sweep::sweep(Sweep::Leftovers, &self.runs(), &self.cgroup);
+        for leaf in self.leaves() {
+            // A leaf the sweep could not name; one that will not go is left
+            // in the boot's cgroup, which then stays with it.
+            drop(RunCgroup::leftover(leaf).remove());
+        }
+        let closed = self.resources.take().map_or(Ok(()), Resources::close);
         // A cgroup with a process left in it stays; nothing else cleans it.
         drop(fs::remove_dir(&self.cgroup));
         closed
     }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        drop(self.release());
+    }
+}
+
+/// The cgroups directly below `cgroup`.
+fn children(cgroup: &Path) -> Vec<PathBuf> {
+    fs::read_dir(cgroup)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect()
 }
 
 /// Boots Firecracker as a runner host does, over the image the environment
@@ -108,15 +187,22 @@ pub fn boot_host() -> Result<KvmHost, String> {
         .tempdir_in(STATE_PARENT)
         .map_err(|error| format!("{STATE_PARENT}: {error}"))?;
     let cgroup = delegate(state.path()).map_err(|error| format!("cgroup delegation: {error}"))?;
+    // Held from here, so a boot refused below still removes the cgroup.
+    let mut lease = Lease {
+        resources: None,
+        cgroup: cgroup.clone(),
+        state,
+    };
+    let state = lease.state.path();
     let signer = EcdsaP256Signer::generate();
     let release = Release::signed_by(&signer.public_key_der(), env!("CARGO_PKG_VERSION"));
-    let home = ToolboxHome::open(state.path().join("toolbox"))
+    let home = ToolboxHome::open(state.join("toolbox"))
         .map_err(|error| format!("toolbox home: {error}"))?;
     stage(&signer, &release, &image, &home)
         .map_err(|error| format!("staging {}: {error}", image.display()))?;
     let paths = HostPaths {
-        cgroup_root: cgroup.clone(),
-        state_dir: state.path().join("runs"),
+        cgroup_root: cgroup,
+        state_dir: state.join(RUNS),
     };
     let backend = FirecrackerBackend {
         release: &release,
@@ -124,14 +210,11 @@ pub fn boot_host() -> Result<KvmHost, String> {
         tuning,
     };
     let booted = boot(backend, &paths).map_err(|error| format!("boot: {error}"))?;
+    lease.resources = Some(booted.started.resources);
     Ok(KvmHost {
         engine: booted.started.engine,
         probe: booted.probe,
-        lease: Lease {
-            resources: booted.started.resources,
-            cgroup,
-            state,
-        },
+        lease,
     })
 }
 
