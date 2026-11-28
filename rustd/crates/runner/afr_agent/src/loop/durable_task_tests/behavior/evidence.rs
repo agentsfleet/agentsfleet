@@ -38,8 +38,8 @@ async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -
     ]]);
     let engine = super::super::super::tests::engine(
         vec![
-            Canned::boxed(store, "Stored"),
-            Canned::boxed(recall, "count-to-three: three"),
+            Canned::boxed(store, "stored count-to-three"),
+            Canned::boxed(recall, "count-to-three (note): three"),
         ],
         &script,
     );
@@ -53,7 +53,10 @@ async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -
     let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
     assert_eq!(requests.len(), 1);
     let request = requests.first().ok_or_else(crate::decision::unavailable)?;
-    let group = &request.evidence["completed_group"];
+    let group = request
+        .evidence
+        .get("completed_group")
+        .ok_or_else(crate::decision::unavailable)?;
     assert_eq!(
         group,
         &serde_json::json!([
@@ -61,8 +64,8 @@ async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -
                 {"call_id": "write", "name": "memory_store", "arguments": {"key": "count-to-three", "content": "three"}},
                 {"call_id": "read", "name": "memory_recall", "arguments": {"query": "count-to-three"}}
             ]},
-            {"role": "tool", "call_id": "write", "output": "Stored"},
-            {"role": "tool", "call_id": "read", "output": "count-to-three: three"}
+            {"role": "tool", "call_id": "write", "output": "stored count-to-three"},
+            {"role": "tool", "call_id": "read", "output": "count-to-three (note): three"}
         ])
     );
     Ok(())

@@ -31,7 +31,7 @@ async fn exhausted_time_and_an_expired_request_refuse_local_fallback() {
     assert!(
         timeout
             .source()
-            .is_some_and(|source| source.is::<tokio::time::error::Elapsed>())
+            .is_some_and(<dyn std::error::Error>::is::<tokio::time::error::Elapsed>)
     );
     for failure in [remaining(now).expect_err("no time remains"), timeout] {
         assert_eq!(failure.code(), error_code::WEB_DEADLINE_EXCEEDED);
@@ -50,7 +50,7 @@ fn a_vendor_client_configuration_error_is_preserved_for_the_operator() {
     assert!(
         error
             .source()
-            .is_some_and(|cause| cause.is::<af_providers::Error>())
+            .is_some_and(<dyn std::error::Error>::is::<af_providers::Error>)
     );
     assert_eq!(error.detail(), "No web vendor is configured.");
     assert!(

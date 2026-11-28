@@ -96,7 +96,11 @@ fn a_folded_task_source_is_accepted_with_its_exact_fold_proof()
         sequence: 3,
     }];
     let mut history: serde_json::Value = serde_json::from_str(&saved(&scope, &folds).history)?;
-    history["root"]["task_source"] = json!({"turn_id": OTHER, "bytes": 27});
+    history
+        .get_mut("root")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("fixture missing its root object")?
+        .insert("task_source".into(), json!({"turn_id": OTHER, "bytes": 27}));
     let bytes = TurnPrivateRoot {
         history: history.to_string(),
     };
@@ -112,7 +116,9 @@ fn a_folded_task_source_is_accepted_with_its_exact_fold_proof()
         json!({"turn_id": OTHER, "bytes": af_wire::protocol::MESSAGE_BYTES_MAX + 1}),
         json!({"turn_id": OTHER, "bytes": 27, "extra": true}),
     ] {
-        history["root"]["task_source"] = invalid;
+        *history
+            .pointer_mut("/root/task_source")
+            .ok_or("fixture missing its task source")? = invalid;
         let bytes = TurnPrivateRoot {
             history: history.to_string(),
         };

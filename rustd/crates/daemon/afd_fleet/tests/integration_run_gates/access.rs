@@ -290,9 +290,11 @@ fn assert_credential_continuation(live: &Live, delivered: &Value, decision: &str
     let resumed: af_wire::run::RunPayload<'_> =
         serde_json::from_slice(&bytes).expect("runner assignment");
     assert_eq!(resumed.turn_resume, None);
-    let [asking] = resumed.history.as_slice() else {
-        panic!("a credential decision carries exactly its asking turn");
-    };
+    let [asking]: &[_; 1] = resumed
+        .history
+        .as_slice()
+        .try_into()
+        .expect("a credential decision carries exactly its asking turn");
     assert_eq!(asking.message, REQUEST);
     assert_eq!(asking.actor, ACTOR);
     assert_eq!(asking.event_type, Some(af_wire::turn::TurnKind::Chat));
