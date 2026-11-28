@@ -184,7 +184,7 @@ async fn an_assigned_checkpoint_with_no_restored_state_refuses_the_run_before_an
     run.turn_resume = Some(TurnResume {
         checkpoint_id: id(6),
         generation: 1,
-        format_version: 1,
+        format_version: 2,
         scope: TurnScope {
             workspace_id: id(1),
             fleet_id: id(2),

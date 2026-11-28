@@ -58,6 +58,9 @@ impl Catalog {
         for (path, original) in &self.entries {
             pages.push(self.mapped_entry(path, original, ids)?)?;
         }
+        for block in self.blocks(ids)? {
+            pages.push_block(block)?;
+        }
         let history = self
             .history_chunks
             .iter()

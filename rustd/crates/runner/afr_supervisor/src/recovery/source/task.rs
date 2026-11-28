@@ -7,7 +7,7 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{CHECKPOINT_PAGE_BYTES, CheckpointEntry, CheckpointReadQuery};
 use zeroize::Zeroizing;
 
-use super::{Custody, links_inside};
+use super::{Custody, Volume, links_inside};
 use crate::recovery::Session;
 use crate::{Result, error};
 
@@ -35,15 +35,26 @@ impl<'s, 'a> TaskReading<'s, 'a> {
 }
 
 impl Custody for TaskReading<'_, '_> {
-    /// The plan's tree; custody is proved once more after, so a tree with no
-    /// chunk to read lands only under a live pin.
+    /// The plan's tree of files.
     async fn tree(&mut self) -> Result<Resolved> {
-        let (tree, history, base_paths) = self.session.manifest().await?;
-        links_inside(&tree)?;
-        self.session.renew().await?;
-        self.history = history;
-        self.base_paths = base_paths;
+        let (tree, volume) = self.manifests().await?;
+        if !volume.blocks.is_empty() {
+            return Err(error::config(
+                "checkpoint manifest maps a volume, not files",
+            ));
+        }
         Ok(tree)
+    }
+
+    /// The volume the plan's manifests map, when they list its chunks.
+    async fn volume(&mut self) -> Result<Volume> {
+        let (tree, volume) = self.manifests().await?;
+        if !tree.entries().is_empty() {
+            return Err(error::config(
+                "checkpoint manifest lists files, not a volume",
+            ));
+        }
+        Ok(volume)
     }
 
     /// Custody is proved once more after the window lands in memory, so the
@@ -59,12 +70,34 @@ impl Custody for TaskReading<'_, '_> {
     }
 }
 
+impl TaskReading<'_, '_> {
+    /// Reads the session's manifests once, keeping the history and base
+    /// paths they name. Custody is proved once more after, so a checkpoint
+    /// with no chunk to read lands only under a live pin.
+    async fn manifests(&mut self) -> Result<(Resolved, Volume)> {
+        let (read, history, base_paths) = self.session.manifest().await?;
+        links_inside(&read.tree)?;
+        self.session.renew().await?;
+        self.history = history;
+        self.base_paths = base_paths;
+        Ok((read.tree, read.volume))
+    }
+}
+
+/// What a session's manifests resolve to as they are read, base first: a
+/// tree of files, or a volume's chunks.
+#[derive(Debug, Default)]
+pub(in crate::recovery) struct Manifests {
+    pub(in crate::recovery) tree: Resolved,
+    pub(in crate::recovery) volume: Volume,
+}
+
 impl Session<'_> {
     /// The tree the plan resolves to: its retained base, then every link of
     /// its chain, then its own pages, each checked against its root first;
     /// with the plan's own history objects and the base's paths.
-    async fn manifest(&mut self) -> Result<(Resolved, Vec<String>, Vec<String>)> {
-        let mut entries = Resolved::default();
+    async fn manifest(&mut self) -> Result<(Manifests, Vec<String>, Vec<String>)> {
+        let mut entries = Manifests::default();
         let mut bytes = 0_usize;
         let base = self.plan.base_page_ids.clone();
         if !base.is_empty() {
@@ -80,7 +113,14 @@ impl Session<'_> {
                 return Err(error::config("retained base contains private history"));
             }
         }
-        let base_paths = entries.entries().keys().cloned().collect();
+        let base_paths = entries.tree.entries().keys().cloned().collect();
+        // The first manifest of the chain is whole: only what is laid over
+        // it counts as the chain a later save weighs against writing whole.
+        let over = self.plan.chain.iter().skip(1);
+        let chained: usize = over.map(|link| link.page_ids.len()).sum();
+        if !self.plan.chain.is_empty() {
+            entries.volume.pages = chained + self.plan.page_ids.len();
+        }
         for link in self.plan.chain.clone() {
             // An ancestor's history is its own generation's, never this
             // one's; each manifest of the chain is held to the page bound on
@@ -99,6 +139,7 @@ impl Session<'_> {
             .pages(&ids, &expected, &mut entries, &mut bytes)
             .await?;
         entries
+            .tree
             .entries()
             .values()
             .try_fold(0_u64, |sum, entry| {
@@ -117,13 +158,14 @@ impl Session<'_> {
         &mut self,
         ids: &[String],
         expected: &str,
-        entries: &mut Resolved,
+        entries: &mut Manifests,
         bytes: &mut usize,
     ) -> Result<Vec<String>> {
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
         let mut digests = Vec::new();
         let mut history = Vec::new();
         let mut previous: Option<String> = None;
+        let mut last_block: Option<u64> = None;
         for (position, id) in ids.iter().enumerate() {
             self.renew().await?;
             let page = self
@@ -158,7 +200,15 @@ impl Session<'_> {
                     return Err(error::config("checkpoint manifest paths are not ordered"));
                 }
                 previous = Some(entry.path().to_owned());
-                entries.apply(entry)?;
+                entries.tree.apply(entry)?;
+            }
+            for block in page.blocks {
+                // Volume order runs across a manifest's pages.
+                if last_block.is_some_and(|last| last >= block.index) {
+                    return Err(error::config("checkpoint manifest chunks are not ordered"));
+                }
+                last_block = Some(block.index);
+                entries.volume.blocks.apply(block);
             }
             history.extend(page.history_objects);
             if history.len() > 256 {

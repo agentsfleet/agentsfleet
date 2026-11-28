@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use af_wire::credentials::MintCredentialRequest;
@@ -123,9 +124,9 @@ impl Body {
 ///
 /// Public so the calls built on it — [`crate::credentials::mint`] — can name
 /// it; only this crate constructs one.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ControlPlane {
-    api: Box<dyn RunnerApi>,
+    api: Arc<dyn RunnerApi>,
     pub(crate) stream: crate::uplink::StreamHandle,
     pub(crate) runtime: crate::config::RuntimePolicy,
     pub(crate) tuning: crate::config::Tuning,
@@ -135,7 +136,7 @@ impl ControlPlane {
     /// Speaks every verb through `api`.
     pub(crate) fn new(api: Box<dyn RunnerApi>, stream: crate::uplink::StreamHandle) -> Self {
         Self {
-            api,
+            api: Arc::from(api),
             stream,
             runtime: crate::config::RuntimePolicy::DEFAULT,
             tuning: crate::config::Tuning::DEFAULT,

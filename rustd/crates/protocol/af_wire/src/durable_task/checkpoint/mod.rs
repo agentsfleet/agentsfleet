@@ -4,7 +4,10 @@ mod manifest;
 mod objects;
 mod plan;
 
-pub use manifest::{CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput};
+pub use manifest::{
+    CheckpointBlock, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput,
+    one_layout,
+};
 pub use objects::{
     CheckpointAuthorizationInput, CheckpointAuthorizations, CheckpointCipher,
     CheckpointKeyRotation, CheckpointObject, CheckpointObjectStatus, CheckpointObjectsInput,
@@ -17,10 +20,17 @@ pub use plan::{
     CheckpointTransferPurpose,
 };
 
-/// Current independently validated capture/restore format.
-pub const CHECKPOINT_FORMAT: u32 = 1;
+/// Current independently validated capture/restore format: a manifest's pages
+/// list a workspace's files, or the chunks of its volume.
+pub const CHECKPOINT_FORMAT: u32 = 2;
 /// Largest plaintext chunk retained in one authenticated buffer.
 pub const CHECKPOINT_OBJECT_BYTES: u64 = 8 * 1024 * 1024;
+/// The bytes one chunk of a workspace's volume holds: 8 MiB.
+///
+/// It is the size of a file's chunk (Indy, Nov 28, 2026: "8 MiB (today's
+/// file chunk)"), and the object bound itself: a chunk is stored as one
+/// object, and no object holds more.
+pub const CHECKPOINT_BLOCK_BYTES: u64 = CHECKPOINT_OBJECT_BYTES;
 /// Maximum bytes in a complete serialized page.
 pub const CHECKPOINT_PAGE_BYTES: usize = 1024 * 1024;
 /// Maximum objects registered or authorized in one request.

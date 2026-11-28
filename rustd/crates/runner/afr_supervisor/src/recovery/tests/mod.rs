@@ -104,6 +104,7 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
+        blocks: Vec::new(),
     }
 }
 

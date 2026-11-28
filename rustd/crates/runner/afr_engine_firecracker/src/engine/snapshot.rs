@@ -9,6 +9,7 @@
 //!   restore(ref)     blocks: rewound lazily from the build's store
 //!                    files:  renewed and imported, as a generation saved as files lands
 //!   restore_from(ref, source)   the same from a source handed over, read whole
+//!   restore_lazily(ref, source) the same from a source it keeps, read as the guest reads
 //!   every restore    ─► the run's hosts file again ─► its plan read back
 //! ```
 //!
@@ -92,6 +93,25 @@ impl Snapshots for Vm {
                 files.restore_from(self, snapshot, source).await?;
             }
             SnapshotFormat::Blocks => self.rewind(snapshot, From::Whole(source)).await?,
+        }
+        self.in_force_again().await
+    }
+
+    /// Restores as [`Snapshots::restore_from`] does, a generation saved as
+    /// blocks read as the guest reads it: `source` stays the volume's
+    /// origin until the volume holds every chunk.
+    async fn restore_lazily(
+        &self,
+        snapshot: &SnapshotRef,
+        source: Arc<dyn ChunkSource>,
+    ) -> Result<()> {
+        snapshot.restores_on(&self.kept.environment)?;
+        match snapshot.format() {
+            SnapshotFormat::Files => {
+                let files = &self.kept.files;
+                files.restore_from(self, snapshot, source.as_ref()).await?;
+            }
+            SnapshotFormat::Blocks => self.rewind(snapshot, From::Lazily(source)).await?,
         }
         self.in_force_again().await
     }

@@ -1,4 +1,4 @@
-//! One concrete event-owned transfer pin; retries never extend its original deadline.
+//! One concrete event-owned transfer pin; retries never extend a writer's original deadline.
 
 use super::super::{
     Object,
@@ -52,7 +52,7 @@ impl<'a, 'native> TurnSession<'a, 'native> {
         if self.stop.is_cancelled() || self.pin.operation_deadline <= clock::now() {
             return Err(error::config("turn checkpoint custody ended"));
         }
-        if clock::elapsed(clock::now(), self.pin.expires_at) > std::time::Duration::from_secs(90) {
+        if clock::elapsed(clock::now(), self.pin.expires_at) > crate::recovery::RENEW_WITHIN {
             return Ok(());
         }
         let pin = self
@@ -63,8 +63,10 @@ impl<'a, 'native> TurnSession<'a, 'native> {
             })
             .await?;
         pin.validate()?;
+        // A writer's operation deadline stays where it was allocated; a
+        // reader's moves with each renewal, never back.
         if pin.id != self.pin.id
-            || pin.operation_deadline != self.pin.operation_deadline
+            || pin.operation_deadline < self.pin.operation_deadline
             || Some(pin.resource_version) != self.pin.resource_version.checked_add(1)
             || pin.expires_at > pin.operation_deadline
         {

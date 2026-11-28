@@ -10,6 +10,7 @@ fn empty_page() -> crate::Result<usize> {
         page_number: 0,
         entries: Vec::new(),
         history_objects: Vec::new(),
+        blocks: Vec::new(),
     };
     Ok(serde_json::to_vec(&page)
         .map_err(crate::error::encode)?

@@ -111,6 +111,7 @@ pub(super) async fn publish(
             objects: vec![object.into()],
         })],
         history_objects: Vec::new(),
+        blocks: Vec::new(),
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     assert!(matches!(

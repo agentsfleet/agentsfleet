@@ -206,6 +206,7 @@ const fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
+        blocks: Vec::new(),
     }
 }
 
@@ -232,6 +233,7 @@ fn invalid_pages() -> [CheckpointPage; 5] {
             page_number: 0,
             entries: vec![],
             history_objects: vec![afd_db::test_util::mint_id().into()],
+            blocks: Vec::new(),
         },
     ]
 }

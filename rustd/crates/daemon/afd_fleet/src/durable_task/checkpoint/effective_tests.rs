@@ -126,3 +126,44 @@ fn a_target_past_forty_substitutions_is_incompatible() {
         Err(Some(DurableTaskRefusal::CheckpointIncompatible))
     );
 }
+
+fn block(index: u64, size: u64) -> af_wire::durable_task::CheckpointBlock {
+    af_wire::durable_task::CheckpointBlock {
+        index,
+        size,
+        sha256: "0".repeat(64),
+        object: "0198f0c2-7a3e-7c1d-9b2e-000000000061".to_owned(),
+    }
+}
+
+/// A volume's manifest is counted by the chunks its chain names, a delta's
+/// chunk over its parent's, and its bytes are theirs together.
+#[test]
+fn a_volumes_chunks_are_counted_once_at_their_latest_length() -> Result<()> {
+    let mut tree = Tree::default();
+    tree.block(block(0, 8))?;
+    tree.block(block(3, 8))?;
+    tree.block(block(3, 2))?;
+
+    tree.verify(2, 10)?;
+    assert!(tree.verify(3, 10).is_err(), "one chunk too many");
+    assert!(tree.verify(2, 16).is_err(), "the replaced chunk's bytes");
+    Ok(())
+}
+
+/// A manifest and its chain list a workspace's files or a volume's chunks,
+/// never both.
+#[test]
+fn a_chain_of_files_and_chunks_together_is_refused() -> Result<()> {
+    let mut tree = Tree::default();
+    tree.apply(file("a", 1))?;
+    tree.block(block(0, 1))?;
+
+    let refused = outcome(tree.verify(2, 2));
+
+    assert_eq!(
+        refused,
+        Err(Some(DurableTaskRefusal::CheckpointIncompatible))
+    );
+    Ok(())
+}

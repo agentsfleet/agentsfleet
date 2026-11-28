@@ -16,7 +16,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use af_wire::{
-    durable_task::{CheckpointEntry, CheckpointPage, CheckpointTransferPurpose},
+    durable_task::{CheckpointBlock, CheckpointEntry, CheckpointPage, CheckpointTransferPurpose},
     run::{CheckpointOperationId, TurnCheckpointRef, TurnCheckpointResponse},
 };
 use garde::Validate as _;
@@ -200,14 +200,24 @@ pub(super) async fn validate(
     page: &CheckpointPage,
     stored: Stored,
 ) -> Result<()> {
+    // A page lists files by path or a volume's chunks by index, each in
+    // order and never both.
     if !page.history_objects.is_empty()
+        || !page.entries.is_empty() && !page.blocks.is_empty()
         || page.entries.windows(2).any(|pair| {
             pair.first().map(CheckpointEntry::path) >= pair.get(1).map(CheckpointEntry::path)
+        })
+        || page.blocks.windows(2).any(|pair| {
+            pair.first().map(|block| block.index) >= pair.get(1).map(|block| block.index)
         })
     {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
     let mut ids = BTreeSet::new();
+    for block in &page.blocks {
+        let id = Uuid7::parse(&block.object);
+        ids.insert(id.map_err(super::root::invalid("turn object identity"))?);
+    }
     for entry in &page.entries {
         match entry {
             CheckpointEntry::File(file) => {
@@ -241,6 +251,17 @@ pub(super) async fn validate(
             || object.kind != "file"
             || u32::try_from(object.format_version).ok() != Some(plan.format_version)
     }) {
+        return Err(TurnCheckpointRefusal::Incompatible.into());
+    }
+    // A chunk is its one object, at that object's length and digest.
+    let held = |block: &CheckpointBlock| {
+        objects.iter().any(|object| {
+            object.id.as_str() == block.object
+                && i64::try_from(block.size).ok() == Some(object.plaintext_size)
+                && object.plaintext_digest == block.sha256
+        })
+    };
+    if !page.blocks.iter().all(held) {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
     let sizes: BTreeMap<_, _> = objects

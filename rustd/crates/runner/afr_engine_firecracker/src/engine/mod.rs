@@ -43,9 +43,14 @@ const EVENT_PREPARE_FAILED: &str = "sandbox_prepare_failed";
 /// The event a monitor the host ended, which the engine did not stop, is
 /// logged under.
 const EVENT_SANDBOX_LOST: &str = "sandbox_lost";
-/// The writable drives one microVM has, each a sparse file of the run's disk
-/// limit: the workspace's volume and the scratch drive.
-const DRIVES: u64 = 2;
+/// The bytes of each writable drive a microVM granted `limits` has: the
+/// workspace's volume, then the scratch drive. Each is a sparse file of the
+/// run's disk limit, which costs the host only what is written. The images
+/// are made at these sizes and admission reserves their sum, so the host is
+/// never promised a drive it did not count.
+const fn drives(limits: &Limits) -> [u64; 2] {
+    [limits.disk_bytes, limits.disk_bytes]
+}
 
 /// Everything the engine builds microVMs from.
 #[derive(Debug, Clone)]
@@ -156,13 +161,12 @@ impl FirecrackerEngine {
                 io::ErrorKind::AlreadyExists => sandbox_exists(spec.id),
                 _other => error.into(),
             })?;
-        let disk_bytes = spec.granted.limits().disk_bytes;
+        let [workspace, scratch] = drives(spec.granted.limits());
         let tools = &self.shared.config.tools;
-        // Two drives, each the run's disk limit: the workspace's volume and
-        // the scratch space a save never holds.
+        // The workspace's volume, and the scratch space a save never holds.
         let owner = af_guest_wire::GUEST_USER;
-        let made = match afr_image::format_image(tools, &layout.image(), disk_bytes, owner).await {
-            Ok(()) => afr_image::format_image(tools, &layout.scratch(), disk_bytes, owner).await,
+        let made = match afr_image::format_image(tools, &layout.image(), workspace, owner).await {
+            Ok(()) => afr_image::format_image(tools, &layout.scratch(), scratch, owner).await,
             refused => refused,
         };
         let booted = match made {
@@ -264,9 +268,9 @@ struct Available {
 /// throttle: its guest's granted memory and `tuning`'s monitor overhead
 /// beside it. The cgroup's cap sits `tuning`'s write cache above for the
 /// host's cache of unsaved image writes, which the kernel writes back under
-/// the throttle, so admission does not reserve it. On disk, it reserves the
-/// granted size twice: once for the workspace's volume and once for the
-/// scratch drive beside it.
+/// the throttle, so admission does not reserve it. On disk, it reserves
+/// what both of its drives may grow to: the workspace volume's size and the
+/// scratch drive's.
 fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBound> {
     let granted = crate::grant(tuning.limits)?;
     let limits = granted.limits();
@@ -274,8 +278,8 @@ fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBo
     let reserved = build::monitor_limits(limits, tuning).memory_bytes;
     let reserved = NonZeroU64::new(reserved).unwrap_or(NonZeroU64::MAX);
     // A granted disk of no bytes holds none, so it never bounds the host.
-    let drives = limits.disk_bytes.saturating_mul(DRIVES);
-    let image = NonZeroU64::new(drives).unwrap_or(NonZeroU64::MIN);
+    let [workspace, scratch] = drives(limits);
+    let image = NonZeroU64::new(workspace.saturating_add(scratch)).unwrap_or(NonZeroU64::MIN);
     Ok(AdmissionBound::lesser(
         Overcommitted::of(available.memory, tuning.memory_overcommit, reserved),
         Overcommitted::of(available.disk, tuning.disk_overcommit, image),

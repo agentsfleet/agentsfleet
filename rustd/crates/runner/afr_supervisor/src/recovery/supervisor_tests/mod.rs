@@ -178,6 +178,7 @@ async fn objects(
             size: crate::byte_count(fixture::CONTENT.len()),
             executable: false,
         })],
+        blocks: Vec::new(),
     };
     Ok((server, object, page))
 }

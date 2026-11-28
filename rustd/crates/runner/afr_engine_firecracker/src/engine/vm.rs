@@ -137,9 +137,15 @@ impl Sandbox for Vm {
         })
     }
 
+    /// A parked sandbox keeps only its disk, so its volume fetches what it
+    /// still lacks of the generation it was restored from first: nothing a
+    /// later boot reads waits on a source that is gone by then.
     async fn park(self: Box<Self>, mode: ParkMode) -> Result<Box<dyn Parked>> {
         let synced = match CAPABILITIES.require_park(mode) {
-            Ok(()) => self.sync().await,
+            Ok(()) => match self.sync().await {
+                Ok(()) => self.kept.volume.fill().await.map_err(Into::into),
+                unsynced => unsynced,
+            },
             Err(refused) => Err(refused),
         };
         let shared = Arc::clone(&self.shared);

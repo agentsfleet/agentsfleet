@@ -18,7 +18,7 @@ mod memory;
 mod sealed;
 mod store;
 
-pub use self::blocks::{BLOCK_BYTES, BlockMap, StoredBlocks};
+pub use self::blocks::{BLOCK_BYTES, BlockMap, ResolvedBlocks, StoredBlocks};
 pub use self::chain::{MAX_ENTRIES, Resolved};
 pub use self::change::{Change, ChunkKey};
 pub use self::error::{Check, Error, Result, unavailable};

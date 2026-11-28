@@ -100,6 +100,8 @@ pub(super) struct BoundaryOwner<'a, 'run> {
     /// The tree the task's checkpoint resolves to, when this run's own save
     /// committed it; a turn's lives with its head in `turn`.
     pub(super) lineage: Option<crate::recovery::Lineage>,
+    /// Whether the lineage a restore left was looked for.
+    resumed: bool,
 }
 
 impl<'a, 'run> BoundaryOwner<'a, 'run> {
@@ -124,6 +126,7 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
                 stop: run.interrupt.child_token(),
                 jobs,
                 lineage: None,
+                resumed: false,
             },
         )
     }
@@ -169,6 +172,7 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
             reply,
             publishing,
         } = job;
+        self.resume();
         let stop = self.stop.clone();
         // Poll work too: its stop grace can end while the quiesce waits.
         let (quiesced, mut ended) = {
@@ -207,6 +211,29 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
         let _gone = receipt.send(published);
         drop(publishing);
         ended
+    }
+}
+
+impl BoundaryOwner<'_, '_> {
+    /// Takes, once the sandbox is built, the lineage a restore of it left:
+    /// its volume was rewound to that generation, so the first save is a
+    /// delta on it and reads no chunk the guest never fetched.
+    fn resume(&mut self) {
+        let Workspace::Building { recovery, .. } = self.workspace else {
+            return;
+        };
+        let Some(state) = recovery.get().filter(|_| !self.resumed) else {
+            return;
+        };
+        self.resumed = true;
+        let Some(restored) = state.restored.clone() else {
+            return;
+        };
+        if state.turn.is_some() {
+            self.turn.resume(restored);
+        } else {
+            self.lineage = Some(restored);
+        }
     }
 }
 

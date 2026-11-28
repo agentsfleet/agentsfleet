@@ -37,6 +37,26 @@ fn tuning() -> FirecrackerTuning {
     }
 }
 
+/// One microVM has two writable drives, each a sparse file of its disk
+/// limit: the workspace's volume and the scratch drive. The disk bound
+/// reserves both, so free space for ten such drives admits five microVMs
+/// before overcommit, where it admitted ten when a microVM had one drive.
+#[test]
+fn the_disk_bound_reserves_the_volume_and_the_scratch_drive() {
+    let tuning = tuning();
+    let [workspace, scratch] = super::drives(&tuning.limits);
+    let available = super::Available {
+        memory: u64::MAX,
+        disk: 5 * (workspace + scratch),
+    };
+
+    let bound = super::bound(&tuning, available).unwrap();
+
+    assert_eq!(workspace, tuning.limits.disk_bytes);
+    assert_eq!(scratch, tuning.limits.disk_bytes);
+    assert_eq!(bound.disk.sandboxes_max, 5 * tuning.disk_overcommit);
+}
+
 /// A second runner started over a serving one's state directory is refused
 /// naming the lock, before its boot sweep runs: the first one's sandbox
 /// directory, which that sweep would remove as a leftover, is untouched. Once

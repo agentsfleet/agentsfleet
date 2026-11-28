@@ -9,8 +9,23 @@ use af_wire::run::{TurnCheckpointAbandon, TurnCheckpointCommit, TurnCheckpointRe
 pub(super) struct Publication {
     pub(super) head: Option<TurnResume>,
     pub(super) pending: Option<Pending>,
-    /// The tree `head` resolves to, when this run's own save committed it.
+    /// What `head` resolves to, when this run's own save committed it; or
+    /// what `restored` does, until one has.
     pub(super) lineage: Option<Lineage>,
+    /// The generation the sandbox's volume was restored from, until this
+    /// run commits one of its own.
+    pub(super) restored: Option<af_core::id::Uuid7>,
+}
+
+impl Publication {
+    /// Holds the lineage a restore landed as a volume: the next save is a
+    /// delta on it.
+    pub(super) fn resume(&mut self, restored: Option<Lineage>) {
+        if let Some(lineage) = restored {
+            self.restored = Some(lineage.head().clone());
+            self.lineage = Some(lineage);
+        }
+    }
 }
 
 #[derive(Debug)]

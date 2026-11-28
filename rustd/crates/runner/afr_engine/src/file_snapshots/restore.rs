@@ -16,6 +16,7 @@
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use af_chunk_store::{ChunkSource, Resolved};
 use afr_guest_client::GuestAgent;
@@ -70,6 +71,29 @@ pub(super) async fn import(agent: &dyn GuestAgent, packed: File) -> Result<()> {
         .import(WHOLE, &mut tokio::fs::File::from_std(packed))
         .await?;
     Ok(())
+}
+
+/// Replaces `sandbox`'s workspace with what `snapshot` saved into `source`,
+/// which the sandbox may go on reading after this returns.
+///
+/// A sandbox whose engine offers snapshots restores through
+/// [`crate::Snapshots::restore_lazily`]: one that holds its workspace as a
+/// volume reads each chunk when its guest first needs it, and keeps `source`
+/// until it holds them all. Any other reads everything before this returns,
+/// as [`restore_workspace`] does.
+///
+/// # Errors
+/// As [`restore_workspace`].
+pub async fn restore_workspace_lazily(
+    sandbox: &dyn Sandbox,
+    spools: &Path,
+    snapshot: &SnapshotRef,
+    source: Arc<dyn ChunkSource>,
+) -> Result<()> {
+    match sandbox.snapshots() {
+        Some(snapshots) => snapshots.restore_lazily(snapshot, source).await,
+        None => restore_workspace(sandbox, spools, snapshot, source.as_ref()).await,
+    }
 }
 
 /// Replaces `sandbox`'s workspace with what `snapshot` saved into `source`.

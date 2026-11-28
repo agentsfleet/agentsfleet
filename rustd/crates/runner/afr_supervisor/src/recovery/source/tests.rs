@@ -9,7 +9,7 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
 use zeroize::Zeroizing;
 
-use super::{Custody, DETAIL_ABSENT, DETAIL_OTHER, DaemonSource, land};
+use super::{Custody, DETAIL_ABSENT, DETAIL_OTHER, DaemonSource, Volume, land};
 use crate::test_support::{self, Lander};
 use crate::{Result, error};
 
@@ -32,6 +32,10 @@ impl Custody for Failing {
         )
     }
 
+    fn volume(&mut self) -> impl Future<Output = Result<Volume>> + Send {
+        std::future::ready(Err(error::config("the checkpoint maps no volume")))
+    }
+
     fn read(
         &mut self,
         _objects: &[String],
@@ -51,6 +55,10 @@ struct Answering {
 impl Custody for Answering {
     fn tree(&mut self) -> impl Future<Output = Result<Resolved>> + Send {
         std::future::ready(named())
+    }
+
+    fn volume(&mut self) -> impl Future<Output = Result<Volume>> + Send {
+        std::future::ready(Err(error::config("the checkpoint maps no volume")))
     }
 
     fn read(

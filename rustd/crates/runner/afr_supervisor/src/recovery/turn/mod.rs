@@ -8,6 +8,7 @@ mod reading_tests;
 mod restore;
 mod session;
 
+use crate::recovery::Lineage;
 use af_core::{clock, id::Uuid7};
 use af_crypto::entropy::Entropy;
 use af_wire::run::{
@@ -52,9 +53,27 @@ impl<'a> NativeTurn<'a> {
     /// this run's own save committed it and holds the tree it resolves to.
     pub(crate) fn parent(&self) -> Option<&Uuid7> {
         let lineage = self.publication.lineage.as_ref()?;
-        let head = self.publication.head.as_ref()?;
-        let head = Uuid7::parse(&head.checkpoint_id.0).ok()?;
+        // The generation this run last committed, or, before it commits
+        // one, the generation its sandbox's volume was restored from.
+        let head = match self.publication.head.as_ref() {
+            Some(head) => Uuid7::parse(&head.checkpoint_id.0).ok()?,
+            None => self.publication.restored.clone()?,
+        };
         (*lineage.head() == head).then(|| lineage.head())
+    }
+
+    /// The lineage of the generation a restore landed as a volume, which
+    /// the turn that saves next takes with [`NativeTurn::resume`].
+    pub(crate) fn restored(&self) -> Option<&Lineage> {
+        self.publication.lineage.as_ref()
+    }
+
+    /// Takes the lineage a restore of this run's sandbox left, so the next
+    /// save is a delta on the restored generation.
+    pub(crate) fn resume(&mut self, restored: Lineage) {
+        if self.publication.lineage.is_none() && self.publication.head.is_none() {
+            self.publication.resume(Some(restored));
+        }
     }
 
     fn request<R: TurnCheckpointRequest>(&self, request: R) -> Result<TurnCommand<R>> {
@@ -79,6 +98,7 @@ impl<'a> NativeTurn<'a> {
         assignment: &RunPayload<'_>,
         saved: TurnCheckpointSaved,
         workspace: TurnWorkspace,
+        held: bool,
     ) -> Result<TurnRecovery> {
         let reference = TurnCheckpointRef {
             checkpoint_id: saved.descriptor.checkpoint_id.clone(),
@@ -108,11 +128,17 @@ impl<'a> NativeTurn<'a> {
             Ok(recovered)
         }
         .await;
-        let released = self
-            .command(TurnCheckpointPinRelease {
-                checkpoint: reference,
-            })
-            .await;
+        // A pin a volume's origin reads under stays, and is released by the
+        // origin once the volume holds every chunk.
+        let released = match (held, &result) {
+            (true, Ok(_)) => Ok(()),
+            _release => {
+                self.command(TurnCheckpointPinRelease {
+                    checkpoint: reference,
+                })
+                .await
+            }
+        };
         match (result, released) {
             (Ok(recovered), Ok(())) => Ok(recovered),
             (Err(failure), _) | (Ok(_), Err(failure)) => Err(failure),

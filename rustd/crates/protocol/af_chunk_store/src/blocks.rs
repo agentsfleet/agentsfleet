@@ -9,15 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use af_wire::durable_task::CHECKPOINT_OBJECT_BYTES;
+use af_wire::durable_task::{CHECKPOINT_BLOCK_BYTES, CheckpointBlock};
 
-/// The bytes one chunk of a volume holds: 1 MiB, the cheapest of the three
-/// sizes measured on every workload
-/// (`docs/v2/reviews/m258-block-layer-spike.md`, Write amplification).
-pub const BLOCK_BYTES: u64 = 1024 * 1024;
-
-// A chunk is stored as one object, so it is never larger than one.
-const _: () = assert!(BLOCK_BYTES <= CHECKPOINT_OBJECT_BYTES);
+/// The bytes one chunk of a volume holds: what a manifest's block names.
+pub const BLOCK_BYTES: u64 = CHECKPOINT_BLOCK_BYTES;
 
 /// Which stored object holds each chunk of a volume; a chunk it does not
 /// name holds zeros.
@@ -54,6 +49,57 @@ impl FromIterator<(u64, String)> for BlockMap {
     }
 }
 
+/// A block manifest resolved over its chain.
+///
+/// For each chunk the manifest or an ancestor names, it holds the block
+/// that names it last: a later page's block replaces an earlier one's, as a
+/// delta's chunk replaces its parent's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedBlocks {
+    chunks: BTreeMap<u64, CheckpointBlock>,
+}
+
+impl ResolvedBlocks {
+    /// Lays `block` over what the chain named for its chunk.
+    pub fn apply(&mut self, block: CheckpointBlock) {
+        self.chunks.insert(block.index, block);
+    }
+
+    /// How many chunks the chain names.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.chunks.len()
+    }
+
+    /// Whether the chain names no chunk.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    /// The bytes its chunks hold together; none when they pass what a
+    /// 64-bit count holds.
+    #[must_use]
+    pub fn bytes(&self) -> Option<u64> {
+        let sizes = self.chunks.values().map(|block| block.size);
+        sizes.into_iter().try_fold(0_u64, u64::checked_add)
+    }
+
+    /// Every chunk the chain names, in volume order.
+    pub fn blocks(&self) -> impl Iterator<Item = &CheckpointBlock> {
+        self.chunks.values()
+    }
+
+    /// Which object holds each chunk.
+    #[must_use]
+    pub fn map(&self) -> BlockMap {
+        let named = self.chunks.values();
+        named
+            .map(|block| (block.index, block.object.clone()))
+            .collect()
+    }
+}
+
 /// One saved volume, as the store that holds it names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredBlocks {
@@ -66,6 +112,30 @@ pub struct StoredBlocks {
 #[cfg(test)]
 mod tests {
     use super::BlockMap;
+
+    /// A delta's block replaces its parent's for the same chunk, and the
+    /// chain counts each chunk once at its latest length.
+    #[test]
+    fn a_later_block_replaces_an_earlier_one_for_its_chunk() {
+        let block = |index, size, object: &str| af_wire::durable_task::CheckpointBlock {
+            index,
+            size,
+            sha256: "0".repeat(64),
+            object: object.to_owned(),
+        };
+        let mut chain = super::ResolvedBlocks::default();
+        assert!(chain.is_empty());
+        chain.apply(block(0, 4, "parent"));
+        chain.apply(block(7, 4, "kept"));
+        chain.apply(block(0, 2, "delta"));
+
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain.bytes(), Some(6));
+        let sizes: Vec<_> = chain.blocks().map(|block| block.size).collect();
+        assert_eq!(sizes, [2, 4]);
+        assert_eq!(chain.map().object(0), Some("delta"));
+        assert_eq!(chain.map().object(7), Some("kept"));
+    }
 
     #[test]
     fn a_map_names_each_chunk_once_and_leaves_the_rest_zero() {

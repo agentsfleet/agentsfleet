@@ -234,6 +234,18 @@ jobs:
           grep -qw erofs /proc/filesystems
           sudo modprobe tun
           test -c /dev/net/tun
+      # Each microVM's workspace drive is a userspace block device (ublk), and
+      # the runner's boot looks for the driver's control device, which is there
+      # only once ublk_drv is loaded; the hosted kernel may ship it in
+      # modules-extra too.
+      - name: Load the block driver a workspace drive is served through
+        run: |
+          sudo modprobe ublk_drv || {
+            sudo apt-get update -q
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe ublk_drv
+          }
+          test -c /dev/ublk-control
       # The lane boots real microVMs: the hosted runner opens /dev/kvm to root
       # and the kvm group only, and the guest boots the static guest agent,
       # agentsfleet-guest, built from this commit, around which the initramfs

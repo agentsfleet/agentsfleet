@@ -19,8 +19,13 @@ mod refused;
 mod save;
 mod sources;
 
-/// One chunk's length, as a buffer's.
-const CHUNK: usize = 1024 * 1024;
+/// One chunk's length, as a buffer's: the one chunk size, which fits a
+/// buffer on every host these tests run on.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a chunk is at most one object's bound, far under a buffer's"
+)]
+const CHUNK: usize = BLOCK_BYTES as usize;
 /// How many chunks the tests' volume is.
 const CHUNKS: u64 = 12;
 

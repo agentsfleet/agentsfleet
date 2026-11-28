@@ -21,6 +21,9 @@ pub(super) struct State {
     pub(super) turn: Option<afr_agent::TurnRecovery>,
     pub(super) base: Option<CheckpointPlan>,
     pub(super) base_paths: Vec<String>,
+    /// The lineage of the generation the sandbox's volume was restored
+    /// from, which the run's first save is a delta on.
+    pub(super) restored: Option<crate::recovery::Lineage>,
 }
 
 pub(super) fn api_toolbox() -> String {

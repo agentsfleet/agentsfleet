@@ -1,5 +1,7 @@
--- A writer's or reader's bounded custody of one checkpoint while it uploads or restores. A pin's
--- deadline renews but never passes its operation's (`operation_expires_at`). A turn pin keys its
+-- A writer's or reader's bounded custody of one checkpoint while it uploads or restores. A
+-- writer's deadline renews but never passes its operation's (`operation_expires_at`). A reader's
+-- operation deadline moves with each renewal: a restored generation is read for as long as a
+-- volume names it as its origin, and only its run's fence ends that. A turn pin keys its
 -- reader by operation (`operation_id`); a task pin carries the task generations its guard
 -- compares; exactly one of the two shapes. A turn allows one live pin per run and kind, a task
 -- one per checkpoint and kind.

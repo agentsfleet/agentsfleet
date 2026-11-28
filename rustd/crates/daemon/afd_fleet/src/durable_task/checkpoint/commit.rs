@@ -251,6 +251,7 @@ async fn scan_pages(
         history: Vec::new(),
     };
     let mut last_path: Option<String> = None;
+    let mut last_block: Option<u64> = None;
     while let Some(page) = rows
         .try_next()
         .await
@@ -285,6 +286,14 @@ async fn scan_pages(
             }
             last_path = Some(entry.path().to_owned());
             tree.apply(entry)?;
+        }
+        for block in contents.blocks {
+            // Volume order runs across pages, as path order does.
+            if last_block.is_some_and(|last| last >= block.index) {
+                return Err(DurableTaskRefusal::CheckpointIncompatible.into());
+            }
+            last_block = Some(block.index);
+            tree.block(block)?;
         }
         manifest.pages.push((page.id.into(), digest));
         let history = contents

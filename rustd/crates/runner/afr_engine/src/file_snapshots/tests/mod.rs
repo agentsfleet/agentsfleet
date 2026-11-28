@@ -253,10 +253,10 @@ async fn test_a_sandbox_with_snapshots_is_quiesced_through_them() {
 }
 
 /// A sandbox whose snapshots hold the workspace as a volume's chunks is
-/// walked by its guest agent instead: the publication that reads the
-/// quiesce lists files.
+/// quiesced through them too: what a quiesce yields is its snapshots' to
+/// say, and the publication that reads it lists what it is handed.
 #[tokio::test]
-async fn test_a_sandbox_whose_snapshots_hold_blocks_is_walked_as_files() {
+async fn test_a_sandbox_whose_snapshots_hold_blocks_is_quiesced_through_them() {
     let store = Arc::new(MemoryStore::default());
     let (files, spools) = snapshots(&store);
     let guest = Guest {
@@ -264,18 +264,14 @@ async fn test_a_sandbox_whose_snapshots_hold_blocks_is_walked_as_files() {
         format: SnapshotFormat::Blocks,
         ..Guest::default()
     };
-    guest.put("a", file(b"walked", false));
+    guest.put("a", file(b"held", false));
 
     let quiesced = quiesce_workspace(&guest, spools.path(), None)
         .await
         .unwrap();
-    let entries = quiesced.paused_work().entries;
     quiesced.release(None).await.unwrap();
 
-    assert_eq!(entries, 1, "the walk read the file");
-    let held = guest.held();
-    assert_eq!(held.through_snapshots, 0);
-    assert_eq!((held.frozen, held.thawed), (1, 1));
+    assert_eq!(guest.held().through_snapshots, 1);
 }
 
 /// With no tenant leaf, a quiet sandbox quiesces through its guest agent's

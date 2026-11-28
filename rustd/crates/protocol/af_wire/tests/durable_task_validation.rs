@@ -239,3 +239,47 @@ fn a_goal_policy_that_still_names_done_is_refused_by_name() {
         "{refused:?}"
     );
 }
+
+/// A manifest page lists a workspace's files or the chunks of its volume: a
+/// chunk is at most the one chunk size, a page of both is refused, and a
+/// page of files writes no block list, so it reads as it always has.
+#[test]
+fn a_manifest_page_lists_files_or_a_volumes_chunks() -> serde_json::Result<()> {
+    use af_wire::durable_task::{
+        CHECKPOINT_BLOCK_BYTES, CheckpointBlock, CheckpointEntry, CheckpointPage, one_layout,
+    };
+    use garde::Validate as _;
+
+    let block = |size| CheckpointBlock {
+        index: 3,
+        size,
+        sha256: "a".repeat(64),
+        object: "0198f0c2-7a3e-7c1d-9b2e-000000000071".to_owned(),
+    };
+    let page = |entries, blocks| CheckpointPage {
+        page_number: 0,
+        entries,
+        history_objects: Vec::new(),
+        blocks,
+    };
+    let directory = || CheckpointEntry::Directory {
+        path: "src".to_owned(),
+    };
+
+    let volume = page(Vec::new(), vec![block(CHECKPOINT_BLOCK_BYTES)]);
+    assert!(volume.validate().is_ok() && one_layout(&volume, &()).is_ok());
+    assert!(block(CHECKPOINT_BLOCK_BYTES + 1).validate().is_err());
+    assert!(
+        block(0).validate().is_err(),
+        "a chunk holds at least a byte"
+    );
+    assert!(one_layout(&page(vec![directory()], vec![block(1)]), &()).is_err());
+
+    let files = serde_json::to_value(page(vec![directory()], Vec::new()))?;
+    assert!(files.get("blocks").is_none(), "{files}");
+    let read: CheckpointPage = serde_json::from_value(files)?;
+    assert_eq!(read.blocks, Vec::new());
+    let kept: CheckpointPage = serde_json::from_value(serde_json::to_value(&volume)?)?;
+    assert_eq!(kept.blocks, volume.blocks);
+    Ok(())
+}

@@ -98,16 +98,14 @@ pub(super) async fn publish(
         while !missing.is_empty()
             && let Some(change) = changes.next().await
         {
-            let Change::Chunk {
-                key: ChunkKey::File { path, index },
-                bytes,
-            } = change?
-            else {
+            let Change::Chunk { key, bytes } = change? else {
                 continue;
             };
-            let object = catalog
-                .file_chunk(&path, index)
-                .and_then(|key| missing.remove(key));
+            let named = match &key {
+                ChunkKey::File { path, index } => catalog.file_chunk(path, *index),
+                ChunkKey::Block { index } => catalog.block_chunk(*index),
+            };
+            let object = named.and_then(|key| missing.remove(key));
             if let Some(object) = object {
                 pending.push(publisher, object, bytes).await?;
             }

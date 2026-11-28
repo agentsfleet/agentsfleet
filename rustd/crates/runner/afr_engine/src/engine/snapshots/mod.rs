@@ -11,6 +11,8 @@
 //!                    yes ─► the saved tree
 //! ```
 
+use std::sync::Arc;
+
 use af_chunk_store::ChunkSource;
 use af_core::id::Uuid7;
 
@@ -154,6 +156,23 @@ pub trait Snapshots: Send + Sync {
     /// is read; `source` names another generation under its identifier, or
     /// none; or the restore failed.
     async fn restore_from(&self, snapshot: &SnapshotRef, source: &dyn ChunkSource) -> Result<()>;
+
+    /// Restores as [`Snapshots::restore_from`] does from a source the
+    /// sandbox may keep: an engine that holds the workspace as a volume
+    /// returns once its guest can run, and reads each chunk from `source`
+    /// when the guest first needs it. Until the volume holds every chunk it
+    /// keeps `source`, which is dropped then. Any other engine reads
+    /// everything before it returns.
+    ///
+    /// # Errors
+    /// As [`Snapshots::restore_from`].
+    async fn restore_lazily(
+        &self,
+        snapshot: &SnapshotRef,
+        source: Arc<dyn ChunkSource>,
+    ) -> Result<()> {
+        self.restore_from(snapshot, source.as_ref()).await
+    }
 
     /// Drops `snapshot`; a later restore of it is refused.
     ///

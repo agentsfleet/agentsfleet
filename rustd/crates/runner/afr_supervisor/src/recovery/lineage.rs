@@ -14,13 +14,17 @@
 
 use std::collections::BTreeMap;
 
-use af_chunk_store::Resolved;
+use af_chunk_store::{Resolved, ResolvedBlocks};
 use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointEntry, CheckpointPlaintext};
 use zeroize::Zeroizing;
 
 use super::catalog::{Catalog, Chunk};
 use crate::Result;
+
+/// The kind a workspace's content is registered as, a file's chunk and a
+/// volume's alike.
+const FILE: &str = "file";
 
 /// The tree one committed generation resolves to, held after its commit.
 #[derive(Debug, Clone)]
@@ -32,6 +36,17 @@ pub(crate) struct Lineage {
 }
 
 impl Lineage {
+    /// The lineage of a volume's generation the daemon holds as `head`,
+    /// whose chain is `chain_pages` long: what a restore of it leaves the
+    /// next save a delta on.
+    pub(crate) fn of_blocks(head: Uuid7, resolved: &ResolvedBlocks, chain_pages: usize) -> Self {
+        Self {
+            head,
+            view: View::of_blocks(resolved),
+            delta_pages: chain_pages,
+        }
+    }
+
     /// The generation the tree is.
     pub(crate) const fn head(&self) -> &Uuid7 {
         &self.head
@@ -43,6 +58,8 @@ impl Lineage {
 pub(crate) struct View {
     pub(super) entries: BTreeMap<String, CheckpointEntry>,
     file_chunks: BTreeMap<String, Vec<String>>,
+    /// The chunks of a volume, when the generation is one's map.
+    blocks: BTreeMap<u64, String>,
     descriptors: BTreeMap<String, CheckpointPlaintext>,
 }
 
@@ -54,6 +71,7 @@ impl View {
             .file_chunks
             .values()
             .flatten()
+            .chain(catalog.block_chunks.values())
             .filter_map(|key| {
                 let chunk = catalog.chunks.get(key)?;
                 Some((key.clone(), chunk.descriptor.clone()))
@@ -62,8 +80,37 @@ impl View {
         Self {
             entries: catalog.entries.clone(),
             file_chunks: catalog.file_chunks.clone(),
+            blocks: catalog.block_chunks.clone(),
             descriptors,
         }
+    }
+
+    /// The view of a volume's generation the daemon holds: each chunk its
+    /// chain names, by the content its block records.
+    pub(super) fn of_blocks(resolved: &ResolvedBlocks) -> Self {
+        let mut view = Self::default();
+        for block in resolved.blocks() {
+            let descriptor = CheckpointPlaintext {
+                sha256: block.sha256.clone(),
+                size: block.size,
+                kind: FILE.to_owned(),
+            };
+            let key = super::catalog::key(&descriptor);
+            view.blocks.insert(block.index, key.clone());
+            view.descriptors.insert(key, descriptor);
+        }
+        view
+    }
+
+    /// How many chunks of a volume the view names, and the bytes they hold
+    /// together; no bytes when they pass what a 64-bit count holds.
+    pub(super) fn volume(&self) -> (usize, Option<u64>) {
+        let sizes = self.blocks.values().map(|key| {
+            let descriptor = self.descriptors.get(key);
+            descriptor.map_or(0, |descriptor| descriptor.size)
+        });
+        let bytes = sizes.into_iter().try_fold(0_u64, u64::checked_add);
+        (self.blocks.len(), bytes)
     }
 
     /// `delta` laid over `self`: each changed entry replaces its path, each
@@ -100,6 +147,19 @@ impl View {
             view.file_chunks.insert(path.clone(), keys.clone());
         }
         view.entries = entries;
+        // A delta's chunk replaces its parent's at the same place.
+        let kept = self.blocks.iter().map(|placed| (placed, Some(self)));
+        let written = delta.block_chunks.iter().map(|placed| (placed, None));
+        for ((index, key), from) in kept.chain(written) {
+            let descriptor = from
+                .map_or_else(
+                    || delta.chunks.get(key).map(|chunk| chunk.descriptor.clone()),
+                    |parent: &Self| parent.descriptors.get(key).cloned(),
+                )
+                .ok_or_else(|| crate::error::config("checkpoint lineage lost a chunk"))?;
+            view.descriptors.insert(key.clone(), descriptor);
+            view.blocks.insert(*index, key.clone());
+        }
         Ok(view)
     }
 }
@@ -126,11 +186,9 @@ impl Catalog {
             .iter()
             .map(|(key, descriptor)| (key.clone(), Chunk::file(descriptor.clone())))
             .collect();
-        let full = Self::of_files(view.entries.clone(), view.file_chunks.clone(), chunks).finish(
-            history.clone(),
-            base_paths,
-            ceiling,
-        )?;
+        let mut full = Self::of_files(view.entries.clone(), view.file_chunks.clone(), chunks);
+        full.block_chunks.clone_from(&view.blocks);
+        let full = full.finish(history.clone(), base_paths, ceiling)?;
         let full_pages = full.pages(None, ceiling)?.len();
         self.add_history(history)?;
         let delta_pages = self.pages(None, ceiling)?.len();

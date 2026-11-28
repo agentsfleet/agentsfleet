@@ -314,7 +314,8 @@ impl TurnCheckpointAction {
     }
 }
 
-fn page_bound<C: ?Sized>(page: &CheckpointPage, _context: &C) -> garde::Result {
+fn page_bound<C: ?Sized>(page: &CheckpointPage, context: &C) -> garde::Result {
+    crate::durable_task::one_layout(page, context)?;
     if af_validate::serialized_within(page, TURN_CHECKPOINT_PAGE_BYTES) {
         Ok(())
     } else {

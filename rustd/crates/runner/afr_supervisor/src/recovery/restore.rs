@@ -1,8 +1,9 @@
 //! Verify complete base and overlay roots, then land the tree through the
 //! sandbox's engine, before the task's history is trusted.
 
-use super::source::{Custody as _, Landing, TaskReading, land};
-use super::{Object, Session, transfer::Transfers};
+use super::origin::{Mapped, Origin, TaskReader, land_lazily};
+use super::source::{Custody as _, Landing, TaskReading, format, land};
+use super::{Lineage, Object, Session, transfer::Transfers};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
@@ -13,6 +14,7 @@ use af_wire::durable_task::{
     CHECKPOINT_FORMAT, CheckpointAuthorizationInput, CheckpointMode, CheckpointPlan,
     CheckpointTransferPurpose, DecisionDurableTaskVersion, DurableTaskContext,
 };
+use afr_engine::SnapshotFormat;
 use zeroize::Zeroizing;
 
 #[derive(Debug)]
@@ -32,6 +34,9 @@ pub(crate) struct Restored {
     pub(crate) plan: CheckpointPlan,
     pub(crate) history: SecretBytes,
     pub(crate) base_paths: Vec<String>,
+    /// The lineage of the generation landed as a volume, which the run's
+    /// next save is a delta on.
+    pub(crate) lineage: Option<Lineage>,
 }
 
 impl Restore<'_> {
@@ -95,12 +100,14 @@ impl Restore<'_> {
             .manifest_root
             .clone()
             .ok_or_else(|| error::config("retained base is incomplete"))?;
-        let mut entries = af_chunk_store::Resolved::default();
+        let mut entries = super::source::Manifests::default();
         let history = session.pages(&ids, &expected, &mut entries, &mut 0).await?;
         if !history.is_empty() {
             return Err(error::config("retained base manifest is incompatible"));
         }
-        Ok(entries.into_entries().into_keys().collect())
+        // A base that maps a volume names no path: an increment over it
+        // removes none.
+        Ok(entries.tree.into_entries().into_keys().collect())
     }
 
     /// Restores into `landing`'s sandbox, or with none a checkpoint that
@@ -223,8 +230,14 @@ impl Restore<'_> {
             .progress(Operation::Restore, Phase::Verifying, None)
             .await;
         let mut reading = TaskReading::new(&mut session);
+        let mut volume = None;
         if let Some(landing) = landing {
-            reading = land(reading, (checkpoint, generation), taken?, landing).await?;
+            if format(landing.sandbox) == SnapshotFormat::Blocks {
+                volume = Some((reading.volume().await?, taken?, landing));
+            } else {
+                let landed = land(reading, (checkpoint.clone(), generation), taken?, landing);
+                reading = landed.await?;
+            }
         } else if !reading.tree().await?.entries().is_empty() {
             return Err(error::config("checkpoint files require a workspace"));
         }
@@ -234,10 +247,38 @@ impl Restore<'_> {
             ..
         } = reading;
         let history = session.history(history_ids).await?;
+        // A volume lands last, under the pin as the session leaves it: its
+        // origin alone renews the pin from here on.
+        let lineage = match volume {
+            Some((volume, taken, landing)) => {
+                let mapped = Mapped {
+                    checkpoint: checkpoint.clone(),
+                    generation,
+                    map: volume.blocks.map(),
+                    pin: session.plan.pin.clone(),
+                    transfers: session.transfers.clone(),
+                    workspace: self.workspace.clone(),
+                };
+                let reader = TaskReader {
+                    plane: self.plane.clone(),
+                    run: self.run.clone(),
+                    checkpoint: checkpoint.clone(),
+                    fence: self.fence,
+                    task: session.task.clone(),
+                    pin: Uuid7::parse(&session.plan.pin.id)?,
+                    repository: session.plan.repository.clone(),
+                };
+                land_lazily(&Origin::new(mapped, reader), taken, landing).await?;
+                let (blocks, pages) = (&volume.blocks, volume.pages);
+                Some(Lineage::of_blocks(checkpoint, blocks, pages))
+            }
+            None => None,
+        };
         Ok(Restored {
             plan: session.plan,
             history,
             base_paths,
+            lineage,
         })
     }
 }

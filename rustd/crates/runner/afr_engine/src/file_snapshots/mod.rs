@@ -40,7 +40,7 @@ mod restore;
 mod volume;
 
 pub use self::bounded::Bounded;
-pub use self::restore::restore_workspace;
+pub use self::restore::{restore_workspace, restore_workspace_lazily};
 pub use self::volume::{FREEZE_TENANT, GuestQuiesce, GuestVolume, thaw_failed_freeze};
 
 /// Where an import lands a restored tree: the whole workspace.
@@ -213,13 +213,12 @@ async fn published(store: &dyn ChunkStore, quiesced: &dyn Quiesced, id: &Uuid7) 
     Ok(publication.commit().await?)
 }
 
-/// Holds `sandbox` still for a quiesce of its files against `parent` and
-/// returns once it runs on.
+/// Holds `sandbox` still for a quiesce of its workspace against `parent`
+/// and returns once it runs on.
 ///
-/// It quiesces through the sandbox's snapshots when they hold the workspace
-/// as files, otherwise through its guest agent's walk, spooled under
-/// `spools`. The publication that reads it lists files, so a sandbox whose
-/// snapshots hold a volume's chunks is walked.
+/// It quiesces through the sandbox's snapshots, which yield what they hold
+/// the workspace as: its files, or the chunks of its volume. A sandbox whose
+/// engine offers none is walked by its guest agent, spooled under `spools`.
 ///
 /// # Errors
 /// As [`quiesce`].
@@ -228,10 +227,7 @@ pub async fn quiesce_workspace<'a>(
     spools: &'a Path,
     parent: Option<&Uuid7>,
 ) -> Result<Box<dyn Quiesced + 'a>> {
-    let files = sandbox
-        .snapshots()
-        .filter(|snapshots| snapshots.format() == SnapshotFormat::Files);
-    match files {
+    match sandbox.snapshots() {
         Some(snapshots) => snapshots.quiesce(parent).await,
         None => Ok(Box::new(
             quiesce(GuestVolume::new(sandbox, spools), parent).await?,

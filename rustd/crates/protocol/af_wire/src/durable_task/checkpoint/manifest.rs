@@ -1,4 +1,14 @@
-//! Complete logical file mappings; private content stays in encrypted objects.
+//! Complete logical mappings, of a workspace's files or of its volume's
+//! chunks; private content stays in encrypted objects.
+//!
+//! ```text
+//!   file page    entries: file | directory | symlink | remove, by path
+//!   block page   blocks:  chunk index ─► one object, by index
+//! ```
+//!
+//! A page lists entries or blocks, never both, and so does a manifest and
+//! the chain it is applied over: a block manifest is the map of a volume, a
+//! delta's blocks laid over its parent's.
 
 use crate::durable_task::{DecisionDurableTaskVersion, PATH_MAX_BYTES};
 use garde::Validate;
@@ -102,6 +112,32 @@ impl CheckpointEntry {
     }
 }
 
+/// One chunk of a workspace's volume, held by one immutable encrypted object.
+/// A chunk no block names holds zeros.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointBlock {
+    /// The chunk's place in the volume, counted in whole chunks; its byte
+    /// offset fits the volume's 64-bit length.
+    #[garde(range(max = u64::MAX / super::CHECKPOINT_BLOCK_BYTES))]
+    pub index: u64,
+    /// The chunk's plaintext length: a whole chunk, or less for a volume's
+    /// last.
+    #[garde(range(min = 1, max = super::CHECKPOINT_BLOCK_BYTES))]
+    pub size: u64,
+    /// SHA-256 of the chunk's plaintext, as its object was registered: with
+    /// its length, the content a later full manifest registers again.
+    #[garde(custom(super::digest))]
+    pub sha256: String,
+    /// Native chunk identity.
+    #[garde(
+        length(bytes, min = 36, max = 36),
+        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    )]
+    pub object: String,
+}
+
 /// At most one mebibyte of the complete logical manifest.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -113,6 +149,11 @@ pub struct CheckpointPage {
     /// Logical entries, bounded by complete serialized bytes.
     #[garde(dive)]
     pub entries: Vec<CheckpointEntry>,
+    /// The chunks of a volume, in volume order; a page of files names none,
+    /// and writes none, so a file page reads as it always has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[garde(dive)]
+    pub blocks: Vec<CheckpointBlock>,
     /// Compatible private conversation objects; not independently selected history.
     #[garde(inner(
         length(bytes, min = 36, max = 36),
@@ -146,11 +187,26 @@ pub struct CheckpointPageInput {
     pub contents: CheckpointPage,
 }
 
-fn page_bound<C: ?Sized>(page: &CheckpointPage, _context: &C) -> garde::Result {
+fn page_bound<C: ?Sized>(page: &CheckpointPage, context: &C) -> garde::Result {
+    one_layout(page, context)?;
     if af_validate::serialized_within(page, super::CHECKPOINT_PAGE_BYTES) {
         Ok(())
     } else {
         Err(garde::Error::new("manifest page exceeds one mebibyte"))
+    }
+}
+
+/// A page lists a workspace's files or its volume's chunks, never both.
+///
+/// # Errors
+/// The page names entries and blocks.
+pub fn one_layout<C: ?Sized>(page: &CheckpointPage, _context: &C) -> garde::Result {
+    if page.entries.is_empty() || page.blocks.is_empty() {
+        Ok(())
+    } else {
+        Err(garde::Error::new(
+            "manifest page lists files and a volume's chunks",
+        ))
     }
 }
 

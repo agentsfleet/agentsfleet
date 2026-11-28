@@ -1,6 +1,9 @@
 //! A save's manifest, built from the changes a quiesce yields: each entry listed,
 //! each chunk hashed once, then only the missing chunks uploaded.
 //!
+//! A quiesce yields a workspace's files or the chunks of its volume, and the
+//! manifest lists whichever it was handed, never both.
+//!
 //! A quiesce that read only what changed since its parent yields a delta, which
 //! [`super::lineage`] lays over the parent's tree before the save chooses
 //! between writing it and writing the whole tree again.
@@ -23,6 +26,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+mod blocks;
 mod pages;
 
 /// One history chunk's key and its bytes.
@@ -63,6 +67,8 @@ pub(super) struct Catalog {
     /// What the save's pages list: the whole tree, or a delta.
     pub(super) entries: BTreeMap<String, CheckpointEntry>,
     pub(super) file_chunks: BTreeMap<String, Vec<String>>,
+    /// The chunks of a volume, each by its place in it.
+    pub(super) block_chunks: BTreeMap<u64, String>,
     pub(super) history_chunks: Vec<String>,
     pub(super) history: Arc<Zeroizing<Vec<u8>>>,
     /// The file whose chunks the changes are on, and its size.
@@ -178,6 +184,9 @@ impl Catalog {
     }
 
     fn add_entry(&mut self, entry: CheckpointEntry) -> Result<()> {
+        if !self.block_chunks.is_empty() {
+            return Err(error::config(blocks::MIXED));
+        }
         self.close_file()?;
         let path = entry.path().to_owned();
         files::valid_path(&path)?;
@@ -192,12 +201,9 @@ impl Catalog {
     }
 
     fn add_chunk(&mut self, at: &ChunkKey, descriptor: CheckpointPlaintext) -> Result<()> {
-        // The manifest this catalog lays out lists files: a quiesce of a
-        // volume's chunks has no place in it.
-        let ChunkKey::File { path, index } = at else {
-            return Err(error::config(
-                "checkpoint chunk is a volume's, not a file's",
-            ));
+        let (path, index) = match at {
+            ChunkKey::File { path, index } => (path, index),
+            ChunkKey::Block { index } => return self.add_block(*index, descriptor),
         };
         let keys = self
             .open_file
@@ -255,6 +261,7 @@ impl Catalog {
 
     /// Takes the resolved tree's bytes and entries from the view.
     pub(super) fn count(&mut self) -> Result<()> {
+        let (blocks, block_bytes) = self.view.volume();
         self.logical_bytes = self
             .view
             .entries
@@ -263,8 +270,9 @@ impl Catalog {
                 CheckpointEntry::File(file) => sum.checked_add(file.size),
                 _ => Some(sum),
             })
+            .and_then(|files| files.checked_add(block_bytes?))
             .ok_or_else(|| error::capture_limit("checkpoint size overflow"))?;
-        self.entry_count = u32::try_from(self.view.entries.len())
+        self.entry_count = u32::try_from(self.view.entries.len() + blocks)
             .map_err(|_overflow| error::capture_limit("checkpoint entry count overflow"))?;
         Ok(())
     }
@@ -301,7 +309,7 @@ fn descriptor(bytes: &[u8], kind: &str) -> CheckpointPlaintext {
     }
 }
 
-fn key(descriptor: &CheckpointPlaintext) -> String {
+pub(super) fn key(descriptor: &CheckpointPlaintext) -> String {
     format!(
         "{}:{}:{}",
         descriptor.kind, descriptor.sha256, descriptor.size

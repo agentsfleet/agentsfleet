@@ -5,6 +5,8 @@ mod admission;
 mod capture;
 mod catalog;
 #[cfg(test)]
+mod catalog_blocks_tests;
+#[cfg(test)]
 mod catalog_tests;
 mod files;
 #[cfg(test)]
@@ -14,6 +16,7 @@ mod layout;
 mod lineage;
 mod links;
 mod names;
+mod origin;
 mod progress;
 #[cfg(test)]
 mod progress_tests;
@@ -46,6 +49,10 @@ pub(crate) use transfer::http_tests::server::Server as TestHttpsServer;
 use crate::client::ControlPlane;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointPlan, DecisionDurableTaskVersion};
+
+/// How far ahead of its end a pin is renewed: a call that starts with less
+/// left renews first.
+pub(super) const RENEW_WITHIN: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// One native pin owner. It never extends the original capture/restore deadline.
 #[derive(Debug)]

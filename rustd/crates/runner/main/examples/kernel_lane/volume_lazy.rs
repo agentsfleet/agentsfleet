@@ -1,7 +1,7 @@
 //! A restored guest runs before its last chunk arrives. A generation is
 //! saved from one microVM's volume, the default 4 GiB, and restored in
 //! place from the store its build was handed; the guest then reads 10 MiB of
-//! a 64 MiB file. The store is asked only for the chunks the guest's reads
+//! a 256 MiB file. The store is asked only for the chunks the guest's reads
 //! reach, each once, and for fewer than the generation holds.
 //!
 //! This is the engine's half of a lazy restore. A run's own restore, from a
@@ -25,14 +25,16 @@ use crate::lane::{Lane, id_of, isolated};
 use crate::run::{expect, run, runtime, shell, within};
 use crate::trials::Body;
 
-/// Writes a 64 MiB file of random bytes and prints the digest of its first
-/// 10 MiB.
-const WRITE_FILE: &str = "dd if=/dev/urandom of=/workspace/large bs=1M count=64 2>/dev/null \
+/// Writes a 256 MiB file of random bytes and prints the digest of its
+/// first 10 MiB.
+const WRITE_FILE: &str = "dd if=/dev/urandom of=/workspace/large bs=1M count=256 2>/dev/null \
      && sync && head -c 10485760 /workspace/large | sha256sum";
 /// Prints the digest of the file's first 10 MiB, read from the drive.
 const READ_TEN: &str = "dd if=/workspace/large iflag=direct bs=1M count=10 2>/dev/null | sha256sum";
-/// The chunks a 64 MiB file alone fills: the least the generation holds.
-const FILE_CHUNKS: usize = 64;
+/// The file's length, and the chunks it alone fills: the least the
+/// generation holds, and many more than its first 10 MiB reach.
+const FILE_BYTES: u64 = 256 * 1024 * 1024;
+const FILE_CHUNKS: u64 = FILE_BYTES / af_chunk_store::BLOCK_BYTES;
 
 /// The trial, by the name the lane reports it under.
 pub(crate) const TRIALS: &[(&str, Body)] = &[(
@@ -85,7 +87,7 @@ async fn restored(sandbox: &dyn Sandbox, counting: &Counting) -> Result<(), Fail
 fn fetched_as_read(saved: &BlockMap, counting: &Counting) -> Result<(), Failed> {
     let (total, fetched) = (saved.chunks().count(), counting.fetched());
     expect(
-        total >= FILE_CHUNKS,
+        u64::try_from(total).is_ok_and(|total| total >= FILE_CHUNKS),
         format!("the generation holds the file's chunks, got {total}"),
     )?;
     expect(

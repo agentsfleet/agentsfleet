@@ -46,6 +46,7 @@ impl Run<'_> {
                 history: Some(recovered_history(task, &restored.plan, &restored.history)),
                 base: Some(restored.plan),
                 base_paths: restored.base_paths,
+                restored: restored.lineage,
             });
         }
         if let DurableTaskTarget::ExistingPr {
@@ -65,6 +66,7 @@ impl Run<'_> {
             history: None,
             base: None,
             base_paths: Vec::new(),
+            restored: None,
         })
     }
 
@@ -111,6 +113,7 @@ impl Run<'_> {
             history: None,
             base: Some(base),
             base_paths,
+            restored: None,
         })
     }
 }

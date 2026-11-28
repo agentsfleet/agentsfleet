@@ -1,7 +1,10 @@
 //! Page packing uses the receiving owner's byte ceiling before native allocation.
 
 use crate::{Result, error};
-use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
+use af_wire::durable_task::{CheckpointBlock, CheckpointEntry, CheckpointPage};
+
+/// What a page's first block adds beside itself: `,"blocks":[]`.
+const BLOCKS_OPENED: usize = 12;
 
 pub(super) struct Pages {
     items: Vec<CheckpointPage>,
@@ -26,6 +29,7 @@ impl Pages {
                 .map_err(|source| error::boundary("checkpoint page count overflow", source))?,
             entries: Vec::new(),
             history_objects: Vec::new(),
+            blocks: Vec::new(),
         };
         self.bytes = serde_json::to_vec(&page).map_err(error::encode)?.len();
         self.items.push(page);
@@ -54,6 +58,39 @@ impl Pages {
             .ok_or_else(|| error::config("checkpoint page is absent"))?;
         self.bytes += usize::from(!page.entries.is_empty()) + size;
         page.entries.push(entry);
+        Ok(())
+    }
+
+    /// Lists one chunk of a volume on the last page, or on a new one when
+    /// that page is full. A page writes its blocks only once it has one, so
+    /// the first is counted with the list it opens.
+    pub(super) fn push_block(&mut self, block: CheckpointBlock) -> Result<()> {
+        let size = serde_json::to_vec(&block).map_err(error::encode)?.len();
+        let page = self
+            .items
+            .last()
+            .ok_or_else(|| error::config("checkpoint page is absent"))?;
+        let joined = |page: &CheckpointPage| {
+            if page.blocks.is_empty() {
+                BLOCKS_OPENED
+            } else {
+                1
+            }
+        };
+        if self.bytes + joined(page) + size > self.ceiling {
+            if page.blocks.is_empty() {
+                return Err(error::capture_limit(
+                    "checkpoint entry exceeds a manifest page",
+                ));
+            }
+            self.next()?;
+        }
+        let page = self
+            .items
+            .last_mut()
+            .ok_or_else(|| error::config("checkpoint page is absent"))?;
+        self.bytes += joined(page) + size;
+        page.blocks.push(block);
         Ok(())
     }
 

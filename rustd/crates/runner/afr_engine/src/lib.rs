@@ -48,7 +48,7 @@ pub use self::error::ambiguous;
 pub use self::error::{EgressRefusal, EngineFailure, Error, Result, SnapshotRefusal};
 pub use self::file_snapshots::{
     Bounded, FREEZE_TENANT, FileSnapshots, GuestQuiesce, GuestVolume, publish_quiesced,
-    quiesce_workspace, restore_workspace, thaw_failed_freeze,
+    quiesce_workspace, restore_workspace, restore_workspace_lazily, thaw_failed_freeze,
 };
 pub use self::network::{
     Allowlist, Network, NetworkKind, RESOLV_CONF, SANDBOX_HOSTS, SANDBOX_RESOLV_CONF,
