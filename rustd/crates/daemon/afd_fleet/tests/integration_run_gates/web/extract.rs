@@ -35,6 +35,18 @@ async fn a_web_call_that_may_not_leave_reaches_no_vendor() {
             error_code::WEB_INVALID_URL
         );
     }
+    let mut db = f.database.acquire().await.expect("fleet status fixture");
+    sqlx::query("UPDATE fleet.fleets SET status='archived' WHERE id=$1")
+        .bind(&s.live.ready.fleet)
+        .execute(&mut *db)
+        .await
+        .expect("archive the fleet");
+    let cancelled = s
+        .search()
+        .await
+        .expect_err("an archived fleet cannot dispatch");
+    assert_eq!(cancelled.code(), error_code::RUN_CANCELLED);
+    drop(db);
     s.fence += 1;
     assert_eq!(
         s.extract(URL).await.expect_err("stale fence").code(),

@@ -22,6 +22,7 @@ pub(super) struct Reply {
     body: Value,
     wait: Option<u64>,
     pub(super) delay: Duration,
+    pub(super) pause: Option<Arc<tokio::sync::Barrier>>,
     pub(super) restrict: bool,
     pub(super) move_fence: bool,
 }
@@ -33,6 +34,7 @@ impl Reply {
             body,
             wait: None,
             delay: Duration::ZERO,
+            pause: None,
             restrict: false,
             move_fence: false,
         }
@@ -165,6 +167,10 @@ async fn receive(
             .expect("fence run before fallback");
     }
     drop(connection);
+    if let Some(pause) = reply.pause {
+        pause.wait().await;
+        pause.wait().await;
+    }
     tokio::time::sleep(reply.delay).await;
     let mut response = (reply.status, Json(reply.body)).into_response();
     if let Some(wait) = reply.wait {

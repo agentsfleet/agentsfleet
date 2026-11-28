@@ -4,6 +4,7 @@ use super::{
 };
 use crate::support::Fixtures;
 use af_core::clock::FixedClock;
+use af_core::id::Uuid7;
 use af_providers::web::{Exa, Parallel};
 use af_wire::web::{ExtractRequest, ExtractResponse, SearchRequest, SearchResponse, WEB_DEADLINE};
 use afd_db::test_util::{WorkspaceSeed, mint_id};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use tokio::time::Instant;
 
 pub(super) struct Scenario {
+    pub(super) admin: Uuid7,
     pub(super) live: Live,
     pub(super) plane: RunService,
     pub(super) vendor: Vendor,
@@ -81,11 +83,10 @@ impl Scenario {
         let exa = Exa::with_endpoint(client, vendor.endpoint("exa/search"));
         let mut plane = f.plane();
         let clock = Arc::new(FixedClock::at(f.enrolled_at()));
-        plane.runs = plane.runs.with_web_workspace(Some(admin)).with_web_clients(
-            parallel,
-            exa,
-            Arc::<FixedClock>::clone(&clock),
-        );
+        plane.runs = plane
+            .runs
+            .with_web_workspace(Some(admin.clone()))
+            .with_web_clients(parallel, exa, Arc::<FixedClock>::clone(&clock));
         let fence = live
             .payload
             .get("fencing_token")
@@ -93,6 +94,7 @@ impl Scenario {
             .expect("issued fence");
         f.set_network(&live.ready.fleet, "public", false).await;
         Self {
+            admin,
             live,
             plane,
             vendor,

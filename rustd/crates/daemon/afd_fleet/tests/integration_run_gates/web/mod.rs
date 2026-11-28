@@ -1,6 +1,7 @@
 //! Public policy and committed accounting observed by physical HTTP vendors.
 
 mod extract;
+mod fallback;
 mod scenario;
 mod vendor;
 
@@ -87,12 +88,26 @@ async fn a_cooling_vendor_is_skipped_until_its_named_wait_ends() {
         ],
     )
     .await;
+    let capture = af_core::test_util::trace::Capture::install();
     assert_eq!(
         s.search()
             .await
             .expect_err("both rate limited initially")
             .code(),
         error_code::WEB_VENDORS_FAILED
+    );
+    let events = capture.events();
+    let cooling: Vec<_> = events
+        .iter()
+        .filter(|event| event.field("event") == Some("web_vendor_cooling"))
+        .map(|event| (event.field("vendor"), event.field("wait_ms")))
+        .collect();
+    assert_eq!(
+        cooling,
+        [
+            (Some("parallel"), Some("30000")),
+            (Some("exa"), Some("5000"))
+        ]
     );
     let refusal = s.search().await.expect_err("cooldown");
     assert_eq!(refusal.code(), error_code::WEB_VENDORS_COOLING);
