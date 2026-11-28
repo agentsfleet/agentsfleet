@@ -78,8 +78,8 @@ test("a real reply and its run figures reach another session without reloading o
     await markDocument(controlPage);
 
     const message = `cross-session-result-${uniqueTag()}`;
-    const seen = await messageFleet(acting.page, workspace, fleetId, message);
-    const terminal = await awaitTerminalTurn(workspace, fleetId, seen);
+    const receipt = await messageFleet(acting.page, workspace, fleetId, message);
+    const terminal = await awaitTerminalTurn(workspace, fleetId, receipt);
     assertPassed(classifyTerminalTurn(terminal));
 
     const transcript = watching.getByLabel("Fleet chat", {exact: true}).getByRole("log", {name: "Chat", exact: true});

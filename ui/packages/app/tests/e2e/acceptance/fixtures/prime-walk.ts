@@ -32,8 +32,8 @@ export async function threadOf(workspaceId: string, fleetId: string): Promise<Tu
 
 /** Types `message` in the fleet's composer and answers with that message's turn once it has settled. */
 export async function say(page: Page, workspaceId: string, fleetId: string, message: string): Promise<TurnDetail> {
-  const seen = await messageFleet(page, workspaceId, fleetId, message);
-  return awaitTerminalTurn(workspaceId, fleetId, seen);
+  const receipt = await messageFleet(page, workspaceId, fleetId, message);
+  return awaitTerminalTurn(workspaceId, fleetId, receipt);
 }
 
 /**
