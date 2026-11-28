@@ -371,7 +371,7 @@ async fn walls(
 
 /// Every process whose command line names `id`: a monitor the jailer started
 /// for it.
-fn monitors_naming(id: &str) -> Result<Vec<String>, Failed> {
+pub(crate) fn monitors_naming(id: &str) -> Result<Vec<String>, Failed> {
     let mut found = Vec::new();
     for entry in fs::read_dir("/proc")?.flatten() {
         let cmdline = fs::read(entry.path().join("cmdline")).unwrap_or_default();

@@ -369,9 +369,23 @@ Run once without those two calls, on the host's clone only, the trial never ende
 
 `/sys/kernel/debug/block/ublkb0/hctx0/busy` showed one `READ` with `state=in_flight`. The driver fails a dead server's requests only when the server's ring closes. The ring stays open while one thread of its process lives, that thread waits on the monitor, and the monitor waits on the read. A thread that only exits cancels nothing on the ring, so the three wait on each other for good.
 
-The fix removes the first step: the read fails before the monitor is signalled. The same lock order is still reachable if a runner thread opens the drive while its monitor exits on a read nothing answers.
+The fix removes the first step: the read fails before the monitor is signalled.
 
-**The dev host still holds that device.** `/dev/ublkb0`, `/dev/ublkc0` and `/dev/ublk-control` are present, `ublk_drv` is loaded with a use count of 4, `loop` shows a use count of 4 against 2 before, and the three tasks above cannot be killed. A reboot clears them. The runner service is as it was: `MainPID=505404`, `NRestarts=0`, `active`. `/root/m258` is deleted, and `/proc/mounts` and `ip -br link` match their state before the run.
+### The same wait, reached without a kill
+
+That fix covers a monitor the engine ends. A monitor ended from outside, by the kernel for memory or by an operator, exits on the held read all the same, and a sandbox then dropped with no kill and no destroy opened the drive to write it back: the second row of the table above, with the runner alive.
+
+Three changes close it, all in code that was there. A drive dropped without `Served::remove` tells its disk it is detached before it stops (`afr_volume/src/layer/ublk/device/mod.rs`, `Drop for Device`), so the held read fails, the monitor's close returns, and the drop opens no drive. A save's write-back refuses a disk that ended before it opens the drive (`settle`, the same file). A park that failed ends its disk before it releases the monitor, as a kill does (`afr_engine_firecracker/src/engine/vm.rs`, `park`).
+
+Dimension 5.9's trial now runs both orders. The second restores a guest lazily, has the origin hold the guest's read, sends the monitor `SIGKILL` by its process identifier, waits until a task of the monitor shows state `D`, then drops the sandbox on a thread of the lane. On `zombie-dev-worker-ant`, kernel `6.12.118+deb13-amd64`, on Nov 28, 2026: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 9.16s`. After it `lsmod` showed `ublk_drv` with a use count of 0, `/dev` held `ublk-control` alone, and `ps -eo state` listed no task in state `D`.
+
+The trial's origin now lets its held read go when the trial ends, passed or failed, so a failing run leaves no request unanswered. The order was not run with the fix removed: that run is the one that cost a reboot.
+
+The full kernel lane then ran once on the same build: `test result: FAILED. 83 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.21s`. The one failure is again `test_toolbox_build_is_reproducible`, whose second build printed `curl: (6) Could not resolve host: github.com` from the lane's own network namespace. After it `ublk_drv` had a use count of 0 and no task was in state `D`. `rmmod ublk_drv` and `rm -rf --one-file-system /root/m258` both returned 0, and `lsmod | sort`, `/proc/mounts`, `ip -br link`, `ls /dev` and `ls /run` matched their state before the run. The runner service stayed `active` with `MainPID=869` and `NRestarts=0`. `df -k /` showed 8,192 KiB more used than before, outside `/root/m258` and not traced.
+
+**Still open: a runner killed while one of its threads waits on a drive.** The driver fails a dead server's requests when the queue's ring closes, and on a `SIGKILL` the ring closes only when the runner's last thread has exited. A thread inside `fsync`, `BLKFLSBUF`, an `open` or `UBLK_CMD_STOP_DEV` on its own drive waits where no signal reaches it, on requests only that ring's close can fail, so it never exits. This was read from the driver's source (`ublk_uring_cmd_cancel_fn`, `ublk_wait_tagset_rqs_idle`) and the stacks above, and not run, because the run would hold the host. It is reachable when a runner is killed during a save's write-back. Nothing inside the runner's process can close it: the wait has to happen in another process, or the block server has to, and either is new code for Indy to choose.
+
+**The dev host held that device until it was rebooted on Nov 28, 2026.** After that run `/dev/ublkb0`, `/dev/ublkc0` and `/dev/ublk-control` were present, `ublk_drv` was loaded with a use count of 4, `loop` showed a use count of 4 against 2 before, and the three tasks above could not be killed. The reboot cleared them: before the next trial `lsmod` listed no `ublk_drv`, `/dev` held no `ublk` node, no task was in state `D`, and the runner service was `active` with `MainPID=869` and `NRestarts=0`.
 
 ### An origin that fails mid-fill
 

@@ -139,7 +139,9 @@ impl Sandbox for Vm {
 
     /// A parked sandbox keeps only its disk, so its volume fetches what it
     /// still lacks of the generation it was restored from first: nothing a
-    /// later boot reads waits on a source that is gone by then.
+    /// later boot reads waits on a source that is gone by then. A park that
+    /// failed keeps no disk, so its disk ends before its monitor does, as a
+    /// kill's does: the release waits on no request a source still holds.
     async fn park(self: Box<Self>, mode: ParkMode) -> Result<Box<dyn Parked>> {
         let synced = match CAPABILITIES.require_park(mode) {
             Ok(()) => match self.sync().await {
@@ -148,6 +150,9 @@ impl Sandbox for Vm {
             },
             Err(refused) => Err(refused),
         };
+        if synced.is_err() {
+            afr_volume::DiskBackend::detached(&*self.kept.volume);
+        }
         let shared = Arc::clone(&self.shared);
         let kept = self.release().await;
         match synced {
