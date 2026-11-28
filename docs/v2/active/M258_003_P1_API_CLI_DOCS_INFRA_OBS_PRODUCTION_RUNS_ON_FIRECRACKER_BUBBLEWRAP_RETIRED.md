@@ -26,7 +26,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Depends on:** M258_001, for the seam, the conformance suite, the Firecracker engine and the dev host on Firecracker
 
-**Provenance:** rewritten by Aiwa (Claude Opus 5.5, Nov 27, 2026) from Indy's rulings of Nov 26, 2026, which moved the Sprites engine, the engine policy, burst, a Sprites rate and the macOS runner to M260_001. The earlier draft's Sprites sections are M260_001's to carry.
+**Provenance:** rewritten by Aiwa (Claude Opus 5.5, Nov 27, 2026) from Indy's rulings of Nov 26, 2026, which moved the Sprites engine, the engine policy, burst, a Sprites rate and the macOS runner to a later milestone, unnamed. The earlier draft's Sprites sections are a later milestone, unnamed's to carry.
 
 **Canonical architecture:** `docs/architecture/runner_execution.md` §Sandbox engines, `docs/architecture/runner_fleet.md` §Placement; this spec rewrites both for one engine
 
@@ -36,7 +36,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** Every production runner reports `engine: firecracker`, the runner tiers are `firecracker` and `dev_none`, and no code, deploy file or workflow names bubblewrap.
 
-**Scope, after Indy's rulings.** M258 is the compute layer in one Pull Request. This Workstream switches production to Firecracker, renames the tiers for engines, and deletes bubblewrap. The Sprites engine and everything that needs a second engine wait for M260_001.
+**Scope, after Indy's rulings.** M258 is the compute layer in one Pull Request. This Workstream switches production to Firecracker, renames the tiers for engines, and deletes bubblewrap. The Sprites engine and everything that needs a second engine wait for a later milestone, unnamed.
 
 **What changes for a fleet.** Each line is a behaviour Indy accepts by approving this spec.
 
@@ -134,7 +134,7 @@ Make     make test-runner-kernel  (ENGINE defaults to firecracker)
 
 ## Out of Scope
 
-- Fly.io Sprites, the engine policy and its tenant route, CLI and page, burst, a Sprites rate and the macOS runner: M260_001 (Indy: "I prefer we move the sprites to M260 milestone_001").
+- Fly.io Sprites, the engine policy and its tenant route, CLI and page, burst, a Sprites rate and the macOS runner: a later milestone, unnamed (Indy: "I prefer we move the sprites to M260 milestone_001").
 - Checkpoint and snapshot on the chunk map: M258_002, built after this Workstream.
 
 ## Discovery (consult log)
@@ -151,6 +151,6 @@ Make     make test-runner-kernel  (ENGINE defaults to firecracker)
 - > Owner (Indy, Nov 27, 2026): "ignore any depdup for now, but have a trait provide which does noop but activated later on the implementation side after testing" — context: an export packs a second name of one file as a link, but the host's scan reads every name in full and a restore writes each as its own file (`afr_supervisor/src/recovery/catalog.rs:157`). M258_002 §3 puts that choice behind a trait whose one implementation treats every name as its own file; recording a link by its inode is a later implementation.
 - > Owner (Indy, Nov 27, 2026): chose "Yes, in this PR" for Bun in the toolbox, then "For 2 - raise to 195MB" — context: the toolbox vendors Bun as it vendors `uv`, and its size cap moves from 162,004,991 to under 195,000,000 bytes. Then "Node must be nukedd" — context: `nodejs` leaves the toolbox; Bun is its one JavaScript runtime and answers to the name `node`. Then "Move the python , and so on to taltest", "i think move python to 3.15, remove the python 3.13" and "if node is removed then the size must come down" — context: the Debian snapshot, `uv` and Bun move to their latest releases; the image's new size is reported for a lower cap, which is Indy's to name. Then "I think stick to python 3.13" — context: Debian stable ships only 3.13.5 and a standalone 3.15 costs size, so Debian's `python3` stays. Then "also ensure the latest jq, curl, python3.13 all are updated to the latest", "ripgrep ca-certificates too", and chose "Small set, no compiler (Recommended)" — context: every Debian package in the toolbox is the newest trixie serves at its snapshot, and `procps`, `unzip`, `xz-utils`, `bzip2`, `zstd`, `file`, `patch`, `make` and `tree` join it. A C compiler waits for a fleet that needs one (Indy: "we can add the c compiler later based on the need").
 - > Owner (Indy, Nov 27, 2026): "Rename all five with these inputs - what is Dialer and Listener make a better name?" and "Yes rename" — context: `Enforcer` is `EgressEnforcer`, `Failure` is `EngineFailure`, `Stream` is `AgentStream`, `afr_agent`'s `Transport` is `AgentRoute` (it collided with `af_egress::Transport`), and the guest's `Accept` is `PeerConnections`; the supervisor's `hold` modules and types say `park`.
-- **Deferrals and transfers** — Dimension 1.1, parked until production exists, by Indy's quote below; the Sprites engine and everything that needs a second engine, to M260_001, by Indy's quote above.
+- **Deferrals and transfers** — Dimension 1.1, parked until production exists, by Indy's quote below; the Sprites engine and everything that needs a second engine, to a later milestone, unnamed, by Indy's quote above.
 - **1.1 is parked: there is no production yet** (Indy, Nov 28, 2026: "M258_003 we only have dev, no production, park that"). It reopens when production runners exist. 3.3 is proven on CI's kernel job at the finish with M258_001's 7.1.
 - **`dev_none` goes too** (Indy, Nov 28, 2026: "Delete both in this PR"). The runner tiers become `firecracker` alone; M258_002's Discovery holds the full ruling.

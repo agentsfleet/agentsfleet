@@ -36,7 +36,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** A save pauses only for its entries and changed bytes, and a lazy restore starts a run before its last chunk arrives.
 
-**The compute layer.** M258 is the compute layer, in one Pull Request built M258_001, M258_003, M258_002 (O1). M258_001 built the seam and our Firecracker engine, and M258_003 deleted bubblewrap, so Firecracker is the one engine here. The Sprites engine moved to M260_001.
+**The compute layer.** M258 is the compute layer, in one Pull Request built M258_001, M258_003, M258_002 (O1). M258_001 built the seam and our Firecracker engine, and M258_003 deleted bubblewrap, so Firecracker is the one engine here. The Sprites engine moved to a later milestone, unnamed.
 
 **Terms.**
 - R2 is Cloudflare's object store, where checkpoint chunks live. A generation is one published checkpoint: manifest pages and a current head in Postgres, encrypted chunks in R2.
@@ -455,7 +455,7 @@ The runner protocol `VERSION` (`af_wire/src/protocol/mod.rs:15`) moves once, for
 
 ## Out of Scope
 
-- The Sprites engine and its snapshots on Fly's checkpoints, the engine policy and burst: M260_001.
+- The Sprites engine and its snapshots on Fly's checkpoints, the engine policy and burst: a later milestone, unnamed.
 - Memory snapshots, pause holds and pools of pre-booted VMs, as M258_001 records; a write-ahead journal; content-defined chunking and `fanotify` hints (Decomposition): not planned.
 - Matching `rusqlite`, `libsqlite3-sys` and `redis` in `DATASTORE_CLIENTS` (`af_e2e/tests/layers/rules.rs:12`): its own change, which Indy schedules.
 - A quota on a workspace's stored bytes: none exists (`checkpoints.md:173`), and none is invented here.

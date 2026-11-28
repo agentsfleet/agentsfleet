@@ -41,7 +41,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 - **M258_001, this spec:** the engine seam in its own crates, the conformance suite, our Firecracker engine with its inside-out guest, and the dev host switched.
 - **M258_002:** checkpoint and snapshot rebuilt on a live chunk map, written separately once the storage research lands.
 - **M258_003:** production switched to Firecracker, tiers named for engines, and bubblewrap deleted.
-- **M260_001:** the Sprites engine, the engine policy, burst and a Sprites rate, moved out of M258 by Indy (O2).
+- **a later milestone, unnamed:** the Sprites engine, the engine policy, burst and a Sprites rate, moved out of M258 by Indy (O2).
 
 **Terms.**
 
@@ -101,7 +101,7 @@ supervisor (names afr_engine only)
 - **Intent (one sentence):** A fleet's tool calls run behind a hardware VM wall on our hosts, and a suite decides when an engine is good enough.
 - **Authoring handshake:** Indy wants the engine replaced first and bubblewrap retired once a VM engine runs fleets. He wants SPACE's traits studied, storage and networking abstracted, better crates, and Fly's Sprites design adopted where it fits. ASSUMPTIONS I'M MAKING:
   1. O1, ruled: one Pull Request for all of M258. M258_002 designs the chunk map; this spec only carries its snapshot interface.
-  2. O2, ruled: Sprites, the engine policy and burst are M260_001. Nothing here touches Sprites.
+  2. O2, ruled: Sprites, the engine policy and burst are a later milestone, unnamed. Nothing here touches Sprites.
   3. O3, ruled: admission overcommits VM memory 4 to 1, and parking keeps the disk only.
   4. O4, ruled: SPACE's `fc_api.rs` is copied under Apache-2.0 only when a pause, snapshot or balloon first needs the API (§7).
   5. O5, ruled: the compute layer is M258, and web plus harness is M259.
@@ -226,7 +226,7 @@ Boot one VM on the dev runner host before any code, with Firecracker and the jai
 
 Checkout fetches into the host mirror with the token, checks the tree out into a host stage, and imports it. Capture exports into a stage and today's catalog reads the stage; restore writes a stage and imports it. A stage is `<storage home>/staging/<sandbox id>-<random>/`, mode `0700`, owned by the runner, removed when its step ends and swept at boot. Host and guest agent share one confined `afr_agent::tree::{pack, unpack}` over a `cap-std` directory, so the host unpacks a tenant's tree with the same checks the guest agent does. An import spools on the workspace disk so it is checked whole before its first write; an export streams as it is read and spools nothing. `HostWorkspace` and `Sandbox::workspace()` go; the images stay engine-internal, loop-mounted by bubblewrap and attached as drives by a VM.
 
-**The snapshot interface.** The storage concern carries `Snapshots`: take a snapshot under a caller-minted id, restore one, forget one. Both VM engines implement it later: ours on M258_002's chunk map, Sprites on Fly's own checkpoints in M260_001. §6 holds every implementation to one observable behaviour, and this spec designs no mechanism behind it.
+**The snapshot interface.** The storage concern carries `Snapshots`: take a snapshot under a caller-minted id, restore one, forget one. Both VM engines implement it later: ours on M258_002's chunk map, Sprites on Fly's own checkpoints in a later milestone, unnamed. §6 holds every implementation to one observable behaviour, and this spec designs no mechanism behind it.
 
 **Today's file checkpoint path keeps working, unchanged, until M258_002 replaces it.** It scans the workspace, encrypts 8 MiB chunks, uploads them to R2 once each, and keeps manifests in Postgres (`docs/architecture/checkpoints.md:42-43,111,119-121,129`). Only its byte source moves, from the host path to `export` and `import`; §7's Dimension 7.6 proves it on Firecracker.
 
@@ -260,7 +260,7 @@ Indy asked for better crate management, with the runner using an engine crate. E
 - **Building blocks:** `afr_image` (toolbox verify, stage, adopt and holds; the workspace image; loop devices and mounts), `afr_firewall` (today's `egress`, slots and links) and `afr_cgroup` (limits, the freezer, tenant attribution).
 - **`afr_guest`**, `harden` and `serve`, the sandbox-side entry, plus §7's inner environment; §7 moves it to the `guest/` layer as `afg_confine`. It departs from the coordinator's proposal, which put both in the bubblewrap crate: the Firecracker guest hardens and serves too.
 - **Engines:** `afr_engine_bubblewrap`, deleted whole in M258_003; `afr_engine_unsandboxed`, the debug engine with the recovery-drill engine behind `test-util`, used by `main` and `af_e2e`; `afr_engine_firecracker` (§7).
-- **Next:** `afr_engine_sprites` arrives in M260_001 (O2). `afr_engine_bubblewrap` lives only inside this branch, and M258_003 deletes it before the Pull Request opens.
+- **Next:** `afr_engine_sprites` arrives in a later milestone, unnamed (O2). `afr_engine_bubblewrap` lives only inside this branch, and M258_003 deletes it before the Pull Request opens.
 
 `probe` splits by owner: each building block probes its own mechanism, and each engine's boot admission assembles its evidence. The plain `HostProbe` facts, the `MECHANISM_*` names and `REQUIRED_CONTROLLERS` sit in `afr_engine`; bubblewrap's `Backend::measure` assembles them. A building block's error crosses the seam as `afr_engine::Error::engine(failure)`, keeping its code, sentence and causes. `EngineTuning` moved to `afr_engine_bubblewrap`. Only `main` names a concrete engine, behind one cargo feature per engine, all on by default. Each engine crate builds on every OS with its Linux code `cfg`-gated, so `--all-features` builds on a Mac.
 
@@ -450,7 +450,7 @@ Error kinds added: Unsupported{engine, operation} · Ambiguous{sandbox, operatio
 ## Out of Scope
 
 - Production hosts and deleting bubblewrap: M258_003, in this Pull Request.
-- Fly.io Sprites, the engine policy, burst and a Sprites rate: M260_001 (O2).
+- Fly.io Sprites, the engine policy, burst and a Sprites rate: a later milestone, unnamed (O2).
 - The browser, Chromium in a guest, and lifting the `unshare` refusal it needs: M259. "Chromium's own sandbox starts in a Firecracker guest" stays a hypothesis until its spike runs.
 - Checkpoint and snapshot rebuilt on a live chunk map, with R2 chunks and Postgres manifests as the workspace's truth: M258_002. This spec carries only the snapshot interface and its trials.
 - Memory snapshots, pause parking and balloon reporting: not planned until a measurement asks.
@@ -513,3 +513,4 @@ Error kinds added: Unsupported{engine, operation} · Ambiguous{sandbox, operatio
 - > Owner (Indy, Nov 27, 2026): "I feel we must split the executor to a separate @crates/<i donot like the word executor - name it differently> so right now the monolith can screw us if someone just flips the executor to run anything", chose "In M258, now (Recommended)" and "Replace the VM", then "i prefer we do the agentsfleets-guest or so" and "the above is fine" — context: the in-VM agent is its own static binary, `agentsfleet-guest`, built only into `guest.cpio`; its crates sit in a new `guest/` layer (`afg_*`) that uses only `foundation/` and `protocol/`, the host's client is `afr_guest_client` over `af_guest_wire`, and `agentsfleet-runner` loses its `guest` subcommand. `agentsfleet-guest` stays PID 1: its death ends the VM and the run resumes from its checkpoint on a fresh one. Each microVM's console reaches the runner's log as `sandbox_console`, through the host's collector, in place of `/dev/null`.
 - **Deferrals and transfers** — Dimensions 9.1 and 9.2, to the post-merge acceptance prompt, by Indy's quote below. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
 - **The KVM lane proves §6 to §8, and §9 waits for the merge** (Indy, Nov 28, 2026: "M258_001 acceptance can only be tested on merge, hence you need to provide a prompt to indy for acceptance test and mark those dimension as done"). 6.3, 6.4, 7.3 to 7.6, 7.9, 8.3 and 8.4 each ran and none failed in the full kernel lane on the dev host's KVM (Nov 28, 2026, `full1.log`: 82 trials, 80 passed; the two failures were the reproducible-build trial, which needs outbound network, and §4's 4.4 under repair). 7.1 needs the reproducible-build trial too, so it is proven on CI's kernel job at the finish. 6.1 is retired: bubblewrap is deleted (M258_003 §3). 9.1 and 9.2 run only on the deployed dev host, so they are deferred to the post-merge acceptance prompt in the Pull Request's Session Notes, not marked done: a Dimension is done only when its test has passed (SPEC-TESTS).
+- **The Sprites engine has no milestone** (Indy, Nov 28, 2026: "remove M260_001 we fix M260_002 first so nuke M260_001 and rename M260_002 to M260_001"). M260_001 is now the spike of a VMM that serves its own disk; the Sprites engine, the engine policy, burst, a Sprites rate and the macOS runner wait for a milestone Indy names.

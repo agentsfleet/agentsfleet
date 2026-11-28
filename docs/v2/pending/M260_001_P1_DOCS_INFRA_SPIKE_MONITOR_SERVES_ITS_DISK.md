@@ -6,7 +6,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 - No time or effort estimates, owners or implementation dates (SPEC-ESTIMATE).
 -->
 
-# M260_002: A spike measures a monitor that serves the workspace disk itself against Firecracker with ublk
+# M260_001: A spike measures a monitor that serves the workspace disk itself against Firecracker with ublk
 
 **Prototype:** v2.0.0
 
@@ -22,11 +22,11 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Categories:** DOCS, INFRA
 
-**Batch:** B1, beside M260_001. Neither needs the other
+**Batch:** B1, the only Workstream of M260 today.
 
 **Depends on:** M258_001, M258_002 and M258_003, once all three merge. They bring the `afr_engine` seam and its suite, `afr_volume` with its disk and block-layer traits, and tiers named for engines
 
-**Provenance:** LLM-drafted (Claude Fable 5.2, Nov 28, 2026) from Indy's idea of Nov 28, 2026, relayed by the agent that started the draft, then cut to §1 on Indy's ruling of the same day. Repository citations were read at commit `ad455d74d` on `feat/m258-compute-layer`, and "working tree" marks a file uncommitted there on Nov 28, 2026. BoxLite's were read at `39c3b0081`; the intended file is `docs/v2/pending/M260_002_P1_DOCS_INFRA_SPIKE_MONITOR_SERVES_ITS_DISK.md`.
+**Provenance:** LLM-drafted (Claude Fable 5.2, Nov 28, 2026) from Indy's idea of Nov 28, 2026, relayed by the agent that started the draft, then cut to §1 on Indy's ruling of the same day. Repository citations were read at commit `ad455d74d` on `feat/m258-compute-layer`, and "working tree" marks a file uncommitted there on Nov 28, 2026. BoxLite's were read at `39c3b0081`; the intended file is `docs/v2/pending/M260_001_P1_DOCS_INFRA_SPIKE_MONITOR_SERVES_ITS_DISK.md`.
 
 **Canonical architecture:** `docs/architecture/runner_execution.md` §Sandbox engines and `docs/architecture/checkpoints.md`; the spike measures a second consumer of the disk trait the second describes, beside the engine the first describes
 
@@ -36,7 +36,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** A committed record shows our guest booting on a second monitor, a lazy block save served from R2 inside it, and both measured against Firecracker with ublk, so Indy can rule on one of four outcomes.
 
-**The compute layer, continued.** M258 built the engine seam, the suite, our Firecracker engine, and block saves on a userspace block device (ublk). M260_001 is reserved for the Sprites engine. This Workstream spikes a second monitor on our own hosts and puts its record to Indy.
+**The compute layer, continued.** M258 built the engine seam, the suite, our Firecracker engine, and block saves on a userspace block device (ublk). This Workstream spikes a second monitor on our own hosts and puts its record to Indy.
 
 **Terms.**
 
@@ -109,7 +109,7 @@ record          docs/v2/reviews/m260-in-process-disk-spike.md  ─►  Indy rule
 
 | File | Action | Why |
 |------|--------|-----|
-| `docs/v2/pending/M260_002_P1_DOCS_INFRA_SPIKE_MONITOR_SERVES_ITS_DISK.md` | CREATE | this spec; moves to `active/`, then `done/` |
+| `docs/v2/pending/M260_001_P1_DOCS_INFRA_SPIKE_MONITOR_SERVES_ITS_DISK.md` | CREATE | this spec; moves to `active/`, then `done/` |
 | `docs/v2/reviews/m260-in-process-disk-spike.md` | CREATE | §1's record of commands, outputs and measurements; spike helpers stay outside the repository |
 
 ## Applicable Rules
@@ -186,7 +186,7 @@ N/A: no product or operator signal changes.
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | The spike's record is committed (§1) | `git ls-files docs/v2/reviews/m260-in-process-disk-spike.md` | one line | P0 | |
 | R2 | The record answers every Dimension (§1) | `git grep -c -E "^#+ Dimension 1\.[1-8]" -- docs/v2/reviews/m260-in-process-disk-spike.md` | `docs/v2/reviews/m260-in-process-disk-spike.md:8` | P0 | |
-| R3 | Indy's ruling is quoted in Discovery (§1) | `git grep -n -E "^- \*\*Dimension 1\.9 ruling\*\*" -- "docs/v2/*/M260_002_*"` | one line | P0 | |
+| R3 | Indy's ruling is quoted in Discovery (§1) | `git grep -n -E "^- \*\*Dimension 1\.9 ruling\*\*" -- "docs/v2/*/M260_001_*"` | one line | P0 | |
 | R4 | The spike changes no source file (§1) | `git diff --name-only origin/main -- rustd cli make scripts deploy .github public` | no output | P0 | |
 | S1 | Lint | `make lint-all` | exit 0 | P0 | |
 | S2 | Unit | `make test-unit-all` | exit 0 | P0 | |
@@ -203,7 +203,6 @@ N/A: no files deleted.
 - Everything after the spike: the first draft's §2 to §6 (the monitor crate and its copies, the engine, its saves, the optional fork sharing, the operator surfaces and lanes). They are written from the record after Indy picks an outcome.
 - A Mac engine: its own Workstream once an upstream revision boots a guest on a Mac, since its weaker wall needs its own review.
 - Retiring Firecracker, the ublk layer, `libublk` or a host's `ublk_drv` setup: Indy's ruling after the record, then its own spec.
-- The Sprites engine, the engine policy and burst: M260_001.
 - BoxLite's runtime, shim, jailer, guest, images, gvproxy, file shares and libkrun: not planned.
 - Any change to the chunk size, the cipher, the manifests or `af_chunk_store`: none.
 
@@ -237,7 +236,7 @@ N/A: no user surface.
   - > Owner (Indy, Nov 28, 2026): "Delete both in this PR, the make test-integration-rustd can move to GH burst - CI kernel job or the burst, and make up (who uses that)" — context: why no Mac runs a runner.
   - > Owner (Indy, Nov 21, 2026): "donot handroll code" — context: a maintained monitor crate, not one of ours (`.orly/LOCAL.md`).
 - **Consults.**
-  - **Numbering.** `gh api repos/agentsfleet/agentsfleet/git/trees/main?recursive=1` at `ece273764` lists no `M260_` path, so 002 is free and 001 stays reserved. The draft was written outside the repository, so no fetch ran.
+  - **Numbering.** `gh api repos/agentsfleet/agentsfleet/git/trees/main?recursive=1` at `ece273764` lists no `M260_` path, so M260_001 is free; Indy renumbered this spec from M260_002 on Nov 28, 2026.
   - **BoxLite, read at `39c3b0081`.** Version 0.15.0, Apache-2.0, Rust 1.88 (`Cargo.toml:41-45`). `src/vmm/src` and `src/hypervisor/src` hold 27,708 lines of Rust (`find` piped to `wc -l`), and 50 commits touch `src/vmm` (`git log --oneline -- src/vmm`).
   - **The stock jailer, read at v1.18.0** through `gh api`: `validate_exec_file` checks only that the path is a file.
   - **Licences** from `cargo info` on Nov 28, 2026: `boxlite-vmm` Apache-2.0; `imago` and `mio` MIT; `vm-memory` and `vm-superio` Apache-2.0 OR BSD-3-Clause; `virtio-queue` and `linux-loader` Apache-2.0 AND BSD-3-Clause. The monitor links `src/vmm/src/virtio/fs/`, which is BSD-3-Clause code (BoxLite `NOTICE:23-29`), and nothing under BoxLite's `apps/` is used, since `apps/` holds AGPL-3.0 code (BoxLite `NOTICE:8-9`).
@@ -258,3 +257,4 @@ N/A: no user surface.
 - **Model reviews** — Elephant-Goldfish Model (EGM) review of the first draft, Claude Fable 5.2, Nov 28, 2026, seven reviewers with no context: 104 findings as their reports list them. Findings touching the carried questions went to Indy, and the rest were applied. Findings that touched only the cut Sections went with them, and §1 was not re-reviewed after the cut.
 - **Open blockers** — Indy's approval of the spike's run, and his ruling at Dimension 1.9, which lands as a `- **Dimension 1.9 ruling**` bullet here.
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
+- **This is M260_001; the Sprites reservation is gone** (Indy, Nov 28, 2026: "remove M260_001 we fix M260_002 first so nuke M260_001 and rename M260_002 to M260_001"). The Sprites engine, the engine policy, burst and a Sprites rate have no milestone until Indy names one.
