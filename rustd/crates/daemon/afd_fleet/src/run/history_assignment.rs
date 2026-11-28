@@ -1,5 +1,5 @@
-//! Select the conversation an assignment carries. A host decision without a checkpoint
-//! resumes from the asking turn and its refused reads.
+//! Select the conversation an assignment carries. An access decision without a checkpoint
+//! resumes from the asking turn. A host card also carries its refused reads.
 
 use std::borrow::Cow;
 
@@ -20,9 +20,20 @@ use crate::{
         RunService,
         envelope::Acquired,
         pull::CheckedFleetWork,
-        sql::history::{SELECT_ANSWER_KEY, SELECT_HOST_ASKING_TURN},
+        sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ANSWER_KEY},
     },
 };
+
+#[derive(sqlx::FromRow)]
+struct AskingTurn {
+    id: Uuid7,
+    sequence: i64,
+    actor: String,
+    kind: String,
+    request: String,
+    answer: String,
+    host: bool,
+}
 
 impl RunService {
     pub(in crate::run) async fn assignment_history(
@@ -45,54 +56,57 @@ impl RunService {
             )
             .await;
         }
-        self.host_asking_turn(acquired)
+        self.access_asking_turn(acquired)
             .await
             .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
     }
 
-    async fn host_asking_turn(&self, acquired: &Acquired) -> Result<Vec<Turn<'static>>> {
+    async fn access_asking_turn(&self, acquired: &Acquired) -> Result<Vec<Turn<'static>>> {
         let mut connection = self.runs.pool().acquire().await?;
         let Some((action, asked)) = answer_ids(&mut connection, acquired).await? else {
             return Ok(Vec::new());
         };
-        let asking: Option<(Uuid7, i64, String, String, String, String)> =
-            sqlx::query_as(SELECT_HOST_ASKING_TURN)
-                .bind(&acquired.workspace_id)
-                .bind(&acquired.fleet_id)
-                .bind(&action)
-                .bind(&asked)
-                .bind(afd_approval::KIND_INTEGRATION_GRANT)
-                .bind(grant_type::HOST)
-                .fetch_optional(&mut *connection)
-                .await
-                .map_err(query("read the host approval's asking turn"))?;
+        let asking: Option<AskingTurn> = sqlx::query_as(SELECT_ACCESS_ASKING_TURN)
+            .bind(&acquired.workspace_id)
+            .bind(&acquired.fleet_id)
+            .bind(&action)
+            .bind(&asked)
+            .bind(afd_approval::KIND_INTEGRATION_GRANT)
+            .bind(grant_type::HOST)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query("read the access card's asking turn"))?;
         drop(connection);
-        let Some((turn, sequence, actor, kind, request, answer)) = asking else {
+        let Some(asking) = asking else {
             return Ok(Vec::new());
         };
-        let calls = self
-            .thread
-            .calls_of(&acquired.workspace_id, &acquired.fleet_id, &turn)
-            .await?
-            .into_iter()
-            .filter(|call| {
-                call.tool == "web_fetch"
-                    && call.status == af_wire::tool_detail::ItemStatus::Failed.as_str()
-            })
-            .filter_map(super::call)
-            .collect();
+        let calls = if asking.host {
+            self.thread
+                .calls_of(&acquired.workspace_id, &acquired.fleet_id, &asking.id)
+                .await?
+                .into_iter()
+                .filter(|call| {
+                    call.tool == "web_fetch"
+                        && call.status == af_wire::tool_detail::ItemStatus::Failed.as_str()
+                })
+                .filter_map(super::call)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let event_type = TurnKind::parse(&asking.kind);
         Ok(vec![Turn {
-            sequence: u64::try_from(sequence).unwrap_or_default(),
-            actor: Cow::Owned(actor),
-            event_type: TurnKind::parse(&kind),
-            message: Cow::Owned(message_of(&request).into_owned()),
-            images: if TurnKind::parse(&kind) == Some(TurnKind::Chat) {
-                af_wire::turn::images_of(&request)
+            sequence: u64::try_from(asking.sequence).unwrap_or_default(),
+            actor: Cow::Owned(asking.actor),
+            event_type,
+            message: Cow::Owned(message_of(&asking.request).into_owned()),
+            images: if event_type == Some(TurnKind::Chat) {
+                af_wire::turn::images_of(&asking.request)
             } else {
                 Vec::new()
             },
             calls,
-            answer: Cow::Owned(answer),
+            answer: Cow::Owned(asking.answer),
         }])
     }
 }

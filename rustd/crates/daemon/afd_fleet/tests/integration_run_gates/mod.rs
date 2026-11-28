@@ -128,6 +128,10 @@ struct Ready {
 
 /// Seeds [`Ready`], enqueuing a `chat` rather than `seed`'s `steer`.
 async fn ready(fixtures: &Fixtures) -> Ready {
+    ready_with_request(fixtures, REQUEST_JSON).await
+}
+
+async fn ready_with_request(fixtures: &Fixtures, request: &str) -> Ready {
     let (fleet, workspace, tenant, [runner]) = seeded_parts::<1>(fixtures).await;
     let turn_id = crate::queue::enqueue(
         &fixtures.database,
@@ -135,7 +139,7 @@ async fn ready(fixtures: &Fixtures) -> Ready {
         &workspace,
         ACTOR,
         EVENT_TYPE_CHAT,
-        REQUEST_JSON,
+        request,
         fixtures.enrolled_at(),
     )
     .await;
