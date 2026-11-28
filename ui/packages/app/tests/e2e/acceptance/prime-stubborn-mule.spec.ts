@@ -21,7 +21,7 @@ import { readDurableTaskActivityHistory } from "@/lib/task-activity";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "./fixtures/execution";
+import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, turnHasSettled } from "./fixtures/execution";
 import { observed, pollFor, uniqueTag } from "./fixtures/observation";
 import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs, type PrimedFleet } from "./fixtures/prime-fleets";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
@@ -39,6 +39,11 @@ const TASK_TIMEOUT_MS = 720_000;
 const TASK_START = "task_start";
 const TASK_INPUT = "task_input";
 const GOAL_CHECK = "goal";
+const MEMORY_STORE = "memory_store";
+const MEMORY_RECALL = "memory_recall";
+const MEMORY_KEY = "count-to-three";
+const MEMORY_VALUE = "three";
+const NOTE_LINE = `${MEMORY_KEY} (note): ${MEMORY_VALUE}`;
 // A stored question is its statement's id under the goal namespace, apart from the constant `next_action` (afd_fleet durable_task/decision/compile.rs).
 const GOAL_QUESTION_PREFIX = "goal.";
 const PERSON_ACTOR_PREFIX = "steer:";
@@ -64,6 +69,20 @@ const StartedSchema = z.object({
 function goalChecks(turn: TurnDetail): string[] {
   return (readDurableTaskActivityHistory(turn.durable_task_activity)?.items ?? [])
     .filter((item) => item.progress.operation === GOAL_CHECK).map((item) => item.kind);
+}
+
+/** Keep only the facts the synthetic task was asked to verify. */
+function memoryCalls(turn: TurnDetail) {
+  return (turn.tool_calls?.calls ?? []).filter(({name}) => name === MEMORY_STORE || name === MEMORY_RECALL).map(call => {
+    const store = call.name === MEMORY_STORE;
+    const lines = [call.output_head, call.output_tail].flatMap(text => text?.split("\n") ?? []);
+    return {
+      name: call.name, status: call.status,
+      expected_key: (store ? call.arguments.key : call.arguments.query) === MEMORY_KEY,
+      stored_three: store && call.arguments.content === MEMORY_VALUE && lines.includes(`stored ${MEMORY_KEY}`),
+      recalled_three: !store && lines.includes(NOTE_LINE),
+    };
+  });
 }
 
 test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () => {
@@ -118,34 +137,45 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
       name: `${GOAL_QUESTION_PREFIX}${statement.id}`,
       question: {instructions: statement.question, criteria: {true: statement.yes, false: statement.no}},
     })));
+    const statement = entry(fixture, task().statements, 0, "completion statement");
+    expect(statement.yes).toContain(MEMORY_RECALL);
+    expect(statement.yes).toContain(NOTE_LINE);
   });
 
   test(proof(2), async () => {
     // The fleet's list holds unfinished work only, so a task's ending is read by its identity.
     const finished = await pollFor(async () => {
       const current = await detail();
-      return FINISHED.includes(current.state) ? current : null;
+      if (!FINISHED.includes(current.state)) return null;
+      const actor = `durable_task:${task().taskId}`;
+      const turns = (await threadOf(workspaceId, primed().id)).filter(turn => turn.actor === actor).reverse();
+      // The decision can finish before the runner settles its tool trace.
+      if (current.state === DURABLE_TASK_STATUS.done && (turns.length === 0 || turns.some(turn => !turnHasSettled(turn.status)))) return null;
+      return {current, turns};
     }, TASK_TIMEOUT_MS);
-    if (finished === null) throw new Error(`task ${task().taskId} was still unfinished after ${TASK_TIMEOUT_MS / 1000} s; last state ${(await detail()).state}`);
-    const {state, usage} = finished;
-    const checked = (await threadOf(workspaceId, primed().id)).filter((turn) => goalChecks(turn).length > 0);
+    if (finished === null) throw new Error(`no settled result for task ${task().taskId} after ${TASK_TIMEOUT_MS / 1000} s; last state ${(await detail()).state}`);
+    const {current: {state, usage, checkpoint_generation, questions}, turns} = finished;
+    const checked = turns.filter((turn) => goalChecks(turn).length > 0);
+    const evidence = turns.map(turn => ({
+      turn_id: turn.turn_id,
+      activity: readDurableTaskActivityHistory(turn.durable_task_activity)?.items.map(({progress}) => [progress.operation, progress.phase]),
+      memory_calls: memoryCalls(turn),
+    }));
     // Preserve the fixture's observed actions before teardown. Tool payloads stay out of the report.
     await test.info().attach("task-completion-evidence", {contentType: "application/json", body: JSON.stringify({
-      state, usage, checkpoint_generation: finished.checkpoint_generation,
+      state, usage, checkpoint_generation,
       // This dedicated synthetic fleet authored these criteria from the fixture’s two public messages.
-      objective: finished.objective, questions: finished.questions,
-      turns: checked.map((turn) => ({
-        turn_id: turn.turn_id,
-        activity: readDurableTaskActivityHistory(turn.durable_task_activity)?.items.map(({progress}) => [progress.operation, progress.phase]),
-        memory_calls: (turn.tool_calls?.calls ?? []).filter(({name}) => name === "memory_store" || name === "memory_recall").map(call => ({
-          name: call.name, status: call.status,
-          expected_key: (call.arguments.key ?? call.arguments.query) === "count-to-three",
-          recalled_three: call.name === "memory_recall" && [call.output_head, call.output_tail].some(text =>
-            text?.split("\n").some(line => /^count-to-three \([^)]*\): three$/u.test(line))),
-        })),
-      })),
+      objective: finished.current.objective, questions, turns: evidence,
     })});
     expect(state).toBe(DURABLE_TASK_STATUS.done);
+    const calls = evidence.flatMap(turn => turn.memory_calls).filter(call => call.status === TOOL_CALL_STATUS.SUCCEEDED);
+    const writes = calls.filter(call => call.name === MEMORY_STORE);
+    expect(writes, "the task successfully stores the requested note once").toHaveLength(1);
+    const write = entry(fixture, writes, 0, "successful store");
+    expect(write).toMatchObject({expected_key: true, stored_three: true});
+    expect(calls.slice(calls.indexOf(write) + 1), "a later successful recall returns the requested note").toContainEqual(
+      expect.objectContaining({name: MEMORY_RECALL, recalled_three: true}),
+    );
     expect(await tasks(), "a finished task leaves the fleet's unfinished work").toEqual([]);
     expect(usage.runs, "the task ran").toBeGreaterThan(0);
     expect(usage.decision_calls, "a completion check judged it").toBeGreaterThan(0);
