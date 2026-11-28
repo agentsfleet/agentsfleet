@@ -161,7 +161,29 @@ fn a_short_ciphertext_or_missing_or_malformed_key_material_never_opens() -> Chec
             "unusable key material",
         )?;
         assert!(failure.to_string().contains(reason), "{reason}: {failure}");
+        assert_eq!(failure.check().as_str(), "registration", "{reason}");
     }
+    Ok(())
+}
+
+/// One flipped byte is caught by the registered digest before any key is
+/// used; with the digest moved to match, by the tag.
+#[test]
+fn a_flipped_ciphertext_fails_its_digest_and_then_its_tag() -> Checked {
+    let workspace = Uuid7::parse(ID)?;
+    let bytes = seal(&workspace, &mut object(), Zeroizing::new(CONTENT.to_vec()))?;
+    let mut flipped = bytes.clone();
+    flipped.iter_mut().take(1).for_each(|byte| *byte ^= 1);
+    let undigested = refused(
+        open(&workspace, &mut registered(&bytes), flipped.clone()),
+        "a flipped ciphertext",
+    )?;
+    assert_eq!(undigested.check().as_str(), "ciphertext");
+    let untagged = refused(
+        open(&workspace, &mut registered(&flipped), flipped),
+        "a flipped ciphertext under its own digest",
+    )?;
+    assert_eq!(untagged.check().as_str(), "tag");
     Ok(())
 }
 
@@ -279,6 +301,12 @@ fn a_restore_refuses_an_object_unlike_its_registration() -> Checked {
             .contains("plaintext authentication mismatch"),
         "{failure}"
     );
+    let checked = refused(
+        open(&workspace, &mut registered(&stored), stored),
+        "an object unlike its registration",
+    )?;
+    assert_eq!(checked.check(), crate::Check::Plaintext);
+    assert_eq!(checked.check().as_str(), "plaintext");
     assert_eq!(
         restore.files,
         BTreeMap::from([("notes.md".to_owned(), previous)]),

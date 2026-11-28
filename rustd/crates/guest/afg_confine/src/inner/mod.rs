@@ -21,6 +21,9 @@
 //!             in it ─► /workspace, /tmp and /dev/shm emptied ─► build
 //!   hosts  ─► as user 0: a new hosts file staged, its bind swapped in beneath
 //!             the old one, which goes; the swap reaches init's namespace
+//!   detach ─► SIGKILL init, as a renewal does ─► as user 0: the workspace's
+//!             disk unmounted, which nothing of the environment still holds
+//!   attach ─► as user 0: the disk mounted, /tmp and /dev/shm emptied ─► build
 //! ```
 //!
 //! Ending init is what ends the environment, so no tenant process outlives
@@ -28,6 +31,7 @@
 //! with the namespace's init. The guest agent's own file calls act as the guest
 //! user, so what it writes the tenant owns.
 
+use std::fmt;
 use std::fs;
 use std::io;
 use std::os::fd::{AsFd as _, OwnedFd};
@@ -59,6 +63,22 @@ const DETAIL_RENEWING: &str = "the inner environment is being built again";
 /// pseudo-terminal goes with the process that held it.
 const SCRATCH: [&str; 2] = [SANDBOX_TMP, DEV_SHM];
 
+/// The disk a workspace is mounted from, which the guest that mounted it can
+/// take away and bring back while no tenant process runs.
+pub trait WorkspaceDisk: Send + Sync + fmt::Debug {
+    /// Unmounts the disk; returns once nothing of the guest holds it.
+    ///
+    /// # Errors
+    /// The kernel refused, and the disk is mounted as it was.
+    fn unmount(&self) -> io::Result<()>;
+
+    /// Mounts the disk where the workspace is served from.
+    ///
+    /// # Errors
+    /// The kernel refused.
+    fn mount(&self) -> io::Result<()>;
+}
+
 /// A process namespace, a mount namespace and an IPC namespace of their own,
 /// which every tenant process runs in as the guest user, confined as a
 /// sandbox is.
@@ -79,6 +99,9 @@ pub struct Namespaced {
     /// The guest agent itself, by its process descriptor: whose process
     /// namespace a forking thread's next children go back to.
     ours: OwnedFd,
+    /// The disk the workspace is mounted from, when the guest mounted one
+    /// it can take away.
+    disk: Option<Box<dyn WorkspaceDisk>>,
 }
 
 impl Namespaced {
@@ -116,9 +139,28 @@ impl Namespaced {
             confinement,
             init: Mutex::new(None),
             ours: rustix::process::pidfd_open(rustix::process::getpid(), PidfdFlags::empty())?,
+            disk: None,
         };
         *built.held() = Some(init::start()?);
         Ok(built)
+    }
+
+    /// The same environment, its workspace mounted from `disk`: a restore
+    /// may then detach it, put another generation in the disk's place and
+    /// attach it again.
+    #[must_use]
+    pub fn over(self, disk: Box<dyn WorkspaceDisk>) -> Self {
+        Self {
+            disk: Some(disk),
+            ..self
+        }
+    }
+
+    /// The disk, or the refusal of an environment that mounts none.
+    fn disk(&self) -> io::Result<&dyn WorkspaceDisk> {
+        self.disk
+            .as_deref()
+            .ok_or_else(|| io::ErrorKind::Unsupported.into())
     }
 
     fn held(&self) -> MutexGuard<'_, Option<OwnedFd>> {
@@ -176,6 +218,33 @@ impl InnerEnvironment for Namespaced {
         FilesAs::root(self.user, || {
             names::replace(&self.staging, &self.hosts, file)
         })
+    }
+
+    fn detach(&self) -> io::Result<()> {
+        let disk = self.disk()?;
+        // Taken first, as a renewal takes it: no spawn is born into an
+        // environment whose disk is going.
+        let old = self.held().take();
+        if let Some(init) = old {
+            end(&init)?;
+        }
+        FilesAs::root(self.user, || disk.unmount()).inspect_err(|_stayed| {
+            // The disk stayed: the environment stands again over it.
+            *self.held() = init::start().ok();
+        })
+    }
+
+    fn attach(&self) -> io::Result<()> {
+        let disk = self.disk()?;
+        FilesAs::root(self.user, || {
+            disk.mount()?;
+            // What a restored generation holds is the workspace; nothing
+            // else the old environment wrote outlives it.
+            clear(SCRATCH.into_iter().map(Path::new))
+        })?;
+        let fresh = init::start().map_err(io::Error::other)?;
+        *self.held() = Some(fresh);
+        Ok(())
     }
 }
 

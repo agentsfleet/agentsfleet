@@ -164,6 +164,9 @@ afr_firewall = { workspace = true, features = ["test-util"] }
 # in-memory chunk store, the plaintext wiped as the store's is.
 af_chunk_store = { workspace = true, features = ["test-util"] }
 zeroize.workspace = true
+# The kernel lane ends a sandbox's block-device server as a kill ends it, and
+# deletes a device behind its server, by the sandbox the device serves.
+afr_volume = { workspace = true, features = ["test-util"] }
 
 # The kernel lane drives Firecracker and proves egress with the firewall's
 # `test-util` far host. Linux only: elsewhere its `main` reports the platform

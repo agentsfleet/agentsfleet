@@ -3,7 +3,8 @@
 //!
 //! Booted as the guest kernel's `init`, the agent mounts the guest's file
 //! systems — the toolbox drive's `/usr` and `/etc`, the workspace drive at
-//! `/workspace` and `/tmp` — then serves on vsock, the host's only way in.
+//! `/workspace`, the scratch drive at `/tmp` — then serves on vsock, the
+//! host's only way in.
 //! Only the host may connect: a peer whose context identifier is not the
 //! host's is dropped before it reads a byte, and the guest kernel has no
 //! vsock loopback, so no guest process can dial its own agent.
@@ -12,6 +13,8 @@ use std::io;
 
 use af_guest_wire::HOST_CID;
 
+#[cfg(target_os = "linux")]
+mod disk;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

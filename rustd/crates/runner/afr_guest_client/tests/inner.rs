@@ -1,6 +1,6 @@
 //! A guest agent with an inner environment: every process it starts enters it
-//! in its own working directory, and a renewal and a hosts file reach it; one
-//! without refuses both.
+//! in its own working directory, and a renewal and a hosts file reach it;
+//! one without refuses each.
 
 #![expect(
     clippy::unwrap_used,
@@ -8,71 +8,15 @@
 )]
 
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use af_guest_wire::{Ending, Sizes};
-use afg_agent::{Entry, InnerEnvironment, Server, streamed};
-use afr_guest_client::{Client, GuestAgent as _, Spawn};
+use af_guest_wire::Ending;
+use afg_agent::{InnerEnvironment, streamed};
+use afr_guest_client::{GuestAgent as _, Spawn};
 use rustix::io::Errno;
 
-/// An inner environment that counts its renewals and each time a forking
-/// thread was put back, remembers where each process was to work, lets each
-/// in or refuses it, and holds the hosts file it was given last in place of
-/// its own.
-#[derive(Debug, Default)]
-struct Fake {
-    renewed: AtomicUsize,
-    left: AtomicUsize,
-    entered: Mutex<Vec<PathBuf>>,
-    refuses: bool,
-    hosts: Mutex<String>,
-}
-
-impl InnerEnvironment for Fake {
-    fn entry(&self, cwd: &Path) -> io::Result<Entry> {
-        self.entered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(cwd.to_owned());
-        let refuses = self.refuses;
-        // A raw error, built without allocating, as an entry's must be.
-        Ok(Box::new(move || {
-            if refuses {
-                Err(Errno::PERM.into())
-            } else {
-                Ok(())
-            }
-        }))
-    }
-
-    fn leave(&self) -> io::Result<()> {
-        self.left.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-
-    fn renew(&self) -> io::Result<()> {
-        self.renewed.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-
-    fn hosts(&self, file: &str) -> io::Result<()> {
-        file.clone_into(&mut self.hosts.lock().unwrap_or_else(PoisonError::into_inner));
-        Ok(())
-    }
-}
-
-/// A client of `server`, which serves `root` on the far end of a socket
-/// pair.
-fn serving(server: impl FnOnce(tokio::net::UnixStream) -> Server, root: &Path) -> Client {
-    let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-    theirs.set_nonblocking(true).unwrap();
-    let root = root.to_owned();
-    let server = server(tokio::net::UnixStream::from_std(theirs).unwrap());
-    tokio::spawn(async move { server.serve(&root).await });
-    Client::connected(ours, Sizes::DEFAULT).unwrap()
-}
+use crate::inner_fake::{Fake, serving};
 
 #[tokio::test]
 async fn a_process_enters_the_inner_environment_in_its_working_directory() {

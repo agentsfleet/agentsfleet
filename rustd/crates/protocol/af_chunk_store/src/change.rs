@@ -7,7 +7,8 @@ use zeroize::Zeroizing;
 /// one chunk a file entry holds.
 ///
 /// A file's chunks follow its entry, in index order, so a reader that keeps
-/// only the entry it is on places every chunk.
+/// only the entry it is on places every chunk. A volume's chunks stand alone:
+/// each names its own place.
 pub enum Change {
     /// A directory, a link, a removal, or a file whose `objects` the save
     /// fills in once its chunks are registered.
@@ -42,6 +43,12 @@ pub enum ChunkKey {
     File {
         /// The file's path, relative to the workspace.
         path: String,
+        /// Which chunk, from 0.
+        index: u64,
+    },
+    /// The `index`th chunk of the workspace's volume, each
+    /// [`crate::BLOCK_BYTES`] long.
+    Block {
         /// Which chunk, from 0.
         index: u64,
     },

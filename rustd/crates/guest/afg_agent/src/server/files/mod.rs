@@ -19,7 +19,7 @@ use cap_std::fs::{Dir, File, OpenOptions};
 use af_guest_wire::MAX_LIST_ENTRIES;
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::ReadResult;
-use af_guest_wire::tree::{CURRENT_DIRECTORY, Parents, confined, regular};
+use af_guest_wire::tree::{CURRENT_DIRECTORY, Parents, confined, regular, written_back};
 use af_guest_wire::{DirEntry, EntryKind, Listing};
 
 /// The workspace: its path, for working directories, and a handle that cannot
@@ -37,6 +37,16 @@ impl Workspace {
             root: root.to_owned(),
             dir: Dir::open_ambient_dir(root, ambient_authority())?,
         })
+    }
+
+    /// The workspace's own path.
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Writes every change made to the workspace back to its disk.
+    pub(super) fn flush(&self) -> Result<()> {
+        Ok(written_back(&self.dir)?)
     }
 
     /// The host path of a directory inside the workspace, for a process to

@@ -45,6 +45,7 @@ async fn a_window_answers_each_object_in_the_order_asked() {
     let failed = Named.read_window(&unreadable).await.unwrap_err();
     let any = Uuid7::parse("019f0000-0000-7000-8000-000000000001").unwrap();
     let unnamed = Named.tree(&any).await.unwrap_err();
+    let no_volume = Named.blocks(&any).await.unwrap_err();
 
     let read: Vec<&[u8]> = read.iter().map(|chunk| chunk.as_slice()).collect();
     assert_eq!(read, [b"b", b"a", b"b", b"c"]);
@@ -52,4 +53,9 @@ async fn a_window_answers_each_object_in_the_order_asked() {
     assert_eq!(nothing.len(), 0);
     assert_eq!(failed.code(), RUN_CHECKPOINT_UNAVAILABLE);
     assert_eq!(unnamed.code(), RUN_CHECKPOINT_INCOMPATIBLE);
+    assert!(
+        no_volume.to_string().contains("saved as blocks"),
+        "a source of trees names no volume: {no_volume}"
+    );
+    assert_eq!(failed.check().as_str(), "source");
 }

@@ -122,6 +122,69 @@ async fn a_publication_refuses_what_it_cannot_place() {
     assert!(store.publish(&fresh(), Some(&fresh())).await.is_err());
 }
 
+fn block(index: u64, bytes: &[u8]) -> Change {
+    Change::Chunk {
+        key: ChunkKey::Block { index },
+        bytes: Zeroizing::new(bytes.to_vec()),
+    }
+}
+
+/// A volume then a delta over it resolve to each chunk's last object; a
+/// chunk neither wrote stays unnamed.
+#[tokio::test]
+async fn a_volume_delta_publishes_over_its_parent_and_keeps_the_rest() {
+    let store = MemoryStore::default();
+    let (full, first) = published(&store, None, vec![block(0, b"zero"), block(4, b"four")]).await;
+    let (delta, second) = published(&store, Some(&full), vec![block(4, b"FOUR")]).await;
+
+    let saved = store.blocks(&delta).await.unwrap();
+    let parent = store.blocks(&full).await.unwrap();
+
+    assert_eq!((first, second), (1, 2));
+    assert_eq!(saved.generation, 2);
+    let chunks: Vec<u64> = saved.map.chunks().map(|(index, _)| index).collect();
+    assert_eq!(chunks, [0, 4]);
+    assert_eq!(
+        saved.map.object(0),
+        parent.map.object(0),
+        "chunk 0 is the parent's"
+    );
+    assert_ne!(
+        saved.map.object(4),
+        parent.map.object(4),
+        "chunk 4 was written"
+    );
+    let four = store.read(saved.map.object(4).unwrap()).await.unwrap();
+    assert_eq!(four.as_slice(), b"FOUR");
+    assert_eq!(saved.map.object(1), None);
+}
+
+/// A name holds a tree or a volume: each reads as itself alone, and a
+/// publication that mixes the two is refused, whichever came first.
+#[tokio::test]
+async fn a_tree_and_a_volume_are_never_read_or_published_as_each_other() {
+    let store = MemoryStore::default();
+    let (tree, _) = published(&store, None, vec![file("a", 0)]).await;
+    let (volume, _) = published(&store, None, vec![block(0, b"zero")]).await;
+
+    assert!(store.blocks(&tree).await.is_err(), "a tree is no volume");
+    assert!(store.tree(&volume).await.is_err(), "a volume is no tree");
+    assert!(store.blocks(&fresh()).await.is_err(), "an unknown name");
+    for (parent, misplaced) in [
+        (None, vec![block(0, b"x"), file("a", 0)]),
+        (None, vec![file("a", 0), block(0, b"x")]),
+        (Some(&tree), vec![block(0, b"x")]),
+        (Some(&volume), vec![file("a", 0)]),
+    ] {
+        let mut publication = store.publish(&fresh(), parent).await.unwrap();
+        let mut added = Ok(());
+        for change in misplaced {
+            added = added.and(publication.add(change).await);
+        }
+        assert!(added.is_err(), "a tree and a volume never mix");
+    }
+}
+
 /// A forgotten name is no longer read, and a second forget, or a read of an
 /// object never stored, is refused.
 #[tokio::test]

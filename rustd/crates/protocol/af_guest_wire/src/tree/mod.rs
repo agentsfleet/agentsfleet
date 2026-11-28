@@ -42,7 +42,7 @@ mod unpack;
 mod walk;
 
 pub use self::pack::pack;
-pub use self::quiesces::{QuiesceWalk, Quiesces};
+pub use self::quiesces::{QuiesceWalk, Quiesces, written_back};
 pub use self::track::{Touched, Tracked, Tracker, Whole};
 pub use self::unpack::unpack;
 

@@ -31,7 +31,8 @@ install_host_dependencies() {
 
 # What the host's kernel must offer a Firecracker microVM: the Kernel-based
 # Virtual Machine (KVM) device its monitor opens, loaded for this processor's
-# vendor, and the tap device its network rides on. Both are loaded now and at
+# vendor, the tap device its network rides on, and the userspace block driver
+# (ublk) its workspace drive is served through. All are loaded now and at
 # every boot. The guest's vsock ends in a Unix socket the monitor serves, so
 # the host loads no vsock module.
 readonly HOST_MODULES_FILE="/etc/modules-load.d/agentsfleet-runner.conf"
@@ -47,11 +48,11 @@ load_host_modules() {
         exit 1
         ;;
     esac
-    printf '%s\n' kvm \"\$vendor\" tun | sudo tee '$HOST_MODULES_FILE' >/dev/null
-    sudo modprobe -a kvm \"\$vendor\" tun
-    for device in /dev/kvm /dev/net/tun; do
+    printf '%s\n' kvm \"\$vendor\" tun ublk_drv | sudo tee '$HOST_MODULES_FILE' >/dev/null
+    sudo modprobe -a kvm \"\$vendor\" tun ublk_drv
+    for device in /dev/kvm /dev/net/tun /dev/ublk-control; do
       if [ ! -c \"\$device\" ]; then
-        echo \"ERROR: \$device is missing after loading kvm, \$vendor and tun\" >&2
+        echo \"ERROR: \$device is missing after loading kvm, \$vendor, tun and ublk_drv\" >&2
         exit 1
       fi
     done

@@ -1,6 +1,7 @@
 //! The parameters of the calls on the guest's environment rather than a
 //! process or a file: the recovery proof, renewal, the hosts file, the tenant
-//! leaf's counts, and its freeze and thaw.
+//! leaf's counts, its freeze and thaw, and the workspace's disk flushed,
+//! detached and attached.
 
 use std::borrow::Cow;
 
@@ -62,6 +63,23 @@ pub struct LeafParams {
 pub enum Leaf {
     /// The leaf every tenant process is placed in.
     Tenant,
+}
+
+/// `fs/flush`, `env/detach` and `env/attach` parameters: which disk.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiskParams {
+    /// Which disk.
+    pub disk: Disk,
+}
+
+/// The disks a flush, a detach or an attach names: the workspace's, the one
+/// disk a save holds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Disk {
+    /// The disk the workspace is mounted from.
+    Workspace,
 }
 
 /// What a renewal leaves of the workspace: nothing, for a restore to import

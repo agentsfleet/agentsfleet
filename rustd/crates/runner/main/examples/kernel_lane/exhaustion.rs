@@ -76,21 +76,24 @@ pub(crate) fn monitor_events(lane: &Lane, name: &str) -> PathBuf {
     lane.cgroup_of(name).join(SANDBOX_LEAF).join(MEMORY_EVENTS)
 }
 
-/// `/workspace` and `/tmp` draw on one disk: what the workspace took,
-/// `/tmp` no longer has; and `lost+found` is not in `/workspace`.
-pub(crate) fn workspace_and_tmp_share_the_disk(lane: &Lane) -> Result<(), Failed> {
+/// `/tmp` is a disk of its own, each the run's limit: what the workspace
+/// took, `/tmp` still has, and a `/tmp` filled past its limit leaves the
+/// workspace its room; `lost+found` is in neither.
+pub(crate) fn tmp_is_a_disk_of_its_own(lane: &Lane) -> Result<(), Failed> {
     let limits = Limits {
         disk_bytes: SMALL_DISK,
         ..Limits::default()
     };
     let outcomes = in_sandbox_each(
         lane,
-        "shared",
+        "own-tmp",
         limits,
         Network::Isolated,
         &[
-            "dd if=/dev/zero of=/workspace/fill bs=1M count=40 2>&1; ls -a /workspace",
-            "dd if=/dev/zero of=/tmp/fill bs=1M count=40 2>&1",
+            "dd if=/dev/zero of=/workspace/fill bs=1M count=40 2>&1; ls -a /workspace /tmp",
+            "dd if=/dev/zero of=/tmp/fill bs=1M count=40 2>&1; \
+             dd if=/dev/zero of=/tmp/over bs=1M count=40 2>&1; \
+             dd if=/dev/zero of=/workspace/more bs=1M count=8 2>&1 && echo workspace-has-room",
         ],
     )?;
     let [workspace, tmp] = outcomes.as_slice() else {
@@ -102,12 +105,23 @@ pub(crate) fn workspace_and_tmp_share_the_disk(lane: &Lane) -> Result<(), Failed
     )?;
     expect(
         !workspace.output.contains("lost+found"),
-        format!("no lost+found in /workspace, got {:?}", workspace.output),
+        format!(
+            "no lost+found in /workspace or /tmp, got {:?}",
+            workspace.output
+        ),
+    )?;
+    let (fits, rest) = tmp.output.split_once("records out").unwrap_or_default();
+    expect(
+        !fits.contains(ENOSPC),
+        format!(
+            "40 MiB fit /tmp beside a workspace that took 40, got {:?}",
+            tmp.output
+        ),
     )?;
     expect(
-        tmp.output.contains(ENOSPC),
+        rest.contains(ENOSPC) && rest.contains("workspace-has-room"),
         format!(
-            "the second 40 MiB find the disk shared, got {:?}",
+            "a full /tmp leaves the workspace its room, got {:?}",
             tmp.output
         ),
     )

@@ -257,25 +257,39 @@ impl Snapshot {
     }
 }
 
-/// Writes back the dirty pages of the filesystem `dir` lies on, before the
-/// walk reads a stat field. A page a tenant wrote through a shared mapping
+/// Writes back the dirty pages of the filesystem `dir` lies on: before a
+/// walk reads a stat field, and before a save fixes what the disk holds.
+///
+/// A page a tenant wrote through a shared mapping
 /// stays writable while it is dirty, so a second write to it takes no fault
 /// and moves no file time, and the walk would trust the file. Writing it back
 /// write-protects the page: the next write through the mapping faults and
 /// moves the file's times, which the next walk reads.
+///
+/// A directory's handle may only name it (`O_PATH`), and not every kernel
+/// writes a file system back through such a handle: Linux 6.12 answers that
+/// the handle is bad. So the directory is opened for reading first, through
+/// the handle, which every kernel takes.
+///
+/// # Errors
+/// The directory could not be opened for reading, or the kernel could not
+/// write the file system back.
 #[cfg(target_os = "linux")]
-fn written_back(dir: &Dir) -> std::io::Result<()> {
-    Ok(rustix::fs::syncfs(dir)?)
+pub fn written_back(dir: &Dir) -> std::io::Result<()> {
+    use rustix::fs::{Mode, OFlags};
+
+    let readable = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let opened = rustix::fs::openat(dir, ".", readable, Mode::empty())?;
+    Ok(rustix::fs::syncfs(opened)?)
 }
 
 /// The guest agent runs on Linux alone; elsewhere a walk serves tests, which
 /// map no file.
+///
+/// # Errors
+/// None: there is nothing to write back.
 #[cfg(not(target_os = "linux"))]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the Linux build's write-back can fail"
-)]
-const fn written_back(_dir: &Dir) -> std::io::Result<()> {
+pub const fn written_back(_dir: &Dir) -> std::io::Result<()> {
     Ok(())
 }
 

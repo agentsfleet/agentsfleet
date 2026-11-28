@@ -48,7 +48,8 @@ async fn a_file_worker_remains_busy_after_its_call_has_left_the_agent() -> TestR
     assert!(!query(&mut session, &mut answers)?);
     assert!(!directory.path().join("progress").exists());
     release.send(())?;
-    let _finished = session.calls.join_next().await;
+    let finished = session.calls.join_next().await.ok_or("the file call ran")?;
+    session.reaped(finished);
     let _unheard_file_reply = answers.try_recv()?;
     assert!(query(&mut session, &mut answers)?);
     assert_eq!(

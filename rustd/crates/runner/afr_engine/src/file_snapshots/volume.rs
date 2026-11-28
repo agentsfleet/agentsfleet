@@ -33,6 +33,18 @@ const EVENT_UNTHAWED: &str = "checkpoint_tenant_unthawed";
 /// What every spool's name ends with, so a sweep knows its leftovers.
 const SPOOL_SUFFIX: &str = ".quiesce";
 
+/// Thaws a tenant leaf whose freeze failed.
+///
+/// The guest agent thaws a freeze it failed itself; one whose answer was
+/// lost may hold the leaf still, so a thaw that fails too is logged for the
+/// run it leaves held.
+pub async fn thaw_failed_freeze(agent: &dyn afr_guest_client::GuestAgent) {
+    if let Err(stuck) = agent.thaw_tenant().await {
+        let error_code = crate::Error::from(stuck).code();
+        tracing::warn!(event = EVENT_UNTHAWED, %error_code);
+    }
+}
+
 /// The workspace `sandbox` serves, its quiesces spooled under `spools`, which
 /// only the runner reaches, and held to the disk the run was granted.
 #[derive(Debug)]
@@ -84,13 +96,8 @@ impl WorkspaceVolume for GuestVolume<'_> {
                     FREEZE_TENANT,
                 )),
             },
-            // The guest agent thaws a freeze it failed; one whose answer was
-            // lost may hold the leaf still.
             Err(failure) => {
-                if let Err(stuck) = agent.thaw_tenant().await {
-                    let error_code = crate::Error::from(stuck).code();
-                    tracing::warn!(event = EVENT_UNTHAWED, %error_code);
-                }
+                thaw_failed_freeze(agent).await;
                 Err(failure.into())
             }
         }

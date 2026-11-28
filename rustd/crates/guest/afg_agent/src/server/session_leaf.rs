@@ -28,7 +28,7 @@ impl Session {
     pub(super) fn recovery_idle(&mut self, id: Id<'static>, params: Result<RecoveryParams>) {
         let idle = params.and_then(|params| {
             while let Some(served) = self.calls.try_join_next() {
-                self.forget(served.ok().flatten());
+                self.reaped(served);
             }
             let leaf_idle = match params.proof {
                 RecoveryProof::FileJobs => self.placement.idle()?,

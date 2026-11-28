@@ -20,7 +20,7 @@ use afr_firewall::far::{FAR_LISTED, FAR_UNLISTED};
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
-use crate::lane::{Lane, WORKSPACE_IMAGE, id_of, isolated, plan, spec};
+use crate::lane::{Lane, SCRATCH_IMAGE, WORKSPACE_IMAGE, id_of, isolated, plan, spec};
 use crate::run::{expect, run, runtime, shell, within};
 use crate::trials::Body;
 
@@ -351,9 +351,10 @@ async fn walls(
         )?;
     }
     let state = &engine.config().state_dir;
-    let owner = fs::metadata(state.join(near.id().as_str()).join(WORKSPACE_IMAGE))?;
+    // The one file a monitor opens is its scratch image: its owner is the jail's user.
+    let owner = fs::metadata(state.join(near.id().as_str()).join(SCRATCH_IMAGE))?;
     let theirs = state.join(far.as_str());
-    for target in [theirs.join(WORKSPACE_IMAGE), theirs.join("jail")] {
+    for target in [WORKSPACE_IMAGE, SCRATCH_IMAGE, "jail"].map(|name| theirs.join(name)) {
         let opened = Command::new("/bin/ls")
             .arg(&target)
             .uid(owner.uid())

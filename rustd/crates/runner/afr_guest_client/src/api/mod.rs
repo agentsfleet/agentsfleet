@@ -1,189 +1,17 @@
 //! What the supervisor asks of a sandbox, as the trait the agent loop calls.
 
-use std::collections::BTreeMap;
 use std::fmt;
-use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::events::Events;
 use af_guest_wire::error::{Result, file_calls_unsupported, no_inner_environment, no_tenant_leaf};
 use af_guest_wire::protocol::QuiesceWalked;
-use af_guest_wire::{Ending, FileContent, Found, Imported, Listing, Search, Sizes, Stream};
+use af_guest_wire::{FileContent, Found, Imported, Listing, Search, Sizes};
 
-/// A process the guest agent started, unique for the life of one guest agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ProcessId(u64);
+mod process;
 
-impl ProcessId {
-    /// Wraps the number the guest agent assigned.
-    #[must_use]
-    pub const fn new(raw: u64) -> Self {
-        Self(raw)
-    }
-
-    /// The number the guest agent assigned.
-    #[must_use]
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
-
-/// What the guest agent says about one process after it starts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProcessEvent {
-    /// A chunk of output.
-    Output {
-        /// Where it came from.
-        stream: Stream,
-        /// The bytes, unmodified; output need not be text.
-        data: Bytes,
-    },
-    /// Output that fell between the head and the tail of what its reader had
-    /// not read, dropped unread.
-    Omitted {
-        /// How many bytes.
-        bytes: u64,
-    },
-    /// The last event a process produces.
-    Ended {
-        /// How it ended.
-        ending: Ending,
-        /// Whether output still arriving when it ended was left behind, so
-        /// what was read is not all it said.
-        output_abandoned: bool,
-    },
-}
-
-/// A process to start: its program and arguments, and how to run it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spawn {
-    argv: Vec<String>,
-    cwd: Option<String>,
-    env: BTreeMap<String, String>,
-    terminal: bool,
-    timeout: Option<Duration>,
-}
-
-impl Spawn {
-    /// Starts a request for `program`, with no arguments yet.
-    #[must_use]
-    pub fn program(program: impl Into<String>) -> Self {
-        Self {
-            argv: vec![program.into()],
-            cwd: None,
-            env: BTreeMap::new(),
-            terminal: false,
-            timeout: None,
-        }
-    }
-
-    /// Appends one argument.
-    #[must_use]
-    pub fn arg(mut self, arg: impl Into<String>) -> Self {
-        self.argv.push(arg.into());
-        self
-    }
-
-    /// Appends every argument in order.
-    #[must_use]
-    pub fn args<I, S>(mut self, args: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.argv.extend(args.into_iter().map(Into::into));
-        self
-    }
-
-    /// Runs it in `cwd` rather than the workspace root.
-    #[must_use]
-    pub fn cwd(mut self, cwd: impl Into<String>) -> Self {
-        self.cwd = Some(cwd.into());
-        self
-    }
-
-    /// Sets one environment variable; the sandbox starts from an empty one.
-    #[must_use]
-    pub fn env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.env.insert(key.into(), value.into());
-        self
-    }
-
-    /// Runs it on a pseudo-terminal rather than pipes.
-    #[must_use]
-    pub const fn terminal(mut self) -> Self {
-        self.terminal = true;
-        self
-    }
-
-    /// Kills its group once `timeout` elapses.
-    #[must_use]
-    pub const fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// The program followed by its arguments; never empty.
-    #[must_use]
-    pub fn argv(&self) -> &[String] {
-        &self.argv
-    }
-
-    /// The working directory, when one was set.
-    #[must_use]
-    pub fn working_directory(&self) -> Option<&str> {
-        self.cwd.as_deref()
-    }
-
-    /// The environment it starts with.
-    #[must_use]
-    pub const fn environment(&self) -> &BTreeMap<String, String> {
-        &self.env
-    }
-
-    /// Whether it runs on a pseudo-terminal.
-    #[must_use]
-    pub const fn on_terminal(&self) -> bool {
-        self.terminal
-    }
-
-    /// When the guest agent kills it, if ever.
-    #[must_use]
-    pub const fn time_limit(&self) -> Option<Duration> {
-        self.timeout
-    }
-}
-
-/// A started process: its identifier and the events it says.
-///
-/// The connection hands each process's output on without waiting for its
-/// caller, so one caller slow to read never stalls the processes it shares
-/// the connection with; what that caller has not read is bounded to a head
-/// and a tail, and the rest is counted ([`Events`]).
-#[derive(Debug)]
-pub struct Process {
-    /// What to name it in [`GuestAgent::write`] and [`GuestAgent::kill`].
-    pub id: ProcessId,
-    /// Output, then exactly one [`ProcessEvent::Ended`].
-    pub events: Events,
-}
-
-impl Process {
-    /// Reads the process to its end, handing each chunk of output to
-    /// `output`; `None` when the channel closed before an ending arrived.
-    pub async fn ended(mut self, mut output: impl FnMut(Stream, Bytes)) -> Option<Ending> {
-        while let Some(event) = self.events.recv().await {
-            match event {
-                ProcessEvent::Output { stream, data } => output(stream, data),
-                ProcessEvent::Omitted { .. } => {}
-                ProcessEvent::Ended { ending, .. } => return Some(ending),
-            }
-        }
-        None
-    }
-}
+pub use self::process::{Process, ProcessEvent, ProcessId, Spawn};
 
 /// Processes and files inside one sandbox.
 ///
@@ -342,6 +170,40 @@ pub trait GuestAgent: Send + Sync + fmt::Debug {
     /// The guest agent builds no inner environment, or it could not be torn
     /// down or built again.
     async fn renew(&self) -> Result<()> {
+        Err(no_inner_environment())
+    }
+
+    /// Writes every change made to the workspace back to its disk, which
+    /// holds them all once this answers: what a save of the disk's blocks
+    /// waits for, with tenant code held still.
+    ///
+    /// # Errors
+    /// The guest agent serves no files, or the file system would not write
+    /// back.
+    async fn flush(&self) -> Result<()> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Ends every process the sandbox's inner environment runs and unmounts
+    /// the workspace's disk, which the host may then put another generation
+    /// in place of. Until [`GuestAgent::attach`], it starts no process and
+    /// serves no file.
+    ///
+    /// # Errors
+    /// The guest agent builds no inner environment or mounts no disk, a call
+    /// still runs, or the disk would not unmount; the environment is then as
+    /// it was.
+    async fn detach(&self) -> Result<()> {
+        Err(no_inner_environment())
+    }
+
+    /// Mounts the workspace's disk again and builds the inner environment
+    /// over it; answers once the workspace serves.
+    ///
+    /// # Errors
+    /// The guest agent builds no inner environment, or the disk would not
+    /// mount.
+    async fn attach(&self) -> Result<()> {
         Err(no_inner_environment())
     }
 }

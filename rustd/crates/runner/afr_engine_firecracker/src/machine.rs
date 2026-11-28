@@ -6,8 +6,11 @@
 //!
 //! ```text
 //!   vda  toolbox    the verified loop device, read-only
-//!   vdb  workspace  the run's ext4 image, read-write, Writeback, rate-limited
-//!   vdc  names      the plan's /etc/hosts and /etc/resolv.conf, read-only
+//!   vdb  workspace  the run's volume, served to the host as a block device;
+//!                   read-write, Writeback, rate-limited
+//!   vdc  scratch    the run's /tmp, a plain sparse file no save holds;
+//!                   read-write, Writeback, rate-limited
+//!   vdd  names      the plan's /etc/hosts and /etc/resolv.conf, read-only
 //!   eth0            the tap, when the plan reaches a network
 //!   vsock           guest 3, the host's end a Unix socket in the jail
 //! ```
@@ -26,8 +29,11 @@ pub const KERNEL: &str = "/vmlinux";
 pub const INITRD: &str = "/initrd";
 /// See [`KERNEL`].
 pub const TOOLBOX: &str = "/toolbox";
-/// See [`KERNEL`].
-pub const WORKSPACE: &str = "/workspace.img";
+/// See [`KERNEL`]. The node of the block device the run's volume is served
+/// as.
+pub const WORKSPACE: &str = "/workspace";
+/// See [`KERNEL`]. The scratch image, a file.
+pub const SCRATCH: &str = "/scratch.img";
 /// See [`KERNEL`].
 pub const NAMES: &str = "/names";
 /// See [`KERNEL`].
@@ -54,7 +60,7 @@ pub struct Boot<'a> {
     pub granted: &'a Granted,
     /// What the guest entry is told, after the kernel's own arguments.
     pub entry: &'a [OsString],
-    /// The workspace drive's byte budget, each second.
+    /// Each writable drive's byte budget, each second.
     pub io_bytes_per_second: u64,
     /// The guest's address and gateway on its tap, when the plan reaches a
     /// network; no tap otherwise.
@@ -138,42 +144,13 @@ struct Vsock {
 /// # Errors
 /// The encoder refused it, which no value here can make it do.
 pub fn render(boot: &Boot<'_>, tap: &'static str) -> serde_json::Result<String> {
-    let read_only = |id, path_on_host| Drive {
-        id,
-        path_on_host,
-        is_root_device: false,
-        is_read_only: true,
-        cache_type: None,
-        rate_limiter: None,
-    };
-    let mut drives = vec![
-        read_only("toolbox", TOOLBOX),
-        Drive {
-            id: "workspace",
-            path_on_host: WORKSPACE,
-            is_root_device: false,
-            is_read_only: false,
-            // A guest's synced write reaches the image before the monitor
-            // answers the flush, so a stop after a sync loses nothing.
-            cache_type: Some("Writeback"),
-            rate_limiter: Some(RateLimiter {
-                bandwidth: TokenBucket {
-                    size: boot.io_bytes_per_second,
-                    refill_time: REFILL_MILLIS,
-                },
-            }),
-        },
-    ];
-    if boot.names {
-        drives.push(read_only("names", NAMES));
-    }
     serde_json::to_string_pretty(&Document {
         boot_source: BootSource {
             kernel_image_path: KERNEL,
             initrd_path: INITRD,
             boot_args: boot_args(boot),
         },
-        drives,
+        drives: drives(boot),
         machine_config: MachineConfig {
             vcpu_count: vcpus(boot.granted),
             mem_size_mib: memory_mib(boot.granted),
@@ -191,6 +168,44 @@ pub fn render(boot: &Boot<'_>, tap: &'static str) -> serde_json::Result<String> 
             uds_path: VSOCK,
         },
     })
+}
+
+/// The drives `boot`'s guest sees, in the order it names them: the toolbox,
+/// the workspace, the scratch disk, and the names drive when the plan has
+/// one.
+fn drives(boot: &Boot<'_>) -> Vec<Drive> {
+    let read_only = |id, path_on_host| Drive {
+        id,
+        path_on_host,
+        is_root_device: false,
+        is_read_only: true,
+        cache_type: None,
+        rate_limiter: None,
+    };
+    let writable = |id, path_on_host| Drive {
+        id,
+        path_on_host,
+        is_root_device: false,
+        is_read_only: false,
+        // A guest's synced write reaches the drive before the monitor
+        // answers the flush, so a stop or a save after a sync loses nothing.
+        cache_type: Some("Writeback"),
+        rate_limiter: Some(RateLimiter {
+            bandwidth: TokenBucket {
+                size: boot.io_bytes_per_second,
+                refill_time: REFILL_MILLIS,
+            },
+        }),
+    };
+    let mut drives = vec![
+        read_only("toolbox", TOOLBOX),
+        writable("workspace", WORKSPACE),
+        writable("scratch", SCRATCH),
+    ];
+    if boot.names {
+        drives.push(read_only("names", NAMES));
+    }
+    drives
 }
 
 /// The kernel's command line: its own arguments, the guest's address when it

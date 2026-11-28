@@ -4,12 +4,15 @@
 //!
 //! ```text
 //!   <state>/<id>/                  0700 root   kept across a Stop park
-//!     workspace.img                0600 jail   the guest's data drive, locked while it runs
+//!     workspace.img                0600 root   the volume's cache, locked while it runs;
+//!                                              no monitor opens it
+//!     scratch.img                  0600 jail   the guest's /tmp drive
 //!     netns                        0600 root   the bound namespace the jailer joins
 //!     jail/firecracker/<id>/root/  0700 jail   rebuilt every boot
 //!       vmlinux initrd config.json names       0600 jail
 //!       toolbox                    0600 jail   block node of the verified loop device
-//!       workspace.img              the image, hard-linked
+//!       workspace                  0600 jail   block node of the device the volume is served as
+//!       scratch.img                the scratch image, hard-linked
 //!       v.sock                     the monitor's vsock socket, made by it
 //! ```
 //!
@@ -29,10 +32,12 @@ use rustix::fs::{FileType, Gid, Mode, Uid};
 
 use crate::config::Binaries;
 use crate::error::jails_held;
-use crate::machine::{CONFIG, INITRD, KERNEL, NAMES, TOOLBOX, VSOCK, WORKSPACE};
+use crate::machine::{CONFIG, INITRD, KERNEL, NAMES, SCRATCH, TOOLBOX, VSOCK, WORKSPACE};
 
 /// The workspace image's name in its sandbox's directory.
 pub(crate) const IMAGE_FILE: &str = "workspace.img";
+/// The scratch image's name in its sandbox's directory.
+const SCRATCH_FILE: &str = "scratch.img";
 /// The bound namespace's name in its sandbox's directory.
 pub(crate) const NAMESPACE_FILE: &str = "netns";
 /// Where the jailer makes its chroots, in a sandbox's directory.
@@ -134,6 +139,11 @@ impl Layout {
         self.dir.join(IMAGE_FILE)
     }
 
+    /// Its scratch image, the guest's `/tmp` drive.
+    pub(crate) fn scratch(&self) -> PathBuf {
+        self.dir.join(SCRATCH_FILE)
+    }
+
     /// Where its namespace is bound.
     pub(crate) fn namespace(&self) -> PathBuf {
         self.dir.join(NAMESPACE_FILE)
@@ -166,6 +176,8 @@ pub(crate) struct Furnishing<'a> {
     pub(crate) binaries: &'a Binaries,
     /// The toolbox's loop device, `major:minor`.
     pub(crate) toolbox: (u32, u32),
+    /// The block device the run's volume is served as, `major:minor`.
+    pub(crate) workspace: (u32, u32),
     pub(crate) config: &'a str,
     /// The names drive's text, when the plan has one.
     pub(crate) names: Option<&'a str>,
@@ -190,18 +202,19 @@ pub(crate) fn furnish(layout: &Layout, owner: (u32, u32), with: Furnishing<'_>) 
         fs::copy(from, &copy)?;
         own(&copy, owner, FILE_MODE)?;
     }
-    let toolbox = layout.in_jail(TOOLBOX);
-    let (major, minor) = with.toolbox;
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &toolbox,
-        FileType::BlockDevice,
-        Mode::from_raw_mode(FILE_MODE),
-        rustix::fs::makedev(major, minor),
-    )
-    .map_err(io::Error::from)?;
-    own(&toolbox, owner, FILE_MODE)?;
-    fs::hard_link(layout.image(), layout.in_jail(WORKSPACE))?;
+    for ((major, minor), to) in [(with.toolbox, TOOLBOX), (with.workspace, WORKSPACE)] {
+        let node = layout.in_jail(to);
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &node,
+            FileType::BlockDevice,
+            Mode::from_raw_mode(FILE_MODE),
+            rustix::fs::makedev(major, minor),
+        )
+        .map_err(io::Error::from)?;
+        own(&node, owner, FILE_MODE)?;
+    }
+    fs::hard_link(layout.scratch(), layout.in_jail(SCRATCH))?;
     write_owned(&layout.in_jail(CONFIG), with.config.as_bytes(), owner)?;
     if let Some(names) = with.names {
         let mut sectors = names.as_bytes().to_vec();

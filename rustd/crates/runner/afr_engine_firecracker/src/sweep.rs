@@ -5,10 +5,13 @@
 //! identifier, and holds everything else of it — its jail, its workspace
 //! image, its bound namespace — while its cgroup leaf carries the same name.
 //! So one listing finds every leftover, and the removal goes in the order a
-//! live sandbox releases: the monitor killed through its cgroup, which drops
-//! its drive lock and frees its tap, then the namespace unbound, which takes
-//! the veth pair with it, then the directory. The host's egress tables a
-//! previous process left are the firewall's own sweep.
+//! live sandbox releases, after one step a live one never needs: the block
+//! device a runner that ended left quiesced is deleted first, since it
+//! holds the monitor in a read no kill ends. Then the monitor is killed
+//! through its cgroup, which drops its drive lock and frees its tap, then
+//! the namespace unbound, which takes the veth pair with it, then the
+//! directory. The host's egress tables a previous process left are the
+//! firewall's own sweep.
 
 #[cfg(any(target_os = "linux", test))]
 use af_core::id::Uuid7;
@@ -69,6 +72,9 @@ mod linux {
         for id in selected(scope, entries) {
             let sandbox_id = id.as_str();
             let engine = "firecracker";
+            // First: a device left quiesced fails its monitor's requests
+            // once deleted, so the kill below can end the monitor.
+            let _devices = afr_volume::delete_leftovers(sandbox_id);
             match remove(&state_dir.join(sandbox_id), &cgroup_root.join(sandbox_id)) {
                 Ok(()) => {
                     swept.destroyed += 1;

@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{Result, refused};
 use crate::store::{ChunkSource, ChunkStore, Publication, Stored};
-use crate::{Change, ChunkKey, Resolved};
+use crate::{BlockMap, Change, ChunkKey, Resolved, StoredBlocks};
 
 /// Why a name or an object is not found.
 const NOT_NAMED: &str = "the store names no tree under that identifier";
@@ -22,6 +22,10 @@ const NOT_STORED: &str = "the store holds no such object";
 const TAKEN: &str = "the store already names a tree under that identifier";
 /// Why a chunk is refused.
 const ORPHAN_CHUNK: &str = "a chunk does not follow its file's entry in order";
+/// Why a name is read, or a change published, as the other kind of save.
+const NOT_A_TREE: &str = "the store names a volume, not a tree, under that identifier";
+const NOT_A_VOLUME: &str = "the store names a tree, not a volume, under that identifier";
+const MIXED: &str = "a publication holds a tree or a volume, never both";
 
 /// Every tree it names and every object they hold, in memory.
 #[derive(Debug, Default)]
@@ -32,9 +36,16 @@ pub struct MemoryStore {
 
 #[derive(Debug, Default)]
 struct Held {
-    named: HashMap<Uuid7, Stored>,
+    named: HashMap<Uuid7, (u64, Saved)>,
     objects: HashMap<String, Zeroizing<Vec<u8>>>,
     generations: u64,
+}
+
+/// What one name holds: a tree of files, or a volume's chunks.
+#[derive(Debug, Clone)]
+enum Saved {
+    Files(Resolved),
+    Blocks(BlockMap),
 }
 
 impl MemoryStore {
@@ -54,11 +65,25 @@ impl MemoryStore {
 #[async_trait::async_trait]
 impl ChunkSource for MemoryStore {
     async fn tree(&self, id: &Uuid7) -> Result<Stored> {
-        self.held()
-            .named
-            .get(id)
-            .cloned()
-            .ok_or_else(|| refused(NOT_NAMED))
+        match self.held().named.get(id) {
+            Some((generation, Saved::Files(tree))) => Ok(Stored {
+                generation: *generation,
+                tree: tree.clone(),
+            }),
+            Some((_, Saved::Blocks(_))) => Err(refused(NOT_A_TREE)),
+            None => Err(refused(NOT_NAMED)),
+        }
+    }
+
+    async fn blocks(&self, id: &Uuid7) -> Result<StoredBlocks> {
+        match self.held().named.get(id) {
+            Some((generation, Saved::Blocks(map))) => Ok(StoredBlocks {
+                generation: *generation,
+                map: map.clone(),
+            }),
+            Some((_, Saved::Files(_))) => Err(refused(NOT_A_VOLUME)),
+            None => Err(refused(NOT_NAMED)),
+        }
     }
 
     async fn read(&self, object: &str) -> Result<Zeroizing<Vec<u8>>> {
@@ -82,18 +107,16 @@ impl ChunkStore for MemoryStore {
         if held.named.contains_key(id) {
             return Err(refused(TAKEN));
         }
-        let tree = match parent {
-            Some(parent) => held
-                .named
-                .get(parent)
-                .map(|stored| stored.tree.clone())
-                .ok_or_else(|| refused(NOT_NAMED))?,
-            None => Resolved::default(),
-        };
+        let saved = parent
+            .map(|parent| {
+                let named = held.named.get(parent).ok_or_else(|| refused(NOT_NAMED))?;
+                Ok::<_, crate::Error>(named.1.clone())
+            })
+            .transpose()?;
         Ok(Box::new(Publishing {
             store: self,
             id: id.clone(),
-            tree,
+            saved,
             file: None,
             objects: Vec::new(),
         }))
@@ -108,23 +131,53 @@ impl ChunkStore for MemoryStore {
     }
 }
 
-/// A publication into a [`MemoryStore`]: the tree as its parent left it, the
-/// file whose chunks are arriving, and the objects to store at the commit.
+/// A publication into a [`MemoryStore`]: what its parent left, or nothing
+/// until its first change says which kind of save it is; the file whose
+/// chunks are arriving; and the objects to store at the commit.
 struct Publishing<'a> {
     store: &'a MemoryStore,
     id: Uuid7,
-    tree: Resolved,
+    saved: Option<Saved>,
     file: Option<CheckpointFile>,
     objects: Vec<(String, Zeroizing<Vec<u8>>)>,
 }
 
 impl Publishing<'_> {
+    /// The tree being published: its parent's, or an empty one.
+    fn tree(&mut self) -> Result<&mut Resolved> {
+        match self
+            .saved
+            .get_or_insert_with(|| Saved::Files(Resolved::default()))
+        {
+            Saved::Files(tree) => Ok(tree),
+            Saved::Blocks(_) => Err(refused(MIXED)),
+        }
+    }
+
+    /// The volume being published: its parent's, or an empty one.
+    fn map(&mut self) -> Result<&mut BlockMap> {
+        match self
+            .saved
+            .get_or_insert_with(|| Saved::Blocks(BlockMap::default()))
+        {
+            Saved::Blocks(map) => Ok(map),
+            Saved::Files(_) => Err(refused(MIXED)),
+        }
+    }
+
     /// Applies the file whose chunks have all arrived.
     fn settle(&mut self) -> Result<()> {
         match self.file.take() {
-            Some(file) => self.tree.apply(CheckpointEntry::File(file)),
+            Some(file) => self.tree()?.apply(CheckpointEntry::File(file)),
             None => Ok(()),
         }
+    }
+
+    /// Holds `bytes` for the commit; the object they are stored as.
+    fn object(&mut self, bytes: Zeroizing<Vec<u8>>) -> Result<String> {
+        let object = Entropy::new().uuid7(af_core::clock::now())?.to_string();
+        self.objects.push((object.clone(), bytes));
+        Ok(object)
     }
 }
 
@@ -134,28 +187,37 @@ impl Publication for Publishing<'_> {
         match change {
             Change::Entry(CheckpointEntry::File(mut file)) => {
                 self.settle()?;
+                self.tree()?;
                 file.objects.clear();
                 self.file = Some(file);
                 Ok(())
             }
             Change::Entry(entry) => {
                 self.settle()?;
-                self.tree.apply(entry)
+                self.tree()?.apply(entry)
             }
             Change::Chunk {
                 key: ChunkKey::File { path, index },
                 bytes,
             } => {
-                let file = self
-                    .file
-                    .as_mut()
-                    .filter(|file| {
-                        file.path == path && u64::try_from(file.objects.len()) == Ok(index)
-                    })
-                    .ok_or_else(|| refused(ORPHAN_CHUNK))?;
-                let object = Entropy::new().uuid7(af_core::clock::now())?.to_string();
-                file.objects.push(object.clone());
-                self.objects.push((object, bytes));
+                let next = self.file.as_ref().filter(|file| file.path == path);
+                let next = next.map(|file| u64::try_from(file.objects.len()));
+                if next != Some(Ok(index)) {
+                    return Err(refused(ORPHAN_CHUNK));
+                }
+                let object = self.object(bytes)?;
+                self.file
+                    .iter_mut()
+                    .for_each(|file| file.objects.push(object.clone()));
+                Ok(())
+            }
+            Change::Chunk {
+                key: ChunkKey::Block { index },
+                bytes,
+            } => {
+                self.map()?;
+                let object = self.object(bytes)?;
+                self.map()?.set(index, object);
                 Ok(())
             }
         }
@@ -167,13 +229,9 @@ impl Publication for Publishing<'_> {
         held.generations += 1;
         let generation = held.generations;
         held.objects.extend(self.objects.drain(..));
-        held.named.insert(
-            self.id.clone(),
-            Stored {
-                generation,
-                tree: std::mem::take(&mut self.tree),
-            },
-        );
+        let saved = self.saved.take();
+        let saved = saved.unwrap_or_else(|| Saved::Files(Resolved::default()));
+        held.named.insert(self.id.clone(), (generation, saved));
         Ok(generation)
     }
 }

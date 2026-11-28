@@ -192,7 +192,13 @@ impl Catalog {
     }
 
     fn add_chunk(&mut self, at: &ChunkKey, descriptor: CheckpointPlaintext) -> Result<()> {
-        let ChunkKey::File { path, index } = at;
+        // The manifest this catalog lays out lists files: a quiesce of a
+        // volume's chunks has no place in it.
+        let ChunkKey::File { path, index } = at else {
+            return Err(error::config(
+                "checkpoint chunk is a volume's, not a file's",
+            ));
+        };
         let keys = self
             .open_file
             .as_ref()

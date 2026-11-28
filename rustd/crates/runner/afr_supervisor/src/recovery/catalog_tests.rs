@@ -313,3 +313,36 @@ fn the_scan_asks_once_per_file_how_its_name_is_saved() -> crate::Result<()> {
     assert_eq!(catalog.chunks.len(), 1, "equal bytes are one chunk");
     Ok(())
 }
+
+/// A quiesce that yields a volume's chunk.
+struct Volume;
+
+impl super::tree::ChangeSource for Volume {
+    fn changes(
+        &self,
+    ) -> futures_util::stream::BoxStream<'_, crate::Result<af_chunk_store::Change>> {
+        use futures_util::StreamExt as _;
+        let chunk = af_chunk_store::Change::Chunk {
+            key: af_chunk_store::ChunkKey::Block { index: 3 },
+            bytes: Zeroizing::new(vec![7; 16]),
+        };
+        futures_util::stream::iter([Ok(chunk)]).boxed()
+    }
+}
+
+/// The manifest a catalog lays out lists files, so a quiesce of a volume's
+/// chunks is refused whole rather than published as a file no path names.
+#[tokio::test]
+async fn a_volumes_chunk_is_refused_by_a_manifest_of_files() -> crate::Result<()> {
+    let stop = tokio_util::sync::CancellationToken::new();
+    let read = Catalog::read(
+        Some(&Volume),
+        Zeroizing::new(Vec::new()),
+        (Vec::new(), None),
+        af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
+        &stop,
+    )
+    .await;
+
+    refused_as(read, "checkpoint chunk is a volume's, not a file's")
+}

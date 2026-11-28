@@ -14,7 +14,7 @@ use bytes::Bytes;
 use tar::{Archive, Builder, EntryType, Header};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
-use crate::engine::{Granted, Limits, fresh_sandbox_id};
+use crate::engine::{Granted, Limits, SnapshotFormat, fresh_sandbox_id};
 use crate::file_snapshots::FileSnapshots;
 
 /// One entry of the fake's workspace.
@@ -36,6 +36,8 @@ pub(super) struct Held {
     pub(super) nodes: BTreeMap<String, Node>,
     pub(super) frozen: u32,
     pub(super) thawed: u32,
+    /// The quiesces taken through the sandbox's own snapshots.
+    pub(super) through_snapshots: u32,
     pub(super) renewed: u32,
     /// The parent each walk was asked against.
     pub(super) walked: Vec<Option<String>>,
@@ -76,6 +78,8 @@ pub(super) struct Guest {
     pub(super) granted: Granted,
     /// Its snapshots, as a sandbox whose engine offers them serves them.
     pub(super) files: Option<FileSnapshots>,
+    /// How its snapshots say they hold the workspace.
+    pub(super) format: SnapshotFormat,
 }
 
 impl Default for Guest {
@@ -97,6 +101,7 @@ impl Guest {
             id: fresh_sandbox_id(),
             granted: Granted::unenforced(limits),
             files: None,
+            format: SnapshotFormat::Files,
         }
     }
 

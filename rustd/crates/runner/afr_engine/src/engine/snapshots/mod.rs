@@ -23,6 +23,8 @@ use crate::error::{Result, SnapshotRefusal, snapshot_refused};
 pub enum SnapshotFormat {
     /// As files: entries and the chunks of each file.
     Files,
+    /// As the chunks of the volume the workspace is mounted from.
+    Blocks,
 }
 
 /// One snapshot a sandbox took: the identifier its caller minted, what the
@@ -101,6 +103,12 @@ impl SnapshotRef {
 /// ```
 #[async_trait::async_trait]
 pub trait Snapshots: Send + Sync {
+    /// How a quiesce of this sandbox holds the workspace: as files, unless
+    /// its engine keeps the workspace as a volume's chunks.
+    fn format(&self) -> SnapshotFormat {
+        SnapshotFormat::Files
+    }
+
     /// Holds tenant code still, fixes what changed since `parent`, or
     /// everything when it names none, and returns once tenant code runs on:
     /// what a publication reads, after it.

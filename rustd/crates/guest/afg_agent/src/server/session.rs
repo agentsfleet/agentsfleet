@@ -12,21 +12,20 @@ use jsonrpsee_types::{Id, Request};
 use serde::Serialize;
 use tokio::io::AsyncRead;
 use tokio::sync::mpsc;
-use tokio::sync::mpsc::error::TrySendError;
-use tokio::task::JoinSet;
+use tokio::task::{JoinError, JoinSet};
 use tokio_util::codec::{AnyDelimiterCodec, AnyDelimiterCodecError, FramedRead};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::files::Workspace;
-use super::launch::{InnerEnvironment, Placement, Plan};
-use super::process::ProcessRun;
+use super::launch::{InnerEnvironment, Placement};
 use af_guest_wire::Sizes;
-use af_guest_wire::error::{self, Result};
+use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
-    CountParams, Counted, DELIMITER, KillParams, METHOD_COUNT, METHOD_DELETE_FILE, METHOD_FREEZE,
-    METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR, METHOD_READ_FILE, METHOD_RECOVERY_IDLE,
-    METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE,
-    PathParams, ReadParams, SpawnParams, SpawnResult, WriteFileParams, WriteParams,
+    CountParams, Counted, DELIMITER, KillParams, METHOD_ATTACH, METHOD_COUNT, METHOD_DELETE_FILE,
+    METHOD_DETACH, METHOD_FLUSH, METHOD_FREEZE, METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR,
+    METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW,
+    METHOD_WRITE, METHOD_WRITE_FILE, PathParams, ReadParams, SpawnParams, WriteFileParams,
+    WriteParams,
 };
 use af_guest_wire::tree::{Quiesces, Tracker};
 
@@ -58,9 +57,14 @@ impl Running {
     }
 }
 
+/// What a call on the blocking pool ends with: its answer's line, and the
+/// transfer it finished, if any.
+type Served = (Bytes, Option<u64>);
+
 /// The state one connection owns.
 pub(super) struct Session {
-    workspace: Arc<Workspace>,
+    /// The workspace's handle, while its disk is mounted.
+    workspace: Mount,
     /// Where every process the session starts is placed.
     placement: Arc<dyn Placement>,
     /// The environment every process it starts runs in, when it builds one.
@@ -70,9 +74,9 @@ pub(super) struct Session {
     output: mpsc::Sender<Bytes>,
     processes: HashMap<u64, Running>,
     running: JoinSet<u64>,
-    /// File calls on the blocking pool; each answers with a transfer it
-    /// finished, for the session to forget.
-    calls: JoinSet<Option<u64>>,
+    /// Calls on the blocking pool; each ends with its answer for the session
+    /// to queue, and a transfer it finished for the session to forget.
+    calls: JoinSet<Served>,
     next_process: u64,
     /// Trees crossing in chunks, by the number the client names them by.
     transfers: HashMap<u64, Transfer>,
@@ -100,7 +104,7 @@ impl Session {
         sizes: Sizes,
     ) -> Self {
         Self {
-            workspace,
+            workspace: Mount::of(workspace),
             placement,
             inner,
             outbound,
@@ -144,7 +148,7 @@ impl Session {
                     }
                 }
                 Some(served) = self.calls.join_next(), if !self.calls.is_empty() => {
-                    self.forget(served.ok().flatten());
+                    self.reaped(served);
                 }
             }
         }
@@ -216,6 +220,9 @@ impl Session {
             ),
             METHOD_SEARCH => self.search(id, params(request)),
             METHOD_RENEW => self.renew(id, params(request)),
+            METHOD_FLUSH => self.flush(id, params(request)),
+            METHOD_DETACH => self.detach(id, params(request)),
+            METHOD_ATTACH => self.attach(id, params(request)),
             METHOD_HOSTS => self.hosts(id, params(request)),
             METHOD_COUNT => {
                 let counted =
@@ -227,61 +234,6 @@ impl Session {
             _other if self.transfer(id.clone(), request) => {}
             _unknown => self.refuse(id, METHOD_NOT_FOUND_CODE, DETAIL_NO_METHOD),
         }
-    }
-
-    /// Starts a process: its answer is queued before its first output can be.
-    fn spawn(&mut self, id: Id<'static>, params: Result<SpawnParams<'static>>) {
-        let started = params
-            .and_then(|spawn| Plan::new(spawn, &self.workspace))
-            .map(|plan| plan.inside(self.inner.clone()))
-            .and_then(|plan| ProcessRun::start(&plan, &self.placement));
-        match started {
-            Ok((run, input)) => {
-                let process = self.next_process;
-                self.next_process += 1;
-                self.answer(
-                    id,
-                    Ok(SpawnResult {
-                        process_id: process,
-                    }),
-                );
-                let stop = CancellationToken::new();
-                self.processes
-                    .insert(process, Running::new(input, stop.clone()));
-                self.running
-                    .spawn(run.drive(process, stop, self.output.clone()));
-            }
-            Err(failure) => self.answer::<SpawnResult>(id, Err(failure)),
-        }
-    }
-
-    /// Queues bytes for a process's input without waiting on it: answered
-    /// once queued, refused when the queue is full or the input closed.
-    fn write(&self, process: u64, data: Bytes) -> Result<()> {
-        self.live(process)?
-            .input
-            .try_send(data)
-            .map_err(|refused| match refused {
-                TrySendError::Full(_) => error::input_backlog_full(),
-                TrySendError::Closed(_) => {
-                    let event = EVENT_INPUT_CLOSED;
-                    tracing::debug!(event, process_id = process, "a process's input is closed");
-                    error::input_closed()
-                }
-            })
-    }
-
-    /// Starts stopping a process; acknowledged as soon as stopping begins.
-    fn kill(&self, process: u64) -> Result<()> {
-        self.live(process).map(|running| running.stop.cancel())
-    }
-
-    /// A process still taking calls: neither stopping nor ended.
-    fn live(&self, process: u64) -> Result<&Running> {
-        self.processes
-            .get(&process)
-            .filter(|running| !running.stop.is_cancelled())
-            .ok_or_else(error::unknown_process)
     }
 
     /// Runs a file call on the blocking pool: the workspace handle blocks.
@@ -300,8 +252,22 @@ impl Session {
         }
     }
 
-    /// Runs `call` on the blocking pool and answers with its result; the
-    /// transfer it names, if any, is forgotten once it is done.
+    /// Queues the answer of a call the blocking pool finished, and forgets
+    /// the transfer it names. A call that panicked answers nothing and names
+    /// none; its spool goes with the connection.
+    ///
+    /// A call is answered only here, once it is reaped: a caller that holds
+    /// its answer finds that call running no longer, which an idle proof
+    /// and a detach both read.
+    fn reaped(&mut self, served: std::result::Result<Served, JoinError>) {
+        if let Ok((answer, finished)) = served {
+            post(&self.outbound, answer);
+            self.forget(finished);
+        }
+    }
+
+    /// Runs `call` on the blocking pool and answers with its result once it
+    /// is reaped; the transfer it names, if any, is forgotten then.
     fn blocking<T>(
         &mut self,
         id: Id<'static>,
@@ -309,12 +275,13 @@ impl Session {
     ) where
         T: Serialize + Clone + Send + 'static,
     {
-        let workspace = Arc::clone(&self.workspace);
-        let outbound = self.outbound.clone();
+        let workspace = match self.workspace.held() {
+            Ok(workspace) => workspace,
+            Err(detached) => return self.answer::<T>(id, Err(detached)),
+        };
         self.calls.spawn_blocking(move || {
             let (outcome, finished) = call(&workspace);
-            post(&outbound, reply(id, outcome));
-            finished
+            (reply(id, outcome), finished)
         });
     }
 
@@ -331,8 +298,12 @@ impl Session {
     }
 }
 
+#[path = "session_disk.rs"]
+mod disk;
 #[path = "session_leaf.rs"]
 mod leaf;
+#[path = "session_process.rs"]
+mod process;
 #[cfg(test)]
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
@@ -345,5 +316,6 @@ mod transfer;
 #[path = "session_wire.rs"]
 mod wire;
 
+use self::disk::Mount;
 use self::transfer::Transfer;
 use self::wire::{EVENT_CALL_REFUSED, params, post, refusal, reply};

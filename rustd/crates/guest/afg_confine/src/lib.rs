@@ -32,5 +32,5 @@ pub use self::harden::{
     capabilities_dropped, harden, landlock_enforceable, single_threaded,
 };
 #[cfg(target_os = "linux")]
-pub use self::inner::{Namespaced, files_as_root};
+pub use self::inner::{Namespaced, WorkspaceDisk, files_as_root};
 pub use self::serve::serve_confined;

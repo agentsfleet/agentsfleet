@@ -19,7 +19,8 @@ use rustix::process::{Pid, PidfdFlags, Signal};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-use super::build::{Parts, boot};
+use super::build::boot;
+use super::parts::Parts;
 use super::{Kept, Plan, Reach, Shared, lost};
 use crate::capabilities::CAPABILITIES;
 
@@ -33,9 +34,9 @@ const UNSYNCED: &str = "the guest's sync did not end cleanly";
 #[derive(Debug)]
 pub(crate) struct Vm {
     shared: Arc<Shared>,
-    kept: Kept,
+    pub(super) kept: Kept,
     client: Client,
-    parts: Parts,
+    pub(super) parts: Parts,
     /// Whether [`Sandbox::kill`] ended its monitor, so its end is not a loss.
     killed: AtomicBool,
 }
@@ -113,7 +114,12 @@ impl Sandbox for Vm {
         &self.client
     }
 
+    /// Ended once its monitor has, or once its volume ended closed: a chunk
+    /// it could not read, or a device whose server would not attach again.
     fn state(&self) -> SandboxState {
+        if self.kept.volume.ended() {
+            return SandboxState::Ended;
+        }
         self.monitor()
     }
 
@@ -152,8 +158,8 @@ impl Sandbox for Vm {
         enforce(self, plan, within).await
     }
 
-    /// Its snapshots: a save quiesces through them, and a take, restore or
-    /// forget reaches the chunk store its build was handed.
+    /// Its snapshots: the chunks of its volume, taken into and restored
+    /// from the chunk store its build was handed.
     fn snapshots(&self) -> Option<&dyn Snapshots> {
         Some(self)
     }

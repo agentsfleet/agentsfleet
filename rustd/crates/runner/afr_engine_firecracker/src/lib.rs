@@ -5,7 +5,8 @@
 //!   prepare(spec) ─► jail: own user, chroot, cgroup leaf, bound namespace
 //!                 ─► jailer ─► firecracker --config-file   (no API socket)
 //!                       vda toolbox   the verified loop device, read-only
-//!                       vdb workspace the run's ext4 image, held by its lock
+//!                       vdb workspace the run's volume, served as a block device
+//!                       vdc scratch   the run's /tmp, a file no save holds
 //!                       tap ─► host table afegress<slot>, reserved ranges dropped
 //!                       vsock ─► CONNECT 1024 ─► the guest's agent
 //!                 ◄─ once the guest agent answers and the plan reads back in force
@@ -13,8 +14,9 @@
 //! ```
 //!
 //! [`FirecrackerBackend`] admits the host at boot — a host whose KVM device a
-//! monitor cannot open is refused naming `kvm`, and no other engine starts in
-//! its place — and [`FirecrackerEngine`] builds each sandbox. The guest side
+//! monitor cannot open is refused naming `kvm`, one with no userspace block
+//! driver loaded naming `ublk`, and no other engine starts in its place —
+//! and [`FirecrackerEngine`] builds each sandbox. The guest side
 //! is not here: `agentsfleet-guest`, a binary of its own, is the guest
 //! kernel's `init`, and this crate links none of its crates; it speaks to it
 //! through `af_guest_wire`. Linux only: elsewhere the engine states its facts

@@ -17,7 +17,7 @@ const TMPFS: &str = "tmpfs";
 const SMALL_TMPFS_BYTES: u64 = 16 << 20;
 /// A tmpfs past the lane's free-space floor. Its size is a limit, not memory
 /// taken, so the check reads room whatever the host has left.
-const ROOMY_TMPFS_BYTES: u64 = 8 << 30;
+const ROOMY_TMPFS_BYTES: u64 = 16 << 30;
 const _: () = assert!(
     ROOMY_TMPFS_BYTES > STATE_FREE_BYTES_MIN,
     "a roomy tmpfs must clear the lane's free-space floor"

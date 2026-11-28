@@ -1,0 +1,78 @@
+[package]
+name = "afr_volume"
+description = "A run's workspace as a host block device: a local sparse cache over a saved generation's chunks, each fetched and checked as it is first read, and the record of the chunks written since the last save."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The map of a saved volume's chunks, the source each is read and checked
+# through, and the changes a save yields.
+af_chunk_store.workspace = true
+af_core.workspace = true
+# The seam a volume's save meets, and the refusals a sandbox's building
+# blocks cross it with.
+afr_engine.workspace = true
+# The guest agent that holds tenant code still and flushes the guest's
+# writes to the volume before a save's switch.
+afr_guest_client.workspace = true
+async-trait.workspace = true
+# One bit a chunk: which the cache holds, which were written.
+bit-vec.workspace = true
+# A save's chunks are read as a stream.
+futures-util.workspace = true
+# A hole in the cache is skipped by a seek rather than read.
+rustix = { workspace = true, features = ["fs"] }
+# A staged cache and a quiesce's kept chunks wait in files only the runner
+# reads, the first put in place of the cache atomically.
+tempfile.workspace = true
+thiserror.workspace = true
+# A read miss on the device's own thread waits on the runner's runtime for
+# its chunk.
+tokio = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+# A chunk's plaintext is wiped when dropped.
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# A recovery is asked again while the driver lets the old server go, without
+# a hand-written loop.
+backon.workspace = true
+# The spare ring a queue's is replaced by when it ends with commands in
+# flight.
+io-uring.workspace = true
+# The device itself: its control commands, its queue and its recovery.
+libublk.workspace = true
+# The request an operation code and a status are spelled with.
+libc.workspace = true
+# Whom a device serves, written into the driver's record of it.
+serde_json.workspace = true
+
+[features]
+# M-TEST-UTIL. A device's server ended as a kill ends it, and a device
+# deleted behind its server, by whom it serves: the trial that proves the
+# re-attach reaches a sandbox's device through them.
+test-util = []
+
+[dev-dependencies]
+af_core = { workspace = true, features = ["test-util"] }
+af_chunk_store = { workspace = true, features = ["test-util"] }
+# The sealed source a tampered chunk is refused by: the key and digests a
+# registration carries.
+af_crypto.workspace = true
+af_wire.workspace = true
+# The refusals a fake guest agent answers with.
+af_guest_wire.workspace = true
+base64.workspace = true
+# A fake guest agent takes the bytes a write carries.
+bytes.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

@@ -71,6 +71,7 @@ members = [
     "crates/runner/afr_supervisor",
     "crates/runner/afr_telemetry",
     "crates/runner/afr_tools",
+    "crates/runner/afr_volume",
     # `agentsfleet_runner`, the runner binary; nothing depends on it.
     "crates/runner/main",
     # guest: `agentsfleet-guest`, the in-VM agent, and the crates only it links
@@ -213,6 +214,9 @@ afr_engine = { path = "crates/runner/afr_engine" }
 afr_cgroup = { path = "crates/runner/afr_cgroup" }
 afr_firewall = { path = "crates/runner/afr_firewall" }
 afr_image = { path = "crates/runner/afr_image" }
+# A run's workspace as a host block device: a local cache over a saved
+# generation's chunks, read as they are needed, and the chunks written since.
+afr_volume = { path = "crates/runner/afr_volume" }
 # The engines, which only the runner binary and the e2e crate name: our
 # Firecracker microVM engine, and the debug engine that confines nothing.
 afr_engine_firecracker = { path = "crates/runner/afr_engine_firecracker" }
@@ -372,6 +376,21 @@ percent-encoding = "2.3.2"
 aho-corasick = { version = "1.1.5", default-features = false, features = ["std", "perf-literal"] }
 # Anonymous sparse mappings exercise matcher size refusals without allocating their contents.
 memmap2 = { version = "0.9.12", default-features = false }
+# Which chunks of a workspace volume the host holds and which were written
+# since the last save: one bit a chunk. Already in the graph through `bit-set`.
+bit-vec = { version = "0.9.1", default-features = false, features = ["std"] }
+# The userspace block device (ublk) a microVM's workspace drive is served as:
+# the control commands, the queue's io_uring commands and the recovery that
+# re-attaches a server to a device it lost. Linux only. 0.4.8 is the version
+# the block-layer spike served and recovered a Firecracker drive with
+# (`docs/v2/reviews/m258-block-layer-spike.md`); no block protocol is
+# hand-written.
+libublk = { version = "=0.4.8", default-features = false }
+# The ring `libublk` gives a queue's thread. A queue that ends with commands
+# in flight has its ring replaced by a spare, so the ring closes as a dead
+# server's does and the driver takes the commands back. Already in the graph
+# through `libublk`, which asks for 0.7.12 or later.
+io-uring = { version = "0.7.16", default-features = false }
 
 # `default-features = false` throughout, features named explicitly, so a member
 # cannot silently acquire a feature a sibling enabled (M-CARGO-WORKSPACE).

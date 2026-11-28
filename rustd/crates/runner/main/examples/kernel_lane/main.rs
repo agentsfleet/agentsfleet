@@ -89,6 +89,10 @@ mod tools;
 mod trials;
 #[cfg(target_os = "linux")]
 mod verify;
+#[cfg(target_os = "linux")]
+mod volume_lazy;
+#[cfg(target_os = "linux")]
+mod volume_server;
 
 use std::process::ExitCode;
 
