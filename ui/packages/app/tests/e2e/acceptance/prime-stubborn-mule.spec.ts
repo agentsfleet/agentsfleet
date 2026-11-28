@@ -45,13 +45,14 @@ const PERSON_ACTOR_PREFIX = "steer:";
 // The statuses a task rests in once its runs are over.
 const FINISHED: readonly string[] = [DURABLE_TASK_STATUS.done, DURABLE_TASK_STATUS.blocked, DURABLE_TASK_STATUS.cancelled, DURABLE_TASK_STATUS.exhausted];
 const TasksSchema = z.object({items: z.array(z.object({id: z.uuidv7(), title: z.string().min(1), status: z.string()}))});
+const Criteria = z.object({true: z.string().min(1), false: z.string().min(1)});
 const TaskSchema = z.object({context: z.object({
   objective: z.string(), state: z.string(), checkpoint_generation: z.number().int().nullable(),
-  questions: z.array(z.object({name: z.string(), question: z.object({instructions: z.string()})})).min(1),
+  questions: z.array(z.object({name: z.string(), question: z.object({instructions: z.string(), criteria: Criteria})})).min(1),
   usage: z.object({runs: z.number().int(), decision_calls: z.number().int()}),
 })});
 /** `task_start`'s statements, as the fleet's model wrote them. */
-const StartedSchema = z.object({source_turn_id: z.uuidv7().nullish(), statements: z.array(z.object({id: z.string().min(1), question: z.string().min(1)})).min(1)});
+const StartedSchema = z.object({source_turn_id: z.uuidv7().nullish(), statements: z.array(z.object({id: z.string().min(1), question: z.string().min(1), criteria: Criteria})).length(1)});
 
 /** The completion checks a turn's run recorded. */
 function goalChecks(turn: TurnDetail): string[] {
@@ -91,9 +92,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test(proof(0), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     expect(await tasks(), "a new fleet has no task").toEqual([]);
-    // The task's objective is the fixture's own words: the first bytes of the message, before what this run adds.
-    const asked = await say(page, workspaceId, primed().id, `${objective} Call ${TASK_START} with the target api_only. ` +
-      `Its objective is the text this message opens with, before these instructions: source_start 0 and source_end ${Buffer.byteLength(objective)}.`);
+    const asked = await say(page, workspaceId, primed().id, objective);
     assertPassed(classifyTerminalTurn(asked));
     expect(asked.actor).toBe(`${PERSON_ACTOR_PREFIX}${fixtureSubject(PRIME_PERSON)}`);
     const accepted = asked.tool_calls?.calls.find(call => call.name === TASK_START && call.status === TOOL_CALL_STATUS.SUCCEEDED);
@@ -106,13 +105,13 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
 
   test(proof(1), async () => {
     const {objective: stored, questions} = await detail();
-    // The objective is the person's own words: a span of the message that asked.
-    expect(stored.length).toBeGreaterThan(0);
-    expect(messageOf(task().asked)).toContain(stored);
-    expect(questions.map((question) => question.name)).toEqual(task().statements.map((statement) => `${GOAL_QUESTION_PREFIX}${statement.id}`));
-    for (const [index, statement] of task().statements.entries()) {
-      expect(questions[index]?.question.instructions).toContain(statement.question);
-    }
+    // The setting-up turn and the task's own work have distinct sources.
+    expect(messageOf(task().asked)).toBe(objective);
+    expect(stored).toBe(objective);
+    expect(questions).toEqual(task().statements.map((statement) => ({
+      name: `${GOAL_QUESTION_PREFIX}${statement.id}`,
+      question: {instructions: statement.question, criteria: statement.criteria},
+    })));
   });
 
   test(proof(2), async () => {
@@ -127,6 +126,8 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     // Preserve the fixture's observed actions before teardown. Tool payloads stay out of the report.
     await test.info().attach("task-completion-evidence", {contentType: "application/json", body: JSON.stringify({
       state, usage, checkpoint_generation: finished.checkpoint_generation,
+      // This dedicated synthetic fleet authored these criteria from the fixture’s two public messages.
+      objective: finished.objective, questions: finished.questions,
       turns: checked.map((turn) => ({
         turn_id: turn.turn_id,
         activity: readDurableTaskActivityHistory(turn.durable_task_activity)?.items.map(({progress}) => [progress.operation, progress.phase]),
