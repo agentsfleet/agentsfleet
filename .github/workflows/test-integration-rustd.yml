@@ -1,6 +1,9 @@
 name: test-integration-rustd
 
-# The Rust substrate against live Postgres and NATS.
+# The Rust substrate against live Postgres and NATS, through `make test-integration-rustd`,
+# the same target `orly gate pr` runs: one lane proves integration everywhere. Its
+# `RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>` arguments run one shard under the coverage
+# instrument, so the shards can spread across machines and merge below.
 #
 # A separate workflow rather than a job in `test.yml`, on purpose. That file's
 # `test` aggregate is a required check and carries no `services:` block;
@@ -138,7 +141,7 @@ jobs:
           ( while true; do free -m | awk '/^Mem:/ {print $3}'; sleep 5; done ) > "$RUNNER_TEMP/memory.log" &
           sampler=$!
           status=0
-          make test-coverage-rustd RUSTD_SHARD=${{ matrix.shard }} || status=$?
+          make test-integration-rustd RUSTD_COVERAGE=1 RUSTD_SHARD=${{ matrix.shard }} || status=$?
           kill "$sampler"
           echo "Peak memory in use on the runner: $(sort -n "$RUNNER_TEMP/memory.log" | tail -1) MiB of $(free -m | awk '/^Mem:/ {print $2}') MiB"
           exit "$status"

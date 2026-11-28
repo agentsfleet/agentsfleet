@@ -49,7 +49,7 @@ async fn purges(case: &Case) {
         None,
         &"0".repeat(40),
     );
-    request.upload_budget_bytes = 64;
+    request.new_bytes = 64;
     let plan = planned(&tasks, case, request).await;
     tasks
         .register_checkpoint_objects(

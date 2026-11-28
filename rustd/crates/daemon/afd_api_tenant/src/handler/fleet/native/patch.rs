@@ -35,7 +35,7 @@ use std::sync::Arc;
         (status = 400, description = "Invalid mutation"),
         (status = 403, description = "An API key changed a network toggle (`UZ-AUTH-001`)"),
         (status = 404, description = "No such fleet in this workspace"),
-        (status = 409, description = "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-AGT-030`), or the name is taken (`UZ-AGT-006`)"),
+        (status = 409, description = "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-FLEET-005`), or the name is taken (`UZ-AGT-006`)"),
         (status = 412, description = "Stale tag"),
         (status = 428, description = "Missing tag"), (status = 413, description = "Body too large"),
         afd_http::openapi::GuardedFailures,

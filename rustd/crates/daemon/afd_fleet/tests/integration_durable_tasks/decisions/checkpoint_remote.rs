@@ -73,7 +73,7 @@ async fn allocate(
         None,
         &"0".repeat(40),
     );
-    request.upload_budget_bytes = (plaintext.len() + af_crypto::TAG_LEN) as u64;
+    request.new_bytes = (plaintext.len() + af_crypto::TAG_LEN) as u64;
     request.logical_bytes = plaintext.len() as u64;
     request.entry_count = 1;
     let plan = tasks

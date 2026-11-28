@@ -228,9 +228,29 @@ fn durable_tasks_values_reach_the_runtime() -> Checked {
 }
 
 #[test]
-fn setup_values_reach_the_runtime() -> Checked {
-    let setup = tuned("[setup]\nreplay_window_hours=2")?.setup;
-    assert_eq!(setup.replay_window_hours, 2);
+fn fleet_create_values_reach_the_runtime() -> Checked {
+    let create = tuned("[fleet.create]\nreplay_window_hours=2")?.fleet_create;
+    assert_eq!(create.replay_window_hours, 2);
+    Ok(())
+}
+
+#[test]
+fn checkpoint_ceilings_default_to_the_owners_numbers_and_reach_the_runtime() -> Checked {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let defaults = tuned("")?.save_ceilings;
+    assert_eq!(
+        (defaults.turn, defaults.task_base, defaults.task_increment),
+        (16 * GIB, 16 * GIB, GIB)
+    );
+    let named = tuned(
+        "[checkpoint]\nturn_save_ceiling_bytes=5\ntask_base_save_ceiling_bytes=6\n\
+         task_increment_save_ceiling_bytes=7",
+    )?
+    .save_ceilings;
+    assert_eq!(
+        (named.turn, named.task_base, named.task_increment),
+        (5, 6, 7)
+    );
     Ok(())
 }
 
@@ -469,7 +489,22 @@ const REFUSED: &[(&str, &str)] = &[
         "[durable_tasks.checkpoints]\nobjects_per_delete_call=0",
         "objects_per_delete_call",
     ),
-    ("[setup]\nreplay_window_hours=0", "replay_window_hours"),
+    (
+        "[fleet.create]\nreplay_window_hours=0",
+        "replay_window_hours",
+    ),
+    (
+        "[checkpoint]\nturn_save_ceiling_bytes=0",
+        "turn_save_ceiling_bytes",
+    ),
+    (
+        "[checkpoint]\ntask_base_save_ceiling_bytes=0",
+        "task_base_save_ceiling_bytes",
+    ),
+    (
+        "[checkpoint]\ntask_increment_save_ceiling_bytes=0",
+        "task_increment_save_ceiling_bytes",
+    ),
     ("[auth]\ncli_login_ttl_seconds=0", "cli_login_ttl_seconds"),
     (
         "[auth]\ncli_login_ttl_seconds=86401",

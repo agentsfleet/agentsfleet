@@ -30,14 +30,16 @@ facts.
   `verify.integration`, and `verify.version` (`make lint-all`,
   `make test-unit-all`, `make test-integration-rustd`, `make check-version`).
   REVIEW remains a separate lifecycle stage.
-- **Two lanes need live datastores, and only two.** The Zig integration and
-  memory-leak lanes went with the rest of the Zig gating; `make/test-infra.mk`
-  survived them, and M176 built `make test-integration-rustd` on it — docker
-  compose Postgres and NATS, schemas reset per run. `make test-coverage-rustd`
-  is the second: it runs the same `#[ignore]`d tests under the coverage
-  instrument with `--include-ignored`. Nothing else a developer runs needs
-  either: `make test-unit-all` stays datastore-free, because every Rust test
-  that needs one is `#[ignore]`d and runs only in those two lanes.
+- **One lane needs live datastores.** The Zig integration and memory-leak
+  lanes went with the rest of the Zig gating; `make/test-infra.mk` survived
+  them, and M176 built `make test-integration-rustd` on it — docker compose
+  Postgres and NATS, schemas reset per run. `make test-integration-rustd
+  RUSTD_COVERAGE=1` (with `RUSTD_SHARD=<shard>` in Continuous Integration) runs
+  the same `#[ignore]`d tests under the coverage instrument with
+  `--include-ignored`, so one target proves integration everywhere. Nothing
+  else a developer runs needs either: `make test-unit-all` stays
+  datastore-free, because every Rust test that needs one is `#[ignore]`d and
+  runs only in that lane.
   `KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
 - **Make targets are the only repository claims — never hand-roll their
   equivalents.** lint → `make lint-all`

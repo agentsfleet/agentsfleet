@@ -8,7 +8,7 @@ use serde::Deserialize;
 pub(super) struct ConfigToml {
     #[garde(dive)]
     pub outbound: Outbound,
-    #[garde(skip)]
+    #[garde(dive)]
     pub fleet: Fleet,
     #[garde(dive)]
     pub server: Server,
@@ -39,8 +39,6 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub durable_tasks: super::tuning::DurableTasksTuning,
     #[garde(dive)]
-    pub setup: super::tuning::SetupTuning,
-    #[garde(dive)]
     pub auth: super::tuning::AuthTuning,
     #[garde(dive)]
     pub credentials: super::tuning::CredentialsTuning,
@@ -54,10 +52,15 @@ pub(super) struct Outbound {
     pub retries: afd_outbound::retry::RetrySettings,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Fleet {
+    /// Validated once, where `policies::read` turns it into the policy.
+    #[garde(skip)]
     pub durable_tasks: afd_fleet::durable_task::policy::DurableTaskSettings,
+    /// `[fleet.create]`: a fleet create from its first message.
+    #[garde(dive)]
+    pub create: super::tuning::FleetCreateTuning,
 }
 
 #[derive(Deserialize, Validate)]
@@ -416,7 +419,7 @@ impl std::fmt::Display for LogLevel {
     }
 }
 
-#[derive(Default, Deserialize, Validate)]
+#[derive(Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Checkpoint {
     /// `aes_256_gcm` or `plain`; unset, new checkpoints are encrypted.
@@ -424,4 +427,29 @@ pub(super) struct Checkpoint {
     pub cipher: Option<af_wire::durable_task::CheckpointCipher>,
     #[garde(dive)]
     pub storage: Option<afd_fleet::durable_task::storage::CheckpointStorageConfig>,
+    /// The most new bytes one turn save uploads; a save above it is refused.
+    /// Indy's number (Nov 28, 2026).
+    /// Bounded by the Postgres `BIGINT` that records a plan's upload budget.
+    #[garde(range(min = 1, max = i64::MAX.unsigned_abs()))]
+    pub turn_save_ceiling_bytes: u64,
+    /// The most new bytes a task's base uploads. Indy's number (Nov 28, 2026).
+    #[garde(range(min = 1, max = i64::MAX.unsigned_abs()))]
+    pub task_base_save_ceiling_bytes: u64,
+    /// The most new bytes one task increment uploads. Indy's number
+    /// (Nov 28, 2026).
+    #[garde(range(min = 1, max = i64::MAX.unsigned_abs()))]
+    pub task_increment_save_ceiling_bytes: u64,
+}
+
+impl Default for Checkpoint {
+    fn default() -> Self {
+        let ceilings = afd_fleet::run::save_ceilings::SaveCeilings::default();
+        Self {
+            cipher: None,
+            storage: None,
+            turn_save_ceiling_bytes: ceilings.turn,
+            task_base_save_ceiling_bytes: ceilings.task_base,
+            task_increment_save_ceiling_bytes: ceilings.task_increment,
+        }
+    }
 }

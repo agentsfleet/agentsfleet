@@ -4,7 +4,7 @@ ACCEPTANCE_SCOPE ?= full
 
 # The whole stack from this checkout on a Linux machine (privileged Docker);
 # people start it through `orly burst`, not on a laptop.
-acceptance:  ## Build and start the full stack on this Linux machine, then run acceptance (SUITE=e2e|cli|execution; default: both).
+acceptance:  ## Build and start the full stack on this Linux machine, then run acceptance (SUITE=e2e|cli|execution; default: all).
 	@bash deploy/local/acceptance.sh "$(SUITE)"
 
 # Local twins of CI's acceptance jobs: same command, target from the environment.

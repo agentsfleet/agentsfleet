@@ -43,7 +43,7 @@ toolbox-image:  ## Build the runner's toolbox image (Linux, root; mmdebstrap + e
 # (`make candidate-native-linux CANDIDATE_PACKAGE=agentsfleet_guest
 # CANDIDATE_BINARY=agentsfleet-guest`). Linux only, as any user.
 GUEST_PINNED_DIR ?= $(CURDIR)/dist/guest-pinned
-GUEST_DIR ?= $(TOOLBOX_DIR)
+GUEST_DIR ?= $(CURDIR)/dist/guest
 GUEST_BINARY ?= $(CURDIR)/dist/candidate/bin/agentsfleet-guest-linux-amd64
 
 guest-pinned:  ## Fetch Firecracker and its jailer and build the guest kernel (Linux; minutes) into $(GUEST_PINNED_DIR)

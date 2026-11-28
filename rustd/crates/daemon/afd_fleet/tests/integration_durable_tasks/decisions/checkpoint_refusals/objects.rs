@@ -100,7 +100,7 @@ async fn capture(
     task: &DecisionDurableTaskVersion,
 ) -> CheckpointPlan {
     let mut request = incremental(case, task, 1);
-    request.upload_budget_bytes = 1024;
+    request.new_bytes = 1024;
     planned(tasks, case, request).await
 }
 
@@ -357,7 +357,7 @@ async fn unverified(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTas
 
     lapse(case, &history_plan).await;
     let mut request = incremental(case, task, 1);
-    request.upload_budget_bytes = 1024;
+    request.new_bytes = 1024;
     request.entry_count = 1;
     request.logical_bytes = FILE.len() as u64;
     let file_plan = planned(tasks, case, request).await;

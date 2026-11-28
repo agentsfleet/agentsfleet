@@ -52,7 +52,7 @@ impl Common {
             Entropy::new(),
             turns.clone(),
         )
-        .with_tuning(setup_tuning(tuning.setup))
+        .with_tuning(create_tuning(tuning.fleet_create))
         .with_list_page(pages(&tuning.api).list);
         Self {
             providers,
@@ -201,6 +201,7 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
             delete_batch_size: tasks.checkpoints.objects_per_delete_call,
         },
         tool_windows: tool_windows(&tuning.context),
+        save_ceilings: tuning.save_ceilings,
     }
 }
 
@@ -225,12 +226,14 @@ pub(super) const fn pages(api: &crate::config::tuning::ApiTuning) -> afd_http::p
     }
 }
 
-/// A fleet create's settings from the deployment file's `[setup]`.
-fn setup_tuning(
-    setup: crate::config::tuning::SetupTuning,
+/// A fleet create's settings from the deployment file's `[fleet.create]`.
+fn create_tuning(
+    create: crate::config::tuning::FleetCreateTuning,
 ) -> afd_fleet_lifecycle::tuning::FleetTuning {
     afd_fleet_lifecycle::tuning::FleetTuning {
-        replay_window: std::time::Duration::from_secs(u64::from(setup.replay_window_hours) * 3_600),
+        replay_window: std::time::Duration::from_secs(
+            u64::from(create.replay_window_hours) * 3_600,
+        ),
     }
 }
 

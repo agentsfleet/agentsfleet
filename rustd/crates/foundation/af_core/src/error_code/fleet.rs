@@ -3,7 +3,7 @@
 //! `UZ-RUN-*` is the runner-to-control-plane wire, where the stock runner
 //! classifies a refusal by BOTH status and code, so several entries here carry
 //! a note about which status is load-bearing. `UZ-AGT-*` is the fleet itself —
-//! its create, its access, its triggers, its lifecycle. `UZ-MEM-*` is its memory,
+//! its create, its access and its triggers; `UZ-FLEET-*` is its lifecycle. `UZ-MEM-*` is its memory,
 //! and `UZ-API-001` is the shed that happens before any of it.
 
 use super::ErrorCode;

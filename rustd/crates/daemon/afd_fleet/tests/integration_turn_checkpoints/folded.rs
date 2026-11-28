@@ -111,7 +111,7 @@ async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
             workspace,
             history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
             page_count: 1,
-            upload_budget_bytes: 0,
+            new_bytes: 0,
             logical_bytes: 0,
             entry_count: 0,
         }))

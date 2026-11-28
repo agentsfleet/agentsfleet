@@ -62,11 +62,11 @@ describe("fleet model use", () => {
   test("a model the workspace cannot use is the daemon's refusal, and nothing is printed as changed", async () => {
     const result = await run(["--json", "fleet", "model", "use", FLEET.id, "owner/missing"], {
       [`GET ${FLEET_PATH}`]: () => jsonResponse(200, FLEET),
-      [`PATCH ${FLEET_PATH}`]: () => jsonResponse(409, { error_code: "UZ-AGT-030", detail: "Model not usable", request_id: "req_model" }),
+      [`PATCH ${FLEET_PATH}`]: () => jsonResponse(409, { error_code: "UZ-FLEET-005", detail: "Model not usable", request_id: "req_model" }),
     });
     expect(result.code).toBe(3);
     expect(result.out).toBe("");
-    expect(JSON.parse(result.err).error).toMatchObject({ code: "UZ-AGT-030", request_id: "req_model" });
+    expect(JSON.parse(result.err).error).toMatchObject({ code: "UZ-FLEET-005", request_id: "req_model" });
   });
 
   test("a patch answer of another shape is refused", async () => {

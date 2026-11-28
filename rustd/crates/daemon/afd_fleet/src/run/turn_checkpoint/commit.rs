@@ -15,7 +15,12 @@ use super::{
     row::Plan,
     transaction,
 };
-use crate::{Result, durable_task::checkpoint, error::query, run::Runs};
+use crate::{
+    Result,
+    durable_task::checkpoint,
+    error::query,
+    run::{Runs, save_ceilings},
+};
 
 // Correlation IDs, tagged answer and run metadata have a fixed bounded envelope.
 const READ_ENVELOPE_BYTES: usize = 2048;
@@ -42,8 +47,16 @@ pub(super) async fn publish(
     }
     let saved = Plan::load(&mut owner, &plan.id).await?;
     let response = TurnCheckpointResponse::Committed(Box::new(saved.descriptor(&owner)?));
+    let resumption = save_ceilings::Saver {
+        workspace: &owner.current.workspace_id,
+        fleet: &owner.current.fleet_id,
+        scope: afd_api_wire::activity::SaveScope::Turn,
+        task: None,
+    };
+    let told = resumption.resumed(&mut owner.tx).await?;
     owner.commit().await?;
     transaction::recycle(connection);
+    told.announce_on(&runs.streams()).await;
     Ok(response)
 }
 

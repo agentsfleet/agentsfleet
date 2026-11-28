@@ -18,7 +18,7 @@ The repository makes four claims, and each is one `make` target.
 |---|---|---|---|
 | lint | `make lint-all` | no | `lint.yml`, with `lint-rustd` in `test-unit-rustd.yml` |
 | unit | `make test-unit-all` | no | `test-unit-rustd.yml` for Rust; `test.yml` for each TypeScript package |
-| integration | `make test-integration-rustd` | Postgres and NATS | `test-integration-rustd.yml`, which runs the coverage shards |
+| integration | `make test-integration-rustd` | Postgres and NATS | `test-integration-rustd.yml`, which runs it as coverage shards |
 | version | `make check-version` | no | `lint.yml` |
 
 A package-scoped runner, such as `cargo test -p af_wire` or `bun run test` inside a package, proves that package and nothing more.
@@ -51,7 +51,7 @@ Splitting lanes by what they need keeps the unit claim fast and free of Docker, 
 | `test-unit-rustd-daemon-libs` | the `foundation/` and `protocol/` layers and the daemon libraries |
 
 `make test-integration-rustd` brings up Postgres and three NATS nodes (`ant`, `bee` and `elk`) with Docker compose, and resets the schemas per run (`make/test-infra.mk`).
-Every Rust test that needs a datastore is `#[ignore]`d, so only this lane and `make test-coverage-rustd` run it.
+Every Rust test that needs a datastore is `#[ignore]`d, so only this lane runs it, bare or with `RUSTD_COVERAGE=1`.
 `KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
 
 `lint-rustd` runs the `scripts/rustd_coverage_test.py` self-test, `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo shear`.
@@ -69,7 +69,7 @@ A spike on Firecracker uses the same pieces as the lane, and every one of them i
 2. **The guest set.** `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel from `scripts/toolbox/guest.config`; it takes minutes, so cache its directory. Build the static guest agent with `make candidate-native-linux CANDIDATE_PACKAGE=agentsfleet_guest CANDIDATE_BINARY=agentsfleet-guest`, then `make guest-set` wraps it into `guest.cpio` beside the pinned files and refuses a guest whose version is not the runner's.
 3. **The toolbox.** `sudo make toolbox-image` builds the read-only EROFS image from `scripts/toolbox/manifest.txt`. Changing what a guest can run means changing that manifest; the build checks its size cap, licences and package inventory.
 4. **The lane.** `make test-runner-kernel`, with `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` naming the guest set's `vmlinux` and `guest.cpio`. The `kernel_lane` example takes a trial name and `--exact` to run one trial alone. A new trial is a file under `rustd/crates/runner/main/examples/kernel_lane/` wired with one line in `main.rs` and `trials.rs`.
-5. **A host that already runs a runner.** The live runner holds `/run/agentsfleet/egress.lock`, so run the lane inside private network and mount namespaces (`unshare` or bubblewrap). The reproducible-build trial then fails, because it needs outbound network; CI's kernel job runs it.
+5. **A host that already runs a runner.** The live runner holds `/run/agentsfleet/egress.lock`, so run the lane inside private network and mount namespaces (`unshare`). The reproducible-build trial then fails, because it needs outbound network; CI's kernel job runs it.
 6. **Kernel modules.** A trial that needs one loads it with `modprobe` (`erofs` for the toolbox) and unloads it after, if it loaded it.
 7. **Leave nothing.** Keep every file under one directory, stop every process by its identifier, and delete the directory when done. Compare `lsmod`, `/proc/mounts`, `ip -br link` and `/dev` with their state before, and check the runner's process identifier and restart count did not move.
 `make check-version` checks that `cli/package.json` and `rustd/Cargo.toml` match `VERSION`.
@@ -121,12 +121,12 @@ ISO-3 costs wall time, so prefer a private database or scoped labels where a tes
 The Rust lane measures the unit and live-datastore tiers together, in seven shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon`, `e2e` and `guffbolt`.
 `e2e` skips, by test name, the `af_e2e` suites that start a runner: a runner builds each sandbox as a Firecracker microVM, so those suites run in CI's kernel job (`make test-integration-kvm`, under `make test-coverage-runner-kernel`), on a host with root, `/dev/kvm`, the toolbox image and the guest kernel and initramfs.
 
-Each shard resets its lane, runs with `--include-ignored` and writes `rustd/lcov-<shard>.info`; CI runs them in parallel.
+Each shard resets its lane, runs with `--include-ignored` and writes `rustd/lcov-<shard>.info`; CI runs them in parallel as `make test-integration-rustd RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`.
 `make test-coverage-rustd-merge` merges the shards and the kernel lane's report, then grades the floor once over the union.
 
 A missing report, or one measured at another commit, fails the merge.
 Codecov reports the `rust-afd` flag without a status, so the floor lives in one place.
-`make test-coverage-rustd` without `RUSTD_SHARD` runs every shard in sequence locally.
+`make test-integration-rustd RUSTD_COVERAGE=1` without `RUSTD_SHARD` runs every shard in sequence locally.
 
 ### The wire
 
@@ -138,7 +138,7 @@ Codecov reports the `rust-afd` flag without a status, so the floor lives in one 
 
 - **Nothing checks test reachability.** An undeclared file in an `autotests = false` crate is caught only in review.
 - **The floor is not 100 percent for Rust.** A genuinely untestable line moves `RUSTD_COVERAGE_FLOOR` in the same commit, with the reason.
-- **Two lanes need Docker.** `make test-integration-rustd` and `make test-coverage-rustd` cannot run without the compose stack.
+- **One lane needs Docker.** `make test-integration-rustd`, bare or under `RUSTD_COVERAGE=1`, cannot run without the compose stack.
 
 ## Related pages
 

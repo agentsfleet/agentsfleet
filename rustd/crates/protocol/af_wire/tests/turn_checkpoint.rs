@@ -31,7 +31,7 @@ fn begin() -> serde_json::Value {
     json!({"fencing_token":7,"operation_id":ID,"action":{
         "kind":"begin","expected_head":null,"format_version":1,
         "workspace":{"kind":"api_only"},"history_digest":"a".repeat(64),
-        "page_count":0,"upload_budget_bytes":0,"logical_bytes":0,"entry_count":0
+        "page_count":0,"new_bytes":0,"logical_bytes":0,"entry_count":0
     }})
 }
 

@@ -118,11 +118,6 @@ jobs:
       # Keep downloaded registry sources, then build this shard from a clean target.
       - name: Clear restored Rust build artifacts
         run: cargo clean --manifest-path rustd/Cargo.toml
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - name: Install local bootstrap test dependencies
-        run: bun install --frozen-lockfile
       - name: Test the daemon's library crates
         run: make test-unit-rustd-daemon-libs
 

@@ -308,20 +308,20 @@ impl Default for DurableTaskCheckpointTuning {
     }
 }
 
-/// A fleet create from its first message.
+/// `[fleet.create]`: a fleet create from its first message.
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct SetupTuning {
+pub(crate) struct FleetCreateTuning {
     /// A repeated create within this returns the first answer.
     #[garde(range(min = 1))]
     pub replay_window_hours: u32,
 }
 
-impl Default for SetupTuning {
+impl Default for FleetCreateTuning {
     fn default() -> Self {
-        let setup = afd_fleet_lifecycle::tuning::FleetTuning::default();
+        let create = afd_fleet_lifecycle::tuning::FleetTuning::default();
         Self {
-            replay_window_hours: whole(setup.replay_window, HOUR),
+            replay_window_hours: whole(create.replay_window, HOUR),
         }
     }
 }
@@ -511,7 +511,8 @@ pub(crate) struct Tuning {
     pub context: ContextTuning,
     pub billing: BillingTuning,
     pub tasks: DurableTasksTuning,
-    pub setup: SetupTuning,
+    pub fleet_create: FleetCreateTuning,
+    pub save_ceilings: afd_fleet::run::save_ceilings::SaveCeilings,
     pub auth: AuthTuning,
     pub credentials: CredentialsTuning,
     pub github: GithubTuning,
@@ -585,7 +586,12 @@ impl From<&super::settings::ConfigToml> for Tuning {
             context: settings.context,
             billing: settings.billing,
             tasks: settings.durable_tasks,
-            setup: settings.setup,
+            fleet_create: settings.fleet.create,
+            save_ceilings: afd_fleet::run::save_ceilings::SaveCeilings {
+                turn: settings.checkpoint.turn_save_ceiling_bytes,
+                task_base: settings.checkpoint.task_base_save_ceiling_bytes,
+                task_increment: settings.checkpoint.task_increment_save_ceiling_bytes,
+            },
             auth: settings.auth,
             credentials: settings.credentials,
             github: settings.connectors.github,

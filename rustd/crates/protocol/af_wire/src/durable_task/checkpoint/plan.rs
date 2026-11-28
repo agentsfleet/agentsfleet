@@ -92,10 +92,12 @@ pub struct CheckpointPlanInput {
     /// Ordered page identities to allocate.
     #[garde(range(min = 1, max = i32::MAX.unsigned_abs()))]
     pub page_count: u32,
-    /// Declared unique new content allowance, clamped natively by mode.
-    /// Bounded by its Postgres `BIGINT` column.
+    /// The unique new bytes this save uploads, authentication tags included.
+    /// The daemon refuses it above its ceiling for the save's mode and
+    /// records it as the plan's upload budget. Bounded by its Postgres
+    /// `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]
-    pub upload_budget_bytes: u64,
+    pub new_bytes: u64,
     /// Expanded logical state, independent of deduplication. Bounded by its
     /// Postgres `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]

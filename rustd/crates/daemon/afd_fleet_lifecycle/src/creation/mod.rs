@@ -64,7 +64,7 @@ impl Creations {
         self
     }
 
-    /// Runs under the deployment's `[setup]` settings.
+    /// Runs under the deployment's `[fleet.create]` settings.
     #[must_use]
     pub const fn with_tuning(mut self, tuning: FleetTuning) -> Self {
         self.tuning = tuning;

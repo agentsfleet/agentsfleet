@@ -7,7 +7,7 @@ source deploy/local/bootstrap.sh
 dev_state
 
 action="${1:-all}"
-case "$action" in all|e2e|cli|execution) ;; *) dev_fail 'expected e2e, cli or execution (default: both suites)' ;; esac
+case "$action" in all|e2e|cli|execution) ;; *) dev_fail 'expected e2e, cli or execution (default: all)' ;; esac
 source deploy/local/linux.sh
 acceptance_adapter
 export LOCAL_DEV_ENV_FILE="${AGENTSFLEET_LOCAL_ACCEPTANCE_ENV_FILE:-$DEV_STATE/acceptance.env}"

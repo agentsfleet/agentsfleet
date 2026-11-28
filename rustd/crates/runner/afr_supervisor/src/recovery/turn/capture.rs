@@ -248,11 +248,7 @@ fn intent(snapshot: &TurnSnapshot, catalog: Option<&Catalog>) -> Result<TurnChec
         history_digest: af_core::etag::sha256_hex(&snapshot.history),
         page_count: u32::try_from(count)
             .map_err(|source| error::boundary("turn page count overflow", source))?,
-        upload_budget_bytes: if catalog.is_some() {
-            16 * 1024 * 1024 * 1024
-        } else {
-            0
-        },
+        new_bytes: catalog.map_or(Ok(0), Catalog::upload_bytes)?,
         logical_bytes: catalog.map_or(0, |catalog| catalog.logical_bytes),
         entry_count: catalog.map_or(0, |catalog| catalog.entry_count),
     })

@@ -220,8 +220,7 @@ async fn a_restore_never_signs_an_unverified_chunk() -> Checked {
     input.page_count = 1;
     input.entry_count = 1;
     input.logical_bytes = u64::try_from(CONTENT.len())?;
-    input.upload_budget_bytes =
-        u64::try_from(CONTENT.len() + OTHER.len() + 2 * af_crypto::TAG_LEN)?;
+    input.new_bytes = u64::try_from(CONTENT.len() + OTHER.len() + 2 * af_crypto::TAG_LEN)?;
     let Response::Begun(plan) = files.execute(command.action).await? else {
         return Err("allocated plan".into());
     };

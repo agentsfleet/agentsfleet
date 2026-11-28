@@ -44,7 +44,7 @@ impl Creations {
     /// # Errors
     /// An empty patch, an invalid name, a missing or stale tag, an archived
     /// fleet, a model that resolves to nothing for the workspace
-    /// (`UZ-AGT-030`), a name the workspace holds, a caller who is not a
+    /// (`UZ-FLEET-005`), a name the workspace holds, a caller who is not a
     /// current member, and datastore failures. A refusal changes nothing.
     pub async fn patch(
         &self,

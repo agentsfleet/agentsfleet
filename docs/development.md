@@ -427,13 +427,13 @@ make candidate-native-linux CANDIDATE_PACKAGE=agentsfleet_guest \
   CANDIDATE_BINARY=agentsfleet-guest CANDIDATE_FILENAME=agentsfleet-guest-linux-amd64 \
   CANDIDATE_ARCH=amd64
 make guest-pinned
-make guest-set GUEST_DIR="$PWD/dist/guest"
+make guest-set
 ```
 
 The agent is never installed on a host: it reaches a microVM only as `guest.cpio`'s `/init`.
 - Kernel same-page merging off, so `/sys/kernel/mm/ksm/run` reads `0`.
 
-`ENGINE` names the engine the lane builds. It defaults to `firecracker`, and any other name fails the lane.
+`KERNEL_LANE_ENGINE` names the engine the lane builds. It defaults to `firecracker`, and any other name fails the lane.
 The lane holds Firecracker to the conformance suite in `afr_engine::conformance`, then runs its own trials ([lane](../rustd/crates/runner/main/examples/kernel_lane/main.rs)).
 
 The lane starts the production `afr_engine_firecracker::FirecrackerEngine` with the built toolbox image.

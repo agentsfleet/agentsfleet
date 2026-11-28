@@ -22,7 +22,7 @@ pub(super) async fn run(case: &Case) {
         None,
         &"0".repeat(40),
     );
-    request.upload_budget_bytes = 20;
+    request.new_bytes = 20;
     let plan = tasks
         .plan_checkpoint(case.run(), &valid(request.clone()))
         .await

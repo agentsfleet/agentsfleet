@@ -20,7 +20,7 @@ use super::{
 use crate::release::Signer;
 
 /// The environment variable naming the engine the lane builds and holds to
-/// the conformance suite: `make test-runner-kernel ENGINE=…`, Firecracker
+/// the conformance suite: `make test-runner-kernel KERNEL_LANE_ENGINE=…`, Firecracker
 /// when unset.
 const ENGINE_VARIABLE: &str = "AFR_KERNEL_LANE_ENGINE";
 /// The delegated cgroup every run's cgroup is made under.

@@ -14,8 +14,8 @@ finding nothing.
 
 Regenerate on a reset rig.
 
-Every `bench-*` target with `PROFILE=rig` resets
-and migrates the rig first. The integration suite leaves unsettled
+`make bench-recovery` with `BENCH_PROFILE=rig` resets
+and migrates the rig first, and a lane run by hand should do the same. The integration suite leaves unsettled
 `fleet.admissions` rows behind it. A lease run started on top of them meets
 every one as a candidate in its idle window.
 

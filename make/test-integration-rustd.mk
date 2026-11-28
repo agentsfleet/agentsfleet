@@ -1,7 +1,5 @@
-# The Rust lanes against live Postgres + NATS (make/test-infra.mk). Recipes `cd`
-# into rustd/ rather than pass `--manifest-path`: rustup picks the toolchain from
-# the working directory, and the pinned one is in rustd/rust-toolchain.toml.
-.PHONY: test-integration-rustd test-integration-kvm test-coverage-rustd test-coverage-rustd-merge rustd-coverage-shards _migrate-test-db
+# The Rust lane against live Postgres + NATS (make/test-infra.mk).
+.PHONY: test-integration-rustd test-coverage-rustd-merge rustd-coverage-shards _migrate-test-db _integration-plain _integration-coverage
 
 # The schema, once per lane, through the daemon's own `migrate`, so it applies
 # the way a deployment does. The reset is its prerequisite, not a sibling, so
@@ -30,56 +28,26 @@ _migrate-test-db: $(TEST_STATE_DEP)
 # Integration tests are `#[ignore]`d and run only here, with `--ignored`;
 # test-unit-rustd still compiles and lints them. afd_bench is excluded: its
 # sampled counters are measurements, not assertions.
-#
-# $(call _rust_lane,<tally>,<label>,<command>) closes two false passes:
-# `bash -o pipefail` keeps cargo's status through `tee` (/bin/sh is dash in CI),
-# and zero passed tests fails, since a selection matching nothing exits 0.
-define _rust_lane
-mkdir -p "$(CURDIR)/.tmp"; \
-tally="$(CURDIR)/.tmp/$(1)"; \
-rm -f "$$tally"; \
-bash -o pipefail -c 'cd "$(RUSTD_DIR)" && { $(WITH_PROGRESS) "$(2)" -- $(3) ; } 2>&1 | tee "$$0"' "$$tally"; \
-status=$$?; \
-ran=$$(sed -n 's/.* \([0-9][0-9]*\) passed.*/\1/p' "$$tally" 2>/dev/null | awk '{ t += $$1 } END { print t + 0 }'); \
-if [ "$$status" -ne 0 ]; then \
-  echo "✗ $(2) failed (exit $$status)"; \
-  exit "$$status"; \
-elif [ "$$ran" -eq 0 ]; then \
-  echo "✗ $(2) ran no tests — a selection matching nothing is not a pass"; \
-  exit 1; \
-else \
-  echo "✓ $(2) — $$ran passed"; \
-fi
-endef
 
 # Modules that need the cluster to themselves (`integration_bus_exclusive` stops
 # a NATS node), run apart; both invocations share this one filter.
 EXCLUSIVE_FILTER := integration_bus_exclusive
 EXCLUSIVE_SKIP := $(addprefix --skip ,$(EXCLUSIVE_FILTER))
 
-test-integration-rustd: $(TEST_STATE_DEP) _migrate-test-db  ## Run the Rust substrate integration suite against compose Postgres + NATS
-	@command -v cargo >/dev/null 2>&1 || { echo "✗ cargo not found. Install via: mise install rust"; exit 1; }
+# One lane proves integration everywhere. Bare, it runs every `#[ignore]`d test
+# that needs a datastore. RUSTD_COVERAGE=1 runs both test tiers under the coverage
+# instrument instead, every shard in turn or one with RUSTD_SHARD=<shard>, which
+# is how Continuous Integration (CI) splits the lane across machines.
+test-integration-rustd: $(if $(RUSTD_COVERAGE),_integration-coverage,_integration-plain)  ## Run the Rust integration suite against compose Postgres + NATS (RUSTD_COVERAGE=1 measures coverage, RUSTD_SHARD=<one> measures one Continuous Integration shard)
+	@:
+
+_integration-plain: $(TEST_STATE_DEP) _migrate-test-db
+	@$(_RUSTD_NEED_CARGO)
+	@$(if $(filter command line environment,$(origin RUSTD_SHARD)),echo "✗ [rustd] RUSTD_SHARD names a coverage shard; add RUSTD_COVERAGE=1"; exit 1,true)
 	@echo "→ [rustd] Running the Rust integration suite against $(TEST_DATABASE_URL)..."; \
 	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored $(EXCLUSIVE_SKIP) $(KVM_E2E_SKIP))
 	@echo "→ [rustd] Running the tests that need the cluster to themselves..."; \
 	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored --test-threads=1 $(EXCLUSIVE_FILTER))
-
-# The daemon-and-runner suites that start a runner. A runner builds each sandbox
-# as a Firecracker microVM, so these run only where one boots: Linux, root, a
-# usable /dev/kvm, and the toolbox image and guest kernel and initramfs the
-# kernel lane takes (AFR_TOOLBOX_IMAGE, AFR_GUEST_KERNEL, AFR_GUEST_INITRD,
-# AFR_TOOLBOX_SOURCE). CI's kernel job runs them beside that lane
-# (test-coverage-runner-kernel); every other lane skips them by name. The drills
-# checkpoint into the CI R2 bucket, so they read AGENTSFLEET_R2_CI_* too. A
-# test that starts a runner joins the filter by its module path.
-KVM_E2E_FILTER := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
-KVM_E2E_SKIP := $(addprefix --skip ,$(KVM_E2E_FILTER))
-
-test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-runner suites that start a runner, on a KVM host (Linux, root, the toolbox and guest artifacts)
-	@command -v cargo >/dev/null 2>&1 || { echo "✗ cargo not found. Install via: mise install rust"; exit 1; }
-	@cd $(RUSTD_DIR) && cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture
-	@echo "→ [rustd] Running the suites that start a runner on this KVM host..."; \
-	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored $(KVM_E2E_FILTER))
 
 # The merged Rust floor: the merged line coverage holds it, and the patch
 # holds RUSTD_PATCH_FLOOR below. Change it here and every grade moves; Codecov
@@ -109,7 +77,7 @@ RUSTD_PATCH_BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null)
 # guffbolt and guffbolt-ai, the published harness and its providers, hold a
 # floor of their own beside the global one, over their own lines of the union.
 RUSTD_GUFFBOLT_FLOOR ?= 99
-_RUSTD_COVERAGE_JUDGE = PYTHONDONTWRITEBYTECODE=1 python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERAGE_FLOOR) \
+_RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERAGE_FLOOR) \
   --crate-floor guffbolt=$(RUSTD_GUFFBOLT_FLOOR) --crate-floor guffbolt-ai=$(RUSTD_GUFFBOLT_FLOOR) \
   $(if $(RUSTD_PATCH_BASE),--patch-floor $(RUSTD_PATCH_FLOOR) --patch-base $(RUSTD_PATCH_BASE))
 
@@ -121,10 +89,12 @@ _RUSTD_COVERAGE_JUDGE = PYTHONDONTWRITEBYTECODE=1 python3 scripts/rustd_coverage
 #   harness     the harness/ layer
 #   runner      the runner/ and guest/ layers
 #   daemon-api  the daemon/ layer's two heaviest suites: afd_api* and afd_fleet*
-#   daemon      the rest of the daemon/ layer, then the suites that need the
-#               cluster alone (afd_bus holds them)
+#   daemon      the rest of the daemon/ layer (its _EXCEPT line names what it
+#               hands to daemon-api), then the suites that need the cluster
+#               alone (afd_bus holds them)
 #   e2e         the daemon-and-runner suites (af_e2e) that start no runner;
-#               the ones that do run on a KVM host (test-integration-kvm)
+#               the ones that do run on a Kernel-based Virtual Machine (KVM)
+#               host (test-integration-kvm)
 #   guffbolt    the published harness and its providers, guffbolt-ai, each
 #               graded at RUSTD_GUFFBOLT_FLOOR too
 # afd_bench is measured by no shard: its sampled counters are measurements,
@@ -138,7 +108,8 @@ RUSTD_COVER_FOUNDATION_DIRS := crates/foundation/* crates/protocol/*
 RUSTD_COVER_HARNESS_DIRS := crates/harness/*
 RUSTD_COVER_RUNNER_DIRS := crates/runner/* crates/guest/*
 RUSTD_COVER_DAEMON_API_DIRS := crates/daemon/afd_api* crates/daemon/afd_fleet*
-RUSTD_COVER_DAEMON_DIRS := crates/daemon/afd_ad* crates/daemon/afd_app* crates/daemon/afd_au* crates/daemon/afd_b* crates/daemon/afd_c* crates/daemon/afd_d* crates/daemon/afd_g* crates/daemon/afd_h* crates/daemon/afd_i* crates/daemon/afd_m* crates/daemon/afd_o* crates/daemon/afd_r* crates/daemon/afd_s* crates/daemon/afd_t* crates/daemon/afd_v* crates/daemon/main
+RUSTD_COVER_DAEMON_DIRS := crates/daemon/*
+RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS)
 RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
 RUSTD_COVER_SKIP := afd_bench
@@ -150,9 +121,9 @@ RUSTD_SHARD ?= $(RUSTD_SHARDS)
 RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel
 
 _RUSTD_COVER := cargo llvm-cov --locked --no-report --all-features --no-fail-fast
-_rustd_packages = $(foreach package,$(1),-p $(package))
-# The packages of shard $(1): its folders' crates, less the skipped ones.
-_rustd_shard = $(filter-out $(RUSTD_COVER_SKIP),$(call _rustd_dirs,$(RUSTD_COVER_$(1)_DIRS)))
+# The packages of shard $(1): its folders' crates, less the skipped ones and the
+# crates of the folders it hands to another shard (RUSTD_COVER_<NAME>_EXCEPT).
+_rustd_shard = $(filter-out $(RUSTD_COVER_SKIP) $(call _rustd_dirs,$(RUSTD_COVER_$(1)_EXCEPT)),$(call _rustd_dirs,$(RUSTD_COVER_$(1)_DIRS)))
 # $(call _rustd_shard_lane,<NAME>,<shard>,<label>): one shard's crates, every
 # test run once with the ignored ones included.
 _rustd_shard_lane = $(call _rust_lane,rustd-coverage-$(2).log,[rustd] coverage: $(3),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,$(1))) -- --include-ignored $(4))
@@ -165,8 +136,8 @@ _RUSTD_SHARD_LCOV := $(RUSTD_DIR)/lcov-$(RUSTD_SHARD).info
 # still runs once. Migrating through `cargo llvm-cov run --no-report` measures
 # the migrator too. `--no-report` is accumulate mode, so the explicit `clean`
 # runs once, first; cargo-llvm-cov refuses `--no-clean` beside it.
-test-coverage-rustd: $(TEST_STATE_DEP)  ## Run both Rust test tiers under coverage against live datastores (RUSTD_SHARD=<one> for a Continuous Integration shard)
-	@command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "✗ cargo-llvm-cov not found. Install via: cargo install cargo-llvm-cov"; exit 1; }
+_integration-coverage: $(TEST_STATE_DEP)
+	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
 	@$(if $(_RUSTD_SHARD_UNKNOWN),echo "✗ [rustd] unknown RUSTD_SHARD: $(_RUSTD_SHARD_UNKNOWN) (known: $(RUSTD_SHARDS))"; exit 1,true)
 	@$(if $(or $(_RUSTD_SHARD_ALL),$(_RUSTD_SHARD_ONE)),true,echo "✗ [rustd] RUSTD_SHARD is one shard or unset; '$(RUSTD_SHARD)' would grade part of the lane"; exit 1)
 	@echo "→ [rustd] Removing stale instrumented workspace artifacts..."; \
@@ -187,7 +158,7 @@ ifneq ($(filter harness,$(RUSTD_SHARD)),)
 	$(call _rustd_shard_lane,HARNESS,harness,harness)
 endif
 ifneq ($(filter runner,$(RUSTD_SHARD)),)
-	@echo "→ [rustd] Shard runner: the runner layer..."; \
+	@echo "→ [rustd] Shard runner: the runner and guest layers..."; \
 	$(call _rustd_shard_lane,RUNNER,runner,runner)
 endif
 ifneq ($(filter daemon-api,$(RUSTD_SHARD)),)
@@ -215,18 +186,13 @@ ifneq ($(filter guffbolt,$(RUSTD_SHARD)),)
 endif
 ifeq ($(_RUSTD_SHARD_ALL),yes)
 	@echo "→ [rustd] Rendering the run's profile, then grading the floor..."; \
-	cd $(RUSTD_DIR) && cargo llvm-cov report --locked --workspace \
-	  --ignore-filename-regex '$(RUSTD_COVERAGE_IGNORE)' --lcov --output-path lcov-all.info \
-	  || { echo "✗ [rustd] lcov report failed"; exit 1; }
+	$(call _lcov_report,lcov-all.info)
 	@$(_RUSTD_COVERAGE_JUDGE) --out $(RUSTD_DIR)/lcov.info $(RUSTD_DIR)/lcov-all.info
 else
 	@echo "→ [rustd] Rendering shard $(RUSTD_SHARD)'s profile; test-coverage-rustd-merge grades the floor..."; \
 	started=$$(date +%s); \
-	cd $(RUSTD_DIR) && cargo llvm-cov report --locked --workspace \
-	  --ignore-filename-regex '$(RUSTD_COVERAGE_IGNORE)' --lcov --output-path lcov-$(RUSTD_SHARD).info \
-	  || { echo "✗ [rustd] lcov report failed"; exit 1; }; \
+	$(call _lcov_report,lcov-$(RUSTD_SHARD).info,lcov-$(RUSTD_SHARD).rev); \
 	echo "✓ [rustd] shard $(RUSTD_SHARD)'s profile rendered ($$(( $$(date +%s) - started ))s)"
-	@git rev-parse HEAD > $(RUSTD_DIR)/lcov-$(RUSTD_SHARD).rev
 	@echo "✓ [rustd] shard $(RUSTD_SHARD) measured: $(_RUSTD_SHARD_LCOV)"
 endif
 

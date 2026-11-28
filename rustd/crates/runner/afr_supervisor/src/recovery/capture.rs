@@ -174,17 +174,7 @@ impl Capture<'_> {
             durable_task_id: self.task.durable_task_id.to_string(),
             generation: self.task.generation,
         };
-        let allowance = match self.mode {
-            CheckpointMode::RetainBase => 16 * 1024 * 1024 * 1024_u64,
-            CheckpointMode::Incremental => 1024 * 1024 * 1024_u64,
-        };
-        let bytes = catalog
-            .chunks
-            .values()
-            .try_fold(0_u64, |sum, chunk| {
-                sum.checked_add(chunk.descriptor.size + crate::byte_count(af_crypto::TAG_LEN))
-            })
-            .ok_or_else(|| error::config("checkpoint upload allowance overflow"))?;
+        let bytes = catalog.upload_bytes()?;
         let plan = self
             .plane
             .durable_task_checkpoint_plan(
@@ -209,7 +199,7 @@ impl Capture<'_> {
                             .len(),
                     )
                     .map_err(|source| error::boundary("checkpoint count overflow", source))?,
-                    upload_budget_bytes: bytes.min(allowance),
+                    new_bytes: bytes,
                     logical_bytes: catalog.logical_bytes,
                     entry_count: catalog.entry_count,
                 },

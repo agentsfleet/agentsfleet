@@ -85,6 +85,11 @@ async fn capture(case: &Case) {
 }
 
 pub(super) fn storage(fixture: &Decisions<'_>) -> DurableTasks {
+    storage_over(fixture, fixture.case.held.runs.clone())
+}
+
+/// [`storage`] over `runs`, for a suite that holds the run store to other limits.
+pub(super) fn storage_over(fixture: &Decisions<'_>, runs: afd_fleet::run::Runs) -> DurableTasks {
     let case = fixture.case;
     let config = valid(CheckpointStorageConfig {
         endpoint: format!("https://{}.r2.cloudflarestorage.com", "0".repeat(32)),
@@ -101,7 +106,7 @@ pub(super) fn storage(fixture: &Decisions<'_>) -> DurableTasks {
         fixture.keys(),
         client,
     ));
-    DurableTasks::new(case.held.runs.clone(), case.turns.clone(), dependencies)
+    DurableTasks::new(runs, case.turns.clone(), dependencies)
 }
 
 pub(super) fn input(
@@ -123,7 +128,7 @@ pub(super) fn input(
         toolbox_digest: "3".repeat(64),
         sandbox: None,
         page_count: 1,
-        upload_budget_bytes: 0,
+        new_bytes: 0,
         logical_bytes: 0,
         entry_count: 0,
     }

@@ -95,7 +95,7 @@ pub(super) async fn begun(
     begin.page_count = 1;
     begin.entry_count = u32::try_from(contents.len())?;
     begin.logical_bytes = u64::try_from(bytes)?;
-    begin.upload_budget_bytes = u64::try_from(bytes + contents.len() * af_crypto::TAG_LEN)?;
+    begin.new_bytes = u64::try_from(bytes + contents.len() * af_crypto::TAG_LEN)?;
     let Response::Begun(plan) = files.execute(command.action).await? else {
         return Err("allocated plan".into());
     };

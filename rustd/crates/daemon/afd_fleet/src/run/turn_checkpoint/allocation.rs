@@ -142,10 +142,7 @@ async fn insert(
         )
         .bind(toolbox)
         .bind(pages)
-        .bind(
-            i64::try_from(input.upload_budget_bytes)
-                .map_err(|_overflow| TurnCheckpointRefusal::Limit)?,
-        )
+        .bind(i64::try_from(input.new_bytes).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .bind(i64::try_from(input.logical_bytes).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .bind(i32::try_from(input.entry_count).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .bind(&input.history_digest)

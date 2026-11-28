@@ -124,7 +124,7 @@ At the 64-worker ceiling with the 2-core sandbox default, a host under 128 cores
 
 ### Current measurements
 
-Each row is a committed baseline in `bench/baselines/`, measured with `make bench-<lane> PROFILE=rig`.
+Each row is a committed baseline in `bench/baselines/`, measured on the rig (`BENCH_PROFILE=rig`) by the `afd_bench` binary of that name, which no `make` target runs now.
 The rig is one developer machine against compose datastores, so the numbers are a floor, not a capacity plan.
 
 | Lane | Result | File and revision |

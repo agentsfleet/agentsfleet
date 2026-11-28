@@ -162,7 +162,7 @@ Replacing a model's coding prices deletes only coding rows, so decision prices s
 
 `PATCH F` with `{model_ref}`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`, changes the model and writes one `model_changed` turn.
 The command line is `agentsfleet fleet model use <fleet> <model_ref>`, and the dashboard header's model picker sends the same `PATCH`.
-An ineligible reference is refused `409 UZ-AGT-030` and changes nothing.
+An ineligible reference is refused `409 UZ-FLEET-005` and changes nothing.
 
 ## Limits
 

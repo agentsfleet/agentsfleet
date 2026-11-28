@@ -77,13 +77,13 @@ test("apiRequest maps an RFC 7807 body onto ApiError", async () => {
     statusText: "Failed Dependency",
     headers: { get: () => null },
     text: async () => JSON.stringify({
-      error_code: "UZ-AGT-026",
+      error_code: "UZ-FLEET-001",
       detail: "Review this draft before saving",
       request_id: "req_review",
     }),
   }));
   await expect(apiRequest("https://x", { fetchImpl })).rejects.toMatchObject({
-    code: "UZ-AGT-026",
+    code: "UZ-FLEET-001",
     message: "Review this draft before saving",
     requestId: "req_review",
   });

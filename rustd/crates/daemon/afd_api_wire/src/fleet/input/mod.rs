@@ -19,7 +19,7 @@ pub struct CreateFleetRequest {
     pub message: String,
     /// Required retry identifier: a version 7 universally unique identifier
     /// (UUID). A retry with the same `operation_id` and request answers the
-    /// first fleet; the same key with other text answers 409 `UZ-AGT-029`.
+    /// first fleet; the same key with other text answers 409 `UZ-FLEET-004`.
     #[cfg_attr(feature = "openapi", schema(min_length = 36, max_length = 36))]
     #[garde(
         length(bytes, min = 36, max = 36),

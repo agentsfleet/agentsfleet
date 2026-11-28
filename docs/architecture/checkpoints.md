@@ -189,7 +189,7 @@ Restore checks the ciphertext digest, the authentication tag and the plaintext i
 | Task manifest | 1 MiB pages, 256 objects per authorization, 64 MiB in total | `af_wire` durable-task checkpoint; `afd_fleet` `checkpoint/commit.rs` |
 | Conversation history | 64 MiB serialized | `afr_agent` `engine/recovery.rs` |
 | Turn checkpoint message | One 32 MiB runner frame | `af_wire` `MESSAGE_BYTES_MAX` |
-| New upload per save | Turn 16 GiB; task base 16 GiB; task increment 1 GiB | `afr_supervisor` `recovery/turn/capture.rs`, `recovery/capture.rs` |
+| New upload per save | Turn 16 GiB; task base 16 GiB; task increment 1 GiB; the daemon refuses a larger save and tells the fleet once per streak (`save_refused_for_size`, then `save_resumed`) | `[checkpoint]` in the [configuration reference](config_reference.md); `afd_fleet` `run/save_ceilings.rs` |
 | Runner concurrency | Two file operations at once, four transfers each | `afr_supervisor` `recovery/admission.rs`, `recovery/uploads.rs`; `af_chunk_store` `READ_WINDOW` |
 | One object request | 60 seconds | `afr_supervisor` `recovery/transfer.rs` |
 | Upload readback answer | 35 seconds; two checks per session, eight per daemon replica | `af_wire` `turn_checkpoint/command.rs`; `afd_gateway` |
@@ -206,11 +206,11 @@ The recovery bench kills a source runner after a complete checkpoint and connect
 Run it on a local rig whose database the bench may reset.
 
 ```bash
-make bench-recovery PROFILE=rig BENCH_FLEETS=1 BENCH_WORKSPACES=shared
+make bench-recovery BENCH_PROFILE=rig BENCH_FLEETS=1 BENCH_WORKSPACES=shared
 ```
 
 ```text
-→ [bench-recovery] profile=rig
+→ [bench-recovery] profile=rig shape=default
 ... Running benches/recovery/main.rs (<varies>)
 {"shape":"recovery","workload":"api_only","fleets":1,...}
 ```

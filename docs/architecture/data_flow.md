@@ -80,9 +80,9 @@ The answer is 201 with the fleet and `accepted: {turn_id, disposition}`.
 |---|---|---|
 | A first call | 201, `replayed: false` | The receipt, fleet, thread and turn 1 |
 | Same `operation_id` and text | 200, same fleet and turn, `replayed: true` | None |
-| Same `operation_id`, other text | 409 `UZ-AGT-029` | None |
-| Same `operation_id` after the fleet is deleted | 410 `UZ-AGT-031` | None |
-| No usable model | 409 `UZ-AGT-030` | None |
+| Same `operation_id`, other text | 409 `UZ-FLEET-004` | None |
+| Same `operation_id` after the fleet is deleted | 410 `UZ-FLEET-006` | None |
+| No usable model | 409 `UZ-FLEET-005` | None |
 | A name the workspace already holds | 409 `UZ-AGT-006` | None |
 
 The create checks no wallet. The first run's assignment does, and an empty wallet refuses the turn `balance_exhausted` while the fleet stays `active`.

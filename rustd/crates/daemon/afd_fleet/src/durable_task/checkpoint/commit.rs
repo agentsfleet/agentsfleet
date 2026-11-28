@@ -5,6 +5,7 @@ use super::{
     page::Page,
     row::{Pin, Plan},
 };
+use crate::run::save_ceilings::Saver;
 use crate::{
     Result,
     durable_task::{
@@ -19,6 +20,8 @@ use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPage, CheckpointPlan,
     CheckpointTransferPurpose,
 };
+use afd_api_wire::activity::SaveScope;
+use afd_turns::view::activity::Announcement;
 use futures_util::TryStreamExt as _;
 use sqlx::PgConnection;
 
@@ -81,14 +84,7 @@ pub(in crate::durable_task) async fn publish(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    // A delta publishes only over the generation it was planned against.
-    let parent = plan.parent_id.as_ref().map(Uuid7::as_str);
-    if input.covered_input_sequence != owned.snapshot.context.covered_input_sequence
-        || input.effect_watermark > owned.snapshot.context.confirmed_effect_watermark
-        || parent.is_some() && owned.snapshot.context.checkpoint_id.as_deref() != parent
-    {
-        return Err(DurableTaskRefusal::StaleState.into());
-    }
+    fresh(&owned, &plan, input)?;
     accept(&mut tx, &plan, &input.uploaded).await?;
     verify_manifest(&mut tx, &plan, input).await?;
     sqlx::query(include_str!("sql/plan_ready.sql"))
@@ -124,10 +120,12 @@ pub(in crate::durable_task) async fn publish(
         ))?;
     let plan = Plan::load(&mut tx, checkpoint, &task).await?;
     let response = plan.wire(&pin, false)?;
+    let told = resumed(&mut tx, &owned, &plan).await?;
     tx.commit()
         .await
         .map_err(query("commit saved generation and durable references"))?;
     transaction::recycle(connection);
+    told.announce_on(&tasks.runs.streams()).await;
     if plan.mode()? == CheckpointMode::Incremental {
         tasks
             .publish_changed(
@@ -138,6 +136,43 @@ pub(in crate::durable_task) async fn publish(
             .await;
     }
     Ok(response)
+}
+
+/// A delta publishes only over the generation it was planned against, and a
+/// save only over the cursors the task still holds.
+fn fresh(
+    owned: &super::super::execution::Owned,
+    plan: &Plan,
+    input: &CheckpointCommitInput,
+) -> Result<()> {
+    let parent = plan.parent_id.as_ref().map(Uuid7::as_str);
+    if input.covered_input_sequence != owned.snapshot.context.covered_input_sequence
+        || input.effect_watermark > owned.snapshot.context.confirmed_effect_watermark
+        || parent.is_some() && owned.snapshot.context.checkpoint_id.as_deref() != parent
+    {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
+    Ok(())
+}
+
+/// The notice that a save fits again, when a streak of refused ones was open.
+async fn resumed(
+    connection: &mut PgConnection,
+    owned: &super::super::execution::Owned,
+    plan: &Plan,
+) -> Result<Announcement> {
+    let scope = match plan.mode()? {
+        CheckpointMode::RetainBase => SaveScope::TaskBase,
+        CheckpointMode::Incremental => SaveScope::TaskIncrement,
+    };
+    Saver {
+        workspace: &owned.current.workspace_id,
+        fleet: &owned.current.fleet_id,
+        scope,
+        task: owned.current.durable_task_id.as_ref(),
+    }
+    .resumed(connection)
+    .await
 }
 
 /// Records the uploads the runner saw accepted, under the workspace's storage

@@ -13,7 +13,11 @@ use super::{
     row::Plan,
     transaction,
 };
-use crate::{Result, error::query, run::Runs};
+use crate::{
+    Result,
+    error::query,
+    run::{Runs, save_ceilings},
+};
 
 impl Runs {
     /// Allocate one event-owned plan after proving the live ordinary attempt.
@@ -53,6 +57,23 @@ impl Runs {
             if begin.parent.is_some() && begin.parent != begin.expected_head {
                 return Err(TurnCheckpointRefusal::Incompatible.into());
             }
+            let scope = afd_api_wire::activity::SaveScope::Turn;
+            let ceiling = self.limits().save_ceilings.of(scope);
+            if begin.new_bytes > ceiling {
+                let saver = save_ceilings::Saver {
+                    workspace: &owner.current.workspace_id,
+                    fleet: &owner.current.fleet_id,
+                    scope,
+                    task: None,
+                };
+                let told = saver
+                    .refused(&mut owner.tx, begin.new_bytes, ceiling)
+                    .await?;
+                owner.commit().await?;
+                transaction::recycle(connection);
+                told.announce_on(&self.streams()).await;
+                return Err(TurnCheckpointRefusal::Limit.into());
+            }
             allocation::room(&mut owner, head.as_ref()).await?;
             let receipt = (&operation, digest.as_str());
             let id = allocation::create(self, &mut owner, begin, receipt, cipher).await?;
@@ -73,7 +94,7 @@ pub(super) fn shape(input: &TurnCheckpointBegin) -> Result<()> {
                 && input.page_count == 0
                 && input.logical_bytes == 0
                 && input.entry_count == 0
-                && input.upload_budget_bytes == 0
+                && input.new_bytes == 0
         }
         TurnWorkspace::Files { .. } => input.page_count > 0,
     };

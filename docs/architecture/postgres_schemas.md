@@ -149,7 +149,7 @@ A durable task's accepted plan is its source turn's `thread.turns.plan`, and its
 | `compactions` | One fleet's private working summary, written only by a compaction |
 | `replay_receipts` | Every retry key, keyed `(scope, operation_id)`; append-only |
 
-A fleet create answers its retry key for 24 hours by default (`[setup] replay_window_hours`; `afd_fleet_lifecycle::tuning::DEFAULT_REPLAY_WINDOW`).
+A fleet create answers its retry key for 24 hours by default (`[fleet.create] replay_window_hours`; `afd_fleet_lifecycle::tuning::DEFAULT_REPLAY_WINDOW`).
 After that, the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
 
 ### runner

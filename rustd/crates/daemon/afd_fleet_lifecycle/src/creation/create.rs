@@ -55,8 +55,8 @@ impl Creations {
     /// Creates an active fleet, its thread and its first turn from `request`.
     ///
     /// # Errors
-    /// `UZ-AGT-029` for a key another body or person used, `UZ-AGT-031`
-    /// for a key whose fleet was deleted, `UZ-AGT-030` when no model
+    /// `UZ-FLEET-004` for a key another body or person used, `UZ-FLEET-006`
+    /// for a key whose fleet was deleted, `UZ-FLEET-005` when no model
     /// resolves, `UZ-AGT-006` for a name the workspace holds, an invalid
     /// name, a caller who is not a current member, a spent turn ceiling, and
     /// datastore failures. Every refusal writes nothing.

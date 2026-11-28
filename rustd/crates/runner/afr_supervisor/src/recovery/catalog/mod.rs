@@ -80,6 +80,19 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
+    /// The unique new bytes the save uploads, authentication tags included.
+    ///
+    /// # Errors
+    /// A total past `u64`, which no ceiling admits.
+    pub(super) fn upload_bytes(&self) -> Result<u64> {
+        self.chunks
+            .values()
+            .try_fold(0_u64, |sum, chunk| {
+                sum.checked_add(chunk.descriptor.size + crate::byte_count(af_crypto::TAG_LEN))
+            })
+            .ok_or_else(|| error::config("checkpoint upload size overflow"))
+    }
+
     /// A catalog of the whole tree `entries` lists, each file's chunks
     /// already hashed: what a save writes when it writes a delta's tree whole.
     pub(super) fn of_files(

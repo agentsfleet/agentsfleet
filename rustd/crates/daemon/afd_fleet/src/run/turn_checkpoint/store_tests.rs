@@ -29,7 +29,7 @@ fn begin(workspace: TurnWorkspace) -> TurnCheckpointAction {
         workspace,
         history_digest: "a".repeat(64),
         page_count: u32::from(files),
-        upload_budget_bytes: 0,
+        new_bytes: 0,
         logical_bytes: 0,
         entry_count: 0,
     })

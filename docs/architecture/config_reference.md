@@ -255,7 +255,7 @@ Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply 
 | `defaults.max_publication_attempts` | 8 | New objectives need more or fewer publication tries |
 | `defaults.max_decision_calls` | 128 | New objectives need more or fewer decision calls |
 
-#### `[setup]`
+#### `[fleet.create]`
 
 | Key | Default | Change it when… |
 |---|---|---|
@@ -347,6 +347,14 @@ OpenTelemetry Protocol (OTLP) is the export format for traces, logs and metrics.
 | Key | Default | Change it when… |
 |---|---|---|
 | `cipher` | `aes_256_gcm` | You measure a save and a restore without encryption: `plain` stores bytes as they are, and boot logs `checkpoint_cipher_plain` |
+
+A save uploads at most the ceiling for its kind, counted in new bytes with authentication tags. The daemon refuses a save above it and tells the fleet's owner once per streak of refusals, since every later save is refused too while the excess stays; the first save that fits again says so. The numbers are Indy's (Nov 28, 2026).
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `turn_save_ceiling_bytes` | 17,179,869,184 | A turn's workspace grows past 16 GiB of new bytes in one save |
+| `task_base_save_ceiling_bytes` | 17,179,869,184 | A task's retained base grows past 16 GiB |
+| `task_increment_save_ceiling_bytes` | 1,073,741,824 | A task changes more than 1 GiB between saves |
 
 Without `[checkpoint.storage]`, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
 
@@ -457,7 +465,7 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 
 | Binary | Refused | Why |
 |---|---|---|
-| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]` and `[fleets]` daemon sections | a typo must not pass as a default |
+| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]` and `[setup]` daemon sections | a typo must not pass as a default |
 | both | a count, size or timeout of `0` | zero disables the limit it names |
 | both | a default above its ceiling: page sizes, wake queue sizes, `min_connections` above `max_connections` | the default could never be served |
 | both | `small_model_max_tokens` at or above `large_model_min_tokens` | the model classes would overlap |

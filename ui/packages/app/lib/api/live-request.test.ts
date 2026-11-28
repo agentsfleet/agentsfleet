@@ -23,9 +23,9 @@ describe("a browser request through the live proxy", () => {
     expect(read?.headers).not.toHaveProperty("Content-Type");
   });
   it("shows a curated refusal with its code and version, never a raw problem detail", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response({detail: "private-internal-trace", user_message: "Choose a model first.", error_code: "UZ-AGT-030"}, 409, {ETag: '"two"'}))
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response({detail: "private-internal-trace", user_message: "Choose a model first.", error_code: "UZ-FLEET-005"}, 409, {ETag: '"two"'}))
       .mockResolvedValueOnce(response({detail: "private-internal-trace"}, 409)));
-    await expect(liveRequest({path: "/live/test"}, Shape, signal())).rejects.toMatchObject({message: "Choose a model first.", status: 409, code: "UZ-AGT-030", etag: '"two"'});
+    await expect(liveRequest({path: "/live/test"}, Shape, signal())).rejects.toMatchObject({message: "Choose a model first.", status: 409, code: "UZ-FLEET-005", etag: '"two"'});
     const second = await liveRequest({path: "/live/test"}, Shape, signal()).catch((cause: unknown) => cause);
     expect(requestErrorMessage(second)).toContain("Refresh the page");
     expect(requestErrorMessage(second)).not.toContain("private-internal-trace");
