@@ -4,23 +4,20 @@
 //! needs no reboot, and one guest never reaches another.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt as _;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use af_core::env::{EnvSource as _, ProcessEnv};
 use af_wire::runner::Kvm;
 use afr_cgroup::Room;
-use afr_engine::conformance::{ERRNO, NO_ANSWER, connect};
-use afr_engine::{Allowlist, Engine as _, Limits, Network, ParkMode, Sandbox};
-use afr_engine_firecracker::{Binaries, FirecrackerEngine, FirecrackerTuning, KVM_PATH};
+use afr_engine::{Allowlist, Engine as _, Limits, Network, ParkMode};
+use afr_engine_firecracker::{Binaries, FirecrackerTuning, KVM_PATH};
 use afr_firewall::far::{FAR_LISTED, FAR_UNLISTED};
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
-use crate::lane::{Lane, WORKSPACE_IMAGE, id_of, isolated, plan, spec};
+use crate::firecracker_walls::walled_off;
+use crate::lane::{Lane, id_of, isolated, plan, spec};
 use crate::run::{expect, run, runtime, shell, within};
 use crate::trials::Body;
 
@@ -34,8 +31,6 @@ const MID_BUILD: Duration = Duration::from_millis(150);
 /// How long the kernel may take to free a namespace's links once its last
 /// holder is gone: it frees them from a work queue, not at once.
 const NAMESPACE_FREED_WITHIN: Duration = Duration::from_secs(2);
-/// Where the kernel's same-page merging is switched.
-const KSM_RUN: &str = "/sys/kernel/mm/ksm/run";
 /// A background process the next boot must not find. It records its process
 /// identifier only once `setsid` has taken it out of the starting shell's
 /// group, and the starting shell waits until that process answers: the
@@ -81,11 +76,6 @@ const MOVED_NAME: &str = "moved.far.test";
 /// What the guest resolves each name to, an address per line, nothing for
 /// a name it does not know.
 const RESOLVE: &str = "getent hosts first.far.test moved.far.test | cut -d' ' -f1";
-
-/// The vsock dial a guest makes at its own guest agent's port, at `$1`.
-const VSOCK_DIAL: &str = "python3 -c 'import socket,sys; s=socket.socket(socket.AF_VSOCK, \
-     socket.SOCK_STREAM); s.settimeout(2); \
-     print(\"open\" if s.connect_ex((int(sys.argv[1]), 1024)) == 0 else \"refused\")' ";
 
 /// Every trial only Firecracker answers, by the name the lane reports it under.
 pub(crate) const TRIALS: &[(&str, Body)] = &[
@@ -298,73 +288,6 @@ fn restored_in_place(lane: &Lane) -> Result<(), Failed> {
             format!("the checkpoint's tree alone, no old process or object, got {said:?}"),
         )
     })
-}
-
-/// Two guests: from one, the other's tap address and vsock are unreachable,
-/// its jail user opens nothing of the other's, and no page is merged.
-fn walled_off(lane: &Lane) -> Result<(), Failed> {
-    let (first, second) = (id_of("wall-first"), id_of("wall-second"));
-    runtime().block_on(async {
-        let engine = lane.microvms()?;
-        let near = engine
-            .prepare(spec(&engine, &first, Limits::default(), Network::Host)?)
-            .await?;
-        within(near, async |near| {
-            let far = engine
-                .prepare(spec(&engine, &second, Limits::default(), Network::Host)?)
-                .await?;
-            within(far, async |far| walls(&engine, &*near, far.id()).await).await
-        })
-        .await
-    })?;
-    let merging = fs::read_to_string(KSM_RUN).unwrap_or_default();
-    expect(
-        matches!(merging.trim(), "" | "0"),
-        format!("same-page merging is off, got {merging:?}"),
-    )
-}
-
-/// Every wall between the guest `near` and the sandbox `far`.
-async fn walls(
-    engine: &FirecrackerEngine,
-    near: &dyn Sandbox,
-    far: &af_core::id::Uuid7,
-) -> Result<(), Failed> {
-    // Each slot's guest leaves its namespace as `10.69.<slot>.2`.
-    for slot in 0..2 {
-        let port = u16::try_from(af_guest_wire::AGENT_PORT)?;
-        let dial = connect(format!("10.69.{slot}.2"), port);
-        let said = run(near.agent(), shell(&dial)).await?.output;
-        let said = said.trim();
-        expect(
-            said.starts_with(ERRNO) || said == NO_ANSWER,
-            format!("slot {slot} is unreachable, got {said:?}"),
-        )?;
-    }
-    for cid in [1, 2, 3] {
-        let said = run(near.agent(), shell(&format!("{VSOCK_DIAL}{cid}")))
-            .await?
-            .output;
-        expect(
-            said.trim() != "open",
-            format!("vsock {cid} is closed to a guest"),
-        )?;
-    }
-    let state = &engine.config().state_dir;
-    let owner = fs::metadata(state.join(near.id().as_str()).join(WORKSPACE_IMAGE))?;
-    let theirs = state.join(far.as_str());
-    for target in [theirs.join(WORKSPACE_IMAGE), theirs.join("jail")] {
-        let opened = Command::new("/bin/ls")
-            .arg(&target)
-            .uid(owner.uid())
-            .gid(owner.gid())
-            .output()?;
-        expect(
-            !opened.status.success(),
-            format!("{} is closed to another jail's user", target.display()),
-        )?;
-    }
-    Ok(())
 }
 
 /// Every process whose command line names `id`: a monitor the jailer started

@@ -13,6 +13,8 @@ mod durable_task_tests;
 #[cfg(test)]
 mod origin_tests;
 #[cfg(test)]
+mod runner_plane_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tuning_tests;

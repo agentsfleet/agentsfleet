@@ -20,6 +20,7 @@ mod manifest;
 mod objects;
 mod plan;
 mod purge;
+mod readers;
 
 /// The case database, for the reads and alterations a scenario makes beside the verbs.
 async fn connection(case: &Case) -> PoolConnection<sqlx::Postgres> {

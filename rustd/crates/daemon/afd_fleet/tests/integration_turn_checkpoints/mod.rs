@@ -6,6 +6,7 @@ mod authority;
 mod chains;
 mod commits;
 mod custody;
+mod custody_files;
 mod expiry;
 mod files;
 mod folded;

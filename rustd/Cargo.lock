@@ -703,50 +703,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "afd_bench"
-version = "0.90.0"
-dependencies = [
- "af_core",
- "af_crypto",
- "af_observability",
- "af_stream",
- "af_wire",
- "afd_api_wire",
- "afd_approval",
- "afd_auth",
- "afd_billing",
- "afd_bus",
- "afd_connector",
- "afd_credential",
- "afd_db",
- "afd_fleet",
- "afd_fleet_lifecycle",
- "afd_gateway",
- "afd_memory",
- "afd_outbound",
- "afd_runner",
- "afd_sse",
- "afd_state",
- "afd_turns",
- "afd_vault",
- "dashmap",
- "futures-util",
- "garde",
- "hdrhistogram",
- "jiff 1.0.3",
- "jiff-sqlx",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
- "reqwest",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "afd_billing"
 version = "0.90.0"
 dependencies = [
@@ -5231,16 +5187,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
 dependencies = [
  "hashbrown 0.17.2",
-]
-
-[[package]]
-name = "hdrhistogram"
-version = "7.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f49d1053f4708f0af3cf9fc5bffc7e68a914a3c45becb231c80068c9c3f78bea"
-dependencies = [
- "byteorder",
- "num-traits",
 ]
 
 [[package]]

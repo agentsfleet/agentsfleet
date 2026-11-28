@@ -28,6 +28,7 @@ use crate::lock::StateLock;
 
 mod backend;
 mod build;
+mod parts;
 mod vm;
 
 pub use self::backend::FirecrackerBackend;

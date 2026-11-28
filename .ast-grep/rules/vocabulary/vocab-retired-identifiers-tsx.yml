@@ -13,7 +13,6 @@ message: names a retired identifier; use the thread model's word (docs/architect
 ignores:
   - docs/v2/**
   - docs/reviews/**
-  - bench/baselines/**
   - CHANGELOG.md
   - docs/architecture/thread_model.md
   - playbooks/operations/acceptance/baselines/**

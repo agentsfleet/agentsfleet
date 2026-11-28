@@ -74,7 +74,7 @@ check-deploy-safety: check-runner-collector-admission  ## shellcheck + every *_t
 	@$(SHELLCHECK) --severity=error -x deploy/baremetal/*.sh
 	@PLAYBOOK_TEST_SCRUB="$(PLAYBOOK_TEST_SCRUB)" bash scripts/run-playbook-tests.sh deploy/baremetal
 	@bash scripts/local-dev-test.sh
-	@bun test deploy/local/bootstrap.test.ts
+	@bun test deploy/local/bootstrap
 	@bash deploy/local/linux_test.sh
 	@python3 scripts/deploy_fly_test.py
 

@@ -19,7 +19,8 @@ use rustix::process::{Pid, PidfdFlags, Signal};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-use super::build::{Parts, boot};
+use super::build::boot;
+use super::parts::Parts;
 use super::{Kept, Plan, Reach, Shared, lost};
 use crate::capabilities::CAPABILITIES;
 

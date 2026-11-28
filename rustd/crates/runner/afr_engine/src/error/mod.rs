@@ -16,8 +16,8 @@
 //! # Which codes, and why none are new
 //!
 //! A runner failure is read by an operator on the host's journal, never by a
-//! tenant or an API client, so it reuses the registry's existing codes the way
-//! `afd_bench` does (`docs/RUST_ERROR_STANDARD.md`); the `event` field on the
+//! tenant or an API client, so it reuses the registry's existing codes
+//! (`docs/RUST_ERROR_STANDARD.md`); the `event` field on the
 //! log line says which failure it was. Minting a `UZ-RUN-*` code would publish
 //! it in `public/openapi.json` for a condition no client can observe.
 

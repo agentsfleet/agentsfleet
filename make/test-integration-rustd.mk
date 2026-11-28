@@ -26,8 +26,7 @@ _migrate-test-db: $(TEST_STATE_DEP)
 	@$(_api_login)
 
 # Integration tests are `#[ignore]`d and run only here, with `--ignored`;
-# test-unit-rustd still compiles and lints them. afd_bench is excluded: its
-# sampled counters are measurements, not assertions.
+# test-unit-rustd still compiles and lints them.
 
 # Modules that need the cluster to themselves (`integration_bus_exclusive` stops
 # a NATS node), run apart; both invocations share this one filter.
@@ -45,9 +44,9 @@ _integration-plain: $(TEST_STATE_DEP) _migrate-test-db
 	@$(_RUSTD_NEED_CARGO)
 	@$(if $(filter command line environment,$(origin RUSTD_SHARD)),echo "✗ [rustd] RUSTD_SHARD names a coverage shard; add RUSTD_COVERAGE=1"; exit 1,true)
 	@echo "→ [rustd] Running the Rust integration suite against $(TEST_DATABASE_URL)..."; \
-	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored $(EXCLUSIVE_SKIP) $(KVM_E2E_SKIP))
+	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo test --locked --workspace --all-features --test "*" --no-fail-fast -- --ignored $(EXCLUSIVE_SKIP) $(KVM_E2E_SKIP))
 	@echo "→ [rustd] Running the tests that need the cluster to themselves..."; \
-	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored --test-threads=1 $(EXCLUSIVE_FILTER))
+	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo test --locked --workspace --all-features --test "*" --no-fail-fast -- --ignored --test-threads=1 $(EXCLUSIVE_FILTER))
 
 # The merged Rust floor: the merged line coverage holds it, and the patch
 # holds RUSTD_PATCH_FLOOR below. Change it here and every grade moves; Codecov
@@ -64,11 +63,9 @@ RUSTD_COVERAGE_FLOOR ?= 98
 # Pr must bne 99%").
 RUSTD_PATCH_FLOOR ?= 99
 
-# Out of the denominator, on Indy's calls: whole-file test_util modules (fixture
-# code; a filename filter cannot see in-file `#[cfg]` helpers, which still count)
-# and afd_bench, a measuring instrument nothing ships. codecov.yml ignores the
-# same paths. afd_bench's tests still run.
-RUSTD_COVERAGE_IGNORE ?= (/src/test_util(/mod)?\.rs$$|/crates/daemon/afd_bench/)
+# Out of the denominator, on Indy's call: whole-file test_util modules (fixture
+# code; a filename filter cannot see in-file `#[cfg]` helpers, which still count).
+RUSTD_COVERAGE_IGNORE ?= (/src/test_util(/mod)?\.rs$$)
 
 # A shard reports only the tests it ran, so scripts/rustd_coverage.py merges the
 # shards' lcov files and grades the union once; a local unsharded run uses the
@@ -97,10 +94,8 @@ _RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERA
 #               host (test-integration-kvm)
 #   guffbolt    the published harness and its providers, guffbolt-ai, each
 #               graded at RUSTD_GUFFBOLT_FLOOR too
-# afd_bench is measured by no shard: its sampled counters are measurements,
-# not assertions, and RUSTD_COVERAGE_IGNORE keeps its lines out of the floor.
-# af_e2e's tests/layers.rs proves every member lands in exactly one layer group
-# or in RUSTD_COVER_SKIP, and that RUSTD_SHARDS names each group once or as its
+# af_e2e's tests/layers.rs proves every member lands in exactly one layer group,
+# and that RUSTD_SHARDS names each group once or as its
 # parts; a filter matching nothing fails the lane.
 # RUSTD_SHARD names one shard, which writes lcov-<shard>.info and grades
 # nothing; unset runs every shard and grades. Any other subset is refused.
@@ -112,7 +107,6 @@ RUSTD_COVER_DAEMON_DIRS := crates/daemon/*
 RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS)
 RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
-RUSTD_COVER_SKIP := afd_bench
 RUSTD_SHARDS := foundation harness runner daemon-api daemon e2e guffbolt
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
 # Plus the kernel lane's report (test-coverage-runner-kernel), which runs the
@@ -123,7 +117,7 @@ RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel
 _RUSTD_COVER := cargo llvm-cov --locked --no-report --all-features --no-fail-fast
 # The packages of shard $(1): its folders' crates, less the skipped ones and the
 # crates of the folders it hands to another shard (RUSTD_COVER_<NAME>_EXCEPT).
-_rustd_shard = $(filter-out $(RUSTD_COVER_SKIP) $(call _rustd_dirs,$(RUSTD_COVER_$(1)_EXCEPT)),$(call _rustd_dirs,$(RUSTD_COVER_$(1)_DIRS)))
+_rustd_shard = $(filter-out $(call _rustd_dirs,$(RUSTD_COVER_$(1)_EXCEPT)),$(call _rustd_dirs,$(RUSTD_COVER_$(1)_DIRS)))
 # $(call _rustd_shard_lane,<NAME>,<shard>,<label>): one shard's crates, every
 # test run once with the ignored ones included.
 _rustd_shard_lane = $(call _rust_lane,rustd-coverage-$(2).log,[rustd] coverage: $(3),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,$(1))) -- --include-ignored $(4))

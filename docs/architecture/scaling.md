@@ -122,23 +122,6 @@ It is a capacity knob, because workers share the host's CPU, memory, disk and ne
 It also widens the failure domain: one host loss interrupts N runs, not one.
 At the 64-worker ceiling with the 2-core sandbox default, a host under 128 cores is oversubscribed.
 
-### Current measurements
-
-Each row is a committed baseline in `bench/baselines/`, measured on the rig (`BENCH_PROFILE=rig`) by the `afd_bench` binary of that name, which no `make` target runs now.
-The rig is one developer machine against compose datastores, so the numbers are a floor, not a capacity plan.
-
-| Lane | Result | File and revision |
-|---|---|---|
-| Run drain, 200 fleets, 8 runners | 211.6 runs/s; 21.0 Postgres statements and 13.4 commits per run; run p95 28.4 ms, report p95 11.7 ms; 0 idle statements | `runs.rig.json`, `480802c84` |
-| Steer intake, 50 fleets, 8 senders | 2,868 accepted/s at p95 4.3 ms; 2.0 statements per steer | `intake.rig.json`, `2bea47c3d` |
-| Outbound, 200 jobs, one slow destination | 34.7 delivered/s; p95 5,386 ms | `delivery.rig.json`, `2bea47c3d` |
-| Candidate query, 10,000 fleets with a turn each | 25.5 ms; 0.3 ms at 10 fleets | `idle.rig.json`, `2bea47c3d` |
-| Live tail, 1,024 viewers on one fleet | About one allocation per delivered frame; receive p95 2.4 to 2.9 ms from 200 B to 64 KiB | `stream.rig.json`, `6b0caea35` |
-| Live tail, 4,096 open streams | About 22.9 KB of heap per stream; one frame reaches all at p95 12.4 ms, none lost | `stream.rig.json`, `6b0caea35` |
-
-A run's 21 statements by path are in the same file, as `drain_statements_per_lease_*`.
-No production number exists, and no lane fails a build on a regression.
-
 ### Sizing procedure
 
 ```

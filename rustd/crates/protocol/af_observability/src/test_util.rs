@@ -6,9 +6,7 @@
 //! `opentelemetry_sdk` 0.32, and features unify across a workspace: turning
 //! it on for a suite would turn it on for the daemon's provider too. A push
 //! exporter that keeps every sum it was handed is public API and about as
-//! much code as the flag would have been comment. `afd_bench::instrument`
-//! reached the same conclusion first, for three families; this is that
-//! shape for all of them.
+//! much code as the flag would have been comment.
 //!
 //! # The install is process-wide, so the capture is too
 //!

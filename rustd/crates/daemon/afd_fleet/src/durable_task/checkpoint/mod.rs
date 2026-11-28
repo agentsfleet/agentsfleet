@@ -7,6 +7,7 @@ mod custody;
 mod effective;
 mod guard;
 mod maintenance;
+mod manifest;
 mod object_row;
 mod objects;
 mod page;

@@ -86,8 +86,6 @@ members = [
     "crates/daemon/afd_api_wire",
     "crates/daemon/afd_approval",
     "crates/daemon/afd_auth",
-    # `afd_bench`, the measurement lanes; nothing depends on it.
-    "crates/daemon/afd_bench",
     "crates/daemon/afd_billing",
     "crates/daemon/afd_bus",
     "crates/daemon/afd_connector",
@@ -145,7 +143,7 @@ categories = ["network-programming"]
 # Intra-workspace members resolve through the workspace, never by direct sibling
 # path (M-CRATES-IN-WORKSPACE). By layer, as `members` is; each line says what
 # the crate holds. The two binaries' crates are named only where a crate needs
-# them; `afd_bench` and `af_e2e` have no entry: nothing depends on them.
+# them; `af_e2e` has no entry: nothing depends on it.
 
 # --- foundation: no product knowledge
 # Layered TOML loading into the caller's validated settings type.
@@ -708,25 +706,6 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 # existing call sites (`hub.rs`, `jwks/cache.rs`) depend on a stated feature
 # rather than on unification holding.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "macros"] }
-# Latency percentiles for the measurement lanes, and only for them.
-#
-# The lanes report a p95 and a p99 over every operation they issued, which is a
-# quantity nothing else in this workspace computes: the operator metrics are
-# counters, and the three `INVOKE_AGENT_*` instruments are OpenTelemetry
-# histograms whose buckets the collector owns. HdrHistogram is what latency
-# tooling standardised on for this — recording is constant-time into log-linear
-# buckets, so a run holding a million samples costs the same memory as one
-# holding a thousand and cannot be the reason a lane runs out of it.
-#
-# `default-features = false` drops `serialization` (the V2 wire codec, which
-# pulls flate2) and `sync`: a lane writes its OWN result shape as JSON, and each
-# lane records on one task. What is left is the recorder and the quantile query.
-#
-# The alternative considered was sorting a Vec of samples and indexing it, which
-# is exact rather than accurate-to-3-significant-figures. Rejected on Indy's
-# call: arithmetic we own is still arithmetic we maintain, and 0.1% on a p95
-# changes no decision this lane exists to inform.
-hdrhistogram = { version = "7.6.0", default-features = false }
 # The HTTP shell. axum is the router that matches paths and extracts
 # parameters for us — matching logic that is not ours to keep correct.
 #
