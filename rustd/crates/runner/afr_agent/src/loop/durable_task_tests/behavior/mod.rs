@@ -25,6 +25,7 @@ mod recovery_fixture;
 mod replies;
 mod replies_fixture;
 mod task_boundary;
+mod tool_evidence;
 
 #[derive(Debug)]
 struct Goals {

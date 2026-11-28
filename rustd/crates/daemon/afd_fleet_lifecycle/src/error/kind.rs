@@ -67,6 +67,9 @@ pub(crate) enum ErrorKind {
     #[error("the requested or selected model is unavailable")]
     Model,
 
+    #[error("the selected model cannot receive an attached image")]
+    ImageModel { model: String },
+
     #[error("the request is invalid")]
     Invalid { detail: &'static str },
 

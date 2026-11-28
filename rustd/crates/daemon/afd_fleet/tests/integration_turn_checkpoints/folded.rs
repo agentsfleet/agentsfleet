@@ -194,6 +194,12 @@ fn history(
     let mut history = root(&files.case, workspace);
     let mut encoded: serde_json::Value = serde_json::from_str(&history.history)?;
     *encoded.pointer_mut("/root/folds").ok_or("root folds")? = serde_json::to_value([&fold])?;
+    *encoded
+        .pointer_mut("/root/task_source")
+        .ok_or("root task source")? = serde_json::to_value(af_wire::run::TaskSource {
+        turn_id: fold.turn_id.0.clone(),
+        bytes: MESSAGE.len(),
+    })?;
     encoded
         .pointer_mut("/root/messages")
         .and_then(serde_json::Value::as_array_mut)

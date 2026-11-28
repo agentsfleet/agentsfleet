@@ -13,6 +13,8 @@
  * can abort the delivery it is about to wait for.
  */
 import { expect, type Page } from "@playwright/test";
+import { z } from "zod";
+import { steerMessagesUrl } from "@/lib/api/fleets-types";
 import type { TurnDetail } from "@/lib/api/turns";
 import { FIXTURE_KEY } from "./constants";
 import {
@@ -20,8 +22,6 @@ import {
   classifyReportMissing,
   classifyStillRunning,
   classifyIdle,
-  chatTurnIds,
-  countChatTurns,
   failWith,
   findRunFor,
   JOURNEY_LEG,
@@ -29,6 +29,7 @@ import {
   readTerminalTurn,
   TURN_KIND_CHAT,
   type RunLocation,
+  type TurnSelection,
 } from "./execution";
 import { workspaceHref } from "./nav";
 import { observed, pollFor } from "./observation";
@@ -42,38 +43,30 @@ const EXECUTION_TIMEOUT_MS = 150_000;
 // How long the walk waits for the daemon to acknowledge a send before it trusts
 // the page enough to navigate away from it.
 const SEND_ACK_TIMEOUT_MS = 30_000;
+const Accepted = z.object({status: z.literal("accepted"), turn_id: z.string().min(1), folded_into_turn_id: z.string().nullish()});
 
 const CHAT_LABEL = "Fleet chat";
 const COMPOSER_LABEL = "Chat composer";
 const ASSISTANT_TURN = '[data-role="assistant"]';
 
-/** Send one message from the fleet's own composer, and return once the daemon
- * holds it, with the chat turns the thread held before it: the fleet's first
- * message among them, which `awaitTerminalTurn` must not mistake for this one. */
+/** Send from the composer and follow the turn the daemon acknowledged, even when another fleet replies concurrently. */
 export async function messageFleet(
   page: Page,
   workspaceId: string,
   fleetId: string,
   body: string,
-): Promise<ReadonlySet<string>> {
-  const seen = await observed(JOURNEY_LEG.execute, () =>
-    chatTurnIds(FIXTURE_KEY.regular, workspaceId, fleetId),
-  );
+): Promise<z.infer<typeof Accepted>> {
   await page.goto(workspaceHref(workspaceId, `fleets/${fleetId}`));
   const composer = page.getByLabel(COMPOSER_LABEL);
   await expect(composer).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   await composer.getByPlaceholder(/message your fleet/i).fill(body);
-  await composer.getByRole("button", { name: /send/i }).click();
-  await expect
-    .poll(
-      () =>
-        observed(JOURNEY_LEG.execute, () =>
-          countChatTurns(FIXTURE_KEY.regular, workspaceId, fleetId),
-        ),
-      { timeout: SEND_ACK_TIMEOUT_MS },
-    )
-    .toBeGreaterThan(seen.size);
-  return seen;
+  const path = steerMessagesUrl(workspaceId, fleetId);
+  const [response] = await Promise.all([
+    page.waitForResponse(reply => reply.request().method() === "POST" && new URL(reply.url()).pathname === path, {timeout: SEND_ACK_TIMEOUT_MS}),
+    composer.getByRole("button", { name: /send/i }).click(),
+  ]);
+  expect(response.status(), "the fleet accepted the composer's message").toBe(202);
+  return Accepted.parse(await response.json());
 }
 
 /**
@@ -88,23 +81,23 @@ export async function messageFleet(
 export async function awaitTerminalTurn(
   workspaceId: string,
   fleetId: string,
-  seen?: ReadonlySet<string>,
+  selection?: TurnSelection,
   kind: string = TURN_KIND_CHAT,
 ): Promise<TurnDetail> {
   const run = await pollFor<RunLocation>(
-    () => observed(JOURNEY_LEG.run, () => findRunFor(fleetId, seen)),
+    () => observed(JOURNEY_LEG.run, () => findRunFor(fleetId, selection)),
     RUN_TIMEOUT_MS,
   );
   if (run === null) failWith(classifyIdle(await anyRunnerLive()));
   const terminal = await pollFor<TurnDetail>(
     () =>
       observed(JOURNEY_LEG.execute, () =>
-        readTerminalTurn(FIXTURE_KEY.regular, workspaceId, fleetId, seen, kind),
+        readTerminalTurn(FIXTURE_KEY.regular, workspaceId, fleetId, selection, kind),
       ),
     EXECUTION_TIMEOUT_MS,
   );
   if (terminal !== null) return terminal;
-  const settled = await observed(JOURNEY_LEG.execute, () => findRunFor(fleetId, seen));
+  const settled = await observed(JOURNEY_LEG.execute, () => findRunFor(fleetId, selection));
   if (settled !== null && runIsSettled(settled.outcome)) {
     failWith(classifyReportMissing(settled.outcome));
   }

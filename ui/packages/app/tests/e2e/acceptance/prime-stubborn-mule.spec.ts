@@ -21,7 +21,7 @@ import { readDurableTaskActivityHistory } from "@/lib/task-activity";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "./fixtures/execution";
+import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, turnHasSettled } from "./fixtures/execution";
 import { observed, pollFor, uniqueTag } from "./fixtures/observation";
 import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs, type PrimedFleet } from "./fixtures/prime-fleets";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
@@ -39,24 +39,50 @@ const TASK_TIMEOUT_MS = 720_000;
 const TASK_START = "task_start";
 const TASK_INPUT = "task_input";
 const GOAL_CHECK = "goal";
+const MEMORY_STORE = "memory_store";
+const MEMORY_RECALL = "memory_recall";
+const MEMORY_KEY = "count-to-three";
+const MEMORY_VALUE = "three";
+const NOTE_LINE = `${MEMORY_KEY} (note): ${MEMORY_VALUE}`;
 // A stored question is its statement's id under the goal namespace, apart from the constant `next_action` (afd_fleet durable_task/decision/compile.rs).
 const GOAL_QUESTION_PREFIX = "goal.";
 const PERSON_ACTOR_PREFIX = "steer:";
 // The statuses a task rests in once its runs are over.
 const FINISHED: readonly string[] = [DURABLE_TASK_STATUS.done, DURABLE_TASK_STATUS.blocked, DURABLE_TASK_STATUS.cancelled, DURABLE_TASK_STATUS.exhausted];
 const TasksSchema = z.object({items: z.array(z.object({id: z.uuidv7(), title: z.string().min(1), status: z.string()}))});
+const Criteria = z.object({true: z.string().min(1), false: z.string().min(1)});
 const TaskSchema = z.object({context: z.object({
-  objective: z.string(), state: z.string(),
-  questions: z.array(z.object({name: z.string(), question: z.object({instructions: z.string()})})).min(1),
+  objective: z.string(), state: z.string(), checkpoint_generation: z.number().int().nullable(),
+  questions: z.array(z.object({name: z.string(), question: z.object({instructions: z.string(), criteria: Criteria})})).min(1),
   usage: z.object({runs: z.number().int(), decision_calls: z.number().int()}),
 })});
 /** `task_start`'s statements, as the fleet's model wrote them. */
-const StartedSchema = z.object({source_turn_id: z.string(), statements: z.array(z.object({id: z.string().min(1), question: z.string().min(1)})).min(1)});
+const StartedSchema = z.object({
+  source_turn_id: z.uuidv7().nullish(),
+  statements: z.array(z.object({
+    id: z.string().min(1), question: z.string().min(1),
+    yes: z.string().min(1), no: z.string().min(1),
+  })).length(1),
+});
 
 /** The completion checks a turn's run recorded. */
 function goalChecks(turn: TurnDetail): string[] {
   return (readDurableTaskActivityHistory(turn.durable_task_activity)?.items ?? [])
     .filter((item) => item.progress.operation === GOAL_CHECK).map((item) => item.kind);
+}
+
+/** Keep only the facts the synthetic task was asked to verify. */
+function memoryCalls(turn: TurnDetail) {
+  return (turn.tool_calls?.calls ?? []).filter(({name}) => name === MEMORY_STORE || name === MEMORY_RECALL).map(call => {
+    const store = call.name === MEMORY_STORE;
+    const lines = [call.output_head, call.output_tail].flatMap(text => text?.split("\n") ?? []);
+    return {
+      name: call.name, status: call.status,
+      expected_key: (store ? call.arguments.key : call.arguments.query) === MEMORY_KEY,
+      stored_three: store && call.arguments.content === MEMORY_VALUE && lines.includes(`stored ${MEMORY_KEY}`),
+      recalled_three: !store && lines.includes(NOTE_LINE),
+    };
+  });
 }
 
 test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () => {
@@ -91,15 +117,12 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test(proof(0), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     expect(await tasks(), "a new fleet has no task").toEqual([]);
-    // The task's objective is the fixture's own words: the first bytes of the message, before what this run adds.
-    const asked = await say(page, workspaceId, primed().id, `${objective} Call ${TASK_START} with the target api_only. ` +
-      "Copy source_turn_id verbatim from the current message in the run input. " +
-      `Its objective is the text this message opens with, before these instructions: source_start 0 and source_end ${Buffer.byteLength(objective)}.`);
+    const asked = await say(page, workspaceId, primed().id, objective);
     assertPassed(classifyTerminalTurn(asked));
     expect(asked.actor).toBe(`${PERSON_ACTOR_PREFIX}${fixtureSubject(PRIME_PERSON)}`);
     const accepted = asked.tool_calls?.calls.find(call => call.name === TASK_START && call.status === TOOL_CALL_STATUS.SUCCEEDED);
     const call = StartedSchema.parse(accepted?.arguments);
-    expect(call.source_turn_id).toBe(asked.turn_id);
+    if (call.source_turn_id != null) expect(call.source_turn_id).toBe(asked.turn_id);
     const listed = await tasks();
     expect(listed, "one message starts one task").toHaveLength(1);
     started = {taskId: entry(fixture, listed, 0, "task").id, asked, statements: call.statements};
@@ -107,29 +130,55 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
 
   test(proof(1), async () => {
     const {objective: stored, questions} = await detail();
-    // The objective is the person's own words: a span of the message that asked.
-    expect(stored.length).toBeGreaterThan(0);
-    expect(messageOf(task().asked)).toContain(stored);
-    expect(questions.map((question) => question.name)).toEqual(task().statements.map((statement) => `${GOAL_QUESTION_PREFIX}${statement.id}`));
-    for (const [index, statement] of task().statements.entries()) {
-      expect(questions[index]?.question.instructions).toContain(statement.question);
-    }
+    // The setting-up turn and the task's own work have distinct sources.
+    expect(messageOf(task().asked)).toBe(objective);
+    expect(stored).toBe(objective);
+    expect(questions).toEqual(task().statements.map((statement) => ({
+      name: `${GOAL_QUESTION_PREFIX}${statement.id}`,
+      question: {instructions: statement.question, criteria: {true: statement.yes, false: statement.no}},
+    })));
+    const statement = entry(fixture, task().statements, 0, "completion statement");
+    expect(statement.yes).toContain(MEMORY_RECALL);
+    expect(statement.yes).toContain(NOTE_LINE);
   });
 
   test(proof(2), async () => {
     // The fleet's list holds unfinished work only, so a task's ending is read by its identity.
     const finished = await pollFor(async () => {
       const current = await detail();
-      return FINISHED.includes(current.state) ? current : null;
+      if (!FINISHED.includes(current.state)) return null;
+      const actor = `durable_task:${task().taskId}`;
+      const turns = (await threadOf(workspaceId, primed().id)).filter(turn => turn.actor === actor).reverse();
+      // The decision can finish before the runner settles its tool trace.
+      if (current.state === DURABLE_TASK_STATUS.done && (turns.length === 0 || turns.some(turn => !turnHasSettled(turn.status)))) return null;
+      return {current, turns};
     }, TASK_TIMEOUT_MS);
-    if (finished === null) throw new Error(`task ${task().taskId} was still unfinished after ${TASK_TIMEOUT_MS / 1000} s; last state ${(await detail()).state}`);
-    const {state, usage} = finished;
+    if (finished === null) throw new Error(`no settled result for task ${task().taskId} after ${TASK_TIMEOUT_MS / 1000} s; last state ${(await detail()).state}`);
+    const {current: {state, usage, checkpoint_generation, questions}, turns} = finished;
+    const checked = turns.filter((turn) => goalChecks(turn).length > 0);
+    const evidence = turns.map(turn => ({
+      turn_id: turn.turn_id,
+      activity: readDurableTaskActivityHistory(turn.durable_task_activity)?.items.map(({progress}) => [progress.operation, progress.phase]),
+      memory_calls: memoryCalls(turn),
+    }));
+    // Preserve the fixture's observed actions before teardown. Tool payloads stay out of the report.
+    await test.info().attach("task-completion-evidence", {contentType: "application/json", body: JSON.stringify({
+      state, usage, checkpoint_generation,
+      // This dedicated synthetic fleet authored these criteria from the fixture’s two public messages.
+      objective: finished.current.objective, questions, turns: evidence,
+    })});
     expect(state).toBe(DURABLE_TASK_STATUS.done);
+    const calls = evidence.flatMap(turn => turn.memory_calls).filter(call => call.status === TOOL_CALL_STATUS.SUCCEEDED);
+    const writes = calls.filter(call => call.name === MEMORY_STORE);
+    expect(writes, "the task successfully stores the requested note once").toHaveLength(1);
+    const write = entry(fixture, writes, 0, "successful store");
+    expect(write).toMatchObject({expected_key: true, stored_three: true});
+    expect(calls.slice(calls.indexOf(write) + 1), "a later successful recall returns the requested note").toContainEqual(
+      expect.objectContaining({name: MEMORY_RECALL, recalled_three: true}),
+    );
     expect(await tasks(), "a finished task leaves the fleet's unfinished work").toEqual([]);
     expect(usage.runs, "the task ran").toBeGreaterThan(0);
     expect(usage.decision_calls, "a completion check judged it").toBeGreaterThan(0);
-    // The task's own runs are turns on the fleet's thread, and each records its completion check.
-    const checked = (await threadOf(workspaceId, primed().id)).filter((turn) => goalChecks(turn).length > 0);
     expect(checked.length, "a task run's turn records its completion check").toBeGreaterThan(0);
     expect(checked.map((turn) => turn.turn_id)).not.toContain(task().asked.turn_id);
   });

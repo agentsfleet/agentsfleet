@@ -28,6 +28,9 @@ pub const CALL_TIMEOUT_MIN_SECONDS: u64 =
 /// `[sandbox] park_resume_timeout_seconds` chooses it.
 pub const PARK_RESUME_TIMEOUT: Duration = Duration::from_secs(2);
 
+// At the minimum supported runner timeout the daemon can still name its outcome.
+const _: () = assert!(af_wire::web::WEB_DEADLINE.as_secs() < CALL_TIMEOUT_MIN_SECONDS);
+
 /// The supervisor's chosen bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tuning {

@@ -21,6 +21,8 @@ import { FIXTURE_KEY } from "./constants";
 
 /** No turn seen yet: every run and turn of the fleet counts. */
 const NONE_SEEN: ReadonlySet<string> = new Set();
+/** Browser messages have a receipt. Wakes and continuations can only exclude previously observed turns. */
+export type TurnSelection = ReadonlySet<string> | {turn_id: string; folded_into_turn_id?: string | null};
 
 // One spelling each for the statuses and failure classes this module reads
 // (RULE UFS). The turn statuses mirror `af_core::turn::status`
@@ -255,14 +257,16 @@ export interface RunLocation {
  * page. A fleet's first message runs at create, so a walk that sent a later
  * message names the turns it already saw in `seen` and finds only the new run.
  */
-export async function findRunFor(fleetId: string, seen: ReadonlySet<string> = NONE_SEEN): Promise<RunLocation | null> {
+export async function findRunFor(fleetId: string, selection: TurnSelection = NONE_SEEN): Promise<RunLocation | null> {
   const operator = clientFor(FIXTURE_KEY.operator);
   const runners = await operator.get<RunnerListResponse>(FLEET_RUNNERS_PATH);
   for (const runner of runners.items) {
     const runs = await operator.get<RunnerRunResponse>(
       `${FLEET_RUNNERS_PATH}/${runner.id}/runs?limit=${RUN_PAGE_SIZE}`,
     );
-    const run = runs.items.find((item) => item.fleet_id === fleetId && !seen.has(item.turn_id));
+    const run = runs.items.find((item) => item.fleet_id === fleetId && ("turn_id" in selection
+      ? item.turn_id === (selection.folded_into_turn_id ?? selection.turn_id)
+      : !selection.has(item.turn_id)));
     if (run) return { runnerId: runner.id, hostId: runner.host_id, outcome: run.outcome };
   }
   return null;
@@ -291,25 +295,6 @@ export async function chatTurnIds(
   return new Set(page.items.filter((item) => item.event_type === TURN_KIND_CHAT).map((item) => item.turn_id));
 }
 
-/**
- * How many chat turns the thread holds, whatever their status.
- *
- * The send is a Server Action, so a walk that clicks Send and navigates away in
- * the same beat can abort it in flight — the optimistic row renders either way.
- * This is the server-side acknowledgement a walk waits on before it leaves the
- * page.
- */
-export async function countChatTurns(
-  handle: ClientHandle,
-  workspaceId: string,
-  fleetId: string,
-): Promise<number> {
-  const page = await clientFor(handle).get<ThreadPage>(
-    `/v1/workspaces/${workspaceId}/fleets/${fleetId}/messages`,
-  );
-  return page.items.filter((item) => item.event_type === TURN_KIND_CHAT).length;
-}
-
 /** Every turn the thread holds now, of any kind: what a walk names `seen` before a person answers a card. */
 export async function threadTurnIds(
   handle: ClientHandle,
@@ -323,22 +308,25 @@ export async function threadTurnIds(
 }
 
 /**
- * The newest turn of `kind` on the fleet's thread that has settled, or `null`
- * while the delivery is still queued or running. Reads the messages route
- * because it is the one read that carries `response_text`.
+ * An acknowledged message has a detail URL. For an unexpected delivery without
+ * a receipt, read the thread for a new, settled turn of the requested kind.
  */
 export async function readTerminalTurn(
   handle: ClientHandle,
   workspaceId: string,
   fleetId: string,
-  seen: ReadonlySet<string> = NONE_SEEN,
+  selection: TurnSelection = NONE_SEEN,
   kind: string = TURN_KIND_CHAT,
 ): Promise<TurnDetail | null> {
+  if ("turn_id" in selection) {
+    const turn = await clientFor(handle).get<TurnDetail>(`/v1/workspaces/${workspaceId}/fleets/${fleetId}/turns/${selection.turn_id}`);
+    return turn.event_type === kind && turnHasSettled(turn.status) ? turn : null;
+  }
   const page = await clientFor(handle).get<ThreadPage>(
     `/v1/workspaces/${workspaceId}/fleets/${fleetId}/messages`,
   );
   const turn = page.items.find(
-    (item) => item.event_type === kind && turnHasSettled(item.status) && !seen.has(item.turn_id),
+    (item) => item.event_type === kind && turnHasSettled(item.status) && !selection.has(item.turn_id),
   );
   return turn ?? null;
 }

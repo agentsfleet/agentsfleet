@@ -126,6 +126,27 @@ pub struct FoldRef {
     pub sequence: i64,
 }
 
+/// The latest human message and its original byte length, retained for task tools on restore.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSource {
+    /// An ordinary checkpoint binds this to its head or latest incorporated turn.
+    #[garde(skip)]
+    pub turn_id: String,
+    /// An assignment or fold carries this message inside a native frame.
+    #[garde(range(max = MESSAGE_BYTES_MAX))]
+    pub bytes: usize,
+}
+
+impl TurnScope {
+    /// The optional task default names the newest incorporated message or the root turn before any fold.
+    #[must_use]
+    pub fn matches_task_source(&self, folds: &[FoldRef], source: Option<&TaskSource>) -> bool {
+        let latest = folds.last().map_or(&self.turn_id, |fold| &fold.turn_id);
+        source.is_none_or(|source| source.turn_id == latest.0)
+    }
+}
+
 /// Assignments carry only this descriptor. A fenced read supplies private state and a pin.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]

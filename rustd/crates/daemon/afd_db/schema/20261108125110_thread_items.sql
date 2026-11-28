@@ -30,6 +30,7 @@ CREATE TABLE thread.items (
     truncated            BOOLEAN NOT NULL,
     changes              JSONB,
     effect_key           TEXT,
+    sources              JSONB,
     created_at           TIMESTAMPTZ(3)  NOT NULL,
     updated_at           TIMESTAMPTZ(3)  NOT NULL,
     -- An item outlives its run: the run's deletion leaves the item, naming no run.

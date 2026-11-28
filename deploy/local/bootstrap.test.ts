@@ -1,10 +1,13 @@
-// The acceptance environment file, the local target and the platform fixture refresh.
+// The acceptance and daemon environment files, hosted task checkpoints, the local target and the platform fixture refresh.
 
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { localTarget, platformSession } from "./bootstrap";
-import { fakeFetch, installHooks, LOCAL_API, root, ROOT, SCRIPT, SHELL_TIMEOUT_MS } from "./bootstrap.fixture";
+import { checkpointKeys, checkpointToml, configureCiCheckpoints } from "./ci-checkpoints";
+import { fakeFetch, fakeRequest, FIXTURE_WORKSPACE, installHooks, LOCAL_API, root, ROOT, SCRIPT, SECRET_BAG, SECRETS_PATH, SHELL_TIMEOUT_MS } from "./bootstrap.fixture";
 
 installHooks();
 
@@ -89,6 +92,102 @@ describe("acceptance environment file", () => {
 });
 
 describe("daemon environment file", () => {
+  test("web keys reach bootstrap alone even when sourced from the machine environment", () => {
+    const commands = [
+      "set -euo pipefail", 'source "$1/deploy/local/bootstrap.sh"',
+      'DEV_ROOT="$1"; LOCAL_ACCEPTANCE_STATE="$2"; LOCAL_DEV_ENV_FILE="$2/bootstrap.env"',
+      'touch "$LOCAL_DEV_ENV_FILE"; DEV_URL=http://127.0.0.1; DEV_ID=wt_fixture',
+      'LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT=5342',
+      'parallel_bootstrap_key=fixture_parallel; exa_bootstrap_key=fixture_exa',
+      'bun() { [[ "$PARALLEL_API_KEY" == "$parallel_bootstrap_key" && "$EXA_API_KEY" == "$exa_bootstrap_key" ]]; }',
+      'acceptance_platform',
+      'acceptance_daemon_environment',
+      'export PARALLEL_API_KEY=fixture_parallel EXA_API_KEY=fixture_exa',
+      'source "$LOCAL_ACCEPTANCE_STATE/daemon.env"',
+      '[[ -z "${PARALLEL_API_KEY+x}" && -z "${EXA_API_KEY+x}" ]]',
+    ].join("\n");
+    const result = Bun.spawnSync(["bash", "-c", commands, "--", ROOT, root], {
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: SHELL_TIMEOUT_MS,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.length).toBe(0);
+    expect(result.stderr.length).toBe(0);
+    expect(readFileSync(join(root, "daemon.env"), "utf8")).not.toContain("fixture_parallel");
+  });
+});
+
+describe("hosted task checkpoints", () => {
+  const vault = "test-dev-vault";
+  const account = "a".repeat(32);
+  const storage = {endpoint: `https://${account}.r2.cloudflarestorage.com`, bucket: "test-ci", credential_name: "cloudflare-r2-ci"};
+
+  test("the platform workspace owns the access pair while the daemon TOML contains only its location", async () => {
+    const key = crypto.randomUUID();
+    const secret = crypto.randomUUID();
+    const fields: Record<string, string> = {"account-id": account, bucket: storage.bucket, "access-key-id": key, "secret-access-key": secret};
+    const bags = new Map<string, unknown>();
+    const reads: string[] = [];
+    const op = async ([command, option, ref]: string[]) => {
+      expect([command, option]).toEqual(["read", "--no-newline"]);
+      const prefix = `op://${vault}/cloudflare-r2-ci/`;
+      expect(ref?.startsWith(prefix)).toBe(true);
+      const name = (ref ?? "").slice(prefix.length);
+      reads.push(name);
+      return fields[name] ?? "";
+    };
+    const request = fakeRequest((method, path, body) => {
+      expect(path).toBe(SECRETS_PATH);
+      if (method === "GET") return {secrets: [...bags.keys()].map(name => ({name}))};
+      expect(method).toBe("POST");
+      const bag = SECRET_BAG.parse(body);
+      bags.set(bag.name, bag.data);
+      return {};
+    });
+    await expect(configureCiCheckpoints(request, FIXTURE_WORKSPACE, "another", op, vault)).rejects.toThrow(/platform workspace/);
+    expect(reads).toEqual([]);
+    const config = checkpointToml(await configureCiCheckpoints(request, FIXTURE_WORKSPACE, undefined, op, vault));
+    expect(Bun.TOML.parse(config)).toEqual({checkpoint: {storage}});
+    expect(config).not.toContain(key);
+    expect(config).not.toContain(secret);
+    expect(bags.get(storage.credential_name)).toEqual({access_key_id: key, secret_access_key: secret});
+    await configureCiCheckpoints(request, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE, op, vault);
+    expect(reads).toEqual(["account-id", "bucket", "access-key-id", "secret-access-key", "account-id", "bucket"]);
+  });
+
+  test("the daemon loads hosted storage only on the restart after the vault has been seeded", async () => {
+    const config = join(root, "ci-checkpoints.toml");
+    await writeFile(join(root, "bootstrap.env"), "");
+    const shell = [
+      "set -euo pipefail", 'source "$1/deploy/local/bootstrap.sh"',
+      'LOCAL_ACCEPTANCE_STATE="$2"; LOCAL_DEV_ENV_FILE="$2/bootstrap.env"; LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT=5342',
+      'unset AGENTSFLEET_CONFIG_FILE; ACCEPTANCE_CI_CHECKPOINT_VAULT=test-dev-vault',
+      'acceptance_daemon_environment',
+      // dev_load_environment sources this file with automatic export on each launch.
+      'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
+      '[[ -z "${AGENTSFLEET_CONFIG_FILE:-}" ]]',
+      'mv "$3" "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"',
+      'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
+      "bash -c 'test -r \"$AGENTSFLEET_CONFIG_FILE\"'",
+      'printf "%s" "$AGENTSFLEET_CONFIG_FILE"',
+    ].join("\n");
+    const pending = join(root, "pending.toml");
+    await writeFile(pending, checkpointToml(storage));
+    const result = Bun.spawnSync(["bash", "-c", shell, "--", ROOT, root, pending], {
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: SHELL_TIMEOUT_MS,
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe(config);
+    expect(Bun.TOML.parse(await readFile(config, "utf8"))).toEqual({checkpoint: {storage}});
+  });
+
+  test("cleanup names exact objects from this job and refuses malformed IDs and different buckets", () => {
+    const row = {workspace_id: Bun.randomUUIDv7(), identity_id: Bun.randomUUIDv7(), object_id: Bun.randomUUIDv7(),
+      bucket_reference: createHash("sha256").update(`${storage.endpoint}/${storage.bucket}`).digest("hex")};
+    expect(checkpointKeys([row], storage)).toEqual([`workspaces/${row.workspace_id}/repositories/${row.identity_id}/objects/${row.object_id}`]);
+    expect(checkpointKeys([], storage)).toEqual([]);
+    expect(() => checkpointKeys([{...row, object_id: "../"}], storage)).toThrow();
+    expect(() => checkpointKeys([row, {...row, bucket_reference: "another"}], storage)).toThrow(/another bucket/);
+  });
 });
 
 describe("local target", () => {

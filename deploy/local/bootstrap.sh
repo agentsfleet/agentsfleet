@@ -56,9 +56,15 @@ acceptance_daemon_environment() (
   trap 'rm -f "$pending"' EXIT
   # local-dev loads this after the machine environment, preserving the selected key.
   printf 'source %q\n' "$LOCAL_DEV_ENV_FILE" >"$pending"
+  # local-dev re-sources the machine environment before reading this file.
+  printf '%s\n' 'unset PARALLEL_API_KEY EXA_API_KEY' >>"$pending"
   printf 'AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR=%q\n' "127.0.0.1:$LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT" >>"$pending"
   printf 'AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE=%q\n' "$LOCAL_ACCEPTANCE_STATE/runner-stream/server-chain.pem" >>"$pending"
   printf 'AGENTSFLEET_RUNNER_STREAM_TLS_KEY_FILE=%q\n' "$LOCAL_ACCEPTANCE_STATE/runner-stream/server.key" >>"$pending"
+  if [ -n "${ACCEPTANCE_CI_CHECKPOINT_VAULT:-}" ]; then
+    local config="$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"
+    printf 'if [ -f %q ]; then AGENTSFLEET_CONFIG_FILE=%q; fi\n' "$config" "$config" >>"$pending"
+  fi
   mv "$pending" "$LOCAL_ACCEPTANCE_STATE/daemon.env"
 )
 
@@ -67,5 +73,24 @@ acceptance_platform() (
   export NEXT_PUBLIC_API_URL="$DEV_URL" LOCAL_ACCEPTANCE_API="$DEV_URL" LOCAL_ACCEPTANCE_NAMESPACE="$DEV_ID"
   LOCAL_DEV_ENV_FILE="${LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE:-$LOCAL_DEV_ENV_FILE}" \
   ANTHROPIC_API_KEY="${model_bootstrap_key:-${ANTHROPIC_API_KEY:-}}" \
+  PARALLEL_API_KEY="${parallel_bootstrap_key:-${PARALLEL_API_KEY:-}}" \
+  EXA_API_KEY="${exa_bootstrap_key:-${EXA_API_KEY:-}}" \
   TYPESAFE_API_KEY="${decision_bootstrap_key:-${TYPESAFE_API_KEY:-}}" bun "$DEV_ROOT/deploy/local/bootstrap.ts"
+)
+
+# Terminal cleanup runs after the container stops; the hosted database belongs to this job.
+acceptance_ci_checkpoint_cleanup() (
+  [ -n "${ACCEPTANCE_CI_CHECKPOINT_VAULT:-}" ] || return 0
+  [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] ||
+    dev_fail 'checkpoint cleanup requires a disposable GitHub-hosted worker'
+  [[ -f "$DEV_STATE/acceptance/ci-checkpoints.toml" ]] || return 0
+  dev_stop || return 1
+  dev_compose exec -T postgres psql -XqAt -v ON_ERROR_STOP=1 -U agentsfleet -d "$DEV_DB" -c "
+    SELECT coalesce(json_agg(objects), '[]'::json) FROM (
+      SELECT workspace_id, checkpoint_identity_key_id AS identity_id, id AS object_id, bucket_reference
+      FROM runner.checkpoint_objects
+      UNION
+      SELECT workspace_id, checkpoint_identity_key_id, checkpoint_object_id, bucket_reference
+      FROM runner.checkpoint_purges WHERE completed_at IS NULL
+    ) AS objects" | bun deploy/local/ci-checkpoints.ts
 )

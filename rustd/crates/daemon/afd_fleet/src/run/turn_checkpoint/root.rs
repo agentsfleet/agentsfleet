@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use af_core::id::Uuid7;
 use af_crypto::aad::Aad;
-use af_wire::run::{FoldRef, TURN_CHECKPOINT_FORMAT, TurnPrivateRoot, TurnScope};
+use af_wire::run::{FoldRef, TURN_CHECKPOINT_FORMAT, TaskSource, TurnPrivateRoot, TurnScope};
 use garde::Validate;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -46,6 +46,8 @@ struct Proof {
     pinned: usize,
     #[garde(length(max = 16_384), dive)]
     folds: Vec<FoldRef>,
+    #[garde(dive)]
+    task_source: Option<TaskSource>,
 }
 
 #[derive(Validate)]
@@ -66,6 +68,7 @@ pub(super) fn validate(
     let saved = history(&root)?;
     if &saved.scope != scope
         || saved.root.folds != folds
+        || !scope.matches_task_source(folds, saved.root.task_source.as_ref())
         || origin
             .is_some_and(|(model, provider)| saved.model != model || saved.provider != provider)
     {

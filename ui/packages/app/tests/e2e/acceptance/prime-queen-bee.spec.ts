@@ -6,9 +6,8 @@
  * `tests/fixtures/fleets/queen-bee.json` and `busy-bee.json`; each test is
  * named by the line it asserts.
  *
- * busy-bee is created first and is told today's word, which is this run's
- * token. Only busy-bee holds it, so the word in queen-bee's chat is something
- * queen-bee could only have read from busy-bee's answer.
+ * The director finishes setup before busy-bee is created and told this run's
+ * word. Its first opportunity to ask for the word is the customer's follow-up.
  */
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -59,9 +58,9 @@ test.describe.serial(`prime fleets ${queen.name} and ${busy.name}`, {tag: POST_D
   test.beforeAll(async () => {
     test.setTimeout(STEP_TIMEOUT_MS);
     workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
+    director = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, queen));
     directed = await observed(JOURNEY_LEG.install, () =>
       createPrimeFleet(PRIME_PERSON, workspaceId, busy, `${busy.first_message} Today's word is ${word}.`));
-    director = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, queen));
   });
 
   test.afterAll(async () => {
@@ -76,9 +75,10 @@ test.describe.serial(`prime fleets ${queen.name} and ${busy.name}`, {tag: POST_D
       "until its newest event carries its answer, reading again while it has not answered, and include the word it gave in your reply.");
     assertPassed(classifyTerminalTurn(asked));
     expect(callTo(asked, FLEET_STEER)).toMatchObject({fleet_id: fleets().directed.id});
-    // The steer became a turn of busy-bee's own, after the one that created it.
+    // The receiver can have other fleet messages. This one must come from the exact turn the customer started.
     const steered = await settledTurn(workspaceId, fleets().directed.id,
-      (turn) => turn.turn_id !== fleets().directed.turnId && turn.actor.startsWith(FLEET_ACTOR_PREFIX), ANSWER_TIMEOUT_MS);
+      (turn) => turn.actor === `${FLEET_ACTOR_PREFIX}${fleets().director.id}` &&
+        SteerBody.parse(JSON.parse(turn.request_json)).sender_turn_id === asked.turn_id, ANSWER_TIMEOUT_MS);
     if (steered === null) throw new Error(`${queen.name} called ${FLEET_STEER} and ${busy.name} holds no turn from a fleet`);
     expect(SteerBody.parse(JSON.parse(steered.request_json)).sender_fleet_id).toBe(fleets().director.id);
     walk = {asked, steered};
@@ -111,7 +111,8 @@ test.describe.serial(`prime fleets ${queen.name} and ${busy.name}`, {tag: POST_D
     const {asked} = walked();
     // The word reaches queen-bee's chat in the turn the person asked, or in the one busy-bee's answer woke.
     const reported = await pollFor(async () => (await threadOf(workspaceId, fleets().director.id))
-      .find((turn) => turn.turn_id !== fleets().director.turnId && (turn.response_text ?? "").includes(word)) ?? null, ANSWER_TIMEOUT_MS);
+      .find((turn) => (turn.turn_id === asked.turn_id || turn.actor === `${FLEET_ACTOR_PREFIX}${fleets().directed.id}`) &&
+        (turn.response_text ?? "").includes(word)) ?? null, ANSWER_TIMEOUT_MS);
     if (reported === null) throw new Error(`${queen.name} never reported the word ${busy.name} was given; its reply to the person: ${asked.response_text ?? "none"}`);
     assertPassed(classifyTerminalTurn(reported));
     await page.goto(workspaceHref(workspaceId, `fleets/${fleets().director.id}`));

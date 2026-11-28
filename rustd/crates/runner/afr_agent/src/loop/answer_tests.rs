@@ -6,7 +6,7 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
-use af_wire::run::{CheckpointOperationId, RunPayload, TurnResume, TurnWorkspace};
+use af_wire::run::{CheckpointOperationId, RunPayload, Turn, TurnResume, TurnWorkspace};
 use af_wire::turn::TurnKind;
 use guffbolt::{Call, Message, Replay};
 use tokio_util::sync::CancellationToken;
@@ -100,6 +100,44 @@ async fn a_fresh_answering_run_sends_the_answer_once_as_its_message() {
     let (messages, count) = first_messages(&script);
     assert_eq!(count, 1, "{messages:?}");
     assert_eq!(messages.last(), Some(&Message::User(ANSWER.to_owned())));
+}
+
+/// Both decisions reach the model beside the original instructions even when no checkpoint exists.
+#[tokio::test]
+async fn a_checkpoint_free_credential_decision_keeps_the_persons_request() {
+    let request = "Ask for Sentry. Reply HELD 52 if approved or SKIPPED 52 if denied.";
+    let waiting = "Waiting for access to Sentry.";
+    for decision in ["approved", "denied"] {
+        let mut run = answering();
+        run.event.request_json = serde_json::json!({"asked_turn_id": id(3).0, "message": decision})
+            .to_string()
+            .into();
+        run.history.push(Turn {
+            sequence: 1,
+            actor: "steer:person".into(),
+            event_type: Some(TurnKind::Chat),
+            message: request.into(),
+            images: Vec::new(),
+            calls: Vec::new(),
+            answer: waiting.into(),
+        });
+        let script = Script::new([vec![say("acknowledged")]]);
+        let (_output, _frames) =
+            drive(&engine(vec![], &script), &run, &CancellationToken::new()).await;
+        let (messages, _) = first_messages(&script);
+        assert_eq!(
+            messages,
+            vec![
+                Message::User(request.to_owned()),
+                Message::Assistant {
+                    text: waiting.to_owned(),
+                    calls: Vec::new(),
+                    replay: Replay::default()
+                },
+                Message::User(decision.to_owned()),
+            ]
+        );
+    }
 }
 
 // Value: an answer that resumes the asking run's checkpoint is the asking

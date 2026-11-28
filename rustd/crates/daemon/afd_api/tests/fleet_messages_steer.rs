@@ -17,6 +17,7 @@ use crate::harness::{code_of, field_of};
 
 use af_core::error_code;
 use afd_auth::scope::{Scope, ScopeSet};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http::{Method, StatusCode};
 
 use self::harness::{Fleet, OWNED_WORKSPACE};
@@ -74,6 +75,10 @@ fn steer_with(operation_id: &str, message: &str) -> String {
     serde_json::json!({ "message": message, "operation_id": operation_id }).to_string()
 }
 
+/// One red PNG pixel. The text endpoint accepts the original bytes as an attachment.
+const RED_PIXEL: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+
 /// A steer with nothing in it is refused before the parser runs.
 #[tokio::test]
 async fn a_steer_that_carries_no_body_is_refused() {
@@ -102,6 +107,64 @@ async fn a_body_that_is_not_a_message_is_refused() {
             "{body}: an unreadable body is a bad request"
         );
     }
+}
+
+#[tokio::test]
+async fn a_message_image_past_the_wire_bounds_is_refused() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut png = STANDARD.decode(RED_PIXEL)?;
+    png.resize(6 * 1024 * 1024, 0);
+    let oversized_base64 = STANDARD.encode(png);
+    for (media_type, data) in [
+        ("image/png", oversized_base64.as_str()),
+        ("image/tiff", "SUkqAA=="),
+        ("image/png", "iVBORw0KGgo="),
+    ] {
+        let body = serde_json::json!({
+            "message": "What colour is this?",
+            "images": [{"media_type": media_type, "data": data}],
+        })
+        .to_string();
+        let response = steering(&body).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            code_of(response).await,
+            error_code::MESSAGE_IMAGE_INVALID.as_str()
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_image_requires_standard_base64() {
+    let body = serde_json::json!({
+        "message": "Describe the attachment",
+        "images": [{"media_type": "image/png", "data": "___="}],
+    });
+    let response = steering(&body.to_string()).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        field_of(response, "detail").await,
+        "Image data must be standard base64"
+    );
+}
+
+#[tokio::test]
+async fn a_message_with_images_must_fit_the_assignment_frame()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Five images, each below 5 MiB, yield 30 MiB of base64 before the JSON
+    // envelope. The HTTP request fits but the runner frame needs its control data.
+    let mut png = STANDARD.decode(RED_PIXEL)?;
+    png.resize(9 * 1024 * 1024 / 2, 0);
+    let image = serde_json::json!({"media_type": "image/png", "data": STANDARD.encode(png)});
+    let body = serde_json::json!({"message": "Compare the pictures", "images": vec![image; 5]});
+    let response = steering(&body.to_string()).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        field_of(response, "detail").await,
+        "The message and its images exceed the runner frame allowance"
+    );
+    Ok(())
 }
 
 /// An empty message is refused, and is told apart from an empty body.

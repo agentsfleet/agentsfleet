@@ -89,6 +89,7 @@ async fn a_runner_on_another_protocol_version_is_refused() {
     for version in [
         "agentsfleet.runner.v2",
         "agentsfleet.runner.v3",
+        "agentsfleet.runner.v7",
         "agentsfleet.runner.v9",
     ] {
         let response = Session::opening(&router, &enrolled.token, version).await;

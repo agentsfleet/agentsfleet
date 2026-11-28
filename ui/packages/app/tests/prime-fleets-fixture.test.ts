@@ -27,6 +27,18 @@ describe("the prime set", () => {
     }
   });
 
+  it("keeps task setup outside the memory objective the task's verifier reads", () => {
+    const mule = primeFleet(PRIME_FLEET.stubbornMule);
+    expect(mule.first_message).toContain("task_start");
+    expect(mule.first_message).toContain("api_only");
+    expect(mule.first_message).toContain("one completion check");
+    const objective = entry(mule, mule.follow_ups, 0, "task objective");
+    expect(objective).toContain("Keep working until");
+    expect(objective).toContain("count-to-three");
+    expect(objective).toMatch(/read .*verify/iu);
+    expect(objective).not.toMatch(/task_start|api_only|completion (check|statement)|start a task/iu);
+  });
+
   it("has one journey spec per fleet, named for it", () => {
     const specs = readdirSync(ACCEPTANCE_DIR).filter((file) => file.startsWith("prime-")).toSorted();
     const expected = Object.values(PRIME_FLEET).filter((name) => !WITHOUT_OWN_JOURNEY.includes(name))

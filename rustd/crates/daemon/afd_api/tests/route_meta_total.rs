@@ -132,6 +132,9 @@ const FLEET_SELF_SERVICE_ADDITIONS: usize = 5;
 /// A platform operator's rotation of one workspace's checkpoint key.
 const CHECKPOINT_KEY_ADDITIONS: usize = 1;
 
+/// Fenced searches and page extracts through platform web vendors.
+const RUN_WEB_ADDITIONS: usize = 2;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -147,6 +150,7 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + STOP_ADDITIONS
     + FLEET_SELF_SERVICE_ADDITIONS
     + CHECKPOINT_KEY_ADDITIONS
+    + RUN_WEB_ADDITIONS
     - RETIRED_WEBHOOK_ROUTES
     - RETIRED_RUNNER_HTTP_ROUTES
     - RETIRED_CATALOGUE_ROUTES

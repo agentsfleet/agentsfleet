@@ -52,10 +52,41 @@ pub(crate) async fn assess(
         if statements_hold(&task.questions, answers, assignment.goal.statement_min_bps) {
             DurableTaskDisposition::Complete
         } else {
-            let Some(DecisionAnswer::Choice { choice: next, .. }) = answers.get("next_action")
+            let Some(DecisionAnswer::Choice {
+                choice: next,
+                confidence,
+                probabilities,
+            }) = answers.get("next_action")
             else {
                 return Err(unavailable());
             };
+            // Native goals have one Noul per statement and a fixed next-action choice.
+            // Record the numerical reason even when no report can be authorized.
+            let lowest_statement_score = answers
+                .values()
+                .filter_map(|answer| match answer {
+                    DecisionAnswer::Noul { noul } => Some(*noul),
+                    _ => None,
+                })
+                .reduce(f64::min);
+            let next_action = match next.as_str() {
+                "CONTINUE" | "WAIT" | "DONE" | "BLOCKED" => next.as_str(),
+                _ => "unknown",
+            };
+            let event = "task_goal_statements_unmet";
+            let decision_call_id = evaluated.call_id.as_str();
+            let statement_min_bps = assignment.goal.statement_min_bps;
+            let next_action_confidence = *confidence;
+            let next_action_probability = probabilities.get(next).copied();
+            tracing::info!(
+                event,
+                decision_call_id,
+                lowest_statement_score,
+                statement_min_bps,
+                next_action,
+                next_action_confidence,
+                next_action_probability,
+            );
             let (disposition, threshold) = match next.as_str() {
                 "WAIT" => (DurableTaskDisposition::Waiting, assignment.goal.wait),
                 "CONTINUE" => (
