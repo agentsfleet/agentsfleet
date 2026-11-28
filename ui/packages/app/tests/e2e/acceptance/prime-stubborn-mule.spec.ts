@@ -52,7 +52,13 @@ const TaskSchema = z.object({context: z.object({
   usage: z.object({runs: z.number().int(), decision_calls: z.number().int()}),
 })});
 /** `task_start`'s statements, as the fleet's model wrote them. */
-const StartedSchema = z.object({source_turn_id: z.uuidv7().nullish(), statements: z.array(z.object({id: z.string().min(1), question: z.string().min(1), criteria: Criteria})).length(1)});
+const StartedSchema = z.object({
+  source_turn_id: z.uuidv7().nullish(),
+  statements: z.array(z.object({
+    id: z.string().min(1), question: z.string().min(1),
+    yes: z.string().min(1), no: z.string().min(1),
+  })).length(1),
+});
 
 /** The completion checks a turn's run recorded. */
 function goalChecks(turn: TurnDetail): string[] {
@@ -110,7 +116,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(stored).toBe(objective);
     expect(questions).toEqual(task().statements.map((statement) => ({
       name: `${GOAL_QUESTION_PREFIX}${statement.id}`,
-      question: {instructions: statement.question, criteria: statement.criteria},
+      question: {instructions: statement.question, criteria: {true: statement.yes, false: statement.no}},
     })));
   });
 
