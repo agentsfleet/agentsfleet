@@ -29,7 +29,7 @@ impl Harness<'_, '_> {
         assigned.retain(|folded| folded.sequence > self.folded_through);
         if let Some(last) = assigned.iter().max_by_key(|folded| folded.sequence) {
             self.folded_through = last.sequence;
-            *shared.run.task_source.lock().await = Some(afr_tools::TaskSource {
+            *shared.run.task_source.lock().await = Some(af_wire::run::TaskSource {
                 turn_id: last.turn_id.clone(),
                 bytes: last.text.len(),
             });

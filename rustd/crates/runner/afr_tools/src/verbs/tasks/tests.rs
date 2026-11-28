@@ -125,7 +125,7 @@ async fn task_start_without_a_span_takes_the_whole_newest_message() {
     let verbs = RecordingVerbs::answering(Ok(String::new()), Ok(true))
         .binding(Ok(answered(DurableTaskInputAction::NewWork, false)));
     let run = run_with(&verbs);
-    *run.task_source.lock().await = Some(crate::TaskSource {
+    *run.task_source.lock().await = Some(af_wire::run::TaskSource {
         turn_id: SOURCE.to_owned(),
         bytes: "Fix café".len(),
     });

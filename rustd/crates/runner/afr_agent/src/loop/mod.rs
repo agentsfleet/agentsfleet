@@ -156,7 +156,7 @@ impl AgentEngine for Loop {
             && event.actor != "steer:api"
             && !event.actor.starts_with("fleet:");
         let initial =
-            (chat_person || event.actor.starts_with("slack:")).then(|| afr_tools::TaskSource {
+            (chat_person || event.actor.starts_with("slack:")).then(|| af_wire::run::TaskSource {
                 turn_id: event.turn_id.to_string(),
                 bytes: af_wire::turn::message_of(&event.request_json).len(),
             });
