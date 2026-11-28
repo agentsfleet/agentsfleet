@@ -88,6 +88,49 @@ fn a_root_cannot_silently_advance_only_its_fold_cursor() -> crate::Result<()> {
 }
 
 #[test]
+fn a_folded_task_source_is_accepted_with_its_exact_fold_proof()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scope = scope();
+    let folds = [FoldRef {
+        turn_id: CheckpointOperationId(OTHER.into()),
+        sequence: 3,
+    }];
+    let mut history: serde_json::Value = serde_json::from_str(&saved(&scope, &folds).history)?;
+    history
+        .get_mut("root")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("fixture missing its root object")?
+        .insert("task_source".into(), json!({"turn_id": OTHER, "bytes": 27}));
+    let bytes = TurnPrivateRoot {
+        history: history.to_string(),
+    };
+    root::validate(&bytes, &scope, &folds, None)?;
+    assert!(
+        root::validate(&bytes, &scope, &[], None)
+            .is_err_and(|fault| fault.code() == error_code::RUN_CHECKPOINT_INCOMPATIBLE)
+    );
+    for invalid in [
+        json!({"turn_id": ID, "bytes": 27}),
+        json!({"turn_id": "01900000-0000-7000-8000-000000000003", "bytes": 27}),
+        json!({"turn_id": "broken", "bytes": 27}),
+        json!({"turn_id": OTHER, "bytes": af_wire::protocol::MESSAGE_BYTES_MAX + 1}),
+        json!({"turn_id": OTHER, "bytes": 27, "extra": true}),
+    ] {
+        *history
+            .pointer_mut("/root/task_source")
+            .ok_or("fixture missing its task source")? = invalid;
+        let bytes = TurnPrivateRoot {
+            history: history.to_string(),
+        };
+        assert!(
+            root::validate(&bytes, &scope, &folds, None)
+                .is_err_and(|fault| fault.code() == error_code::RUN_CHECKPOINT_INCOMPATIBLE)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_corrupt_root_keeps_its_cause_and_hides_its_contents() {
     let bytes = TurnPrivateRoot {
         history: "private broken saved text".to_owned(),

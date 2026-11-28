@@ -3,7 +3,8 @@ import { happyBilling, mockFetchBilling } from "./harness";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { fetchMock, authMock as auth } from "../helpers/dashboard-mocks";
+import { fetchMock, authMock as auth, listTenantWorkspacesCached } from "../helpers/dashboard-mocks";
+import Page from "../../app/(entry)/w/[workspaceId]/fleets/page";
 
 describe("fleets routes — list and loading", () => {
   it("loading.tsx provides a common accessible page loader", async () => {
@@ -16,24 +17,42 @@ describe("fleets routes — list and loading", () => {
 
   it("fleets list page redirects to /sign-in when no token", async () => {
     auth.mockResolvedValueOnce({ getToken: vi.fn().mockResolvedValue(null) });
-    const { default: Page } =
-      await import("../../app/(dashboard)/w/[workspaceId]/fleets/page");
     await expect(
       Page({ params: Promise.resolve({ workspaceId: "ws_1" }) }),
     ).rejects.toThrow("redirect:/sign-in");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(listTenantWorkspacesCached).not.toHaveBeenCalled();
   });
 
   it("opens the first conversation returned for this workspace", async () => {
     mockFetchBilling(happyBilling);
-    const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/page");
     await expect(Page({params: Promise.resolve({workspaceId: "ws_1"})})).rejects.toThrow(`redirect:/w/ws_1/fleets/${FLEET_ID}`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(listTenantWorkspacesCached).not.toHaveBeenCalled();
   });
 
   it("opens New fleet when the workspace has no fleets", async () => {
     fetchMock.mockResolvedValue(response({items: [], next_cursor: null, total: null}));
-    const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/page");
     await expect(Page({params: Promise.resolve({workspaceId: "ws_1"})})).rejects.toThrow("redirect:/w/ws_1/fleets/new");
+    expect(listTenantWorkspacesCached).not.toHaveBeenCalled();
+  });
+
+  it("renders not-found for a refused workspace missing from the signed-in person's list", async () => {
+    fetchMock.mockResolvedValueOnce(response({detail: "Workspace access denied"}, 403));
+    listTenantWorkspacesCached.mockResolvedValueOnce({items: [{id: "ws_other"}]});
+    await expect(Page({params: Promise.resolve({workspaceId: "ws_1"})})).rejects.toThrow("notFound");
+  });
+
+  it("preserves a fleet read error for a workspace the person owns", async () => {
+    fetchMock.mockResolvedValueOnce(response({detail: "Fleet read scope required"}, 403));
+    listTenantWorkspacesCached.mockResolvedValueOnce({items: [{id: "ws_1"}]});
+    await expect(Page({params: Promise.resolve({workspaceId: "ws_1"})})).rejects.toThrow("Fleet read scope required");
+  });
+
+  it("preserves the original read error if workspace membership cannot be confirmed", async () => {
+    fetchMock.mockResolvedValueOnce(response({detail: "Fleet read scope required"}, 403));
+    listTenantWorkspacesCached.mockRejectedValueOnce(new Error("Workspace list unavailable"));
+    await expect(Page({params: Promise.resolve({workspaceId: "ws_1"})})).rejects.toThrow("Fleet read scope required");
   });
 });
 

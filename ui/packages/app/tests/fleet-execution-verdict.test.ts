@@ -154,6 +154,7 @@ describe("probe messages", () => {
   it("keep a fixture fleet's own words and add the token its reply must end with", () => {
     const sent = tokenMessage("Say hello to the team.", "tok-8");
     expect(sent.startsWith("Say hello to the team. ")).toBe(true);
+    expect(sent).toContain("For this message only");
     expect(sent).toContain("tok-8");
     expect(sent).not.toContain(probeReply("tok-8"));
   });

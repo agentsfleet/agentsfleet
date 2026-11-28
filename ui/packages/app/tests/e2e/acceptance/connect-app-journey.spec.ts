@@ -54,7 +54,7 @@ test.describe("connect an app", () => {
     await ensureConnectorHandle(FIXTURE_KEY.regular, workspaceId);
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto(workspaceHref(workspaceId, "integrations"));
-    const row = page.getByTestId("integration-linear");
+    const row = page.getByRole("main").getByTestId("integration-linear");
     await expect(row).toContainText("Connected");
     await row.getByRole("button", { name: `Disconnect ${PROVIDER}`, exact: true }).click();
     const connect = row.getByRole("button", { name: `Connect ${PROVIDER}`, exact: true });
@@ -98,7 +98,7 @@ test.describe("connect Slack", () => {
     test.skip((await slackEntry(workspaceId)).configured, "this deployment configures the Slack app; the configured journey runs instead");
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto(workspaceHref(workspaceId, "integrations"));
-    const row = page.getByTestId("integration-slack");
+    const row = page.getByRole("main").getByTestId("integration-slack");
     await expect(row).toContainText(SLACK);
     await expect(row).toContainText("Requires platform setup");
     await expect(row.getByRole("button", { name: `Connect ${SLACK}`, exact: true })).toHaveCount(0);
@@ -120,7 +120,7 @@ test.describe("connect Slack", () => {
     await ensureConnectorHandle(FIXTURE_KEY.regular, workspaceId, SLACK_HANDLE);
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto(workspaceHref(workspaceId, "integrations"));
-    const row = page.getByTestId("integration-slack");
+    const row = page.getByRole("main").getByTestId("integration-slack");
     // Slack labels its connection with the team it landed on.
     await expect(row).toContainText(`Connected · ${SLACK_TEAM_NAME}`);
 

@@ -1,0 +1,16 @@
+{
+  "name": "curious-otter",
+  "journey": "public-web",
+  "about": "Finds a primary source, reads it and cites the page that answers the person's question.",
+  "first_message": "You research public documentation. When I ask you to open the first search result, use web_search to find it, then call web_fetch on its URL and cite what that page says. For now, acknowledge in one sentence and wait for my question.",
+  "follow_ups": [
+    "Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read."
+  ],
+  "remembers": [],
+  "asks_for": [],
+  "wakes_on": [],
+  "steers": [],
+  "proves": [
+    "On a public fleet, the answer cites the first page it searched and read, the reloaded dashboard shows the sources, and the run reserves one search and one extract."
+  ]
+}

@@ -70,6 +70,8 @@ fn should_allow_nothing_by_an_entry_no_host_can_be_read_from() {
         "https://",
         "https://example.com:port",
         "https://[2606:4700:4700::1001",
+        "https://.",
+        "example.com..",
         "billing.example.net",
     ];
 

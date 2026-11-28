@@ -4,6 +4,9 @@ import { chmod, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
+import { createHash } from "node:crypto";
+import { checkpointKeys, checkpointToml, configureCiCheckpoints } from "./ci-checkpoints";
+import { configureWebVendors } from "./bootstrap-vault";
 import { configureConnector, configureDecisions, configureModel, configureScheduler, configureSigning, enroll, localTarget, persistWorkspace, platformSession, privateFile } from "./bootstrap";
 
 type BootstrapRequest = Parameters<typeof enroll>[0];
@@ -34,7 +37,7 @@ const SLACK_NAMES = SLACK_FIELDS.map((field) => `LOCAL_SLACK_${field.toUpperCase
 const APP_NAMES = [...GITHUB_NAMES, ...LINEAR_NAMES, ...SLACK_NAMES];
 const CONNECTOR_ENV = [...APP_NAMES, "ACCEPTANCE_LOCAL_CONNECTOR_VAULT", "TYPESAFE_API_KEY"];
 const BOOTSTRAP_ENV = [...CONNECTOR_ENV, "NEXT_PUBLIC_API_URL", "LOCAL_ACCEPTANCE_API", "LOCAL_ACCEPTANCE_NAMESPACE",
-  "CLERK_SECRET_KEY", "CLERK_WEBHOOK_SECRET", "ANTHROPIC_API_KEY"];
+  "CLERK_SECRET_KEY", "CLERK_WEBHOOK_SECRET", "ANTHROPIC_API_KEY", "PARALLEL_API_KEY", "EXA_API_KEY"];
 const DECISION_ID = "01900000-0000-7000-8000-0000000000d1";
 const MODELS_PATH = "/v1/admin/models";
 const PLATFORM_KEYS_PATH = "/v1/admin/platform-keys";
@@ -147,6 +150,102 @@ describe("acceptance environment file", () => {
 });
 
 describe("daemon environment file", () => {
+  test("web keys reach bootstrap alone even when sourced from the machine environment", () => {
+    const commands = [
+      "set -euo pipefail", 'source "$1/deploy/local/bootstrap.sh"',
+      'DEV_ROOT="$1"; LOCAL_ACCEPTANCE_STATE="$2"; LOCAL_DEV_ENV_FILE="$2/bootstrap.env"',
+      'touch "$LOCAL_DEV_ENV_FILE"; DEV_URL=http://127.0.0.1; DEV_ID=wt_fixture',
+      'LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT=5342',
+      'parallel_bootstrap_key=fixture_parallel; exa_bootstrap_key=fixture_exa',
+      'bun() { [[ "$PARALLEL_API_KEY" == "$parallel_bootstrap_key" && "$EXA_API_KEY" == "$exa_bootstrap_key" ]]; }',
+      'acceptance_platform',
+      'acceptance_daemon_environment',
+      'export PARALLEL_API_KEY=fixture_parallel EXA_API_KEY=fixture_exa',
+      'source "$LOCAL_ACCEPTANCE_STATE/daemon.env"',
+      '[[ -z "${PARALLEL_API_KEY+x}" && -z "${EXA_API_KEY+x}" ]]',
+    ].join("\n");
+    const result = Bun.spawnSync(["bash", "-c", commands, "--", ROOT, root], {
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: SHELL_TIMEOUT_MS,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.length).toBe(0);
+    expect(result.stderr.length).toBe(0);
+    expect(readFileSync(join(root, "daemon.env"), "utf8")).not.toContain("fixture_parallel");
+  });
+});
+
+describe("hosted task checkpoints", () => {
+  const vault = "test-dev-vault";
+  const account = "a".repeat(32);
+  const storage = {endpoint: `https://${account}.r2.cloudflarestorage.com`, bucket: "test-ci", credential_name: "cloudflare-r2-ci"};
+
+  test("the platform workspace owns the access pair while the daemon TOML contains only its location", async () => {
+    const key = crypto.randomUUID();
+    const secret = crypto.randomUUID();
+    const fields: Record<string, string> = {"account-id": account, bucket: storage.bucket, "access-key-id": key, "secret-access-key": secret};
+    const bags = new Map<string, unknown>();
+    const reads: string[] = [];
+    const op = async ([command, option, ref]: string[]) => {
+      expect([command, option]).toEqual(["read", "--no-newline"]);
+      const prefix = `op://${vault}/cloudflare-r2-ci/`;
+      expect(ref?.startsWith(prefix)).toBe(true);
+      const name = (ref ?? "").slice(prefix.length);
+      reads.push(name);
+      return fields[name] ?? "";
+    };
+    const request = fakeRequest((method, path, body) => {
+      expect(path).toBe(SECRETS_PATH);
+      if (method === "GET") return {secrets: [...bags.keys()].map(name => ({name}))};
+      expect(method).toBe("POST");
+      const bag = SECRET_BAG.parse(body);
+      bags.set(bag.name, bag.data);
+      return {};
+    });
+    await expect(configureCiCheckpoints(request, FIXTURE_WORKSPACE, "another", op, vault)).rejects.toThrow(/platform workspace/);
+    expect(reads).toEqual([]);
+    const config = checkpointToml(await configureCiCheckpoints(request, FIXTURE_WORKSPACE, undefined, op, vault));
+    expect(Bun.TOML.parse(config)).toEqual({checkpoint: {storage}});
+    expect(config).not.toContain(key);
+    expect(config).not.toContain(secret);
+    expect(bags.get(storage.credential_name)).toEqual({access_key_id: key, secret_access_key: secret});
+    await configureCiCheckpoints(request, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE, op, vault);
+    expect(reads).toEqual(["account-id", "bucket", "access-key-id", "secret-access-key", "account-id", "bucket"]);
+  });
+
+  test("the daemon loads hosted storage only on the restart after the vault has been seeded", async () => {
+    const config = join(root, "ci-checkpoints.toml");
+    await writeFile(join(root, "bootstrap.env"), "");
+    const shell = [
+      "set -euo pipefail", 'source "$1/deploy/local/bootstrap.sh"',
+      'LOCAL_ACCEPTANCE_STATE="$2"; LOCAL_DEV_ENV_FILE="$2/bootstrap.env"; LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT=5342',
+      'unset AGENTSFLEET_CONFIG_FILE; ACCEPTANCE_CI_CHECKPOINT_VAULT=test-dev-vault',
+      'acceptance_daemon_environment',
+      // dev_load_environment sources this file with automatic export on each launch.
+      'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
+      '[[ -z "${AGENTSFLEET_CONFIG_FILE:-}" ]]',
+      'mv "$3" "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"',
+      'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
+      "bash -c 'test -r \"$AGENTSFLEET_CONFIG_FILE\"'",
+      'printf "%s" "$AGENTSFLEET_CONFIG_FILE"',
+    ].join("\n");
+    const pending = join(root, "pending.toml");
+    await writeFile(pending, checkpointToml(storage));
+    const result = Bun.spawnSync(["bash", "-c", shell, "--", ROOT, root, pending], {
+      stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: SHELL_TIMEOUT_MS,
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe(config);
+    expect(Bun.TOML.parse(await readFile(config, "utf8"))).toEqual({checkpoint: {storage}});
+  });
+
+  test("cleanup names exact objects from this job and refuses malformed IDs and different buckets", () => {
+    const row = {workspace_id: Bun.randomUUIDv7(), identity_id: Bun.randomUUIDv7(), object_id: Bun.randomUUIDv7(),
+      bucket_reference: createHash("sha256").update(`${storage.endpoint}/${storage.bucket}`).digest("hex")};
+    expect(checkpointKeys([row], storage)).toEqual([`workspaces/${row.workspace_id}/repositories/${row.identity_id}/objects/${row.object_id}`]);
+    expect(checkpointKeys([], storage)).toEqual([]);
+    expect(() => checkpointKeys([{...row, object_id: "../"}], storage)).toThrow();
+    expect(() => checkpointKeys([row, {...row, bucket_reference: "another"}], storage)).toThrow(/another bucket/);
+  });
 });
 
 describe("local target", () => {
@@ -529,5 +628,77 @@ describe("platform model", () => {
     delete process.env.ANTHROPIC_API_KEY;
     await expect(configureModel(fakeRequest(() => expect.unreachable("no key, no request")), FIXTURE_WORKSPACE, []))
       .rejects.toThrow(/ANTHROPIC_API_KEY/);
+  });
+});
+
+describe("platform web vendor keys", () => {
+  const bags = new Map<string, Record<string, string>>();
+  const noOp = () => expect.unreachable("1Password must not be read");
+  const request = fakeRequest((method, path, body) => {
+    expect(path).toBe(SECRETS_PATH);
+    if (method === "GET") return {secrets: [...bags.keys()].map(name => ({name}))};
+    expect(method).toBe("POST");
+    const bag = SECRET_BAG.parse(body);
+    expect(bags.has(bag.name)).toBe(false);
+    bags.set(bag.name, bag.data);
+    return {};
+  });
+  beforeEach(() => {
+    bags.clear();
+    delete process.env.PARALLEL_API_KEY;
+    delete process.env.EXA_API_KEY;
+    delete process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT;
+  });
+
+  test("seeds only the platform workspace and keeps the first keys on a retry", async () => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    process.env.PARALLEL_API_KEY = first;
+    await configureWebVendors(request, FIXTURE_WORKSPACE, noOp);
+    expect([...bags]).toEqual([["parallel", {api_key: first}]]);
+    delete process.env.PARALLEL_API_KEY;
+    process.env.EXA_API_KEY = second;
+    await configureWebVendors(request, FIXTURE_WORKSPACE, noOp, FIXTURE_WORKSPACE);
+    expect([...bags]).toEqual([["parallel", {api_key: first}], ["exa", {api_key: second}]]);
+    process.env.PARALLEL_API_KEY = crypto.randomUUID();
+    process.env.EXA_API_KEY = crypto.randomUUID();
+    await configureWebVendors(request, FIXTURE_WORKSPACE, noOp, FIXTURE_WORKSPACE);
+    expect(bags.get("parallel")).toEqual({api_key: first});
+    expect(bags.get("exa")).toEqual({api_key: second});
+  });
+
+  test("on-demand acceptance reads missing vendor bags from the configured development vault", async () => {
+    process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT = "ZMB_CD_DEV";
+    const calls: string[][] = [];
+    const read = async (args: string[]) => {
+      calls.push(args);
+      return `fixture-key-${calls.length}`;
+    };
+    await configureWebVendors(request, FIXTURE_WORKSPACE, read);
+    expect(calls).toEqual([
+      ["read", "--no-newline", "op://ZMB_CD_DEV/parallel/credential"],
+      ["read", "--no-newline", "op://ZMB_CD_DEV/exa/credential"],
+    ]);
+    expect([...bags]).toEqual([["parallel", {api_key: "fixture-key-1"}], ["exa", {api_key: "fixture-key-2"}]]);
+    await configureWebVendors(request, FIXTURE_WORKSPACE, noOp, FIXTURE_WORKSPACE);
+  });
+
+  test("a supplied key takes precedence and an empty vault field leaves its bag uncreated", async () => {
+    process.env.PARALLEL_API_KEY = crypto.randomUUID();
+    process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT = "configured-vault";
+    const readEmpty = async (args: string[]) => {
+      expect(args).toEqual(["read", "--no-newline", "op://configured-vault/exa/credential"]);
+      return "";
+    };
+    await expect(configureWebVendors(request, FIXTURE_WORKSPACE, readEmpty)).rejects.toThrow(/EXA_API_KEY/);
+    expect([...bags]).toEqual([["parallel", {api_key: process.env.PARALLEL_API_KEY}]]);
+  });
+
+  test("a fresh platform workspace requires Parallel and a different fixture receives neither key", async () => {
+    process.env.EXA_API_KEY = crypto.randomUUID();
+    await expect(configureWebVendors(request, FIXTURE_WORKSPACE, noOp)).rejects.toThrow(/PARALLEL_API_KEY/);
+    expect(bags.size).toBe(0);
+    await configureWebVendors(fakeRequest(() => expect.unreachable("another workspace must receive no read or write")),
+      FIXTURE_WORKSPACE, noOp, "operator-workspace");
   });
 });

@@ -88,6 +88,11 @@ impl TurnSnapshot {
     ) -> Result<Self> {
         root.check()?;
         let scope = scope(run, workspace)?;
+        if !scope.matches_task_source(&root.folds, root.task_source.as_ref()) {
+            return Err(recovery_invalid(
+                "ordinary task source differs from its latest input",
+            ));
+        }
         if let Some(previous) = &previous {
             previous.validate()?;
             if previous.scope != scope {
@@ -153,9 +158,12 @@ impl TurnRecovery {
             .map_err(|source| recovery_source("ordinary private history", source))?;
         history.validate()?;
         history.root.check()?;
-        if history.scope != scope || history.root.folds != self.adopted {
+        if history.scope != scope
+            || history.root.folds != self.adopted
+            || !scope.matches_task_source(&self.adopted, history.root.task_source.as_ref())
+        {
             return Err(recovery_invalid(
-                "ordinary restore has a different scope or adopted input membership",
+                "ordinary restore has a different scope, adopted input membership or task source",
             ));
         }
         history.root.scrub(

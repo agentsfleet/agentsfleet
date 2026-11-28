@@ -27,6 +27,9 @@ const REVIEWER: &str = "fixture:person";
 /// What a run that asked for access says as it ends.
 const ASKED: &str = "I asked for access to Sentry.";
 
+/// The person's instructions that still apply after the card is answered.
+const REQUEST: &str = "Request access to Sentry. Reply HELD 52 if approved or SKIPPED 52 if denied. Send nothing to Sentry.";
+
 /// A fleet with one issued run, and what that run was delivered.
 pub(super) struct Live {
     pub(super) ready: Ready,
@@ -37,7 +40,11 @@ pub(super) struct Live {
 
 impl Live {
     pub(super) async fn issue(fixtures: &Fixtures) -> Self {
-        let ready = ready(fixtures).await;
+        Self::with_request(fixtures, REQUEST_JSON).await
+    }
+
+    async fn with_request(fixtures: &Fixtures, request: &str) -> Self {
+        let ready = ready_with_request(fixtures, request).await;
         let default = seed_provider_resolution(fixtures, &ready.fleet).await;
         let workspace = workspace_of(fixtures, &ready.fleet).await;
         let payload = delivered(fixtures, &ready).await;
@@ -65,7 +72,9 @@ impl Live {
         let fence = self.payload.get("fencing_token").and_then(Value::as_u64);
         let request = AccessRequest {
             fencing_token: fence.expect("the run's fence"),
-            name: Cow::Owned(name.to_owned()),
+            name: Some(Cow::Owned(name.to_owned())),
+            host: None,
+            evidence: None,
             scope: scope.and_then(|scope| scope.as_object().cloned()),
         };
         let valid = garde::Unvalidated::new(request)
@@ -275,6 +284,33 @@ async fn a_request_access_raises_one_card_and_waits() {
     fixtures.cleanup().await;
 }
 
+/// The runner sees the person's request and its decision as distinct messages, even without a checkpoint.
+fn assert_credential_continuation(live: &Live, delivered: &Value, decision: &str) {
+    let bytes = serde_json::to_vec(delivered).expect("the delivered assignment encodes");
+    let resumed: af_wire::run::RunPayload<'_> =
+        serde_json::from_slice(&bytes).expect("runner assignment");
+    assert_eq!(resumed.turn_resume, None);
+    let [asking]: &[_; 1] = resumed
+        .history
+        .as_slice()
+        .try_into()
+        .expect("a credential decision carries exactly its asking turn");
+    assert_eq!(asking.message, REQUEST);
+    assert_eq!(asking.actor, ACTOR);
+    assert_eq!(asking.event_type, Some(af_wire::turn::TurnKind::Chat));
+    assert_eq!(
+        asking.calls,
+        Vec::new(),
+        "credential tool output is not replayed"
+    );
+    let answer = resumed
+        .event
+        .question_answer()
+        .expect("the card's decision");
+    assert_eq!(answer.asked_turn_id, live.ready.turn_id.as_str());
+    assert_eq!(answer.message, decision);
+}
+
 // Value: protects=Approve hands the fleet's next run the secret and its host,
 // and no other workspace secret; fails_when=the policy declares every vault
 // entry, or the approval writes no answer turn; seam=the card's resolve and a
@@ -283,7 +319,7 @@ async fn a_request_access_raises_one_card_and_waits() {
 #[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_approved_request_resumes_the_turn_with_the_secret() {
     let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
+    let live = Live::with_request(&fixtures, &json!({"message": REQUEST}).to_string()).await;
     assert_eq!(
         holds_sentry(&live.payload),
         (false, false),
@@ -310,6 +346,7 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
         "approved"
     );
     assert_eq!(answers, 1, "one answer turn resumes the fleet");
+    assert_credential_continuation(&live, &resumed, "approved");
     assert_eq!(holds_sentry(&resumed), (true, true));
     let declared = resumed
         .pointer("/policy/secrets_map")
@@ -326,7 +363,7 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
 #[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_denied_request_resumes_the_turn_without_access() {
     let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
+    let live = Live::with_request(&fixtures, &json!({"message": REQUEST}).to_string()).await;
     let gate = raised(&fixtures, &live).await;
 
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Denied).await;
@@ -340,5 +377,6 @@ async fn a_denied_request_resumes_the_turn_without_access() {
         "revoked"
     );
     assert_eq!(holds_sentry(&resumed), (false, false));
+    assert_credential_continuation(&live, &resumed, "denied");
     fixtures.cleanup().await;
 }

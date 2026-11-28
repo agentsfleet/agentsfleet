@@ -255,7 +255,7 @@ async fn expiring_slice_assesses_continuation_before_starting_another_action() -
 /// Do not call the production evidence builder: dropping or reordering a member must fail.
 fn canonical(repeats: usize) -> String {
     [
-        r#"{"answer":"","completed_group":[{"role":"assistant","text":"","calls":[{"name":"update_plan","arguments":{}}]},{"role":"tool","call_id":"plan","output":""#,
+        r#"{"answer":"","completed_group":[{"role":"assistant","text":"","calls":[{"call_id":"plan","name":"update_plan","arguments":{}}]},{"role":"tool","call_id":"plan","name":"update_plan","output":""#,
         &"evidence ".repeat(repeats),
         r#""}]}"#,
     ].concat()

@@ -24,5 +24,5 @@ export function probeReply(token: string): string {
  * the message gives it, and its reply ends with the one line a journey can find.
  */
 export function tokenMessage(message: string, token: string): string {
-  return `${message} End your reply with the word ${EXECUTION_REPLY_PREFIX}, a space, then the token ${token}.`;
+  return `${message} For this message only, end your reply with the word ${EXECUTION_REPLY_PREFIX}, a space, then the token ${token}.`;
 }
