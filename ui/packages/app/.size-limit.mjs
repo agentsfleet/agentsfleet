@@ -18,7 +18,7 @@ const AUTH_APP_PATH = "/(auth)/";
 const CONNECTOR_COMPLETION_APP_PATH = "/connectors/complete/page";
 const CLI_AUTH_APP_PATH = "/cli-auth/";
 const DASHBOARD_APP_PATH = "/(dashboard)/";
-const DASHBOARD_ENTRY_PAGE = "/(entry)/page";
+const DASHBOARD_ENTRY_APP_PATH = "/(entry)/";
 const PAGE_APP_PATH_SUFFIX = "/page";
 const FRAMEWORK_APP_PATH_PREFIX = "/_";
 const GZIP = true;
@@ -122,7 +122,7 @@ function routeClass(appPath) {
   if (appPath.startsWith(AUTH_APP_PATH)) return ROUTE_CLASS.auth;
   if (appPath === CONNECTOR_COMPLETION_APP_PATH) return ROUTE_CLASS.auth;
   if (appPath.startsWith(CLI_AUTH_APP_PATH)) return ROUTE_CLASS.cliAuth;
-  if (appPath === DASHBOARD_ENTRY_PAGE) return ROUTE_CLASS.dashboardEntry;
+  if (appPath.startsWith(DASHBOARD_ENTRY_APP_PATH)) return ROUTE_CLASS.dashboardEntry;
   if (appPath.startsWith(DASHBOARD_APP_PATH)) return ROUTE_CLASS.dashboard;
   return null;
 }
@@ -310,7 +310,7 @@ async function createConfig() {
     sizeCheck("authenticated dashboard shared", sharedFiles, BUDGETS.dashboardShared),
   ];
   for (const route of routes) {
-    // The entry can render the shell for onboarding and shares its incremental budget.
+    // Redirect pages share the dashboard incremental budget, including the onboarding shell.
     if (route.classification === ROUTE_CLASS.dashboard || route.classification === ROUTE_CLASS.dashboardEntry) {
       const files = union(frameworkFiles, route.files).filter(
         (file) => !sharedSet.has(file),

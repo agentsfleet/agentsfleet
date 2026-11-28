@@ -545,9 +545,10 @@ calls whatever backend `NEXT_PUBLIC_API_URL` names (`lib/api/client.ts`
 `API_ORIGIN` has no default and throws when it is unset), and dev streams React
 Server Components (RSC) uncompressed. The `route?_rsc=…` request is the App
 Router navigation payload, not the JSON API. The Clerk `/touch`+`/tokens` pair
-is Clerk Software Development Kit (SDK) session management doubled by StrictMode in dev. The fleet list already
-fetches fleets and billing in parallel and reads the workspace from the URL
-(`app/(dashboard)/w/[workspaceId]/fleets/page.tsx`). Measure a Vercel preview
+is Clerk Software Development Kit (SDK) session management doubled by StrictMode in dev.
+The fleet entry reads the first fleet for the workspace in the URL and redirects
+to its chat or the new composer. Only the destination renders the dashboard
+and loads the workspace list, balance and invitations. Measure a Vercel preview
 first; never optimize against dev numbers.
 
 ### Authenticated route bundle gate
