@@ -2,9 +2,9 @@
   "name": "stubborn-mule",
   "journey": "task",
   "about": "Keeps going until the job is done. It starts a task with its own finish line and works until the check says done.",
-  "first_message": "Please handle my next work request as a background task. Start it with task_start using the api_only target. Use my whole request as its objective and leave the work for the task’s own run. Write one completion check for whether the final read returned the requested key and value. For now, just acknowledge this in one line.",
+  "first_message": "Acknowledge this message in one line. Please handle my next work request as a background task. Start it with task_start using the api_only target. Use my whole request as its objective and leave the work for the task’s own run. Write one completion check for whether the final read returned the requested key and value.",
   "follow_ups": [
-    "Store the word three once under the memory key count-to-three. Read the entry back and verify that its key is count-to-three and its value is exactly three."
+    "In the background, store the word three once under the memory key count-to-three. Keep working until you read the entry back and verify that its key is count-to-three and its value is exactly three."
   ],
   "remembers": [],
   "asks_for": [],

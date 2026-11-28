@@ -33,6 +33,7 @@ describe("the prime set", () => {
     expect(mule.first_message).toContain("api_only");
     expect(mule.first_message).toContain("one completion check");
     const objective = entry(mule, mule.follow_ups, 0, "task objective");
+    expect(objective).toContain("Keep working until");
     expect(objective).toContain("count-to-three");
     expect(objective).toMatch(/read .*verify/iu);
     expect(objective).not.toMatch(/task_start|api_only|completion (check|statement)|start a task/iu);
