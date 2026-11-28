@@ -34,7 +34,7 @@ impl Routed {
             &runner,
             afd_state::sql::RUNNER_STATUS_ACTIVE,
             RunnerPolicy {
-                sandbox_tier: "dev_none",
+                sandbox_tier: "firecracker",
                 network_policy: "deny_all_egress",
             },
         )

@@ -187,8 +187,8 @@ pub(super) async fn unknown(engine: &dyn Engine, context: &Context<'_>) -> Resul
     .await
 }
 
-/// A ref naming another toolbox, another guest agent or the debug engine's
-/// host root is refused naming `environment`, from the build's store or a
+/// A ref naming another toolbox, another guest agent or the host's own
+/// root is refused naming `environment`, from the build's store or a
 /// source handed to the restore, with no chunk read and the workspace as it
 /// was.
 pub(super) async fn never_crosses_environments(
@@ -228,7 +228,7 @@ pub(super) async fn never_crosses_environments(
 }
 
 /// `taken`, named as taken on another toolbox, another guest agent and the
-/// debug engine's host root.
+/// host's own root.
 fn crossings(taken: &SnapshotRef) -> Vec<SnapshotRef> {
     let ran_on = taken.environment();
     let toolbox = Environment {
@@ -242,7 +242,7 @@ fn crossings(taken: &SnapshotRef) -> Vec<SnapshotRef> {
         ..ran_on.clone()
     };
     let host = Environment {
-        engine: SandboxEngine::Unsandboxed,
+        engine: SandboxEngine::Firecracker,
         root: Root::Host,
         guest_agent: None,
     };

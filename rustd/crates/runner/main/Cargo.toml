@@ -15,8 +15,7 @@ categories.workspace = true
 [lints]
 workspace = true
 
-# The binary always links its production engine, Firecracker; the debug
-# engine is optional.
+# The binary links its one engine, Firecracker.
 [[bin]]
 name = "agentsfleet-runner"
 path = "src/main.rs"
@@ -27,23 +26,13 @@ path = "tests/recovery_process/main.rs"
 required-features = ["test-util"]
 
 [features]
-# The debug engine, on by default: only this binary and the e2e crate name an
-# engine crate. The release build passes `--no-default-features`
-# (`scripts/build-candidate.sh`), so the shipped runner carries neither the
-# debug engine nor the guest agent it serves in-process; `af_e2e`'s layer
-# test holds both.
-default = ["unsandboxed"]
-# The debug engine, which builds no sandbox and which a debug build alone
-# constructs.
-unsandboxed = ["dep:afr_engine_unsandboxed"]
 # M-TEST-UTIL. The recovery fixture's scripted providers, the TLS client
-# trusting its fake provider and its drill engine, and the kernel lane's
-# supervisor fixtures.
+# trusting its fake provider and its booted Firecracker engine, and the kernel
+# lane's supervisor fixtures.
 test-util = [
     "af_providers/test-util",
     "dep:guffbolt-ai",
-    "unsandboxed",
-    "afr_engine_unsandboxed/test-util",
+    "afr_engine_firecracker/test-util",
     "afr_supervisor/test-util",
     "afr_tools/test-util",
     "af_egress/test-util",
@@ -72,9 +61,8 @@ afr_supervisor.workspace = true
 # The seam `run` serves runs through, whichever engine it built.
 afr_engine.workspace = true
 # Our Firecracker microVM engine, which also reads the Landlock and seccomp
-# facts `probe` reports; the debug engine behind its feature.
+# facts `probe` reports.
 afr_engine_firecracker.workspace = true
-afr_engine_unsandboxed = { workspace = true, optional = true }
 # The cgroup root the service manager delegated, and the toolbox a deploy
 # staged: what Firecracker is booted over. With the egress tables, the
 # building blocks `probe` reads the host through.
@@ -128,8 +116,7 @@ jiff.workspace = true
 afr_supervisor = { workspace = true, features = ["test-util"] }
 # A fresh sandbox identifier for the host suite's built sandbox.
 afr_engine = { workspace = true, features = ["test-util"] }
-# The span, attribute and knob names the suite reads back, spelled once.
-af_observability.workspace = true
+# The knob names the suite reads back, spelled once.
 af_otlp.workspace = true
 # The kernel lane (`examples/kernel_lane`): Firecracker on a real kernel,
 # held to the conformance suite with the supervisor's own checkout, and
@@ -172,8 +159,7 @@ zeroize.workspace = true
 name = "kernel_lane"
 required-features = ["test-util"]
 
-# Drives the binary with `run --engine unsandboxed`, the debug engine.
+# Drives the binary's entries that stop before any sandbox is built.
 [[test]]
 name = "runner_suite"
 path = "tests/runner_suite.rs"
-required-features = ["unsandboxed"]

@@ -22,14 +22,13 @@ async fn runners(scene: &Scenario) -> Checked<(Uuid7, String)> {
         registry_allowlist=$4,updated_at=now() WHERE id=$1",
     )
     .bind(&scene.runner_id)
-    .bind("dev_none")
+    .bind("firecracker")
     .bind("allow_all")
     .bind(sqlx::types::Json(json!([])))
     .execute(&mut *connection)
     .await?;
     drop(connection);
     let mut request = crate::e2e_seed::scenario_enrolment(&scene.fleet);
-    request.assigned_policy.sandbox_tier = af_wire::runner::SandboxTier::DevNone;
     request.assigned_policy.network_policy = af_wire::runner::NetworkPolicy::AllowAll;
     request.assigned_policy.registry_allowlist.clear();
     request.assigned_policy.durable_tasks_enabled = false;

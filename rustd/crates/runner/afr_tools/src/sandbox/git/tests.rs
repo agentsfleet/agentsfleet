@@ -182,11 +182,11 @@ fn should_skip_each_valued_global_option_with_its_value() {
 async fn should_refuse_without_a_sandbox_and_on_a_refused_spawn() {
     let run = holding(vec![widgets()]);
 
-    let unsandboxed = call(git(), &run, running(&["status"])).await;
+    let sandboxless = call(git(), &run, running(&["status"])).await;
     let refused = call_in(git(), &ScriptedGuest::new([]), &run, running(&["status"])).await;
 
     assert_eq!(
-        unsandboxed.error_code,
+        sandboxless.error_code,
         Some(ToolErrorCode::SandboxUnavailable.into())
     );
     assert!(

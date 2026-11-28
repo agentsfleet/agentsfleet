@@ -32,7 +32,16 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 
+# M-TEST-UTIL. A booted engine for the suites that run a runner on a KVM host:
+# the toolbox staged with a key made here, and the cgroup delegated to it.
+[features]
+test-util = ["dep:af_crypto", "dep:base64", "dep:tempfile"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
+# What `test-util` signs the staged toolbox with.
+af_crypto = { workspace = true, optional = true, features = ["test-util"] }
+base64 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 # The source a restore reads a saved tree from, named in the seam's
 # `Snapshots::restore_from`.
 af_chunk_store.workspace = true

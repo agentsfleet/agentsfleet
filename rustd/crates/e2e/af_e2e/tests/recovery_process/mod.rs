@@ -1,7 +1,5 @@
 //! A killed supervisor resumes authenticated ordinary history and its
 //! workspace, checkpointed through real R2, on another host.
-#![cfg(all(target_os = "linux", debug_assertions))]
-
 mod chain;
 mod custody;
 mod effect_receipt;
@@ -14,7 +12,7 @@ mod seed;
 mod uncommitted;
 mod worker;
 
-use afr_tools::catalog::FILE_WRITE;
+use afr_tools::catalog::{FILE_READ, FILE_WRITE};
 use agentsfleetd::supervisor::Supervisor;
 use custody::Custody;
 use model::Model;
@@ -32,7 +30,7 @@ const NOTE_PATH: &str = "notes/handoff.md";
 const NOTE: &str = "written on the first host before it died\n";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs real processes, Postgres, NATS and the CI R2 bucket: make test-integration-rustd"]
+#[ignore = "needs real processes, Postgres, NATS, the CI R2 bucket and a KVM host: make test-integration-kvm"]
 async fn killed_runner_mid_turn_restarts_on_another_host() -> Checked {
     let custody = Custody::from_env()?;
     let mut supervisor = Supervisor::new();
@@ -59,7 +57,18 @@ async fn killed_runner_mid_turn_restarts_on_another_host() -> Checked {
     proof::no_early_issue(&scene, &replacement, deadline).await?;
     let resumed = second.next(&mut model).await?;
     proof::prefix(&resumed.body, &[ACCEPTED, SAVED_INPUT, LATER_INPUT]);
-    proof::restored(second.home.path())?;
+    // The replacement's workspace started empty: only the restore put the file there.
+    let (resumed, read) = proof::observe(
+        resumed,
+        &mut second,
+        &mut model,
+        (FILE_READ.name(), &json!({"path": NOTE_PATH})),
+    )
+    .await?;
+    assert!(
+        read.contains(NOTE.trim_end()),
+        "the replacement host's workspace holds the first host's file: {read}"
+    );
     let winner = proof::replacement(&scene, &replacement, deadline).await?;
     proof::adopted(&scene, &winner, &[covered.clone(), later.clone()]).await?;
     resumed.answer(COMPLETED)?;

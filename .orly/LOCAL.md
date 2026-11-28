@@ -110,9 +110,7 @@ repository:
   never on each other, and nothing on `e2e/`, in normal, build and dev tables
   alike (`rustd/Cargo.toml`). `guest/` holds the in-VM agent and depends only
   on `foundation/` and `protocol/`; `daemon/` never depends on it, and
-  `runner/` only in a dev table or through the debug engine,
-  `afr_engine_unsandboxed`, which the released runner, built with
-  `--no-default-features`, does not carry (Indy, Nov 27, 2026). `e2e/` holds
+  `runner/` only in a dev table (Indy, Nov 27, 2026). `e2e/` holds
   test-only crates that may depend on every layer: `af_e2e` drives the runner
   against `agentsfleetd`. Shared and `e2e/` crates are `af_*`, daemon-only
   `afd_*`, runner-only `afr_*`, guest-only `afg_*`. A layer's binary sits in

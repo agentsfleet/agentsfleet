@@ -44,8 +44,6 @@ pub use self::selftest::{SelftestCheck, SelftestReport};
 pub enum SandboxTier {
     /// Each run in a Firecracker microVM with its own kernel.
     Firecracker,
-    /// No isolation. Development only.
-    DevNone,
 }
 
 /// Outgoing network access policy assigned to a runner.

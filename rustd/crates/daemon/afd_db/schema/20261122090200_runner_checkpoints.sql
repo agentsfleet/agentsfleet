@@ -18,7 +18,7 @@ CREATE TABLE runner.checkpoints (
     toolbox_digest TEXT,
     -- The sandbox the files were taken in, which a restore lands them only in: its engine and
     -- the SHA-256 of the image its guest agent booted from. NULL engine when no sandbox ran;
-    -- NULL digest for the debug engine, whose guest agent runs in the runner's own process.
+    -- NULL digest when the engine names none.
     engine TEXT,
     guest_agent_digest TEXT,
     page_ids UUID[] NOT NULL,

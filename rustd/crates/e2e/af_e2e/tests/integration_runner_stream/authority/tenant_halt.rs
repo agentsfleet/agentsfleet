@@ -21,7 +21,7 @@ fn request() -> RegisterRequest<'static> {
         assigned_policy: AssignedPolicy {
             decision_model_id: None,
             durable_tasks_enabled: false,
-            sandbox_tier: SandboxTier::DevNone,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::DenyAllEgress,
             registry_allowlist: Vec::new(),
             worker_count: 1,

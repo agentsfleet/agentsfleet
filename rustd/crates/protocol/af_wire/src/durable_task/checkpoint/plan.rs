@@ -36,8 +36,8 @@ pub struct CheckpointSandbox {
     /// The engine that built it.
     #[garde(skip)]
     pub engine: SandboxEngine,
-    /// The SHA-256 of the image its guest agent booted from; absent for the
-    /// debug engine, whose guest agent runs in the runner's own process.
+    /// The SHA-256 of the image its guest agent booted from; absent when the
+    /// engine names none.
     #[garde(inner(custom(super::digest)))]
     pub guest_agent_digest: Option<String>,
 }

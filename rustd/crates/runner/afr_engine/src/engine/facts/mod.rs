@@ -82,12 +82,13 @@ pub struct Granted {
 }
 
 impl Granted {
-    /// `limits` with no cap enforced: the debug engine's honest answer, since
-    /// it confines nothing. A release build never builds that engine.
+    /// `limits` with no cap enforced, for a suite whose fake sandbox confines
+    /// nothing.
+    #[cfg(test)]
     #[must_use]
     pub const fn unenforced(limits: Limits) -> Self {
         Self {
-            engine: SandboxEngine::Unsandboxed,
+            engine: SandboxEngine::Firecracker,
             limits,
             facts: ResourceFacts {
                 memory: Cap::Absent,
@@ -163,8 +164,8 @@ pub struct Environment {
     pub engine: SandboxEngine,
     /// Its root file system.
     pub root: Root,
-    /// The SHA-256 digest of the image its guest agent boots from; none for
-    /// the debug engine, whose guest agent runs in the runner's own process.
+    /// The SHA-256 digest of the image its guest agent boots from; none when
+    /// the engine names none.
     pub guest_agent: Option<Box<str>>,
 }
 

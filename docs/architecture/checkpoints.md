@@ -42,7 +42,7 @@ Harness::save_boundary                         afr_agent loop/recovery_boundary.
   `-- admitted -> BoundaryOwner::capture       afr_supervisor run_loop/recovery_capture.rs
          -> a guest agent call in flight -> skip this save
          -> quiesce_workspace                  afr_engine file_snapshots/mod.rs
-              Firecracker: Snapshots::quiesce; the debug engine: the same walk
+              Firecracker: Snapshots::quiesce
               -> pause: freeze the tenant leaf
               -> walk: the guest agent walks the workspace, copying into a host
                  spool only what changed since the parent generation
@@ -108,12 +108,12 @@ A snapshot names the environment it was taken on: the engine, the toolbox digest
 
 | Saved state | Restores on | Never on, and why |
 |---|---|---|
-| A file-format generation | a Firecracker sandbox with the same toolbox and guest agent digests | the debug engine, whose root is the host's own files, so the environment check refuses |
+| A file-format generation | a Firecracker sandbox with the same toolbox and guest agent digests | a root that is the host's own files, which the environment check refuses |
 | Memory | nowhere | no engine snapshots memory; Firecracker runs `--no-api` |
 
 Workspaces are saved as files. A block layer that served each workspace as a device fetched chunk by chunk was built and cut from M258 (Indy, Nov 28, 2026); the [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps its history and evidence.
 
-A restore returns only once the run's egress plan reads back in force, so a snapshot taken under an older plan never brings it back. The store lives in the supervisor; no key, nonce or link reaches the guest across a take and a restore, which the kernel lane's planted-token search checks ([trial](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_keys.rs)). The debug engine offers no snapshots and quiesces through the same guest agent walk.
+A restore returns only once the run's egress plan reads back in force, so a snapshot taken under an older plan never brings it back. The store lives in the supervisor; no key, nonce or link reaches the guest across a take and a restore, which the kernel lane's planted-token search checks ([trial](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_keys.rs)).
 
 ### Restore on a replacement runner
 

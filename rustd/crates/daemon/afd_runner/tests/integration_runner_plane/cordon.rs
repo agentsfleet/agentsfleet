@@ -16,6 +16,7 @@ async fn connected(fixture: &mut Fixture) -> Authority {
         .await
         .expect("enrolment");
     fixture.enrolled.push(enrolled.runner_id.clone());
+    fixture.host_reported(&enrolled.runner_id).await;
     let owner = match fixture
         .runners
         .acquire_connection(

@@ -46,7 +46,7 @@ async fn beats_parking(fixtures: &Fixtures, runner: &Uuid7, fleet: &str, now: Ti
         .expect("a release read that fails does not fail the beat")
 }
 
-/// A host whose engine stops being its tier's is degraded on the next beat,
+/// A host whose wall stops being its tier's is degraded on the next beat,
 /// and named.
 #[tokio::test]
 #[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
@@ -71,7 +71,6 @@ async fn test_a_lost_guarantee_degrades_the_row_on_the_next_beat() {
             CapabilityReport {
                 durable_tasks_v1: false,
                 build_id: None,
-                engine: af_wire::runner::SandboxEngine::Unsandboxed,
                 isolation: af_wire::runner::Isolation::Unconfined,
                 ..capable()
             },
@@ -164,7 +163,7 @@ async fn test_a_vanished_runner_is_its_own_failure() {
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
@@ -204,7 +203,7 @@ async fn test_a_release_read_that_fails_releases_nothing_and_warns() {
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )

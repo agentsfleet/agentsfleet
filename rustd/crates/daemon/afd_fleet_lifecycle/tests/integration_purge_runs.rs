@@ -25,7 +25,7 @@ WITH runner AS (
       (id, host_id, token_hash, sandbox_tier, status, labels, network_policy,
        registry_allowlist, worker_count, run_version, last_seen_at, created_at, updated_at,
        platform_owned)
-    VALUES ($4, $8, $9, 'dev_none', 'active', '[]'::jsonb, 'deny_all_egress',
+    VALUES ($4, $8, $9, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, now(), now(), now(), true)
 ), event AS (
     INSERT INTO thread.turns

@@ -37,8 +37,8 @@ use afd_runner::{RunnerHistoryFilter, Runners};
 /// The page size every history read here asks for: more than any test writes.
 const HISTORY_PAGE: u32 = 20;
 
-/// An enrolment no capability report is needed for, so its verdict is healthy
-/// and a beat with no report writes no verdict.
+/// An enrolment for a Firecracker host, which takes no work until it has
+/// reported ([`Fixture::host_reported`]).
 fn enrolment() -> RegisterRequest<'static> {
     RegisterRequest {
         // A host of its own: an owner registers each host once.
@@ -46,7 +46,7 @@ fn enrolment() -> RegisterRequest<'static> {
         assigned_policy: AssignedPolicy {
             durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
             decision_model_id: None,
-            sandbox_tier: SandboxTier::DevNone,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
@@ -104,6 +104,29 @@ impl Fixture {
             .expect("the enrolment lands");
         self.enrolled.push(enrolled.runner_id.clone());
         enrolled.runner_id
+    }
+
+    /// Stores the report a Firecracker host sends and the healthy verdict it
+    /// earns, as its first beat would, without that beat's event: a runner
+    /// the tests assign work to or lift from a cordon has reported already.
+    async fn host_reported(&self, runner: &Uuid7) {
+        let report = af_wire::runner::CapabilityReport {
+            durable_tasks_v1: true,
+            build_id: None,
+            engine: af_wire::runner::SandboxEngine::Firecracker,
+            isolation: af_wire::runner::Isolation::HardwareVm,
+            kvm: af_wire::runner::Kvm::Usable,
+            sandboxes_max: None,
+        };
+        let mut connection = self.owner.acquire().await.expect("an owner connection");
+        sqlx::query(
+            "UPDATE runner.runners SET capability_report = $2::jsonb, degraded_reason = NULL WHERE id = $1",
+        )
+        .bind(runner)
+        .bind(serde_json::to_string(&report).expect("a report encodes"))
+        .execute(&mut *connection)
+        .await
+        .expect("the host's report is stored");
     }
 
     /// The runner's whole history, newest first.

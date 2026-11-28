@@ -24,7 +24,7 @@ async fn an_empty_path_is_invalid_and_a_call_without_a_sandbox_is_refused() {
     for entry in FILE_TOOLS {
         let tool = offered(&selection, entry);
         let empty: ToolOutput = call_in(tool, &agent, &run, on(entry, "")).await;
-        let unsandboxed = call(tool, &run, on(entry, "a.txt")).await;
+        let sandboxless = call(tool, &run, on(entry, "a.txt")).await;
 
         assert_eq!(
             empty.error_code,
@@ -32,9 +32,9 @@ async fn an_empty_path_is_invalid_and_a_call_without_a_sandbox_is_refused() {
             "{empty:?}"
         );
         assert_eq!(
-            unsandboxed.error_code,
+            sandboxless.error_code,
             Some(ToolErrorCode::SandboxUnavailable.into()),
-            "{unsandboxed:?}"
+            "{sandboxless:?}"
         );
     }
 }

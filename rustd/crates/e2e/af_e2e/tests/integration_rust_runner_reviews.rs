@@ -2,8 +2,9 @@
 //! corpus into a real daemon and held by the Rust runner's real loop, its
 //! calls sent through the production egress to an HTTPS GitHub.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Marked `#[ignore]` like the rest of the live-service suite. The runner builds
+//! its sandboxes in Firecracker microVMs, so it runs on a KVM host: the CI
+//! kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -31,7 +32,7 @@ const REVIEWS: &str = "/repos/agentsfleet/linkwarden/pulls/7/reviews";
 /// posts nothing. No write rule admits a review post yet, so today the post
 /// is refused before it leaves and the refusal is what the model reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
+#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn test_pr_reviewer_posts_one_review() {
     let mut supervisor = Supervisor::new();
     let scene = install_definition(&mut supervisor, "github-pr-reviewer", &[], None).await;

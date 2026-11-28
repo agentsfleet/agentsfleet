@@ -196,7 +196,7 @@ const DEGRADED: &str = "seed fixture: cgroup controller missing";
 
 /// A host policy every runner row carries.
 const POLICY: RunnerPolicy<'static> = RunnerPolicy {
-    sandbox_tier: "dev_none",
+    sandbox_tier: "firecracker",
     network_policy: "deny_all_egress",
 };
 

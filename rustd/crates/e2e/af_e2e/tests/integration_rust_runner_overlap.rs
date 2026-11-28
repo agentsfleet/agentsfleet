@@ -3,7 +3,6 @@
 //! the turn's first model call, and the turn's tool call still runs in the
 //! sandbox once it is ready.
 
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -11,7 +10,8 @@ use af_core::turn::status::PROCESSED;
 use af_wire::tool_trace::ToolCallStatus;
 use afd_state::sql::RUN_STATUS_REPORTED;
 use afr_engine::{Capabilities, Engine, Granted, Limits, Sandbox, SandboxSpec, Sweep, Swept};
-use afr_engine_unsandboxed::UnsandboxedEngine;
+use afr_engine_firecracker::FirecrackerEngine;
+use afr_engine_firecracker::test_util::KvmHost;
 use agentsfleetd::supervisor::Supervisor;
 use tokio::time::Instant;
 
@@ -26,21 +26,19 @@ const CHUNK: &str = "chunk";
 /// The frame kind a finished tool call streams as.
 const TOOL_COMPLETED: &str = "tool_call_completed";
 
-/// The unsandboxed engine, answering each prepare only after
+/// The Firecracker engine, answering each prepare only after
 /// [`PREPARE_TAKES`] and noting when the first one was ready.
 #[derive(Debug)]
 struct Stalled {
-    inner: UnsandboxedEngine,
+    inner: FirecrackerEngine,
     ready: Arc<OnceLock<Instant>>,
 }
 
 impl Stalled {
-    /// An engine whose sandboxes live under `sandboxes`, noting in `ready`
-    /// when its first one was.
-    fn new(sandboxes: &Path, ready: &Arc<OnceLock<Instant>>) -> Self {
+    /// `inner`, noting in `ready` when its first sandbox was.
+    fn new(inner: FirecrackerEngine, ready: &Arc<OnceLock<Instant>>) -> Self {
         Self {
-            inner: UnsandboxedEngine::new(sandboxes.to_owned())
-                .expect("a debug build permits the unsandboxed engine"),
+            inner,
             ready: Arc::clone(ready),
         }
     }
@@ -139,7 +137,7 @@ async fn chunk_arrived(tail: &mut crate::tail::Tail) -> Option<Instant> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
+#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn test_chat_streams_before_sandbox_ready() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -147,15 +145,22 @@ async fn test_chat_streams_before_sandbox_ready() {
     let mut tail = crate::tail::tail_of(&scene.fleet).await;
     crate::tail::settle().await;
     let home = tempfile::tempdir().expect("a storage home");
-    let sandboxes = tempfile::tempdir_in("/tmp").expect("a short sandbox base");
     let shutdown = tokio_util::sync::CancellationToken::new();
     let ready = Arc::default();
-    let engine = Stalled::new(sandboxes.path(), &ready);
+    let KvmHost {
+        engine,
+        probe,
+        lease,
+    } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
         &scene.token,
         home.path(),
-        (Box::new(engine), Box::new(answering_first())),
+        (
+            Box::new(Stalled::new(engine, &ready)),
+            Box::new(answering_first()),
+            probe,
+        ),
         shutdown.clone(),
     ));
 
@@ -175,6 +180,7 @@ async fn test_chat_streams_before_sandbox_ready() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
+    lease.close().expect("the toolbox unmounts");
     drop(tail);
     supervisor.shutdown().await;
     scene.cleanup().await;

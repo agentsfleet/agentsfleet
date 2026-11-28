@@ -14,8 +14,9 @@
 //! inside a container with no route a sidecar could write a result back
 //! through, and what this proves is what the runner POSTS.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Marked `#[ignore]` like the rest of the live-service suite. The runner builds
+//! its sandboxes in Firecracker microVMs, so it runs on a KVM host: the CI
+//! kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -26,6 +27,7 @@ use std::sync::PoisonError;
 
 use af_core::env::MapEnv;
 use af_observability::semconv::{ATTR_RUN_ID, ATTR_TURN_ID, SPAN_RUNNER_RUN};
+use afr_engine_firecracker::test_util::KvmHost;
 use afr_telemetry::{Endpoint, Telemetry};
 use agentsfleetd::supervisor::Supervisor;
 use tokio_util::sync::CancellationToken;
@@ -118,7 +120,7 @@ fn spans(received: &Received) -> Vec<Exported> {
 /// A runner pointed at a collector delivers one run as one trace with four
 /// span kinds, its root carrying the run and the daemon's event.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
+#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn test_e2e_runner_run_trace_reaches_a_collector() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -136,13 +138,17 @@ async fn test_e2e_runner_run_trace_reaches_a_collector() {
         vec![say("done")],
     ]);
     let home = tempfile::tempdir().expect("a storage home");
-    let sandboxes = tempfile::tempdir_in("/tmp").expect("a short sandbox base");
     let shutdown = CancellationToken::new();
     let network = af_egress::Network::new().expect("the production network builds");
+    let KvmHost {
+        engine,
+        probe,
+        lease,
+    } = crate::kvm_host::boot();
     let serving = runner(
         &scene,
         home.path(),
-        sandboxes.path(),
+        (Box::new(engine), probe),
         network,
         (model, None),
         shutdown.clone(),
@@ -163,6 +169,7 @@ async fn test_e2e_runner_run_trace_reaches_a_collector() {
     });
 
     stop_recording(&scene, shutdown, thread, telemetry).await;
+    lease.close().expect("the toolbox unmounts");
     assert_run_trace(&received, scene.turn_id.as_str());
     supervisor.shutdown().await;
     scene.cleanup().await;

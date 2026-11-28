@@ -99,7 +99,7 @@ Every heartbeat carries a capability report that names what builds the host's sa
 
 | Field | Values |
 |---|---|
-| `engine` | `firecracker`, or `unsandboxed` from a debug build |
+| `engine` | `firecracker` |
 | `isolation` | `hardware_vm` or `unconfined` |
 | `kvm` | `usable`, `denied` or `absent`: whether `/dev/kvm` opens for reading and writing |
 | `sandboxes_max` | How many sandboxes the host's memory holds at once; absent when the engine reserves no memory per sandbox |
@@ -133,9 +133,8 @@ The tier is an assigned attribute that sets what the daemon demands of the capab
 | `sandbox_tier` | Where | What the daemon demands |
 |---|---|---|
 | `firecracker` | A Linux host with a usable KVM device | A report naming `engine: firecracker` with `isolation: hardware_vm` |
-| `dev_none` | Development | No report; any network policy except `allow_all` reads degraded, because only a sandbox enforces one |
 
-A `firecracker` runner that has never reported reads degraded as `no capability report`. One whose report names another engine or wall reads degraded as `the runner's engine is not its tier's`, as a debug runner on `unsandboxed` does.
+A `firecracker` runner that has never reported reads degraded as `no capability report`. One whose report names another wall reads degraded as `the runner's engine is not its tier's`.
 
 The tier never picks the engine; the runner's build and its `--engine` flag do ([runner runtime](runner_execution.md#sandbox-engines)). Network reach is the separate [egress policy](runner_execution.md#network-egress). On a Mac the runner runs inside a Linux virtual machine.
 

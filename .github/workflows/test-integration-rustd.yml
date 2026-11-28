@@ -127,20 +127,6 @@ jobs:
           bun-version-file: package.json
       - name: Install the seeder's dependencies
         run: bun install --frozen-lockfile
-      # The recovery drill checkpoints its workspace into the CI R2 bucket, so
-      # only e2e-a, the shard that runs it, reads it. After every install, so
-      # no install script runs with the access pair in its environment.
-      - name: Load the CI R2 bucket from 1Password
-        if: matrix.shard == 'e2e-a'
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          AGENTSFLEET_R2_CI_ACCOUNT_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/account-id
-          AGENTSFLEET_R2_CI_BUCKET: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
-          AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
-          AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
       # `_reset-test-db` brings compose up, waits for healthchecks, drops
       # schemas. KEEP_TEST_STATE is never set here: a
       # green run under it would prove nothing about a clean checkout.
@@ -177,14 +163,20 @@ jobs:
   # which root opens as it is. It is the only run that reaches the Linux-only
   # sandbox lines (egress, cgroups, mounts), so its report joins the shards' in
   # the merge below. `make test-coverage-runner-kernel` runs the lane under the
-  # instrument and fails, never skips, when the kernel lacks a mechanism.
+  # instrument and fails, never skips, when the kernel lacks a mechanism. It
+  # then runs the daemon-and-runner suites that start a runner
+  # (`make test-integration-kvm`), whose sandboxes are the same microVMs, so
+  # this job carries their datastores, bun and R2 bucket as a shard does.
   kernel:
     name: coverage (kernel)
     runs-on: ubuntu-24.04
     env:
       CARGO_INCREMENTAL: '0'
-    # A cold instrumented build, the toolbox's mmdebstrap, then the lane.
-    timeout-minutes: 40
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    # A cold instrumented build, the toolbox's mmdebstrap, the lane, then the
+    # runner suites against live datastores.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -279,8 +271,30 @@ jobs:
           images=("$proof/candidate"/toolbox-*.erofs)
           [ "${#images[@]}" = 1 ]
           echo "AFR_TOOLBOX_IMAGE=${images[0]}" >> "$GITHUB_ENV"
-      - name: Measure the kernel lane
+      # The catalogue seeder runs under Bun in the suites that install a fleet.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Install the seeder's dependencies
+        run: bun install --frozen-lockfile
+      # The recovery drills checkpoint their workspaces into the CI R2 bucket.
+      # After every install, so no install script runs with the access pair in
+      # its environment.
+      - name: Load the CI R2 bucket from 1Password
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          AGENTSFLEET_R2_CI_ACCOUNT_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/account-id
+          AGENTSFLEET_R2_CI_BUCKET: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
+          AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
+          AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
+      - name: Measure the kernel lane and the runner suites
         run: make test-coverage-runner-kernel
+      - name: Show datastore logs when the kernel job fails
+        if: failure()
+        run: docker compose logs --tail 200 postgres ant bee elk
       - name: Measure matched cold first use after compilation
         if: github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         run: |

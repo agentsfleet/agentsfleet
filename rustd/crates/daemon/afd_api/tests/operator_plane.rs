@@ -256,7 +256,7 @@ async fn assert_runner_patch_shapes(writer: &axum::Router) {
     for body in [
         "",
         r"{}",
-        r#"{"action":"cordon","assigned_policy":{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":1,"extra_binds":[],"durable_tasks_enabled":true}}"#,
+        r#"{"action":"cordon","assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":1,"extra_binds":[],"durable_tasks_enabled":true}}"#,
         r#"{"action":"not_an_action"}"#,
     ] {
         let malformed = send(

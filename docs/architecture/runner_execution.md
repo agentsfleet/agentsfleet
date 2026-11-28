@@ -54,7 +54,7 @@ agentsfleet-runner (one binary on a VM or a bare-metal host)
 
 The guest agent is a small in-sandbox server. It spawns, writes to, reads and kills processes, and it serves the file calls the file tools use.
 
-In a microVM, `agentsfleet-guest` is the guest kernel's first process and serves the agent on vsock. The runner links none of its crates: the two speak only `af_guest_wire`. The shipped runner is built with `--no-default-features`, so it carries neither the debug engine nor the agent that engine serves in-process ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
+In a microVM, `agentsfleet-guest` is the guest kernel's first process and serves the agent on vsock. The runner links none of its crates: the two speak only `af_guest_wire`. The runner links no guest crate in a normal table ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
 
 Every tool call ends exactly once. When a run ends for any reason, the supervisor closes each open call as `interrupted` and kills every command session still open.
 
@@ -78,7 +78,7 @@ A failed admission check ends the run as `startup_posture` before the turn start
 
 The sandbox builds beside the first model call. A sandbox call waits for the build, and `run_completed` logs that wait as `sandbox_wait_ms`.
 
-A failed build leaves the turn going: its sandbox calls answer `sandbox_unavailable`, and nothing runs unsandboxed instead. A build still running 20 seconds after the turn answered is stopped.
+A failed build leaves the turn going: its sandbox calls answer `sandbox_unavailable`, and nothing runs outside a sandbox instead. A build still running 20 seconds after the turn answered is stopped.
 
 The report carries the run's memory changes and timing segments. The worker keeps it in memory and retries it until acknowledgement ([runner protocol](runner_protocol.md#results-and-acknowledgements)).
 
@@ -86,7 +86,7 @@ Usage rides both renewals and the report, one line per provider request, with no
 
 ### Crates
 
-The runner's crates sit in `rustd/crates/runner/` and import nothing from `daemon/`. No runner crate links a datastore crate. The guest agent's crates sit in `rustd/crates/guest/` with the `afg_` prefix and link only `foundation/` and `protocol/` crates; a runner crate links one only in a dev table or through the debug engine ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
+The runner's crates sit in `rustd/crates/runner/` and import nothing from `daemon/`. No runner crate links a datastore crate. The guest agent's crates sit in `rustd/crates/guest/` with the `afg_` prefix and link only `foundation/` and `protocol/` crates; a runner crate links one only in a dev table ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
 
 | Crate | Role |
 |---|---|
@@ -97,7 +97,7 @@ The runner's crates sit in `rustd/crates/runner/` and import nothing from `daemo
 | `afr_tools` | The tool catalog and the verbs that reach `agentsfleetd` |
 | `afr_supervisor` | The stream, worker pool, renewals, reports, holds, clones, host stages and checkpoint transfer |
 | `afr_engine` | The seam every engine meets: its traits and facts, egress plans, boot admission, warm slots and the conformance suite |
-| `afr_engine_firecracker`, `afr_engine_unsandboxed` | One crate per engine; the second is the debug and recovery-drill engine |
+| `afr_engine_firecracker` | One crate per engine; Firecracker is the only one |
 | `afr_image`, `afr_firewall`, `afr_cgroup` | Building blocks: toolbox and workspace images, the host egress tables, and a run's cgroup limits |
 | `afr_guest_client` | The host's client for the guest agent: the `GuestAgent` seam the agent loop calls, the redialling link and the slot a run's agent is reached through |
 | `af_guest_wire` | What the runner and the guest agent both speak: the link's messages and framing, the refusals both name, the tree's tar stream and the guest kernel's command line |
@@ -143,12 +143,11 @@ A tool that changes the fleet runs only when the person's newest message asks fo
 
 ### Sandbox engines
 
-A release build runs one engine, Firecracker, which `agentsfleet-runner run` picks with no flag ([engine choice](../../rustd/crates/runner/main/src/engine.rs)). Only a debug build accepts `--engine unsandboxed`, and a refused engine never starts another in its place.
+Every runner runs one engine, Firecracker, which `agentsfleet-runner run` picks with no flag ([engine choice](../../rustd/crates/runner/main/src/engine.rs)). A host that cannot build it is refused, and no other engine starts in its place.
 
 | Engine | Wall, as `isolation` | Park mode | How it meets the caps |
 |---|---|---|---|
 | `firecracker` | A microVM with its own guest kernel, `hardware_vm` | `Stop` | Memory, processor, process count and disk enforced; the process count is the guest's tenant leaf's `pids.max` |
-| `unsandboxed` | None, `unconfined`; a release build refuses it | None | None |
 
 #### The seam
 
@@ -158,7 +157,7 @@ The supervisor sees an engine only through `afr_engine`'s `Engine`, `Sandbox` an
 - `grant(limits)` states what the engine will enforce before anything is built. It never grants less than asked, and it refuses a cap it has no mechanism for by name.
 - `prepare(spec)` builds a sandbox under a `Uuid7` the caller mints. A second `prepare` for a live identifier is refused naming that sandbox.
 - A build whose outcome the engine cannot tell answers `Ambiguous`. The supervisor sweeps that identifier once and never builds it again ([build](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs)).
-- `environment()` names the engine and the root: the toolbox by its SHA-256 digest, or the host's own files for the debug engine. A checkpoint restore compares that digest.
+- `environment()` names the engine and the root: the toolbox by its SHA-256 digest. A checkpoint restore compares that digest.
 - `quiesce()` reads from the engine's own mechanism whether a tenant process remains. A checkpoint is captured only when it reads quiet. On Firecracker the guest's agent answers: quiet when no call of its own runs and the tenant leaf lists no process, so one a call left behind reads busy ([leaf](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs)). `kill()` ends the monitor and returns once it has exited, and a guest whose monitor has ended reads quiet.
 
 Each engine sweeps what a crashed runner left when the engine is built.

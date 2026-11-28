@@ -9,7 +9,7 @@ use af_wire::runner::{
 fn policy(enabled: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "durable_tasks_enabled": enabled,
-        "sandbox_tier": "dev_none", "network_policy": "allow_all",
+        "sandbox_tier": "firecracker", "network_policy": "allow_all",
         "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
     })
 }
@@ -29,7 +29,7 @@ fn explicit_disabled_policy_survives_deserialize_and_serialize() -> serde_json::
 #[test]
 fn missing_setting_cannot_silently_reset_a_previously_disabled_runner() {
     let input = serde_json::json!({
-        "sandbox_tier": "dev_none", "network_policy": "allow_all",
+        "sandbox_tier": "firecracker", "network_policy": "allow_all",
         "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
     })
     .to_string();
@@ -60,7 +60,7 @@ fn non_boolean_settings_are_rejected_instead_of_coerced() {
 fn test_a_tier_names_its_engine() -> serde_json::Result<()> {
     for (tier, spelled) in [
         (SandboxTier::Firecracker, "\"firecracker\""),
-        (SandboxTier::DevNone, "\"dev_none\""),
+        (SandboxTier::Firecracker, "\"firecracker\""),
     ] {
         assert_eq!(serde_json::to_string(&tier)?, spelled);
         assert_eq!(serde_json::from_str::<SandboxTier>(spelled)?, tier);

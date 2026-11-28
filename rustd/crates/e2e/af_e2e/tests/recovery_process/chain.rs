@@ -11,10 +11,9 @@ use super::{
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
-use afr_tools::catalog::FILE_WRITE;
+use afr_tools::catalog::{FILE_READ, FILE_WRITE, SHELL};
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::json;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Where the seeded entries go, inside the workspace.
@@ -28,7 +27,7 @@ const DELTAS: usize = 3;
 const ROUNDS: usize = 10;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs real processes, Postgres, NATS and the CI R2 bucket: make test-integration-rustd"]
+#[ignore = "needs real processes, Postgres, NATS, the CI R2 bucket and a KVM host: make test-integration-kvm"]
 async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
     let custody = Custody::from_env()?;
     let mut supervisor = Supervisor::new();
@@ -40,7 +39,19 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
     let mut step = first.next(&mut model).await?;
     step.call(FILE_WRITE.name(), &note(0))?;
     step = first.next(&mut model).await?;
-    let seeded = seed_entries(&workspace(first.home.path())?)?;
+    let (next, made) = proof::observe(
+        step,
+        &mut first,
+        &mut model,
+        (SHELL.name(), &json!({"command": seed_command()})),
+    )
+    .await?;
+    step = next;
+    let seeded = seed_count();
+    assert!(
+        made.contains(&count_line(seeded)),
+        "the seed was made: {made}"
+    );
     let mut round = 1;
     while deltas(&scene).await? < DELTAS {
         assert!(
@@ -53,7 +64,7 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
         moved(&scene, head.as_ref()).await?;
         round += 1;
     }
-    let written = json!(content(round - 1));
+    let written = content(round - 1);
     let covered = seed::fold(&scene, SAVED_INPUT).await?;
     step.answer(ACCEPTED)?;
     let interrupted = first.next(&mut model).await?;
@@ -66,14 +77,28 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
     proof::no_early_issue(&scene, &replacement, deadline).await?;
     let resumed = second.next(&mut model).await?;
     proof::prefix(&resumed.body, &[ACCEPTED, SAVED_INPUT, LATER_INPUT]);
-    let restored = workspace(second.home.path())?;
-    assert_eq!(
-        json!(std::fs::read_to_string(restored.join(NOTE_PATH))?),
-        written,
-        "the last delta's note came back"
+    let (resumed, read) = proof::observe(
+        resumed,
+        &mut second,
+        &mut model,
+        (FILE_READ.name(), &json!({"path": NOTE_PATH})),
+    )
+    .await?;
+    assert!(
+        read.contains(written.trim_end()),
+        "the last delta's note came back: {read}"
     );
-    let seeds = std::fs::read_dir(restored.join(SEED_DIRECTORY))?.count();
-    assert_eq!(seeds, seeded, "every entry of the full manifest came back");
+    let (resumed, listed) = proof::observe(
+        resumed,
+        &mut second,
+        &mut model,
+        (SHELL.name(), &json!({"command": count_command()})),
+    )
+    .await?;
+    assert!(
+        listed.contains(&count_line(seeded)),
+        "every entry of the full manifest came back: {listed}"
+    );
     let winner = proof::replacement(&scene, &replacement, deadline).await?;
     proof::adopted(&scene, &winner, &[covered.clone(), later.clone()]).await?;
     resumed.answer(COMPLETED)?;
@@ -97,29 +122,36 @@ pub(super) fn content(round: usize) -> String {
     format!("{NOTE}round {round}\n")
 }
 
-/// The one sandbox workspace a runner's storage home holds.
-pub(super) fn workspace(home: &Path) -> Checked<PathBuf> {
-    let sandboxes = afr_supervisor::StorageHome::open(home)?.sandboxes();
-    let mut found = std::fs::read_dir(sandboxes)?
-        .map(|sandbox| Ok::<_, std::io::Error>(sandbox?.path().join("workspace")))
-        .filter(|path| path.as_ref().is_ok_and(|path| path.is_dir()));
-    let only = found.next().ok_or("no sandbox workspace")??;
-    Ok(only)
+/// The entries the seed makes: names whose pages outnumber the deltas the
+/// drill keeps, with the fold's, so a full manifest of the tree outnumbers the
+/// chain.
+fn seed_count() -> usize {
+    let pages = DELTAS + 2;
+    pages * af_wire::run::TURN_CHECKPOINT_PAGE_BYTES / SEED_NAME_BYTES + 1
 }
 
-/// Writes empty files whose entries fill more turn manifest pages than the
-/// deltas the drill keeps, with the fold's, so a full manifest of the tree
-/// outnumbers the chain.
-fn seed_entries(workspace: &Path) -> Checked<usize> {
-    let directory = workspace.join(SEED_DIRECTORY);
-    std::fs::create_dir(&directory)?;
-    let pages = DELTAS + 2;
-    let count = pages * af_wire::run::TURN_CHECKPOINT_PAGE_BYTES / SEED_NAME_BYTES + 1;
-    for index in 0..count {
-        let name = format!("{index:0SEED_NAME_BYTES$}");
-        std::fs::File::create(directory.join(name))?;
-    }
-    Ok(count)
+/// What the seed's and the count's commands print, so a result names how many
+/// entries the directory holds.
+fn count_line(count: usize) -> String {
+    format!("seeded={count}")
+}
+
+/// Counts the seeded directory's entries, in the workspace the run's tools
+/// work in.
+fn count_command() -> String {
+    format!("echo seeded=$(ls {SEED_DIRECTORY} | wc -l)")
+}
+
+/// Makes the empty files whose long names fill more manifest pages than the
+/// deltas the drill keeps, and counts them.
+fn seed_command() -> String {
+    let count = seed_count();
+    format!(
+        "mkdir {SEED_DIRECTORY} && cd {SEED_DIRECTORY} && i=0 && \
+         while [ $i -lt {count} ]; do : > \"$(printf '%0{SEED_NAME_BYTES}d' $i)\"; i=$((i+1)); done && \
+         cd .. && {}",
+        count_command()
+    )
 }
 
 /// The turn's head generation, when it has one.

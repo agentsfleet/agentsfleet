@@ -43,9 +43,9 @@ async fn malformed_capability_cannot_complete_a_healthy_return() -> Checked {
 #[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_degraded_capability_resets_the_healthy_return() -> Checked {
     let (fixture, owner) = ready().await;
-    sqlx::query("UPDATE runner.runners SET sandbox_tier=$2 WHERE id=$1")
+    // A Firecracker host whose report is gone reads degraded: it has proved nothing.
+    sqlx::query("UPDATE runner.runners SET capability_report=NULL WHERE id=$1")
         .bind(owner.runner())
-        .bind("firecracker")
         .execute(&mut *fixture.owner.acquire().await?)
         .await?;
     let Decision::Allowed(reply) = fixture

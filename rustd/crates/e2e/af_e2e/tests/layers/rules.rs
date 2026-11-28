@@ -19,11 +19,6 @@ pub(crate) const ENGINE_PREFIX: &str = "afr_engine_";
 /// one its operator chose, and the e2e crate, which drives each.
 const ENGINE_NAMERS: [&str; 2] = [RUNNER_BINARY, "af_e2e"];
 
-/// The one runner crate that may link a guest crate outside a dev table: the
-/// debug engine, which serves the guest agent in-process on a host with no
-/// microVM, and which the shipped runner does not carry (Indy, Nov 27, 2026).
-pub(crate) const DEBUG_ENGINE: &str = "afr_engine_unsandboxed";
-
 /// Every workspace edge that points to a higher layer, crosses between
 /// `runner/` and `daemon/`, leads into `e2e/`, touches the standalone harness
 /// the wrong way, or crosses into or out of `guest/` where it may not, in any
@@ -42,7 +37,7 @@ pub(crate) fn layer_edges(workspace: &Workspace) -> Vec<String> {
                 continue;
             };
             let why = if from == Layer::Guest || to == Layer::Guest {
-                guest_refusal(&member.name, dep, from, to)
+                guest_refusal(dep, from, to)
             } else {
                 refusal(from, to)
             };
@@ -59,17 +54,15 @@ pub(crate) fn layer_edges(workspace: &Workspace) -> Vec<String> {
 
 /// Why an edge into or out of `guest/` is refused, if it is: `guest/` links
 /// only `foundation/`, `protocol/` and its own layer (Indy, Nov 27, 2026),
-/// `daemon/` never links it, `runner/` links it only in a dev table or
-/// through [`DEBUG_ENGINE`], and every other layer as the general rule says.
-fn guest_refusal(from_name: &str, dep: &Dep, from: Layer, to: Layer) -> Option<&'static str> {
+/// `daemon/` never links it, `runner/` links it only in a dev table, and
+/// every other layer as the general rule says.
+fn guest_refusal(dep: &Dep, from: Layer, to: Layer) -> Option<&'static str> {
     match (from, to) {
         (Layer::Guest, Layer::Foundation | Layer::Protocol | Layer::Guest) => None,
         (Layer::Guest, _) => Some("guest/ depends only on foundation/ and protocol/"),
         (Layer::Daemon, _) => Some("daemon/ never depends on guest/"),
-        (Layer::Runner, _) if dep.kind == Kind::Dev || from_name == DEBUG_ENGINE => None,
-        (Layer::Runner, _) => {
-            Some("runner/ reaches guest/ only in a dev table or through afr_engine_unsandboxed")
-        }
+        (Layer::Runner, _) if dep.kind == Kind::Dev => None,
+        (Layer::Runner, _) => Some("runner/ reaches guest/ only in a dev table"),
         _ => refusal(from, to),
     }
 }
@@ -292,19 +285,18 @@ fn reach(workspace: &Workspace, root: &str) -> BTreeSet<String> {
     seen
 }
 
-/// Every guest crate, and the debug engine, that `agentsfleet_runner` links
+/// Every guest crate that `agentsfleet_runner` links
 /// when built with no feature of its own, as the release candidate builds it
 /// (`--no-default-features`), each named with the first path that reaches it.
 pub(crate) fn release_runner_guests(workspace: &Workspace) -> Vec<String> {
     release_reach(workspace, RUNNER_BINARY)
         .into_iter()
         .filter(|(name, _path)| {
-            name == DEBUG_ENGINE
-                || workspace
-                    .members
-                    .get(name)
-                    .and_then(|member| Layer::of(&member.dir))
-                    == Some(Layer::Guest)
+            workspace
+                .members
+                .get(name)
+                .and_then(|member| Layer::of(&member.dir))
+                == Some(Layer::Guest)
         })
         .map(|(name, path)| {
             format!(

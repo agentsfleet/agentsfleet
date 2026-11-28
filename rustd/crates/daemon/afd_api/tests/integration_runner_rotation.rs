@@ -107,7 +107,7 @@ fn enrolment() -> RegisterRequest<'static> {
         assigned_policy: AssignedPolicy {
             durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
             decision_model_id: None,
-            sandbox_tier: SandboxTier::DevNone,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,

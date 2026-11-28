@@ -20382,7 +20382,7 @@
               "string",
               "null"
             ],
-            "description": "The SHA-256 of the image its guest agent booted from; absent for the\ndebug engine, whose guest agent runs in the runner's own process."
+            "description": "The SHA-256 of the image its guest agent booted from; absent when the\nengine names none."
           }
         },
         "additionalProperties": false
@@ -27538,16 +27538,14 @@
         "type": "string",
         "description": "The engine that builds a runner's sandboxes.",
         "enum": [
-          "firecracker",
-          "unsandboxed"
+          "firecracker"
         ]
       },
       "SandboxTier": {
         "type": "string",
         "description": "The isolation strength assigned to a runner, named for the engine that\ndelivers it.",
         "enum": [
-          "firecracker",
-          "dev_none"
+          "firecracker"
         ]
       },
       "ScheduleCreateRequest": {

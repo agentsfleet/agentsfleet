@@ -167,7 +167,7 @@ async fn one_host_registers_once_in_each_tenant_whatever_key_it_sends() {
     assert_eq!(fixture.tenant_runners(&b.tenant).await, 1);
 
     let model = format!(
-        r#"{{"host_id":"model-box","assigned_policy":{{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":false,"decision_model_id":"{}"}},"labels":[]}}"#,
+        r#"{{"host_id":"model-box","assigned_policy":{{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":false,"decision_model_id":"{}"}},"labels":[]}}"#,
         mint_id()
     );
     let with_model = register(&a, &model).await;

@@ -1,11 +1,13 @@
 //! Assertions observe the committed checkpoint, original expiry and replacement settlement.
 
-use super::{ACCEPTED, COMPLETED, Checked, NOTE, NOTE_PATH};
+use super::{
+    ACCEPTED, COMPLETED, Checked, NOTE, NOTE_PATH, model::Asked, model::Model, worker::Worker,
+};
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 
 pub(super) struct Winner {
     run: Uuid7,
@@ -47,24 +49,40 @@ pub(super) fn wrote(body: &Value) {
     );
 }
 
-/// The first host's file, read from the replacement host's own sandbox. That
-/// host's storage started empty, so only the checkpoint restore put it there.
-pub(super) fn restored(home: &Path) -> Checked {
-    let sandboxes = afr_supervisor::StorageHome::open(home)?.sandboxes();
-    let mut found = Vec::new();
-    for sandbox in std::fs::read_dir(sandboxes)? {
-        // The unconfined engine serves `<sandbox>/workspace` as `/workspace`.
-        let file = sandbox?.path().join("workspace").join(NOTE_PATH);
-        if file.is_file() {
-            found.push(std::fs::read_to_string(file)?);
-        }
+/// Has `worker`'s runner call `tool` with `arguments` in its sandbox, which
+/// `step` asks of it, and answers the model request that follows with what the
+/// tool printed. A sandbox is a microVM, so what its workspace holds is read
+/// through the guest, as the run reads it.
+pub(super) async fn observe(
+    step: Asked,
+    worker: &mut Worker,
+    model: &mut Model,
+    (tool, arguments): (&str, &Value),
+) -> Checked<(Asked, String)> {
+    step.call(tool, arguments)?;
+    let next = worker.next(model).await?;
+    let printed = printed(&next.body);
+    Ok((next, printed))
+}
+
+/// What the newest tool result in a model request says.
+fn printed(body: &Value) -> String {
+    let newest = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|message| message.get("role").and_then(Value::as_str) == Some("tool"));
+    match newest.and_then(|message| message.get("content")) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
     }
-    assert_eq!(
-        found,
-        vec![NOTE.to_owned()],
-        "the replacement host's workspace holds the first host's file"
-    );
-    Ok(())
 }
 
 pub(super) async fn checkpoint(scene: &Scenario, covered: &Uuid7) -> Checked<Uuid7> {

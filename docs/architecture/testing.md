@@ -118,8 +118,8 @@ ISO-3 costs wall time, so prefer a private database or scoped labels where a tes
 | Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 98 percent project, 99 percent patch (`RUSTD_PATCH_FLOOR`) | `scripts/rustd_coverage.py`, with `RUSTD_COVERAGE_FLOOR` in `make/test-integration-rustd.mk` |
 | TypeScript | `app`, `website`, `cli` | 100 percent, project and patch | Codecov, threshold 0 |
 
-The Rust lane measures the unit and live-datastore tiers together, in eight shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon`, `e2e-a`, `e2e-b` and `guffbolt`.
-`e2e-a` and `e2e-b` split `af_e2e` by test name: `e2e-a` runs the outage and recovery drills, and `e2e-b` skips them and runs the rest.
+The Rust lane measures the unit and live-datastore tiers together, in seven shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon`, `e2e` and `guffbolt`.
+`e2e` skips, by test name, the `af_e2e` suites that start a runner: a runner builds each sandbox as a Firecracker microVM, so those suites run in CI's kernel job (`make test-integration-kvm`, under `make test-coverage-runner-kernel`), on a host with root, `/dev/kvm`, the toolbox image and the guest kernel and initramfs.
 
 Each shard resets its lane, runs with `--include-ignored` and writes `rustd/lcov-<shard>.info`; CI runs them in parallel.
 `make test-coverage-rustd-merge` merges the shards and the kernel lane's report, then grades the floor once over the union.

@@ -12,18 +12,17 @@
 //! registration waits on and a begin does not take, so the second save is
 //! past its resume and short of its commit when the kill lands.
 
-use super::chain::{content, head, moved, note, workspace};
+use super::chain::{content, head, moved, note};
 use super::{
     COMPLETED, Checked, NOTE_PATH, custody::Custody, model::Asked, model::Model, proof, seed,
     worker::Worker,
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
-use afr_tools::catalog::FILE_WRITE;
+use afr_tools::catalog::{FILE_READ, FILE_WRITE, SHELL};
 use agentsfleetd::supervisor::Supervisor;
+use serde_json::json;
 use sqlx::Connection as _;
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The tool rounds the drill takes at most to commit a save, then to catch
@@ -34,12 +33,13 @@ const ROUNDS: usize = 10;
 /// generation seen within it is still publishing.
 const PENDING_WAIT: Duration = Duration::from_secs(3);
 
-/// Every entry under a workspace by its path within it: a file's bytes, and
-/// nothing for a directory.
-type Tree = BTreeMap<PathBuf, Option<Vec<u8>>>;
+/// Lists every entry under the workspace by its path, a file with the digest
+/// of its bytes, the same way on both hosts.
+const TREE: &str =
+    "cd /workspace && find . -type d | sort && find . -type f -exec sha256sum {} + | sort";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs real processes, Postgres, NATS and the CI R2 bucket: make test-integration-rustd"]
+#[ignore = "needs real processes, Postgres, NATS, the CI R2 bucket and a KVM host: make test-integration-kvm"]
 async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation() -> Checked {
     let custody = Custody::from_env()?;
     let mut supervisor = Supervisor::new();
@@ -49,7 +49,13 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
     let (replacement, token) = seed::configure(&scene, &model.base()).await?;
     let mut first = Worker::start(&scene, &scene.token, &model)?;
     let (step, committed, round) = saved(&scene, &mut first, &mut model).await?;
-    let before = tree(&workspace(first.home.path())?)?;
+    let (step, before) = proof::observe(
+        step,
+        &mut first,
+        &mut model,
+        (SHELL.name(), &json!({"command": TREE})),
+    )
+    .await?;
     let mut connection = scene.booted.database.acquire().await?;
     let mut held = connection.begin().await?;
     sqlx::query("SELECT id FROM identity.lock_workspace_storage($1)")
@@ -66,9 +72,22 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
     let mut second = Worker::start(&scene, &token, &model)?;
     proof::no_early_issue(&scene, &replacement, deadline).await?;
     let resumed = second.next(&mut model).await?;
-    let note = before.get(Path::new(NOTE_PATH)).cloned().flatten();
-    assert_eq!(note, Some(content(round).into_bytes()));
-    assert_eq!(tree(&workspace(second.home.path())?)?, before);
+    let (resumed, note) = proof::observe(
+        resumed,
+        &mut second,
+        &mut model,
+        (FILE_READ.name(), &json!({"path": NOTE_PATH})),
+    )
+    .await?;
+    assert!(note.contains(content(round).trim_end()), "{note}");
+    let (resumed, after) = proof::observe(
+        resumed,
+        &mut second,
+        &mut model,
+        (SHELL.name(), &json!({"command": TREE})),
+    )
+    .await?;
+    assert_eq!(after, before, "the replacement holds the committed tree");
     assert_eq!(ready(&scene, &uncommitted).await?, None);
     proof::replacement(&scene, &replacement, deadline).await?;
     resumed.answer(COMPLETED)?;
@@ -182,23 +201,4 @@ async fn processed(scene: &Scenario) -> Checked {
         }
     };
     tokio::time::timeout(Duration::from_secs(60), settled).await?
-}
-
-/// Every entry under `root`, read whole.
-fn tree(root: &Path) -> Checked<Tree> {
-    let mut found = Tree::new();
-    let mut unread = vec![root.to_owned()];
-    while let Some(directory) = unread.pop() {
-        for entry in std::fs::read_dir(&directory)? {
-            let path = entry?.path();
-            let name = path.strip_prefix(root)?.to_owned();
-            if path.is_dir() {
-                found.insert(name, None);
-                unread.push(path);
-            } else {
-                found.insert(name, Some(std::fs::read(&path)?));
-            }
-        }
-    }
-    Ok(found)
 }

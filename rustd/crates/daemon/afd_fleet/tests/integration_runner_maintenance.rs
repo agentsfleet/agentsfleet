@@ -24,7 +24,7 @@ async fn test_runner_selftest_request_distinguishes_missing_and_revoked() {
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
@@ -91,7 +91,7 @@ async fn test_runner_rotation_takeover() {
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )

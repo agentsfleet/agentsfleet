@@ -252,7 +252,7 @@ mod tests {
         af_wire::runner::AssignedPolicy {
             durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
             decision_model_id: None,
-            sandbox_tier: af_wire::runner::SandboxTier::DevNone,
+            sandbox_tier: af_wire::runner::SandboxTier::Firecracker,
             network_policy: af_wire::runner::NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
@@ -328,7 +328,7 @@ mod tests {
     /// misspelled key inside it is still refused, so no policy lands half-read.
     #[test]
     fn a_misspelled_key_inside_the_assigned_policy_is_refused() {
-        let body = br#"{"action":null,"assigned_policy":{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":1,"extra_binds":[],"wroker_count":4,"durable_tasks_enabled":true}}"#;
+        let body = br#"{"action":null,"assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":1,"extra_binds":[],"wroker_count":4,"durable_tasks_enabled":true}}"#;
 
         let refused = afd_http::handler::read_strict_body::<RunnerAdminPatchRequest<'_>>(body)
             .err()

@@ -3,9 +3,10 @@ use afr_engine::{Cap, Capabilities, HostProbe, REQUIRED_CONTROLLERS, ResourceFac
 
 use super::{CGROUP_OFF, CGROUP_ON, capability_report, probe_answer, selftest};
 
-/// An engine that confines nothing, as the debug engine states itself.
+/// An engine stating no wall at all, which no engine of ours does: the
+/// checks still answer it as an engine that needs no KVM device.
 const UNCONFINED: Capabilities = Capabilities {
-    engine: SandboxEngine::Unsandboxed,
+    engine: SandboxEngine::Firecracker,
     isolation: Isolation::Unconfined,
     parks: &[],
     snapshots: false,
@@ -68,7 +69,7 @@ fn test_capability_report_states_kvm_and_toolbox_fs() {
     let absent = selftest(
         &probe(Kvm::Absent, false),
         &MICROVM,
-        SandboxTier::DevNone,
+        SandboxTier::Firecracker,
         NetworkPolicy::DenyAllEgress,
     );
 
@@ -110,7 +111,7 @@ fn every_missing_mechanism_fails_its_own_check() {
     let report = selftest(
         &bare,
         &MICROVM,
-        SandboxTier::DevNone,
+        SandboxTier::Firecracker,
         NetworkPolicy::AllowAll,
     );
 
@@ -175,7 +176,7 @@ fn the_probe_answer_is_the_report_plus_every_check() {
 }
 
 /// A host is judged only on what its engine relies on: the KVM device for an
-/// engine behind a virtual machine, and not for the unsandboxed engine.
+/// engine behind a virtual machine, and not for one stating no wall.
 #[test]
 fn the_checks_are_only_those_the_engine_relies_on() {
     let host = probe(Kvm::Usable, true);
@@ -193,7 +194,7 @@ fn the_checks_are_only_those_the_engine_relies_on() {
     }
 }
 
-/// The unsandboxed engine needs no KVM device: a host without it passes its
+/// An engine stating no wall needs no KVM device: a host without it passes its
 /// self-test, while the same host under an engine behind a virtual machine
 /// fails on the KVM check alone.
 #[test]

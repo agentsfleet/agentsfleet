@@ -27,7 +27,7 @@ mod retirement;
 
 pub(crate) const SUBJECT: &str = "user_live_runner_operator";
 pub(crate) const NOW: jiff::Timestamp = jiff::Timestamp::constant(1_760_000_000, 0);
-const POLICY: &str = r#"{"assigned_policy":{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":99,"extra_binds":[],"durable_tasks_enabled":true}}"#;
+const POLICY: &str = r#"{"assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":99,"extra_binds":[],"durable_tasks_enabled":true}}"#;
 
 #[tokio::test]
 #[ignore = "needs live Postgres: make test-integration-rustd"]
@@ -256,7 +256,7 @@ async fn register(
     let body = serde_json::json!({
         "host_id": host,
         "assigned_policy": {
-            "sandbox_tier": "dev_none",
+            "sandbox_tier": "firecracker",
             "network_policy": "allow_all",
             "registry_allowlist": [],
             "worker_count": 99,
@@ -388,7 +388,7 @@ impl Fixture {
             &self.runner,
             afd_state::sql::RUNNER_STATUS_ACTIVE,
             RunnerPolicy {
-                sandbox_tier: "dev_none",
+                sandbox_tier: "firecracker",
                 network_policy: "deny_all_egress",
             },
         )

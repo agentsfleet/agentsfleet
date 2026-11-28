@@ -28,7 +28,6 @@ export enum RunnerLiveness {
 /** The engine that builds a runner's sandboxes, as its heartbeat reports it. */
 export enum SandboxEngine {
   Firecracker = "firecracker",
-  Unsandboxed = "unsandboxed",
 }
 
 /** The wall a runner's engine puts between a sandbox's code and the host. */
@@ -47,7 +46,6 @@ export enum Kvm {
 /** The isolation a runner is assigned, named for the engine that delivers it. */
 export enum SandboxTier {
   Firecracker = "firecracker",
-  DevNone = "dev_none",
 }
 
 export enum RunnerNetworkPolicy {

@@ -97,7 +97,6 @@ test.each([
   {patch: {selftest_completed_at: "2026-11-10T00:00:00.100000001Z", selftest_requested_at: "2026-11-10T00:00:00.100000002Z"}, expected: "Pending"},
   {patch: {selftest_completed_at: "2026-11-10T00:00:00.1Z", selftest_requested_at: "2026-11-10T00:00:00.100Z"}, expected: "Passed"},
   {patch: {selftest_completed_at: null}, expected: "Stale (previous assignment)"},
-  {patch: {selftest_completed_at: INSTANT, assigned_policy: {...RUNNER_DETAIL.assigned_policy, sandbox_tier: "dev_none"}}, expected: "Stale (previous assignment)"},
   {patch: {selftest_completed_at: INSTANT, assigned_policy: {...RUNNER_DETAIL.assigned_policy, network_policy: "allow_all"}}, expected: "Stale (previous assignment)"},
   {patch: {selftest_completed_at: INSTANT, selftest: {checks: [], all_ok: false, sandbox_tier: "firecracker", network_policy: "deny_all_egress"}}, expected: "Failed"},
 ])("labels the recorded self-test as $expected", async ({patch, expected}) => {

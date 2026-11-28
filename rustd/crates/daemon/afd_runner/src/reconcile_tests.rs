@@ -29,13 +29,11 @@ const fn assigned(tier: SandboxTier, network_policy: NetworkPolicy) -> AssignedP
 }
 
 /// A `firecracker` tier is proven by a Firecracker report behind a hardware
-/// virtual machine, under every network posture; a report naming the debug
-/// engine, or a Firecracker report claiming another wall, reads degraded with
-/// the mismatch's own reason; `dev_none` accepts the debug engine.
+/// virtual machine, under every network posture; a Firecracker report claiming
+/// another wall reads degraded with the mismatch's own reason.
 #[test]
 fn test_a_tier_names_its_engine() {
     let vm = report(SandboxEngine::Firecracker, Isolation::HardwareVm);
-    let unsandboxed = report(SandboxEngine::Unsandboxed, Isolation::Unconfined);
     let lying = report(SandboxEngine::Firecracker, Isolation::Unconfined);
     let mismatch = Verdict::Degraded {
         reason: REASON_ENGINE_NOT_THE_TIERS,
@@ -48,9 +46,6 @@ fn test_a_tier_names_its_engine() {
     ] {
         let firecracker = assigned(SandboxTier::Firecracker, network);
         assert_eq!(reconcile(&firecracker, Some(&vm)), Verdict::Healthy);
-        assert_eq!(reconcile(&firecracker, Some(&unsandboxed)), mismatch);
         assert_eq!(reconcile(&firecracker, Some(&lying)), mismatch);
     }
-    let dev = assigned(SandboxTier::DevNone, NetworkPolicy::AllowAll);
-    assert_eq!(reconcile(&dev, Some(&unsandboxed)), Verdict::Healthy);
 }

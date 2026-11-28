@@ -62,7 +62,7 @@ fn an_empty_profile_selects_todays_values() -> Checked {
         selected.inference,
         af_providers::settings::Timeouts::DEFAULT
     );
-    assert_eq!(selected.sizes, af_guest_wire::Sizes::DEFAULT);
+    assert_eq!(selected.firecracker.sizes, af_guest_wire::Sizes::DEFAULT);
     Ok(())
 }
 
@@ -120,7 +120,6 @@ fn guest_sizes_reach_the_engine_and_the_tools() -> Checked {
     };
     // The engine starts every guest agent with what the tools word their
     // limits by.
-    assert_eq!(selected.sizes, sizes);
     assert_eq!(selected.firecracker.sizes, sizes);
     assert_eq!(selected.run_limits.sizes, sizes);
     Ok(())

@@ -118,7 +118,7 @@ fn registration() -> RegisterRequest<'static> {
         assigned_policy: AssignedPolicy {
             durable_tasks_enabled: true,
             decision_model_id: None,
-            sandbox_tier: SandboxTier::DevNone,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,

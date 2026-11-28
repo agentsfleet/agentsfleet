@@ -245,23 +245,16 @@ fn changed_pin_reply(call: &Call, archive: &Archive, fault: &str) -> Option<Answ
     None
 }
 
-/// A checkpoint taken in another engine's sandbox, or under another guest
-/// agent, is refused by the engine naming `environment` before any manifest
-/// page or chunk is read, and the workspace stays empty; one taken in no
-/// sandbox lands in none.
+/// A checkpoint taken under another guest agent is refused by the engine
+/// naming `environment` before any manifest page or chunk is read, and the
+/// workspace stays empty; one taken in no sandbox lands in none.
 #[tokio::test]
-async fn a_checkpoint_from_another_engine_or_guest_agent_is_refused_naming_environment()
--> crate::Result<()> {
-    let crossings = [
-        CheckpointSandbox {
-            engine: SandboxEngine::Unsandboxed,
-            guest_agent_digest: None,
-        },
-        CheckpointSandbox {
-            engine: SandboxEngine::Firecracker,
-            guest_agent_digest: Some("c".repeat(64)),
-        },
-    ];
+async fn a_checkpoint_from_another_guest_agent_is_refused_naming_environment() -> crate::Result<()>
+{
+    let crossings = [CheckpointSandbox {
+        engine: SandboxEngine::Firecracker,
+        guest_agent_digest: Some("c".repeat(64)),
+    }];
     for crossed in crossings.into_iter().map(Some).chain([None]) {
         let refused_by_engine = crossed.is_some();
         let mut archive = Archive::saved(vec![empty_file("kept")]);

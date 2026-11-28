@@ -3,7 +3,7 @@ use super::*;
 /// A policy body a tenant may send: durable tasks off, `workers` workers.
 fn tenant_policy(workers: u32) -> String {
     format!(
-        r#"{{"assigned_policy":{{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":{workers},"extra_binds":[],"durable_tasks_enabled":false}}}}"#
+        r#"{{"assigned_policy":{{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":{workers},"extra_binds":[],"durable_tasks_enabled":false}}}}"#
     )
 }
 
@@ -165,7 +165,7 @@ async fn tenant_never_reaches_another_tenants_runner() {
 /// A full policy body with `durable` durable tasks.
 fn policy(durable: bool) -> String {
     format!(
-        r#"{{"assigned_policy":{{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":{durable}}}}}"#
+        r#"{{"assigned_policy":{{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":{durable}}}}}"#
     )
 }
 
@@ -218,7 +218,7 @@ async fn platform_reach_cannot_rotate_or_edit_a_tenant_runner() {
         "{rotate}"
     );
     let model = format!(
-        r#"{{"assigned_policy":{{"sandbox_tier":"dev_none","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":false,"decision_model_id":"{}"}}}}"#,
+        r#"{{"assigned_policy":{{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":false,"decision_model_id":"{}"}}}}"#,
         mint_id()
     );
     let with_model = operator_patch(&operator, &runner, &model).await;

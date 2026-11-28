@@ -20,6 +20,7 @@ async fn enrol(fixture: &mut Fixture) -> TestResult<(Uuid7, Digest)> {
         .register(&enrolment(), "user_operator", clock::now())
         .await?;
     fixture.enrolled.push(enrolled.runner_id.clone());
+    fixture.host_reported(&enrolled.runner_id).await;
     Ok((enrolled.runner_id, enrolled.token.digest().clone()))
 }
 

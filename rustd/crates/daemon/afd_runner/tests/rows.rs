@@ -18,7 +18,7 @@ use sqlx::PgConnection;
 
 /// The assignment every seeded runner carries.
 pub(crate) const POLICY: RunnerPolicy<'static> = RunnerPolicy {
-    sandbox_tier: "dev_none",
+    sandbox_tier: "firecracker",
     network_policy: "deny_all_egress",
 };
 

@@ -102,14 +102,17 @@ test-runner-startup:  ## Prove default/explicit engine startup under systemd on 
 	@target="$$(cd $(RUSTD_DIR) && cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')" && \
 	  $(KERNEL_LANE_RUNNER) bash scripts/test-runner-startup.sh "$$target/debug/agentsfleet-runner" deploy/baremetal/agentsfleet-runner.service
 
-# The kernel lane under coverage, so the Linux-only lines it reaches count;
-# test-coverage-rustd-merge grades its report with the shards'.
+# The kernel lane under coverage, so the Linux-only lines it reaches count, then
+# the daemon-and-runner suites that start a runner (test-integration-kvm), which
+# need the same host; test-coverage-rustd-merge grades its report with the
+# shards'.
 test-coverage-runner-kernel:  ## Measure the kernel lane under coverage into rustd/lcov-kernel.info for test-coverage-rustd-merge
 	@command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "✗ cargo-llvm-cov not found. Install via: cargo install cargo-llvm-cov"; exit 1; }
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
 	  cargo llvm-cov clean --locked --workspace; \
 	  cd ..; $(MAKE) --no-print-directory test-runner-kernel; \
+	  $(MAKE) --no-print-directory test-integration-kvm; \
 	  cd $(RUSTD_DIR); cargo llvm-cov report --locked --workspace \
 	  --ignore-filename-regex '$(RUSTD_COVERAGE_IGNORE)' --lcov --output-path lcov-kernel.info \
 	  || { echo "✗ [rustd] kernel lane lcov report failed"; exit 1; }

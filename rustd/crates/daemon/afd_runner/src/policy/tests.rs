@@ -92,7 +92,7 @@ fn test_decode_clamps_a_row_edited_out_of_band() {
     let out_of_range = |workers: i32| AssignmentColumns {
         durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
         decision_model_id: None,
-        sandbox_tier: "dev_none".to_owned(),
+        sandbox_tier: "firecracker".to_owned(),
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: "[]".to_owned(),
         worker_count: workers,
@@ -114,7 +114,7 @@ fn test_extra_binds_degrade_to_the_baseline() {
     let columns = AssignmentColumns {
         durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
         decision_model_id: None,
-        sandbox_tier: "dev_none".to_owned(),
+        sandbox_tier: "firecracker".to_owned(),
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: "[]".to_owned(),
         worker_count: 1,
@@ -187,7 +187,7 @@ fn test_sandbox_config_round_trips_through_its_column() {
     let columns = AssignmentColumns {
         durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
         decision_model_id: None,
-        sandbox_tier: "dev_none".to_owned(),
+        sandbox_tier: "firecracker".to_owned(),
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: "[]".to_owned(),
         worker_count: 1,
@@ -205,7 +205,7 @@ fn test_a_configuration_without_binds_is_the_baseline() {
     let columns = AssignmentColumns {
         durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
         decision_model_id: None,
-        sandbox_tier: "dev_none".to_owned(),
+        sandbox_tier: "firecracker".to_owned(),
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: "[]".to_owned(),
         worker_count: 1,

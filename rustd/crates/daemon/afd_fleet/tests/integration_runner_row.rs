@@ -180,7 +180,7 @@ async fn test_enrolment_opens_degraded_with_its_audit_row() {
 #[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_the_self_read_never_bumps_liveness() {
     let fixtures = Fixtures::create().await;
-    let request = enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 2);
+    let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 2);
     let enrolled = fixtures
         .runners()
         .register(
@@ -205,7 +205,7 @@ async fn test_the_self_read_never_bumps_liveness() {
         .assignment
         .decode()
         .expect("a fully assigned row decodes");
-    assert_eq!(assigned.sandbox_tier, SandboxTier::DevNone);
+    assert_eq!(assigned.sandbox_tier, SandboxTier::Firecracker);
     assert_eq!(assigned.registry_allowlist, ["registry.npmjs.org"]);
     assert_eq!(assigned.worker_count, 2);
     // Read twice; still never seen.

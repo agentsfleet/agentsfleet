@@ -61,7 +61,7 @@ WITH workspace AS (
       (id, host_id, token_hash, sandbox_tier, status, labels, network_policy,
        registry_allowlist, worker_count, last_seen_at, run_version, created_at, updated_at,
        platform_owned)
-    SELECT uuidv7(), 'park-plan-' || r, 'park-plan-' || r, 'dev_none', 'active',
+    SELECT uuidv7(), 'park-plan-' || r, 'park-plan-' || r, 'firecracker', 'active',
            '[]'::jsonb, 'deny_all_egress', '[]'::jsonb, 1, $2, 0, $2, $2, true
       FROM generate_series(1, $3) r
     RETURNING id

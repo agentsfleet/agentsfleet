@@ -3,9 +3,8 @@
 //!
 //! On Linux the engine is Firecracker, built from the cgroup the service
 //! manager delegated and the toolbox release a deploy staged
-//! (`docs/architecture/runner_execution.md` §Toolbox). A debug build can be
-//! told to build no sandbox at all, so a suite drives this binary end to end on
-//! a host without KVM; a release build has no way to ask.
+//! (`docs/architecture/runner_execution.md` §Toolbox). A host without a usable
+//! KVM device is refused; no other engine starts in its place.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -46,9 +45,9 @@ pub(crate) struct Host {
 
 impl Host {
     /// A host running with `engine`, on a kernel `probe` describes, its
-    /// sandboxes using `resources`. A release build off Linux builds no
-    /// engine at all, so it has no caller there.
-    #[cfg(any(target_os = "linux", all(debug_assertions, feature = "unsandboxed")))]
+    /// sandboxes using `resources`. Off Linux no engine is built at all, so
+    /// it has no caller there.
+    #[cfg(target_os = "linux")]
     fn new(
         engine: impl Engine + 'static,
         probe: HostProbe,
@@ -100,24 +99,6 @@ impl Host {
     ) -> Result<Self, ExitCode> {
         Err(cannot_sandbox(afr_engine_firecracker::MECHANISM_KVM))
     }
-
-    /// An engine that builds no sandbox: each run's tools run in a scratch
-    /// directory under the storage home, its guest agent serving `sizes`. A
-    /// debug build alone has it, and the engine itself refuses to exist in a
-    /// release build.
-    ///
-    /// # Errors
-    /// The engine refused, already logged, as the exit status.
-    #[cfg(all(debug_assertions, feature = "unsandboxed"))]
-    pub(crate) fn unsandboxed(
-        home: &StorageHome,
-        sizes: af_guest_wire::Sizes,
-    ) -> Result<Self, ExitCode> {
-        let engine = afr_engine_unsandboxed::UnsandboxedEngine::new(home.sandboxes())
-            .or_exit()?
-            .with_sizes(sizes);
-        Ok(Self::new(engine, crate::probe::host(), None))
-    }
 }
 
 /// What every engine on this host boots over: the cgroup the service manager
@@ -162,7 +143,7 @@ impl Staged {
     }
 }
 
-#[cfg(any(target_os = "linux", all(debug_assertions, feature = "unsandboxed")))]
+#[cfg(target_os = "linux")]
 impl<E: Engine + 'static> From<afr_engine::Booted<E>> for Host {
     fn from(value: afr_engine::Booted<E>) -> Self {
         Self::new(

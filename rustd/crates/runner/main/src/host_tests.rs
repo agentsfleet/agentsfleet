@@ -16,53 +16,74 @@ use super::{
 /// The field every runner log line names its event in.
 const EVENT_FIELD: &str = "event";
 
-#[cfg(all(debug_assertions, feature = "unsandboxed"))]
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 struct Held(Arc<std::sync::atomic::AtomicBool>);
 
-#[cfg(all(debug_assertions, feature = "unsandboxed"))]
+#[cfg(target_os = "linux")]
 impl Drop for Held {
     fn drop(&mut self) {
         self.0.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
-#[cfg(all(debug_assertions, feature = "unsandboxed"))]
+#[cfg(target_os = "linux")]
 impl afr_engine::Resources for Held {
     fn close(self: Box<Self>) -> afr_engine::Result<()> {
         Ok(())
     }
 }
 
-#[cfg(all(debug_assertions, feature = "unsandboxed"))]
-#[tokio::test]
-#[expect(clippy::unwrap_used, reason = "test setup and assertions")]
-async fn test_booted_host_retains_resources_while_its_engine_serves() {
+/// An engine that answers what a host asks of it before any run and builds
+/// nothing: the host suite proves what a host keeps, not what an engine builds.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+struct Idle;
+
+#[cfg(target_os = "linux")]
+#[async_trait::async_trait]
+impl afr_engine::Engine for Idle {
+    fn capabilities(&self) -> afr_engine::Capabilities {
+        afr_engine_firecracker::FIRECRACKER_CAPABILITIES
+    }
+
+    fn grant(&self, limits: afr_engine::Limits) -> afr_engine::Result<afr_engine::Granted> {
+        self.capabilities().grant(limits)
+    }
+
+    fn admission_bound(&self) -> Option<afr_engine::AdmissionBound> {
+        None
+    }
+
+    async fn prepare(
+        &self,
+        _spec: afr_engine::SandboxSpec<'_>,
+    ) -> afr_engine::Result<Box<dyn afr_engine::Sandbox>> {
+        Err(afr_engine::error::refused("an idle engine builds nothing"))
+    }
+
+    async fn sweep(&self, _scope: afr_engine::Sweep<'_>) -> afr_engine::Result<afr_engine::Swept> {
+        Ok(afr_engine::Swept::default())
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn test_booted_host_retains_resources_while_its_engine_serves() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use afr_engine::{Booted, Limits, SandboxSpec, Started, fresh_sandbox_id};
-    use afr_engine_unsandboxed::UnsandboxedEngine;
+    use afr_engine::{Booted, Started};
 
-    let dir = tempfile::tempdir_in("/tmp").unwrap();
     let released = Arc::new(AtomicBool::new(false));
     let probe = crate::probe::host();
     let host = super::Host::from(Booted {
         started: Started {
-            engine: UnsandboxedEngine::new(dir.path().to_owned()).unwrap(),
+            engine: Idle,
             resources: Box::new(Held(Arc::clone(&released))),
         },
         probe: probe.clone(),
     });
     assert_eq!(host.probe, probe);
-    assert!(!released.load(Ordering::SeqCst));
-    let id = fresh_sandbox_id();
-    let spec = SandboxSpec::granted_by(host.engine.as_ref(), &id, Limits::DEFAULT).unwrap();
-    let sandbox = host.engine.prepare(spec).await.unwrap();
-    assert!(
-        dir.path().join(id.as_str()).is_dir(),
-        "the host's engine builds under its base"
-    );
-    sandbox.destroy().await.unwrap();
     assert!(!released.load(Ordering::SeqCst));
     drop(host);
     assert!(released.load(Ordering::SeqCst));
@@ -133,13 +154,13 @@ fn test_an_io_failure_is_logged_as_the_system_tells_it() {
 
 /// The engine a host admitted is logged once, by its name, what `/dev/kvm`
 /// allows and the sandboxes its memory and disk admit, never a worker count,
-/// which is the daemon's; an engine that reserves no memory names no bound.
+/// which is the daemon's.
 #[test]
 fn test_the_admitted_engine_is_logged_with_its_bound() {
     use std::num::NonZeroU64;
 
-    use af_wire::runner::{Isolation, Kvm, SandboxEngine};
-    use afr_engine::{AdmissionBound, Capabilities, Overcommitted};
+    use af_wire::runner::Kvm;
+    use afr_engine::{AdmissionBound, Overcommitted};
     use afr_engine_firecracker::FIRECRACKER_CAPABILITIES;
 
     const GIB: u64 = 1024 * 1024 * 1024;
@@ -155,29 +176,12 @@ fn test_the_admitted_engine_is_logged_with_its_bound() {
     tracing::subscriber::with_default(journal, || {
         booted(FIRECRACKER_CAPABILITIES, Some(bound), &probe);
     });
-    let processes = Lines::default();
-    let journal = tracing_subscriber::registry().with(processes.clone());
-    tracing::subscriber::with_default(journal, || {
-        let unconfined = Capabilities {
-            engine: SandboxEngine::Unsandboxed,
-            isolation: Isolation::Unconfined,
-            ..FIRECRACKER_CAPABILITIES
-        };
-        booted(unconfined, None, &probe);
-    });
 
     let line = microvms.only(EVENT_ENGINE_BOOTED);
     assert_eq!(line.get("engine").map(String::as_str), Some("firecracker"));
     assert_eq!(line.get("kvm").map(String::as_str), Some("usable"));
     assert_eq!(line.get("sandboxes_max").map(String::as_str), Some("55"));
     assert_eq!(line.get("worker_count"), None, "the daemon's, after boot");
-    let line = processes.only(EVENT_ENGINE_BOOTED);
-    assert_eq!(line.get("engine").map(String::as_str), Some("unsandboxed"));
-    assert_eq!(
-        line.get("sandboxes_max"),
-        None,
-        "no admission bound, no field"
-    );
 }
 
 /// Every line logged while it is the scoped subscriber, each field by name.

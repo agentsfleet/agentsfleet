@@ -40,7 +40,7 @@ acceptance_adapter() {
   local path
   [ "$(uname -s)" = Linux ] || dev_fail 'acceptance requires Linux with a Kernel-based Virtual Machine (KVM) device at /dev/kvm: its runner boots Firecracker, and Docker on macOS offers none'
   for path in "${acceptance_engine_devices[@]}"; do
-    [ -c "$path" ] || dev_fail "acceptance requires the device $path: its runner boots Firecracker microVMs on KVM, and never an unsandboxed engine in their place"
+    [ -c "$path" ] || dev_fail "acceptance requires the device $path: its runner boots Firecracker microVMs on KVM, and no other engine starts in their place"
   done
   for path in "${acceptance_engine_files[@]}"; do
     [ -f "$path" ] || dev_fail "acceptance requires $path: install Firecracker, its jailer, the guest kernel and the guest's initial file system as on a runner host"

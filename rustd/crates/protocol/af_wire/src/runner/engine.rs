@@ -11,9 +11,6 @@ use serde::{Deserialize, Serialize};
 pub enum SandboxEngine {
     /// A Firecracker microVM with its own kernel.
     Firecracker,
-    /// The runner's own processes on the host's file system, with a scratch
-    /// workspace and no confinement. Debug builds only.
-    Unsandboxed,
 }
 
 /// The wall between a sandbox's code and the runner host.

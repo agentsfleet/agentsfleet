@@ -16,7 +16,7 @@ use serde_json::json;
 // were keyed by (run, call number); seam=two real runner processes, the
 // daemon, live Postgres and the CI R2 bucket.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs real processes, Postgres, NATS and the CI R2 bucket: make test-integration-rustd"]
+#[ignore = "needs real processes, Postgres, NATS, the CI R2 bucket and a KVM host: make test-integration-kvm"]
 async fn a_replacement_runner_reuses_the_receipt_and_repeats_no_effect() -> Checked {
     let custody = Custody::from_env()?;
     let qstash = FakeQStash::start().await;

@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn a_self_test_passes_only_when_every_stored_check_did() {
-        let tier = || Some("dev_none".to_owned());
+        let tier = || Some("firecracker".to_owned());
         let network = || Some("deny_all_egress".to_owned());
         let passed = r#"[{"name":"landlock","ok":true,"detail":""}]"#;
         let failed = r#"[{"name":"landlock","ok":true,"detail":""},{"name":"seccomp","ok":false,"detail":"absent"}]"#;
@@ -301,7 +301,7 @@ mod tests {
         let checks = Some("[]".to_owned());
 
         assert!(selftest(checks, None, Some("deny_all_egress".to_owned())).is_none());
-        assert!(selftest(None, Some("dev_none".to_owned()), None).is_none());
+        assert!(selftest(None, Some("firecracker".to_owned()), None).is_none());
         assert!(
             selftest(
                 Some("not-json".to_owned()),

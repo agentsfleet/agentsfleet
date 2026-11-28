@@ -18,10 +18,8 @@
 # A crate depends on its own layer or a lower one, `runner/` and `daemon/`
 # never on each other, and nothing on `e2e/`, in every dependency table: normal,
 # build and dev. `guest/` depends only on `foundation/` and `protocol/` (Indy,
-# Nov 27, 2026); `daemon/` never on `guest/`, and `runner/` only in a dev table
-# or through the debug engine, `afr_engine_unsandboxed`, which the shipped
-# runner, built without default features, does not carry. `af_e2e`'s
-# `tests/layers.rs` enforces it. The agent harness,
+# Nov 27, 2026); `daemon/` never on `guest/`, and `runner/` only in a dev table.
+# `af_e2e`'s `tests/layers.rs` enforces it. The agent harness,
 # `guffbolt/`, and its provider side, `guffbolt-ai/`, sit beside `crates/`
 # rather than in a layer: each is publishable on its own and depends on no
 # `crates/` crate, so any layer may depend on either. guffbolt depends on
@@ -63,7 +61,6 @@ members = [
     "crates/runner/afr_cgroup",
     "crates/runner/afr_engine",
     "crates/runner/afr_engine_firecracker",
-    "crates/runner/afr_engine_unsandboxed",
     "crates/runner/afr_firewall",
     "crates/runner/afr_guest_client",
     "crates/runner/afr_image",
@@ -213,10 +210,9 @@ afr_engine = { path = "crates/runner/afr_engine" }
 afr_cgroup = { path = "crates/runner/afr_cgroup" }
 afr_firewall = { path = "crates/runner/afr_firewall" }
 afr_image = { path = "crates/runner/afr_image" }
-# The engines, which only the runner binary and the e2e crate name: our
-# Firecracker microVM engine, and the debug engine that confines nothing.
+# The engine, which only the runner binary and the e2e crate name: our
+# Firecracker microVM engine.
 afr_engine_firecracker = { path = "crates/runner/afr_engine_firecracker" }
-afr_engine_unsandboxed = { path = "crates/runner/afr_engine_unsandboxed" }
 # The trusted runner half: pool, renew, report, recovery, verbs, downlink.
 afr_supervisor = { path = "crates/runner/afr_supervisor" }
 # The runner's telemetry: the credential-free endpoint, the span budget and

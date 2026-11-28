@@ -14,7 +14,7 @@ pub(crate) fn view_heartbeat() -> HeartbeatRequest<'static> {
                 detail: Cow::Borrowed("the egress boundary answered"),
             }],
             all_ok: true,
-            sandbox_tier: Cow::Borrowed("dev_none"),
+            sandbox_tier: Cow::Borrowed("firecracker"),
             network_policy: Cow::Borrowed("allow_all"),
         }),
         parked: af_wire::runner::ParkedFleets::default(),

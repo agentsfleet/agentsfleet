@@ -45,6 +45,8 @@ mod jail;
 mod kvm;
 mod lock;
 mod sweep;
+#[cfg(all(target_os = "linux", feature = "test-util"))]
+pub mod test_util;
 #[cfg(target_os = "linux")]
 mod vsock;
 

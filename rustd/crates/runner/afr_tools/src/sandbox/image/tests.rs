@@ -198,7 +198,7 @@ async fn a_missing_image_a_path_out_and_no_sandbox_read_their_codes() {
 
     let missing = call_in(tool, &live.client, &run, json!({PATH: "absent.png"})).await;
     let out = call_in(tool, &scripted, &run, json!({PATH: "../etc/x.png"})).await;
-    let unsandboxed = call(tool, &run, json!({PATH: SHOT})).await;
+    let sandboxless = call(tool, &run, json!({PATH: SHOT})).await;
 
     assert_eq!(
         missing.error_code,
@@ -211,16 +211,16 @@ async fn a_missing_image_a_path_out_and_no_sandbox_read_their_codes() {
         "{out:?}"
     );
     assert_eq!(
-        unsandboxed.error_code,
+        sandboxless.error_code,
         Some(ToolErrorCode::SandboxUnavailable.into()),
-        "{unsandboxed:?}"
+        "{sandboxless:?}"
     );
     assert!(
         scripted.spawned().is_empty(),
         "nothing was asked of the sandbox"
     );
     assert!(
-        [&missing, &out, &unsandboxed]
+        [&missing, &out, &sandboxless]
             .iter()
             .all(|refused| refused.image.is_none()),
         "a refused call carries no image"

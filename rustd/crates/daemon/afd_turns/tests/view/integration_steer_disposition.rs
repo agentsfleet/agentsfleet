@@ -32,7 +32,7 @@ const OPERATION: &str = "019feca5-bc9b-72e8-b71f-e2714f6b0e01";
 
 /// The assignment the seeded runner carries.
 const POLICY: RunnerPolicy<'static> = RunnerPolicy {
-    sandbox_tier: "dev_none",
+    sandbox_tier: "firecracker",
     network_policy: "deny_all_egress",
 };
 

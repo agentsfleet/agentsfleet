@@ -114,7 +114,7 @@ async fn a_seed_that_cannot_write_its_row_names_the_row() {
     let pool = nowhere();
     let (id, tenant) = (mint_id(), mint_id());
     let policy = RunnerPolicy {
-        sandbox_tier: "dev_none",
+        sandbox_tier: "firecracker",
         network_policy: "deny_all_egress",
     };
     let refused = [

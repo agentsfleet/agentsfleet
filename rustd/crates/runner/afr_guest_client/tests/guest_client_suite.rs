@@ -2,7 +2,7 @@
 //! real guest agent (`afg_agent`, a dev-dependency).
 //!
 //! Each test runs the guest agent and its client in-process over a real Unix
-//! socket in a scratch directory, unsandboxed, so the suite runs on any
+//! socket in a scratch directory, with no confinement, so the suite runs on any
 //! developer machine; the kernel lane runs the same guest agent inside the real
 //! sandbox.
 

@@ -22,7 +22,7 @@ This is the short policy entrypoint for agentsfleet.
 
 1. `agentsfleet-runner` runs one event and runs its tool calls in a sandbox of its own. The runner destroys it when the run ends, or parks it for the same fleet's next run.
 2. The agent loop and the model keys stay in the runner's supervisor (`rustd/crates/runner/afr_agent`), outside every sandbox. No secret enters a sandbox: the fetch token stays with the host's repository mirror, and files cross only through the executor.
-3. Every release build runs one engine, Firecracker (`afr_engine_firecracker`), which gives each run a microVM with its own kernel. Only a debug build offers `--engine unsandboxed`, which confines nothing.
+3. Every runner runs one engine, Firecracker (`afr_engine_firecracker`), which gives each run a microVM with its own kernel. No engine confines nothing: none builds a sandbox without one.
 4. If the sandbox posture is unsafe, run admission must fail closed. A Firecracker runner whose `/dev/kvm` will not open refuses to boot, and no other engine starts in its place.
 5. If a sandboxed child dies mid-stage, the run expires. The run is then reclaimed and re-run by another runner, or blocked from saved stage state.
 6. Active runs are not guaranteed to survive `agentsfleet-runner` upgrades.

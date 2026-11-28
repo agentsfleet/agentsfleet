@@ -199,7 +199,7 @@ async fn should_cut_a_long_output_to_the_model_budget() {
 async fn should_refuse_without_a_sandbox_or_when_the_agent_refuses() {
     let run = Run::default();
 
-    let unsandboxed = call(shell(), &run, json!({"command": "true"})).await;
+    let sandboxless = call(shell(), &run, json!({"command": "true"})).await;
     let refused = call_in(
         shell(),
         &ScriptedGuest::new([]),
@@ -209,7 +209,7 @@ async fn should_refuse_without_a_sandbox_or_when_the_agent_refuses() {
     .await;
 
     assert_eq!(
-        unsandboxed.text,
+        sandboxless.text,
         "[sandbox_unavailable] runs in the sandbox, and this run has none"
     );
     assert_eq!(

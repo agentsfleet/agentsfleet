@@ -5,7 +5,7 @@
 //!
 //! # A tier names its engine
 //!
-//! Each tier that builds a sandbox names the engine that builds it, and the
+//! Each tier names the engine that builds it, and the
 //! runner's report names the engine it runs. The verdict compares the two: a
 //! `firecracker` runner proves its tier by reporting `engine: firecracker`
 //! behind a hardware virtual machine, whose own kernel confines files, system
@@ -24,16 +24,12 @@
 //! runner row verbatim, and an operator greps for them. Change their bytes
 //! only on purpose.
 
-use af_wire::runner::{
-    AssignedPolicy, CapabilityReport, Isolation, NetworkPolicy, SandboxEngine, SandboxTier,
-};
+use af_wire::runner::{AssignedPolicy, CapabilityReport, Isolation, SandboxEngine, SandboxTier};
 
 /// The host has never reported what it can enforce.
 pub const REASON_NO_CAPABILITY_REPORT: &str = "no capability report";
-/// An isolating network posture was assigned to a tier that builds no sandbox.
-pub const REASON_NETWORK_NEEDS_CAGE: &str = "network isolation needs a sandbox tier";
 /// The runner reports an engine, or a wall, other than the one its tier
-/// names: a debug engine that confines nothing among them.
+/// names.
 pub const REASON_ENGINE_NOT_THE_TIERS: &str = "the runner's engine is not its tier's";
 
 /// The engine a tier names and the wall that engine must report.
@@ -45,14 +41,13 @@ struct Wall {
     isolation: Isolation,
 }
 
-/// The wall `tier` demands, or none for a tier that builds no sandbox.
-const fn wall_of(tier: SandboxTier) -> Option<Wall> {
+/// The wall `tier` demands.
+const fn wall_of(tier: SandboxTier) -> Wall {
     match tier {
-        SandboxTier::Firecracker => Some(Wall {
+        SandboxTier::Firecracker => Wall {
             engine: SandboxEngine::Firecracker,
             isolation: Isolation::HardwareVm,
-        }),
-        SandboxTier::DevNone => None,
+        },
     }
 }
 
@@ -100,22 +95,15 @@ impl Verdict {
 
 /// Resolves the assignment against what the host reported it runs.
 ///
-/// A tier that builds no sandbox demands nothing of any host, and of a host
-/// that has never reported, but it cannot hold a network posture other than
-/// `allow_all`: the child shares the host's network namespace. A tier that
-/// names an engine needs a report naming that engine behind its wall.
+/// A tier names an engine, so a host that has never reported is degraded, and
+/// one whose report names another engine or wall is degraded with its own
+/// reason.
 #[must_use]
 pub fn reconcile(
     policy: &AssignedPolicy<'_>,
     achievable: Option<&CapabilityReport<'_>>,
 ) -> Verdict {
-    let Some(wall) = wall_of(policy.sandbox_tier) else {
-        return if policy.network_policy == NetworkPolicy::AllowAll {
-            Verdict::Healthy
-        } else {
-            Verdict::degraded(REASON_NETWORK_NEEDS_CAGE)
-        };
-    };
+    let wall = wall_of(policy.sandbox_tier);
     let Some(report) = achievable else {
         return Verdict::degraded(REASON_NO_CAPABILITY_REPORT);
     };

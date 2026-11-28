@@ -162,7 +162,7 @@ pub trait Engine: Send + Sync + fmt::Debug {
     /// Builds the sandbox `spec` names, with its guest agent ready, or refuses.
     ///
     /// A sandbox that cannot be built refuses the run; nothing ever runs
-    /// unsandboxed in its place. A build whose outcome the engine cannot
+    /// outside a sandbox in its place. A build whose outcome the engine cannot
     /// tell answers [`crate::Error::is_ambiguous`]; the caller then sweeps
     /// it once and never builds that identifier again.
     ///

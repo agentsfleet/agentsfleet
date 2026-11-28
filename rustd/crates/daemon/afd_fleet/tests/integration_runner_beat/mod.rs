@@ -242,7 +242,7 @@ async fn test_optional_heartbeat_failures_still_land_liveness() {
                 detail: Cow::Borrowed("the probe completed"),
             }],
             all_ok: false,
-            sandbox_tier: Cow::Borrowed("dev_none"),
+            sandbox_tier: Cow::Borrowed("firecracker"),
             network_policy: Cow::Borrowed("allow_all"),
         }),
         parked: af_wire::runner::ParkedFleets::default(),
@@ -277,7 +277,7 @@ async fn test_optional_heartbeat_failures_still_land_liveness() {
 }
 
 async fn enrolled_dev_runner(fixtures: &Fixtures) -> Uuid7 {
-    let request = enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1);
+    let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
     fixtures
         .runners()
         .register(

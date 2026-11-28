@@ -1,7 +1,7 @@
 # The Rust lanes against live Postgres + NATS (make/test-infra.mk). Recipes `cd`
 # into rustd/ rather than pass `--manifest-path`: rustup picks the toolchain from
 # the working directory, and the pinned one is in rustd/rust-toolchain.toml.
-.PHONY: test-integration-rustd test-coverage-rustd test-coverage-rustd-merge rustd-coverage-shards _migrate-test-db
+.PHONY: test-integration-rustd test-integration-kvm test-coverage-rustd test-coverage-rustd-merge rustd-coverage-shards _migrate-test-db
 
 # The schema, once per lane, through the daemon's own `migrate`, so it applies
 # the way a deployment does. The reset is its prerequisite, not a sibling, so
@@ -59,11 +59,27 @@ EXCLUSIVE_SKIP := $(addprefix --skip ,$(EXCLUSIVE_FILTER))
 
 test-integration-rustd: $(TEST_STATE_DEP) _migrate-test-db  ## Run the Rust substrate integration suite against compose Postgres + NATS
 	@command -v cargo >/dev/null 2>&1 || { echo "✗ cargo not found. Install via: mise install rust"; exit 1; }
-	@cd $(RUSTD_DIR) && cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture
 	@echo "→ [rustd] Running the Rust integration suite against $(TEST_DATABASE_URL)..."; \
-	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored $(EXCLUSIVE_SKIP))
+	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored $(EXCLUSIVE_SKIP) $(KVM_E2E_SKIP))
 	@echo "→ [rustd] Running the tests that need the cluster to themselves..."; \
 	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo test --locked --workspace --exclude afd_bench --all-features --test "*" --no-fail-fast -- --ignored --test-threads=1 $(EXCLUSIVE_FILTER))
+
+# The daemon-and-runner suites that start a runner. A runner builds each sandbox
+# as a Firecracker microVM, so these run only where one boots: Linux, root, a
+# usable /dev/kvm, and the toolbox image and guest kernel and initramfs the
+# kernel lane takes (AFR_TOOLBOX_IMAGE, AFR_GUEST_KERNEL, AFR_GUEST_INITRD,
+# AFR_TOOLBOX_SOURCE). CI's kernel job runs them beside that lane
+# (test-coverage-runner-kernel); every other lane skips them by name. The drills
+# checkpoint into the CI R2 bucket, so they read AGENTSFLEET_R2_CI_* too. A
+# test that starts a runner joins the filter by its module path.
+KVM_E2E_FILTER := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
+KVM_E2E_SKIP := $(addprefix --skip ,$(KVM_E2E_FILTER))
+
+test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-runner suites that start a runner, on a KVM host (Linux, root, the toolbox and guest artifacts)
+	@command -v cargo >/dev/null 2>&1 || { echo "✗ cargo not found. Install via: mise install rust"; exit 1; }
+	@cd $(RUSTD_DIR) && cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture
+	@echo "→ [rustd] Running the suites that start a runner on this KVM host..."; \
+	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored $(KVM_E2E_FILTER))
 
 # The merged Rust floor: the merged line coverage holds it, and the patch
 # holds RUSTD_PATCH_FLOOR below. Change it here and every grade moves; Codecov
@@ -107,9 +123,8 @@ _RUSTD_COVERAGE_JUDGE = PYTHONDONTWRITEBYTECODE=1 python3 scripts/rustd_coverage
 #   daemon-api  the daemon/ layer's two heaviest suites: afd_api* and afd_fleet*
 #   daemon      the rest of the daemon/ layer, then the suites that need the
 #               cluster alone (afd_bus holds them)
-#   e2e         the daemon-and-runner suites (af_e2e), run as two shards
-#               split by test name: e2e-a the outage and recovery drills,
-#               e2e-b the rest
+#   e2e         the daemon-and-runner suites (af_e2e) that start no runner;
+#               the ones that do run on a KVM host (test-integration-kvm)
 #   guffbolt    the published harness and its providers, guffbolt-ai, each
 #               graded at RUSTD_GUFFBOLT_FLOOR too
 # afd_bench is measured by no shard: its sampled counters are measurements,
@@ -127,18 +142,11 @@ RUSTD_COVER_DAEMON_DIRS := crates/daemon/afd_ad* crates/daemon/afd_app* crates/d
 RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
 RUSTD_COVER_SKIP := afd_bench
-# The e2e group's suites wait on one shared scenario lock, so they run one at a
-# time and one runner cannot finish them quickly. Its parts split it by test
-# name, as the exclusive suites are split: E2E_A_FILTER selects e2e-a's tests
-# and e2e-b skips the same list, so every test runs once. The drills wait out
-# real outages and run lifetimes, the group's longest waits, so they get e2e-a.
-RUSTD_COVER_E2E_PARTS := e2e-a e2e-b
-E2E_A_FILTER := integration_runner_stream::recovery recovery_process
-E2E_B_SKIP := $(addprefix --skip ,$(E2E_A_FILTER))
-RUSTD_SHARDS := foundation harness runner daemon-api daemon e2e-a e2e-b guffbolt
+RUSTD_SHARDS := foundation harness runner daemon-api daemon e2e guffbolt
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
-# Plus the kernel lane's report (test-coverage-runner-kernel): not a shard,
-# because it needs root and a real kernel.
+# Plus the kernel lane's report (test-coverage-runner-kernel), which runs the
+# suites that start a runner too: not a shard, because it needs root and a real
+# kernel.
 RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel
 
 _RUSTD_COVER := cargo llvm-cov --locked --no-report --all-features --no-fail-fast
@@ -191,15 +199,9 @@ ifneq ($(filter daemon,$(RUSTD_SHARD)),)
 	$(call _rustd_shard_lane,DAEMON,daemon,daemon,$(EXCLUSIVE_SKIP)); \
 	$(call _rust_lane,rustd-coverage-daemon-exclusive.log,[rustd] coverage: daemon (exclusive),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,DAEMON)) -- --include-ignored --test-threads=1 $(EXCLUSIVE_FILTER))
 endif
-ifneq ($(filter e2e-a,$(RUSTD_SHARD)),)
-	@cd $(RUSTD_DIR) && cargo llvm-cov run --locked --all-features --no-report \
-	  -p agentsfleet_runner --bin agentsfleet-recovery-fixture -- --help
-	@echo "→ [rustd] Shard e2e-a: the outage and recovery drills against the daemon..."; \
-	$(call _rustd_shard_lane,E2E,e2e-a,daemon and runner (drills),$(E2E_A_FILTER))
-endif
-ifneq ($(filter e2e-b,$(RUSTD_SHARD)),)
-	@echo "→ [rustd] Shard e2e-b: the other daemon-and-runner suites..."; \
-	$(call _rustd_shard_lane,E2E,e2e-b,daemon and runner (rest),$(E2E_B_SKIP))
+ifneq ($(filter e2e,$(RUSTD_SHARD)),)
+	@echo "→ [rustd] Shard e2e: the daemon-and-runner suites that start no runner..."; \
+	$(call _rustd_shard_lane,E2E,e2e,daemon and runner (no runner started),$(KVM_E2E_SKIP))
 endif
 ifneq ($(filter guffbolt,$(RUSTD_SHARD)),)
 	@# llvm-cov runs `cargo test --tests`, which builds no example, so the suite

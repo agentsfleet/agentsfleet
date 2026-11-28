@@ -28,7 +28,7 @@ const PARKED_UNTIL: &str = "2026-10-18T06:10:00.250Z";
 const BEAT_ANSWER: &str = r#"{
   "status": "ok",
   "assigned_policy": {
-    "sandbox_tier": "dev_none",
+    "sandbox_tier": "firecracker",
     "network_policy": "allow_all",
     "registry_allowlist": [],
     "worker_count": 1,

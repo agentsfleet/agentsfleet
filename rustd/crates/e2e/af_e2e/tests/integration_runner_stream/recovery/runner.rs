@@ -5,6 +5,7 @@ use std::{path::Path, time::Duration};
 
 use af_core::timing::STREAM_ANSWER_TIMEOUT;
 use afr_agent::scripted::{ScriptedEngine, Step};
+use afr_engine_firecracker::test_util::{KvmHost, Lease};
 use afr_tools::ENGINE_STOP_GRACE;
 use guffbolt::Usage;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -18,7 +19,7 @@ const SCRIPT: &str = "printf '%s\\n' \"$$\" >> \"$1\"; while [ ! -f \"$2\" ]; do
 pub(super) struct Runner {
     marker: tempfile::TempDir,
     _home: tempfile::TempDir,
-    sandboxes: tempfile::TempDir,
+    lease: Lease,
     stop: CancellationToken,
     task: AbortOnDropHandle<afr_supervisor::Result<()>>,
 }
@@ -27,12 +28,14 @@ impl Runner {
     pub(super) async fn start(scene: &Scenario, origin: &str) -> Self {
         crate::integration_rust_runner::allow_all_egress(scene).await;
         let home = tempfile::tempdir().expect("runner storage home");
-        let sandboxes = tempfile::tempdir_in("/tmp").expect("short sandbox base");
         let marker = tempfile::tempdir().expect("external command markers");
         let config = configuration(scene, origin, home.path());
         let (config, storage) = afr_supervisor::boot(&config).expect("runner configuration");
-        let engine = afr_engine_unsandboxed::UnsandboxedEngine::new(sandboxes.path().to_owned())
-            .expect("test-only sandbox engine");
+        let KvmHost {
+            engine,
+            probe,
+            lease,
+        } = crate::kvm_host::boot();
         let agent = script(marker.path());
         let stop = CancellationToken::new();
         let shutdown = stop.clone();
@@ -42,7 +45,7 @@ impl Runner {
                 storage,
                 Box::new(engine),
                 Box::new(agent),
-                probe(),
+                probe,
                 shutdown,
             )
             .await
@@ -50,7 +53,7 @@ impl Runner {
         Self {
             marker,
             _home: home,
-            sandboxes,
+            lease,
             stop,
             task: AbortOnDropHandle::new(task),
         }
@@ -94,11 +97,12 @@ impl Runner {
         .expect("runner task joins")
         .expect("runner shutdown succeeds");
         assert_eq!(
-            std::fs::read_dir(self.sandboxes.path())
+            std::fs::read_dir(self.lease.sandboxes())
                 .expect("sandbox base")
                 .count(),
             0
         );
+        self.lease.close().expect("the toolbox unmounts");
     }
 }
 
@@ -139,16 +143,4 @@ fn script(marker: &Path) -> ScriptedEngine {
         },
         Step::Say(ANSWER.to_owned()),
     ])
-}
-
-fn probe() -> afr_engine::HostProbe {
-    afr_engine::HostProbe {
-        landlock: true,
-        seccomp: true,
-        cgroup_controllers: afr_engine::REQUIRED_CONTROLLERS.map(str::to_owned).to_vec(),
-        kvm: af_wire::runner::Kvm::Absent,
-        toolbox_filesystem: true,
-        workspace_direct_io: None,
-        egress: false,
-    }
 }

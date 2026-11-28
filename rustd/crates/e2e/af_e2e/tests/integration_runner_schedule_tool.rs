@@ -2,8 +2,9 @@
 //! real loop, `guffbolt`'s `cron_add` built over the run's verbs as its
 //! scheduler, against the daemon's schedules route and a fake `QStash`.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Marked `#[ignore]` like the rest of the live-service suite. The runner builds
+//! its sandboxes in Firecracker microVMs, so it runs on a KVM host: the CI
+//! kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::indexing_slicing,
     reason = "test target: a step indexes the transcript it just read"
@@ -33,7 +34,7 @@ fn adding(cron: &str) -> Vec<guffbolt::Chunk> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
+#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn a_fleet_runs_cron_add_creates_its_schedule() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -68,7 +69,7 @@ async fn a_fleet_runs_cron_add_creates_its_schedule() {
 /// The daemon refuses a schedule it would not run; the model reads its code,
 /// and nothing is kept or registered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
+#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn a_schedule_the_daemon_refuses_reaches_the_model_and_keeps_nothing() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;

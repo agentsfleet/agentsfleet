@@ -29,7 +29,7 @@ async fn enrol(fixtures: &Fixtures) -> Uuid7 {
     fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )

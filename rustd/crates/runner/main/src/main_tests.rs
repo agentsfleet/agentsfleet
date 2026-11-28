@@ -79,8 +79,7 @@ fn run_selects_firecracker_by_default() {
 }
 
 /// bubblewrap is no engine: `--engine bubblewrap` is refused as an invalid
-/// value, and the choices are Firecracker, plus the unsandboxed engine in a
-/// debug build alone.
+/// value, and so is every name but Firecracker.
 #[test]
 fn test_bubblewrap_is_not_an_engine() {
     for refused in ["bubblewrap", "unknown", ""] {
@@ -97,20 +96,7 @@ fn test_bubblewrap_is_not_an_engine() {
         .filter_map(clap::ValueEnum::to_possible_value)
         .map(|value| value.get_name().to_owned())
         .collect();
-    let unsandboxed = Cli::try_parse_from(["agentsfleet-runner", "run", "--engine", "unsandboxed"]);
-    #[cfg(all(debug_assertions, feature = "unsandboxed"))]
-    {
-        assert_eq!(choices, ["firecracker", "unsandboxed"]);
-        let Command::Run(run) = unsandboxed.unwrap().command else {
-            unreachable!("the run entry");
-        };
-        assert_eq!(run.engine, EngineChoice::Unsandboxed);
-    }
-    #[cfg(not(all(debug_assertions, feature = "unsandboxed")))]
-    {
-        assert_eq!(choices, ["firecracker"]);
-        assert!(unsandboxed.is_err(), "a release build has no such engine");
-    }
+    assert_eq!(choices, ["firecracker"]);
 }
 
 /// An unreadable level falls back rather than refusing: a typo in a debugging

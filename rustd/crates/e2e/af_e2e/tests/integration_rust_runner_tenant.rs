@@ -8,8 +8,9 @@ use af_core::id::Uuid7;
 use af_crypto::aad::Aad;
 use af_crypto::envelope::Sealer;
 use af_crypto::secret::Kek;
-use af_wire::runner::{NetworkPolicy, SandboxTier};
+use af_wire::runner::NetworkPolicy;
 use afd_db::test_util::mint_id;
+use afr_engine_firecracker::test_util::KvmHost;
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::Value;
 
@@ -75,12 +76,11 @@ async fn seat_tenant_model(scene: &Scenario) {
 }
 
 /// A runner the scenario's tenant registers for its fleet through
-/// `POST /v1/tenants/me/runners`, as `dev_none` with no egress control: the
-/// scripted host runs the unsandboxed engine. Answers its id and token.
+/// `POST /v1/tenants/me/runners`, with no egress control. Answers its id and
+/// token.
 async fn tenant_runner(scene: &Scenario, credential: &str) -> (Uuid7, String) {
     let mut request = scenario_enrolment(&scene.fleet);
     request.host_id = Cow::Borrowed("tenant-host-e2e.fixture.test");
-    request.assigned_policy.sandbox_tier = SandboxTier::DevNone;
     request.assigned_policy.network_policy = NetworkPolicy::AllowAll;
     request.assigned_policy.registry_allowlist = Vec::new();
     let response = afd_identity::direct(Duration::from_secs(5))
@@ -109,7 +109,7 @@ async fn tenant_runner(scene: &Scenario, credential: &str) -> (Uuid7, String) {
 // report refuses a tenant runner; why_new=tenant runners; seam=the Rust runner
 // against the shipping daemon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
+#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn tenant_runner_completes_a_tenant_model_chat() {
     let mut supervisor = Supervisor::new();
     let provider = provider_granting("runner:tenant").await;
@@ -119,15 +119,17 @@ async fn tenant_runner_completes_a_tenant_model_chat() {
     seat_tenant_model(&scene).await;
     let (runner_id, token) = tenant_runner(&scene, &credential).await;
     let home = tempfile::tempdir().expect("a storage home");
-    let sandboxes = tempfile::tempdir_in("/tmp").expect("a short sandbox base");
     let shutdown = tokio_util::sync::CancellationToken::new();
-    let engine = afr_engine_unsandboxed::UnsandboxedEngine::new(sandboxes.path().to_owned())
-        .expect("a debug build permits the unsandboxed engine");
+    let KvmHost {
+        engine,
+        probe,
+        lease,
+    } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
         &token,
         home.path(),
-        (Box::new(engine), Box::new(scripted())),
+        (Box::new(engine), Box::new(scripted()), probe),
         shutdown.clone(),
     ));
 
@@ -145,6 +147,7 @@ async fn tenant_runner_completes_a_tenant_model_chat() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
+    lease.close().expect("the toolbox unmounts");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }

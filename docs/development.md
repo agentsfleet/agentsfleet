@@ -395,13 +395,17 @@ follows is the repo-workflow half that page does not carry.
   which only dev-dependencies enable (`afr_supervisor`, `af_providers`,
   `agentsfleetd`), so no shipped binary carries it.
 
-- **The debug engine, `run --engine unsandboxed`**, serves the guest agent
-  (`afg_agent`) in-process on a host with no microVM. A developer gets it
-  from a debug build with default features: `cargo build -p agentsfleet_runner`
-  from `rustd/`. The release candidate builds every binary with
-  `--no-default-features` (`scripts/build-candidate.sh`), so the shipped
-  runner carries neither the debug engine nor the guest agent, and a release
-  build refuses the engine besides. `af_e2e`'s layer test holds both.
+- **Suites that start a runner** (`integration_rust_runner*`,
+  `integration_runner_schedule_tool`, `integration_runner_stream::recovery`
+  and `recovery_process` in `af_e2e`) build their sandboxes as Firecracker
+  microVMs, so they run where one boots: Linux with root, a usable `/dev/kvm`,
+  and `AFR_TOOLBOX_IMAGE`, `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` set as the
+  kernel lane takes them. `make test-integration-kvm` runs them there, and CI's
+  kernel job does on every pull request. `make test-integration-rustd` skips
+  them by name and keeps every test that needs no runner. The release
+  candidate builds every binary with `--no-default-features`
+  (`scripts/build-candidate.sh`), and `af_e2e`'s layer test holds the
+  shipped runner to linking no guest crate.
 
 ## Runner kernel lane on Debian 13
 

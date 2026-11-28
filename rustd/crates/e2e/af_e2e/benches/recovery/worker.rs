@@ -18,8 +18,8 @@ struct ApiOnly;
 impl Engine for ApiOnly {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            engine: SandboxEngine::Unsandboxed,
-            isolation: Isolation::Unconfined,
+            engine: SandboxEngine::Firecracker,
+            isolation: Isolation::HardwareVm,
             parks: &[],
             snapshots: false,
             resources: ResourceFacts {
@@ -76,8 +76,8 @@ pub(super) async fn run(address: SocketAddr, root: &Path) -> Checked {
     Ok(result?)
 }
 
-/// The host the debug engine runs on, as a stated probe: the engine confines
-/// nothing, so no fact the host could report changes what it builds.
+/// The host the benchmark's engine runs on, as a stated probe: the engine
+/// builds no sandbox, so no fact the host could report changes what it builds.
 fn stated_host() -> afr_engine::HostProbe {
     afr_engine::HostProbe {
         landlock: true,

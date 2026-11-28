@@ -112,14 +112,9 @@ fn a_guest_crate_names_only_foundation_and_protocol_crates() {
 }
 
 #[test]
-fn the_runner_reaches_guest_only_in_a_dev_table_or_through_the_debug_engine() {
+fn the_runner_reaches_guest_only_in_a_dev_table() {
     let workspace = planted(&[
         ("crates/guest/afg_x", "afg_x", ""),
-        (
-            "crates/runner/afr_engine_unsandboxed",
-            "afr_engine_unsandboxed",
-            "[dependencies]\nafg_x.workspace = true\n",
-        ),
         (
             "crates/runner/afr_tools",
             "afr_tools",
@@ -151,13 +146,13 @@ fn the_runner_reaches_guest_only_in_a_dev_table_or_through_the_debug_engine() {
         [
             "af_p (crates/protocol/af_p) Build → afg_x (crates/guest/afg_x): a crate depends on its own layer or a lower one",
             "afd_d (crates/daemon/afd_d) Dev → afg_x (crates/guest/afg_x): daemon/ never depends on guest/",
-            "afr_supervisor (crates/runner/afr_supervisor) Normal → afg_x (crates/guest/afg_x): runner/ reaches guest/ only in a dev table or through afr_engine_unsandboxed",
+            "afr_supervisor (crates/runner/afr_supervisor) Normal → afg_x (crates/guest/afg_x): runner/ reaches guest/ only in a dev table",
         ]
     );
 }
 
 #[test]
-fn the_released_runner_links_no_guest_crate_and_no_debug_engine() {
+fn the_released_runner_links_no_guest_crate() {
     let violations = release_runner_guests(&Workspace::load());
     assert!(violations.is_empty(), "{violations:#?}");
 }
@@ -168,11 +163,6 @@ fn a_released_runner_reaching_a_guest_crate_is_named() {
         planted(&[
             ("crates/runner/main", "agentsfleet_runner", dependencies),
             (
-                "crates/runner/afr_engine_unsandboxed",
-                "afr_engine_unsandboxed",
-                "[dependencies]\nafg_x.workspace = true\n",
-            ),
-            (
                 "crates/runner/afr_tools",
                 "afr_tools",
                 "[features]\nlive = [\"dep:afg_x\"]\n[dependencies]\nafg_x = { workspace = true, optional = true }\n",
@@ -180,19 +170,16 @@ fn a_released_runner_reaching_a_guest_crate_is_named() {
             ("crates/guest/afg_x", "afg_x", ""),
         ])
     };
-    // The debug engine behind a default feature: a release build turns no
-    // feature on, so it links neither the engine nor the agent.
+    // A guest crate behind a default feature: a release build turns no
+    // feature on, so it links neither the crate nor the agent.
     let defaulted = runner(
-        "[features]\ndefault = [\"unsandboxed\"]\nunsandboxed = [\"dep:afr_engine_unsandboxed\"]\n[dependencies]\nafr_engine_unsandboxed = { workspace = true, optional = true }\nafr_tools.workspace = true\n",
+        "[features]\ndefault = [\"served\"]\nserved = [\"dep:afg_x\"]\n[dependencies]\nafg_x = { workspace = true, optional = true }\n",
     );
     assert_eq!(release_runner_guests(&defaulted), Vec::<String>::new());
-    let required = runner("[dependencies]\nafr_engine_unsandboxed.workspace = true\n");
+    let required = runner("[dependencies]\nafg_x.workspace = true\n");
     assert_eq!(
         release_runner_guests(&required),
-        [
-            "agentsfleet_runner's release build reaches afg_x: agentsfleet_runner → afr_engine_unsandboxed → afg_x",
-            "agentsfleet_runner's release build reaches afr_engine_unsandboxed: agentsfleet_runner → afr_engine_unsandboxed",
-        ]
+        ["agentsfleet_runner's release build reaches afg_x: agentsfleet_runner → afg_x"]
     );
     let forwarded =
         runner("[dependencies]\nafr_tools = { workspace = true, features = [\"live\"] }\n");

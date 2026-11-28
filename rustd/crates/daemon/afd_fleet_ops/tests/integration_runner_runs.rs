@@ -28,9 +28,9 @@ WITH inserted_runners AS (
        registry_allowlist, worker_count, run_version, last_seen_at, created_at, updated_at,
        platform_owned)
     VALUES
-      ($6, $16, $18, 'dev_none', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
+      ($6, $16, $18, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
        1, 0, '2025-10-09 08:00:00.020+00', '2025-10-09 08:00:00.020+00', '2025-10-09 08:00:00.020+00', true),
-      ($7, $17, $19, 'dev_none', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
+      ($7, $17, $19, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
        1, 0, '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', true)
 ), inserted_events AS (
     INSERT INTO thread.turns
