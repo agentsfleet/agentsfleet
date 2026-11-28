@@ -168,62 +168,48 @@ fn completed(observed: &Observed, report: &Value, mode: Mode) -> Result<(), Fail
         matches!((commit,report_at),(Some(commit),Some(report)) if commit<report),
         "checkpoint commits before report",
     )?;
-    captured_volume(observed, mode)?;
+    captured_file(observed, mode)?;
     expect(
         !report.to_string().contains("\"messages\""),
         "private conversation is not embedded in report",
     )
 }
 
-/// The chunks each manifest page a save wrote lists, by place and digest, in
-/// the order the pages were written; a page that lists none is left out.
-fn written_chunks(observed: &Observed) -> Vec<Vec<(u64, String)>> {
-    let pages = observed.received.iter().filter_map(|request| {
-        let blocks = request.body.pointer("/contents/blocks")?.as_array()?;
-        let listed = blocks.iter().filter_map(|block| {
-            let index = block.get("index")?.as_u64()?;
-            Some((index, block.get("sha256")?.as_str()?.to_owned()))
-        });
-        Some(listed.collect::<Vec<_>>())
-    });
-    pages.filter(|page| !page.is_empty()).collect()
-}
-
-/// A microVM's workspace is a volume, so a task's saves map its chunks: no
-/// page lists a file, every chunk a page names was registered, and an
-/// increment over a retained base names every chunk the base does.
-fn captured_volume(observed: &Observed, mode: Mode) -> Result<(), Failed> {
-    let pages = written_chunks(observed);
-    let (Some(first), Some(last)) = (pages.first(), pages.last()) else {
-        return Err("a task's manifest maps the chunks of its volume".into());
+fn captured_file(observed: &Observed, mode: Mode) -> Result<(), Failed> {
+    let (path, content) = if mode == Mode::Api {
+        ("progress.txt", "captured progress\n")
+    } else {
+        ("widget/README.md", "first\ncaptured progress\n")
     };
-    let files = observed.received.iter().any(|request| {
-        let entries = request.body.pointer("/contents/entries");
-        entries
-            .and_then(Value::as_array)
-            .is_some_and(|entries| !entries.is_empty())
-    });
-    expect(!files, "no page of a volume's task lists a file")?;
-    let registered: Vec<&str> = observed
-        .received
-        .iter()
-        .filter_map(|request| request.body.get("objects")?.as_array())
-        .flatten()
-        .filter_map(|object| object.get("sha256")?.as_str())
-        .collect();
-    let named = pages.iter().flatten();
+    let digest = af_core::etag::sha256_hex(content.as_bytes());
     expect(
-        named
-            .clone()
-            .all(|(_, digest)| registered.contains(&digest.as_str())),
-        "every chunk a manifest names was registered",
+        observed.received.iter().any(|request| {
+            request
+                .body
+                .get("objects")
+                .and_then(Value::as_array)
+                .is_some_and(|objects| {
+                    objects
+                        .iter()
+                        .any(|object| object.get("sha256") == Some(&json!(digest)))
+                })
+        }),
+        "actual tool-written bytes enter object registration",
     )?;
-    let covered = first
-        .iter()
-        .all(|(index, _)| last.iter().any(|(place, _)| place == index));
     expect(
-        mode != Mode::Repository || (pages.len() > 1 && covered),
-        "an increment names every chunk its retained base does",
+        observed.received.iter().any(|request| {
+            request
+                .body
+                .pointer("/contents/entries")
+                .and_then(Value::as_array)
+                .is_some_and(|entries| {
+                    entries.iter().any(|entry| {
+                        entry.get("path") == Some(&json!(path))
+                            && entry.get("size") == Some(&json!(content.len()))
+                    })
+                })
+        }),
+        "manifest binds the tool-written path and length",
     )
 }
 

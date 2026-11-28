@@ -1,4 +1,5 @@
-//! A tree on the host read as the changes a save publishes: every entry in
+//! Where a save reads its changes from: a sandbox's quiesce in every save,
+//! and in tests a tree on the host read as those changes, every entry in
 //! path order, each file's chunks right after it.
 //!
 //! The walk runs on a blocking thread and hands one change at a time across a
@@ -6,18 +7,23 @@
 //! reader that stops early ends the walk; a walk that fails or panics ends the
 //! stream with its error, never with a silent short read.
 
-use std::path::PathBuf;
-
-use af_chunk_store::{Change, ChunkKey};
+use af_chunk_store::Change;
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
-use futures_util::{StreamExt as _, stream::BoxStream};
-use tokio::{sync::mpsc, task::JoinHandle};
-use tokio_util::sync::CancellationToken;
+use futures_util::stream::BoxStream;
+#[cfg(test)]
+use {
+    super::files::{self, Entry, Workspace},
+    super::names::{EveryNameItsOwnFile, Naming, SecondNames},
+    crate::error,
+    af_chunk_store::ChunkKey,
+    af_wire::durable_task::{CheckpointEntry, CheckpointFile},
+    futures_util::StreamExt as _,
+    std::path::PathBuf,
+    tokio::{sync::mpsc, task::JoinHandle},
+    tokio_util::sync::CancellationToken,
+};
 
-use super::files::{self, Entry, Workspace};
-use super::names::{EveryNameItsOwnFile, Naming, SecondNames};
-use crate::{Result, error};
+use crate::Result;
 
 /// Where a save reads its changes from; read as often as the save needs.
 pub(crate) trait ChangeSource: Send + Sync {
@@ -31,13 +37,16 @@ pub(crate) trait ChangeSource: Send + Sync {
     }
 }
 
-/// A tree already on the host, read whole each time.
+/// A tree already on the host, read whole each time: what a test saves
+/// where a sandbox's quiesce would.
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub(crate) struct Tree {
     root: PathBuf,
     stop: CancellationToken,
 }
 
+#[cfg(test)]
 impl Tree {
     /// The tree at `root`, whose walk ends when `stop` is cancelled.
     pub(crate) const fn new(root: PathBuf, stop: CancellationToken) -> Self {
@@ -45,6 +54,7 @@ impl Tree {
     }
 }
 
+#[cfg(test)]
 impl ChangeSource for Tree {
     fn changes(&self) -> BoxStream<'_, Result<Change>> {
         let (root, stop) = (self.root.clone(), self.stop.clone());
@@ -60,6 +70,7 @@ impl ChangeSource for Tree {
 }
 
 /// The walk's next change; once the walk is done, its failure, if it had one.
+#[cfg(test)]
 async fn next(
     state: Option<(mpsc::Receiver<Change>, JoinHandle<Result<()>>)>,
 ) -> Option<(
@@ -84,6 +95,7 @@ async fn next(
 /// # Errors
 /// The inventory refused the tree, a file changed while it was read, or the
 /// walk was cancelled.
+#[cfg(test)]
 pub(super) fn walk(
     workspace: &Workspace,
     stop: &CancellationToken,
@@ -126,6 +138,7 @@ pub(super) fn walk(
 
 /// Hands `emit` each chunk of the file `entry` at `path`; whether a reader
 /// still reads on.
+#[cfg(test)]
 fn chunks(
     workspace: &Workspace,
     stop: &CancellationToken,
@@ -153,6 +166,7 @@ fn chunks(
 }
 
 /// One chunk's span, as the step a walk over a file's offsets takes.
+#[cfg(test)]
 fn chunk_step() -> Result<usize> {
     usize::try_from(files::CHUNK)
         .map_err(|source| error::boundary("checkpoint chunk size overflow", source))

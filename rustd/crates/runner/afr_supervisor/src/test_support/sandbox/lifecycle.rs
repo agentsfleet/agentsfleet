@@ -9,8 +9,6 @@ use afr_engine::{
 };
 use afr_guest_client::GuestAgent;
 
-use crate::egress::Bound;
-
 use super::{
     FakeSandbox, KILL, Kill, NO_PARK, NO_QUIESCENCE, NO_REFILL, Parking, QUIESCE, STILL_RUNNING,
 };
@@ -93,8 +91,7 @@ impl Sandbox for FakeSandbox {
     }
 
     fn snapshots(&self) -> Option<&dyn afr_engine::Snapshots> {
-        let volume = self.volume.as_deref()?;
-        Some(volume)
+        None
     }
 
     async fn destroy(self: Box<Self>) -> afr_engine::Result<()> {
@@ -135,15 +132,5 @@ impl Parked for FakeParked {
 
     async fn destroy(self: Box<Self>) -> afr_engine::Result<()> {
         self.sandbox.teardown().await
-    }
-}
-
-/// The network a sandbox was asked for, owned, so a test reads it back after
-/// the request is gone.
-pub(super) fn bound(network: Network<'_>) -> Bound {
-    match network {
-        Network::Host => Bound::Host,
-        Network::Isolated => Bound::Isolated,
-        Network::Allowed(allowlist) => Bound::Allowed(allowlist.clone()),
     }
 }

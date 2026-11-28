@@ -212,7 +212,7 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
     };
     let restored = restore.run(None).await?;
     assert_eq!(restored.history.expose(), b"");
-    assert_eq!(restored.retained.paths.len(), 0);
+    assert_eq!(restored.base_paths.len(), 0);
     assert_eq!(
         phases(&drain(&mut calls).await).last().map(String::as_str),
         Some("restored")
@@ -238,9 +238,8 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
 
 fn changed_pin_reply(call: &Call, archive: &Archive, fault: &str) -> Option<Answer> {
     if fault == "renewal" && call.verb == Verb::DurableTaskCheckpointPin {
-        // A reader's renewal moves its deadline on, never back.
         let mut pin = archive.plan.pin.clone();
-        pin.operation_deadline -= Duration::from_secs(1);
+        pin.operation_deadline = clock::after(pin.operation_deadline, Duration::from_secs(1));
         return Some(json(&pin));
     }
     None

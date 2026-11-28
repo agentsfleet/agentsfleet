@@ -21,11 +21,10 @@ use super::launch::{InnerEnvironment, Placement};
 use af_guest_wire::Sizes;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
-    CountParams, Counted, DELIMITER, KillParams, METHOD_ATTACH, METHOD_COUNT, METHOD_DELETE_FILE,
-    METHOD_DETACH, METHOD_FLUSH, METHOD_FREEZE, METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR,
-    METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW,
-    METHOD_WRITE, METHOD_WRITE_FILE, PathParams, ReadParams, SpawnParams, WriteFileParams,
-    WriteParams,
+    CountParams, Counted, DELIMITER, KillParams, METHOD_COUNT, METHOD_DELETE_FILE, METHOD_FREEZE,
+    METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR, METHOD_READ_FILE, METHOD_RECOVERY_IDLE,
+    METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE,
+    PathParams, ReadParams, SpawnParams, WriteFileParams, WriteParams,
 };
 use af_guest_wire::tree::{Quiesces, Tracker};
 
@@ -63,8 +62,7 @@ type Served = (Bytes, Option<u64>);
 
 /// The state one connection owns.
 pub(super) struct Session {
-    /// The workspace's handle, while its disk is mounted.
-    workspace: Mount,
+    workspace: Arc<Workspace>,
     /// Where every process the session starts is placed.
     placement: Arc<dyn Placement>,
     /// The environment every process it starts runs in, when it builds one.
@@ -104,7 +102,7 @@ impl Session {
         sizes: Sizes,
     ) -> Self {
         Self {
-            workspace: Mount::of(workspace),
+            workspace,
             placement,
             inner,
             outbound,
@@ -220,9 +218,6 @@ impl Session {
             ),
             METHOD_SEARCH => self.search(id, params(request)),
             METHOD_RENEW => self.renew(id, params(request)),
-            METHOD_FLUSH => self.flush(id, params(request)),
-            METHOD_DETACH => self.detach(id, params(request)),
-            METHOD_ATTACH => self.attach(id, params(request)),
             METHOD_HOSTS => self.hosts(id, params(request)),
             METHOD_COUNT => {
                 let counted =
@@ -258,7 +253,7 @@ impl Session {
     ///
     /// A call is answered only here, once it is reaped: a caller that holds
     /// its answer finds that call running no longer, which an idle proof
-    /// and a detach both read.
+    /// reads.
     fn reaped(&mut self, served: std::result::Result<Served, JoinError>) {
         if let Ok((answer, finished)) = served {
             post(&self.outbound, answer);
@@ -275,10 +270,7 @@ impl Session {
     ) where
         T: Serialize + Clone + Send + 'static,
     {
-        let workspace = match self.workspace.held() {
-            Ok(workspace) => workspace,
-            Err(detached) => return self.answer::<T>(id, Err(detached)),
-        };
+        let workspace = Arc::clone(&self.workspace);
         self.calls.spawn_blocking(move || {
             let (outcome, finished) = call(&workspace);
             (reply(id, outcome), finished)
@@ -298,8 +290,6 @@ impl Session {
     }
 }
 
-#[path = "session_disk.rs"]
-mod disk;
 #[path = "session_leaf.rs"]
 mod leaf;
 #[path = "session_process.rs"]
@@ -316,6 +306,5 @@ mod transfer;
 #[path = "session_wire.rs"]
 mod wire;
 
-use self::disk::Mount;
 use self::transfer::Transfer;
 use self::wire::{EVENT_CALL_REFUSED, params, post, refusal, reply};

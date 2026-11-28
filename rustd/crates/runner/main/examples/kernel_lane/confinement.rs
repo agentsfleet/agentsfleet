@@ -9,7 +9,7 @@ use afg_confine::{REFUSED_SYSCALLS, X32_SYSCALL_BIT};
 use afr_engine::{Engine as _, Limits};
 use libtest_mimic::Failed;
 
-use crate::lane::{Lane, SCRATCH_IMAGE, WORKSPACE_IMAGE, id_of, isolated};
+use crate::lane::{Lane, WORKSPACE_IMAGE, id_of, isolated};
 use crate::run::{expect, in_sandbox, run, runtime, shell};
 
 /// The sandbox the planting trial runs in.
@@ -70,20 +70,16 @@ pub(crate) fn tenant_holds_no_agent_socket(lane: &Lane) -> Result<(), Failed> {
 }
 
 /// Nothing a tenant does lands as root: the guest's `/run` takes no
-/// set-user-ID file, the tenant runs as its own user, and the one drive
-/// file its monitor opens is owned on the host by its jail's user, not root.
-/// The volume its workspace lands in is root's alone, which no monitor
-/// opens: its monitor reaches it only as the block device it is served as.
+/// set-user-ID file, the tenant runs as its own user, and the image its
+/// workspace file lands in is owned on the host by its jail's user, not root.
 pub(crate) fn plants_nothing(lane: &Lane) -> Result<(), Failed> {
     runtime().block_on(async {
         let engine = lane.microvms()?;
         let id = id_of(PLANT);
         let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
         let said = run(sandbox.agent(), shell(PLANT_SCRIPT)).await;
-        let scratch = lane.run_dir(PLANT).join(SCRATCH_IMAGE);
-        let owner = fs::metadata(scratch).map(|meta| meta.uid());
-        let volume = fs::metadata(lane.run_dir(PLANT).join(WORKSPACE_IMAGE));
-        let volume = volume.map(|meta| (meta.uid(), meta.mode() & 0o777));
+        let image = lane.run_dir(PLANT).join(WORKSPACE_IMAGE);
+        let owner = fs::metadata(image).map(|meta| meta.uid());
         sandbox.destroy().await?;
         let said = said?.output;
         expect(
@@ -97,11 +93,7 @@ pub(crate) fn plants_nothing(lane: &Lane) -> Result<(), Failed> {
         )?;
         expect(
             owner.as_ref().is_ok_and(|uid| *uid != ROOT_UID),
-            format!("the scratch image is owned by {owner:?} on the host"),
-        )?;
-        expect(
-            volume.as_ref().is_ok_and(|held| *held == (ROOT_UID, 0o600)),
-            format!("the volume's cache is root's alone, got {volume:?}"),
+            format!("the workspace image is owned by {owner:?} on the host"),
         )
     })
 }

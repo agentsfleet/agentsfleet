@@ -5,13 +5,10 @@
 //! identifier, and holds everything else of it — its jail, its workspace
 //! image, its bound namespace — while its cgroup leaf carries the same name.
 //! So one listing finds every leftover, and the removal goes in the order a
-//! live sandbox releases, after one step a live one never needs: the block
-//! device a runner that ended left quiesced is deleted first, since it
-//! holds the monitor in a read no kill ends. Then the monitor is killed
-//! through its cgroup, which drops its drive lock and frees its tap, then
-//! the namespace unbound, which takes the veth pair with it, then the
-//! directory. The host's egress tables a previous process left are the
-//! firewall's own sweep.
+//! live sandbox releases: the monitor killed through its cgroup, which drops
+//! its drive lock and frees its tap, then the namespace unbound, which takes
+//! the veth pair with it, then the directory. The host's egress tables a
+//! previous process left are the firewall's own sweep.
 
 #[cfg(any(target_os = "linux", test))]
 use af_core::id::Uuid7;
@@ -49,7 +46,6 @@ mod linux {
     use af_core::error_code::{Coded as _, Logged};
     use afr_cgroup::RunCgroup;
     use afr_engine::{Result, Sweep, Swept};
-    use afr_volume::BlockLayer;
 
     use super::selected;
     use crate::jail::NAMESPACE_FILE;
@@ -60,14 +56,8 @@ mod linux {
     const EVENT_SWEEP_FAILED: &str = "sandbox_sweep_failed";
 
     /// Removes what `scope` names under `state_dir`, each cgroup leaf under
-    /// `cgroup_root` and each drive `layer` was left serving, counting what
-    /// it removed and what it left.
-    pub(crate) fn sweep(
-        scope: Sweep<'_>,
-        state_dir: &Path,
-        cgroup_root: &Path,
-        layer: &dyn BlockLayer,
-    ) -> Swept {
+    /// `cgroup_root`, counting what it removed and what it left.
+    pub(crate) fn sweep(scope: Sweep<'_>, state_dir: &Path, cgroup_root: &Path) -> Swept {
         let Ok(listed) = fs::read_dir(state_dir) else {
             return Swept::default();
         };
@@ -79,9 +69,6 @@ mod linux {
         for id in selected(scope, entries) {
             let sandbox_id = id.as_str();
             let engine = "firecracker";
-            // First: a device left quiesced fails its monitor's requests
-            // once deleted, so the kill below can end the monitor.
-            let _devices = layer.delete_leftovers(sandbox_id);
             match remove(&state_dir.join(sandbox_id), &cgroup_root.join(sandbox_id)) {
                 Ok(()) => {
                     swept.destroyed += 1;

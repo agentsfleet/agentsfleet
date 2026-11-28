@@ -1,21 +1,26 @@
-//! Frozen workspace access uses directory descriptors and never traverses links.
-//! Only a capture reads a workspace on the host: a restore lands through the
-//! sandbox's engine.
+//! The bounds every saved path and link is held to, and a tree on the host
+//! read through directory descriptors that never traverse links. Every save
+//! reads the workspace through its sandbox's quiesce, so the host read serves
+//! tests alone; a restore lands through the sandbox's engine.
 
 use crate::{Result, error};
+#[cfg(test)]
 use cap_std::fs::Dir;
+#[cfg(test)]
 use rustix::fs::{Mode, OFlags};
+use std::path::{Component, Path};
+#[cfg(test)]
 use std::{
     collections::BTreeMap,
     fs::File,
     io::{Read as _, Seek as _, SeekFrom},
     os::unix::fs::MetadataExt as _,
-    path::{Component, Path},
 };
 
 pub(super) const CHUNK: u64 = 8 * 1024 * 1024;
 
 /// Metadata pinned while the sandbox is frozen, verified again on the opened file.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Identity {
     device: u64,
@@ -25,6 +30,7 @@ pub(super) struct Identity {
     changed: (i64, i64),
 }
 
+#[cfg(test)]
 impl Identity {
     pub(super) fn of(metadata: &std::fs::Metadata) -> Self {
         Self {
@@ -37,6 +43,7 @@ impl Identity {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub(super) enum Entry {
     File {
@@ -50,11 +57,13 @@ pub(super) enum Entry {
 }
 
 /// An opened root is owned by the capture operation, never a tenant path string.
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) struct Workspace {
     root: Dir,
 }
 
+#[cfg(test)]
 impl Workspace {
     pub(super) fn open(path: &Path) -> Result<Self> {
         let fd = rustix::fs::open(
@@ -123,6 +132,7 @@ impl Workspace {
     }
 }
 
+#[cfg(test)]
 pub(super) const fn size(entry: &Entry) -> u64 {
     match entry {
         Entry::File { identity, .. } => identity.size,
@@ -130,6 +140,7 @@ pub(super) const fn size(entry: &Entry) -> u64 {
     }
 }
 
+#[cfg(test)]
 pub(super) fn regular(directory: &Dir, name: &str) -> Result<File> {
     let fd = rustix::fs::openat(
         directory,

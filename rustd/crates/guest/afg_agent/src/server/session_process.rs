@@ -15,7 +15,7 @@ impl Session {
     /// Starts a process: its answer is queued before its first output can be.
     pub(super) fn spawn(&mut self, id: Id<'static>, params: Result<SpawnParams<'static>>) {
         let started = params
-            .and_then(|spawn| Plan::new(spawn, &*self.workspace.held()?))
+            .and_then(|spawn| Plan::new(spawn, &self.workspace))
             .map(|plan| plan.inside(self.inner.clone()))
             .and_then(|plan| ProcessRun::start(&plan, &self.placement));
         match started {

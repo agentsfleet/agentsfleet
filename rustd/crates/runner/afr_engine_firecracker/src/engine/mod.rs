@@ -3,6 +3,7 @@
 
 use std::fs::{self, DirBuilder};
 use std::io;
+use std::net::Ipv4Addr;
 use std::num::NonZeroU64;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
@@ -13,11 +14,11 @@ use af_core::id::Uuid7;
 use af_wire::runner::SandboxEngine;
 use afr_engine::error::sandbox_exists;
 use afr_engine::{
-    AdmissionBound, Capabilities, Engine, Environment, FileSnapshots, Granted, Limits,
-    Overcommitted, Result, Root, Sandbox, SandboxSpec, Sweep, Swept,
+    AdmissionBound, Allowlist, Capabilities, EgressPlan, Engine, Environment, FileSnapshots,
+    Generation, Granted, Limits, Network, Overcommitted, Result, Root, Sandbox, SandboxSpec, Sweep,
+    Swept,
 };
 use afr_image::{HostTools, Toolbox};
-use afr_volume::{BlockLayer, Volume};
 
 use crate::admission::{Admission, MEMINFO_PATH, disk_free, mem_available};
 use crate::capabilities::CAPABILITIES;
@@ -26,15 +27,10 @@ use crate::jail::{DIR_MODE, JailIds, Layout};
 use crate::lock::StateLock;
 
 mod backend;
-mod blocks;
 mod build;
-mod parts;
-mod plan;
 mod vm;
 
 pub use self::backend::FirecrackerBackend;
-use self::blocks::BlockSnapshots;
-pub(crate) use self::plan::{Plan, Reach};
 
 /// The event a sandbox's build is logged under, and the one it failed under;
 /// the supervisor, which knows what the run was for, logs the refusal itself.
@@ -43,14 +39,6 @@ const EVENT_PREPARE_FAILED: &str = "sandbox_prepare_failed";
 /// The event a monitor the host ended, which the engine did not stop, is
 /// logged under.
 const EVENT_SANDBOX_LOST: &str = "sandbox_lost";
-/// The bytes of each writable drive a microVM granted `limits` has: the
-/// workspace's volume, then the scratch drive. Each is a sparse file of the
-/// run's disk limit, which costs the host only what is written. The images
-/// are made at these sizes and admission reserves their sum, so the host is
-/// never promised a drive it did not count.
-const fn drives(limits: &Limits) -> [u64; 2] {
-    [limits.disk_bytes, limits.disk_bytes]
-}
 
 /// Everything the engine builds microVMs from.
 #[derive(Debug, Clone)]
@@ -75,9 +63,6 @@ pub(crate) struct Shared {
     pub(crate) config: FirecrackerConfig,
     pub(crate) jails: Arc<JailIds>,
     pub(crate) admission: Admission,
-    /// The block layer every workspace's volume is served through: the one
-    /// the runner's file names.
-    pub(crate) layer: Arc<dyn BlockLayer>,
     /// The SHA-256 of the initial file system every guest boots its agent
     /// from, read on the first build.
     guest_agent: OnceLock<Box<str>>,
@@ -120,15 +105,9 @@ impl FirecrackerEngine {
         // Before the sweep: a directory another engine holds is its live
         // sandboxes', never leftovers.
         let state = StateLock::take(&config.state_dir)?;
-        let layer = afr_volume::layer(config.tuning.volume.layer);
         // Before the bound: a leftover's monitor and image hold memory and
         // disk no sandbox of this engine will.
-        let _logged = crate::sweep::sweep(
-            Sweep::Leftovers,
-            &config.state_dir,
-            &config.cgroup_root,
-            &*layer,
-        );
+        let _logged = crate::sweep::sweep(Sweep::Leftovers, &config.state_dir, &config.cgroup_root);
         let available = Available {
             memory: mem_available(Path::new(MEMINFO_PATH))?,
             disk: disk_free(&config.state_dir)?,
@@ -139,7 +118,6 @@ impl FirecrackerEngine {
                 config,
                 jails,
                 admission,
-                layer,
                 guest_agent: OnceLock::new(),
                 _state: state,
             }),
@@ -154,8 +132,7 @@ impl FirecrackerEngine {
 
     fn swept(&self, scope: Sweep<'_>) -> Swept {
         let config = &self.shared.config;
-        let layer = &*self.shared.layer;
-        crate::sweep::sweep(scope, &config.state_dir, &config.cgroup_root, layer)
+        crate::sweep::sweep(scope, &config.state_dir, &config.cgroup_root)
     }
 
     /// Makes sandbox `spec.id`'s directory and workspace image, then boots it.
@@ -172,14 +149,14 @@ impl FirecrackerEngine {
                 io::ErrorKind::AlreadyExists => sandbox_exists(spec.id),
                 _other => error.into(),
             })?;
-        let [workspace, scratch] = drives(spec.granted.limits());
-        let tools = &self.shared.config.tools;
-        // The workspace's volume, and the scratch space a save never holds.
-        let owner = af_guest_wire::GUEST_USER;
-        let made = match afr_image::format_image(tools, &layout.image(), workspace, owner).await {
-            Ok(()) => afr_image::format_image(tools, &layout.scratch(), scratch, owner).await,
-            refused => refused,
-        };
+        let disk_bytes = spec.granted.limits().disk_bytes;
+        let made = afr_image::format_image(
+            &self.shared.config.tools,
+            &layout.image(),
+            disk_bytes,
+            af_guest_wire::GUEST_USER,
+        )
+        .await;
         let booted = match made {
             Ok(()) => match self.kept(spec, &layout).await {
                 Ok(kept) => build::boot(&self.shared, kept, reservation).await,
@@ -198,19 +175,14 @@ impl FirecrackerEngine {
 
     /// What sandbox `spec.id` keeps across a park, its pieces under `layout`.
     async fn kept(&self, spec: SandboxSpec<'_>, layout: &Layout) -> Result<Kept> {
-        let store = spec.store.map(Arc::clone);
-        // A new workspace's volume is cut as the runner's file says; a
-        // restore then cuts it as its generation was saved.
-        let chunk = self.shared.config.tuning.volume.chunk_bytes;
+        let snapshots = FileSnapshots::new(spec.store.map(Arc::clone), layout.dir().to_owned());
         Ok(Kept {
             id: spec.id.clone(),
             granted: spec.granted,
             environment: self.environment().await?,
             plan: Plan::from(spec.egress),
             layout: layout.clone(),
-            volume: Arc::new(Volume::open(&layout.image(), chunk)?),
-            files: FileSnapshots::new(store.clone(), layout.dir().to_owned()),
-            blocks: BlockSnapshots::new(store),
+            snapshots,
         })
     }
 
@@ -282,9 +254,8 @@ struct Available {
 /// throttle: its guest's granted memory and `tuning`'s monitor overhead
 /// beside it. The cgroup's cap sits `tuning`'s write cache above for the
 /// host's cache of unsaved image writes, which the kernel writes back under
-/// the throttle, so admission does not reserve it. On disk, it reserves
-/// what both of its drives may grow to: the workspace volume's size and the
-/// scratch drive's.
+/// the throttle, so admission does not reserve it. On disk, it reserves its
+/// workspace image's granted size.
 fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBound> {
     let granted = crate::grant(tuning.limits)?;
     let limits = granted.limits();
@@ -292,8 +263,7 @@ fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBo
     let reserved = build::monitor_limits(limits, tuning).memory_bytes;
     let reserved = NonZeroU64::new(reserved).unwrap_or(NonZeroU64::MAX);
     // A granted disk of no bytes holds none, so it never bounds the host.
-    let [workspace, scratch] = drives(limits);
-    let image = NonZeroU64::new(workspace.saturating_add(scratch)).unwrap_or(NonZeroU64::MIN);
+    let image = NonZeroU64::new(limits.disk_bytes).unwrap_or(NonZeroU64::MIN);
     Ok(AdmissionBound::lesser(
         Overcommitted::of(available.memory, tuning.memory_overcommit, reserved),
         Overcommitted::of(available.disk, tuning.disk_overcommit, image),
@@ -316,16 +286,54 @@ pub(crate) struct Kept {
     pub(crate) environment: Environment,
     pub(crate) plan: Plan,
     pub(crate) layout: Layout,
-    /// The workspace's volume, which each boot serves to its monitor as a
-    /// block device: what it holds, what was written since its last save
-    /// and the generation it still reads from all outlive a park.
-    pub(crate) volume: Arc<Volume>,
-    /// What lands a generation saved as files: its spools live in the
-    /// sandbox's directory, which only the runner reaches.
-    pub(crate) files: FileSnapshots,
-    /// Its own snapshots, the volume's chunks published into the chunk
-    /// store its build was handed, if any.
-    pub(crate) blocks: BlockSnapshots,
+    /// Its snapshots, published into the chunk store its build was handed,
+    /// if any; their spools live in its directory, which only the runner
+    /// reaches.
+    pub(crate) snapshots: FileSnapshots,
+}
+
+/// The plan a sandbox was last held to, owned, so a resumed sandbox boots
+/// held to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Plan {
+    pub(crate) generation: Generation,
+    pub(crate) reach: Reach,
+}
+
+/// What a plan reaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Every public address, through the tap.
+    Public,
+    /// Nothing: no tap.
+    Isolated,
+    /// The allowlist's addresses, through the tap.
+    Allowed(Allowlist),
+}
+
+impl From<EgressPlan<'_>> for Plan {
+    fn from(plan: EgressPlan<'_>) -> Self {
+        Self {
+            generation: plan.generation,
+            reach: match plan.network {
+                Network::Host => Reach::Public,
+                Network::Isolated => Reach::Isolated,
+                Network::Allowed(allowlist) => Reach::Allowed(allowlist.clone()),
+            },
+        }
+    }
+}
+
+impl Plan {
+    /// The addresses its tap's set must hold, sorted; none without a set.
+    pub(crate) fn addresses(&self) -> Option<Vec<Ipv4Addr>> {
+        let Reach::Allowed(allowlist) = &self.reach else {
+            return None;
+        };
+        let mut addresses = allowlist.addresses().to_vec();
+        addresses.sort_unstable();
+        Some(addresses)
+    }
 }
 
 #[cfg(test)]

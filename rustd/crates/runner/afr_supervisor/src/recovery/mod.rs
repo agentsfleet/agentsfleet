@@ -5,18 +5,17 @@ mod admission;
 mod capture;
 mod catalog;
 #[cfg(test)]
-mod catalog_blocks_tests;
-#[cfg(test)]
 mod catalog_tests;
 mod files;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
 mod inventory;
 mod layout;
 mod lineage;
 mod links;
+#[cfg(test)]
 mod names;
-mod origin;
 mod progress;
 #[cfg(test)]
 mod progress_tests;
@@ -35,15 +34,14 @@ mod uploads;
 
 pub(crate) use admission::RecoveryResources;
 pub(super) use capture::Capture;
-pub(crate) use catalog::Retained;
-#[cfg(test)]
-pub(crate) use catalog::RetainedBlock;
 pub(crate) use lineage::Lineage;
 pub(super) use restore::Restore;
 pub(crate) use source::Landing;
 pub(crate) use taken::Taken;
 pub(crate) use transfer::Transfers;
-pub(crate) use tree::{ChangeSource, Tree};
+pub(crate) use tree::ChangeSource;
+#[cfg(test)]
+pub(crate) use tree::Tree;
 pub(super) use turn::NativeTurn;
 
 #[cfg(test)]
@@ -52,10 +50,6 @@ pub(crate) use transfer::http_tests::server::Server as TestHttpsServer;
 use crate::client::ControlPlane;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointPlan, DecisionDurableTaskVersion};
-
-/// How far ahead of its end a pin is renewed: a call that starts with less
-/// left renews first.
-pub(super) const RENEW_WITHIN: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// One native pin owner. It never extends the original capture/restore deadline.
 #[derive(Debug)]

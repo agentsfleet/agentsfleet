@@ -220,29 +220,3 @@ fn test_the_firecracker_section_overcommits_four_to_one_with_a_pool_of_four() ->
     }
     Ok(())
 }
-
-/// The `[volume]` section names the block layer and a new workspace's chunk
-/// size: unset, ublk in 8 MiB chunks; a smaller power of two cuts new
-/// volumes that way; a layer no build serves, a size that is no power of
-/// two or holds more than one object, and an unknown key are refused.
-#[test]
-fn the_volume_section_selects_the_layer_and_a_new_volumes_chunk_size() -> Checked {
-    let unset = profile(DEFAULT_PROFILE)?.firecracker.volume;
-    assert_eq!(unset, afr_volume::VolumeTuning::default());
-    assert_eq!(unset.chunk_bytes.get(), 8 * 1024 * 1024);
-
-    let chosen = profile("[volume]\nlayer = \"ublk\"\nchunk_size_mib = 1\n")?;
-
-    assert_eq!(chosen.firecracker.volume.layer, afr_volume::Layer::Ublk);
-    assert_eq!(chosen.firecracker.volume.chunk_bytes.get(), 1024 * 1024);
-    for refused in [
-        "[volume]\nlayer = \"vhost_user_blk\"\n",
-        "[volume]\nchunk_size_mib = 3\n",
-        "[volume]\nchunk_size_mib = 16\n",
-        "[volume]\nchunk_size_mib = 0\n",
-        "[volume]\nchunk_bytes = 1048576\n",
-    ] {
-        assert!(profile(refused).is_err(), "{refused}");
-    }
-    Ok(())
-}

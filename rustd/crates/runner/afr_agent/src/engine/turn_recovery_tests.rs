@@ -48,7 +48,7 @@ fn fixture() -> crate::Result<(RunPayload<'static>, TurnRecovery)> {
     let descriptor = TurnResume {
         checkpoint_id: id(6),
         generation: 1,
-        format_version: 2,
+        format_version: 1,
         scope: snapshot.scope,
         manifest_root: af_core::etag::sha256_hex(b"manifest"),
         history_digest: af_core::etag::sha256_hex(&snapshot.history),
@@ -166,8 +166,7 @@ fn unsupported_format_refuses_even_when_its_bytes_match_the_descriptor() -> crat
     let object = bytes
         .as_object_mut()
         .ok_or_else(crate::decision::unavailable)?;
-    let unsupported = af_wire::run::TURN_CHECKPOINT_FORMAT + 1;
-    object.insert("format".to_owned(), serde_json::json!(unsupported));
+    object.insert("format".to_owned(), serde_json::json!(2));
     recovered.history = zeroize::Zeroizing::new(serde_json::to_vec(&bytes)?);
     recovered.descriptor.history_digest = af_core::etag::sha256_hex(&recovered.history);
     run.turn_resume = Some(recovered.descriptor.clone());

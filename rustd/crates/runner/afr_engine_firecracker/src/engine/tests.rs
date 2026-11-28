@@ -34,28 +34,7 @@ fn tuning() -> FirecrackerTuning {
         disk_overcommit: DISK_OVERCOMMIT,
         monitor_overhead_bytes: MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: WRITE_CACHE_BYTES,
-        volume: afr_volume::VolumeTuning::default(),
     }
-}
-
-/// One microVM has two writable drives, each a sparse file of its disk
-/// limit: the workspace's volume and the scratch drive. The disk bound
-/// reserves both, so free space for ten such drives admits five microVMs
-/// before overcommit, where it admitted ten when a microVM had one drive.
-#[test]
-fn the_disk_bound_reserves_the_volume_and_the_scratch_drive() {
-    let tuning = tuning();
-    let [workspace, scratch] = super::drives(&tuning.limits);
-    let available = super::Available {
-        memory: u64::MAX,
-        disk: 5 * (workspace + scratch),
-    };
-
-    let bound = super::bound(&tuning, available).unwrap();
-
-    assert_eq!(workspace, tuning.limits.disk_bytes);
-    assert_eq!(scratch, tuning.limits.disk_bytes);
-    assert_eq!(bound.disk.sandboxes_max, 5 * tuning.disk_overcommit);
 }
 
 /// A second runner started over a serving one's state directory is refused

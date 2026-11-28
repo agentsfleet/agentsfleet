@@ -414,15 +414,6 @@ Every build parses it, and only the Firecracker engine uses it (`main/src/config
 | `monitor_overhead_mib` | 64 | The host runs out of memory with every microVM admitted, because monitors hold more than this beside their guests (raise), or the bound refuses runs with memory to spare (lower) |
 | `write_cache_mib` | 256 | Monitors are killed for memory during heavy disk writes (raise), or the host runs short of memory under write bursts (lower) |
 
-#### `[volume]`
-
-Every build parses it, and only the Firecracker engine uses it (`main/src/config/volume.rs`).
-
-| Key | Default | Change it when… |
-|---|---|---|
-| `layer` | `ublk` | Another block layer is built to serve workspace volumes; `ublk` is the only one today |
-| `chunk_size_mib` | 8 | Small edits upload too much each save (lower), or a workspace holds too many objects (raise). It cuts new workspaces only; a restored workspace keeps the size it was first saved with |
-
 #### `[tools]`
 
 | Key | Default | Change it when… |
@@ -471,7 +462,6 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 | both | a default above its ceiling: page sizes, wake queue sizes, `min_connections` above `max_connections` | the default could never be served |
 | both | `small_model_max_tokens` at or above `large_model_min_tokens` | the model classes would overlap |
 | both | a URL that is not absolute HTTP or HTTPS, or that embeds a user or password | credentials never ride a URL |
-| runner | `volume.chunk_size_mib` that is not 1, 2, 4 or 8; a `volume.layer` other than `ublk` | a chunk is a power of two of at most one 8 MiB object, and a volume is served by a layer the build has |
 | daemon | `max_in_flight_requests` or `max_sse_streams` over 65,536; `max_concurrent_recovery_assignments` over 64 | bounds on one process |
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |
 | daemon | `max_message_mib` over 32; `max_control_message_mib` over 2 | the runner frame sizes |

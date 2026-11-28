@@ -3,7 +3,6 @@
 //! ```text
 //!   publish(id, parent) ─► add(change) … ─► commit ─► generation
 //!   tree(id) ─► Stored { generation, tree }     read(object) ─► plaintext
-//!   blocks(id) ─► StoredBlocks { generation, map }   a volume saved as blocks
 //!   read_window(objects) ─► each object's plaintext, read together
 //! ```
 //!
@@ -18,8 +17,7 @@ use af_core::id::Uuid7;
 use futures_util::future::try_join_all;
 use zeroize::Zeroizing;
 
-use crate::error::refused;
-use crate::{Change, Resolved, Result, StoredBlocks};
+use crate::{Change, Resolved, Result};
 
 /// How many objects one restore read names, so how many are in flight and
 /// held in memory together.
@@ -30,9 +28,6 @@ use crate::{Change, Resolved, Result, StoredBlocks};
 /// plaintext, for each file operation the runner admits
 /// (`docs/architecture/checkpoints.md`, Sizes and transfer limits).
 pub const READ_WINDOW: usize = 4;
-
-/// Why a source that holds only trees names no volume.
-const NO_BLOCKS: &str = "the source holds no generation saved as blocks";
 
 /// One saved tree, as the store that holds it names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,15 +46,6 @@ pub trait ChunkSource: Send + Sync + fmt::Debug {
     /// # Errors
     /// The store names nothing under `id`, or could not be read.
     async fn tree(&self, id: &Uuid7) -> Result<Stored>;
-
-    /// The volume saved under `id`, as the map of its chunks. A source that
-    /// holds only trees refuses.
-    ///
-    /// # Errors
-    /// The store names no volume under `id`, or could not be read.
-    async fn blocks(&self, _id: &Uuid7) -> Result<StoredBlocks> {
-        Err(refused(NO_BLOCKS))
-    }
 
     /// The plaintext of `object`, once it passed its check.
     ///

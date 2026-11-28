@@ -28,7 +28,7 @@ pub use request::TurnCheckpointRequest;
 pub use response::{TurnCheckpointPlan, TurnCheckpointResponse, TurnCheckpointSaved};
 
 /// The independently versioned private root format.
-pub const TURN_CHECKPOINT_FORMAT: u32 = 2;
+pub const TURN_CHECKPOINT_FORMAT: u32 = 1;
 /// A page fits together with native correlation and authority fields.
 pub const TURN_CHECKPOINT_PAGE_BYTES: usize = 512 * 1024;
 

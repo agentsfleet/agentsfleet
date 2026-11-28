@@ -14,8 +14,8 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
-    CheckpointBlock, CheckpointEntry, CheckpointMode, CheckpointPage, CheckpointPageInput,
-    CheckpointReadQuery, CheckpointTransferPurpose,
+    CheckpointEntry, CheckpointMode, CheckpointPage, CheckpointPageInput, CheckpointReadQuery,
+    CheckpointTransferPurpose,
 };
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, BTreeSet};
@@ -178,25 +178,10 @@ pub(super) async fn validate(
             CheckpointEntry::Directory { .. } | CheckpointEntry::Remove { .. } => {}
         }
     }
-    for id in volume(page)? {
-        ids.insert(object(id)?);
-    }
-    // One set read covers every file, chunk and history object in this
-    // bounded page.
+    // One set read covers every file/history object in this bounded page.
     let ids: Vec<_> = ids.into_iter().collect();
     let objects = super::transfer::scoped(connection, plan, &ids).await?;
     super::objects::attach(connection, plan, &ids).await?;
-    // A chunk is its one object, at that object's length and digest.
-    let held = |block: &CheckpointBlock| {
-        objects.iter().any(|object| {
-            object.id.as_str() == block.object
-                && i64::try_from(block.size).ok() == Some(object.plaintext_size)
-                && object.plaintext_digest == block.sha256
-        })
-    };
-    if !page.blocks.iter().all(held) {
-        return Err(DurableTaskRefusal::CheckpointIncompatible.into());
-    }
     let lengths: BTreeMap<_, _> = objects
         .into_iter()
         .map(|object| (String::from(object.id), object.plaintext_size))
@@ -217,20 +202,6 @@ pub(super) async fn validate(
         }
     }
     Ok(ids)
-}
-
-/// The objects a page of a volume's chunks names: its blocks in volume
-/// order, each chunk once, beside no file entry.
-fn volume(page: &CheckpointPage) -> Result<impl Iterator<Item = &String>> {
-    let mixed = !page.blocks.is_empty() && !page.entries.is_empty();
-    let unordered = page
-        .blocks
-        .windows(2)
-        .any(|pair| pair.first().map(|block| block.index) >= pair.get(1).map(|block| block.index));
-    if mixed || unordered {
-        return Err(DurableTaskRefusal::CheckpointIncompatible.into());
-    }
-    Ok(page.blocks.iter().map(|block| &block.object))
 }
 
 fn link(path: &str, target: &str) -> Result<()> {

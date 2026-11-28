@@ -4,9 +4,8 @@
 //!   init (root) ─► /proc /sys /sys/fs/cgroup /dev /dev/pts /dev/shm
 //!               ─► memory always overcommitted; loopback up
 //!               ─► vda erofs at /toolbox; its /usr and /etc bound in place
-//!               ─► vdb ext4 at /disk; its workspace/ at /workspace
-//!               ─► vdc ext4 at /scratch; its tmp/ at /tmp, which no save holds
-//!               ─► vdd, when attached: /etc/hosts and /etc/resolv.conf
+//!               ─► vdb ext4 at /disk; its workspace/ and tmp/ at /workspace, /tmp
+//!               ─► vdc, when attached: /etc/hosts and /etc/resolv.conf
 //!               ─► every mount shared, so a hosts file swapped in later
 //!                  reaches the inner environment, downstream of this namespace
 //!               ─► fork ─► guest agent: root, never the out-of-memory killer's
@@ -37,9 +36,9 @@
 //! tenant process stops, a detached one too, and the guest agent answers on.
 
 use std::ffi::CString;
-use std::fs;
+use std::fs::{self, DirBuilder, Permissions};
 use std::io;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -50,21 +49,23 @@ use af_cgroup::{
 use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
 use afg_agent::{InnerEnvironment, LeafFreezer, Tenant};
 use afg_confine::{DEV_SHM, Hardened, Namespaced};
+use rustix::fs::{Gid, Uid};
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
 
-use super::disk::{self, DISK, DISK_WORKSPACE};
-use super::tracker::Tracking;
+use super::tracker::tracker;
 use super::{PeerConnections, host_connection, loopback};
 use crate::error::Result;
 
-/// The read-only drives, as the guest kernel names them in the order they
-/// are attached: the toolbox first, the names last, the two writable drives
-/// between them.
+/// The drives, as the guest kernel names them in the order they are attached.
 const TOOLBOX_DRIVE: &str = "/dev/vda";
-const NAMES_DRIVE: &str = "/dev/vdd";
-/// Where the toolbox is mounted.
+const WORKSPACE_DRIVE: &str = "/dev/vdb";
+const NAMES_DRIVE: &str = "/dev/vdc";
+/// Where each drive is mounted.
 const TOOLBOX: &str = "/toolbox";
+const DISK: &str = "/disk";
+/// The workspace's tree on the disk.
+const DISK_WORKSPACE: &str = "workspace";
 /// The toolbox's trees the guest takes as its own, and the merged-`/usr`
 /// links Debian keeps beside them.
 const TOOLBOX_TREES: [&str; 2] = ["usr", "etc"];
@@ -73,6 +74,12 @@ const USR_LINKS: [(&str, &str); 4] = [
     ("/sbin", "usr/sbin"),
     ("/lib", "usr/lib"),
     ("/lib64", "usr/lib64"),
+];
+/// The disk's two trees, each with the mode it is bound with: the workspace,
+/// and the scratch space beside it that shares the disk's limit.
+const DISK_TREES: [(&str, &str, u32); 2] = [
+    (DISK_WORKSPACE, WORKSPACE_ROOT, 0o755),
+    ("tmp", "/tmp", 0o1777),
 ];
 /// Where the names drive's files are written, and where each is bound: a
 /// re-plan's hosts file is staged in the same directory.
@@ -167,6 +174,7 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
             MountFlags::RDONLY | MountFlags::NODEV,
             None,
         ),
+        (WORKSPACE_DRIVE, DISK, "ext4", quiet, None),
         (
             "tmpfs",
             DEV_SHM,
@@ -182,14 +190,6 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
             .map_err(io::Error::other)?;
         mount(source, target, kind, flags, data.as_deref()).map_err(io::Error::from)?;
     }
-    toolbox_trees()?;
-    disk::mount_drives()?;
-    names()
-}
-
-/// Binds each of the toolbox's trees at the root, and makes the links into
-/// them a root that has none yet lacks.
-fn toolbox_trees() -> Result<()> {
     for tree in TOOLBOX_TREES {
         let target = Path::new("/").join(tree);
         fs::create_dir_all(&target)?;
@@ -200,7 +200,19 @@ fn toolbox_trees() -> Result<()> {
             symlink(to, link)?;
         }
     }
-    Ok(())
+    for (tree, target, mode) in DISK_TREES {
+        let on_disk = Path::new(DISK).join(tree);
+        if !on_disk.exists() {
+            DirBuilder::new().mode(mode).create(&on_disk)?;
+            fs::set_permissions(&on_disk, Permissions::from_mode(mode))?;
+            let (uid, gid) = GUEST_USER;
+            rustix::fs::chown(&on_disk, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))
+                .map_err(io::Error::from)?;
+        }
+        fs::create_dir_all(target)?;
+        mount_bind(&on_disk, target).map_err(io::Error::from)?;
+    }
+    names()
 }
 
 /// Binds the names drive's hosts and resolver files over the toolbox's, when
@@ -287,19 +299,17 @@ fn agent(entry: GuestEntry) -> Result<()> {
     let leaf = leaf(Path::new(CGROUP_ROOT), entry.pids_max)?;
     // Before the inner environment, so before any tenant process.
     let on_disk = Path::new(DISK).join(DISK_WORKSPACE);
-    let tracker = Tracking::start(Path::new(DISK), &on_disk, &leaf.join(CGROUP_PROCS));
+    let tracker = tracker(Path::new(DISK), &on_disk, &leaf.join(CGROUP_PROCS));
     let tenant = Arc::new(tenant(&leaf)?);
     // The guest agent's choice, made here once: every tenant process is
     // hardened, and no request names another confinement.
-    let built = Namespaced::build(
+    let inner: Arc<dyn InnerEnvironment> = Arc::new(Namespaced::build(
         GUEST_USER,
         workspace,
         Path::new(HOSTS),
         Path::new(RUN),
         Box::new(Hardened::new()?),
-    )?;
-    let disk = disk::Workspace::tracked_by(Arc::clone(&tracker));
-    let inner: Arc<dyn InnerEnvironment> = Arc::new(built.over(Box::new(disk)));
+    )?);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -313,7 +323,7 @@ fn agent(entry: GuestEntry) -> Result<()> {
                 .with_sizes(entry.sizes())
                 .with_inner(Arc::clone(&inner))
                 .with_tenant(Arc::clone(&tenant))
-                .with_tracker(Arc::<Tracking>::clone(&tracker))
+                .with_tracker(Arc::clone(&tracker))
                 .serve(workspace)
                 .await?;
         }

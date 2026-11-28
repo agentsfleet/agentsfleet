@@ -6,10 +6,8 @@
 //! registered before one byte of it is used. [`seal`] is the other half, so the
 //! key and nonce handling a save and a restore share lives in one place.
 //! [`ChunkStore`] is where a save publishes its changes and a restore reads
-//! them back, and `test-util` holds one in memory. A generation saved as
-//! blocks resolves to a [`BlockMap`] in place of a tree.
+//! them back, and `test-util` holds one in memory.
 
-mod blocks;
 mod chain;
 mod change;
 mod error;
@@ -18,10 +16,9 @@ mod memory;
 mod sealed;
 mod store;
 
-pub use self::blocks::{BLOCK_BYTES, BlockMap, ChunkBytes, ResolvedBlocks, StoredBlocks};
 pub use self::chain::{MAX_ENTRIES, Resolved};
 pub use self::change::{Change, ChunkKey};
-pub use self::error::{Check, Error, Result, unavailable};
+pub use self::error::{Error, Result, unavailable};
 #[cfg(any(test, feature = "test-util"))]
 pub use self::memory::MemoryStore;
 pub use self::sealed::{MAX_OBJECT_BYTES, cipher, open, seal, stored_length};

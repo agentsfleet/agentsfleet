@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use af_chunk_store::{
     Change, ChunkSource, ChunkStore, MemoryStore, Publication, Result as StoreResult, Stored,
-    StoredBlocks,
 };
 use af_core::id::Uuid7;
 use af_crypto::NONCE_LEN;
@@ -211,10 +210,6 @@ fn binding() -> Aad {
 impl ChunkSource for Sealing {
     async fn tree(&self, id: &Uuid7) -> StoreResult<Stored> {
         self.inner.tree(id).await
-    }
-
-    async fn blocks(&self, id: &Uuid7) -> StoreResult<StoredBlocks> {
-        self.inner.blocks(id).await
     }
 
     /// Opens `object`: a short or altered one fails its tag, and no byte of

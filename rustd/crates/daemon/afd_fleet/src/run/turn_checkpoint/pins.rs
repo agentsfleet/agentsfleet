@@ -208,8 +208,8 @@ async fn renew(owner: &mut TurnRunGuard<'_>, pin: Pin, expected: u64) -> Result<
     let expected = i64::try_from(expected).map_err(|_overflow| TurnCheckpointRefusal::Limit)?;
     let now = owner.fresh().await?;
     // A writer renews within its operation's deadline. A reader's moves
-    // with the renewal: its generation is read for as long as a volume
-    // names it as its origin, which only the run's fence ends.
+    // with the renewal: a restore reads its generation for as long as it
+    // renews, which only the run's fence ends.
     let reader = pin.belongs(owner, super::READER);
     sqlx::query_as(include_str!("sql/pin_renew.sql"))
         .bind(&pin.id)

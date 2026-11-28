@@ -52,7 +52,9 @@ Harness::save_boundary                         afr_agent loop/recovery_boundary.
          -> release the quiesce, naming the committed generation
 ```
 
-A save pauses for one identity read per entry and a copy of the changed bytes. The guest agent keeps each path's device, inode, size, mode and nanosecond modification and change times at the last committed quiesce; an entry whose identity is unchanged is skipped unless its change time falls at or after that quiesce's coarse clock tick, which re-reads it. The record is a hint a restore never trusts. A guest agent without it (a new connection or host) copies everything once, and that save writes a full manifest ([walk](../../rustd/crates/protocol/af_guest_wire/src/tree/quiesces.rs), [volume](../../rustd/crates/runner/afr_engine/src/file_snapshots/volume.rs)). The spool is held to the disk the run was granted, and so is the content its files claim, holes included.
+A save pauses for one identity read per entry and a copy of the changed bytes. The guest agent keeps each path's device, inode, size, mode and nanosecond modification and change times at the last committed quiesce; an entry whose identity is unchanged is skipped unless its change time falls at or after that quiesce's coarse clock tick, which re-reads it. The record is a hint a restore never trusts. A guest agent without it (a new connection or host) copies everything once, and that save writes a full manifest ([walk](../../rustd/crates/protocol/af_guest_wire/src/tree/quiesces.rs), [guest volume](../../rustd/crates/runner/afr_engine/src/file_snapshots/volume.rs)). The spool is held to the disk the run was granted, and so is the content its files claim, holes included.
+
+A durable task's saves take the same quiesce. Its retained base and its final checkpoint quiesce the workspace as a boundary's save does; the final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint, and walks the whole workspace otherwise ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout is still exported once, to prove it matches its head before the base is saved.
 
 A save over its parent writes a delta: the changed entries and a `Remove` for each path gone, with `parent_checkpoint_id` naming the parent. A restore applies the chain's full manifest, then each delta in order ([chain](../../rustd/crates/protocol/af_chunk_store/src/chain.rs)). A save writes a full manifest, with no parent, once the chain's delta pages with its own would outnumber a full manifest's pages; both counts come from the save's own layout ([lineage](../../rustd/crates/runner/afr_supervisor/src/recovery/lineage.rs)). The foreign key has no cascade, so Postgres refuses to delete an ancestor a delta names, and purge skips it; a superseded chain goes newest first.
 
@@ -109,45 +111,9 @@ A snapshot names the environment it was taken on: the engine, the toolbox digest
 | A file-format generation | a Firecracker sandbox with the same toolbox and guest agent digests | the debug engine, whose root is the host's own files, so the environment check refuses |
 | Memory | nowhere | no engine snapshots memory; Firecracker runs `--no-api` |
 
+Workspaces are saved as files. A block layer that served each workspace as a device fetched chunk by chunk was built and cut from M258 (Indy, Nov 28, 2026); the [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps its history and evidence.
+
 A restore returns only once the run's egress plan reads back in force, so a snapshot taken under an older plan never brings it back. The store lives in the supervisor; no key, nonce or link reaches the guest across a take and a restore, which the kernel lane's planted-token search checks ([trial](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_keys.rs)). The debug engine offers no snapshots and quiesces through the same guest agent walk.
-
-### Storage seams
-
-A Firecracker workspace is a volume, and its storage is four seams. Each is a trait whose calls pass named structs, so one side is replaced without the others changing.
-
-```text
-guest -> vdb -> monitor -> drive on the host -> BlockLayer / Served -> DiskBackend -> ChunkSource
-                                                 (ublk)                (Volume)      (daemon checkpoint)
-save:  Snapshots.quiesce -> HostCache.settle -> Volume.switch -> Change::Chunk -> ChunkStore / daemon pages
-```
-
-| Trait | Crate | Methods | Structs it passes | Implementations | Held by |
-|---|---|---|---|---|---|
-| `BlockLayer` | `afr_volume` ([layer](../../rustd/crates/runner/afr_volume/src/layer/mod.rs)) | `mechanism`, `ready`, `attach`, `delete_leftovers` | `Layer`, `Attach { owner, recover_within }` | `Ublk` | the Firecracker engine, one per runner |
-| `Served`, over `HostCache` | `afr_volume` | `node`, `serving`, `forget_cached`, `remove`; `settle` | `DeviceNode { major, minor }` | the ublk device | one boot of one microVM |
-| `DiskBackend` | `afr_volume` ([disk](../../rustd/crates/runner/afr_volume/src/disk.rs)) | `disk_info`, `resize_grow`, `submit`, `completions`, `signal`, `flush`, `detached`, `closed` | `DiskInfo { capacity_bytes, read_only, discard_alignment_bytes }`, `Request` (`In`, `Out`, `Flush`, `Discard`), `Completed { token, status, request }`, `Submitted` (`Done`, `Pending`), `Signal` | `Volume` | the block layer's queue |
-| `ChunkSource` | `af_chunk_store` | `tree`, `blocks`, `read`, `read_window` | `Stored`, `StoredBlocks { generation, map }`, `BlockMap` (chunk size and index to object), `ChunkBytes` | the supervisor's origin over a daemon checkpoint; `MemoryStore` in tests | a volume, while it still reads its generation |
-| `ChunkStore`, `Publication` | `af_chunk_store` | `publish`, `forget`; `add`, `commit` | `Change`, `ChunkKey::Block { index, chunk_bytes }` | `MemoryStore` in tests; the daemon's publication goes through the supervisor's catalog | a sandbox's own snapshots |
-| `Snapshots`, `WorkspaceVolume` | `afr_engine` | `quiesce`, `publish`, `take`, `restore`, `restore_from`, `restore_lazily`, `cut_as`, `forget` | `SnapshotRef`, `Quiesced`, `PausedWork` | the microVM; `BlockVolume` | the supervisor, through the sandbox |
-
-The chunk map itself is rows: a block manifest's pages in `runner.checkpoint_pages`, each naming `block_bytes` and its blocks. The daemon resolves a chain through `af_chunk_store` `ResolvedBlocks`, the same type the runner reads a restore through.
-
-The runner's file picks the layer and a new volume's chunk size under `[volume]` ([configuration reference](config_reference.md)). A layer states what it needs of its host: the ublk layer is ready once `/dev/ublk-control` is there, which the runner unit's `modprobe ublk_drv` provides, and boot refuses a host that is not ready naming the layer.
-
-To add another layer:
-
-1. Add its name to `Layer` and build it in `afr_volume::layer`.
-2. Implement `BlockLayer`: `ready` reads what the layer needs of the host, `attach` serves a `DiskBackend` and returns a `Served` drive, and `delete_leftovers` removes what a runner that ended left.
-3. Answer each drive request through `afr_volume::disk::answered`, or call `submit` and `completions` directly for a layer that keeps several in flight.
-4. Run the kernel lane with the layer named in the lane's tuning. The snapshot and volume trials reach the layer only through these traits, so they hold it to the same behaviour.
-
-Nothing in the engine, the supervisor, the chunk store or the daemon changes. A layer that restores every chunk before the guest runs is the same step: it calls the volume's whole staging in place of the lazy one.
-
-A volume is cut into chunks once, when its workspace is first saved. `[volume] chunk_size_mib` cuts a new workspace's volume, and every page of a block manifest records the size. A restore cuts the volume the way its generation was saved, and a retained base holds a task's volume to the base's size, so a chain never names two sizes and no restore is refused for a runner's setting. The daemon refuses a chain whose pages name two.
-
-A disk that ends fails what it still holds. A kill and a destroy tell the volume it is `detached` before they signal the monitor, so a read waiting on a chunk its origin never answers fails at once and the monitor waits on nothing when the signal lands. A park that failed does the same before it releases the monitor, and a drive dropped without being removed tells its disk first, so no thread of the runner opens a drive whose monitor is exiting on a held read. A save's write-back refuses a disk that ended. An origin that fails a read ends the volume closed: the guest's read fails, the sandbox reads ended, and no later save publishes.
-
-The guest is offered no discard. Firecracker 1.18.0 leaves a drive's `discard` off unless its configuration turns it on, so `/sys/block/vdb/queue/discard_max_bytes` reads 0 in a guest and blocks the guest frees stay allocated in the volume's sparse file. `Request::Discard` is in the seam and the volume refuses it.
 
 ### Restore on a replacement runner
 

@@ -59,7 +59,7 @@ async fn assert_retained_case(fault: &str) -> crate::Result<()> {
         toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
-    .retained(&base)
+    .base_paths(&base)
     .await
     .unwrap_err();
     let expected = match fault {

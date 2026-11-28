@@ -36,8 +36,8 @@ use crate::api::{GuestAgent, Process, ProcessId, Spawn};
 use af_guest_wire::Sizes;
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::{
-    CountParams, Counted, KillParams, Leaf, LeafParams, METHOD_ATTACH, METHOD_COUNT,
-    METHOD_DELETE_FILE, METHOD_DETACH, METHOD_FLUSH, METHOD_FREEZE, METHOD_KILL, METHOD_LIST_DIR,
+    CountParams, Counted, HostsParams, KillParams, Leaf, LeafParams, METHOD_COUNT,
+    METHOD_DELETE_FILE, METHOD_FREEZE, METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR,
     METHOD_QUIESCE_RELEASE, METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH,
     METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE, PathParams, QuiesceReleaseParams,
     QuiesceWalked, ReadParams, ReadResult, RecoveryParams, RecoveryProof, RenewParams,
@@ -47,7 +47,6 @@ use af_guest_wire::{FileContent, Found, Imported, Listing, Search};
 
 mod call;
 mod connect;
-mod environment;
 mod link;
 pub mod route;
 mod tree;
@@ -166,6 +165,20 @@ impl Client {
     ) -> Result<T> {
         let raw: Box<RawValue> = self.ask(method, params, Reply::Value).await?;
         Ok(decoded(&raw)?)
+    }
+
+    /// Replaces the hosts file every process inside the sandbox's inner
+    /// environment resolves names through by `file`, whole; answers once
+    /// every lookup there reads it. The frame is the only bound on `file`.
+    ///
+    /// # Errors
+    /// The guest agent builds no inner environment, or the file could not be put
+    /// in place, and the old one stays.
+    pub async fn hosts(&self, file: &str) -> Result<()> {
+        let params = HostsParams {
+            file: Cow::Borrowed(file),
+        };
+        self.order(METHOD_HOSTS, &params).await
     }
 
     /// A call answered with nothing but that it was done.
@@ -318,18 +331,6 @@ impl GuestAgent for Client {
             workspace: RenewedWorkspace::Emptied,
         };
         self.order(METHOD_RENEW, &params).await
-    }
-
-    async fn flush(&self) -> Result<()> {
-        self.on_disk(METHOD_FLUSH).await
-    }
-
-    async fn detach(&self) -> Result<()> {
-        self.on_disk(METHOD_DETACH).await
-    }
-
-    async fn attach(&self) -> Result<()> {
-        self.on_disk(METHOD_ATTACH).await
     }
 }
 

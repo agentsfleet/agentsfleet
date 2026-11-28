@@ -2,8 +2,8 @@
 //! Files cross through a stage on the host and the guest agent's `import` and
 //! `export`, never a host path into the workspace.
 //!
-//! A fresh checkout is proved from its export, then retained as the sandbox
-//! holds its workspace: the exported tree, or the chunks of its volume.
+//! A fresh checkout is proved from its export, then retained through the
+//! quiesce every task save takes.
 
 use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointMode, DurableTaskContext, DurableTaskTarget};
@@ -12,12 +12,12 @@ use zeroize::Zeroizing;
 
 use super::{
     Run,
-    recovery::{State, recovered_history, verify_fresh_checkout},
-    task_workspace::TaskWorkspace,
+    quiesce::{QuiesceSource, release},
+    recovery::{State, quiesce_task, recovered_history, verify_fresh_checkout},
 };
 use crate::{
     Result,
-    recovery::{Capture, Landing, Restore, Retained, Taken},
+    recovery::{Capture, Landing, Restore, Taken},
 };
 
 impl Run<'_> {
@@ -49,8 +49,8 @@ impl Run<'_> {
                 turn: None,
                 history: Some(recovered_history(task, &restored.plan, &restored.history)),
                 base: Some(restored.plan),
-                retained: restored.retained,
-                restored: restored.lineage,
+                base_paths: restored.base_paths,
+                saved: None,
             });
         }
         if let DurableTaskTarget::ExistingPr {
@@ -61,31 +61,26 @@ impl Run<'_> {
             let disk_bytes = sandbox.granted().limits().disk_bytes;
             staged.export(sandbox.agent(), disk_bytes).await?;
             verify_fresh_checkout(staged.path(), repository, head).await?;
-            let workspace = TaskWorkspace::over(self, sandbox, staged).await?;
-            let retained = self.native_base(task, &workspace, scope, taken).await;
-            // A base is no generation of the task's: the first save over
-            // it reads the whole workspace again.
-            workspace.release(None).await;
-            let state = retained?;
-            keep_cut(sandbox, &state.retained).await?;
-            return Ok(state);
+            drop(staged);
+            return self.native_base(task, sandbox, scope, taken).await;
         }
         Ok(State {
             turn: None,
             history: None,
             base: None,
-            retained: Retained::default(),
-            restored: None,
+            base_paths: Vec::new(),
+            saved: None,
         })
     }
 
     async fn native_base(
         &self,
         task: &DurableTaskContext<'static>,
-        workspace: &TaskWorkspace<'_>,
+        sandbox: &dyn Sandbox,
         scope: &Uuid7,
         taken: &Taken,
     ) -> Result<State> {
+        let quiesced = quiesce_task(sandbox, self.lessee.staging.root(), None).await?;
         let base = Capture {
             plane: &self.lessee.plane,
             transfers: &self.lessee.recovery.transfers,
@@ -100,12 +95,16 @@ impl Run<'_> {
             lineage: None,
         }
         .run(
-            Some(&workspace.source()),
+            Some(&QuiesceSource(&*quiesced)),
             Zeroizing::new(Vec::new()),
-            Retained::default(),
+            Vec::new(),
         )
-        .await?;
-        let retained = Restore {
+        .await;
+        // A base is no generation of the task's: the first save over it
+        // walks the whole workspace again.
+        release(quiesced, None).await;
+        let base = base?;
+        let base_paths = Restore {
             plane: &self.lessee.plane,
             transfers: &self.lessee.recovery.transfers,
             run: &self.ids.run,
@@ -115,25 +114,14 @@ impl Run<'_> {
             toolbox: &taken.toolbox,
             stop: &self.interrupt,
         }
-        .retained(&base)
+        .base_paths(&base)
         .await?;
         Ok(State {
             turn: None,
             history: None,
             base: Some(base),
-            retained,
-            restored: None,
+            base_paths,
+            saved: None,
         })
     }
-}
-
-/// Holds `sandbox`'s volume to the chunk size `retained`'s base was cut
-/// into. A base another runner retained keeps its size, whatever this
-/// runner's own setting, so the task's chain names one size.
-async fn keep_cut(sandbox: &dyn Sandbox, retained: &Retained) -> Result<()> {
-    let (Some(chunk_bytes), Some(snapshots)) = (retained.block_bytes, sandbox.snapshots()) else {
-        return Ok(());
-    };
-    let cut = snapshots.cut_as(chunk_bytes).await;
-    cut.map_err(|source| crate::error::boundary("the task's volume could not be cut", source))
 }

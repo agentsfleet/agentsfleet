@@ -41,8 +41,8 @@ fn kept(fixture: &Fixture, sandbox: Box<dyn Sandbox>) -> Result<Kept> {
             history: None,
             turn: None,
             base: None,
-            retained: Retained::default(),
-            restored: None,
+            base_paths: Vec::new(),
+            saved: None,
         }),
         sandbox,
         key: ParkKey {

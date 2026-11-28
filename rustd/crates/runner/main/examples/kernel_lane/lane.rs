@@ -41,16 +41,12 @@ const TOOLBOX_DIR: &str = "toolbox";
 /// memory fill whatever the loop device caches.
 const STATE_PARENT: &str = "/var/tmp";
 /// The free space under [`STATE_PARENT`] a run needs: the concurrent
-/// exhaustion trial's four runs each filling two 1 GiB drives, the staged
-/// toolboxes and their mounts, with room to spare. Short of it, that
-/// trial's fills end in the host's I/O errors rather than each sandbox's
-/// own `ENOSPC`.
-pub(crate) const STATE_FREE_BYTES_MIN: u64 = 10 << 30;
-/// A sandbox's workspace image, in its directory on the host: the cache of
-/// the volume its monitor reaches as a block device.
+/// exhaustion trial's four 1 GiB disks filled at once, the staged toolboxes
+/// and their mounts, with room to spare. Short of it, that trial's fills end
+/// in the host's I/O errors rather than each sandbox's own `ENOSPC`.
+pub(crate) const STATE_FREE_BYTES_MIN: u64 = 6 << 30;
+/// A sandbox's workspace image, in its directory on the host.
 pub(crate) const WORKSPACE_IMAGE: &str = "workspace.img";
-/// A sandbox's scratch image, the one drive file its monitor opens.
-pub(crate) const SCRATCH_IMAGE: &str = "scratch.img";
 /// Bytes in a mebibyte, for the free-space gap's numbers.
 const MIB: u64 = 1 << 20;
 

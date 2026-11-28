@@ -19600,39 +19600,6 @@
           }
         }
       },
-      "CheckpointBlock": {
-        "type": "object",
-        "description": "One chunk of a workspace's volume, held by one immutable encrypted object.\nA chunk no block names holds zeros.",
-        "required": [
-          "index",
-          "size",
-          "sha256",
-          "object"
-        ],
-        "properties": {
-          "index": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The chunk's place in the volume, counted in whole chunks of its\npage's `block_bytes`; its byte offset fits the volume's 64-bit\nlength.",
-            "minimum": 0
-          },
-          "object": {
-            "type": "string",
-            "description": "Native chunk identity."
-          },
-          "sha256": {
-            "type": "string",
-            "description": "SHA-256 of the chunk's plaintext, as its object was registered: with\nits length, the content a later full manifest registers again."
-          },
-          "size": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The chunk's plaintext length: its page's `block_bytes`, or less for\na volume's last.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
-      },
       "CheckpointCipher": {
         "type": "string",
         "description": "What seals a checkpoint's objects and history root under its workspace's key.",
@@ -20002,22 +19969,6 @@
           "history_objects"
         ],
         "properties": {
-          "block_bytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The bytes each chunk of the volume holds: what the volume was cut\ninto when its workspace was first saved. A page that lists blocks\nnames it, and no other page does.",
-            "minimum": 0
-          },
-          "blocks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CheckpointBlock"
-            },
-            "description": "The chunks of a volume, in volume order. A page of files names none\nand writes none, so it reads as it always has."
-          },
           "entries": {
             "type": "array",
             "items": {
@@ -20361,7 +20312,7 @@
           "format_version": {
             "type": "integer",
             "format": "int32",
-            "description": "Restore format, independently checked by the daemon: the current one\nis the only one.",
+            "description": "Restore format, independently checked by the daemon: version 1 is the\nonly one.",
             "minimum": 0
           },
           "logical_bytes": {

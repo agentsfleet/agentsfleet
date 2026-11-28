@@ -7,8 +7,7 @@ use zeroize::Zeroizing;
 /// one chunk a file entry holds.
 ///
 /// A file's chunks follow its entry, in index order, so a reader that keeps
-/// only the entry it is on places every chunk. A volume's chunks stand alone:
-/// each names its own place.
+/// only the entry it is on places every chunk.
 pub enum Change {
     /// A directory, a link, a removal, or a file whose `objects` the save
     /// fills in once its chunks are registered.
@@ -45,14 +44,5 @@ pub enum ChunkKey {
         path: String,
         /// Which chunk, from 0.
         index: u64,
-    },
-    /// The `index`th chunk of the workspace's volume, cut into chunks of
-    /// `chunk_bytes`.
-    Block {
-        /// Which chunk, from 0.
-        index: u64,
-        /// How long each chunk of the volume is: what the volume was cut
-        /// into when its workspace was first saved.
-        chunk_bytes: u64,
     },
 }

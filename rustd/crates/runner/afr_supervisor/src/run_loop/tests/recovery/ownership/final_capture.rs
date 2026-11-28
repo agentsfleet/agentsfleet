@@ -8,7 +8,7 @@ use crate::run_loop::tests::recovery::{CHECKPOINT, archive::Refusal, server::Ser
 use af_wire::durable_task::{DecisionDurableTaskVersion, DurableTaskReport};
 
 /// What a run hands back with history to save and a waiting task.
-pub(super) fn ending(fixture: &Fixture) -> Result<Ending> {
+fn ending(fixture: &Fixture) -> Result<Ending> {
     let task = fixture
         .prepared
         .inputs
@@ -37,7 +37,7 @@ pub(super) fn ending(fixture: &Fixture) -> Result<Ending> {
     })
 }
 
-pub(super) fn report(ending: &Ending) -> Result<&afr_agent::RunOutput> {
+fn report(ending: &Ending) -> Result<&afr_agent::RunOutput> {
     let Ending::Ran { output, .. } = ending else {
         return Err(error::config("the run no longer ran"));
     };
@@ -46,7 +46,7 @@ pub(super) fn report(ending: &Ending) -> Result<&afr_agent::RunOutput> {
 
 /// A checkpoint server refusing nothing, its plane handed to `fixture`'s
 /// lessee.
-pub(super) async fn serving(fixture: &mut Fixture) -> Result<Server> {
+async fn serving(fixture: &mut Fixture) -> Result<Server> {
     let mut server = Server::start(Refusal::None).await;
     let plane = server
         .plane
@@ -58,17 +58,13 @@ pub(super) async fn serving(fixture: &mut Fixture) -> Result<Server> {
     Ok(server)
 }
 
-pub(super) const fn owner() -> State {
+const fn owner() -> State {
     State {
         history: None,
         turn: None,
         base: None,
-        retained: Retained {
-            paths: Vec::new(),
-            blocks: Vec::new(),
-            block_bytes: None,
-        },
-        restored: None,
+        base_paths: Vec::new(),
+        saved: None,
     }
 }
 
@@ -118,6 +114,47 @@ async fn a_final_capture_commits_history_and_names_its_checkpoint_in_the_report(
         "the checkpoint was committed"
     );
     drop(archive);
+    server.stop();
+    Ok(())
+}
+
+/// A final capture reads the workspace through the quiesce a boundary's save
+/// takes, not an export, and releases it under the generation it committed:
+/// the guest agent's next walk against that generation reads a delta.
+#[tokio::test]
+async fn a_final_capture_quiesces_the_workspace_and_releases_it_as_its_checkpoint() -> Result<()> {
+    let mut fixture = Fixture::new(|_| None)?;
+    let server = serving(&mut fixture).await?;
+    let root = tempfile::tempdir()?;
+    let (engine, sandbox) = sandbox(root.path(), Parking::Works).await?;
+    let mut ending = ending(&fixture)?;
+
+    fixture
+        .run()?
+        .capture_final(sandbox.as_ref(), Some(&owner()), &mut ending)
+        .await;
+
+    assert_eq!(
+        report(&ending)?
+            .task
+            .as_ref()
+            .and_then(|task| task.checkpoint_id.as_deref()),
+        Some(CHECKPOINT)
+    );
+    assert!(
+        engine.quiesced.load(Ordering::SeqCst) >= 1,
+        "the tenant was proved quiescent"
+    );
+    let mut sink = tokio::io::sink();
+    let walked = sandbox
+        .agent()
+        .quiesce_walk(Some(CHECKPOINT), &mut sink)
+        .await
+        .map_err(|source| error::boundary("the next walk", source))?;
+    assert!(
+        walked.delta,
+        "the capture's quiesce was released as its checkpoint"
+    );
     server.stop();
     Ok(())
 }

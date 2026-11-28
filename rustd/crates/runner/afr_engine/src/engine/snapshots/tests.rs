@@ -37,6 +37,5 @@ fn test_a_ref_restores_only_on_the_environment_it_names() {
     assert_eq!(snapshot.environment(), &ours("sha256-agent"));
     assert_eq!(snapshot.generation(), 7);
     assert_eq!(snapshot.format(), SnapshotFormat::Files);
-    assert_ne!(SnapshotFormat::Files, SnapshotFormat::Blocks);
     assert_eq!(SnapshotRefusal::Generation.to_string(), "generation");
 }

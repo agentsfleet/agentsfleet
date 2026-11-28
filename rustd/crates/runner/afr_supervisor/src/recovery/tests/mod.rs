@@ -38,9 +38,10 @@ fn toolbox() -> String {
 
 /// Where the fixture's files are taken: its toolbox, in a fake sandbox.
 fn taken() -> crate::recovery::Taken {
-    let sandbox = Some(crate::test_support::recorded());
-    let toolbox = toolbox();
-    crate::recovery::Taken { toolbox, sandbox }
+    crate::recovery::Taken {
+        toolbox: toolbox(),
+        sandbox: Some(crate::test_support::recorded()),
+    }
 }
 
 fn task() -> DurableTaskContext<'static> {
@@ -103,8 +104,6 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
-        blocks: Vec::new(),
-        block_bytes: None,
     }
 }
 

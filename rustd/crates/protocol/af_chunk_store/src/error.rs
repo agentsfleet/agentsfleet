@@ -25,10 +25,8 @@ pub(crate) enum ErrorKind {
     /// it registered.
     #[error("{detail}")]
     Refused {
-        /// Which check failed, in words.
+        /// Which check failed.
         detail: &'static str,
-        /// Which check failed, as a log names it.
-        check: Check,
     },
 
     /// The cipher refused the key, or the tag did not authenticate.
@@ -83,57 +81,11 @@ impl Error {
             ErrorKind::Unavailable { code } => *code,
         }
     }
-
-    /// Which check refused the object, as a refused chunk's log names it.
-    #[must_use]
-    pub const fn check(&self) -> Check {
-        match self.kind() {
-            ErrorKind::Refused { check, .. } => *check,
-            ErrorKind::Crypto { .. } => Check::Tag,
-            ErrorKind::Identifier { .. } | ErrorKind::Encoding { .. } => Check::Registration,
-            ErrorKind::Unavailable { .. } => Check::Source,
-        }
-    }
 }
 
-/// The check a stored object failed before any byte of it was used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Check {
-    /// Its ciphertext is not the one the daemon registered.
-    Ciphertext,
-    /// Its tag did not authenticate under the key handed over.
-    Tag,
-    /// Its plaintext is not the one the daemon registered.
-    Plaintext,
-    /// What the daemon handed over with it, or what names it, is not usable.
-    Registration,
-    /// The source it is read from could not answer.
-    Source,
-}
-
-impl Check {
-    /// The spelling a log field carries.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ciphertext => "ciphertext",
-            Self::Tag => "tag",
-            Self::Plaintext => "plaintext",
-            Self::Registration => "registration",
-            Self::Source => "source",
-        }
-    }
-}
-
-/// What the daemon handed over, or what a store was asked, is not usable:
-/// `detail` says how.
+/// A check that failed: `detail` says which.
 pub(crate) fn refused(detail: &'static str) -> Error {
-    failed(Check::Registration, detail)
-}
-
-/// A stored object that failed `check`: `detail` says how.
-pub(crate) fn failed(check: Check, detail: &'static str) -> Error {
-    ErrorKind::Refused { detail, check }.into()
+    ErrorKind::Refused { detail }.into()
 }
 
 /// A source that could not answer, under its own failure's `code`.

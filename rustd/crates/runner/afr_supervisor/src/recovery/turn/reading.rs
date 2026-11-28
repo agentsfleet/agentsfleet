@@ -3,11 +3,11 @@
 //! each object under the turn's restore pin.
 
 use super::session::TurnSession;
-use crate::recovery::source::{Custody, Volume, links_inside};
+use crate::recovery::source::{Custody, links_inside};
 use crate::{Result, error};
 use af_chunk_store::{READ_WINDOW, Resolved};
 use af_wire::{
-    durable_task::{CheckpointBlock, CheckpointEntry, CheckpointLink, CheckpointTransferPurpose},
+    durable_task::{CheckpointEntry, CheckpointLink, CheckpointTransferPurpose},
     run::{CheckpointOperationId, TurnCheckpointPageRead},
 };
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
@@ -31,22 +31,34 @@ pub(super) struct TurnReading<'s, 'a, 'native> {
 }
 
 impl Custody for TurnReading<'_, '_, '_> {
-    /// The tree the chain's manifests, then the saved pages, resolve to.
+    /// The tree the chain's manifests, then the saved pages, resolve to:
+    /// its full manifest first, each delta over the one before. Only the
+    /// first may not remove. Custody is proved once more after, so a tree
+    /// with no chunk to read lands only under a live pin.
     async fn tree(&mut self) -> Result<Resolved> {
-        let (tree, volume) = self.manifests().await?;
-        if !volume.blocks.is_empty() {
-            return Err(error::config("turn manifest maps a volume, not files"));
+        let mut tree = Resolved::default();
+        let links = self.chain.iter().map(|link| {
+            let ids = link.page_ids.iter().cloned().map(CheckpointOperationId);
+            (ids.collect::<Vec<_>>(), link.manifest_root.as_str())
+        });
+        let last = std::iter::once((self.pages.to_vec(), self.digest));
+        for (position, (ids, root)) in links
+            .collect::<Vec<_>>()
+            .into_iter()
+            .chain(last)
+            .enumerate()
+        {
+            for entry in self.session.manifest(&ids, root).await? {
+                if position == 0 && matches!(entry, CheckpointEntry::Remove { .. }) {
+                    return Err(error::config("turn manifest is not a full snapshot"));
+                }
+                tree.apply(entry)?;
+            }
         }
+        complete(&tree)?;
+        links_inside(&tree)?;
+        self.session.renew().await?;
         Ok(tree)
-    }
-
-    /// The volume the same manifests map, when they list its chunks.
-    async fn volume(&mut self) -> Result<Volume> {
-        let (tree, volume) = self.manifests().await?;
-        if !tree.entries().is_empty() {
-            return Err(error::config("turn manifest lists files, not a volume"));
-        }
-        Ok(volume)
     }
 
     /// Every GET of the window starts under the one freshly proved pin its
@@ -92,68 +104,18 @@ fn placed(
     Ok(read)
 }
 
-impl TurnReading<'_, '_, '_> {
-    /// What the chain's manifests, then the saved pages, resolve to: its
-    /// full manifest first, each delta over the one before, as a tree of
-    /// files or a volume's chunks. Only the first may not remove. Custody is
-    /// proved once more after, so a checkpoint with no chunk to read lands
-    /// only under a live pin.
-    async fn manifests(&mut self) -> Result<(Resolved, Volume)> {
-        let mut tree = Resolved::default();
-        let mut volume = Volume::default();
-        let links = self.chain.iter().map(|link| {
-            let ids = link.page_ids.iter().cloned().map(CheckpointOperationId);
-            (ids.collect::<Vec<_>>(), link.manifest_root.as_str())
-        });
-        let last = std::iter::once((self.pages.to_vec(), self.digest));
-        for (position, (ids, root)) in links
-            .collect::<Vec<_>>()
-            .into_iter()
-            .chain(last)
-            .enumerate()
-        {
-            // The first manifest is whole: only what is laid over it counts
-            // as the chain a later save weighs against writing whole again.
-            if position > 0 {
-                volume.pages += ids.len();
-            }
-            let (entries, blocks, sizes) = self.session.manifest(&ids, root).await?;
-            // A chain is cut one way, its whole manifest and every delta.
-            if !sizes.into_iter().all(|bytes| volume.blocks.sized(bytes)) {
-                return Err(error::config(crate::recovery::catalog::MISCUT));
-            }
-            for entry in entries {
-                if position == 0 && matches!(entry, CheckpointEntry::Remove { .. }) {
-                    return Err(error::config("turn manifest is not a full snapshot"));
-                }
-                tree.apply(entry)?;
-            }
-            for block in blocks {
-                volume.blocks.apply(block);
-            }
-        }
-        complete(&tree)?;
-        links_inside(&tree)?;
-        self.session.renew().await?;
-        Ok((tree, volume))
-    }
-}
-
 impl TurnSession<'_, '_> {
-    /// One manifest's entries in path order, its blocks in volume order and
-    /// the chunk size each page of blocks names, checked against `digest`.
+    /// One manifest's entries in order, checked against `digest`.
     async fn manifest(
         &mut self,
         pages: &[CheckpointOperationId],
         digest: &str,
-    ) -> Result<(Vec<CheckpointEntry>, Vec<CheckpointBlock>, Vec<u64>)> {
+    ) -> Result<Vec<CheckpointEntry>> {
         if pages.is_empty() {
             return Err(error::config("file recovery has no complete manifest"));
         }
         let mut digests = Vec::with_capacity(pages.len());
         let mut entries = Vec::new();
-        let mut blocks: Vec<CheckpointBlock> = Vec::new();
-        let mut sizes = Vec::new();
         let mut previous = String::new();
         for (number, id) in pages.iter().enumerate() {
             self.renew().await?;
@@ -179,14 +141,6 @@ impl TurnSession<'_, '_> {
             ));
             ordered(&mut previous, &page.entries)?;
             entries.extend(page.entries);
-            sizes.extend(page.block_bytes);
-            for block in page.blocks {
-                // Volume order runs across a manifest's pages.
-                if blocks.last().is_some_and(|last| last.index >= block.index) {
-                    return Err(error::config("turn manifest chunks repeat or change order"));
-                }
-                blocks.push(block);
-            }
         }
         if af_crypto::checkpoint_digest::manifest_root(
             digests
@@ -198,7 +152,7 @@ impl TurnSession<'_, '_> {
                 "turn manifest differs from the assigned root",
             ));
         }
-        Ok((entries, blocks, sizes))
+        Ok(entries)
     }
 }
 

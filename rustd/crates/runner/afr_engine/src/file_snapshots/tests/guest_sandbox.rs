@@ -10,7 +10,7 @@ use super::{Fault, Guest};
 use crate::engine::volume::Quiesced;
 use crate::engine::{
     EgressPlan, Environment, Granted, Killed, ParkMode, Parked, Quiescence, Sandbox, SandboxState,
-    SnapshotFormat, SnapshotRef, Snapshots,
+    SnapshotRef, Snapshots,
 };
 use crate::error::unsupported;
 use crate::file_snapshots::FileSnapshots;
@@ -70,12 +70,7 @@ impl Sandbox for Guest {
 
 #[async_trait::async_trait]
 impl Snapshots for Guest {
-    fn format(&self) -> SnapshotFormat {
-        self.format
-    }
-
     async fn quiesce(&self, parent: Option<&Uuid7>) -> crate::Result<Box<dyn Quiesced + '_>> {
-        self.held().through_snapshots += 1;
         self.served().quiesce(self, parent).await
     }
 

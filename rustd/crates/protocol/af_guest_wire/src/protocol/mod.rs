@@ -24,8 +24,8 @@ mod quiesce;
 mod transfer;
 
 pub use self::env::{
-    CountParams, Counted, Disk, DiskParams, HostsParams, Leaf, LeafParams, RecoveryParams,
-    RecoveryProof, RenewParams, RenewedWorkspace,
+    CountParams, Counted, HostsParams, Leaf, LeafParams, RecoveryParams, RecoveryProof,
+    RenewParams, RenewedWorkspace,
 };
 pub use self::quiesce::{
     METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, QuiesceReleaseParams, QuiesceWalkParams,
@@ -65,15 +65,6 @@ pub const METHOD_RENEW: &str = "env/renew";
 pub const METHOD_HOSTS: &str = "env/hosts";
 /// `env/count`: one count the tenant leaf keeps, as the kernel reports it.
 pub const METHOD_COUNT: &str = "env/count";
-/// `fs/flush`: write the workspace's changes back to its disk, which holds
-/// them all once this answers.
-pub const METHOD_FLUSH: &str = "fs/flush";
-/// `env/detach`: end the inner environment and unmount the workspace's disk,
-/// which the host then rewinds to a saved generation.
-pub const METHOD_DETACH: &str = "env/detach";
-/// `env/attach`: mount the workspace's disk and build the inner environment
-/// again.
-pub const METHOD_ATTACH: &str = "env/attach";
 /// `env/freeze`: hold every process in the tenant leaf where it stands.
 pub const METHOD_FREEZE: &str = "env/freeze";
 /// `env/thaw`: let every process in the tenant leaf run on.

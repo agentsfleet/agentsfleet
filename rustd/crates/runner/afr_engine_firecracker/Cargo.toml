@@ -31,10 +31,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true
-# The workspace's volume, served to each boot's monitor through the block
-# layer the runner's file names, saved as its written chunks and restored in
-# place; the tuning that names the layer is read on every platform.
-afr_volume.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The source a restore reads a saved tree from, named in the seam's

@@ -70,7 +70,7 @@ A spike on Firecracker uses the same pieces as the lane, and every one of them i
 3. **The toolbox.** `sudo make toolbox-image` builds the read-only EROFS image from `scripts/toolbox/manifest.txt`. Changing what a guest can run means changing that manifest; the build checks its size cap, licences and package inventory.
 4. **The lane.** `make test-runner-kernel`, with `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` naming the guest set's `vmlinux` and `guest.cpio`. The `kernel_lane` example takes a trial name and `--exact` to run one trial alone. A new trial is a file under `rustd/crates/runner/main/examples/kernel_lane/` wired with one line in `main.rs` and `trials.rs`.
 5. **A host that already runs a runner.** The live runner holds `/run/agentsfleet/egress.lock`, so run the lane inside private network and mount namespaces (`unshare` or bubblewrap). The reproducible-build trial then fails, because it needs outbound network; CI's kernel job runs it.
-6. **Kernel modules.** A trial that needs one loads it with `modprobe` (`ublk_drv` for the block layer, `erofs` for the toolbox) and unloads it after, if it loaded it.
+6. **Kernel modules.** A trial that needs one loads it with `modprobe` (`erofs` for the toolbox) and unloads it after, if it loaded it.
 7. **Leave nothing.** Keep every file under one directory, stop every process by its identifier, and delete the directory when done. Compare `lsmod`, `/proc/mounts`, `ip -br link` and `/dev` with their state before, and check the runner's process identifier and restart count did not move.
 `make check-version` checks that `cli/package.json` and `rustd/Cargo.toml` match `VERSION`.
 

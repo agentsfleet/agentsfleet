@@ -1,13 +1,10 @@
 //! Firecracker's boot admission: the host it needs, the toolbox it verifies,
 //! and the resources it holds until every microVM is gone.
 //!
-//! A host whose KVM device a monitor cannot open is refused naming `kvm`, one
-//! whose packet filter cannot hold a guest to its egress naming `nftables`,
-//! and one that cannot serve a drive through the block layer the runner's
-//! file names by that layer's own name: `ublk` without its driver loaded.
-//! The runner then starts no engine at all: there is no fallback to another,
-//! and no guest runs behind a filter that is not there or on a workspace
-//! drive nothing serves.
+//! A host whose KVM device a monitor cannot open is refused naming `kvm`, and
+//! one whose packet filter cannot hold a guest to its egress naming
+//! `nftables`. The runner then starts no engine at all: there is no fallback
+//! to another, and no guest runs behind a filter that is not there.
 
 use std::path::Path;
 
@@ -18,7 +15,6 @@ use afr_engine::{
     Result, Started,
 };
 use afr_image::{HostTools, KernelMounter, MountedToolboxes, Release, ToolboxHome, Toolboxes};
-use afr_volume::BlockLayer;
 
 use super::{FirecrackerConfig, FirecrackerEngine};
 use crate::config::FirecrackerTuning;
@@ -57,11 +53,8 @@ impl Backend for FirecrackerBackend<'_> {
         })
     }
 
-    /// What the host measured, and whether the block layer the runner's
-    /// file names can serve a drive here: the layer reads that itself,
-    /// since no report carries it.
     fn validate(&self, host: &HostProbe) -> Result<()> {
-        admitted(host, &*afr_volume::layer(self.tuning.volume.layer))
+        admitted(host)
     }
 
     fn start(self, paths: &HostPaths, _admitted: &HostProbe) -> Result<Started<Self::Engine>> {
@@ -94,13 +87,12 @@ impl Backend for FirecrackerBackend<'_> {
 
 /// Whether Firecracker boots on `host`: a usable KVM device first, then the
 /// toolbox's file system, every controller a monitor's leaf is limited
-/// through, a packet filter that built and removed an egress scope, so no
-/// guest runs on a host that cannot hold it to its plan, and last what
-/// `layer`, which serves every guest's workspace drive, needs of the host.
+/// through, and a packet filter that built and removed an egress scope, so
+/// no guest runs on a host that cannot hold it to its plan.
 ///
 /// # Errors
 /// The first of those the host lacks, named.
-fn admitted(host: &HostProbe, layer: &dyn BlockLayer) -> Result<()> {
+fn admitted(host: &HostProbe) -> Result<()> {
     crate::admit(host.kvm)?;
     if !host.toolbox_filesystem {
         return Err(refused(MECHANISM_TOOLBOX_FILESYSTEM));
@@ -110,9 +102,6 @@ fn admitted(host: &HostProbe, layer: &dyn BlockLayer) -> Result<()> {
     }
     if !host.egress {
         return Err(refused(MECHANISM_NFTABLES));
-    }
-    if !layer.ready() {
-        return Err(refused(layer.mechanism()));
     }
     Ok(())
 }
@@ -135,24 +124,10 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
     )]
 
-    use std::path::PathBuf;
-
     use af_wire::runner::Kvm;
     use afr_engine::{HostProbe, REQUIRED_CONTROLLERS};
-    use afr_volume::layer::ublk::Ublk;
 
     use super::admitted;
-
-    /// The ublk layer on a host whose driver is loaded, and on one where it
-    /// is not: the control device read is a character device, or absent.
-    fn layer(loaded: bool) -> Ublk {
-        let control = if loaded {
-            "/dev/null"
-        } else {
-            "/nonexistent/ublk-control"
-        };
-        Ublk::at(PathBuf::from(control))
-    }
 
     /// A host with everything a microVM needs.
     fn host() -> HostProbe {
@@ -197,31 +172,9 @@ mod tests {
         ];
 
         for (missing, host) in lacking {
-            let refused = admitted(&host, &layer(true)).unwrap_err();
+            let refused = admitted(&host).unwrap_err();
             assert_eq!(refused.missing_mechanism(), Some(missing));
         }
-        admitted(&host(), &layer(true)).unwrap();
-    }
-
-    /// A host that cannot serve a drive through its block layer does not
-    /// come up either: every guest's workspace drive is served through it,
-    /// so boot refuses naming the layer, `ublk` without its driver loaded,
-    /// after every mechanism it reads from its probe.
-    #[test]
-    fn test_firecracker_refuses_a_host_without_the_block_driver_naming_ublk() {
-        let refused = admitted(&host(), &layer(false)).unwrap_err();
-        let no_kvm = HostProbe {
-            kvm: Kvm::Absent,
-            ..host()
-        };
-
-        assert_eq!(refused.missing_mechanism(), Some("ublk"));
-        assert_eq!(
-            admitted(&no_kvm, &layer(false))
-                .unwrap_err()
-                .missing_mechanism(),
-            Some("kvm"),
-            "a host with no KVM device is named for that first"
-        );
+        admitted(&host()).unwrap();
     }
 }

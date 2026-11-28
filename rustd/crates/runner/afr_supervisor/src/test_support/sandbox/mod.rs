@@ -9,8 +9,8 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_wire::runner::{Isolation, SandboxEngine};
 use afr_engine::{
-    Allowlist, Capabilities, Engine, Environment, Granted, Limits, ParkMode, ResourceFacts, Root,
-    Sandbox, SandboxSpec, Sweep, Swept,
+    Allowlist, Capabilities, Engine, Environment, Granted, Limits, Network, ParkMode,
+    ResourceFacts, Root, Sandbox, SandboxSpec, Sweep, Swept,
 };
 use bytes::Bytes;
 use tokio::sync::mpsc;
@@ -19,9 +19,7 @@ use crate::egress::Bound;
 
 mod agent;
 mod lifecycle;
-mod volume;
 use agent::FakeGuest;
-pub(crate) use volume::FakeVolume;
 
 /// What the fake engine states: every cap enforced, parking by pause.
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
@@ -155,8 +153,6 @@ pub(crate) struct FakeEngine {
     pub(crate) freezes: bool,
     /// Its guest agents' quiesce record, shared so a suite can commit a quiesce unpacked.
     pub(crate) quiesces: Arc<std::sync::Mutex<af_guest_wire::tree::Quiesces>>,
-    /// The volume its sandboxes keep their workspace as; none keeps files.
-    pub(crate) volume: Option<Arc<FakeVolume>>,
 }
 
 impl FakeEngine {
@@ -211,7 +207,7 @@ impl Engine for FakeEngine {
             drop(named.send(spec.id.clone()));
         }
         if let Some(reached) = &self.reached {
-            drop(reached.send(lifecycle::bound(spec.egress.network)));
+            drop(reached.send(bound(spec.egress.network)));
         }
         if !self.prepare_takes.is_zero() {
             tokio::time::sleep(self.prepare_takes).await;
@@ -260,7 +256,6 @@ impl Engine for FakeEngine {
             resume_attempts: Arc::clone(&self.resume_attempts),
             reallowed: self.reallowed.clone(),
             parking: self.parking,
-            volume: self.volume.clone(),
             agent: FakeGuest {
                 written: self.written.clone(),
                 workspace: self.workspace.clone(),
@@ -293,7 +288,6 @@ struct FakeSandbox {
     resume_attempts: Arc<AtomicUsize>,
     reallowed: Option<mpsc::UnboundedSender<(Allowlist, bool)>>,
     parking: Parking,
-    volume: Option<Arc<FakeVolume>>,
     agent: FakeGuest,
 }
 
@@ -343,3 +337,13 @@ const NO_QUIESCENCE: &str = "cgroup.events unreadable";
 pub(crate) const NO_REFILL: &str = "the egress set refused its new addresses";
 /// What a broken guest agent says once its sandbox is resumed.
 pub(crate) const AGENT_GONE: &str = "the guest agent died while parked";
+
+/// The network a sandbox was asked for, owned, so a test reads it back after
+/// the request is gone.
+fn bound(network: Network<'_>) -> Bound {
+    match network {
+        Network::Host => Bound::Host,
+        Network::Isolated => Bound::Isolated,
+        Network::Allowed(allowlist) => Bound::Allowed(allowlist.clone()),
+    }
+}

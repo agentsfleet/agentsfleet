@@ -94,9 +94,8 @@ impl Session {
     /// Opens a spool for an import under `open.at`, refused at once when the
     /// path leaves the workspace.
     fn open_import(&mut self, open: &ImportOpenParams<'static>) -> Result<TransferOpened> {
-        let workspace = self.workspace.held()?;
-        let at = workspace.import_root(&open.at)?;
-        let spool = Arc::new(workspace.spool()?);
+        let at = self.workspace.import_root(&open.at)?;
+        let spool = Arc::new(self.workspace.spool()?);
         let transfer_id = self.hold(Transfer::Import { spool, at });
         Ok(TransferOpened { transfer_id })
     }
@@ -134,7 +133,7 @@ impl Session {
     /// runs only as far ahead as its reader.
     fn open_export(&mut self, id: Id<'static>, params: Result<ExportOpenParams<'static>>) {
         let most = transfer_chunk_bytes(self.sizes.max_frame_bytes);
-        let opened = params.and_then(|open| self.workspace.held()?.export(&open.paths, most));
+        let opened = params.and_then(|open| self.workspace.export(&open.paths, most));
         let answered = opened.map(|chunks| {
             let stream = Arc::new(Mutex::new(Exporting { chunks, offset: 0 }));
             TransferOpened {

@@ -81,7 +81,7 @@ async fn recovery_installs_history_only_into_a_quiet_sandbox() -> Result<()> {
                 2
             );
             assert!(state.base.is_some());
-            assert_eq!(state.retained.paths.len(), 0);
+            assert_eq!(state.base_paths.len(), 0);
         } else {
             let Err(failure) = result else {
                 return Err(error::config("a busy sandbox was restored into"));
@@ -177,9 +177,6 @@ mod turn_tests;
 
 #[path = "ownership/final_capture.rs"]
 mod final_capture_tests;
-
-#[path = "ownership/volume.rs"]
-mod volume_tests;
 
 #[path = "ownership/prepare.rs"]
 mod prepare_tests;

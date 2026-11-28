@@ -1,9 +1,7 @@
-//! Validate expanded base plus overlay, including links through other links;
-//! or, for a volume's manifest, the chunks its chain names.
+//! Validate expanded base plus overlay, including links through other links.
 
 use crate::{Result, durable_task::DurableTaskRefusal};
-use af_chunk_store::{MAX_ENTRIES, ResolvedBlocks};
-use af_wire::durable_task::{CheckpointBlock, CheckpointEntry, CheckpointPage};
+use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_LINKS: usize = 40;
@@ -23,8 +21,6 @@ struct Resolved {
 #[derive(Default)]
 pub(super) struct Tree {
     nodes: BTreeMap<String, Node>,
-    /// The chunks of a volume, when the manifest is one's map.
-    blocks: ResolvedBlocks,
 }
 
 impl Tree {
@@ -71,27 +67,7 @@ impl Tree {
         };
         self.nodes.insert(path, node);
         // Bound expansion even before later pages can remove or replace entries.
-        if self.nodes.len() > MAX_ENTRIES {
-            return Err(DurableTaskRefusal::LimitExhausted.into());
-        }
-        Ok(())
-    }
-
-    /// Holds the chain to the chunk size a page of blocks names: a volume
-    /// is cut once, so a base, a link and a plan that name two sizes are no
-    /// one volume's map.
-    pub(super) fn sized(&mut self, block_bytes: Option<u64>) -> Result<()> {
-        if block_bytes.is_some_and(|bytes| !self.blocks.sized(bytes)) {
-            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
-        }
-        Ok(())
-    }
-
-    /// Lays one chunk of a volume over what the chain named for it, under
-    /// the bound an expanded tree is held to.
-    pub(super) fn block(&mut self, block: CheckpointBlock) -> Result<()> {
-        self.blocks.apply(block);
-        if self.blocks.len() > MAX_ENTRIES {
+        if self.nodes.len() > 400_000 {
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
         Ok(())
@@ -109,27 +85,19 @@ impl Tree {
         }
         let contents: CheckpointPage =
             serde_json::from_slice(&body).map_err(af_core::json::Unreadable::from)?;
-        let mut entries = contents.entries.into_iter();
-        entries.try_for_each(|entry| self.apply(entry))?;
-        self.sized(contents.block_bytes)?;
-        let mut blocks = contents.blocks.into_iter();
-        blocks.try_for_each(|block| self.block(block))
+        contents
+            .entries
+            .into_iter()
+            .try_for_each(|entry| self.apply(entry))
     }
 
     pub(super) fn verify(&self, expected_entries: u32, expected_bytes: u64) -> Result<()> {
-        // A manifest and its chain are a tree of files or the map of a
-        // volume, never both.
-        if !self.nodes.is_empty() && !self.blocks.is_empty() {
-            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
-        }
-        let files = self.nodes.values();
-        let bytes = files
-            .map(|node| node.size)
-            .chain(self.blocks.bytes())
-            .try_fold(0_u64, u64::checked_add)
+        let bytes = self
+            .nodes
+            .values()
+            .try_fold(0_u64, |sum, node| sum.checked_add(node.size))
             .ok_or(DurableTaskRefusal::LimitExhausted)?;
-        let entries = self.nodes.len() + self.blocks.len();
-        if entries != usize::try_from(expected_entries).unwrap_or(usize::MAX)
+        if self.nodes.len() != usize::try_from(expected_entries).unwrap_or(usize::MAX)
             || bytes != expected_bytes
         {
             return Err(DurableTaskRefusal::CheckpointIncompatible.into());

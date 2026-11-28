@@ -385,8 +385,8 @@ test_should_load_what_a_microvm_needs_and_install_no_bubblewrap() {
     bad "$name" "$output"
   elif grep -q 'bubblewrap' "$calls"; then
     bad "$name" "host preparation still installs bubblewrap"
-  elif ! grep -q 'sudo modprobe -a kvm .* tun ublk_drv' "$calls"; then
-    bad "$name" "host preparation did not load kvm, tun and ublk_drv"
+  elif ! grep -q 'sudo modprobe -a kvm .* tun' "$calls"; then
+    bad "$name" "host preparation did not load kvm and tun"
   elif ! grep -q "sudo tee '/etc/modules-load.d/agentsfleet-runner.conf'" "$calls"; then
     bad "$name" "host preparation did not keep the modules loaded across boots"
   elif ! grep -q "sudo install -d -m 755 -o 0 -g 0 '/usr/local/lib/agentsfleet'" "$calls"; then

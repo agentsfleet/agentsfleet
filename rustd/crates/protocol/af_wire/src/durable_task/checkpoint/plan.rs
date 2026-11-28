@@ -78,9 +78,9 @@ pub struct CheckpointPlanInput {
     /// Captured repository head; an incremental plan can use an older retained base.
     #[garde(inner(length(bytes, min = 40, max = 40), pattern(r"^[0-9a-f]{40}$")))]
     pub commit_oid: Option<String>,
-    /// Restore format, independently checked by the daemon: the current one
-    /// is the only one.
-    #[garde(range(min = super::CHECKPOINT_FORMAT, max = super::CHECKPOINT_FORMAT))]
+    /// Restore format, independently checked by the daemon: version 1 is the
+    /// only one.
+    #[garde(range(min = 1, max = 1))]
     pub format_version: u32,
     /// Pinned host-local toolbox, excluded from checkpoint bytes.
     #[garde(custom(super::digest))]

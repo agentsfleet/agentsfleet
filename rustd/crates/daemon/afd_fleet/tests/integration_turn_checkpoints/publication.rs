@@ -19,7 +19,7 @@ pub(super) fn root(case: &Case, workspace: TurnWorkspace) -> TurnPrivateRoot {
         workspace,
     };
     TurnPrivateRoot {
-        history: json!({"format":af_wire::run::TURN_CHECKPOINT_FORMAT,"scope":scope,"model":crate::seed::MODEL,
+        history: json!({"format":1,"scope":scope,"model":crate::seed::MODEL,
         "provider":crate::seed::PROVIDER,"root":{"messages":[{"User":"accepted-prefix"}],
         "driver":{"answers":["accepted-prefix"],"completed_steps":1},
         "memory":{"pending":[],"superseded":[],"misses":0},"pinned":0,"folds":[]}})

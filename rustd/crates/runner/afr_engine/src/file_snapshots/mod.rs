@@ -13,8 +13,8 @@
 //!
 //! [`quiesce_workspace`] is the one way the supervisor holds a workspace for
 //! a save, and [`restore_workspace`] the one way it lands a saved tree: a
-//! sandbox's snapshots where its engine offers them as files, the same guest
-//! agent calls otherwise.
+//! sandbox's snapshots where its engine offers them, the same guest agent
+//! calls otherwise.
 //!
 //! A restore refuses a ref from another environment before it reads the
 //! source, and reads every chunk, a window of them in flight at once, before
@@ -40,8 +40,8 @@ mod restore;
 mod volume;
 
 pub use self::bounded::Bounded;
-pub use self::restore::{restore_workspace, restore_workspace_lazily};
-pub use self::volume::{FREEZE_TENANT, GuestQuiesce, GuestVolume, thaw_failed_freeze};
+pub use self::restore::restore_workspace;
+pub use self::volume::{FREEZE_TENANT, GuestQuiesce, GuestVolume};
 
 /// Where an import lands a restored tree: the whole workspace.
 const WHOLE: &str = ".";
@@ -97,7 +97,14 @@ impl FileSnapshots {
         quiesced: Box<dyn Quiesced + '_>,
         id: Uuid7,
     ) -> Result<SnapshotRef> {
-        let generation = publish_quiesced(self.store.as_ref(), quiesced, &id).await?;
+        let published = self.published(&*quiesced, &id).await;
+        let committed = published.as_ref().ok().map(|_| &id);
+        // A release that fails costs the next take its delta, never a save.
+        if let Err(failure) = quiesced.release(committed).await {
+            let error_code = failure.code();
+            tracing::warn!(event = EVENT_RELEASE_FAILED, %error_code);
+        }
+        let generation = published?;
         *self.last() = Some(id.clone());
         let environment = sandbox.environment().clone();
         Ok(SnapshotRef::new(
@@ -164,6 +171,16 @@ impl FileSnapshots {
         Ok(())
     }
 
+    /// Publishes `quiesced`'s changes under `id`; the generation it committed as.
+    async fn published(&self, quiesced: &dyn Quiesced, id: &Uuid7) -> Result<u64> {
+        let mut publication = self.store()?.publish(id, quiesced.parent()).await?;
+        let mut changes = quiesced.changes();
+        while let Some(change) = changes.next().await {
+            publication.add(change?).await?;
+        }
+        Ok(publication.commit().await?)
+    }
+
     /// The store, or the refusal of a sandbox whose build was handed none.
     fn store(&self) -> Result<&Arc<dyn ChunkStore>> {
         self.store
@@ -179,46 +196,9 @@ impl FileSnapshots {
     }
 }
 
-/// Publishes what `quiesced` fixed under `id` into `store`, then releases it,
-/// naming `id` when the commit held; the generation it committed as.
-///
-/// # Errors
-/// No store, or the publication failed; nothing is named `id`, and the
-/// quiesce is released all the same.
-pub async fn publish_quiesced(
-    store: Option<&Arc<dyn ChunkStore>>,
-    quiesced: Box<dyn Quiesced + '_>,
-    id: &Uuid7,
-) -> Result<u64> {
-    let published = match store {
-        Some(store) => published(&**store, &*quiesced, id).await,
-        None => Err(snapshot_refused(SnapshotRefusal::Store)),
-    };
-    let committed = published.as_ref().ok().map(|_| id);
-    // A release that fails costs the next take its delta, never a save.
-    if let Err(failure) = quiesced.release(committed).await {
-        let error_code = failure.code();
-        tracing::warn!(event = EVENT_RELEASE_FAILED, %error_code);
-    }
-    published
-}
-
-/// Publishes `quiesced`'s changes under `id`; the generation it committed as.
-async fn published(store: &dyn ChunkStore, quiesced: &dyn Quiesced, id: &Uuid7) -> Result<u64> {
-    let mut publication = store.publish(id, quiesced.parent()).await?;
-    let mut changes = quiesced.changes();
-    while let Some(change) = changes.next().await {
-        publication.add(change?).await?;
-    }
-    Ok(publication.commit().await?)
-}
-
-/// Holds `sandbox` still for a quiesce of its workspace against `parent`
-/// and returns once it runs on.
-///
-/// It quiesces through the sandbox's snapshots, which yield what they hold
-/// the workspace as: its files, or the chunks of its volume. A sandbox whose
-/// engine offers none is walked by its guest agent, spooled under `spools`.
+/// Holds `sandbox` still for a quiesce against `parent` and returns once it runs
+/// on: through its snapshots when its engine offers them, otherwise through
+/// its guest agent's walk, spooled under `spools`.
 ///
 /// # Errors
 /// As [`quiesce`].

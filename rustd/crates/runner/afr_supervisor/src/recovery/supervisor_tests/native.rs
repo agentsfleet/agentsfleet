@@ -40,8 +40,6 @@ fn api_only() -> Checked<(RunPayload<'static>, TurnCheckpointSaved)> {
         page_number: 0,
         entries: Vec::new(),
         history_objects: Vec::new(),
-        blocks: Vec::new(),
-        block_bytes: None,
     };
     let expiry = clock::after(clock::now(), Duration::from_mins(10));
     let mut saved = fixture::checkpoint(&run, scope, expiry, &page)?;

@@ -30,17 +30,16 @@ impl Run<'_> {
         };
         let restoring = async {
             prove_quiescent(sandbox).await?;
-            let mut native = NativeTurn::new(
+            NativeTurn::new(
                 &self.lessee.plane,
                 &self.ids.run,
                 self.payload.fencing_token,
                 &self.lessee.recovery.transfers,
-            );
-            let (payload, stop) = (self.payload, &self.interrupt);
-            let turn = native.restore(payload, actual, Some(landing), stop).await?;
-            Ok::<_, crate::Error>((turn, native.restored().cloned()))
+            )
+            .restore(self.payload, actual, Some(landing), &self.interrupt)
+            .await
         };
-        let (turn, restored) = AssertUnwindSafe(restoring)
+        let turn = AssertUnwindSafe(restoring)
             .catch_unwind()
             .await
             .map_err(|_panic| error::config("ordinary restore panicked"))??;
@@ -53,8 +52,8 @@ impl Run<'_> {
             history: None,
             turn,
             base: None,
-            retained: crate::recovery::Retained::default(),
-            restored,
+            base_paths: Vec::new(),
+            saved: None,
         });
         Ok(())
     }

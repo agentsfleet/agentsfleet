@@ -107,7 +107,7 @@ async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
         .execute(Action::Begin(TurnCheckpointBegin {
             expected_head: None,
             parent: None,
-            format_version: 2,
+            format_version: 1,
             workspace,
             history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
             page_count: 1,
@@ -170,8 +170,6 @@ async fn empty_manifest(
         page_number: 0,
         entries: Vec::new(),
         history_objects: Vec::new(),
-        blocks: Vec::new(),
-        block_bytes: None,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     files

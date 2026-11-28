@@ -16,7 +16,7 @@ use crate::delegation::{boots_disabled, refuses_populated, refuses_unavailable};
 use crate::exhaustion::{
     disk_fill_under_memory_limit_ends_in_enospc, fork_bomb_stops_at_the_process_cap,
     oom_kills_only_the_tenant, runaway, sweep_removes_a_leftover, tenant_holds_no_stray_descriptor,
-    tmp_is_a_disk_of_its_own,
+    workspace_and_tmp_share_the_disk,
 };
 use crate::exhaustion_concurrent::writable_state_exhaustion_spares_the_sandbox;
 use crate::files::{file_tools_refuse_link_out, file_tools_run_inside};
@@ -76,7 +76,10 @@ const ENGINE_TRIALS: &[(&str, Body)] = &[
         "test_fork_bomb_stops_at_the_process_cap",
         fork_bomb_stops_at_the_process_cap,
     ),
-    ("test_tmp_is_a_disk_of_its_own", tmp_is_a_disk_of_its_own),
+    (
+        "test_workspace_and_tmp_share_the_disk",
+        workspace_and_tmp_share_the_disk,
+    ),
     (
         "test_tenant_process_holds_no_stray_descriptor",
         tenant_holds_no_stray_descriptor,
@@ -136,9 +139,6 @@ pub(crate) fn run(arguments: &Arguments, lane: &Arc<Lane>) -> Conclusion {
         .chain(crate::quiesce_mapping::TRIALS)
         .chain(crate::quiesce_tracked::TRIALS)
         .chain(crate::snapshot_keys::TRIALS)
-        .chain(crate::volume_lazy::TRIALS)
-        .chain(crate::volume_server::TRIALS)
-        .chain(crate::volume_faults::TRIALS)
         .chain(ENGINE_TRIALS)
         .chain(crate::egress::TRIALS)
         .chain(crate::supervisor_trials::TRIALS)

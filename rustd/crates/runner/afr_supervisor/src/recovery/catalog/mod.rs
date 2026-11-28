@@ -1,9 +1,6 @@
 //! A save's manifest, built from the changes a quiesce yields: each entry listed,
 //! each chunk hashed once, then only the missing chunks uploaded.
 //!
-//! A quiesce yields a workspace's files or the chunks of its volume, and the
-//! manifest lists whichever it was handed, never both.
-//!
 //! A quiesce that read only what changed since its parent yields a delta, which
 //! [`super::lineage`] lays over the parent's tree before the save chooses
 //! between writing it and writing the whole tree again.
@@ -26,11 +23,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-mod blocks;
 mod pages;
-
-pub(in crate::recovery) use self::blocks::MISCUT;
-pub(crate) use self::blocks::{Retained, RetainedBlock};
 
 /// One history chunk's key and its bytes.
 pub(super) type HistoryChunk<'a> = (&'a str, Zeroizing<Vec<u8>>);
@@ -70,13 +63,6 @@ pub(super) struct Catalog {
     /// What the save's pages list: the whole tree, or a delta.
     pub(super) entries: BTreeMap<String, CheckpointEntry>,
     pub(super) file_chunks: BTreeMap<String, Vec<String>>,
-    /// The chunks of a volume, each by its place in it.
-    pub(super) block_chunks: BTreeMap<u64, String>,
-    /// The chunks of zeros the save made to cover its base, each by its
-    /// length.
-    zero_chunks: BTreeMap<String, u64>,
-    /// How long each chunk of the volume is, once a chunk named it.
-    pub(super) block_bytes: Option<u64>,
     pub(super) history_chunks: Vec<String>,
     pub(super) history: Arc<Zeroizing<Vec<u8>>>,
     /// The file whose chunks the changes are on, and its size.
@@ -109,8 +95,8 @@ impl Catalog {
         }
     }
 
-    /// The catalog of everything `source` yields, `history` beside it, and
-    /// what covers `base`'s retained names the source no longer lists.
+    /// The catalog of everything `source` yields, `history` beside it, and a
+    /// removal for each of `base_paths` the source no longer lists.
     ///
     /// # Errors
     /// A change could not be read, the changes are not a whole tree, or the
@@ -118,7 +104,7 @@ impl Catalog {
     pub(super) async fn read(
         source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
-        base: (Retained, Option<&Lineage>),
+        base: (Vec<String>, Option<&Lineage>),
         ceiling: usize,
         stop: &CancellationToken,
     ) -> Result<Self> {
@@ -139,16 +125,16 @@ impl Catalog {
                 }
             }
         }
-        let (retained, lineage) = base;
+        let (base_paths, lineage) = base;
         match source.and_then(ChangeSource::parent) {
             Some(parent) => {
                 let lineage = lineage
                     .filter(|lineage| lineage.head() == parent)
                     .ok_or_else(|| error::config("checkpoint delta names no generation held"))?;
                 catalog.close_file()?;
-                catalog.rebase(lineage, history, retained, ceiling)
+                catalog.rebase(lineage, history, base_paths, ceiling)
             }
-            None => catalog.finish(history, retained, ceiling),
+            None => catalog.finish(history, base_paths, ceiling),
         }
     }
 
@@ -186,15 +172,12 @@ impl Catalog {
         }
         catalog.finish(
             history,
-            base_paths.into(),
+            base_paths,
             af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
         )
     }
 
     fn add_entry(&mut self, entry: CheckpointEntry) -> Result<()> {
-        if !self.block_chunks.is_empty() {
-            return Err(error::config(blocks::MIXED));
-        }
         self.close_file()?;
         let path = entry.path().to_owned();
         files::valid_path(&path)?;
@@ -209,12 +192,7 @@ impl Catalog {
     }
 
     fn add_chunk(&mut self, at: &ChunkKey, descriptor: CheckpointPlaintext) -> Result<()> {
-        let (path, index) = match at {
-            ChunkKey::File { path, index } => (path, index),
-            ChunkKey::Block { index, chunk_bytes } => {
-                return self.add_block((*index, *chunk_bytes), descriptor);
-            }
-        };
+        let ChunkKey::File { path, index } = at;
         let keys = self
             .open_file
             .as_ref()
@@ -246,20 +224,18 @@ impl Catalog {
         Ok(())
     }
 
-    /// Completes a catalog of the whole tree: `history` beside it, zeros for
-    /// each chunk `retained` names that the volume's map leaves out, and a
-    /// removal for each path it names that the tree no longer lists.
+    /// Completes a catalog of the whole tree: `history` beside it, and a
+    /// removal for each of `base_paths` the tree no longer lists.
     pub(super) fn finish(
         mut self,
         history: Zeroizing<Vec<u8>>,
-        retained: Retained,
+        base_paths: Vec<String>,
         ceiling: usize,
     ) -> Result<Self> {
         self.close_file()?;
-        self.cover(&retained)?;
         self.view = View::of(&self);
         self.count()?;
-        for path in retained.paths {
+        for path in base_paths {
             if !self.entries.contains_key(&path) {
                 self.entries
                     .insert(path.clone(), CheckpointEntry::Remove { path });
@@ -273,7 +249,6 @@ impl Catalog {
 
     /// Takes the resolved tree's bytes and entries from the view.
     pub(super) fn count(&mut self) -> Result<()> {
-        let (blocks, block_bytes) = self.view.volume();
         self.logical_bytes = self
             .view
             .entries
@@ -282,9 +257,8 @@ impl Catalog {
                 CheckpointEntry::File(file) => sum.checked_add(file.size),
                 _ => Some(sum),
             })
-            .and_then(|files| files.checked_add(block_bytes?))
             .ok_or_else(|| error::capture_limit("checkpoint size overflow"))?;
-        self.entry_count = u32::try_from(self.view.entries.len() + blocks)
+        self.entry_count = u32::try_from(self.view.entries.len())
             .map_err(|_overflow| error::capture_limit("checkpoint entry count overflow"))?;
         Ok(())
     }
@@ -313,7 +287,7 @@ impl Catalog {
     }
 }
 
-pub(super) fn descriptor(bytes: &[u8], kind: &str) -> CheckpointPlaintext {
+fn descriptor(bytes: &[u8], kind: &str) -> CheckpointPlaintext {
     CheckpointPlaintext {
         sha256: af_core::etag::sha256_hex(bytes),
         size: crate::byte_count(bytes.len()),
@@ -321,7 +295,7 @@ pub(super) fn descriptor(bytes: &[u8], kind: &str) -> CheckpointPlaintext {
     }
 }
 
-pub(super) fn key(descriptor: &CheckpointPlaintext) -> String {
+fn key(descriptor: &CheckpointPlaintext) -> String {
     format!(
         "{}:{}:{}",
         descriptor.kind, descriptor.sha256, descriptor.size

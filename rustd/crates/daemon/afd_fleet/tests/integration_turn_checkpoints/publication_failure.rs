@@ -80,7 +80,7 @@ async fn begun(files: &Files, head: &TurnResume, resolved: &Tree) -> Checked<Pen
     let begin = Action::Begin(TurnCheckpointBegin {
         expected_head: Some(head.checkpoint_id.clone()),
         parent: Some(head.checkpoint_id.clone()),
-        format_version: 2,
+        format_version: 1,
         workspace,
         history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
         page_count: 1,

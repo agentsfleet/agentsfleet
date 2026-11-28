@@ -29,11 +29,6 @@ Type=simple
 # hardening this unit gains; `-` lets a host without modprobe, or with erofs
 # built in, start anyway, and the probe names erofs if it is truly missing.
 ExecStartPre=-+/usr/sbin/modprobe erofs
-# Each microVM's workspace drive is a userspace block device (ublk), and the
-# runner's boot looks for the driver's control device, /dev/ublk-control,
-# which is there only once ublk_drv is loaded. The same prefixes for the same
-# reasons: boot names ublk if the driver is truly missing.
-ExecStartPre=-+/usr/sbin/modprobe ublk_drv
 # `run` supervises this host's runs; the binary's other entries are `probe`
 # and `guest`, which a microVM's kernel starts as its first process. The
 # engine is named, though it is the default, so the unit says what it boots: a

@@ -6,8 +6,6 @@
 //!                          child: the entry's steps ─► exec, inside
 //!                       ─► leave(), on the forking thread, fork done or not
 //!   renew ─► every process inside ends ─► workspace emptied ─► built again
-//!   detach ─► every process inside ends ─► the workspace's disk unmounted
-//!   attach ─► the disk mounted ─► built again
 //!   hosts ─► the hosts file every process inside reads, replaced whole
 //! ```
 //!
@@ -52,30 +50,6 @@ pub trait InnerEnvironment: Send + Sync + fmt::Debug {
     /// # Errors
     /// The old environment would not end, or the new one would not build.
     fn renew(&self) -> io::Result<()>;
-
-    /// Ends every process inside and unmounts the workspace's disk, leaving
-    /// the environment down until [`InnerEnvironment::attach`]; returns once
-    /// nothing holds the disk. One that fails stands the environment up
-    /// again over the disk it could not let go. Blocks, as
-    /// [`InnerEnvironment::renew`] does.
-    ///
-    /// # Errors
-    /// The environment mounts no disk of its own, the old one would not
-    /// end, or the disk would not unmount.
-    fn detach(&self) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    /// Mounts the workspace's disk again, empties what else a tenant wrote,
-    /// and builds the environment over it. Blocks, as
-    /// [`InnerEnvironment::renew`] does.
-    ///
-    /// # Errors
-    /// The environment mounts no disk of its own, the disk would not mount,
-    /// or the environment would not build.
-    fn attach(&self) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
 
     /// Replaces the hosts file every process inside resolves names through,
     /// and the one the next environment is built with, by `file`, whole and

@@ -15,8 +15,6 @@ fn page(number: u32, entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: number,
         entries,
         history_objects: Vec::new(),
-        blocks: Vec::new(),
-        block_bytes: None,
     }
 }
 

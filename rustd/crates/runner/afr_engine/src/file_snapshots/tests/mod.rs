@@ -249,29 +249,6 @@ async fn test_a_sandbox_with_snapshots_is_quiesced_through_them() {
     );
     snapshots.forget(&taken).await.unwrap();
     assert_eq!(guest.held().frozen, 2);
-    assert_eq!(guest.held().through_snapshots, 1, "the helper's quiesce");
-}
-
-/// A sandbox whose snapshots hold the workspace as a volume's chunks is
-/// quiesced through them too: what a quiesce yields is its snapshots' to
-/// say, and the publication that reads it lists what it is handed.
-#[tokio::test]
-async fn test_a_sandbox_whose_snapshots_hold_blocks_is_quiesced_through_them() {
-    let store = Arc::new(MemoryStore::default());
-    let (files, spools) = snapshots(&store);
-    let guest = Guest {
-        files: Some(files),
-        format: SnapshotFormat::Blocks,
-        ..Guest::default()
-    };
-    guest.put("a", file(b"held", false));
-
-    let quiesced = quiesce_workspace(&guest, spools.path(), None)
-        .await
-        .unwrap();
-    quiesced.release(None).await.unwrap();
-
-    assert_eq!(guest.held().through_snapshots, 1);
 }
 
 /// With no tenant leaf, a quiet sandbox quiesces through its guest agent's

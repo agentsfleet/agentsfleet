@@ -20,7 +20,7 @@ use afr_firewall::far::{FAR_LISTED, FAR_UNLISTED};
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
-use crate::lane::{Lane, SCRATCH_IMAGE, WORKSPACE_IMAGE, id_of, isolated, plan, spec};
+use crate::lane::{Lane, WORKSPACE_IMAGE, id_of, isolated, plan, spec};
 use crate::run::{expect, run, runtime, shell, within};
 use crate::trials::Body;
 
@@ -140,7 +140,6 @@ pub(crate) fn tuning() -> FirecrackerTuning {
         disk_overcommit: afr_engine_firecracker::DISK_OVERCOMMIT,
         monitor_overhead_bytes: afr_engine_firecracker::MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: afr_engine_firecracker::WRITE_CACHE_BYTES,
-        volume: afr_volume::VolumeTuning::default(),
     }
 }
 
@@ -352,10 +351,9 @@ async fn walls(
         )?;
     }
     let state = &engine.config().state_dir;
-    // The one file a monitor opens is its scratch image: its owner is the jail's user.
-    let owner = fs::metadata(state.join(near.id().as_str()).join(SCRATCH_IMAGE))?;
+    let owner = fs::metadata(state.join(near.id().as_str()).join(WORKSPACE_IMAGE))?;
     let theirs = state.join(far.as_str());
-    for target in [WORKSPACE_IMAGE, SCRATCH_IMAGE, "jail"].map(|name| theirs.join(name)) {
+    for target in [theirs.join(WORKSPACE_IMAGE), theirs.join("jail")] {
         let opened = Command::new("/bin/ls")
             .arg(&target)
             .uid(owner.uid())
@@ -371,7 +369,7 @@ async fn walls(
 
 /// Every process whose command line names `id`: a monitor the jailer started
 /// for it.
-pub(crate) fn monitors_naming(id: &str) -> Result<Vec<String>, Failed> {
+fn monitors_naming(id: &str) -> Result<Vec<String>, Failed> {
     let mut found = Vec::new();
     for entry in fs::read_dir("/proc")?.flatten() {
         let cmdline = fs::read(entry.path().join("cmdline")).unwrap_or_default();

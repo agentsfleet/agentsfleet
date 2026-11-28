@@ -19,8 +19,7 @@ use rustix::process::{Pid, PidfdFlags, Signal};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-use super::build::boot;
-use super::parts::Parts;
+use super::build::{Parts, boot};
 use super::{Kept, Plan, Reach, Shared, lost};
 use crate::capabilities::CAPABILITIES;
 
@@ -34,9 +33,9 @@ const UNSYNCED: &str = "the guest's sync did not end cleanly";
 #[derive(Debug)]
 pub(crate) struct Vm {
     shared: Arc<Shared>,
-    pub(super) kept: Kept,
+    kept: Kept,
     client: Client,
-    pub(super) parts: Parts,
+    parts: Parts,
     /// Whether [`Sandbox::kill`] ended its monitor, so its end is not a loss.
     killed: AtomicBool,
 }
@@ -114,12 +113,7 @@ impl Sandbox for Vm {
         &self.client
     }
 
-    /// Ended once its monitor has, or once its volume ended closed: a chunk
-    /// it could not read, or a device whose server would not attach again.
     fn state(&self) -> SandboxState {
-        if self.kept.volume.ended() {
-            return SandboxState::Ended;
-        }
         self.monitor()
     }
 
@@ -137,22 +131,11 @@ impl Sandbox for Vm {
         })
     }
 
-    /// A parked sandbox keeps only its disk, so its volume fetches what it
-    /// still lacks of the generation it was restored from first: nothing a
-    /// later boot reads waits on a source that is gone by then. A park that
-    /// failed keeps no disk, so its disk ends before its monitor does, as a
-    /// kill's does: the release waits on no request a source still holds.
     async fn park(self: Box<Self>, mode: ParkMode) -> Result<Box<dyn Parked>> {
         let synced = match CAPABILITIES.require_park(mode) {
-            Ok(()) => match self.sync().await {
-                Ok(()) => self.kept.volume.fill().await.map_err(Into::into),
-                unsynced => unsynced,
-            },
+            Ok(()) => self.sync().await,
             Err(refused) => Err(refused),
         };
-        if synced.is_err() {
-            afr_volume::DiskBackend::detached(&*self.kept.volume);
-        }
         let shared = Arc::clone(&self.shared);
         let kept = self.release().await;
         match synced {
@@ -169,18 +152,15 @@ impl Sandbox for Vm {
         enforce(self, plan, within).await
     }
 
-    /// Its snapshots: the chunks of its volume, taken into and restored
-    /// from the chunk store its build was handed.
+    /// Its snapshots: a save quiesces through them, and a take, restore or
+    /// forget reaches the chunk store its build was handed.
     fn snapshots(&self) -> Option<&dyn Snapshots> {
         Some(self)
     }
 
     /// Ends the monitor and waits until it has: nothing of the guest runs
-    /// after it, so nothing writes to its disk. The disk ends first, so a
-    /// request its server still holds fails and the monitor waits on none
-    /// when the signal lands.
+    /// after it, so nothing writes to its disk.
     async fn kill(&self) -> Killed {
-        afr_volume::DiskBackend::detached(&*self.kept.volume);
         let held = self.parts.monitor_pid().map(i32::try_from);
         let Some(Ok(pid)) = held.map(|pid| pid.map(Pid::from_raw)) else {
             return Killed::Settled;
@@ -196,10 +176,7 @@ impl Sandbox for Vm {
         }
     }
 
-    /// The disk ends first, as a kill's does: the monitor's release waits
-    /// on no request a stalled source still holds.
     async fn destroy(self: Box<Self>) -> Result<()> {
-        afr_volume::DiskBackend::detached(&*self.kept.volume);
         let kept = self.release().await;
         fs::remove_dir_all(kept.layout.dir())?;
         Ok(())

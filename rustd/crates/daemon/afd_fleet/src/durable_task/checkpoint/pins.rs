@@ -124,8 +124,8 @@ pub(in crate::durable_task) async fn renew(
         return Err(DurableTaskRefusal::StaleState.into());
     }
     // A writer renews within its operation's deadline. A reader's moves
-    // with the renewal: its generation is read for as long as a volume
-    // names it as its origin, which only the fence checked above ends.
+    // with the renewal: a restore reads its generation for as long as it
+    // renews, which only the fence checked above ends.
     sqlx::query(include_str!("sql/pin_renew.sql"))
         .bind(pin)
         .bind(tasks.times().pin_seconds())

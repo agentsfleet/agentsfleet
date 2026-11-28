@@ -119,7 +119,7 @@ pub(super) fn input(
         parent: None,
         base_id,
         commit_oid: Some(head.to_owned()),
-        format_version: 2,
+        format_version: 1,
         toolbox_digest: "3".repeat(64),
         sandbox: None,
         page_count: 1,
@@ -145,8 +145,6 @@ pub(super) async fn complete(
         page_number: 0,
         entries: vec![],
         history_objects: vec![],
-        blocks: Vec::new(),
-        block_bytes: None,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("manifest encoding"));
     let page = plan.page_ids.first().expect("one allocated page");

@@ -5,13 +5,17 @@ use af_wire::durable_task::{
     CheckpointMode, CheckpointPlan, DurableTaskDisposition, DurableTaskTarget,
 };
 use afr_agent::{DurableTaskRecovery, PreparedDurableTask};
-use afr_engine::{Quiescence, Sandbox};
+use afr_engine::{Quiesced, Quiescence, Sandbox};
 use zeroize::Zeroizing;
 
-use super::{Run, build::Build, task_workspace::TaskWorkspace};
+use super::{
+    Run,
+    build::Build,
+    quiesce::{QuiesceSource, release},
+};
 use crate::{
     Result, error,
-    recovery::{Capture, Lineage, Restore, Retained, Taken},
+    recovery::{Capture, Lineage, Restore, Taken},
     report::Ending,
 };
 
@@ -20,20 +24,18 @@ pub(super) struct State {
     pub(super) history: Option<DurableTaskRecovery>,
     pub(super) turn: Option<afr_agent::TurnRecovery>,
     pub(super) base: Option<CheckpointPlan>,
-    /// What the retained base names, which a whole save over it covers.
-    pub(super) retained: Retained,
-    /// The lineage the sandbox's volume is at: the generation it was
-    /// restored from, which the run's first save is a delta on, then the
-    /// task's last committed save, which its final checkpoint is a delta on.
-    pub(super) restored: Option<Lineage>,
+    pub(super) base_paths: Vec<String>,
+    /// The tree of the task's last save this run committed, which its final
+    /// checkpoint is a delta on.
+    pub(super) saved: Option<Lineage>,
 }
 
 impl State {
-    /// The state a finished run hands its final capture: `lineage`, the tree
-    /// of the task's last committed save, in place of the one a restore left.
-    pub(super) fn ended_on(mut self, lineage: Option<Lineage>) -> Self {
-        if lineage.is_some() {
-            self.restored = lineage;
+    /// The state a finished run hands its final capture: `saved`, the tree
+    /// of the task's last save the run committed, when it committed one.
+    pub(super) fn ended_on(mut self, saved: Option<Lineage>) -> Self {
+        if saved.is_some() {
+            self.saved = saved;
         }
         self
     }
@@ -119,9 +121,10 @@ impl Run<'_> {
         )))
     }
 
-    /// Saves a finished task's workspace and history as one checkpoint: a
-    /// delta on the lineage its state ended on when that is the task's
-    /// current checkpoint, the whole workspace otherwise.
+    /// Saves a finished task's workspace and history as one checkpoint,
+    /// through the quiesce a boundary's save takes: a delta on the task's
+    /// last save when this run committed it and it is the task's current
+    /// checkpoint, the whole workspace otherwise.
     pub(super) async fn capture_final(
         &self,
         sandbox: &dyn Sandbox,
@@ -141,11 +144,11 @@ impl Run<'_> {
             let taken = Taken::in_sandbox(sandbox.environment())
                 .ok_or_else(|| error::config("task toolbox is unavailable for capture"))?;
             let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
-            let lineage = state.restored.as_ref().filter(|lineage| {
+            let lineage = state.saved.as_ref().filter(|lineage| {
                 recovery.task.checkpoint_id.as_deref() == Some(lineage.head().as_str())
             });
-            let parent = lineage.map(Lineage::head);
-            let workspace = TaskWorkspace::hold(self, sandbox, parent).await?;
+            let spools = self.lessee.staging.root();
+            let quiesced = quiesce_task(sandbox, spools, lineage.map(Lineage::head)).await?;
             let saved = Capture {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
@@ -160,12 +163,12 @@ impl Run<'_> {
                 lineage,
             }
             .run(
-                Some(&workspace.source()),
+                Some(&QuiesceSource(&*quiesced)),
                 recovery.history.clone(),
-                state.retained.clone(),
+                state.base_paths.clone(),
             )
             .await;
-            workspace.release(saved.as_ref().ok()).await;
+            release(quiesced, committed(saved.as_ref().ok()).as_ref()).await;
             let saved = saved?;
             if let Some(report) = output.task.as_mut() {
                 report.checkpoint_id = Some(saved.checkpoint_id);
@@ -309,4 +312,27 @@ pub(super) async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
             "a tenant process still owns the recovery workspace",
         )),
     }
+}
+
+/// Holds `sandbox`'s workspace for a task save against `parent`, spooled
+/// under `spools`: the change-only quiesce a boundary's save takes, which
+/// walks the whole workspace when no parent is held. The tenant is proved
+/// quiescent before it; a hold that cannot be taken fails the save.
+///
+/// # Errors
+/// The workspace could not be held or read.
+pub(super) async fn quiesce_task<'a>(
+    sandbox: &'a dyn Sandbox,
+    spools: &'a std::path::Path,
+    parent: Option<&Uuid7>,
+) -> Result<Box<dyn Quiesced + 'a>> {
+    afr_engine::quiesce_workspace(sandbox, spools, parent)
+        .await
+        .map_err(|source| error::boundary("the task's workspace could not be held", source))
+}
+
+/// The generation `plan` committed, which a task save's quiesce is released
+/// as; none for a save that failed.
+pub(super) fn committed(plan: Option<&CheckpointPlan>) -> Option<Uuid7> {
+    Uuid7::parse(&plan?.checkpoint_id).ok()
 }

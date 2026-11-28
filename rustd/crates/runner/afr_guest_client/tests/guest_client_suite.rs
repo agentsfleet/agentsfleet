@@ -10,10 +10,6 @@
 mod files;
 #[path = "inner.rs"]
 mod inner;
-#[path = "inner_disk.rs"]
-mod inner_disk;
-#[path = "inner_fake.rs"]
-mod inner_fake;
 #[path = "input.rs"]
 mod input;
 #[path = "lifecycle.rs"]

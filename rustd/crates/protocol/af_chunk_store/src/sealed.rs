@@ -15,7 +15,7 @@ use af_wire::durable_task::{CHECKPOINT_OBJECT_BYTES, CheckpointCipher, Checkpoin
 use base64::Engine as _;
 use zeroize::Zeroizing;
 
-use crate::error::{Check, Result, encoding, failed, refused};
+use crate::error::{Result, encoding, refused};
 
 /// The largest stored object: a full chunk and the tag the encrypting cipher
 /// adds.
@@ -88,8 +88,7 @@ pub fn open(
         || object.ciphertext_sha256.as_deref()
             != Some(af_core::etag::sha256_hex(&ciphertext).as_str())
     {
-        return Err(failed(
-            Check::Ciphertext,
+        return Err(refused(
             "checkpoint ciphertext differs from native registration",
         ));
     }
@@ -100,10 +99,7 @@ pub fn open(
     if byte_count(plaintext.expose().len()) != object.plaintext.size
         || af_core::etag::sha256_hex(plaintext.expose()) != object.plaintext.sha256
     {
-        return Err(failed(
-            Check::Plaintext,
-            "checkpoint plaintext authentication mismatch",
-        ));
+        return Err(refused("checkpoint plaintext authentication mismatch"));
     }
     Ok(plaintext)
 }

@@ -101,7 +101,7 @@ impl Case {
             action: TurnCheckpointAction::Begin(TurnCheckpointBegin {
                 expected_head: None,
                 parent: None,
-                format_version: 2,
+                format_version: 1,
                 workspace: TurnWorkspace::ApiOnly,
                 history_digest: "a".repeat(64),
                 page_count: 0,

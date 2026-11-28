@@ -101,7 +101,4 @@ pub struct FirecrackerTuning {
     /// How far each monitor's cgroup cap sits above its throttle, in bytes.
     /// Admission reserves the throttle, not this room.
     pub write_cache_bytes: u64,
-    /// Which block layer serves every workspace's volume, and how a new
-    /// workspace's volume is cut.
-    pub volume: afr_volume::VolumeTuning,
 }

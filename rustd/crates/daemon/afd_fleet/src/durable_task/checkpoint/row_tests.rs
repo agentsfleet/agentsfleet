@@ -35,7 +35,7 @@ fn plan(mode: &str, page_count: i32, page_ids: Vec<Uuid7>) -> Plan {
         base_id: None,
         parent_id: None,
         chain: Vec::new(),
-        format_version: 2,
+        format_version: 1,
         cipher: "aes_256_gcm".to_owned(),
         toolbox_digest: "3".repeat(64),
         engine: None,
