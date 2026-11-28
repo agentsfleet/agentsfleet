@@ -99,8 +99,6 @@ impl Parts {
 }
 
 /// Logs a piece of `kept`'s boot that a release could not remove.
-
-/// Logs a piece of `kept`'s boot that a release could not remove.
 fn logged(kept: &Kept, error: &afr_engine::Error) {
     let sandbox_id = kept.id.as_str();
     let Logged { error_code, reason } = error.logged();

@@ -13,6 +13,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, PoisonError};
 
+use crate::engine::parts::Parts;
 use af_cgroup::CGROUP_PROCS;
 use afr_cgroup::{Room, RunCgroup};
 use afr_engine::{Allowlist, Limits, RESOLV_CONF, Result, until_in_force};
