@@ -120,7 +120,8 @@ async fn freeze(
                 &custody.owner.current.id,
                 custody.owner.current.fence,
             )
-            || saved.accounted_bytes != length
+            // A compressed chunk stores in less than it was charged, never more.
+            || length > saved.accounted_bytes
             || saved
                 .ciphertext_digest
                 .as_ref()

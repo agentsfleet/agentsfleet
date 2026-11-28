@@ -74,7 +74,8 @@ pub(in crate::durable_task) async fn uploads(
         let length = sql_counter(input.ciphertext_length, "ciphertext length")?;
         if object.tombstoned
             || !object.own(&plan) && !object.verified
-            || length != object.accounted_bytes
+            // A compressed chunk stores in less than it was charged, never more.
+            || length > object.accounted_bytes
             || object
                 .ciphertext_digest
                 .as_ref()

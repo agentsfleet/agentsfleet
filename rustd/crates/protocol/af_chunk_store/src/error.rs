@@ -53,6 +53,14 @@ pub(crate) enum ErrorKind {
         code: ErrorCode,
     },
 
+    /// A compressed chunk's block does not decode.
+    #[error("the compressed chunk does not decode")]
+    Decompress {
+        /// The decoder's reason.
+        #[source]
+        source: lz4_flex::block::DecompressError,
+    },
+
     /// The key or the nonce is not base64.
     #[error("{detail}")]
     Encoding {
@@ -67,6 +75,7 @@ pub(crate) enum ErrorKind {
 af_core::error_lifts!(Error, ErrorKind:
     af_crypto::error::Error => Crypto,
     af_core::error::Error => Identifier,
+    lz4_flex::block::DecompressError => Decompress,
 );
 
 impl Error {
@@ -77,6 +86,7 @@ impl Error {
             ErrorKind::Refused { .. }
             | ErrorKind::Crypto { .. }
             | ErrorKind::Identifier { .. }
+            | ErrorKind::Decompress { .. }
             | ErrorKind::Encoding { .. } => error_code::RUN_CHECKPOINT_INCOMPATIBLE,
             ErrorKind::Unavailable { code } => *code,
         }

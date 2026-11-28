@@ -22,7 +22,8 @@ pub(super) async fn run(case: &Case) {
         None,
         &"0".repeat(40),
     );
-    request.new_bytes = 20;
+    request.new_bytes =
+        af_chunk_store::stored_ceiling(4, af_wire::durable_task::CheckpointCipher::Aes256Gcm);
     let plan = tasks
         .plan_checkpoint(case.run(), &valid(request.clone()))
         .await
@@ -123,7 +124,8 @@ async fn accounting(case: &Case, plan: &af_wire::durable_task::CheckpointPlan) {
         .bind(id(&plan.checkpoint_id)).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("observer")).await.expect("stored accounting");
     assert_eq!(
         stored,
-        (20, 1),
+        // Four bytes, the tag and the stored form's byte.
+        (21, 1),
         "replay and rejected batches allocate no extra key or quota"
     );
 }

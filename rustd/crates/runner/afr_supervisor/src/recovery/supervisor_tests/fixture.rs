@@ -1,10 +1,6 @@
 //! Real encrypted file and root fixtures for the production supervisor entry path.
 use af_core::{etag::sha256_hex, id::Uuid7};
-use af_crypto::{
-    checkpoint::{Aes256Gcm, CheckpointScope, ChunkCipher as _},
-    checkpoint_digest,
-    secret::SecretBytes,
-};
+use af_crypto::checkpoint_digest;
 use af_wire::{
     durable_task::{
         CheckpointObject, CheckpointObjectStatus, CheckpointPage, CheckpointPin,
@@ -114,35 +110,29 @@ pub(super) fn encrypted(scope: &TurnScope) -> Checked<(CheckpointObject, Vec<u8>
     let namespace = format!("turn:{}", scope.turn_id.0);
     let nonce = [7; af_crypto::NONCE_LEN];
     let key = [17; af_crypto::KEY_LEN];
-    let scope = CheckpointScope {
-        workspace_id: &Uuid7::parse(&scope.workspace_id.0)?,
-        repository: &namespace,
-        object_id: &Uuid7::parse(OBJECT)?,
-        format_version: 1,
+    let mut object = CheckpointObject {
+        object_id: OBJECT.to_owned(),
+        repository: namespace,
+        status: CheckpointObjectStatus::Reused,
+        plaintext: CheckpointPlaintext {
+            size: crate::byte_count(CONTENT.len()),
+            sha256: sha256_hex(CONTENT),
+            kind: "file".to_owned(),
+        },
+        data_key: Some(BASE64_STANDARD.encode(key)),
+        cipher: af_wire::durable_task::CheckpointCipher::default(),
+        nonce: Some(BASE64_STANDARD.encode(nonce)),
+        ciphertext_sha256: None,
+        ciphertext_length: None,
+        transfer: None,
     };
-    let bytes = Aes256Gcm.seal(
-        &SecretBytes::new(key.to_vec()),
-        &nonce,
-        &scope.binding(),
+    let workspace = Uuid7::parse(&scope.workspace_id.0)?;
+    let bytes = af_chunk_store::seal(
+        &workspace,
+        &mut object.clone(),
         Zeroizing::new(CONTENT.to_vec()),
     )?;
-    Ok((
-        CheckpointObject {
-            object_id: OBJECT.to_owned(),
-            repository: namespace,
-            status: CheckpointObjectStatus::Reused,
-            plaintext: CheckpointPlaintext {
-                size: crate::byte_count(CONTENT.len()),
-                sha256: sha256_hex(CONTENT),
-                kind: "file".to_owned(),
-            },
-            data_key: Some(BASE64_STANDARD.encode(key)),
-            cipher: af_wire::durable_task::CheckpointCipher::default(),
-            nonce: Some(BASE64_STANDARD.encode(nonce)),
-            ciphertext_sha256: Some(sha256_hex(&bytes)),
-            ciphertext_length: Some(crate::byte_count(bytes.len())),
-            transfer: None,
-        },
-        bytes,
-    ))
+    object.ciphertext_sha256 = Some(sha256_hex(&bytes));
+    object.ciphertext_length = Some(crate::byte_count(bytes.len()));
+    Ok((object, bytes))
 }

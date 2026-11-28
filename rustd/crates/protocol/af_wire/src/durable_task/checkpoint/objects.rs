@@ -61,8 +61,10 @@ pub struct CheckpointUpload {
     /// SHA-256 of the object as stored.
     #[garde(custom(super::digest))]
     pub ciphertext_sha256: String,
-    /// Stored length: the plaintext, plus the 16-byte authentication tag under
-    /// `aes_256_gcm`. Bounded by its Postgres `BIGINT` column.
+    /// Stored length: the chunk, compressed when that shrinks it. Under
+    /// `aes_256_gcm` it adds a 16-byte tag, and one byte names the stored
+    /// form. It is never more than the registration was charged. Bounded
+    /// by its Postgres `BIGINT` column.
     #[garde(range(min = 1, max = i64::MAX.unsigned_abs()))]
     pub ciphertext_length: u64,
 }

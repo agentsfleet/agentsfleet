@@ -131,6 +131,7 @@ pub(super) fn encrypt(
         repository: &object.repository,
         object_id: &id,
         format_version: 1,
+        compression: "",
     };
     Ok(chunk_cipher(object.cipher).seal(
         &key,

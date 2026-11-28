@@ -84,7 +84,12 @@ async fn begun(files: &Files, head: &TurnResume, resolved: &Tree) -> Checked<Pen
         workspace,
         history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
         page_count: 1,
-        new_bytes: u64::try_from(changed + CHANGED.len() * af_crypto::TAG_LEN)?,
+        new_bytes: u64::try_from(changed)?
+            + u64::try_from(CHANGED.len())?
+                * af_chunk_store::stored_ceiling(
+                    0,
+                    af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+                ),
         logical_bytes: u64::try_from(resolved.values().map(Vec::len).sum::<usize>())?,
         entry_count: u32::try_from(resolved.len())?,
     });

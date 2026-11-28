@@ -95,7 +95,10 @@ pub(super) async fn begun(
     begin.page_count = 1;
     begin.entry_count = u32::try_from(contents.len())?;
     begin.logical_bytes = u64::try_from(bytes)?;
-    begin.new_bytes = u64::try_from(bytes + contents.len() * af_crypto::TAG_LEN)?;
+    // Each chunk is charged its tag and its stored form's byte.
+    begin.new_bytes = u64::try_from(bytes)?
+        + u64::try_from(contents.len())?
+            * af_chunk_store::stored_ceiling(0, af_wire::durable_task::CheckpointCipher::Aes256Gcm);
     let Response::Begun(plan) = files.execute(command.action).await? else {
         return Err("allocated plan".into());
     };
@@ -256,6 +259,7 @@ pub(super) fn open(
         repository: &frame.repository,
         object_id: &id,
         format_version: 1,
+        compression: "",
     };
     let key = SecretBytes::new(frame_key(frame)?);
     let plaintext = chunk_cipher(frame.cipher).open(&key, &nonce, &scope.binding(), stored)?;

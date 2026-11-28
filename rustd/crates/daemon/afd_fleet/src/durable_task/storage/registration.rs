@@ -2,10 +2,7 @@
 
 use crate::{
     Result,
-    durable_task::{
-        DurableTaskRefusal,
-        storage::{CheckpointKeys, chunk_cipher},
-    },
+    durable_task::{DurableTaskRefusal, storage::CheckpointKeys},
     run::Runs,
 };
 use af_core::clock;
@@ -60,14 +57,14 @@ pub(crate) fn prepare(
 }
 
 /// A plaintext of `size` bytes as stored, and the sealed bytes its upload
-/// allowance is charged: the plaintext and whatever its cipher adds. Either
-/// past a `BIGINT` exhausts the limit.
+/// allowance is charged: the most its stored form can take, the plaintext
+/// uncompressed, whatever its cipher adds and the byte naming the form
+/// (`af_chunk_store::stored_ceiling`). Either past a `BIGINT` exhausts the
+/// limit.
 fn sizes(size: u64, cipher: CheckpointCipher) -> Result<(i64, i64)> {
     let plaintext = i64::try_from(size).map_err(|_overflow| DurableTaskRefusal::LimitExhausted)?;
-    let accounted = i64::try_from(chunk_cipher(cipher).overhead())
-        .ok()
-        .and_then(|added| plaintext.checked_add(added))
-        .ok_or(DurableTaskRefusal::LimitExhausted)?;
+    let accounted = i64::try_from(af_chunk_store::stored_ceiling(size, cipher))
+        .map_err(|_overflow| DurableTaskRefusal::LimitExhausted)?;
     Ok((plaintext, accounted))
 }
 
@@ -83,22 +80,23 @@ mod tests {
     use super::sizes;
 
     // Value: protects=an object's stored and charged sizes are the plaintext and
-    // the plaintext plus what its cipher adds; fails_when=the tag is dropped from
-    // an encrypted charge, charged to a plain object, or added to the stored
-    // size; why_new=the size pair had no direct case; seam=the private size
-    // helper registration calls; no_claim=sealing.
+    // the most its stored form takes, the plaintext plus what its cipher adds
+    // and the form's byte; fails_when=the tag is dropped from an encrypted
+    // charge, charged to a plain object, the form's byte is dropped, or either
+    // is added to the stored size; why_new=the size pair had no direct case;
+    // seam=the private size helper registration calls; no_claim=sealing.
     #[test]
-    fn an_object_is_charged_its_plaintext_and_what_its_cipher_adds() {
+    fn an_object_is_charged_its_plaintext_what_its_cipher_adds_and_its_form() {
         let tag = i64::try_from(af_crypto::TAG_LEN).expect("the tag is sixteen bytes");
         let sealed = sizes(5, CheckpointCipher::Aes256Gcm).expect("a small object fits");
-        assert_eq!(sealed, (5, 5 + tag));
+        assert_eq!(sealed, (5, 5 + tag + 1));
         let plain = sizes(5, CheckpointCipher::Plain).expect("a small object fits");
-        assert_eq!(plain, (5, 5));
+        assert_eq!(plain, (5, 5 + 1));
     }
 
     // Value: protects=a size the ledger cannot hold exhausts the limit instead of
     // wrapping or panicking; fails_when=either conversion stops refusing, or the
-    // tag addition overflows unchecked; why_new=both refusals had no case;
+    // form's addition overflows unchecked; why_new=both refusals had no case;
     // seam=the private size helper registration calls; no_claim=garde's bound.
     #[test]
     fn a_size_past_a_bigint_exhausts_the_limit() {
@@ -112,6 +110,6 @@ mod tests {
                 "{size}"
             );
         }
-        sizes(largest, CheckpointCipher::Plain).expect("a plain object adds nothing");
+        sizes(largest - 1, CheckpointCipher::Plain).expect("a plain object adds its form's byte");
     }
 }

@@ -16,7 +16,8 @@ CREATE TABLE runner.checkpoint_objects (
     bucket_reference TEXT NOT NULL,
     -- What sealed this object: equal content outlives the plan that first uploaded it.
     cipher TEXT NOT NULL,
-    -- The stored length: the plaintext and whatever its cipher adds.
+    -- The most it may store, charged at registration: the plaintext uncompressed, whatever its
+    -- cipher adds and its stored form's byte. `ciphertext_length` is what it stored, never more.
     accounted_bytes BIGINT NOT NULL CHECK (accounted_bytes > 0),
     owner_checkpoint_id UUID NOT NULL,
     owner_run_id UUID NOT NULL,

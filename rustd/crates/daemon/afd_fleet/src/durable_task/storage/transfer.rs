@@ -173,9 +173,7 @@ impl StorageSession<'_> {
 }
 
 async fn read_bounded(backend: &AmazonS3, path: &Path, length: u64) -> Result<Option<Vec<u8>>> {
-    let tag = u64::try_from(af_crypto::TAG_LEN)
-        .map_err(|_overflow| DurableTaskRefusal::CheckpointIncompatible)?;
-    if length > af_wire::durable_task::CHECKPOINT_OBJECT_BYTES + tag {
+    if length > af_chunk_store::MAX_OBJECT_BYTES {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
     let response = match backend.get(path).await {

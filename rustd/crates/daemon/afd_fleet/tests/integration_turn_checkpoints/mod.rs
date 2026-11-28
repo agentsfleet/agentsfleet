@@ -4,6 +4,7 @@ mod allocation;
 mod answers;
 mod authority;
 mod chains;
+mod collection;
 mod commits;
 mod custody;
 mod custody_files;

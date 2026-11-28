@@ -80,7 +80,9 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
-    /// The unique new bytes the save uploads, authentication tags included.
+    /// The most the save's unique new chunks upload: each uncompressed, under
+    /// the encrypting cipher, with its form's byte. The daemon charges each
+    /// registration that much before it knows how well the chunk compresses.
     ///
     /// # Errors
     /// A total past `u64`, which no ceiling admits.
@@ -88,7 +90,10 @@ impl Catalog {
         self.chunks
             .values()
             .try_fold(0_u64, |sum, chunk| {
-                sum.checked_add(chunk.descriptor.size + crate::byte_count(af_crypto::TAG_LEN))
+                sum.checked_add(af_chunk_store::stored_ceiling(
+                    chunk.descriptor.size,
+                    af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+                ))
             })
             .ok_or_else(|| error::config("checkpoint upload size overflow"))
     }

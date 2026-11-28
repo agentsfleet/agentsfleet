@@ -85,6 +85,7 @@ async fn first_saves(
                 repository: "turn:first-saves",
                 object_id: &object,
                 format_version: 1,
+                compression: "",
             };
             let chunk = Zeroizing::new(caller.to_be_bytes().to_vec());
             Aes256Gcm
@@ -131,6 +132,7 @@ async fn concurrent_first_saves_create_one_checkpoint_secret() -> Checked {
         repository: "turn:first-saves",
         object_id: &object,
         format_version: 1,
+        compression: "",
     };
     for (caller, nonce, chunk) in sealed {
         let opened = Aes256Gcm.open(&key, &nonce, &scope.binding(), chunk)?;

@@ -59,7 +59,10 @@ pub(super) async fn begin(files: &Files) -> Checked<(TurnCheckpointPlan, TurnPri
     begin.page_count = 1;
     begin.entry_count = 1;
     begin.logical_bytes = u64::try_from(CONTENT.len())?;
-    begin.new_bytes = u64::try_from(CONTENT.len() + af_crypto::TAG_LEN)?;
+    begin.new_bytes = af_chunk_store::stored_ceiling(
+        u64::try_from(CONTENT.len())?,
+        af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+    );
     let Response::Begun(plan) = files.execute(command.action).await? else {
         return Err("allocated plan".into());
     };

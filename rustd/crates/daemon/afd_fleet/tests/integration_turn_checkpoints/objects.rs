@@ -156,6 +156,37 @@ async fn an_upload_naming_a_chunk_twice_conflicts_and_nothing_reads_one_back() -
     Ok(())
 }
 
+// Value: protects=a chunk is stored in at most the bytes it was charged, so a
+// compressed chunk freezes shorter and nothing freezes longer; fails_when=the
+// freeze stops comparing a length with the charge; why_new=the charge became a
+// ceiling when chunks were compressed; seam=the production Uploads over live
+// Postgres.
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn an_upload_longer_than_its_charge_conflicts() -> Checked {
+    let files = Files::new().await?;
+    let (_, reference) = writer(&files).await?;
+    let object = register(&files, &reference, vec![plaintext(CONTENT, "file")?])
+        .await?
+        .pop()
+        .ok_or("object")?;
+    let charged = af_chunk_store::stored_ceiling(object.plaintext.size, object.cipher);
+    let upload = CheckpointUpload {
+        object_id: object.object_id,
+        ciphertext_sha256: "a".repeat(64),
+        ciphertext_length: charged + 1,
+    };
+    let refused = files
+        .execute(Action::Uploads(TurnCheckpointUploads {
+            checkpoint: reference,
+            objects: vec![upload],
+        }))
+        .await;
+    assert_eq!(code(refused), Some(error_code::RUN_CHECKPOINT_CONFLICT));
+    files.finish().await;
+    Ok(())
+}
+
 // Value: protects=an upload's ciphertext is frozen at its first descriptor;
 // fails_when=freeze stops comparing a second descriptor's digest with the
 // frozen one; why_new=the changed descriptor had no case; seam=the production
@@ -220,7 +251,8 @@ async fn a_restore_never_signs_an_unverified_chunk() -> Checked {
     input.page_count = 1;
     input.entry_count = 1;
     input.logical_bytes = u64::try_from(CONTENT.len())?;
-    input.new_bytes = u64::try_from(CONTENT.len() + OTHER.len() + 2 * af_crypto::TAG_LEN)?;
+    input.new_bytes = u64::try_from(CONTENT.len() + OTHER.len())?
+        + 2 * af_chunk_store::stored_ceiling(0, af_wire::durable_task::CheckpointCipher::Aes256Gcm);
     let Response::Begun(plan) = files.execute(command.action).await? else {
         return Err("allocated plan".into());
     };

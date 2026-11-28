@@ -26,26 +26,31 @@ pub struct CheckpointScope<'a> {
     pub object_id: &'a Uuid7,
     /// Checkpoint format whose objects this scope admits.
     pub format_version: u32,
+    /// The compression the sealed bytes carry, a fixed label its store names;
+    /// empty when they are the chunk as it is.
+    pub compression: &'a str,
 }
 
 impl CheckpointScope<'_> {
     /// The associated data a chunk is sealed under: a chunk moved to another
-    /// workspace, repository, object or format fails its tag.
+    /// workspace, repository, object or format, or read under another
+    /// compression than it was sealed with, fails its tag.
     #[must_use]
     pub fn binding(&self) -> Aad {
         let repository = hex::encode(self.repository.as_bytes());
         let format = self.format_version.to_string();
         // Every field excludes NUL: repository bytes use hex, identifiers are
         // checked UUIDs, and the remaining fields are fixed labels or numbers.
-        // The two empty fields close the format the external vector was
-        // produced under (`tests/checkpoint.rs`).
+        // An uncompressed chunk's empty compression and the closing empty
+        // field are the format the external vector was produced under
+        // (`tests/checkpoint.rs`).
         let fields = [
             "data",
             self.workspace_id.as_str(),
             repository.as_str(),
             self.object_id.as_str(),
             format.as_str(),
-            "",
+            self.compression,
             "",
         ];
         let mut bytes = b"\0agentsfleet.checkpoint.v1\0".to_vec();

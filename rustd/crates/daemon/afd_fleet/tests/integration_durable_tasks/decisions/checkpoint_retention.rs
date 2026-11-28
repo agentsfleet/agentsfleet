@@ -135,7 +135,8 @@ async fn capture(
         None,
         &"0".repeat(40),
     );
-    request.new_bytes = 20;
+    request.new_bytes =
+        af_chunk_store::stored_ceiling(4, af_wire::durable_task::CheckpointCipher::Aes256Gcm);
     let plan = tasks
         .plan_checkpoint(case.run(), &valid(request))
         .await

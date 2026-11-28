@@ -18,11 +18,11 @@ use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
 const CONCURRENT_PUTS: usize = 4;
-pub(super) const BATCH_BYTES: u64 =
-    CONCURRENT_PUTS as u64 * (super::files::CHUNK + af_crypto::TAG_LEN as u64);
+pub(super) const BATCH_BYTES: u64 = CONCURRENT_PUTS as u64 * af_chunk_store::MAX_OBJECT_BYTES;
 
+/// The most `object` can store as, before its chunk is compressed and sealed.
 pub(super) fn ciphertext_size(object: &af_wire::durable_task::CheckpointObject) -> u64 {
-    object.plaintext.size + crate::byte_count(af_chunk_store::cipher(object.cipher).overhead())
+    af_chunk_store::stored_ceiling(object.plaintext.size, object.cipher)
 }
 
 /// Logs how one owner's publication ended: the generation it committed, or

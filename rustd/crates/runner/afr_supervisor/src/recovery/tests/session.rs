@@ -192,7 +192,7 @@ fn assert_uploaded_once(requests: &[Call], state: &Arc<Mutex<Archive>>) {
     assert_eq!(upload.objects.len(), 1);
     assert_eq!(
         upload.objects.first().unwrap().ciphertext_length,
-        15 + af_crypto::TAG_LEN as u64
+        af_chunk_store::stored_ceiling(15, af_wire::durable_task::CheckpointCipher::Aes256Gcm)
     );
     assert_eq!(upload.objects.first().unwrap().ciphertext_sha256.len(), 64);
     assert!(
@@ -259,10 +259,11 @@ fn history_reply(call: &Call, archive: &Archive, fault: &str, object_id: &str) -
             nonce: None,
             data_key: None,
             ciphertext_sha256: Some("b".repeat(64)),
+            // One byte sealed and its form's byte is the shortest object.
             ciphertext_length: if fault == "length" {
-                Some(16)
-            } else {
                 Some(17)
+            } else {
+                Some(18)
             },
             transfer: None,
         }]

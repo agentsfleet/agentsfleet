@@ -197,7 +197,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `max_runs_per_turn` | 3 | Turns fail after runner crashes that a further try would survive |
 | `max_queued_turns` | 100,000 | New messages are refused in a burst, or a backlog waits too long |
 | `history_turns_per_page` | 100 | Loading chat history for a run is slow |
-| `checkpoints.retention_days` | 7 | No effect today; see Limits |
+| `checkpoints.retention_days` | 7 | Settled turns' checkpoints should be kept longer or shorter |
 | `checkpoints.transfer_window_minutes` | 15 | Large checkpoint uploads or restores run out of time |
 | `checkpoints.restore_pin_minutes` | 2 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
@@ -224,14 +224,14 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 |---|---|---|
 | `slice_seconds` | 600 | Tasks should check their funds more or less often |
 | `operation_timeout_seconds` | 30 | GitHub reads or storage calls inside a task time out |
-| `terminal_retention_days` | 7 | No effect today; see Limits |
-| `checkpoints.keep_generations` | 3 | No effect today; see Limits |
+| `terminal_retention_days` | 7 | Finished tasks' checkpoints should be kept longer or shorter |
+| `checkpoints.keep_generations` | 3 | A task should keep more or fewer past saves |
 | `checkpoints.upload_link_ttl_minutes` | 5 | Runners' upload links expire before large uploads start |
 | `checkpoints.download_link_ttl_minutes` | 5 | Runners' download links expire before large downloads start |
 | `checkpoints.transfer_window_minutes` | 15 | Large task checkpoints run out of time |
 | `checkpoints.restore_pin_minutes` | 30 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
-| `checkpoints.objects_per_delete_call` | 256 | No effect today; see Limits |
+| `checkpoints.objects_per_delete_call` | 256 | One maintenance pass should collect more or fewer objects |
 
 
 #### `[fleet.durable_tasks]` and `[fleet.durable_tasks.defaults]`
@@ -510,7 +510,6 @@ When nothing names `min_connections`, a quarter of the resolved pool stays open.
 
 ## Limits
 
-- **Four keys have no effect today.** `[turns.checkpoints] retention_days`, `[durable_tasks] terminal_retention_days`, `keep_generations` and `objects_per_delete_call` are read only by checkpoint maintenance, and only the integration tests call `maintain_checkpoints`.
 - **No worker-count key.** A runner's worker count comes from the daemon.
 
 ## Related pages

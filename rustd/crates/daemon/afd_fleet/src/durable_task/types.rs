@@ -28,6 +28,15 @@ pub struct CheckpointMaintenanceCursor {
     pub(super) cutoff: Option<jiff::Timestamp>,
 }
 
+impl CheckpointMaintenanceCursor {
+    /// Whether a walk over the owners is under way: a pass stopped at a page
+    /// boundary, and the next pass resumes there.
+    #[must_use]
+    pub const fn walking(&self) -> bool {
+        self.turn_after.is_some() || self.after.is_some()
+    }
+}
+
 /// Workspace ownership already established by the authenticated API boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DurableTaskScope {

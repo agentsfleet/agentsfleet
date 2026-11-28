@@ -1,5 +1,5 @@
-//! A restore's reads, a window of them in flight at once: four together and
-//! never five, each file's chunks still landing in its order, and the first
+//! A restore's reads, a window of them in flight at once: eight together and
+//! never nine, each file's chunks still landing in its order, and the first
 //! failure ending the restore before a later window is read.
 
 use std::io;
@@ -121,12 +121,12 @@ fn snapshot() -> SnapshotRef {
     SnapshotRef::new(fresh_sandbox_id(), ours(), 1, SnapshotFormat::Files)
 }
 
-/// Ten objects across three files are read as windows of four, four and
-/// two: four in flight together and never five, a window spanning files,
-/// and every file landing in manifest order with its chunks in theirs.
+/// Twenty objects across three files are read as windows of eight, eight
+/// and four: eight in flight together and never nine, a window spanning
+/// files, and every file landing in manifest order with its chunks in theirs.
 #[tokio::test]
-async fn test_a_restore_reads_four_objects_together_and_never_five() {
-    let source = Counting::of(&[("a", 3), ("b", 6), ("c", 1), ("empty", 0)]);
+async fn a_restore_fetches_eight_chunks_at_once_and_never_nine() {
+    let source = Counting::of(&[("a", 3), ("b", 16), ("c", 1), ("empty", 0)]);
     let spools = tempfile::tempdir().unwrap();
     let guest = Guest::default();
 
@@ -137,19 +137,24 @@ async fn test_a_restore_reads_four_objects_together_and_never_five() {
     let began = source.began();
     let objects: Vec<&str> = began.iter().map(|(object, _)| object.as_str()).collect();
     let flying: Vec<usize> = began.iter().map(|(_, flying)| *flying).collect();
+    let b: Vec<String> = (0..16).map(|at| format!("b{at};")).collect();
+    let expected: Vec<&str> = ["a0;", "a1;", "a2;"]
+        .into_iter()
+        .chain(b.iter().map(String::as_str))
+        .chain(["c0;"])
+        .collect();
+    assert_eq!(objects, expected);
     assert_eq!(
-        objects,
-        [
-            "a0;", "a1;", "a2;", "b0;", "b1;", "b2;", "b3;", "b4;", "b5;", "c0;"
-        ]
+        flying,
+        [1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4]
     );
-    assert_eq!(flying, [1, 2, 3, 4, 1, 2, 3, 4, 1, 2]);
+    assert_eq!(flying.iter().max(), Some(&af_chunk_store::READ_WINDOW));
     let held = guest.held();
     assert_eq!(held.imported, ["a", "b", "c", "dir", "empty", "link"]);
     assert_eq!(held.nodes.get("a"), Some(&file(b"a0;a1;a2;", false)));
     assert_eq!(
         held.nodes.get("b"),
-        Some(&file(b"b0;b1;b2;b3;b4;b5;", false))
+        Some(&file(b.concat().as_bytes(), false))
     );
     assert_eq!(held.nodes.get("c"), Some(&file(b"c0;", false)));
     assert_eq!(held.nodes.get("empty"), Some(&file(b"", false)));
@@ -163,11 +168,11 @@ async fn test_a_restore_reads_four_objects_together_and_never_five() {
 async fn test_the_first_failed_read_ends_the_restore_before_a_later_window() {
     let source = Counting {
         failing: vec![
-            ("b1;", error_code::RUN_CHECKPOINT_UNAVAILABLE),
-            ("b3;", error_code::RUN_CHECKPOINT_CONFLICT),
+            ("b6;", error_code::RUN_CHECKPOINT_UNAVAILABLE),
+            ("b8;", error_code::RUN_CHECKPOINT_CONFLICT),
             ("c0;", error_code::RUN_CHECKPOINT_LIMIT),
         ],
-        ..Counting::of(&[("a", 3), ("b", 6), ("c", 1)])
+        ..Counting::of(&[("a", 3), ("b", 14), ("c", 1)])
     };
     let spools = tempfile::tempdir().unwrap();
     let guest = Guest::default();
@@ -179,7 +184,7 @@ async fn test_the_first_failed_read_ends_the_restore_before_a_later_window() {
     assert_eq!(failed.code(), error_code::RUN_CHECKPOINT_UNAVAILABLE);
     let began = source.began();
     let last = began.last().map(|(object, _)| object.as_str());
-    assert_eq!((began.len(), last), (8, Some("b4;")));
+    assert_eq!((began.len(), last), (16, Some("b12;")));
     let held = guest.held();
     assert_eq!((held.nodes.len(), held.imported.len()), (0, 0));
 }

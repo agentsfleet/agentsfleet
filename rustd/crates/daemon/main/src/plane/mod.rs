@@ -81,6 +81,12 @@ impl ServingPlane {
         &self.runner_streams
     }
 
+    /// The durable-task owner, whose checkpoint maintenance boot supervises.
+    #[must_use]
+    pub const fn durable_tasks(&self) -> &afd_fleet::durable_task::DurableTasks {
+        &self.tasks
+    }
+
     /// Keeps a daemon integration lane's connector calls on its local vendor.
     #[cfg(feature = "test-util")]
     #[must_use]

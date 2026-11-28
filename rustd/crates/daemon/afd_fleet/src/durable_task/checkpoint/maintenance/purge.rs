@@ -8,8 +8,6 @@ use crate::{
 use af_core::id::Uuid7;
 use futures_util::{StreamExt as _, stream};
 
-const RECHECK_SECONDS: i32 = 5 * 60;
-
 #[derive(sqlx::FromRow)]
 struct Purge {
     #[sqlx(rename = "checkpoint_object_id")]
@@ -62,7 +60,7 @@ async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
     let mut tx = transaction::begin(&mut connection).await?;
     let purges = sqlx::query_as(include_str!("../sql/purge_claim.sql"))
         .bind(limit)
-        .bind(RECHECK_SECONDS)
+        .bind(super::CHECKPOINT_MAINTENANCE_PERIOD.as_secs_f64())
         .fetch_all(&mut *tx)
         .await
         .map_err(query("claim a worker-sized due storage purge batch"))?;

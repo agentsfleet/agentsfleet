@@ -168,6 +168,7 @@ pub(super) fn report() -> Checked {
         repository: "bench:recovery",
         object_id: &object,
         format_version: 1,
+        compression: "",
     };
     let binding = &scope.binding();
     interchangeable(binding)?;

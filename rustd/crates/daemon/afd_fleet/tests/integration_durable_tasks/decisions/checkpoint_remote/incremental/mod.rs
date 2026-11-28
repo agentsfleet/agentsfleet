@@ -84,7 +84,10 @@ async fn incremental(
     bytes: &[u8],
 ) -> Capture {
     let request = CheckpointPlanInput {
-        new_bytes: (bytes.len() + af_crypto::TAG_LEN) as u64,
+        new_bytes: af_chunk_store::stored_ceiling(
+            bytes.len() as u64,
+            af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+        ),
         logical_bytes: bytes.len() as u64,
         entry_count: 1,
         ..input(

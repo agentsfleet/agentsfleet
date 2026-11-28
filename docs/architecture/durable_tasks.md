@@ -280,7 +280,7 @@ A decision call counts against its allowance once, on its first report.
 What is not built:
 
 - Nothing wakes a wait when CI finishes; a waiting task stays waiting until a person sends a `task_input` or its deadline passes.
-- No timer pass runs for tasks: nothing reclaims abandoned input claims, reconciles unknown effects or collects checkpoint objects.
+- The only timer pass for tasks is checkpoint maintenance ([checkpoints](checkpoints.md#limits)): nothing reclaims abandoned input claims or reconciles unknown effects.
 - An expired task is simply no longer assigned.
 - A message cannot name a task directly; only the fleet's model links it with `task_input`.
 

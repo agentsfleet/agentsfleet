@@ -23,6 +23,7 @@ pub(super) fn encrypt(case: &Case, object: &CheckpointObject, plaintext: &[u8]) 
         repository: &object.repository,
         object_id: &id(&object.object_id),
         format_version: 1,
+        compression: "",
     };
     chunk_cipher(object.cipher)
         .seal(

@@ -52,7 +52,8 @@ pub struct TurnCheckpointBegin {
     /// that numbers each page, `runner.checkpoint_pages.page_number`.
     #[garde(range(max = i32::MAX.unsigned_abs()))]
     pub page_count: u32,
-    /// The unique new bytes this save uploads, authentication tags included.
+    /// The most this save's unique new chunks upload: each uncompressed, with
+    /// its authentication tag and its stored form's byte.
     /// The daemon refuses it above its ceiling and records it as the plan's
     /// upload budget. Bounded by its Postgres `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]

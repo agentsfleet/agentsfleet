@@ -10,7 +10,14 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use sqlx::PgConnection;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
+
+/// How long a daemon waits between maintenance walks.
+///
+/// It is also how long a claimed purge stays claimed (`purge_claim.sql`): a
+/// remote delete whose reply was lost is due again one period later, so the
+/// next walk retries it and no other daemon's walk races it before then.
+pub const CHECKPOINT_MAINTENANCE_PERIOD: Duration = Duration::from_mins(5);
 
 /// One bounded pass; the daemon supervises cancellation of the owning future.
 pub(in crate::durable_task) async fn maintain(

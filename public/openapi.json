@@ -20328,7 +20328,7 @@
           "new_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "The unique new bytes this save uploads, authentication tags included.\nThe daemon refuses it above its ceiling for the save's mode and\nrecords it as the plan's upload budget. Bounded by its Postgres\n`BIGINT` column.",
+            "description": "The most this save's unique new chunks upload: each uncompressed, with\nits authentication tag and its stored form's byte.\nThe daemon refuses it above its ceiling for the save's mode and\nrecords it as the plan's upload budget. Bounded by its Postgres\n`BIGINT` column.",
             "minimum": 0
           },
           "operation_id": {
@@ -20437,7 +20437,7 @@
           "ciphertext_length": {
             "type": "integer",
             "format": "int64",
-            "description": "Stored length: the plaintext, plus the 16-byte authentication tag under\n`aes_256_gcm`. Bounded by its Postgres `BIGINT` column.",
+            "description": "Stored length: the chunk, compressed when that shrinks it. Under\n`aes_256_gcm` it adds a 16-byte tag, and one byte names the stored\nform. It is never more than the registration was charged. Bounded\nby its Postgres `BIGINT` column.",
             "minimum": 0
           },
           "ciphertext_sha256": {

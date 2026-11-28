@@ -20,6 +20,7 @@ mod transfer;
 
 pub(super) use commit::publish;
 pub(crate) use custody::{accept, supersede};
+pub use maintenance::CHECKPOINT_MAINTENANCE_PERIOD;
 pub(super) use maintenance::maintain;
 pub(crate) use object_row::Object as StoredObject;
 pub(super) use objects::register;

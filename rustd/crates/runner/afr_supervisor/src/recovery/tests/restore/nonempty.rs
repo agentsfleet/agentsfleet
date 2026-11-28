@@ -179,7 +179,10 @@ async fn repeated_manifest_ids_share_one_authorization_and_one_authenticated_dow
     assert_eq!(session.progress.completed, 1);
     assert_eq!(
         session.progress.bytes.acknowledged,
-        crate::byte_count(CONTENT.len() + af_crypto::TAG_LEN)
+        af_chunk_store::stored_ceiling(
+            crate::byte_count(CONTENT.len()),
+            af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+        )
     );
     assert_eq!(session.progress.bytes.missing, 0);
     let seen = server.seen.recv().await.ok_or("download missing")?;
@@ -322,7 +325,10 @@ async fn matching_ciphertext_descriptor_does_not_bypass_a_failed_authentication_
     assert_eq!(session.progress.bytes.acknowledged, 0);
     assert_eq!(
         session.progress.bytes.missing,
-        crate::byte_count(CONTENT.len() + af_crypto::TAG_LEN)
+        af_chunk_store::stored_ceiling(
+            crate::byte_count(CONTENT.len()),
+            af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+        )
     );
     server.finish().await?;
     Ok(())

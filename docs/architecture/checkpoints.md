@@ -157,7 +157,7 @@ The secret list shows the row to the tenant. The tenant's secret routes refuse t
 
 `[checkpoint] cipher` names what seals a new checkpoint: `aes_256_gcm` by default, or `plain`, which stores bytes as they are so a deployment can measure a save and a restore without encryption. Boot logs `checkpoint_cipher_plain` while `plain` is set. Each checkpoint and each object records its cipher, and a restore opens with the recorded one ([checkpoint cipher](../../rustd/crates/foundation/af_crypto/src/checkpoint.rs)).
 
-The daemon hands the key, the cipher and the object's registered nonce to the supervisor with each save's and restore's authorization. The supervisor seals with AES-256-GCM (Advanced Encryption Standard, Galois/Counter Mode), bound to workspace, repository, object and format, and wipes the key when it drops it. A compromised runner host that also reads the bucket reads that workspace's checkpoints.
+The daemon hands the key, the cipher and the object's registered nonce to the supervisor with each save's and restore's authorization. The supervisor compresses each chunk as an LZ4 (Lempel-Ziv 4) block when that shrinks it, then seals with AES-256-GCM (Advanced Encryption Standard, Galois/Counter Mode), bound to workspace, repository, object, format and that choice, and wipes the key when it drops it. A trailing byte names the stored form, so a flipped byte fails the tag ([stored form](../../rustd/crates/protocol/af_chunk_store/src/form.rs)). Each registration is charged the chunk uncompressed, its tag and that byte; the upload stores in no more. A compromised runner host that also reads the bucket reads that workspace's checkpoints.
 
 Every object carries its own random 96-bit nonce, because all of a workspace's objects share one key.
 
@@ -190,7 +190,7 @@ Restore checks the ciphertext digest, the authentication tag and the plaintext i
 | Conversation history | 64 MiB serialized | `afr_agent` `engine/recovery.rs` |
 | Turn checkpoint message | One 32 MiB runner frame | `af_wire` `MESSAGE_BYTES_MAX` |
 | New upload per save | Turn 16 GiB; task base 16 GiB; task increment 1 GiB; the daemon refuses a larger save and tells the fleet once per streak (`save_refused_for_size`, then `save_resumed`) | `[checkpoint]` in the [configuration reference](config_reference.md); `afd_fleet` `run/save_ceilings.rs` |
-| Runner concurrency | Two file operations at once, four transfers each | `afr_supervisor` `recovery/admission.rs`, `recovery/uploads.rs`; `af_chunk_store` `READ_WINDOW` |
+| Runner concurrency | Two file operations at once; a save PUTs four chunks at once and a restore GETs eight | `afr_supervisor` `recovery/admission.rs`, `recovery/uploads.rs`; `af_chunk_store` `READ_WINDOW` |
 | One object request | 60 seconds | `afr_supervisor` `recovery/transfer.rs` |
 | Upload readback answer | 35 seconds; two checks per session, eight per daemon replica | `af_wire` `turn_checkpoint/command.rs`; `afd_gateway` |
 | Transfer window and restore pin | 15 minutes; pin 2 minutes for turns, 30 for tasks | [configuration reference](config_reference.md) |
@@ -224,7 +224,7 @@ The bench first prints what sealing and opening cost, with no datastore: one 8 M
 - Resume is off in both deployments (`[runner.recovery] resume_from_checkpoint = false`). Both set `[checkpoint.storage]` to their own R2 bucket, so file checkpoints save ([prod](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml), [dev](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml)).
 - Without `[checkpoint.storage]`, the daemon refuses file checkpoints; history-only checkpoints still save.
 - A replacement runner restores through the host stage, as above, not through `Snapshots::restore`: no chunk store reads a daemon checkpoint back yet.
-- No production code calls checkpoint maintenance (`Tasks::maintain_checkpoints`). A running daemon deletes no settled checkpoint and collects no orphaned upload; the retention keys change nothing.
+- Checkpoint maintenance runs in the daemon's `checkpoint_maintenance` worker every five minutes, the time a claimed bucket delete stays claimed ([worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs)). It removes expired and superseded generations, keeping every ancestor a remaining delta names, then erases each object no remaining generation, base or pin names once it is `orphan_after_minutes` old, and deletes it from the bucket. Only the daemon deletes from the bucket.
 - No quota caps a workspace's total stored bytes. The per-save upload bounds above are the only size limits.
 - A signed link cannot be revoked before it expires. A stopped run cannot publish, and no sandbox receives a link or key.
 - A master-key rotation is not built. Rotating a workspace's checkpoint key deletes its checkpoints instead of sealing them again.

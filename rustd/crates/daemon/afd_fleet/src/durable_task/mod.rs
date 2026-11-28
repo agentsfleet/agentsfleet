@@ -43,6 +43,7 @@ use af_observability::metrics::label::durable_task::{DurableTaskOperation, Durab
 
 use crate::{Result, run::Runs};
 
+pub use checkpoint::CHECKPOINT_MAINTENANCE_PERIOD;
 #[cfg(feature = "test-util")]
 pub use decision::LOCKED_DECISION_CALL_STATEMENT;
 pub use decision::ReservedDecision;

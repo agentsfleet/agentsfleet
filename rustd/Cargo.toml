@@ -444,6 +444,11 @@ hex = { version = "0.4.3", default-features = false, features = ["std"] }
 # and a duplicate syn fails `clippy::multiple_crate_versions`. Three hand-written
 # `Drop` impls are cheaper than a second proc-macro inside a crypto crate anyway.
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+# The checkpoint chunk compressor: pure Rust, so the native code stays
+# aws-lc-sys and boring-sys. Block format only: a chunk is sealed whole, and its
+# plaintext size rides the registration. `safe-decode` and `checked-decode`
+# because a `plain` deployment's chunk reaches the decoder unauthenticated.
+lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 
 # Version-7 identifier construction. ALREADY in the lock at this version via
 # moka, so this is a feature flag on a compiled crate rather than a new

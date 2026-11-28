@@ -13,6 +13,7 @@ use base64::Engine as _;
 use zeroize::Zeroizing;
 
 use super::{open, seal, stored_length};
+use crate::form::Form;
 
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -86,7 +87,11 @@ fn ciphertext_authenticates_scope_even_when_its_transport_digest_matches() -> Ch
         "another object",
     )?;
     let mut corrupt = bytes;
-    let last = corrupt.last_mut().ok_or("fixture ciphertext is empty")?;
+    let tag = corrupt
+        .len()
+        .checked_sub(2)
+        .ok_or("fixture ciphertext is empty")?;
+    let last = corrupt.get_mut(tag).ok_or("fixture ciphertext is empty")?;
     *last ^= 1;
     refused(
         open(&workspace, &mut registered(&corrupt), corrupt),
@@ -176,7 +181,11 @@ fn a_plain_object_is_stored_as_its_bytes_and_keeps_its_digest_checks() -> Checke
         object
     };
     let stored = seal(&workspace, &mut plain(), Zeroizing::new(CONTENT.to_vec()))?;
-    assert_eq!(stored, CONTENT);
+    // Too short to compress, so stored as it is and then its form's byte.
+    assert_eq!(
+        stored.split_last(),
+        Some((&Form::Uncompressed.byte(), CONTENT))
+    );
     let mut registered = plain();
     registered.ciphertext_sha256 = Some(af_core::etag::sha256_hex(&stored));
     registered.ciphertext_length = Some(stored.len() as u64);
@@ -255,11 +264,12 @@ fn a_restore_refuses_an_object_unlike_its_registration() -> Checked {
         repository: "owner/repository",
         object_id: &id,
         format_version: super::FORMAT_VERSION,
+        compression: Form::Uncompressed.label(),
     }
     .binding();
     let cipher = super::cipher(CheckpointCipher::Aes256Gcm);
     let key = SecretBytes::new(KEY.to_vec());
-    let stored = cipher.seal(&key, &NONCE, &binding, Zeroizing::new(uploaded.clone()))?;
+    let mut stored = cipher.seal(&key, &NONCE, &binding, Zeroizing::new(uploaded.clone()))?;
     let mut restore = Restore {
         files: BTreeMap::from([("notes.md".to_owned(), previous.clone())]),
         bucket: BTreeMap::from([(ID.to_owned(), stored.clone())]),
@@ -268,6 +278,8 @@ fn a_restore_refuses_an_object_unlike_its_registration() -> Checked {
     // A check of the tag alone accepts it.
     let opened = cipher.open(&key, &NONCE, &binding, stored.clone())?;
     assert_eq!(opened.expose(), uploaded.as_slice());
+    stored.push(Form::Uncompressed.byte());
+    restore.bucket.insert(ID.to_owned(), stored.clone());
     let failure = restore
         .write(&workspace, "notes.md", registered(&stored))
         .err()

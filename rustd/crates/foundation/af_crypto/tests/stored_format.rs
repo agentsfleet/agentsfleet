@@ -96,6 +96,7 @@ fn chunk_binding() -> Aad {
         repository: "github:repo:123",
         object_id: &object,
         format_version: 1,
+        compression: "",
     }
     .binding()
 }

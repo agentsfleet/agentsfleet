@@ -37,7 +37,7 @@ impl ChunkSource for Named {
 /// source cannot read fails whole, as that read failed.
 #[tokio::test]
 async fn a_window_answers_each_object_in_the_order_asked() {
-    let window = ["b", "a", "b", "c"].map(str::to_owned);
+    let window = ["b", "a", "b", "c", "d", "e", "f", "g"].map(str::to_owned);
     let unreadable = ["a", MISSING, "c"].map(str::to_owned);
 
     let read = Named.read_window(&window).await.unwrap();
@@ -47,7 +47,7 @@ async fn a_window_answers_each_object_in_the_order_asked() {
     let unnamed = Named.tree(&any).await.unwrap_err();
 
     let read: Vec<&[u8]> = read.iter().map(|chunk| chunk.as_slice()).collect();
-    assert_eq!(read, [b"b", b"a", b"b", b"c"]);
+    assert_eq!(read, [b"b", b"a", b"b", b"c", b"d", b"e", b"f", b"g"]);
     assert_eq!(window.len(), READ_WINDOW);
     assert_eq!(nothing.len(), 0);
     assert_eq!(failed.code(), RUN_CHECKPOINT_UNAVAILABLE);

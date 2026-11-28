@@ -22,12 +22,14 @@ use crate::{Change, Resolved, Result};
 /// How many objects one restore read names, so how many are in flight and
 /// held in memory together.
 ///
-/// Four is the runner's own bound of transfers to one file operation, the
-/// count a save's upload batch PUTs at once: a restore holds at most four
-/// chunks of [`af_wire::durable_task::CHECKPOINT_OBJECT_BYTES`], 32 MiB of
-/// plaintext, for each file operation the runner admits
+/// Eight is the connection count R2 was measured to fill: eight concurrent
+/// GETs moved 7.0 GB in 4 to 5 seconds against one bucket
+/// (`docs/v2/reviews/m260-lazy-restore-eval.md`, What we should build). A
+/// restore holds at most eight chunks of
+/// [`af_wire::durable_task::CHECKPOINT_OBJECT_BYTES`], 64 MiB of plaintext,
+/// for each file operation the runner admits
 /// (`docs/architecture/checkpoints.md`, Sizes and transfer limits).
-pub const READ_WINDOW: usize = 4;
+pub const READ_WINDOW: usize = 8;
 
 /// One saved tree, as the store that holds it names it.
 #[derive(Debug, Clone, PartialEq, Eq)]

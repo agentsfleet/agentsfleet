@@ -4,7 +4,14 @@
 //! Each object is sealed and opened under the workspace's key the daemon hands
 //! over with its authorization, by the cipher the daemon recorded for it. The
 //! key rides the registration once: sealing or opening takes it out, so it is
-//! never used twice from one handover.
+//! never used twice from one handover. A chunk is compressed before it is
+//! sealed when that shrinks it, and its stored form says which
+//! (`form.rs`).
+//!
+//! ```text
+//!   seal: registration ─► compress ─► seal(scope, form) ─► sealed ‖ form
+//!   open: digest, length ─► form ─► open(scope, form) ─► decompress ─► plaintext
+//! ```
 
 use af_core::id::Uuid7;
 use af_crypto::{
@@ -16,10 +23,11 @@ use base64::Engine as _;
 use zeroize::Zeroizing;
 
 use crate::error::{Result, encoding, refused};
+use crate::form::{self, FORM_BYTES, Form};
 
-/// The largest stored object: a full chunk and the tag the encrypting cipher
-/// adds.
-pub const MAX_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + af_crypto::TAG_LEN as u64;
+/// The largest stored object: a full chunk that did not compress, the tag the
+/// encrypting cipher adds, and the byte naming its stored form.
+pub const MAX_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + af_crypto::TAG_LEN as u64 + FORM_BYTES;
 
 /// The manifest format every object is bound to.
 const FORMAT_VERSION: u32 = 1;
@@ -34,21 +42,36 @@ pub fn cipher(named: CheckpointCipher) -> &'static dyn ChunkCipher {
     }
 }
 
+/// The most a chunk of `plaintext` bytes stores as under `named`.
+///
+/// That is the chunk uncompressed, what its cipher adds, and its stored
+/// form's byte. A save is charged this before it knows how well its chunks
+/// compress.
+#[must_use]
+pub fn stored_ceiling(plaintext: u64, named: CheckpointCipher) -> u64 {
+    plaintext
+        .saturating_add(byte_count(cipher(named).overhead()))
+        .saturating_add(FORM_BYTES)
+}
+
 /// An object's stored length, when it is one its cipher can have produced
-/// from a chunk of at least one byte.
+/// from its registered chunk, compressed or not.
 ///
 /// # Errors
-/// The length is absent, or no chunk sealed under the object's cipher has it.
+/// The length is absent, or no form of the chunk sealed under the object's
+/// cipher has it.
 pub fn stored_length(object: &CheckpointObject) -> Result<u64> {
-    let smallest = 1 + byte_count(cipher(object.cipher).overhead());
+    let smallest = stored_ceiling(1, object.cipher);
+    let largest = stored_ceiling(object.plaintext.size, object.cipher).min(MAX_OBJECT_BYTES);
     object
         .ciphertext_length
-        .filter(|length| (smallest..=MAX_OBJECT_BYTES).contains(length))
+        .filter(|length| (smallest..=largest).contains(length))
         .ok_or_else(|| refused("checkpoint ciphertext length is invalid"))
 }
 
 /// Seals `plaintext` for the bucket, once it is the plaintext `object`
-/// registered.
+/// registered: compressed when that shrinks it, then sealed, then followed by
+/// the byte naming its form.
 ///
 /// # Errors
 /// The plaintext is not the one registered, the key or nonce is absent or
@@ -67,21 +90,26 @@ pub fn seal(
     }
     let id = Uuid7::parse(&object.object_id)?;
     let (key, nonce) = material(object)?;
-    let scope = scope(workspace, &object.repository, &id);
-    Ok(cipher(object.cipher).seal(&key, &nonce, &scope.binding(), plaintext)?)
+    let (form, body) = form::compress(plaintext);
+    let scope = scope(workspace, &object.repository, &id, form);
+    let mut stored = cipher(object.cipher).seal(&key, &nonce, &scope.binding(), body)?;
+    stored.push(form.byte());
+    Ok(stored)
 }
 
 /// The plaintext of a stored object, once it is the object registered.
 ///
-/// Its ciphertext digest and length, its tag, and its plaintext digest and
-/// size must all match: a restore writes nothing one check let through alone.
+/// Its ciphertext digest and length, its tag over its stored form, and its
+/// plaintext digest and size must all match: a restore writes nothing one
+/// check let through alone.
 ///
 /// # Errors
-/// Any one of those checks fails, or the key or nonce is absent or malformed.
+/// Any one of those checks fails, the stored form is unknown or does not
+/// decode, or the key or nonce is absent or malformed.
 pub fn open(
     workspace: &Uuid7,
     object: &mut CheckpointObject,
-    ciphertext: Vec<u8>,
+    mut ciphertext: Vec<u8>,
 ) -> Result<SecretBytes> {
     if object.ciphertext_length != Some(byte_count(ciphertext.len()))
         || byte_count(ciphertext.len()) > MAX_OBJECT_BYTES
@@ -92,10 +120,21 @@ pub fn open(
             "checkpoint ciphertext differs from native registration",
         ));
     }
+    if object.plaintext.size > CHECKPOINT_OBJECT_BYTES {
+        return Err(refused("checkpoint plaintext size exceeds a chunk"));
+    }
+    let size = usize::try_from(object.plaintext.size)
+        .map_err(|_overflow| refused("checkpoint plaintext size exceeds a chunk"))?;
+    let form = Form::of(
+        ciphertext
+            .pop()
+            .ok_or_else(|| refused("checkpoint stored form is absent"))?,
+    )?;
     let id = Uuid7::parse(&object.object_id)?;
     let (key, nonce) = material(object)?;
-    let scope = scope(workspace, &object.repository, &id);
-    let plaintext = cipher(object.cipher).open(&key, &nonce, &scope.binding(), ciphertext)?;
+    let scope = scope(workspace, &object.repository, &id, form);
+    let opened = cipher(object.cipher).open(&key, &nonce, &scope.binding(), ciphertext)?;
+    let plaintext = form::decompress(form, opened, size)?;
     if byte_count(plaintext.expose().len()) != object.plaintext.size
         || af_core::etag::sha256_hex(plaintext.expose()) != object.plaintext.sha256
     {
@@ -105,17 +144,19 @@ pub fn open(
 }
 
 /// What an object is bound to: a sealed chunk opens only as the object of the
-/// repository and workspace it was sealed for.
+/// repository and workspace it was sealed for, in the form it was sealed in.
 const fn scope<'a>(
     workspace: &'a Uuid7,
     repository: &'a str,
     object: &'a Uuid7,
+    form: Form,
 ) -> CheckpointScope<'a> {
     CheckpointScope {
         workspace_id: workspace,
         repository,
         object_id: object,
         format_version: FORMAT_VERSION,
+        compression: form.label(),
     }
 }
 

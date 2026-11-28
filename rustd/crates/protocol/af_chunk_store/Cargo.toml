@@ -23,6 +23,8 @@ async-trait.workspace = true
 base64.workspace = true
 # A window of reads is awaited together.
 futures-util.workspace = true
+# A chunk is compressed before it is sealed, when that shrinks it.
+lz4_flex.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 

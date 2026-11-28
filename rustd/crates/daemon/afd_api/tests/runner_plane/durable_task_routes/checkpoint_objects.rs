@@ -93,21 +93,20 @@ async fn checkpoint_objects_register_once_and_upload_at_their_length_over_http()
     let upload = json!({"fencing_token": fixture.run.fence, "durable_task": bound.version(),
         "pin_id": text(&plan, "/pin/id"), "objects": [{
             "object_id": text(&registered, "/items/0/object_id"),
-            "ciphertext_sha256": "a".repeat(64), "ciphertext_length": 17}]});
+            "ciphertext_sha256": "a".repeat(64), "ciphertext_length": 18}]});
     uploads(&fixture, &route, &upload).await;
     fixture.finish().await;
 }
 
-/// One plaintext byte uploads as exactly 17 ciphertext bytes under the default
-/// `aes_256_gcm`: a longer or shorter one is refused before signing and an
-/// empty one is malformed, while that length reaches the store, which here
-/// cannot establish custody.
+/// One plaintext byte is charged 18 stored bytes under the default
+/// `aes_256_gcm`, its tag and its stored form's byte: a longer upload is
+/// refused before signing and an empty one is malformed, while that length
+/// reaches the store, which here cannot establish custody.
 async fn uploads(fixture: &Fixture, route: &str, upload: &Value) {
     let route = format!("{route}/uploads");
     let length = "/objects/0/ciphertext_length";
     for (bytes, status, code) in [
-        (18, StatusCode::CONFLICT, "UZ-DT-003"),
-        (16, StatusCode::CONFLICT, "UZ-DT-003"),
+        (19, StatusCode::CONFLICT, "UZ-DT-003"),
         (0, StatusCode::BAD_REQUEST, "UZ-REQ-001"),
     ] {
         let mut wrong = upload.clone();

@@ -55,7 +55,7 @@ async fn turn_references_survive_an_orphan_snapshot_and_purge_shared_storage_onl
     Ok(())
 }
 
-fn tasks(files: &Files) -> DurableTasks {
+pub(super) fn tasks(files: &Files) -> DurableTasks {
     let turns = afd_turns::Turns::new(
         files.case.fixtures.database.clone(),
         files.case.fixtures.bus().clone(),

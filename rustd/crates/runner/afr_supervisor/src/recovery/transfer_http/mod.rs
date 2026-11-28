@@ -28,7 +28,9 @@ fn object(url: &str) -> CheckpointObject {
         repository: "owner/repo".to_owned(),
         plaintext: CheckpointPlaintext {
             sha256: "a".repeat(64),
-            size: 16,
+            // What CONTENT's 34 bytes hold uncompressed: less the tag and the
+            // stored form's byte.
+            size: 17,
             kind: "history".to_owned(),
         },
         status: CheckpointObjectStatus::Reused,

@@ -31,6 +31,7 @@ impl Fixture {
             repository: "github:repo:123",
             object_id: &self.object,
             format_version: 1,
+            compression: "",
         }
     }
 

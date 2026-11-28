@@ -57,6 +57,7 @@ The daemon runs no timed loop; every task waits on a socket, a bus message, a ru
 | `connector:outbound` | `outbound::spawn` | Lane heads of `thread.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
+| `checkpoint_maintenance` | `serve::start_workers`, after `connector:outbound` | One bounded maintenance pass at a time, every five minutes and back to back while a pass collects | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
 | `bus_shutdown` | The supervisor | The NATS adapter | Calls `Bus::shutdown` on cancellation |
 | Runner wake listener | `Wake::listen`, from the gateway scheduler | One `af.thread.*.wake` subscription and a queue of 64 fleets | The stop token, or a closed subscription, after which the scheduler resubscribes |
 | `runner_stream_scheduler` | `serve::runner_stream::spawn` | The connection registry; Postgres through the API pool | A child token, then joined |
