@@ -59,7 +59,9 @@ impl Catalog {
             pages.push(self.mapped_entry(path, original, ids)?)?;
         }
         for block in self.blocks(ids)? {
-            pages.push_block(block)?;
+            let sized = self.block_bytes;
+            let sized = sized.ok_or_else(|| error::config(super::blocks::MISCUT))?;
+            pages.push_block(block, sized)?;
         }
         let history = self
             .history_chunks

@@ -77,6 +77,16 @@ impl Tree {
         Ok(())
     }
 
+    /// Holds the chain to the chunk size a page of blocks names: a volume
+    /// is cut once, so a base, a link and a plan that name two sizes are no
+    /// one volume's map.
+    pub(super) fn sized(&mut self, block_bytes: Option<u64>) -> Result<()> {
+        if block_bytes.is_some_and(|bytes| !self.blocks.sized(bytes)) {
+            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
+        }
+        Ok(())
+    }
+
     /// Lays one chunk of a volume over what the chain named for it, under
     /// the bound an expanded tree is held to.
     pub(super) fn block(&mut self, block: CheckpointBlock) -> Result<()> {
@@ -101,6 +111,7 @@ impl Tree {
             serde_json::from_slice(&body).map_err(af_core::json::Unreadable::from)?;
         let mut entries = contents.entries.into_iter();
         entries.try_for_each(|entry| self.apply(entry))?;
+        self.sized(contents.block_bytes)?;
         let mut blocks = contents.blocks.into_iter();
         blocks.try_for_each(|block| self.block(block))
     }

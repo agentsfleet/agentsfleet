@@ -174,6 +174,19 @@ pub trait Snapshots: Send + Sync {
         self.restore_from(snapshot, source.as_ref()).await
     }
 
+    /// Holds the workspace to chunks of `chunk_bytes` from now on, where the
+    /// engine keeps it as a volume: a workspace first saved at another size
+    /// than this runner's setting keeps the size it was saved with, so its
+    /// chain never mixes two. The next save is then whole. An engine that
+    /// keeps files has no chunk to cut.
+    ///
+    /// # Errors
+    /// The size is none a volume is cut into, or the volume could not be
+    /// cut now.
+    async fn cut_as(&self, _chunk_bytes: u64) -> Result<()> {
+        Ok(())
+    }
+
     /// Drops `snapshot`; a later restore of it is refused.
     ///
     /// # Errors

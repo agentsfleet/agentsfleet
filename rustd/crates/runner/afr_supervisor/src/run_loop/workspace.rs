@@ -95,7 +95,7 @@ impl Run<'_> {
             stop: &stop,
         };
         let cell = OnceLock::new();
-        let (ending, held) = {
+        let (ending, held, lineage) = {
             let slot = AgentSlot::pending();
             let watched = Watched::new(&slot, &cell, &self.interrupt, self.ids.run.as_str());
             let (capture, owner) = super::recovery_boundary::BoundaryOwner::new(
@@ -129,8 +129,8 @@ impl Run<'_> {
                 )
                 .await
             });
-            let ending = owner.beside(self.beside(building, driving, &stop)).await;
-            (watched.judged(ending), slot.held())
+            let (ending, lineage) = owner.beside(self.beside(building, driving, &stop)).await;
+            (watched.judged(ending), slot.held(), lineage)
         };
         self.timeline.waited(held);
         Worked {
@@ -138,7 +138,7 @@ impl Run<'_> {
             kept: cell.into_inner().map(|sandbox| Kept {
                 sandbox,
                 key,
-                recovery: recovery.into_inner(),
+                recovery: recovery.into_inner().map(|state| state.ended_on(lineage)),
             }),
         }
     }

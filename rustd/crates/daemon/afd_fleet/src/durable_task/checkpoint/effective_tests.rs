@@ -167,3 +167,22 @@ fn a_chain_of_files_and_chunks_together_is_refused() -> Result<()> {
     );
     Ok(())
 }
+
+/// A volume is cut once: a chain whose pages name two chunk sizes, or one
+/// no volume is cut into, is refused, and pages of one size are one map.
+#[test]
+fn a_chain_of_two_chunk_sizes_is_refused() -> Result<()> {
+    const MIB: u64 = 1024 * 1024;
+    let mut tree = Tree::default();
+    tree.sized(None)?;
+    tree.sized(Some(MIB))?;
+    tree.block(block(0, 8))?;
+    tree.sized(Some(MIB))?;
+
+    let recut = outcome(tree.sized(Some(8 * MIB)));
+    let miscut = outcome(Tree::default().sized(Some(3 * MIB)));
+
+    let refused = Err(Some(DurableTaskRefusal::CheckpointIncompatible));
+    assert_eq!((recut, miscut), (refused, refused));
+    tree.verify(1, 8)
+}

@@ -287,6 +287,7 @@ async fn scan_pages(
             last_path = Some(entry.path().to_owned());
             tree.apply(entry)?;
         }
+        tree.sized(contents.block_bytes)?;
         for block in contents.blocks {
             // Volume order runs across pages, as path order does.
             if last_block.is_some_and(|last| last >= block.index) {

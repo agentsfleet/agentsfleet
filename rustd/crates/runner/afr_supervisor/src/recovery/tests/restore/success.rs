@@ -21,7 +21,7 @@ async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() ->
     .await?;
     assert_eq!(restored.history.expose(), b"");
     assert_eq!(
-        restored.base_paths,
+        restored.retained.paths,
         ["deleted", "deleted/old", "repo", "repo/kept"]
     );
     assert_restored_files(lander.workspace())?;
@@ -56,9 +56,10 @@ async fn retained_base_inspection_returns_verified_paths_without_restoring_histo
         toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
-    .base_paths(&base)
+    .retained(&base)
     .await?;
-    assert_eq!(paths, ["kept"]);
+    assert_eq!(paths.paths, ["kept"]);
+    assert!(paths.blocks.is_empty(), "a base of files names no chunk");
     let requests = crate::test_support::drain(&mut calls);
     assert_eq!(
         requests.iter().map(|call| call.verb).collect::<Vec<_>>(),

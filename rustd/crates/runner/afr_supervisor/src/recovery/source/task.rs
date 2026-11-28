@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 
 use super::{Custody, Volume, links_inside};
 use crate::recovery::Session;
+use crate::recovery::catalog::{Retained, RetainedBlock};
 use crate::{Result, error};
 
 /// A durable task's restore custody, and what its tree's read found beside
@@ -19,8 +20,8 @@ pub(in crate::recovery) struct TaskReading<'s, 'a> {
     pub(in crate::recovery) session: &'s mut Session<'a>,
     /// The plan's own history objects, once its tree is read.
     pub(in crate::recovery) history: Vec<String>,
-    /// The retained base's paths, once its tree is read.
-    pub(in crate::recovery) base_paths: Vec<String>,
+    /// What the retained base names, once its manifest is read.
+    pub(in crate::recovery) retained: Retained,
 }
 
 impl<'s, 'a> TaskReading<'s, 'a> {
@@ -29,7 +30,11 @@ impl<'s, 'a> TaskReading<'s, 'a> {
         Self {
             session,
             history: Vec::new(),
-            base_paths: Vec::new(),
+            retained: Retained {
+                paths: Vec::new(),
+                blocks: Vec::new(),
+                block_bytes: None,
+            },
         }
     }
 }
@@ -75,11 +80,11 @@ impl TaskReading<'_, '_> {
     /// paths they name. Custody is proved once more after, so a checkpoint
     /// with no chunk to read lands only under a live pin.
     async fn manifests(&mut self) -> Result<(Resolved, Volume)> {
-        let (read, history, base_paths) = self.session.manifest().await?;
+        let (read, history, retained) = self.session.manifest().await?;
         links_inside(&read.tree)?;
         self.session.renew().await?;
         self.history = history;
-        self.base_paths = base_paths;
+        self.retained = retained;
         Ok((read.tree, read.volume))
     }
 }
@@ -92,11 +97,28 @@ pub(in crate::recovery) struct Manifests {
     pub(in crate::recovery) volume: Volume,
 }
 
+impl Manifests {
+    /// What the manifests read so far name: a retained base's paths and
+    /// chunks, read before anything is laid over it.
+    pub(in crate::recovery) fn retained(&self) -> Retained {
+        let blocks = self.volume.blocks.blocks().map(|block| RetainedBlock {
+            index: block.index,
+            size: block.size,
+        });
+        let cut = self.volume.blocks.chunk_bytes();
+        Retained {
+            paths: self.tree.entries().keys().cloned().collect(),
+            blocks: blocks.collect(),
+            block_bytes: cut.map(af_chunk_store::ChunkBytes::get),
+        }
+    }
+}
+
 impl Session<'_> {
     /// The tree the plan resolves to: its retained base, then every link of
     /// its chain, then its own pages, each checked against its root first;
-    /// with the plan's own history objects and the base's paths.
-    async fn manifest(&mut self) -> Result<(Manifests, Vec<String>, Vec<String>)> {
+    /// with the plan's own history objects and what the base names.
+    async fn manifest(&mut self) -> Result<(Manifests, Vec<String>, Retained)> {
         let mut entries = Manifests::default();
         let mut bytes = 0_usize;
         let base = self.plan.base_page_ids.clone();
@@ -113,7 +135,7 @@ impl Session<'_> {
                 return Err(error::config("retained base contains private history"));
             }
         }
-        let base_paths = entries.tree.entries().keys().cloned().collect();
+        let retained = entries.retained();
         // The first manifest of the chain is whole: only what is laid over
         // it counts as the chain a later save weighs against writing whole.
         let over = self.plan.chain.iter().skip(1);
@@ -151,7 +173,7 @@ impl Session<'_> {
                 })
             })
             .ok_or_else(|| error::config("checkpoint expanded size overflow"))?;
-        Ok((entries, history, base_paths))
+        Ok((entries, history, retained))
     }
 
     pub(in crate::recovery) async fn pages(
@@ -201,6 +223,13 @@ impl Session<'_> {
                 }
                 previous = Some(entry.path().to_owned());
                 entries.tree.apply(entry)?;
+            }
+            // A chain is cut one way, base and every link alike.
+            if page
+                .block_bytes
+                .is_some_and(|bytes| !entries.volume.blocks.sized(bytes))
+            {
+                return Err(error::config(crate::recovery::catalog::MISCUT));
             }
             for block in page.blocks {
                 // Volume order runs across a manifest's pages.

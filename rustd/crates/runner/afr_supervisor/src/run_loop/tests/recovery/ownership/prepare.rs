@@ -28,7 +28,7 @@ async fn a_fresh_api_durable_task_takes_no_file_permit_and_restores_nothing() ->
         .ok_or_else(|| error::config("recovery owner missing"))?;
     assert!(state.history.is_none());
     assert!(state.base.is_none());
-    assert_eq!(state.base_paths, Vec::<String>::new());
+    assert_eq!(state.retained, Retained::default());
     assert_eq!(
         engine.parked.load(Ordering::SeqCst),
         0,
@@ -69,7 +69,7 @@ async fn a_durable_workspace_without_a_native_durable_task_never_parks() -> Resu
 
 /// A native owner whose plan retains an already committed base of one empty
 /// page, the shape a fresh pull-request checkout's first capture answers.
-fn retained(call: &Call) -> Option<Answer> {
+pub(super) fn retained(call: &Call) -> Option<Answer> {
     let retained = || {
         let mut plan = fixture::plan()?;
         plan.mode = CheckpointMode::RetainBase;
@@ -143,7 +143,10 @@ async fn a_fresh_pull_request_retains_its_checkout_as_the_base_before_the_model_
         .ok_or_else(|| error::config("the checkout was not retained"))?;
     assert_eq!(base.checkpoint_id, ID);
     assert_eq!(base.mode, CheckpointMode::RetainBase);
-    assert!(state.base_paths.is_empty(), "the retained page is empty");
+    assert!(
+        state.retained.paths.is_empty(),
+        "the retained page is empty"
+    );
     assert_eq!(
         engine.parked.load(Ordering::SeqCst),
         0,

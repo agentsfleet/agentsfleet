@@ -131,7 +131,13 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
         )
     }
 
-    pub(super) async fn beside(mut self, work: impl Future<Output = Ending> + Send) -> Ending {
+    /// Serves the run's saves beside `work` until it ends: how it ended, and
+    /// the lineage of the task's last committed save, which its final
+    /// checkpoint is a delta on.
+    pub(super) async fn beside(
+        mut self,
+        work: impl Future<Output = Ending> + Send,
+    ) -> (Ending, Option<crate::recovery::Lineage>) {
         tokio::pin!(work);
         let ending = loop {
             tokio::select! {
@@ -155,7 +161,8 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
                 .reply
                 .send(Ok(RecoverySave::Skipped(RecoverySkip::Unavailable)));
         }
-        ending
+        self.resume();
+        (ending, self.lineage)
     }
 
     /// Quiesces under the pause and answers the run, then publishes beside it;

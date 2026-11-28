@@ -15,8 +15,10 @@ pub(in crate::run_loop) enum Refusal {
 pub(in crate::run_loop) struct Archive {
     pub(super) refusal: Refusal,
     pub(in crate::run_loop) plan: Option<CheckpointPlan>,
-    pub(super) page: Option<CheckpointPage>,
+    pub(in crate::run_loop) page: Option<CheckpointPage>,
     pub(super) descriptors: Vec<CheckpointPlaintext>,
+    /// The chunks of a volume the next plan resolves to; none for files.
+    pub(in crate::run_loop) chunks: u32,
     pub(super) decision: Option<String>,
     pub(in crate::run_loop) calls: Vec<(String, Value)>,
 }
@@ -27,6 +29,7 @@ impl Archive {
             plan: None,
             page: None,
             descriptors: vec![],
+            chunks: 0,
             decision: None,
             calls: vec![],
         }
@@ -81,7 +84,7 @@ impl Archive {
         assert_eq!(input.durable_task.durable_task_id, ID);
         assert_eq!(input.durable_task.generation, 7);
         assert_eq!(input.page_count, 1);
-        assert_eq!(input.entry_count, 0);
+        assert_eq!(input.entry_count, self.chunks);
         assert!(input.upload_budget_bytes > 16);
         let plan = fixture::plan(&input);
         let response = serde_json::to_value(&plan).unwrap();
@@ -91,9 +94,12 @@ impl Archive {
     fn registered(&mut self, body: Value) -> Value {
         let input: CheckpointObjectsInput = serde_json::from_value(body).unwrap();
         assert_eq!(input.pin_id, ID);
-        assert_eq!(input.objects.len(), 1);
-        assert_eq!(input.objects.first().unwrap().kind, "history");
-        assert!(input.objects.first().unwrap().size > 0);
+        let history = input
+            .objects
+            .iter()
+            .filter(|object| object.kind == "history");
+        assert_eq!(history.count(), 1);
+        assert!(input.objects.iter().all(|object| object.size > 0));
         self.descriptors = input.objects.clone();
         let items = input
             .objects
@@ -139,7 +145,8 @@ impl Archive {
             input.manifest_root,
             af_crypto::checkpoint_digest::manifest_root([(PAGE, page_digest.as_str())])
         );
-        let history = self.descriptors.first().unwrap();
+        let mut history = self.descriptors.iter();
+        let history = history.find(|object| object.kind == "history").unwrap();
         assert_eq!(
             input.history_digest,
             af_crypto::checkpoint_digest::history_root([(

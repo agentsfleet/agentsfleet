@@ -117,7 +117,11 @@ impl TurnReading<'_, '_, '_> {
             if position > 0 {
                 volume.pages += ids.len();
             }
-            let (entries, blocks) = self.session.manifest(&ids, root).await?;
+            let (entries, blocks, sizes) = self.session.manifest(&ids, root).await?;
+            // A chain is cut one way, its whole manifest and every delta.
+            if !sizes.into_iter().all(|bytes| volume.blocks.sized(bytes)) {
+                return Err(error::config(crate::recovery::catalog::MISCUT));
+            }
             for entry in entries {
                 if position == 0 && matches!(entry, CheckpointEntry::Remove { .. }) {
                     return Err(error::config("turn manifest is not a full snapshot"));
@@ -136,19 +140,20 @@ impl TurnReading<'_, '_, '_> {
 }
 
 impl TurnSession<'_, '_> {
-    /// One manifest's entries in path order and its blocks in volume order,
-    /// checked against `digest`.
+    /// One manifest's entries in path order, its blocks in volume order and
+    /// the chunk size each page of blocks names, checked against `digest`.
     async fn manifest(
         &mut self,
         pages: &[CheckpointOperationId],
         digest: &str,
-    ) -> Result<(Vec<CheckpointEntry>, Vec<CheckpointBlock>)> {
+    ) -> Result<(Vec<CheckpointEntry>, Vec<CheckpointBlock>, Vec<u64>)> {
         if pages.is_empty() {
             return Err(error::config("file recovery has no complete manifest"));
         }
         let mut digests = Vec::with_capacity(pages.len());
         let mut entries = Vec::new();
         let mut blocks: Vec<CheckpointBlock> = Vec::new();
+        let mut sizes = Vec::new();
         let mut previous = String::new();
         for (number, id) in pages.iter().enumerate() {
             self.renew().await?;
@@ -174,6 +179,7 @@ impl TurnSession<'_, '_> {
             ));
             ordered(&mut previous, &page.entries)?;
             entries.extend(page.entries);
+            sizes.extend(page.block_bytes);
             for block in page.blocks {
                 // Volume order runs across a manifest's pages.
                 if blocks.last().is_some_and(|last| last.index >= block.index) {
@@ -192,7 +198,7 @@ impl TurnSession<'_, '_> {
                 "turn manifest differs from the assigned root",
             ));
         }
-        Ok((entries, blocks))
+        Ok((entries, blocks, sizes))
     }
 }
 

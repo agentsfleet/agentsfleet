@@ -1,8 +1,8 @@
-//! A volume served as a userspace block device (ublk): the device a
-//! monitor opens, and the handle that stops it.
+//! A disk served as a userspace block device (ublk): the device a monitor
+//! opens, and the handle that stops it.
 //!
 //! ```text
-//!   add(volume)      a keeper thread serves it ─► /dev/ublkbN shows
+//!   add(disk)        a keeper thread serves it ─► /dev/ublkbN shows
 //!   settle           the host writes back its cache of the device
 //!   forget_cached    the host writes back and drops that cache
 //!   remove / drop    write-back ─► STOP_DEV ─► the keeper deletes the device
@@ -25,8 +25,10 @@ use std::time::Duration;
 use libublk::ctrl::UblkCtrl;
 
 use self::keeper::Serving;
+use crate::disk::DiskBackend;
 use crate::error::{Result, detached, device as device_refused};
-use crate::{HostCache, Volume};
+use crate::layer::{DeviceNode, Served};
+use crate::workspace::HostCache;
 
 mod keeper;
 mod leftover;
@@ -34,7 +36,7 @@ mod queue;
 #[cfg(feature = "test-util")]
 pub mod testing;
 
-pub use self::leftover::delete_leftovers;
+pub(super) use self::leftover::delete_leftovers;
 
 /// The name the keeper's thread carries.
 const KEEPER_THREAD: &str = "volume-keeper";
@@ -59,29 +61,29 @@ struct Shared {
     recovered: AtomicU64,
 }
 
-/// One volume served as `/dev/ublkbN`.
+/// One disk served as `/dev/ublkbN`.
 #[derive(Debug)]
-pub struct Device {
+pub(super) struct Device {
     id: u32,
     path: PathBuf,
-    numbers: (u32, u32),
+    node: DeviceNode,
     shared: Arc<Shared>,
     keeper: Option<JoinHandle<()>>,
 }
 
 impl Device {
-    /// Serves `volume` as a new block device, recorded as serving `owner`,
+    /// Serves `disk` as a new block device, recorded as serving `owner`,
     /// and returns once the kernel shows it. A server that ends under it is
     /// attached again, waiting at most `within` for the driver to let the
     /// old one go.
     ///
     /// # Errors
     /// The driver refused the device, its queue or its start.
-    pub fn add(volume: Arc<Volume>, owner: &str, within: Duration) -> Result<Self> {
+    pub(super) fn add(disk: Arc<dyn DiskBackend>, owner: &str, within: Duration) -> Result<Self> {
         let shared = Arc::new(Shared::default());
         let (started, starting) = mpsc::channel();
         let serving = Serving {
-            volume,
+            disk,
             shared: Arc::clone(&shared),
             owner: owner.to_owned(),
             within,
@@ -101,33 +103,49 @@ impl Device {
         Ok(Self {
             id,
             path,
-            numbers: (libc::major(node), libc::minor(node)),
+            node: DeviceNode {
+                major: libc::major(node),
+                minor: libc::minor(node),
+            },
             shared,
             keeper: Some(keeper),
         })
     }
 
-    /// The device's major and minor numbers, which a jail's node is made
-    /// with.
-    #[must_use]
-    pub const fn numbers(&self) -> (u32, u32) {
-        self.numbers
+    fn stop(&mut self) -> Result<()> {
+        let Some(keeper) = self.keeper.take() else {
+            return Ok(());
+        };
+        // A device no server answers is gone already, its keeper with it.
+        if !self.serving() {
+            return Ok(());
+        }
+        // What the monitor wrote and the host still holds reaches the
+        // disk before its device goes: a parked sandbox's disk is whole.
+        // Until then a server that ends is still attached again. A
+        // write-back that fails is told once the device is stopped.
+        let settled = written_back(&self.path);
+        self.shared.removing.store(true, Ordering::Release);
+        UblkCtrl::new_simple(number(self.id))
+            .and_then(|control| control.kill_dev())
+            .map_err(device_refused("stop"))?;
+        let _ended = keeper.join();
+        settled
+    }
+}
+
+#[async_trait::async_trait]
+impl Served for Device {
+    fn node(&self) -> DeviceNode {
+        self.node
     }
 
-    /// Whether a server still answers it: false once one ended and could
-    /// not be attached again.
-    #[must_use]
-    pub fn serving(&self) -> bool {
+    fn serving(&self) -> bool {
         !self.shared.detached.load(Ordering::Acquire)
     }
 
-    /// Writes back and drops the host's own cache of the device, so the
-    /// next read of it reaches the volume: what a rewind is followed by.
     /// Off the runtime's threads, since the write-back waits on the queue.
-    ///
-    /// # Errors
-    /// The device could not be opened, or the kernel refused.
-    pub async fn forget_cached(&self) -> Result<()> {
+    async fn forget_cached(&self) -> Result<()> {
         let path = self.path.clone();
         let dropped = tokio::task::spawn_blocking(move || {
             let node = std::fs::File::open(path)?;
@@ -144,33 +162,8 @@ impl Device {
         Ok(dropped.await.map_err(std::io::Error::other)??)
     }
 
-    /// Stops the server and deletes the device.
-    ///
-    /// # Errors
-    /// The driver refused the stop; the keeper still deletes what it can.
-    pub fn remove(mut self) -> Result<()> {
+    fn remove(mut self: Box<Self>) -> Result<()> {
         self.stop()
-    }
-
-    fn stop(&mut self) -> Result<()> {
-        let Some(keeper) = self.keeper.take() else {
-            return Ok(());
-        };
-        // A device no server answers is gone already, its keeper with it.
-        if !self.serving() {
-            return Ok(());
-        }
-        // What the monitor wrote and the host still holds reaches the
-        // volume before its device goes: a parked sandbox's disk is whole.
-        // Until then a server that ends is still attached again. A
-        // write-back that fails is told once the device is stopped.
-        let settled = written_back(&self.path);
-        self.shared.removing.store(true, Ordering::Release);
-        UblkCtrl::new_simple(number(self.id))
-            .and_then(|control| control.kill_dev())
-            .map_err(device_refused("stop"))?;
-        let _ended = keeper.join();
-        settled
     }
 }
 
@@ -190,7 +183,7 @@ fn written_back(path: &Path) -> Result<()> {
 }
 
 impl Drop for Device {
-    /// A device dropped without [`Device::remove`] is removed all the same.
+    /// A device dropped without [`Served::remove`] is removed all the same.
     fn drop(&mut self) {
         if let Err(failure) = self.stop() {
             let (error_code, event) = (failure.code().as_str(), EVENT_REMOVE_FAILED);

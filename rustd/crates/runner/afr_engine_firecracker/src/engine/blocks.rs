@@ -24,7 +24,7 @@ use af_chunk_store::{BlockMap, ChunkSource, ChunkStore};
 use af_core::id::Uuid7;
 use afr_engine::error::snapshot_refused;
 use afr_engine::{Result, Sandbox as _, SnapshotRef, SnapshotRefusal};
-use afr_volume::{Device, Staged};
+use afr_volume::{Served, Staged};
 
 use super::vm::Vm;
 
@@ -139,9 +139,9 @@ impl Vm {
         Ok(device.forget_cached().await?)
     }
 
-    /// The block device this boot serves the volume as.
-    pub(super) fn device(&self) -> Result<&Device> {
-        let device = self.parts.device.as_ref();
+    /// The drive this boot serves the volume as.
+    pub(super) fn device(&self) -> Result<&dyn Served> {
+        let device = self.parts.device.as_deref();
         device.ok_or_else(|| afr_engine::error::unconfined(NO_DEVICE))
     }
 }

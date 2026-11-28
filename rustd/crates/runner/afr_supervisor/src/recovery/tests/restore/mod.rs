@@ -212,7 +212,7 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
     };
     let restored = restore.run(None).await?;
     assert_eq!(restored.history.expose(), b"");
-    assert_eq!(restored.base_paths.len(), 0);
+    assert_eq!(restored.retained.paths.len(), 0);
     assert_eq!(
         phases(&drain(&mut calls).await).last().map(String::as_str),
         Some("restored")

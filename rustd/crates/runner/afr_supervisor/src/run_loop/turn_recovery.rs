@@ -53,7 +53,7 @@ impl Run<'_> {
             history: None,
             turn,
             base: None,
-            base_paths: Vec::new(),
+            retained: crate::recovery::Retained::default(),
             restored,
         });
         Ok(())

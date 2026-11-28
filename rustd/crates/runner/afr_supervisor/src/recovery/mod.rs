@@ -35,6 +35,9 @@ mod uploads;
 
 pub(crate) use admission::RecoveryResources;
 pub(super) use capture::Capture;
+pub(crate) use catalog::Retained;
+#[cfg(test)]
+pub(crate) use catalog::RetainedBlock;
 pub(crate) use lineage::Lineage;
 pub(super) use restore::Restore;
 pub(crate) use source::Landing;

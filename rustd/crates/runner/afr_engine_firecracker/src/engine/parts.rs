@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use af_core::error_code::{Coded as _, Logged};
 use afr_cgroup::RunCgroup;
 use afr_firewall::{GuestNamespace, HostScope};
-use afr_volume::Device;
+use afr_volume::Served;
 use tokio::process::Child;
 
 use super::Kept;
@@ -28,8 +28,8 @@ pub(crate) struct Parts {
     pub(super) reservation: Option<Reservation>,
     pub(super) jail: Option<JailId>,
     pub(super) lock: Option<ImageLock>,
-    /// The block device the workspace's volume is served as for this boot.
-    pub(super) device: Option<Device>,
+    /// The drive the workspace's volume is served as for this boot.
+    pub(super) device: Option<Box<dyn Served>>,
     pub(super) namespace: Option<GuestNamespace>,
     pub(super) scope: Option<HostScope>,
     pub(super) cgroup: Option<RunCgroup>,
@@ -85,7 +85,7 @@ impl Parts {
         // After the monitor, which held it open: the device goes with the
         // boot, and the volume it served stays for the next one.
         let device = self.device.take();
-        let removed = tokio::task::spawn_blocking(move || device.map(Device::remove)).await;
+        let removed = tokio::task::spawn_blocking(move || device.map(Served::remove)).await;
         if let Ok(Some(Err(error))) = removed {
             logged(kept, &error.into());
         }

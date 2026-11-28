@@ -18,7 +18,6 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use af_chunk_store::BLOCK_BYTES;
 use af_core::id::Uuid7;
 use zeroize::Zeroizing;
 
@@ -34,6 +33,8 @@ pub struct Quiesce {
     ticket: Ticket,
     parent: Option<Uuid7>,
     chunks: Vec<u64>,
+    /// How long each chunk was when the switch fixed them.
+    chunk_bytes: u64,
 }
 
 /// A quiesce's number and whether it fixed the whole volume: what a chunk's
@@ -63,7 +64,13 @@ impl Quiesce {
     pub fn bytes(&self) -> u64 {
         u64::try_from(self.chunks.len())
             .unwrap_or(u64::MAX)
-            .saturating_mul(BLOCK_BYTES)
+            .saturating_mul(self.chunk_bytes)
+    }
+
+    /// How long each chunk it fixed is, the volume's last aside.
+    #[must_use]
+    pub const fn chunk_bytes(&self) -> u64 {
+        self.chunk_bytes
     }
 
     /// What a chunk's read names it by.
@@ -126,7 +133,7 @@ impl Volume {
         if state.held.is_some() {
             return Err(held());
         }
-        let aside = Cache::empty(aside, state.cache.bytes())?;
+        let aside = Cache::empty(aside, state.cache.bytes(), state.cache.chunk_size())?;
         let chunks = state.cache.chunks();
         let delta = parent.filter(|parent| state.base.as_ref() == Some(*parent));
         let taken = state.written.take();
@@ -143,6 +150,7 @@ impl Volume {
             },
             parent: delta.cloned(),
             chunks: fixed.each().collect(),
+            chunk_bytes: state.cache.chunk_bytes(),
         };
         state.held = Some(Held {
             number: state.quiesces,

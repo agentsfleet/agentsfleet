@@ -3,7 +3,7 @@
 //! lists.
 
 use super::Lineage;
-use crate::recovery::catalog::Catalog;
+use crate::recovery::catalog::{Catalog, Retained};
 use crate::recovery::tree::{ChangeSource, Tree};
 use crate::recovery::{Object, uploads};
 use af_chunk_store::{Change, Resolved};
@@ -82,7 +82,14 @@ pub(super) async fn catalog(
 ) -> Checked<Catalog> {
     let history = Zeroizing::new(Vec::new());
     let stop = CancellationToken::new();
-    Ok(Catalog::read(Some(source), history, (Vec::new(), lineage), ceiling, &stop).await?)
+    Ok(Catalog::read(
+        Some(source),
+        history,
+        (Retained::default(), lineage),
+        ceiling,
+        &stop,
+    )
+    .await?)
 }
 
 /// One object per distinct chunk across `catalogs`, as the daemon answers.
@@ -226,9 +233,12 @@ async fn a_chain_whose_deltas_outgrow_a_full_manifest_writes_a_full_one() -> Che
 
 /// The daemon end of a save that holds bytes for every chunk `known` names.
 #[derive(Default)]
-struct Bucket {
+pub(in crate::recovery) struct Bucket {
     known: BTreeSet<String>,
     uploaded: usize,
+    /// Each uploaded chunk's length, once its bytes matched what was
+    /// registered for it.
+    pub(in crate::recovery) matched: Vec<usize>,
 }
 
 impl uploads::Publisher for Bucket {
@@ -248,6 +258,11 @@ impl uploads::Publisher for Bucket {
         pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
     ) -> impl Future<Output = crate::Result<Vec<String>>> {
         self.uploaded += pending.len();
+        let registered = pending
+            .iter()
+            .filter(|(object, bytes)| af_core::etag::sha256_hex(bytes) == object.plaintext.sha256);
+        self.matched
+            .extend(registered.map(|(_, bytes)| bytes.len()));
         let accepted = pending
             .into_iter()
             .map(|(object, _)| object.object_id.clone());

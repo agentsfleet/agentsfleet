@@ -78,7 +78,7 @@ fn refuses_without_the_driver() -> Result<(), Failed> {
         .arg("mount --bind \"$1\" \"$2\" && exec \"$3\" --list")
         .arg("sh")
         .arg(hiding.path())
-        .arg(afr_volume::CONTROL_PATH)
+        .arg(afr_volume::layer::ublk::CONTROL_PATH)
         .arg(std::env::current_exe()?)
         .output()?;
     let said = String::from_utf8_lossy(&refused.stderr);

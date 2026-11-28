@@ -123,9 +123,40 @@ async fn a_publication_refuses_what_it_cannot_place() {
 }
 
 fn block(index: u64, bytes: &[u8]) -> Change {
+    cut(index, bytes, crate::BLOCK_BYTES)
+}
+
+/// Chunk `index` of a volume cut into chunks of `chunk_bytes`.
+fn cut(index: u64, bytes: &[u8], chunk_bytes: u64) -> Change {
     Change::Chunk {
-        key: ChunkKey::Block { index },
+        key: ChunkKey::Block { index, chunk_bytes },
         bytes: Zeroizing::new(bytes.to_vec()),
+    }
+}
+
+/// A volume is published at the size it was cut into, and its map says so;
+/// a chunk of another size, in the save or in a delta over it, and a size
+/// no volume is cut into, are refused.
+#[tokio::test]
+async fn a_volume_is_published_at_the_one_size_it_was_cut_into() {
+    let store = MemoryStore::default();
+    let mebibyte = 1024 * 1024;
+    let (full, _) = published(&store, None, vec![cut(0, b"zero", mebibyte)]).await;
+
+    let saved = store.blocks(&full).await.unwrap();
+    assert_eq!(saved.map.chunk_bytes().get(), mebibyte);
+    for (parent, miscut) in [
+        (Some(&full), vec![block(1, b"one")]),
+        (None, vec![cut(0, b"zero", mebibyte), block(1, b"one")]),
+        (None, vec![cut(0, b"zero", 3 * mebibyte)]),
+    ] {
+        let id = fresh();
+        let mut publication = store.publish(&id, parent).await.unwrap();
+        let mut added = Ok(());
+        for change in miscut {
+            added = added.and(publication.add(change).await);
+        }
+        assert!(added.is_err());
     }
 }
 

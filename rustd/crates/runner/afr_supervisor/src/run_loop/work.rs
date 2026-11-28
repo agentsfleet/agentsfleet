@@ -175,6 +175,7 @@ impl Run<'_> {
                     &capture,
                 ))
                 .await
+                .0
                 .into()
         }
     }

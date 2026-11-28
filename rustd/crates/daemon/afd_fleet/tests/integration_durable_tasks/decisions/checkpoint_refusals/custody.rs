@@ -236,9 +236,11 @@ async fn reader(
         .expect("a reader pin renews");
     assert_eq!(renewed.id, pin.id);
     assert_eq!(renewed.resource_version, pin.resource_version + 1);
-    assert_eq!(
-        renewed.operation_deadline, pin.operation_deadline,
-        "a renewed reader keeps its restore deadline"
+    assert!(
+        renewed.operation_deadline > pin.operation_deadline
+            && renewed.operation_deadline == renewed.expires_at,
+        "a renewed reader's restore deadline moves with its pin: a volume \
+         reads its generation for as long as it is its origin"
     );
     relabel(case, &pin.id, "auditor").await;
     refused(

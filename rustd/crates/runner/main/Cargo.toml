@@ -51,6 +51,10 @@ test-util = [
 
 [dependencies]
 af_config.workspace = true
+# The chunk size the `[volume]` section cuts a new workspace's volume into.
+af_chunk_store.workspace = true
+# The block layer the `[volume]` section names.
+afr_volume.workspace = true
 # The KVM reading `probe` judges a host by.
 af_wire.workspace = true
 garde.workspace = true

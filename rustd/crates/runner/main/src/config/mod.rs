@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 mod firecracker;
 mod tuning;
+mod volume;
 
 use self::tuning::{
     DaemonTuning, EgressTuning, GuestTuning, ProviderTuning, SandboxTuning, TelemetryTuning,
@@ -42,6 +43,8 @@ struct Profile {
     telemetry: TelemetryTuning,
     #[garde(dive)]
     firecracker: firecracker::FirecrackerSection,
+    #[garde(dive)]
+    volume: volume::VolumeSection,
 }
 
 pub(super) struct Settings {
@@ -80,7 +83,9 @@ pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
         tuning: tuning::supervisor(&profile.sandbox, &profile.provider, &profile.daemon),
         #[cfg(all(debug_assertions, feature = "unsandboxed"))]
         sizes,
-        firecracker: profile.firecracker.tuning(&profile.sandbox, sizes),
+        firecracker: profile
+            .firecracker
+            .tuning(&profile.sandbox, sizes, profile.volume.tuning()),
         warm_pool: profile.firecracker.warm_pool(),
         run_limits: profile.tools.run_limits(sizes),
         egress: profile.egress.limits(),

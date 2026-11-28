@@ -17,7 +17,7 @@ use afr_engine::{
     Overcommitted, Result, Root, Sandbox, SandboxSpec, Sweep, Swept,
 };
 use afr_image::{HostTools, Toolbox};
-use afr_volume::Volume;
+use afr_volume::{BlockLayer, Volume};
 
 use crate::admission::{Admission, MEMINFO_PATH, disk_free, mem_available};
 use crate::capabilities::CAPABILITIES;
@@ -75,6 +75,9 @@ pub(crate) struct Shared {
     pub(crate) config: FirecrackerConfig,
     pub(crate) jails: Arc<JailIds>,
     pub(crate) admission: Admission,
+    /// The block layer every workspace's volume is served through: the one
+    /// the runner's file names.
+    pub(crate) layer: Arc<dyn BlockLayer>,
     /// The SHA-256 of the initial file system every guest boots its agent
     /// from, read on the first build.
     guest_agent: OnceLock<Box<str>>,
@@ -117,9 +120,15 @@ impl FirecrackerEngine {
         // Before the sweep: a directory another engine holds is its live
         // sandboxes', never leftovers.
         let state = StateLock::take(&config.state_dir)?;
+        let layer = afr_volume::layer(config.tuning.volume.layer);
         // Before the bound: a leftover's monitor and image hold memory and
         // disk no sandbox of this engine will.
-        let _logged = crate::sweep::sweep(Sweep::Leftovers, &config.state_dir, &config.cgroup_root);
+        let _logged = crate::sweep::sweep(
+            Sweep::Leftovers,
+            &config.state_dir,
+            &config.cgroup_root,
+            &*layer,
+        );
         let available = Available {
             memory: mem_available(Path::new(MEMINFO_PATH))?,
             disk: disk_free(&config.state_dir)?,
@@ -130,6 +139,7 @@ impl FirecrackerEngine {
                 config,
                 jails,
                 admission,
+                layer,
                 guest_agent: OnceLock::new(),
                 _state: state,
             }),
@@ -144,7 +154,8 @@ impl FirecrackerEngine {
 
     fn swept(&self, scope: Sweep<'_>) -> Swept {
         let config = &self.shared.config;
-        crate::sweep::sweep(scope, &config.state_dir, &config.cgroup_root)
+        let layer = &*self.shared.layer;
+        crate::sweep::sweep(scope, &config.state_dir, &config.cgroup_root, layer)
     }
 
     /// Makes sandbox `spec.id`'s directory and workspace image, then boots it.
@@ -188,13 +199,16 @@ impl FirecrackerEngine {
     /// What sandbox `spec.id` keeps across a park, its pieces under `layout`.
     async fn kept(&self, spec: SandboxSpec<'_>, layout: &Layout) -> Result<Kept> {
         let store = spec.store.map(Arc::clone);
+        // A new workspace's volume is cut as the runner's file says; a
+        // restore then cuts it as its generation was saved.
+        let chunk = self.shared.config.tuning.volume.chunk_bytes;
         Ok(Kept {
             id: spec.id.clone(),
             granted: spec.granted,
             environment: self.environment().await?,
             plan: Plan::from(spec.egress),
             layout: layout.clone(),
-            volume: Arc::new(Volume::open(&layout.image())?),
+            volume: Arc::new(Volume::open(&layout.image(), chunk)?),
             files: FileSnapshots::new(store.clone(), layout.dir().to_owned()),
             blocks: BlockSnapshots::new(store),
         })

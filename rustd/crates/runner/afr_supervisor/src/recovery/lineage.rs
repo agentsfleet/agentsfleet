@@ -60,6 +60,8 @@ pub(crate) struct View {
     file_chunks: BTreeMap<String, Vec<String>>,
     /// The chunks of a volume, when the generation is one's map.
     blocks: BTreeMap<u64, String>,
+    /// How long each chunk of that volume is.
+    block_bytes: Option<u64>,
     descriptors: BTreeMap<String, CheckpointPlaintext>,
 }
 
@@ -81,6 +83,7 @@ impl View {
             entries: catalog.entries.clone(),
             file_chunks: catalog.file_chunks.clone(),
             blocks: catalog.block_chunks.clone(),
+            block_bytes: catalog.block_bytes,
             descriptors,
         }
     }
@@ -88,7 +91,10 @@ impl View {
     /// The view of a volume's generation the daemon holds: each chunk its
     /// chain names, by the content its block records.
     pub(super) fn of_blocks(resolved: &ResolvedBlocks) -> Self {
-        let mut view = Self::default();
+        let mut view = Self {
+            block_bytes: resolved.chunk_bytes().map(af_chunk_store::ChunkBytes::get),
+            ..Self::default()
+        };
         for block in resolved.blocks() {
             let descriptor = CheckpointPlaintext {
                 sha256: block.sha256.clone(),
@@ -147,6 +153,13 @@ impl View {
             view.file_chunks.insert(path.clone(), keys.clone());
         }
         view.entries = entries;
+        // A chain is cut one way: a delta of another size is no delta on it.
+        view.block_bytes = match (self.block_bytes, delta.block_bytes) {
+            (Some(kept), Some(written)) if kept != written => {
+                return Err(crate::error::config(super::catalog::MISCUT));
+            }
+            (kept, written) => written.or(kept),
+        };
         // A delta's chunk replaces its parent's at the same place.
         let kept = self.blocks.iter().map(|placed| (placed, Some(self)));
         let written = delta.block_chunks.iter().map(|placed| (placed, None));
@@ -177,7 +190,7 @@ impl Catalog {
         mut self,
         lineage: &Lineage,
         history: Zeroizing<Vec<u8>>,
-        base_paths: Vec<String>,
+        retained: super::catalog::Retained,
         ceiling: usize,
     ) -> Result<Self> {
         let view = lineage.view.applied(&self)?;
@@ -188,21 +201,22 @@ impl Catalog {
             .collect();
         let mut full = Self::of_files(view.entries.clone(), view.file_chunks.clone(), chunks);
         full.block_chunks.clone_from(&view.blocks);
-        let full = full.finish(history.clone(), base_paths, ceiling)?;
+        full.block_bytes = view.block_bytes;
+        let full = full.finish(history.clone(), retained, ceiling)?;
         let full_pages = full.pages(None, ceiling)?.len();
         self.add_history(history)?;
         let delta_pages = self.pages(None, ceiling)?.len();
         let chain_pages = lineage.delta_pages + delta_pages;
-        let mut chosen = if chain_pages > full_pages {
-            full
-        } else {
-            self.parent = Some(lineage.head.clone());
-            self.chain_pages = chain_pages;
-            self
-        };
-        chosen.view = view;
-        chosen.count()?;
-        Ok(chosen)
+        // The whole tree keeps the view its own completion made, which
+        // names what covers the base as well.
+        if chain_pages > full_pages {
+            return Ok(full);
+        }
+        self.parent = Some(lineage.head.clone());
+        self.chain_pages = chain_pages;
+        self.view = view;
+        self.count()?;
+        Ok(self)
     }
 
     /// The tree this save resolves to, once the daemon committed it as `head`.
@@ -217,7 +231,7 @@ impl Catalog {
 
 #[cfg(test)]
 #[path = "lineage_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "lineage_walk_tests.rs"]

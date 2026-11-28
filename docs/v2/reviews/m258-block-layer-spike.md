@@ -317,6 +317,54 @@ This kernel's driver lacks the features rublk lists after `ZONED`: `USER_RECOVER
 
 Every way showed `discard_max_bytes 0` on `vdb` in the guest (`/sys/block/vdb/queue/discard_max_bytes`). So blocks the guest frees stay allocated in the sparse file. Firecracker 1.18's drive page refers to a discard setting, `block-discard.md`, which this spike did not turn on.
 
+## Checked on the build, Nov 28, 2026
+
+These three were read on `zombie-dev-worker-ant` from the kernel lane's own microVM, with `afr_volume` serving the workspace drive through ublk at 8 MiB chunks. Everything lived under `/root/m258` again.
+
+### Discard is not offered to the guest
+
+A lane guest on Firecracker 1.18.0 printed these for its workspace drive:
+
+```
+discard_max_bytes=0
+discard_granularity=0
+discard_max_hw_bytes=0
+write_zeroes_max_bytes=0
+logical_block_size=512
+physical_block_size=4096
+```
+
+So the guest issues no discard and no `fstrim` reaches the volume. `afr_volume` therefore builds none: `Request::Discard` is in the disk seam and the volume refuses it.
+
+Firecracker 1.18.0 can offer it. Its `BlockDeviceConfig` carries a `discard` field, and the binary holds the refusals "Discard is not supported with the async IO engine." and "Discard is not supported with read-only drives." (`strings firecracker`). Turning it on needs four changes:
+
+1. The workspace drive's machine configuration sets `discard`, on the synchronous engine the drive already uses.
+2. The ublk device advertises discard and write-zeroes limits. libublk 0.4.8's `set_default_params` sets `UBLK_PARAM_TYPE_BASIC` alone (`src/io.rs:1071-1089`), so the queue would add `UBLK_PARAM_TYPE_DISCARD` and answer `UBLK_IO_OP_DISCARD` and `UBLK_IO_OP_WRITE_ZEROES`.
+3. The volume frees a discarded chunk in its cache and marks it written, so the next delta names it as zeros. A delta cannot leave a chunk out: the restore would read the parent's bytes there.
+4. The guest mounts the workspace with `discard`, or runs `fstrim` before a save.
+
+### A restored guest reads before its last chunk arrives, at 8 MiB
+
+`test_a_restored_guest_reads_before_every_chunk_is_fetched` passed on the lane: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 14.61s`.
+
+### The monitor task the host logged as blocked
+
+The dev host logged a `firecracker` task blocked for over 362 seconds during §5's work. The cause is recorded where it was fixed, in `afr_volume/src/layer/ublk/device/queue.rs`. A queue that ended for any reason but the driver taking it down was dropped with commands still in flight. Dropping the queue unregisters its ring's files, and this kernel waits for a ring's commands before it lets the files go, so the drop never returned and the server never came back. The monitor's `fsync` then waited on writeback that no server answered, and that wait takes no signal.
+
+The queue now closes its ring first. The driver takes the commands back and holds the device for the next server, and the queue's drop returns. Dimension 5.9's trial, which stalls a server past the guest's timeout and checks that no task stays in uninterruptible sleep, is not written yet.
+
+### The host after this run
+
+`modprobe ublk_drv` ran at 07:08 AM and `rmmod ublk_drv` at 07:50 AM, UTC by the host's clock, with return code 0. `rm -rf --one-file-system /root/m258` removed the builder tree, the clone and the lane's state. The lane ran inside bubblewrap with a network namespace and a `/run` of its own, so nothing was made outside that directory.
+
+| Check | Before | After | Source |
+|---|---|---|---|
+| Used on `/`, KiB | 9,161,108 | 9,161,108 | `df -k /` |
+| Runner service | `active`, `MainPID=505404`, `NRestarts=0`, active since Nov 26, 2026 | the same | `systemctl show agentsfleet-runner -p MainPID -p NRestarts -p ActiveState -p ActiveEnterTimestamp` |
+| Loaded modules, mounts, network links, `/dev`, `/run` | recorded | no difference | `diff` on `lsmod \| sort`, `/proc/mounts`, `ip -br link`, `ls /dev` and `ls /run` |
+
+The full kernel lane ran once on this host: `test result: FAILED. 81 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.32s`. The one failure is `test_toolbox_build_is_reproducible`, whose second build could not resolve `github.com` from the lane's own network namespace; every Firecracker, snapshot, volume and supervisor trial passed.
+
 ## Not measured
 
 - A read that fetches from Cloudflare R2. Every server here served a local file.

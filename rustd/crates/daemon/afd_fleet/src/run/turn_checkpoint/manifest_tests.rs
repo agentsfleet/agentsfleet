@@ -93,3 +93,31 @@ fn a_removal_is_incompatible_in_a_full_manifest() {
         Err(Some(TurnCheckpointRefusal::Incompatible))
     );
 }
+
+/// A turn's volume is cut once: a chain whose pages name one chunk size is
+/// one map, each chunk counted at its latest length, and a page naming
+/// another size makes the chain incompatible.
+#[test]
+fn a_chain_of_two_chunk_sizes_is_incompatible() {
+    const MIB: u64 = 1024 * 1024;
+    let page = |index, block_bytes| af_wire::durable_task::CheckpointPage {
+        page_number: 0,
+        entries: Vec::new(),
+        blocks: vec![af_wire::durable_task::CheckpointBlock {
+            index,
+            size: 8,
+            sha256: "0".repeat(64),
+            object: "0198f0c2-7a3e-7c1d-9b2e-000000000062".to_owned(),
+        }],
+        block_bytes: Some(block_bytes),
+        history_objects: Vec::new(),
+    };
+    let mut chain = super::Chain::default();
+
+    assert_eq!(outcome(chain.page(page(0, MIB))), Ok(()));
+    assert_eq!(outcome(chain.page(page(3, MIB))), Ok(()));
+    let recut = outcome(chain.page(page(4, 8 * MIB)));
+
+    assert_eq!(recut, Err(Some(TurnCheckpointRefusal::Incompatible)));
+    assert_eq!(chain.blocks.len(), 2, "the refused page names no chunk");
+}

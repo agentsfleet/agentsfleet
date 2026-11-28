@@ -1,7 +1,7 @@
 //! A turn's save, published after its run resumed: register, seal, PUT,
 //! pages, then the commit that moves the turn's head.
 
-use super::super::{Lineage, catalog::Catalog, tree::ChangeSource, uploads};
+use super::super::{Lineage, Retained, catalog::Catalog, tree::ChangeSource, uploads};
 use super::{NativeTurn, session::TurnSession};
 use crate::{Result, error};
 use af_core::id::Uuid7;
@@ -212,7 +212,7 @@ async fn catalog(
             Catalog::read(
                 Some(source),
                 Zeroizing::new(Vec::new()),
-                (Vec::new(), lineage),
+                (Retained::default(), lineage),
                 af_wire::run::TURN_CHECKPOINT_PAGE_BYTES,
                 stop,
             )

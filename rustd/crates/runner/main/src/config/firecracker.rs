@@ -90,11 +90,13 @@ impl Default for FirecrackerSection {
 
 impl FirecrackerSection {
     /// How the engine starts and paces every microVM: these programs, paced
-    /// and granted as `sandbox` says, each guest agent serving `sizes`.
+    /// and granted as `sandbox` says, each guest agent serving `sizes`, each
+    /// workspace's volume served and cut as `volume` says.
     pub(super) fn tuning(
         &self,
         sandbox: &SandboxTuning,
         sizes: af_guest_wire::Sizes,
+        volume: afr_volume::VolumeTuning,
     ) -> FirecrackerTuning {
         FirecrackerTuning {
             binaries: Binaries {
@@ -112,6 +114,7 @@ impl FirecrackerSection {
             disk_overcommit: self.disk_overcommit,
             monitor_overhead_bytes: self.monitor_overhead_mib.saturating_mul(MIB),
             write_cache_bytes: self.write_cache_mib.saturating_mul(MIB),
+            volume,
         }
     }
 

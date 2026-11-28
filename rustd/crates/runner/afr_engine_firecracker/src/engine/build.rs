@@ -21,7 +21,7 @@ use afr_firewall::{
     Destinations, GUEST_ADDRESS, GUEST_PREFIX_LEN, GuestNamespace, HostScope, TAP, TAP_ADDRESS,
 };
 use afr_guest_client::{Client, GuestAgent as _};
-use afr_volume::Device;
+use afr_volume::{Attach, DiskBackend, Served};
 use tokio::process::{Child, Command};
 
 use super::parts::Parts;
@@ -82,8 +82,9 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
     let jail = parts.jail.insert(shared.jails.claim()?);
     let owner = jail.owner();
     parts.lock = Some(ImageLock::take(&kept.layout.image())?);
-    let workspace = parts.device.insert(drives(kept, config, owner).await?);
-    let workspace = workspace.numbers();
+    let workspace = parts.device.insert(drives(shared, kept, owner).await?);
+    let workspace = workspace.node();
+    let workspace = (workspace.major, workspace.minor);
     let namespace = parts
         .namespace
         .insert(GuestNamespace::create(&kept.layout.namespace())?);
@@ -123,20 +124,23 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
 
 /// Readies the two drives this boot gives its monitor. The scratch image the
 /// monitor opens as its own file; the workspace it reaches only as the
-/// block device the volume is served as, which is answered. That device is
-/// named for the sandbox so a sweep finds one a runner left, and a server
-/// that ends under it is attached again within the time a boot may take to
-/// answer.
-async fn drives(
-    kept: &Kept,
-    config: &super::FirecrackerConfig,
-    owner: (u32, u32),
-) -> Result<Device> {
+/// drive the engine's block layer serves the volume as, which is answered.
+/// That drive is recorded as serving the sandbox so a sweep finds one a
+/// runner left, and a server that ends under it is attached again within
+/// the time a boot may take to answer.
+async fn drives(shared: &Shared, kept: &Kept, owner: (u32, u32)) -> Result<Box<dyn Served>> {
     jail::own(&kept.layout.scratch(), owner, jail::FILE_MODE)?;
-    let (volume, sandbox) = (Arc::clone(&kept.volume), kept.id.to_string());
-    let within = config.tuning.ready_timeout;
-    let added = tokio::task::spawn_blocking(move || Device::add(volume, &sandbox, within));
-    Ok(added.await??)
+    let disk: Arc<dyn DiskBackend> = Arc::<afr_volume::Volume>::clone(&kept.volume);
+    let (layer, sandbox) = (Arc::clone(&shared.layer), kept.id.to_string());
+    let recover_within = shared.config.tuning.ready_timeout;
+    let attached = tokio::task::spawn_blocking(move || {
+        let attach = Attach {
+            owner: &sandbox,
+            recover_within,
+        };
+        layer.attach(disk, attach)
+    });
+    Ok(attached.await??)
 }
 
 /// Starts `kept`'s jailer in the cgroup whose `procs` file is given.

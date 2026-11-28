@@ -1,33 +1,35 @@
 //! A volume's bytes on the host: one sparse file, read and written in place,
-//! and cut into chunks.
+//! and cut into chunks of the size its workspace was first saved with.
 
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt as _;
 
-use af_chunk_store::BLOCK_BYTES;
+use af_chunk_store::ChunkBytes;
 use rustix::fs::SeekFrom;
 use zeroize::Zeroizing;
 
-/// One sparse file holding a volume of `bytes`.
+/// One sparse file holding a volume of `bytes`, cut into chunks of `chunk`.
 #[derive(Debug)]
 pub(crate) struct Cache {
     file: File,
     bytes: u64,
+    chunk: ChunkBytes,
 }
 
 impl Cache {
-    /// `file`, as a volume of the length it has.
-    pub(crate) fn over(file: File) -> io::Result<Self> {
+    /// `file`, as a volume of the length it has, cut into chunks of `chunk`.
+    pub(crate) fn over(file: File, chunk: ChunkBytes) -> io::Result<Self> {
         let bytes = file.metadata()?.len();
-        Ok(Self { file, bytes })
+        Ok(Self { file, bytes, chunk })
     }
 
-    /// `file` made a volume of `bytes`, every byte of it zero.
-    pub(crate) fn empty(file: File, bytes: u64) -> io::Result<Self> {
+    /// `file` made a volume of `bytes`, every byte of it zero, cut into
+    /// chunks of `chunk`.
+    pub(crate) fn empty(file: File, bytes: u64, chunk: ChunkBytes) -> io::Result<Self> {
         file.set_len(0)?;
         file.set_len(bytes)?;
-        Ok(Self { file, bytes })
+        Ok(Self { file, bytes, chunk })
     }
 
     /// The volume's length.
@@ -35,18 +37,40 @@ impl Cache {
         self.bytes
     }
 
+    /// How long each chunk of the volume is.
+    pub(crate) const fn chunk_size(&self) -> ChunkBytes {
+        self.chunk
+    }
+
+    /// How long each chunk of the volume is, in bytes.
+    pub(crate) const fn chunk_bytes(&self) -> u64 {
+        self.chunk.get()
+    }
+
     /// How many chunks the volume is, its last one short when its length is
     /// no whole number of them.
     pub(crate) const fn chunks(&self) -> u64 {
-        self.bytes.div_ceil(BLOCK_BYTES)
+        self.bytes.div_ceil(self.chunk.get())
     }
 
     /// Where chunk `index` starts and how long it is; nothing past the
     /// volume.
     pub(crate) fn span(&self, index: u64) -> Option<(u64, usize)> {
-        let start = index.checked_mul(BLOCK_BYTES)?;
-        let length = self.bytes.checked_sub(start)?.min(BLOCK_BYTES);
+        let start = index.checked_mul(self.chunk.get())?;
+        let length = self.bytes.checked_sub(start)?.min(self.chunk.get());
         (length > 0).then_some((start, usize::try_from(length).ok()?))
+    }
+
+    /// Lengthens the volume to `bytes`; what it gains holds zeros.
+    pub(crate) fn lengthen(&mut self, bytes: u64) -> io::Result<()> {
+        self.file.set_len(bytes)?;
+        self.bytes = bytes;
+        Ok(())
+    }
+
+    /// Cuts the volume into chunks of `chunk` from now on.
+    pub(crate) const fn cut(&mut self, chunk: ChunkBytes) {
+        self.chunk = chunk;
     }
 
     /// Fills `into` from `offset`.
@@ -116,7 +140,7 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
     )]
 
-    use af_chunk_store::BLOCK_BYTES;
+    use af_chunk_store::{BLOCK_BYTES, ChunkBytes};
 
     use super::Cache;
 
@@ -125,7 +149,8 @@ mod tests {
     #[test]
     fn a_volume_cuts_a_short_last_chunk_and_refuses_what_lies_past_it() {
         let bytes = BLOCK_BYTES + BLOCK_BYTES / 2;
-        let cache = Cache::empty(tempfile::tempfile().unwrap(), bytes).unwrap();
+        let chunk = ChunkBytes::default();
+        let mut cache = Cache::empty(tempfile::tempfile().unwrap(), bytes, chunk).unwrap();
         let half = usize::try_from(BLOCK_BYTES / 2).unwrap();
 
         assert_eq!((cache.bytes(), cache.chunks()), (bytes, 2));
@@ -139,7 +164,15 @@ mod tests {
         assert!(cache.put(2, &[7; 3]).is_err(), "a chunk past the volume");
         cache.chunk(2).unwrap_err();
         cache.sync().unwrap();
-        let reopened = Cache::over(tempfile::tempfile().unwrap()).unwrap();
+        let reopened = Cache::over(tempfile::tempfile().unwrap(), chunk).unwrap();
         assert_eq!(reopened.chunks(), 0);
+        // Cut smaller, the same bytes are more chunks, each read whole.
+        let quarter = ChunkBytes::new(BLOCK_BYTES / 4).unwrap();
+        cache.cut(quarter);
+        assert_eq!((cache.chunk_size(), cache.chunks()), (quarter, 6));
+        assert_eq!(cache.chunk(4).unwrap().as_slice(), vec![7; half / 2]);
+        cache.lengthen(2 * BLOCK_BYTES).unwrap();
+        assert_eq!((cache.bytes(), cache.chunks()), (2 * BLOCK_BYTES, 8));
+        assert_eq!(cache.chunk(7).unwrap().as_slice(), vec![0; half / 2]);
     }
 }

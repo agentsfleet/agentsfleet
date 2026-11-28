@@ -1,7 +1,9 @@
 //! Capture commits once every new object's PUT is accepted and every ordered
 //! page is written.
 
-use super::{Lineage, Session, catalog::Catalog, transfer::Transfers, tree::ChangeSource, uploads};
+use super::{
+    Lineage, Retained, Session, catalog::Catalog, transfer::Transfers, tree::ChangeSource, uploads,
+};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
 use af_wire::activity::{
@@ -38,9 +40,9 @@ impl Capture<'_> {
         &self,
         source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
-        base_paths: Vec<String>,
+        retained: impl Into<Retained> + Send,
     ) -> Result<CheckpointPlan> {
-        let (plan, _lineage) = self.run_over(source, history, base_paths).await?;
+        let (plan, _lineage) = self.run_over(source, history, retained).await?;
         Ok(plan)
     }
 
@@ -50,7 +52,7 @@ impl Capture<'_> {
         &self,
         source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
-        base_paths: Vec<String>,
+        retained: impl Into<Retained> + Send,
     ) -> Result<(CheckpointPlan, Option<Lineage>)> {
         let activity = af_crypto::entropy::Entropy::new()
             .uuid7(af_core::clock::now())?
@@ -68,7 +70,7 @@ impl Capture<'_> {
         let mut progress = super::progress::Progress::default();
         let started = tokio::time::Instant::now();
         let saved = self
-            .capture(&activity, &mut progress, source, history, base_paths)
+            .capture(&activity, &mut progress, source, history, retained.into())
             .await;
         uploads::logged("durable_task", started, &saved, |(plan, _)| plan.generation);
         let phase = if saved.is_ok() {
@@ -95,7 +97,7 @@ impl Capture<'_> {
         progress: &mut super::progress::Progress,
         source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
-        base_paths: Vec<String>,
+        retained: Retained,
     ) -> Result<(CheckpointPlan, Option<Lineage>)> {
         if self.stop.is_cancelled() {
             return Err(error::config("checkpoint capture was cancelled"));
@@ -113,7 +115,7 @@ impl Capture<'_> {
         let catalog = Catalog::read(
             source,
             history,
-            (base_paths, self.lineage),
+            (retained, self.lineage),
             af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
             self.stop,
         )

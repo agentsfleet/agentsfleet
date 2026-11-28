@@ -8,6 +8,10 @@
 //!                                 was written locally is dropped
 //! ```
 //!
+//! A generation is staged cut the way it was saved, and adopting it cuts the
+//! volume that way: a workspace keeps the chunk size of its first save on
+//! every runner, whatever that runner's own setting.
+//!
 //! Staging changes nothing a guest can read, so a generation that cannot be
 //! read whole leaves the workspace as it was. Adoption is the rewind: it
 //! runs while the guest holds the disk unmounted, and the host's own cache
@@ -16,7 +20,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use af_chunk_store::{BlockMap, ChunkSource, READ_WINDOW};
+use af_chunk_store::{BlockMap, ChunkBytes, ChunkSource, READ_WINDOW};
 use af_core::id::Uuid7;
 use tokio::runtime::Handle;
 
@@ -33,6 +37,8 @@ pub struct Staged {
     file: tempfile::NamedTempFile,
     present: Chunks,
     remote: Option<Remote>,
+    /// The size the generation's chunks were saved at.
+    chunk: ChunkBytes,
 }
 
 impl Volume {
@@ -50,7 +56,7 @@ impl Volume {
         source: &dyn ChunkSource,
     ) -> Result<Staged> {
         let (file, chunks) = self.staging(map)?;
-        let cache = Cache::empty(file.reopen()?, self.bytes())?;
+        let cache = Cache::empty(file.reopen()?, self.bytes(), map.chunk_bytes())?;
         let named: Vec<(u64, &str)> = map.chunks().collect();
         for window in named.chunks(READ_WINDOW) {
             let objects: Vec<String> = window
@@ -68,6 +74,7 @@ impl Volume {
             file,
             present: Chunks::all(chunks),
             remote: None,
+            chunk: map.chunk_bytes(),
         })
     }
 
@@ -86,10 +93,12 @@ impl Volume {
     ) -> Result<Staged> {
         let (file, chunks) = self.staging(&map)?;
         let runtime = Handle::try_current().map_err(std::io::Error::other)?;
-        drop(Cache::empty(file.reopen()?, self.bytes())?);
+        let chunk = map.chunk_bytes();
+        drop(Cache::empty(file.reopen()?, self.bytes(), chunk)?);
         Ok(Staged {
             id,
             file,
+            chunk,
             present: Chunks::none(chunks),
             remote: Some(Remote {
                 map,
@@ -114,7 +123,7 @@ impl Volume {
             .file
             .persist(&self.path)
             .map_err(|refused| refused.error)?;
-        state.cache = Cache::over(file)?;
+        state.cache = Cache::over(file, staged.chunk)?;
         state.written = Chunks::none(state.cache.chunks());
         state.present = staged.present;
         state.remote = staged.remote;
@@ -125,9 +134,10 @@ impl Volume {
     }
 
     /// An empty file beside the cache for a generation `map` names, once
-    /// every chunk it names is one the volume has; and how many it has.
+    /// every chunk it names is one the volume has, cut as `map` is; and how
+    /// many it then has.
     fn staging(&self, map: &BlockMap) -> Result<(tempfile::NamedTempFile, u64)> {
-        let chunks = self.state().cache.chunks();
+        let chunks = self.bytes().div_ceil(map.chunk_bytes().get());
         if let Some((index, _)) = map.chunks().find(|(index, _)| *index >= chunks) {
             return Err(larger(index, chunks));
         }

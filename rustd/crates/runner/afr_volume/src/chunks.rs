@@ -45,6 +45,14 @@ impl Chunks {
         taken
     }
 
+    /// Makes it the set of a volume of `count` chunks, each chunk it gains
+    /// named when `named` says so; a set never loses a chunk.
+    pub(crate) fn grow(&mut self, count: u64, named: bool) {
+        if let Some(more) = place(count).checked_sub(self.0.len()) {
+            self.0.grow(more, named);
+        }
+    }
+
     /// Each chunk it names, in volume order.
     pub(crate) fn each(&self) -> impl Iterator<Item = u64> + '_ {
         (0_u64..)
@@ -84,5 +92,14 @@ mod tests {
         assert_eq!(taken.each().count(), 3);
         assert_eq!(set.each().count(), 0);
         assert_eq!(Chunks::all(4).each().collect::<Vec<_>>(), [0, 1, 2, 3]);
+        let mut grown = Chunks::none(2);
+        grown.add(1);
+        grown.grow(4, true);
+        grown.grow(3, false);
+        assert_eq!(grown.each().collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(
+            !grown.holds(4),
+            "a set never shrinks, nor grows past what was asked"
+        );
     }
 }

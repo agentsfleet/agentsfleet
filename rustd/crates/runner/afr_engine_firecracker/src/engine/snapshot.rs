@@ -10,6 +10,7 @@
 //!                    files:  renewed and imported, as a generation saved as files lands
 //!   restore_from(ref, source)   the same from a source handed over, read whole
 //!   restore_lazily(ref, source) the same from a source it keeps, read as the guest reads
+//!   cut_as(bytes)    the volume filled, then cut into chunks of another size
 //!   every restore    ─► the run's hosts file again ─► its plan read back
 //! ```
 //!
@@ -31,6 +32,9 @@ use afr_volume::BlockVolume;
 
 use super::super::blocks::From;
 use super::{Reach, Vm, resolve};
+
+/// Why a size no volume is cut into is refused.
+const MISCUT: &str = "a volume's chunk is a power of two from one sector to one object";
 
 #[async_trait::async_trait]
 impl Snapshots for Vm {
@@ -114,6 +118,15 @@ impl Snapshots for Vm {
             SnapshotFormat::Blocks => self.rewind(snapshot, From::Lazily(source)).await?,
         }
         self.in_force_again().await
+    }
+
+    /// Cuts the volume anew once it holds every chunk of the generation it
+    /// may still read, whose chunks are named at the size it has.
+    async fn cut_as(&self, chunk_bytes: u64) -> Result<()> {
+        let chunk = af_chunk_store::ChunkBytes::new(chunk_bytes);
+        let chunk = chunk.ok_or_else(|| afr_engine::error::unconfined(MISCUT))?;
+        self.kept.volume.fill().await?;
+        Ok(self.kept.volume.cut(chunk)?)
     }
 
     /// Stops the store naming `snapshot`. The volume may still read chunks

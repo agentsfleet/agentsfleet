@@ -21,7 +21,7 @@ pub(super) const OWNER: &str = "owner";
 /// deletion does not wait for whoever still has the device open, whose
 /// requests then fail.
 #[must_use]
-pub fn delete_leftovers(owner: &str) -> usize {
+pub(in crate::layer::ublk) fn delete_leftovers(owner: &str) -> usize {
     let listed = Rc::new(RefCell::new(Vec::new()));
     let listing = Rc::clone(&listed);
     UblkCtrl::for_each_dev_id(move |id| listing.borrow_mut().push(id));

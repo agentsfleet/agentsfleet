@@ -35,6 +35,7 @@ fn empty_page() -> (CheckpointPage, String) {
         entries: vec![],
         history_objects: vec![],
         blocks: Vec::new(),
+        block_bytes: None,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("a canonical page"));
     (contents, digest)

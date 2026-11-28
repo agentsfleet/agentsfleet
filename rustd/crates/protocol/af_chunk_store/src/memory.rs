@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{Result, refused};
 use crate::store::{ChunkSource, ChunkStore, Publication, Stored};
-use crate::{BlockMap, Change, ChunkKey, Resolved, StoredBlocks};
+use crate::{BlockMap, Change, ChunkBytes, ChunkKey, Resolved, StoredBlocks};
 
 /// Why a name or an object is not found.
 const NOT_NAMED: &str = "the store names no tree under that identifier";
@@ -26,6 +26,7 @@ const ORPHAN_CHUNK: &str = "a chunk does not follow its file's entry in order";
 const NOT_A_TREE: &str = "the store names a volume, not a tree, under that identifier";
 const NOT_A_VOLUME: &str = "the store names a tree, not a volume, under that identifier";
 const MIXED: &str = "a publication holds a tree or a volume, never both";
+const MISCUT: &str = "a volume's chunks are all of the one size it was cut into";
 
 /// Every tree it names and every object they hold, in memory.
 #[derive(Debug, Default)]
@@ -154,13 +155,17 @@ impl Publishing<'_> {
         }
     }
 
-    /// The volume being published: its parent's, or an empty one.
-    fn map(&mut self) -> Result<&mut BlockMap> {
+    /// The volume being published, cut into chunks of `chunk_bytes`: its
+    /// parent's, or an empty one. A chunk of another size than the volume
+    /// was cut into is refused.
+    fn map(&mut self, chunk_bytes: u64) -> Result<&mut BlockMap> {
+        let cut = ChunkBytes::new(chunk_bytes).ok_or_else(|| refused(MISCUT))?;
         match self
             .saved
-            .get_or_insert_with(|| Saved::Blocks(BlockMap::default()))
+            .get_or_insert_with(|| Saved::Blocks(BlockMap::cut(cut)))
         {
-            Saved::Blocks(map) => Ok(map),
+            Saved::Blocks(map) if map.chunk_bytes() == cut => Ok(map),
+            Saved::Blocks(_) => Err(refused(MISCUT)),
             Saved::Files(_) => Err(refused(MIXED)),
         }
     }
@@ -212,12 +217,12 @@ impl Publication for Publishing<'_> {
                 Ok(())
             }
             Change::Chunk {
-                key: ChunkKey::Block { index },
+                key: ChunkKey::Block { index, chunk_bytes },
                 bytes,
             } => {
-                self.map()?;
+                self.map(chunk_bytes)?;
                 let object = self.object(bytes)?;
-                self.map()?.set(index, object);
+                self.map(chunk_bytes)?.set(index, object);
                 Ok(())
             }
         }

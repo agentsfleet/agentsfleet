@@ -1,4 +1,4 @@
-//! A device's keeper: the thread that serves a volume as a device, and
+//! A device's keeper: the thread that serves a disk as a device, and
 //! attaches a new server when one ends under it.
 //!
 //! ```text
@@ -10,7 +10,7 @@
 //!                 the requests the old one had taken are issued again
 //!     not again   the driver stopped the device, the recovery was refused,
 //!                 or the server ended again having answered nothing
-//!                 ─► the volume ends closed, the device goes
+//!                 ─► the disk is told it is detached, the device goes
 //! ```
 //!
 //! The device is made with both recovery flags, so a server that ends is a
@@ -30,7 +30,7 @@ use libublk::{UblkError, UblkFlags, sys};
 
 use super::leftover::OWNER;
 use super::{Shared, number, queue};
-use crate::Volume;
+use crate::disk::DiskBackend;
 use crate::error::{Result, detached, device as device_refused};
 
 /// The name the driver lists the device's target under.
@@ -45,16 +45,16 @@ const EVENT_DETACHED: &str = "volume_server_detached";
 /// still letting go.
 const RECOVERY_POLL: Duration = Duration::from_millis(10);
 
-/// What a device's keeper serves: the volume, whom it is recorded as
+/// What a device's keeper serves: the disk, whom it is recorded as
 /// serving, and how long a recovery waits on the driver.
 pub(super) struct Serving {
-    pub(super) volume: Arc<Volume>,
+    pub(super) disk: Arc<dyn DiskBackend>,
     pub(super) shared: Arc<Shared>,
     pub(super) owner: String,
     pub(super) within: Duration,
 }
 
-/// Serves the volume until the device is removed, attaching a new server
+/// Serves the disk until the device is removed, attaching a new server
 /// each time one ends under it, and tells `started` the device the first
 /// shows.
 pub(super) fn keep(serving: &Serving, started: &mpsc::Sender<Result<(u32, PathBuf)>>) {
@@ -93,7 +93,7 @@ pub(super) fn keep(serving: &Serving, started: &mpsc::Sender<Result<(u32, PathBu
         let _gone = control.del_dev_async();
     }
     shared.detached.store(true, Ordering::Release);
-    serving.volume.end();
+    serving.disk.detached();
     let event = EVENT_DETACHED;
     tracing::error!(event);
 }
@@ -157,7 +157,10 @@ fn serve(
     // Dropped before it is disowned below, a control that added the device
     // deletes it: a start that fails leaves nothing behind.
     let control = control(device)?;
-    let (bytes, owner) = (serving.volume.bytes(), serving.owner.clone());
+    let (bytes, owner) = (
+        serving.disk.disk_info().capacity_bytes,
+        serving.owner.clone(),
+    );
     let sized = move |target: &mut UblkDev| {
         target.set_default_params(bytes);
         target.set_target_json(serde_json::json!({ OWNER: owner }));
@@ -166,11 +169,11 @@ fn serve(
     let target = UblkDev::new(TARGET.to_owned(), sized, &control);
     let target = Arc::new(target.map_err(device_refused("be opened"))?);
     let (ready, readied) = mpsc::channel();
-    let (volume, shared) = (Arc::clone(&serving.volume), Arc::clone(&serving.shared));
+    let (disk, shared) = (Arc::clone(&serving.disk), Arc::clone(&serving.shared));
     let queued = Arc::clone(&target);
     let queue = std::thread::Builder::new()
         .name(QUEUE_THREAD.to_owned())
-        .spawn(move || queue::serve(&volume, &shared, &queued, &ready))?;
+        .spawn(move || queue::serve(&*disk, &shared, &queued, &ready))?;
     let thread = readied.recv().map_err(|_ended| detached())?;
     control
         .configure_queue(&target, queue::QUEUE, thread)

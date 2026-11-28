@@ -245,6 +245,7 @@ fn paged(
         entries,
         history_objects: Vec::new(),
         blocks: Vec::new(),
+        block_bytes: None,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     let mut plan = plan(object);

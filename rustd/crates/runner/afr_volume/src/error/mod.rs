@@ -52,6 +52,19 @@ pub(crate) enum ErrorKind {
         chunks: u64,
     },
 
+    /// A grow that would shorten the volume.
+    #[error("the volume holds {bytes} bytes and cannot be made {asked}")]
+    Shorter {
+        /// What it was asked to become.
+        asked: u64,
+        /// How long it is.
+        bytes: u64,
+    },
+
+    /// A volume that still reads a saved generation cannot be cut anew.
+    #[error("the volume still reads the generation it was restored from")]
+    Reading,
+
     /// The volume ended closed: a chunk was refused, so nothing more is
     /// served or saved from it.
     #[error("the volume ended closed after a chunk it could not read")]
@@ -108,6 +121,8 @@ impl Error {
             ErrorKind::Io { .. }
             | ErrorKind::Past { .. }
             | ErrorKind::Larger { .. }
+            | ErrorKind::Shorter { .. }
+            | ErrorKind::Reading
             | ErrorKind::Held
             | ErrorKind::Released => error_code::INTERNAL_OPERATION_FAILED,
             #[cfg(target_os = "linux")]
@@ -189,4 +204,14 @@ pub(crate) fn device(operation: &'static str) -> impl FnOnce(libublk::UblkError)
 #[cfg(target_os = "linux")]
 pub(crate) fn detached() -> Error {
     ErrorKind::Detached.into()
+}
+
+/// A grow to `asked` bytes of a volume that holds `bytes`, which is more.
+pub(crate) fn shorter(asked: u64, bytes: u64) -> Error {
+    ErrorKind::Shorter { asked, bytes }.into()
+}
+
+/// A volume that still reads the generation it was restored from.
+pub(crate) fn reading() -> Error {
+    ErrorKind::Reading.into()
 }

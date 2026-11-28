@@ -118,6 +118,7 @@ pub(super) fn page_of(contents: &[&[u8]], objects: &[CheckpointObject]) -> Check
         entries,
         history_objects: Vec::new(),
         blocks: Vec::new(),
+        block_bytes: None,
     })
 }
 

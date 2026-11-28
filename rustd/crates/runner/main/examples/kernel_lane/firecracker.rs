@@ -140,6 +140,7 @@ pub(crate) fn tuning() -> FirecrackerTuning {
         disk_overcommit: afr_engine_firecracker::DISK_OVERCOMMIT,
         monitor_overhead_bytes: afr_engine_firecracker::MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: afr_engine_firecracker::WRITE_CACHE_BYTES,
+        volume: afr_volume::VolumeTuning::default(),
     }
 }
 

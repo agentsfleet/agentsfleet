@@ -104,7 +104,10 @@ fn a_generation_staged_whole_reads_every_chunk_before_it_is_adopted() {
         let mut publication = store.publish(&id, None).await.unwrap();
         for index in [0_u64, 6, 11] {
             let change = af_chunk_store::Change::Chunk {
-                key: af_chunk_store::ChunkKey::Block { index },
+                key: af_chunk_store::ChunkKey::Block {
+                    index,
+                    chunk_bytes: BLOCK_BYTES,
+                },
                 bytes: Zeroizing::new(filled(0x60 + u8::try_from(index).unwrap())),
             };
             publication.add(change).await.unwrap();

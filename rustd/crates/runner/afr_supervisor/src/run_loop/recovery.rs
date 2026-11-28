@@ -8,10 +8,10 @@ use afr_agent::{DurableTaskRecovery, PreparedDurableTask};
 use afr_engine::{Quiescence, Sandbox};
 use zeroize::Zeroizing;
 
-use super::{Run, build::Build};
+use super::{Run, build::Build, task_workspace::TaskWorkspace};
 use crate::{
     Result, error,
-    recovery::{Capture, Restore, Taken, Tree},
+    recovery::{Capture, Lineage, Restore, Retained, Taken},
     report::Ending,
 };
 
@@ -20,10 +20,23 @@ pub(super) struct State {
     pub(super) history: Option<DurableTaskRecovery>,
     pub(super) turn: Option<afr_agent::TurnRecovery>,
     pub(super) base: Option<CheckpointPlan>,
-    pub(super) base_paths: Vec<String>,
-    /// The lineage of the generation the sandbox's volume was restored
-    /// from, which the run's first save is a delta on.
-    pub(super) restored: Option<crate::recovery::Lineage>,
+    /// What the retained base names, which a whole save over it covers.
+    pub(super) retained: Retained,
+    /// The lineage the sandbox's volume is at: the generation it was
+    /// restored from, which the run's first save is a delta on, then the
+    /// task's last committed save, which its final checkpoint is a delta on.
+    pub(super) restored: Option<Lineage>,
+}
+
+impl State {
+    /// The state a finished run hands its final capture: `lineage`, the tree
+    /// of the task's last committed save, in place of the one a restore left.
+    pub(super) fn ended_on(mut self, lineage: Option<Lineage>) -> Self {
+        if lineage.is_some() {
+            self.restored = lineage;
+        }
+        self
+    }
 }
 
 pub(super) fn api_toolbox() -> String {
@@ -106,6 +119,9 @@ impl Run<'_> {
         )))
     }
 
+    /// Saves a finished task's workspace and history as one checkpoint: a
+    /// delta on the lineage its state ended on when that is the task's
+    /// current checkpoint, the whole workspace otherwise.
     pub(super) async fn capture_final(
         &self,
         sandbox: &dyn Sandbox,
@@ -125,9 +141,11 @@ impl Run<'_> {
             let taken = Taken::in_sandbox(sandbox.environment())
                 .ok_or_else(|| error::config("task toolbox is unavailable for capture"))?;
             let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
-            let staged = self.lessee.staging.stage(sandbox.id())?;
-            let disk_bytes = sandbox.granted().limits().disk_bytes;
-            staged.export(sandbox.agent(), disk_bytes).await?;
+            let lineage = state.restored.as_ref().filter(|lineage| {
+                recovery.task.checkpoint_id.as_deref() == Some(lineage.head().as_str())
+            });
+            let parent = lineage.map(Lineage::head);
+            let workspace = TaskWorkspace::hold(self, sandbox, parent).await?;
             let saved = Capture {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
@@ -139,14 +157,16 @@ impl Run<'_> {
                 mode: CheckpointMode::Incremental,
                 base: state.base.as_ref(),
                 stop: &self.interrupt,
-                lineage: None,
+                lineage,
             }
             .run(
-                Some(&Tree::new(staged.path().to_owned(), self.interrupt.clone())),
+                Some(&workspace.source()),
                 recovery.history.clone(),
-                state.base_paths.clone(),
+                state.retained.clone(),
             )
-            .await?;
+            .await;
+            workspace.release(saved.as_ref().ok()).await;
+            let saved = saved?;
             if let Some(report) = output.task.as_mut() {
                 report.checkpoint_id = Some(saved.checkpoint_id);
             }

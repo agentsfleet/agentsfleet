@@ -1,6 +1,6 @@
 [package]
 name = "afr_volume"
-description = "A run's workspace as a host block device: a local sparse cache over a saved generation's chunks, each fetched and checked as it is first read, and the record of the chunks written since the last save."
+description = "A run's workspace as a host block device: a local sparse cache over a saved generation's chunks, each fetched and checked as it is first read, the record of the chunks written since the last save, and the block layer that serves it to a monitor."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -30,6 +30,8 @@ async-trait.workspace = true
 bit-vec.workspace = true
 # A save's chunks are read as a stream.
 futures-util.workspace = true
+# The layer the runner's file names under `[volume]`.
+serde.workspace = true
 # A hole in the cache is skipped by a seek rather than read.
 rustix = { workspace = true, features = ["fs"] }
 # A staged cache and a quiesce's kept chunks wait in files only the runner

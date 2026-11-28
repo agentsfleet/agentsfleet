@@ -75,7 +75,8 @@ pub(super) struct Published {
 }
 
 /// Registers every chunk of `catalog`, then uploads the missing ones: history
-/// from memory, file chunks from a second read of `source`.
+/// from memory, the zeros that cover a base as they are made, file chunks
+/// from a second read of `source`.
 ///
 /// # Errors
 /// A registration or upload failed, a chunk has another live writer, or a
@@ -92,6 +93,12 @@ pub(super) async fn publish(
             pending.push(publisher, object, bytes).await?;
         }
     }
+    for zeros in catalog.zeros() {
+        let (key, bytes) = zeros?;
+        if let Some(object) = missing.remove(key) {
+            pending.push(publisher, object, bytes).await?;
+        }
+    }
     if !missing.is_empty() {
         let source = source.ok_or_else(|| error::config("checkpoint file has no workspace"))?;
         let mut changes = source.changes();
@@ -103,7 +110,7 @@ pub(super) async fn publish(
             };
             let named = match &key {
                 ChunkKey::File { path, index } => catalog.file_chunk(path, *index),
-                ChunkKey::Block { index } => catalog.block_chunk(*index),
+                ChunkKey::Block { index, .. } => catalog.block_chunk(*index),
             };
             let object = named.and_then(|key| missing.remove(key));
             if let Some(object) = object {

@@ -72,6 +72,13 @@ impl Chain {
             let applied = self.tree.apply(entry);
             applied.map_err(|_bound| TurnCheckpointRefusal::Limit)?;
         }
+        // A volume is cut once: a chain that names two sizes maps no volume.
+        if page
+            .block_bytes
+            .is_some_and(|bytes| !self.blocks.sized(bytes))
+        {
+            return Err(TurnCheckpointRefusal::Incompatible.into());
+        }
         for block in page.blocks {
             self.blocks.apply(block);
         }

@@ -46,10 +46,13 @@ pub enum ChunkKey {
         /// Which chunk, from 0.
         index: u64,
     },
-    /// The `index`th chunk of the workspace's volume, each
-    /// [`crate::BLOCK_BYTES`] long.
+    /// The `index`th chunk of the workspace's volume, cut into chunks of
+    /// `chunk_bytes`.
     Block {
         /// Which chunk, from 0.
         index: u64,
+        /// How long each chunk of the volume is: what the volume was cut
+        /// into when its workspace was first saved.
+        chunk_bytes: u64,
     },
 }

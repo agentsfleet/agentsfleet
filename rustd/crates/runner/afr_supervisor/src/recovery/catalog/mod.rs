@@ -29,6 +29,9 @@ use zeroize::Zeroizing;
 mod blocks;
 mod pages;
 
+pub(in crate::recovery) use self::blocks::MISCUT;
+pub(crate) use self::blocks::{Retained, RetainedBlock};
+
 /// One history chunk's key and its bytes.
 pub(super) type HistoryChunk<'a> = (&'a str, Zeroizing<Vec<u8>>);
 
@@ -69,6 +72,11 @@ pub(super) struct Catalog {
     pub(super) file_chunks: BTreeMap<String, Vec<String>>,
     /// The chunks of a volume, each by its place in it.
     pub(super) block_chunks: BTreeMap<u64, String>,
+    /// The chunks of zeros the save made to cover its base, each by its
+    /// length.
+    zero_chunks: BTreeMap<String, u64>,
+    /// How long each chunk of the volume is, once a chunk named it.
+    pub(super) block_bytes: Option<u64>,
     pub(super) history_chunks: Vec<String>,
     pub(super) history: Arc<Zeroizing<Vec<u8>>>,
     /// The file whose chunks the changes are on, and its size.
@@ -101,8 +109,8 @@ impl Catalog {
         }
     }
 
-    /// The catalog of everything `source` yields, `history` beside it, and a
-    /// removal for each of `base_paths` the source no longer lists.
+    /// The catalog of everything `source` yields, `history` beside it, and
+    /// what covers `base`'s retained names the source no longer lists.
     ///
     /// # Errors
     /// A change could not be read, the changes are not a whole tree, or the
@@ -110,7 +118,7 @@ impl Catalog {
     pub(super) async fn read(
         source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
-        base: (Vec<String>, Option<&Lineage>),
+        base: (Retained, Option<&Lineage>),
         ceiling: usize,
         stop: &CancellationToken,
     ) -> Result<Self> {
@@ -131,16 +139,16 @@ impl Catalog {
                 }
             }
         }
-        let (base_paths, lineage) = base;
+        let (retained, lineage) = base;
         match source.and_then(ChangeSource::parent) {
             Some(parent) => {
                 let lineage = lineage
                     .filter(|lineage| lineage.head() == parent)
                     .ok_or_else(|| error::config("checkpoint delta names no generation held"))?;
                 catalog.close_file()?;
-                catalog.rebase(lineage, history, base_paths, ceiling)
+                catalog.rebase(lineage, history, retained, ceiling)
             }
-            None => catalog.finish(history, base_paths, ceiling),
+            None => catalog.finish(history, retained, ceiling),
         }
     }
 
@@ -178,7 +186,7 @@ impl Catalog {
         }
         catalog.finish(
             history,
-            base_paths,
+            base_paths.into(),
             af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
         )
     }
@@ -203,7 +211,9 @@ impl Catalog {
     fn add_chunk(&mut self, at: &ChunkKey, descriptor: CheckpointPlaintext) -> Result<()> {
         let (path, index) = match at {
             ChunkKey::File { path, index } => (path, index),
-            ChunkKey::Block { index } => return self.add_block(*index, descriptor),
+            ChunkKey::Block { index, chunk_bytes } => {
+                return self.add_block((*index, *chunk_bytes), descriptor);
+            }
         };
         let keys = self
             .open_file
@@ -236,18 +246,20 @@ impl Catalog {
         Ok(())
     }
 
-    /// Completes a catalog of the whole tree: `history` beside it, and a
-    /// removal for each of `base_paths` the tree no longer lists.
+    /// Completes a catalog of the whole tree: `history` beside it, zeros for
+    /// each chunk `retained` names that the volume's map leaves out, and a
+    /// removal for each path it names that the tree no longer lists.
     pub(super) fn finish(
         mut self,
         history: Zeroizing<Vec<u8>>,
-        base_paths: Vec<String>,
+        retained: Retained,
         ceiling: usize,
     ) -> Result<Self> {
         self.close_file()?;
+        self.cover(&retained)?;
         self.view = View::of(&self);
         self.count()?;
-        for path in base_paths {
+        for path in retained.paths {
             if !self.entries.contains_key(&path) {
                 self.entries
                     .insert(path.clone(), CheckpointEntry::Remove { path });
@@ -301,7 +313,7 @@ impl Catalog {
     }
 }
 
-fn descriptor(bytes: &[u8], kind: &str) -> CheckpointPlaintext {
+pub(super) fn descriptor(bytes: &[u8], kind: &str) -> CheckpointPlaintext {
     CheckpointPlaintext {
         sha256: af_core::etag::sha256_hex(bytes),
         size: crate::byte_count(bytes.len()),

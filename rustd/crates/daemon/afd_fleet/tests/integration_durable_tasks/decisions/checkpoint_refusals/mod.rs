@@ -83,6 +83,7 @@ fn page(number: u32, entries: Vec<CheckpointEntry>, history: Vec<String>) -> Che
         entries,
         history_objects: history,
         blocks: Vec::new(),
+        block_bytes: None,
     }
 }
 

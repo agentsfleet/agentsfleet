@@ -8,12 +8,13 @@
 
 use std::sync::Arc;
 
-use af_chunk_store::{BLOCK_BYTES, BlockMap, ChunkSource};
+use af_chunk_store::{BLOCK_BYTES, BlockMap, ChunkBytes, ChunkSource};
 use af_core::id::Uuid7;
 use tokio::runtime::Runtime;
 
 use super::Volume;
 
+mod disk;
 mod lazy;
 mod refused;
 mod save;
@@ -46,7 +47,7 @@ impl Disk {
             .set_len(CHUNKS * BLOCK_BYTES)
             .unwrap();
         Self {
-            volume: Arc::new(Volume::open(&path).unwrap()),
+            volume: Arc::new(Volume::open(&path, ChunkBytes::default()).unwrap()),
             runtime: tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(1)
                 .build()
@@ -123,5 +124,6 @@ fn a_volume_reads_back_what_was_written_across_chunks() {
     let far = volume.read(u64::MAX, &mut read).unwrap_err();
     assert_eq!(far.code(), af_core::error_code::INTERNAL_OPERATION_FAILED);
     assert!(!far.is_closed() && far.seam().is_none());
-    Volume::open(std::path::Path::new("/nonexistent/volume")).unwrap_err();
+    let nowhere = std::path::Path::new("/nonexistent/volume");
+    Volume::open(nowhere, ChunkBytes::default()).unwrap_err();
 }

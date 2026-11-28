@@ -34,14 +34,15 @@ use crate::error::Result;
 use crate::volume::{Quiesce, Volume};
 
 /// What stands between a monitor's writes and the volume: the host's own
-/// cache of the device the volume is served as.
+/// cache of the drive the volume is served as. Every [`crate::Served`]
+/// drive is one.
 #[async_trait::async_trait]
 pub trait HostCache: Send + Sync + std::fmt::Debug {
-    /// Writes back every write the host still holds for the device; returns
+    /// Writes back every write the host still holds for the drive; returns
     /// once the volume holds them.
     ///
     /// # Errors
-    /// The device could not be opened or would not write back.
+    /// The drive could not be opened or would not write back.
     async fn settle(&self) -> Result<()>;
 }
 
@@ -119,7 +120,7 @@ impl WorkspaceVolume for BlockVolume<'_> {
         quiesce: &'a Resumed<Quiesce>,
     ) -> BoxStream<'a, afr_engine::Result<Change>> {
         let quiesce = quiesce.quiesce();
-        let ticket = quiesce.ticket();
+        let (ticket, chunk_bytes) = (quiesce.ticket(), quiesce.chunk_bytes());
         futures_util::stream::iter(quiesce.chunks())
             .filter_map(move |index| {
                 let (index, volume) = (*index, Arc::clone(&self.volume));
@@ -129,7 +130,7 @@ impl WorkspaceVolume for BlockVolume<'_> {
                     let read = tokio::task::spawn_blocking(move || volume.chunk(ticket, index));
                     match read.await {
                         Ok(Ok(Some(bytes))) => Some(Ok(Change::Chunk {
-                            key: ChunkKey::Block { index },
+                            key: ChunkKey::Block { index, chunk_bytes },
                             bytes,
                         })),
                         Ok(Ok(None)) => None,

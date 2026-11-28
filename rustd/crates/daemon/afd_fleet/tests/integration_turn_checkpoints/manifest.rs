@@ -66,6 +66,7 @@ impl Pending {
             entries,
             history_objects: Vec::new(),
             blocks: Vec::new(),
+            block_bytes: None,
         };
         let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
         let response = files
@@ -142,6 +143,7 @@ async fn a_page_cannot_change_its_preallocated_ordinal() -> Checked {
         entries: Vec::new(),
         history_objects: Vec::new(),
         blocks: Vec::new(),
+        block_bytes: None,
     };
     incompatible(
         files

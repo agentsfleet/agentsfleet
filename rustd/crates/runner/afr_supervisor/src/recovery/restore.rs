@@ -3,7 +3,7 @@
 
 use super::origin::{Mapped, Origin, TaskReader, land_lazily};
 use super::source::{Custody as _, Landing, TaskReading, format, land};
-use super::{Lineage, Object, Session, transfer::Transfers};
+use super::{Lineage, Object, Retained, Session, transfer::Transfers};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
@@ -33,7 +33,7 @@ pub(crate) struct Restore<'a> {
 pub(crate) struct Restored {
     pub(crate) plan: CheckpointPlan,
     pub(crate) history: SecretBytes,
-    pub(crate) base_paths: Vec<String>,
+    pub(crate) retained: Retained,
     /// The lineage of the generation landed as a volume, which the run's
     /// next save is a delta on.
     pub(crate) lineage: Option<Lineage>,
@@ -41,7 +41,7 @@ pub(crate) struct Restored {
 
 impl Restore<'_> {
     /// Inspect the authenticated retained manifest, including on cross-task reuse.
-    pub(crate) async fn base_paths(&self, base: &CheckpointPlan) -> Result<Vec<String>> {
+    pub(crate) async fn retained(&self, base: &CheckpointPlan) -> Result<Retained> {
         let checkpoint = Uuid7::parse(&base.checkpoint_id)?;
         let task = DecisionDurableTaskVersion {
             durable_task_id: self.task.durable_task_id.to_string(),
@@ -105,9 +105,7 @@ impl Restore<'_> {
         if !history.is_empty() {
             return Err(error::config("retained base manifest is incompatible"));
         }
-        // A base that maps a volume names no path: an increment over it
-        // removes none.
-        Ok(entries.tree.into_entries().into_keys().collect())
+        Ok(entries.retained())
     }
 
     /// Restores into `landing`'s sandbox, or with none a checkpoint that
@@ -243,7 +241,7 @@ impl Restore<'_> {
         }
         let TaskReading {
             history: history_ids,
-            base_paths,
+            retained,
             ..
         } = reading;
         let history = session.history(history_ids).await?;
@@ -277,7 +275,7 @@ impl Restore<'_> {
         Ok(Restored {
             plan: session.plan,
             history,
-            base_paths,
+            retained,
             lineage,
         })
     }

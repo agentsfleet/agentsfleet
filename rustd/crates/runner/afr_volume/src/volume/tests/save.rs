@@ -98,7 +98,11 @@ fn chunks(changes: Vec<Change>) -> Vec<(u64, Vec<u8>)> {
         .into_iter()
         .map(|change| match change {
             Change::Chunk {
-                key: ChunkKey::Block { index },
+                key:
+                    ChunkKey::Block {
+                        index,
+                        chunk_bytes: BLOCK_BYTES,
+                    },
                 bytes,
             } => (index, bytes.to_vec()),
             other => unreachable!("a volume yields only its chunks, got {other:?}"),

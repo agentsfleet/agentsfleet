@@ -49,6 +49,7 @@ mod linux {
     use af_core::error_code::{Coded as _, Logged};
     use afr_cgroup::RunCgroup;
     use afr_engine::{Result, Sweep, Swept};
+    use afr_volume::BlockLayer;
 
     use super::selected;
     use crate::jail::NAMESPACE_FILE;
@@ -59,8 +60,14 @@ mod linux {
     const EVENT_SWEEP_FAILED: &str = "sandbox_sweep_failed";
 
     /// Removes what `scope` names under `state_dir`, each cgroup leaf under
-    /// `cgroup_root`, counting what it removed and what it left.
-    pub(crate) fn sweep(scope: Sweep<'_>, state_dir: &Path, cgroup_root: &Path) -> Swept {
+    /// `cgroup_root` and each drive `layer` was left serving, counting what
+    /// it removed and what it left.
+    pub(crate) fn sweep(
+        scope: Sweep<'_>,
+        state_dir: &Path,
+        cgroup_root: &Path,
+        layer: &dyn BlockLayer,
+    ) -> Swept {
         let Ok(listed) = fs::read_dir(state_dir) else {
             return Swept::default();
         };
@@ -74,7 +81,7 @@ mod linux {
             let engine = "firecracker";
             // First: a device left quiesced fails its monitor's requests
             // once deleted, so the kill below can end the monitor.
-            let _devices = afr_volume::delete_leftovers(sandbox_id);
+            let _devices = layer.delete_leftovers(sandbox_id);
             match remove(&state_dir.join(sandbox_id), &cgroup_root.join(sandbox_id)) {
                 Ok(()) => {
                     swept.destroyed += 1;

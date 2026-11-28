@@ -17,13 +17,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use af_chunk_store::BLOCK_BYTES;
+use af_chunk_store::ChunkBytes;
 use af_core::id::Uuid7;
 
 use crate::cache::Cache;
 use crate::chunks::Chunks;
-use crate::error::{Result, closed, past};
+use crate::disk::Signal;
+use crate::error::{Result, closed, held, past, reading};
 
+mod disk;
 mod fetch;
 mod restore;
 mod save;
@@ -40,6 +42,8 @@ pub struct Volume {
     path: PathBuf,
     state: Mutex<State>,
     counted: Counters,
+    /// What a disk raises for a request it kept; the volume keeps none.
+    signal: Signal,
 }
 
 /// Everything the lock guards.
@@ -56,7 +60,8 @@ struct State {
     base: Option<Uuid7>,
     /// The quiesce a save is reading.
     held: Option<Held>,
-    /// Moves at each adoption, so a fetch begun before one is dropped.
+    /// Moves at each adoption and each new cut, so a fetch begun before
+    /// one is dropped and a request cut before one is cut again.
     epoch: u64,
     /// The number the next quiesce takes.
     quiesces: u64,
@@ -96,16 +101,17 @@ struct Part {
 }
 
 impl Volume {
-    /// The volume the file at `path` holds whole: every chunk is the host's.
+    /// The volume the file at `path` holds whole, cut into chunks of
+    /// `chunk`: every chunk is the host's.
     ///
     /// # Errors
     /// The file cannot be opened for reading and writing.
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path, chunk: ChunkBytes) -> Result<Self> {
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open(path)?;
-        let cache = Cache::over(file)?;
+        let cache = Cache::over(file, chunk)?;
         let chunks = cache.chunks();
         Ok(Self {
             path: path.to_owned(),
@@ -121,6 +127,7 @@ impl Volume {
                 closed: false,
             }),
             counted: Counters::default(),
+            signal: Signal::default(),
         })
     }
 
@@ -128,6 +135,43 @@ impl Volume {
     #[must_use]
     pub fn bytes(&self) -> u64 {
         self.state().cache.bytes()
+    }
+
+    /// How long each of its chunks is: what it was opened with, or what
+    /// the generation it was restored to was saved with.
+    #[must_use]
+    pub fn chunk_bytes(&self) -> ChunkBytes {
+        self.state().cache.chunk_size()
+    }
+
+    /// Cuts the volume into chunks of `chunk` from now on: a workspace
+    /// first saved at another size than this runner's setting keeps the
+    /// size it was saved with. Every chunk then counts as written, so the
+    /// next save is whole.
+    ///
+    /// # Errors
+    /// The volume ended closed, a quiesce is still held, or it still reads
+    /// the generation it was restored from, whose chunks are named at the
+    /// size it has.
+    pub fn cut(&self, chunk: ChunkBytes) -> Result<()> {
+        let mut state = self.state();
+        state.open()?;
+        if state.cache.chunk_size() == chunk {
+            return Ok(());
+        }
+        if state.held.is_some() {
+            return Err(held());
+        }
+        if state.remote.is_some() {
+            return Err(reading());
+        }
+        state.cache.cut(chunk);
+        let chunks = state.cache.chunks();
+        state.present = Chunks::all(chunks);
+        state.written = Chunks::all(chunks);
+        state.base = None;
+        state.epoch += 1;
+        Ok(())
     }
 
     /// Whether a refused chunk ended it: its sandbox serves nothing more.
@@ -138,13 +182,6 @@ impl Volume {
 
     /// Ends the volume closed: its device has no server, so nothing more is
     /// served or saved from it.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(
-            dead_code,
-            reason = "only a device, which Linux alone serves, ends its volume"
-        )
-    )]
     pub(crate) fn end(&self) {
         self.state().closed = true;
     }
@@ -166,11 +203,18 @@ impl Volume {
     /// The request reaches past the volume, a chunk was refused, or the
     /// cache would not read; nothing of a refused chunk reaches `into`.
     pub fn read(&self, offset: u64, into: &mut [u8]) -> Result<()> {
-        for part in self.parts(offset, into.len())? {
-            let slice = into.get_mut(part.from..part.to).unwrap_or_default();
-            self.present(part.index)?.cache.read(part.at, slice)?;
+        'cut: loop {
+            let (epoch, parts) = self.parts(offset, into.len())?;
+            for part in parts {
+                let state = self.present(part.index)?;
+                if state.epoch != epoch {
+                    continue 'cut;
+                }
+                let slice = into.get_mut(part.from..part.to).unwrap_or_default();
+                state.cache.read(part.at, slice)?;
+            }
+            return Ok(());
         }
-        Ok(())
     }
 
     /// Writes `from` at `offset` and marks each chunk it touches written. A
@@ -180,15 +224,21 @@ impl Volume {
     /// # Errors
     /// As [`Volume::read`], or the cache would not take the write.
     pub fn write(&self, offset: u64, from: &[u8]) -> Result<()> {
-        for part in self.parts(offset, from.len())? {
-            let slice = from.get(part.from..part.to).unwrap_or_default();
-            let mut state = self.writable(&part)?;
-            state.keep(part.index)?;
-            state.cache.write(part.at, slice)?;
-            state.present.add(part.index);
-            state.written.add(part.index);
+        'cut: loop {
+            let (epoch, parts) = self.parts(offset, from.len())?;
+            for part in parts {
+                let mut state = self.writable(&part)?;
+                if state.epoch != epoch {
+                    continue 'cut;
+                }
+                let slice = from.get(part.from..part.to).unwrap_or_default();
+                state.keep(part.index)?;
+                state.cache.write(part.at, slice)?;
+                state.present.add(part.index);
+                state.written.add(part.index);
+            }
+            return Ok(());
         }
-        Ok(())
     }
 
     /// Has every write reach the host's disk before it returns.
@@ -234,9 +284,13 @@ impl Volume {
         }
     }
 
-    /// Each chunk's share of `length` bytes at `offset`.
-    fn parts(&self, offset: u64, length: usize) -> Result<Vec<Part>> {
-        let bytes = self.bytes();
+    /// Each chunk's share of `length` bytes at `offset`, as the volume is
+    /// cut now, and the epoch that cut holds for.
+    fn parts(&self, offset: u64, length: usize) -> Result<(u64, Vec<Part>)> {
+        let (epoch, bytes, chunk) = {
+            let state = self.state();
+            (state.epoch, state.cache.bytes(), state.cache.chunk_bytes())
+        };
         let wide = u64::try_from(length).unwrap_or(u64::MAX);
         let end = offset
             .checked_add(wide)
@@ -245,8 +299,8 @@ impl Volume {
         let mut parts = Vec::new();
         let mut at = offset;
         while at < end {
-            let index = at / BLOCK_BYTES;
-            let next = index.saturating_add(1).saturating_mul(BLOCK_BYTES).min(end);
+            let index = at / chunk;
+            let next = index.saturating_add(1).saturating_mul(chunk).min(end);
             let from = usize::try_from(at - offset).unwrap_or(usize::MAX);
             let to = usize::try_from(next - offset).unwrap_or(usize::MAX);
             parts.push(Part {
@@ -257,7 +311,7 @@ impl Volume {
             });
             at = next;
         }
-        Ok(parts)
+        Ok((epoch, parts))
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

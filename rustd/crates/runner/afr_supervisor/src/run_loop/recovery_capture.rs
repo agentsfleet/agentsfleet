@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     Result, error,
-    recovery::{Capture, ChangeSource, Taken},
+    recovery::{Capture, ChangeSource, Retained, Taken},
 };
 
 /// How a boundary's pause ended.
@@ -253,7 +253,7 @@ impl<'a> BoundaryOwner<'a, '_> {
         .run_over(
             source,
             task.history,
-            state.map_or_else(Vec::new, |state| state.base_paths.clone()),
+            state.map_or_else(Retained::default, |state| state.retained.clone()),
         )
         .await;
         match captured {

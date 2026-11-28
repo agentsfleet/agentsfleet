@@ -146,6 +146,7 @@ pub(super) async fn complete(
         entries: vec![],
         history_objects: vec![],
         blocks: Vec::new(),
+        block_bytes: None,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("manifest encoding"));
     let page = plan.page_ids.first().expect("one allocated page");

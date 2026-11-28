@@ -241,12 +241,14 @@ fn a_goal_policy_that_still_names_done_is_refused_by_name() {
 }
 
 /// A manifest page lists a workspace's files or the chunks of its volume: a
-/// chunk is at most the one chunk size, a page of both is refused, and a
-/// page of files writes no block list, so it reads as it always has.
+/// chunk is at most the size its page names, which is a power of two from
+/// one sector to one object; a page of both is refused, and a page of files
+/// writes no block list and no size, so it reads as it always has.
 #[test]
 fn a_manifest_page_lists_files_or_a_volumes_chunks() -> serde_json::Result<()> {
     use af_wire::durable_task::{
-        CHECKPOINT_BLOCK_BYTES, CheckpointBlock, CheckpointEntry, CheckpointPage, one_layout,
+        CHECKPOINT_BLOCK_BYTES, CHECKPOINT_BLOCK_BYTES_MIN, CheckpointBlock, CheckpointEntry,
+        CheckpointPage, block_bytes_allowed, one_layout,
     };
     use garde::Validate as _;
 
@@ -256,11 +258,16 @@ fn a_manifest_page_lists_files_or_a_volumes_chunks() -> serde_json::Result<()> {
         sha256: "a".repeat(64),
         object: "0198f0c2-7a3e-7c1d-9b2e-000000000071".to_owned(),
     };
-    let page = |entries, blocks| CheckpointPage {
+    let cut = |entries, blocks: Vec<CheckpointBlock>, block_bytes| CheckpointPage {
         page_number: 0,
         entries,
         history_objects: Vec::new(),
         blocks,
+        block_bytes,
+    };
+    let page = |entries, blocks: Vec<CheckpointBlock>| {
+        let block_bytes = (!blocks.is_empty()).then_some(CHECKPOINT_BLOCK_BYTES);
+        cut(entries, blocks, block_bytes)
     };
     let directory = || CheckpointEntry::Directory {
         path: "src".to_owned(),
@@ -277,9 +284,50 @@ fn a_manifest_page_lists_files_or_a_volumes_chunks() -> serde_json::Result<()> {
 
     let files = serde_json::to_value(page(vec![directory()], Vec::new()))?;
     assert!(files.get("blocks").is_none(), "{files}");
+    assert!(files.get("block_bytes").is_none(), "{files}");
     let read: CheckpointPage = serde_json::from_value(files)?;
     assert_eq!(read.blocks, Vec::new());
     let kept: CheckpointPage = serde_json::from_value(serde_json::to_value(&volume)?)?;
     assert_eq!(kept.blocks, volume.blocks);
+    assert_eq!(kept.block_bytes, Some(CHECKPOINT_BLOCK_BYTES));
+
+    let mebibyte = 1024 * 1024;
+    let valid = |page: CheckpointPage| page.validate().is_ok();
+    assert!(valid(cut(
+        Vec::new(),
+        vec![block(mebibyte)],
+        Some(mebibyte)
+    )));
+    for (blocks, block_bytes, why) in [
+        (
+            vec![block(mebibyte + 1)],
+            Some(mebibyte),
+            "a block longer than its chunk",
+        ),
+        (vec![block(1)], None, "blocks with no size"),
+        (Vec::new(), Some(mebibyte), "a size with no block"),
+        (
+            vec![block(1)],
+            Some(3 * mebibyte),
+            "a size that is no power of two",
+        ),
+        (vec![block(1)], Some(256), "a size under one sector"),
+        (
+            vec![block(1)],
+            Some(2 * CHECKPOINT_BLOCK_BYTES),
+            "a size over one object",
+        ),
+    ] {
+        assert!(!valid(cut(Vec::new(), blocks, block_bytes)), "{why}");
+    }
+    let far = CheckpointBlock {
+        index: u64::MAX / CHECKPOINT_BLOCK_BYTES,
+        ..block(1)
+    };
+    assert!(
+        valid(cut(Vec::new(), vec![far], Some(CHECKPOINT_BLOCK_BYTES))),
+        "a chunk placed at the end of a 64-bit volume"
+    );
+    assert!(block_bytes_allowed(CHECKPOINT_BLOCK_BYTES_MIN) && !block_bytes_allowed(0));
     Ok(())
 }

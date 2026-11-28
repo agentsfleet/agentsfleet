@@ -179,6 +179,7 @@ async fn objects(
             executable: false,
         })],
         blocks: Vec::new(),
+        block_bytes: None,
     };
     Ok((server, object, page))
 }

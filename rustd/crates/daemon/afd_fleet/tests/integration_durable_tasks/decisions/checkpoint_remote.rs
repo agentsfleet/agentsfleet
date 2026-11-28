@@ -298,6 +298,7 @@ async fn write_page(
         })],
         history_objects: vec![],
         blocks: Vec::new(),
+        block_bytes: None,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("manifest bytes"));
     let page = plan.page_ids.first().expect("checkpoint manifest page");

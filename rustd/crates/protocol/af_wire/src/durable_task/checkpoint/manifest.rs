@@ -118,12 +118,13 @@ impl CheckpointEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointBlock {
-    /// The chunk's place in the volume, counted in whole chunks; its byte
-    /// offset fits the volume's 64-bit length.
+    /// The chunk's place in the volume, counted in whole chunks of its
+    /// page's `block_bytes`; its byte offset fits the volume's 64-bit
+    /// length.
     #[garde(range(max = u64::MAX / super::CHECKPOINT_BLOCK_BYTES))]
     pub index: u64,
-    /// The chunk's plaintext length: a whole chunk, or less for a volume's
-    /// last.
+    /// The chunk's plaintext length: its page's `block_bytes`, or less for
+    /// a volume's last.
     #[garde(range(min = 1, max = super::CHECKPOINT_BLOCK_BYTES))]
     pub size: u64,
     /// SHA-256 of the chunk's plaintext, as its object was registered: with
@@ -149,11 +150,17 @@ pub struct CheckpointPage {
     /// Logical entries, bounded by complete serialized bytes.
     #[garde(dive)]
     pub entries: Vec<CheckpointEntry>,
-    /// The chunks of a volume, in volume order; a page of files names none,
-    /// and writes none, so a file page reads as it always has.
+    /// The chunks of a volume, in volume order. A page of files names none
+    /// and writes none, so it reads as it always has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[garde(dive)]
     pub blocks: Vec<CheckpointBlock>,
+    /// The bytes each chunk of the volume holds: what the volume was cut
+    /// into when its workspace was first saved. A page that lists blocks
+    /// names it, and no other page does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(custom(sized_blocks(&self.blocks)))]
+    pub block_bytes: Option<u64>,
     /// Compatible private conversation objects; not independently selected history.
     #[garde(inner(
         length(bytes, min = 36, max = 36),
@@ -207,6 +214,40 @@ pub fn one_layout<C: ?Sized>(page: &CheckpointPage, _context: &C) -> garde::Resu
         Err(garde::Error::new(
             "manifest page lists files and a volume's chunks",
         ))
+    }
+}
+
+/// A page that lists blocks names the size its volume is cut into.
+///
+/// The size is one [`super::block_bytes_allowed`] admits, no block is longer
+/// than it or placed past a 64-bit volume, and a page that lists no block
+/// names no size.
+///
+/// # Errors
+/// The page's blocks and its size disagree.
+pub fn sized_blocks<C: ?Sized>(
+    blocks: &[CheckpointBlock],
+) -> impl FnOnce(&Option<u64>, &C) -> garde::Result + '_ {
+    move |block_bytes, _context| match (*block_bytes, blocks.is_empty()) {
+        (None, true) => Ok(()),
+        (Some(bytes), false) if super::block_bytes_allowed(bytes) => {
+            let fits =
+                |block: &CheckpointBlock| block.size <= bytes && block.index <= u64::MAX / bytes;
+            if blocks.iter().all(fits) {
+                Ok(())
+            } else {
+                Err(garde::Error::new(
+                    "a block is longer than its page's chunks",
+                ))
+            }
+        }
+        (Some(_), false) => Err(garde::Error::new(
+            "a volume's chunks are a power of two from one sector to one object",
+        )),
+        (None, false) => Err(garde::Error::new("a page of blocks names no chunk size")),
+        (Some(_), true) => Err(garde::Error::new(
+            "a page without blocks names a chunk size",
+        )),
     }
 }
 

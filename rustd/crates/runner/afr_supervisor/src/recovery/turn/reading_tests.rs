@@ -174,6 +174,7 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         entries,
         history_objects: Vec::new(),
         blocks: Vec::new(),
+        block_bytes: None,
     }
 }
 
