@@ -13,6 +13,7 @@ fn snapshot(fixture: &Fixture) -> Result<RecoverySnapshot> {
         turn_id: fixture.run.event.turn_id.to_string(),
         fencing_token: fixture.run.fencing_token,
         file_permit: None,
+        optional: false,
         state: RecoveryState::DurableTask(DurableTaskRecovery {
             task: fixture
                 .prepared

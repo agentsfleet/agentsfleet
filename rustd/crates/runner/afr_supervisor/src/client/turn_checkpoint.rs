@@ -58,6 +58,26 @@ impl ControlPlane {
         run: &Uuid7,
         command: &TurnCommand<R>,
     ) -> Result<R::Response> {
+        self.turn_checkpoint_within(run, command, self.runtime.attempts())
+            .await
+    }
+
+    /// Sends `command` once: an optional save's retry is its run's next
+    /// boundary, so no backoff holds the save, or the run's end, meanwhile.
+    pub(crate) async fn turn_checkpoint_once<R: TurnCheckpointRequest>(
+        &self,
+        run: &Uuid7,
+        command: &TurnCommand<R>,
+    ) -> Result<R::Response> {
+        self.turn_checkpoint_within(run, command, 1).await
+    }
+
+    async fn turn_checkpoint_within<R: TurnCheckpointRequest>(
+        &self,
+        run: &Uuid7,
+        command: &TurnCommand<R>,
+        attempts: usize,
+    ) -> Result<R::Response> {
         command.command.validate()?;
         let outgoing: Up<'_> = Up::TurnCheckpoint {
             request_id: NonZeroU64::MAX,
@@ -75,7 +95,7 @@ impl ControlPlane {
             .retry(
                 self.runtime
                     .backoff()
-                    .with_max_times(self.runtime.attempts() - 1),
+                    .with_max_times(attempts.saturating_sub(1)),
             )
             .when(crate::Error::is_retryable)
             .await

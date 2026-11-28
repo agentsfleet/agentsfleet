@@ -1,7 +1,7 @@
 //! A retried effect lands once: a message, schedule or cron call names its
-//! item, `(run_id, call_number)`; the first request writes the
-//! item with its answer, and a retry reads that answer back and acts on
-//! nothing. A superseded holder is refused before any item is read, and a run
+//! item, `(run_id, call_number)`, and its key, the turn, tool and what it
+//! asks; the first request writes the item with its answer, and a retry reads
+//! that answer back and acts on nothing. A superseded holder is refused before any item is read, and a run
 //! that takes a dead run's turn over reads what that run finished.
 //!
 //! Marked `#[ignore]`; `make test-integration-rustd` runs them.
@@ -22,19 +22,19 @@ use crate::rows::{LAPSE, Row};
 use crate::seed::{MODEL, POSTURE, PROVIDER};
 
 /// What a post the channel took answers.
-const POSTED: &str = r#"{"delivered":true}"#;
+pub(crate) const POSTED: &str = r#"{"delivered":true}"#;
 
 /// The tool a message's item names.
 const MESSAGE: &str = "message";
 
 /// An item id, minted as the runner mints one: `thread.items` is keyed by it
 /// alone, so tests sharing the lane never share an item.
-fn item() -> Uuid7 {
+pub(crate) fn item() -> Uuid7 {
     afd_db::test_util::mint_id()
 }
 
 /// The live holder's standing.
-async fn standing(held: &Held) -> Standing {
+pub(crate) async fn standing(held: &Held) -> Standing {
     held.fixtures
         .plane()
         .standing(
@@ -48,7 +48,7 @@ async fn standing(held: &Held) -> Standing {
 
 /// One message request for call `call_number`, as the handler drives it: the
 /// stored answer, or a post counted in `posts` and recorded on the item.
-async fn send(
+pub(crate) async fn send(
     plane: &RunService,
     standing: &Standing,
     effect: Effect<'_>,
@@ -71,13 +71,27 @@ async fn send(
     }
 }
 
+/// What a message call asks, as the handler names it.
+pub(crate) const ASKED: &str = r#"{"text":"working on it"}"#;
+
 /// The message effect of call `call_number`, under `held`'s fence.
 fn message<'a>(held: &Held, item_id: &'a Uuid7, call_number: u64) -> Effect<'a> {
+    asking(held.fence.as_u64(), item_id, call_number, ASKED)
+}
+
+/// The message effect of call `call_number` asking `call`, under `fence`.
+pub(crate) fn asking<'a>(
+    fence: u64,
+    item_id: &'a Uuid7,
+    call_number: u64,
+    call: &'a str,
+) -> Effect<'a> {
     Effect {
         item_id,
         call_number,
-        fencing_token: held.fence.as_u64(),
+        fencing_token: fence,
         tool: MESSAGE,
+        call,
     }
 }
 
@@ -120,7 +134,8 @@ async fn a_retried_message_for_one_item_posts_once() {
     held.fixtures.cleanup().await;
 }
 
-/// Two calls of one run are two items, and each posts.
+/// Two calls of one run are two items, and each posts, though they ask alike:
+/// a new call is a new write.
 #[tokio::test]
 #[ignore = "needs live datastores: make test-integration-rustd"]
 async fn two_calls_in_one_run_post_two_messages() {
@@ -129,9 +144,10 @@ async fn two_calls_in_one_run_post_two_messages() {
     let standing = standing(&held).await;
     let posts = std::sync::atomic::AtomicU32::new(0);
     let (one, two) = (item(), item());
+    let fence = held.fence.as_u64();
 
     send(&plane, &standing, message(&held, &one, 1), &posts).await;
-    send(&plane, &standing, message(&held, &two, 2), &posts).await;
+    send(&plane, &standing, asking(fence, &two, 2, ASKED), &posts).await;
 
     assert_eq!(posts.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(items_of(&held, &held.issued.run_id).await, 2);

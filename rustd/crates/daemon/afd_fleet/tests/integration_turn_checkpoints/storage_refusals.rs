@@ -182,3 +182,53 @@ async fn a_bucket_that_accepts_a_wrong_checksum_blocks_checkpoints() -> Checked 
     case.fixtures.cleanup().await;
     Ok(())
 }
+
+// Value: protects=a workspace save on a deployment without checkpoint storage
+// is refused as a setting and allocates nothing; fails_when=the refusal is
+// the retryable outage code, or a checkpoint row or receipt is written first;
+// why_new=no storage answered as an outage the runner retried five times;
+// seam=the turn checkpoint store over live Postgres with no file backend.
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn a_save_without_checkpoint_storage_is_refused_once_as_unconfigured() -> Checked {
+    let case = Case::new().await?;
+    let store = super::turn_store(&case)?;
+    let mut command = case.command();
+    let af_wire::run::TurnCheckpointAction::Begin(begin) = &mut command.action else {
+        return Err("begin command".into());
+    };
+    begin.workspace = af_wire::run::TurnWorkspace::Files {
+        toolbox_digest: "a".repeat(64),
+        sandbox: super::sandbox(),
+    };
+    let Err(refused) = store
+        .execute(&case.runs, case.run(), &super::valid(command)?)
+        .await
+    else {
+        return Err("a workspace save began with no storage".into());
+    };
+    assert_eq!(refused.code(), error_code::RUN_CHECKPOINT_UNCONFIGURED);
+    assert!(
+        refused.detail().contains("[checkpoint.storage]"),
+        "{}",
+        refused.detail()
+    );
+    let status = af_core::problem::Problem::of(refused.code()).status();
+    assert!(
+        !matches!(status, 408 | 429 | 500..=599),
+        "not retryable: {status}"
+    );
+    let mut connection = case.fixtures.database.acquire().await?;
+    let allocated: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM runner.checkpoints WHERE turn_id=$1)
+              + (SELECT count(*) FROM thread.replay_receipts WHERE scope LIKE $2)",
+    )
+    .bind(&case.acquired.turn_id)
+    .bind(super::receipts_of(&case.acquired.turn_id))
+    .fetch_one(&mut *connection)
+    .await?;
+    drop(connection);
+    assert_eq!(allocated, 0, "nothing was allocated");
+    case.fixtures.cleanup().await;
+    Ok(())
+}

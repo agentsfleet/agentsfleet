@@ -146,6 +146,7 @@ pub(super) const FLEET: &[Problem] = &[
     super::checkpoint::CONFLICT,
     super::checkpoint::UNAVAILABLE,
     super::checkpoint::LIMIT,
+    super::checkpoint::UNCONFIGURED,
     Problem {
         code: error_code::RUNNER_HOST_REGISTERED,
         status: 409,

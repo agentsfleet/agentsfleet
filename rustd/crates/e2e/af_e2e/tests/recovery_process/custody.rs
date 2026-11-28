@@ -69,6 +69,11 @@ impl Custody {
         })
     }
 
+    /// The platform workspace whose vault holds the access pair.
+    pub(super) const fn admin(&self) -> &Uuid7 {
+        &self.admin
+    }
+
     /// What the drill's daemon boots with beside the lane's own knobs.
     pub(super) fn knobs(&self) -> [(&'static str, &str); 2] {
         [

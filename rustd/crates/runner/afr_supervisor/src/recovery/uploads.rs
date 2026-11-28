@@ -44,6 +44,8 @@ pub(super) fn logged<T>(
                 publish_ms
             );
         }
+        // The run says once that no storage is configured; this is no outage.
+        Err(failure) if failure.code() == af_core::error_code::RUN_CHECKPOINT_UNCONFIGURED => {}
         Err(failure) => {
             let error_code = failure.code();
             tracing::warn!(event = "checkpoint_publication_failed", owner_kind, %error_code);

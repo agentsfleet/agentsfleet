@@ -111,11 +111,13 @@ pub(crate) async fn run<D: RunnerPlane>(
     let now = services.now();
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let item_id = effect::item_id(&request.item_id)?;
+    let call = afd_fleet::run::effect::asked(&body, &[schedule.as_str()]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::SCHEDULE_RUN,
+        call: &call,
     };
     // Before the schedule is read: a `once` schedule retires when it fires,
     // so a retry of the call that fired it must answer from its item.

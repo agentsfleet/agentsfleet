@@ -126,6 +126,7 @@ fn test_span_joins_daemon_and_runner_segments()
     request.telemetry.segments = Some(RunSegments {
         memory_ms: None,
         model_ms: Some(500),
+        checkpoint_ms: None,
         tools_ms: Some(0),
         sandbox_wait_ms: None,
         settle_ms: Some(30),

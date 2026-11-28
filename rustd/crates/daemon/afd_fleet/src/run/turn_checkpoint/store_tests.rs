@@ -102,12 +102,13 @@ async fn a_command_for_another_fence_is_stale_before_any_read() -> Checked {
     Ok(())
 }
 
-// Value: protects=a file capture never starts where no file storage exists;
-// fails_when=Begin stops asking for the file backend before allocating;
+// Value: protects=a file capture never starts where no file storage exists,
+// and says so as a setting; fails_when=Begin stops asking for the file
+// backend before allocating, or answers the retryable outage code;
 // why_new=the missing-backend arm had no case; seam=TurnCheckpoints::execute
 // with no storage, over datastores nobody answers on.
 #[tokio::test]
-async fn a_file_capture_without_file_storage_is_unavailable() -> Checked {
+async fn a_file_capture_without_file_storage_is_unconfigured() -> Checked {
     let (runner, run) = (test_dead::id(1), test_dead::id(2));
     let presented = TurnRun {
         runner_id: &runner,
@@ -124,7 +125,7 @@ async fn a_file_capture_without_file_storage_is_unavailable() -> Checked {
         .await
         .err()
         .map(|fault| fault.code());
-    assert_eq!(refused, Some(error_code::RUN_CHECKPOINT_UNAVAILABLE));
+    assert_eq!(refused, Some(error_code::RUN_CHECKPOINT_UNCONFIGURED));
     Ok(())
 }
 

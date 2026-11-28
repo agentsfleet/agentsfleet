@@ -68,6 +68,12 @@ fn policy() -> ExecutionPolicy<'static> {
 /// The answer a runner reads for an assignment that did, or did not, find its park
 /// live.
 fn rendered(resume_park: bool) -> Value {
+    rendered_with(resume_park, false)
+}
+
+/// The same answer, from a replica that does or does not resume a dead run's
+/// ordinary turn from its save.
+fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
     let acquired = Acquired {
         predecessor_run_id: None,
         resume_park,
@@ -90,6 +96,7 @@ fn rendered(resume_park: bool) -> Value {
             task: None,
             expires_at: acquired.held_until,
             unfinished_tasks: Vec::new(),
+            resume_from_checkpoint,
         },
     );
     serde_json::to_value(af_wire::protocol::Down::Run {
@@ -113,6 +120,21 @@ fn test_a_rendered_run_says_whether_the_assignment_resumes_the_park() {
             rendered(resume_park).pointer(RESUME_PARK),
             Some(&Value::Bool(resume_park)),
             "the assignment's resume_park is {resume_park}"
+        );
+    }
+}
+
+// Value: protects=the runner learns whether its turn's save can ever be read;
+// fails_when=the flag is dropped or fixed, so a runner saves turns nothing
+// resumes; why_new=the assignment did not carry the replica's setting;
+// seam=the issued assignment as the runner reads it.
+#[test]
+fn a_rendered_run_says_whether_a_save_can_resume_its_turn() {
+    for resume in [true, false] {
+        assert_eq!(
+            rendered_with(false, resume).pointer("/run/resume_from_checkpoint"),
+            Some(&Value::Bool(resume)),
+            "the assignment's resume_from_checkpoint is {resume}"
         );
     }
 }

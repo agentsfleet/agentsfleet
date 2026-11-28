@@ -94,11 +94,13 @@ pub(crate) async fn handle<D: RunnerPlane>(
         .standing(runner.id(), run(&run_id)?, request.fencing_token)
         .await
         .map_err(refused)?;
+    let call = afd_fleet::run::effect::asked(&body, &[]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::MESSAGE,
+        call: &call,
     };
     let claimed = match effect::claimed(&*services, &standing, item, StatusCode::OK).await? {
         Ok(claimed) => claimed,

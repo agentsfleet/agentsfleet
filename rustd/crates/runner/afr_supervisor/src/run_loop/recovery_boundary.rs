@@ -38,6 +38,8 @@ pub(super) struct Sink<'a> {
     publishing: Arc<Semaphore>,
     workspace: Workspace<'a>,
     resources: &'a RecoveryResources,
+    /// Where the run's waits on its saves are counted apart from the model's.
+    timeline: &'a super::segments::Timeline,
 }
 
 #[async_trait::async_trait]
@@ -89,6 +91,10 @@ impl RecoveryBoundarySink for Sink<'_> {
             afr_agent::Error::checkpoint(error::boundary("capture owner lost its reply", source))
         })?
     }
+
+    fn spent(&self, saving: std::time::Duration) {
+        self.timeline.saving(saving);
+    }
 }
 
 pub(super) struct BoundaryOwner<'a, 'run> {
@@ -113,6 +119,7 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
                 publishing: Arc::new(Semaphore::new(1)),
                 workspace,
                 resources: &run.lessee.recovery,
+                timeline: &run.timeline,
             },
             Self {
                 run,

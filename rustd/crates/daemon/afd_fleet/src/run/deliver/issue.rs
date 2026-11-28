@@ -133,6 +133,7 @@ impl RunService {
                 finished_calls,
                 expires_at: issued.expires_at,
                 unfinished_tasks,
+                resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
             },
         ));
         Ok(Step::Go(Assigned(emit(body, metadata))))

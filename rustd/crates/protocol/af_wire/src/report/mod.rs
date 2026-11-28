@@ -133,9 +133,13 @@ pub struct RunSegments {
     /// The memory read, when the run carried no window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_ms: Option<u64>,
-    /// The model's turns.
+    /// The model's turns, and nothing the run spent on its saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_ms: Option<u64>,
+    /// The run's waits on its saves: a boundary's pause, a question's save
+    /// and the end's wait for the last publication.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_ms: Option<u64>,
     /// The tools those turns called.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools_ms: Option<u64>,

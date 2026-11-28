@@ -17,11 +17,11 @@ const RUN: &str = r#"{"run_id":"l","fencing_token":1,"run_expires_at":"1970-01-0
         "inference_host":"h","base_url":null,"repository_binding":null,
         "http_origin_policies":[],"context":{"tool_window":1,"memory_checkpoint_every":1,
         "stage_chunk_threshold":0.5,"model":"m","context_cap_tokens":0}},
-        "name":"support-triage","history":[],"resume_park":false,"inputs_waiting":true,
+        "name":"support-triage","history":[],"resume_park":false,"resume_from_checkpoint":false,"inputs_waiting":true,
         "owner":{"kind":"fleet","fleet_id":"f"}}"#;
 
 /// The daemon always names the fleet, its history, whether the parked sandbox
-/// resumes, whether input waits and whose work the run is; a run missing any
+/// resumes, whether a save can resume the turn, whether input waits and whose work the run is; a run missing any
 /// of them is refused rather than read as a default.
 #[test]
 fn a_run_must_name_its_fleet_history_resume_park_waiting_inputs_and_owner() {
@@ -30,6 +30,7 @@ fn a_run_must_name_its_fleet_history_resume_park_waiting_inputs_and_owner() {
         r#""name":"support-triage","#,
         r#","history":[]"#,
         r#","resume_park":false"#,
+        r#","resume_from_checkpoint":false"#,
         r#","inputs_waiting":true"#,
         r#",
         "owner":{"kind":"fleet","fleet_id":"f"}"#,

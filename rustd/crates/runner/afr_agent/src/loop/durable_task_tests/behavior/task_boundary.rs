@@ -63,7 +63,9 @@ async fn a_committed_boundary_receipt_advances_the_task_checkpoint_it_reports() 
         vec![say("Investigation recorded."), ended(false)],
     ]);
     let engine = super::super::super::tests::engine(vec![], &script);
-    let this_run = assigned_run(&[], 16_384);
+    let mut this_run = assigned_run(&[], 16_384);
+    // A task saves though no ordinary turn of this deployment can resume.
+    this_run.resume_from_checkpoint = false;
     let native = goals([
         evaluation("CONTINUE", Some(1.0), 0.0),
         evaluation("DONE", Some(1.0), 1.0),

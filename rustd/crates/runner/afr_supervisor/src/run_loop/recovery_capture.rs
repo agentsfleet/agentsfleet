@@ -14,7 +14,7 @@ use afr_engine::{Quiesced, Sandbox};
 use futures_util::FutureExt as _;
 
 use super::{
-    quiesce::{QuiesceSource, Quiescing, agent_idle, quiesce_sandbox, release},
+    quiesce::{QuiesceSource, Quiescing, quiesce_sandbox, release},
     recovery::{State, api_toolbox},
     recovery_boundary::{BoundaryOwner, Workspace},
 };
@@ -39,6 +39,8 @@ pub(super) struct Publish<'a> {
     files: Option<Box<dyn Quiesced + 'a>>,
     taken: Taken,
     recovery: Option<&'a State>,
+    /// Whether the run can do without this save: its commands go once.
+    optional: bool,
 }
 
 impl<'a> BoundaryOwner<'a, '_> {
@@ -80,6 +82,7 @@ impl<'a> BoundaryOwner<'a, '_> {
                     files: None,
                     taken: Taken::without_sandbox(api_toolbox()),
                     recovery: None,
+                    optional: snapshot.optional,
                 })));
             }
             Workspace::Building { cell, .. } => match cell.get() {
@@ -109,6 +112,7 @@ impl<'a> BoundaryOwner<'a, '_> {
             taken,
             files: Some(quiesce),
             recovery: recovery.get(),
+            optional: snapshot.optional,
         })))
     }
 
@@ -164,12 +168,16 @@ impl<'a> BoundaryOwner<'a, '_> {
             files,
             taken,
             recovery,
+            optional,
         } = *publish;
         let Some(quiesce) = files else {
-            return self.publish_state(state, None, &taken, recovery).await;
+            return self
+                .publish_state(state, None, &taken, (recovery, optional))
+                .await;
         };
+        let source = QuiesceSource(&*quiesce);
         let saved = self
-            .publish_state(state, Some(&QuiesceSource(&*quiesce)), &taken, recovery)
+            .publish_state(state, Some(&source), &taken, (recovery, optional))
             .await;
         release(quiesce, committed(&saved).as_ref()).await;
         saved
@@ -180,14 +188,14 @@ impl<'a> BoundaryOwner<'a, '_> {
         state: RecoveryState,
         source: Option<&dyn ChangeSource>,
         taken: &Taken,
-        recovery: Option<&State>,
+        (recovery, optional): (Option<&State>, bool),
     ) -> Result<RecoverySave> {
         match state {
             RecoveryState::DurableTask(task) => {
                 self.publish_durable_task(task, source, taken, recovery)
                     .await
             }
-            RecoveryState::Turn(turn) => self.publish_turn(turn, source).await,
+            RecoveryState::Turn(turn) => self.publish_turn(turn, source, optional).await,
         }
     }
 
@@ -202,8 +210,9 @@ impl<'a> BoundaryOwner<'a, '_> {
         &mut self,
         turn: TurnSnapshot,
         source: Option<&dyn ChangeSource>,
+        optional: bool,
     ) -> Result<RecoverySave> {
-        let result = self.turn.capture(turn, source, &self.stop).await;
+        let result = self.turn.capture(turn, source, &self.stop, optional).await;
         match result {
             Ok(descriptor) => Ok(RecoverySave::Committed(Box::new(RecoveryReceipt {
                 run_id: self.run.ids.run.to_string(),
@@ -213,6 +222,10 @@ impl<'a> BoundaryOwner<'a, '_> {
             }))),
             Err(failure) if failure.code() == error_code::RUN_CHECKPOINT_LIMIT => {
                 Ok(RecoverySave::Skipped(RecoverySkip::Limit))
+            }
+            // A setting, not an outage: the run says so once and stops asking.
+            Err(failure) if failure.code() == error_code::RUN_CHECKPOINT_UNCONFIGURED => {
+                Ok(RecoverySave::Skipped(RecoverySkip::Unconfigured))
             }
             Err(failure)
                 if failure.is_retryable()
@@ -322,27 +335,4 @@ fn committed(saved: &Result<RecoverySave>) -> Option<Uuid7> {
 
 const fn skipped(reason: RecoverySkip) -> Quiescence<'static> {
     Quiescence::Answered(Ok(RecoverySave::Skipped(reason)))
-}
-
-impl super::Run<'_> {
-    pub(super) async fn reserve_terminal_capture(
-        &self,
-        sandbox: &dyn Sandbox,
-        recoverable: bool,
-    ) -> Result<Option<FileRecoveryPermit>> {
-        if !recoverable {
-            return Ok(None);
-        }
-        match agent_idle(sandbox).await {
-            Ok(true) => self.lessee.recovery.file(&self.interrupt).await.map(Some),
-            Ok(false) => Err(error::capture_unavailable(
-                "terminal capture has active file work",
-            )),
-            Err(failure) => {
-                let error_code = failure.code();
-                tracing::warn!(event = "run_checkpoint_agent_unproved", %error_code);
-                Err(failure)
-            }
-        }
-    }
 }

@@ -134,7 +134,22 @@ impl<'run> Harness<'_, 'run> {
         Ok(root)
     }
 
+    /// A boundary's save, its time told to the sink as save time.
     pub(super) async fn save_boundary(&mut self, driver: &DriveState) -> Option<Ending> {
+        let started = std::time::Instant::now();
+        let ending = self.boundary_save(driver).await;
+        self.spent(started);
+        ending
+    }
+
+    /// Tells the run's capture owner how long the run waited on a save.
+    pub(super) fn spent(&self, started: std::time::Instant) {
+        if let Some(sink) = self.shared.recovery {
+            sink.spent(started.elapsed());
+        }
+    }
+
+    async fn boundary_save(&mut self, driver: &DriveState) -> Option<Ending> {
         let (sink, workspace) = self.boundary(driver)?;
         match self.save_owner() {
             Owner::Free => {}
@@ -148,13 +163,17 @@ impl<'run> Harness<'_, 'run> {
             skipped(RecoverySkip::BusyChildren);
             return None;
         };
-        self.save_under(sink, workspace, driver, &pause).await
+        // An ordinary turn's boundary save is optional; a task's keeps retrying.
+        let optional = self.task.is_none();
+        self.save_under(sink, workspace, driver, &pause, optional)
+            .await
     }
 
     /// A checkpoint at the call that asked the person, under the pause the
     /// run's end took, so the answer resumes the run from the asking call. A
     /// refused save already logged why; the run still reports its question.
     pub(super) async fn save_waiting(&mut self, pause: Option<&Pause>) {
+        let started = std::time::Instant::now();
         let driver = self.driver.clone();
         let Some((sink, workspace)) = self.boundary(&driver) else {
             return;
@@ -163,7 +182,10 @@ impl<'run> Harness<'_, 'run> {
             skipped(RecoverySkip::BusyChildren);
             return;
         };
-        let _ending = self.save_under(sink, workspace, &driver, pause).await;
+        let _ending = self
+            .save_under(sink, workspace, &driver, pause, false)
+            .await;
+        self.spent(started);
     }
 
     /// Where a root's checkpoint goes and the workspace it records, when this
@@ -172,14 +194,28 @@ impl<'run> Harness<'_, 'run> {
         &self,
         driver: &DriveState,
     ) -> Option<(&'run dyn crate::RecoveryBoundarySink, Option<TurnWorkspace>)> {
-        if self.depth != 0 || driver.completed_steps() == 0 {
+        if self.depth != 0 || driver.completed_steps() == 0 || self.unconfigured {
             return None;
         }
         let sink = self.shared.recovery?;
         if self.task.is_some() {
             return Some((sink, None));
         }
+        // Only a dead run's replacement reads an ordinary turn's save.
+        if !self.shared.payload.resume_from_checkpoint {
+            return None;
+        }
         match sink.workspace() {
+            // A workspace no call could have changed is the one a
+            // replacement would build again; there is nothing to save.
+            Ok(TurnWorkspace::Files { .. })
+                if !self
+                    .shared
+                    .touched
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                None
+            }
             Ok(workspace) => Some((sink, Some(workspace))),
             Err(reason) => {
                 skipped(reason);
@@ -194,6 +230,7 @@ impl<'run> Harness<'_, 'run> {
         workspace: Option<TurnWorkspace>,
         driver: &DriveState,
         pause: &Pause,
+        optional: bool,
     ) -> Option<Ending> {
         if !self.shared.run.sessions.is_quiescent() {
             skipped(RecoverySkip::BusySessions);
@@ -213,6 +250,7 @@ impl<'run> Harness<'_, 'run> {
                 fencing_token: self.shared.fencing_token,
                 state,
                 file_permit,
+                optional,
             },
             Err(failure) => {
                 tracing::debug!(event = "run_checkpoint_skipped", reason = ?RecoverySkip::Limit, error_code = %failure.code());

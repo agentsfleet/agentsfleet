@@ -307,7 +307,7 @@ async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages(
     let stop = CancellationToken::new();
 
     let saved = native
-        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await?;
 
     for _ in 0..4 {
@@ -344,7 +344,7 @@ async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages(
     // The next capture finds every chunk stored: it uploads nothing and
     // advances the generation from the acknowledged head.
     let again = native
-        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await?;
     assert_eq!(again.generation, 2);
     assert!(
@@ -364,7 +364,7 @@ async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages(
     let mut foreign = scope();
     foreign.fleet_id = CheckpointOperationId(PAGE.to_owned());
     let refused = native
-        .capture(snapshot(foreign), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(foreign), Some(&tree(&root, &stop)), &stop, false)
         .await;
     assert!(refused.is_err(), "a changed scope must not capture");
     assert_eq!(
@@ -395,7 +395,7 @@ async fn a_capture_the_owner_cannot_honour_is_abandoned_without_a_head() -> Chec
         let stop = CancellationToken::new();
 
         let refused = native
-            .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+            .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
             .await;
 
         assert!(refused.is_err(), "the capture must fail");
@@ -424,7 +424,7 @@ async fn a_page_acknowledged_with_other_bytes_ends_the_capture() -> Checked {
     let stop = CancellationToken::new();
 
     let refused = native
-        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await;
 
     assert!(refused.is_err(), "changed page bytes must not commit");
@@ -455,7 +455,7 @@ async fn a_capture_refuses_a_wrong_reply_or_a_root_its_scope_does_not_name() -> 
 
     // An allocation answered with another command's response.
     let Err(_refused) = native
-        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await
     else {
         return Err("a wrong allocation reply was accepted".into());
@@ -474,7 +474,7 @@ async fn a_capture_refuses_a_wrong_reply_or_a_root_its_scope_does_not_name() -> 
         (scope(), None),
         (api_only, Some(&tree as &dyn ChangeSource)),
     ] {
-        let Err(_refused) = native.capture(snapshot(scope), root, &stop).await else {
+        let Err(_refused) = native.capture(snapshot(scope), root, &stop, false).await else {
             return Err("a root its scope does not name was captured".into());
         };
     }
@@ -507,7 +507,7 @@ async fn a_capture_whose_pin_is_about_to_lapse_renews_custody_as_it_works() -> C
     let stop = CancellationToken::new();
 
     let saved = native
-        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await?;
 
     let (head, renewals, version) = {
@@ -553,7 +553,7 @@ async fn a_capture_stops_when_custody_changes_hands_or_has_ended() -> Checked {
         let stop = CancellationToken::new();
 
         let refused = native
-            .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+            .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
             .await;
 
         assert!(
@@ -588,7 +588,7 @@ async fn a_root_that_is_not_utf8_is_abandoned_before_its_commit() -> Checked {
     binary.history = Zeroizing::new(vec![0xff, 0xfe]);
 
     let refused = native
-        .capture(binary, Some(&tree(&root, &stop)), &stop)
+        .capture(binary, Some(&tree(&root, &stop)), &stop, false)
         .await;
 
     assert_eq!(
@@ -621,7 +621,7 @@ async fn a_commit_receipt_naming_another_generation_commits_no_head() -> Checked
     let stop = CancellationToken::new();
 
     let refused = native
-        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop)
+        .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await;
 
     assert_eq!(

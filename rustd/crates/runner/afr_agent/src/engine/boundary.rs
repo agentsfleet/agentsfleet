@@ -31,6 +31,10 @@ pub struct RecoverySnapshot {
     pub state: RecoveryState,
     /// Admission transferred to the supervisor along with the private state.
     pub file_permit: Option<FileRecoveryPermit>,
+    /// A boundary save the run can do without: each daemon call is sent
+    /// once, and the next boundary is its retry. False for a save the run's
+    /// end waits on (its question's) and for a task's, which keep their retries.
+    pub optional: bool,
 }
 
 /// The committed identity retains the publication family's compatibility facts.
@@ -84,6 +88,9 @@ pub enum RecoverySkip {
     Unavailable,
     /// Private state or files exceed a declared bound.
     Limit,
+    /// The deployment configures no checkpoint storage, so no later boundary
+    /// of the run can save its workspace either.
+    Unconfigured,
 }
 
 /// Only a committed receipt may advance the root's recovery generation.
@@ -164,6 +171,10 @@ pub trait RecoveryBoundarySink: Send + Sync + std::fmt::Debug {
     /// # Errors
     /// Cleanup could not permit continuation; ordinary unavailable captures return a skip.
     async fn save(&self, snapshot: RecoverySnapshot) -> Result<RecoverySave>;
+
+    /// Told how long the run just waited on a save, so the run's summary
+    /// counts that time apart from the model's.
+    fn spent(&self, _saving: std::time::Duration) {}
 }
 
 /// Correlation witness retained while the capture owner owns the private bytes.

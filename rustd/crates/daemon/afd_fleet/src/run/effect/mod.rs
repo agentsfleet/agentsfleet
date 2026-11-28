@@ -1,19 +1,28 @@
-//! A runner effect lands once per call: a message, a schedule write, a
-//! run-now.
+//! A runner effect lands once per turn and call: a message, a schedule write,
+//! a run-now.
 //!
 //! ```text
-//!   request(item_id, call_number) ─► lock (run, call_number) ─► item stored? ──yes─► its answer
-//!                                                                    │ no
-//!                                                                    ▼
-//!                                              effect ─► item written with the answer ─► commit
+//!   request ─► key(turn, tool, call) ─► lock key ─► this call's item? ──yes─► its answer
+//!                                                          │ no
+//!                                                          ▼
+//!                       a dead run's same ask beyond this run's? ──yes─► its answer, copied
+//!                                                          │ no
+//!                                                          ▼
+//!                                    effect ─► item written with key and answer ─► commit
 //! ```
 //!
-//! The request names its call's item: the run and the call's number, the key
-//! `thread.items` is unique on. A transaction-scoped advisory lock on that key
-//! holds while the effect runs, so a retry sent while the first is in flight
-//! waits for it, then reads the answer the first stored and does nothing
-//! again. An effect that failed writes no item, so its retry runs it. The lock
-//! touches no row: the run's renewals and settlement never wait on a post.
+//! The key is the digest of the run's turn, the tool and the call as every
+//! run of the turn would ask it: the request less its fence, item and call
+//! number, which differ between runs. A retry of one call (its run, its
+//! number) reads the answer it stored. A new call is a new write, unless a
+//! dead run of the turn asked the same call more often than this run has: the
+//! replacement's nth such ask reads the dead run's nth answer, so the
+//! effect's destination sees one request. A transaction-scoped advisory lock
+//! on the key holds while the effect runs, so a retry sent while the first is
+//! in flight waits for it, then reads the answer the first stored and does
+//! nothing again. An effect that failed
+//! writes no item, so its retry runs it. The lock touches no row: the run's
+//! renewals and settlement never wait on a post.
 //!
 //! The item outlives the run that wrote it until the turn settles, so a run
 //! that takes a dead run's turn over reads what it finished
@@ -54,6 +63,39 @@ pub struct Effect<'a> {
     pub fencing_token: u64,
     /// What the effect is, as the item names its tool.
     pub tool: &'static str,
+    /// What the call asks for, as every run of the turn would send it.
+    pub call: &'a str,
+}
+
+/// The body fields that differ between runs asking the same call.
+const PER_RUN: [&str; 3] = ["fencing_token", "item_id", "call_number"];
+
+/// What a call asks for, as every run of its turn would ask it.
+///
+/// `body` less its fence, item and call number, then the members its path
+/// names: a replacement run asking what a dead run did names the same call.
+#[must_use]
+pub fn asked(body: &[u8], members: &[&str]) -> String {
+    let mut asked: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    if let Some(fields) = asked.as_object_mut() {
+        for field in PER_RUN {
+            fields.remove(field);
+        }
+    }
+    let mut call = asked.to_string();
+    for member in members {
+        call.push('\n');
+        call.push_str(member);
+    }
+    call
+}
+
+impl Effect<'_> {
+    /// The key the effect lands once under within `turn`.
+    fn key(&self, turn: &Uuid7) -> String {
+        let named = format!("{}\n{}\n{}", turn.as_str(), self.tool, self.call);
+        af_core::etag::sha256_hex(named.as_bytes())
+    }
 }
 
 /// What claiming a call's item found.
@@ -75,6 +117,7 @@ pub struct Claimed {
     sequence: i64,
     fence: i64,
     tool: &'static str,
+    key: String,
 }
 
 impl Claimed {
@@ -92,6 +135,15 @@ impl Claimed {
     ) -> Result<()> {
         let arguments =
             serde_json::to_string(arguments).map_err(af_core::json::Unreadable::from)?;
+        self.write(&arguments, output).await?;
+        self.transaction
+            .commit()
+            .await
+            .map_err(query(CONTEXT_RECORD))
+    }
+
+    /// Writes the call's item, keyed, inside the claim's transaction.
+    async fn write(&mut self, arguments: &str, output: &str) -> Result<()> {
         let lines = i64::try_from(output.lines().count()).unwrap_or(i64::MAX);
         sqlx::query(statement::INSERT_ITEM)
             .bind(&self.item_id)
@@ -107,19 +159,36 @@ impl Claimed {
             .bind(arguments)
             .bind(output)
             .bind(lines)
+            .bind(&self.key)
             .execute(&mut *self.transaction)
             .await
             .map_err(query(CONTEXT_RECORD))?;
+        Ok(())
+    }
+
+    /// Answers the call with what a dead run's same ask stored, writing it as
+    /// this run's item too, so this run's next ask alike counts past it.
+    async fn repeat(mut self, landed: Landed) -> Result<String> {
+        self.write(&landed.arguments, &landed.output).await?;
         self.transaction
             .commit()
             .await
-            .map_err(query(CONTEXT_RECORD))
+            .map_err(query(CONTEXT_CLAIM))?;
+        Ok(landed.output)
     }
+}
+
+/// What a dead run of the turn stored for the same ask.
+#[derive(sqlx::FromRow)]
+struct Landed {
+    arguments: String,
+    output: String,
 }
 
 impl RunService {
     /// Claims the item `effect` names for the run `standing` proved: the
-    /// answer it stored, or the hold under which the effect runs once.
+    /// answer it stored, the answer a dead run of the turn stored for the
+    /// same ask, or the hold under which the effect runs once.
     ///
     /// The caller proves the run's standing first, so a superseded holder is
     /// refused before any item is read.
@@ -128,13 +197,13 @@ impl RunService {
     /// Reports a datastore that would not answer.
     pub async fn claim_effect(&self, standing: &Standing, effect: Effect<'_>) -> Result<Claim> {
         let sequence = i64::try_from(effect.call_number).unwrap_or(i64::MAX);
+        let key = effect.key(&standing.turn_id);
         let connection = self.runs.pool().acquire().await?;
         let mut transaction = Transaction::begin(connection, None)
             .await
             .map_err(query(CONTEXT_CLAIM))?;
         sqlx::query(statement::LOCK_ITEM)
-            .bind(&standing.run_id)
-            .bind(sequence)
+            .bind(&key)
             .execute(&mut *transaction)
             .await
             .map_err(query(CONTEXT_CLAIM))?;
@@ -144,20 +213,34 @@ impl RunService {
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT_CLAIM))?;
-        if let Some(output) = stored {
-            let (run_id, item_id) = (standing.run_id.as_str(), effect.item_id.as_str());
-            let (effect_kind, event) = (effect.tool, EVENT_DEDUPLICATED);
-            tracing::info!(run_id, item_id, effect_kind, event);
-            return Ok(Claim::Done(output));
-        }
-        Ok(Claim::Fresh(Claimed {
+        let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
+        let landed: Option<Landed> = match stored {
+            Some(_) => None,
+            None => sqlx::query_as(statement::SELECT_LANDED)
+                .bind(&key)
+                .bind(fence)
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(query(CONTEXT_CLAIM))?,
+        };
+        let claimed = Claimed {
             transaction,
             standing: standing.clone(),
             item_id: effect.item_id.clone(),
             sequence,
-            fence: i64::try_from(effect.fencing_token).unwrap_or(i64::MAX),
+            fence,
             tool: effect.tool,
-        }))
+            key,
+        };
+        let output = match (stored, landed) {
+            (Some(output), _) => output,
+            (None, Some(landed)) => claimed.repeat(landed).await?,
+            (None, None) => return Ok(Claim::Fresh(claimed)),
+        };
+        let (run_id, item_id) = (standing.run_id.as_str(), effect.item_id.as_str());
+        let (effect_kind, event) = (effect.tool, EVENT_DEDUPLICATED);
+        tracing::info!(run_id, item_id, effect_kind, event);
+        Ok(Claim::Done(output))
     }
 }
 
@@ -184,3 +267,6 @@ impl Runs {
         Ok(rows.into_iter().filter_map(call).collect())
     }
 }
+
+#[cfg(test)]
+mod tests;

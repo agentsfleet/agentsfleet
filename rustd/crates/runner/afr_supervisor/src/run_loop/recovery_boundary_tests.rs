@@ -41,6 +41,7 @@ fn boundary() -> RecoverySnapshot {
             folds: Vec::new(),
         }),
         file_permit: None,
+        optional: false,
     }
 }
 
@@ -69,12 +70,14 @@ fn committed() -> RecoveryReceipt {
 #[tokio::test]
 async fn a_boundary_finding_a_publication_running_skips() -> Checked {
     let resources = RecoveryResources::new()?;
+    let timeline = crate::run_loop::segments::Timeline::default();
     let (jobs, mut paused) = mpsc::channel::<Job>(1);
     let sink = Sink {
         jobs,
         publishing: Arc::new(Semaphore::new(1)),
         workspace: Workspace::ApiOnly,
         resources: &resources,
+        timeline: &timeline,
     };
 
     // The owner pauses for the first save and answers once its quiesce is taken;

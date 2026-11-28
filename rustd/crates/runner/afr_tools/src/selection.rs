@@ -82,6 +82,14 @@ impl<'c> Selection<'c> {
         self.find(name).is_some() || self.hosts(name)
     }
 
+    /// Whether a call of `name` runs inside the sandbox, so it can change
+    /// the workspace; a supervisor or provider tool never does.
+    #[must_use]
+    pub fn runs_in_sandbox(&self, name: &str) -> bool {
+        self.find(name)
+            .is_some_and(|offered| offered.runtime() == Runtime::Sandbox)
+    }
+
     /// The functions the run was offered, in the order its policy named
     /// them.
     pub fn offered(&self) -> impl Iterator<Item = Offered<'c>> {

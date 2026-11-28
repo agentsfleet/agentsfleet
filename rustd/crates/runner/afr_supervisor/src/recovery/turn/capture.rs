@@ -18,14 +18,18 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 impl NativeTurn<'_> {
+    /// Publishes `snapshot`; an `optional` save sends each command once.
     pub(crate) async fn capture(
         &mut self,
         snapshot: TurnSnapshot,
         source: Option<&dyn ChangeSource>,
         stop: &CancellationToken,
+        optional: bool,
     ) -> Result<TurnResume> {
         let started = tokio::time::Instant::now();
+        self.once = optional;
         let published = self.publish_snapshot(snapshot, source, stop).await;
+        self.once = false;
         uploads::logged("turn", started, &published, |saved| saved.generation);
         published
     }

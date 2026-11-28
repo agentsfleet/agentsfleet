@@ -1,6 +1,8 @@
 //! Ordinary roots use native event-owned commands, without a synthetic task identity.
 
 mod capture;
+#[cfg(test)]
+mod once_tests;
 mod publication;
 mod reading;
 #[cfg(test)]
@@ -31,6 +33,8 @@ pub(crate) struct NativeTurn<'a> {
     pub(crate) fence: u64,
     transfers: &'a super::Transfers,
     publication: publication::Publication,
+    /// Whether the save in hand is optional: each command then goes once.
+    once: bool,
 }
 
 impl<'a> NativeTurn<'a> {
@@ -46,6 +50,7 @@ impl<'a> NativeTurn<'a> {
             fence,
             transfers,
             publication: publication::Publication::default(),
+            once: false,
         }
     }
 
@@ -90,6 +95,9 @@ impl<'a> NativeTurn<'a> {
         request: R,
     ) -> Result<R::Response> {
         let command = self.request(request)?;
+        if self.once {
+            return self.plane.turn_checkpoint_once(self.run, &command).await;
+        }
         self.plane.turn_checkpoint(self.run, &command).await
     }
 

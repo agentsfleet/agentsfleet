@@ -4,6 +4,7 @@
 
 mod chain;
 mod custody;
+mod effect_receipt;
 mod handoff;
 mod model;
 mod population;

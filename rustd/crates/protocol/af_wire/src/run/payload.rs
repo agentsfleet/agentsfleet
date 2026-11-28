@@ -91,6 +91,10 @@ pub struct RunPayload<'a> {
     /// True when the runner can reuse its latest parked sandbox for a new turn. Reassigned
     /// turns and expired or outdated sandboxes require a fresh sandbox.
     pub resume_park: bool,
+    /// Whether the deployment resumes a dead run of an ordinary turn from its
+    /// checkpoint. False, nothing reads an ordinary turn's save, so the
+    /// runner takes none; a durable task saves either way.
+    pub resume_from_checkpoint: bool,
     /// Reviewed runner decision selection frozen at issue; no provider key.
     /// Absent on hosts without an enabled reviewed selection.
     pub decision: Option<Box<crate::decision::DecisionAssignment>>,

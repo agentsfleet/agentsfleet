@@ -74,11 +74,13 @@ pub(crate) async fn add<D: RunnerPlane>(
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;
     let item_id = effect::item_id(&request.item_id)?;
+    let call = afd_fleet::run::effect::asked(&body, &[]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::TRIGGER_ADD,
+        call: &call,
     };
     let claimed = match effect::claimed(&*services, &run, item, StatusCode::CREATED).await? {
         Ok(claimed) => claimed,

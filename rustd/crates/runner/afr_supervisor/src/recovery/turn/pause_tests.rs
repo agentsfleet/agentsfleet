@@ -171,7 +171,7 @@ async fn killed_mid_publication(
     let quiesce = quiesced(sandbox, volume, None).await?;
     {
         let source = QuiesceSource(&*quiesce);
-        let publication = native.capture(snapshot(scope()), Some(&source), stop);
+        let publication = native.capture(snapshot(scope()), Some(&source), stop, false);
         tokio::pin!(publication);
         while !log.steps().contains(&"seal") {
             tokio::select! {

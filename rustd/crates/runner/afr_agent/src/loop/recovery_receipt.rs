@@ -4,7 +4,7 @@
 
 use super::{Ending, Harness, recovery_boundary::skipped};
 use crate::engine::RecoveryWitness;
-use crate::{CommittedRecovery, RecoverySave, Result};
+use crate::{CommittedRecovery, RecoverySave, RecoverySkip, Result};
 
 /// Where the run's last save stands at a boundary.
 pub(super) enum Owner {
@@ -37,11 +37,13 @@ impl Harness<'_, '_> {
     /// Waits for the run's last publication, so the run settles only after
     /// its commit; a receipt that stops the run replaces `ending`.
     pub(super) async fn settle_publication(&mut self, ending: &mut Ending) {
+        let started = std::time::Instant::now();
         while let Some((publication, expected)) = self.publication.take() {
             if let Some(stopped) = self.accept(publication.settled().await, expected) {
                 *ending = stopped;
             }
         }
+        self.spent(started);
     }
 
     /// Applies a save's answer; the ending it calls for, when it ends the run.
@@ -51,6 +53,7 @@ impl Harness<'_, '_> {
         expected: RecoveryWitness,
     ) -> Option<Ending> {
         match saved {
+            Ok(RecoverySave::Skipped(RecoverySkip::Unconfigured)) => self.unconfigured(),
             Ok(RecoverySave::Skipped(reason)) => skipped(reason),
             Ok(RecoverySave::Publishing(publication)) => {
                 self.publication = Some((publication, expected));
@@ -81,6 +84,20 @@ impl Harness<'_, '_> {
             }
         }
         None
+    }
+}
+
+impl Harness<'_, '_> {
+    /// No storage is a setting: said once for the run, and no later boundary
+    /// asks again.
+    fn unconfigured(&mut self) {
+        if std::mem::replace(&mut self.unconfigured, true) {
+            return;
+        }
+        let run_id = self.shared.run_id;
+        let error_code = af_core::error_code::RUN_CHECKPOINT_UNCONFIGURED.as_str();
+        let event = "run_checkpoint_unconfigured";
+        tracing::info!(run_id, error_code, event);
     }
 }
 

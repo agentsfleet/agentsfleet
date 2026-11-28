@@ -103,10 +103,15 @@ impl NativeTurn<'_> {
             .pending
             .as_ref()
             .ok_or_else(|| error::config("turn publication has no pending commit"))?;
-        let descriptor = self
-            .plane
-            .turn_checkpoint(self.run, &pending.request)
-            .await?;
+        let descriptor = if self.once {
+            self.plane
+                .turn_checkpoint_once(self.run, &pending.request)
+                .await?
+        } else {
+            self.plane
+                .turn_checkpoint(self.run, &pending.request)
+                .await?
+        };
         if *descriptor != pending.expected {
             return Err(error::config(
                 "turn commit changed the captured generation or root",

@@ -49,6 +49,8 @@ mod integration_assignment_delivery;
 mod integration_credential_mint;
 #[path = "integration_effect_items.rs"]
 mod integration_effect_items;
+#[path = "integration_effect_replacement.rs"]
+mod integration_effect_replacement;
 #[path = "integration_gate_grants.rs"]
 mod integration_gate_grants;
 #[path = "integration_issue_host.rs"]

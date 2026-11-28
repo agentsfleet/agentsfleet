@@ -233,7 +233,12 @@ pub(super) async fn save_against(
 ) -> Checked<crate::Result<TurnResume>> {
     let quiesce = quiesced(sandbox, volume, parent).await?;
     let saved = native
-        .capture(snapshot(scope()), Some(&QuiesceSource(&*quiesce)), stop)
+        .capture(
+            snapshot(scope()),
+            Some(&QuiesceSource(&*quiesce)),
+            stop,
+            false,
+        )
         .await;
     let committed = match &saved {
         Ok(head) => Some(Uuid7::parse(&head.checkpoint_id.0)?),

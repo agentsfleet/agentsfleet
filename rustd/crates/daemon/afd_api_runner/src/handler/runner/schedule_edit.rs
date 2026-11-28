@@ -77,11 +77,13 @@ pub(crate) async fn update<D: RunnerPlane>(
         },
     )?;
     let item_id = effect::item_id(&request.item_id)?;
+    let call = afd_fleet::run::effect::asked(&body, &[schedule.as_str()]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::SCHEDULE_UPDATE,
+        call: &call,
     };
     // Before the schedule is read: a retry of a call that changed it answers
     // from its item, even once a person has deleted the schedule since.

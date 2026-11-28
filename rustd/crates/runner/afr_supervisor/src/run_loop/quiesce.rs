@@ -12,7 +12,7 @@
 
 use af_chunk_store::Change;
 use af_core::id::Uuid7;
-use afr_agent::RecoverySkip;
+use afr_agent::{FileRecoveryPermit, RecoverySkip};
 use afr_engine::{FREEZE_TENANT, PausedWork, Quiesced, Sandbox};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream::BoxStream};
 
@@ -127,3 +127,26 @@ impl ChangeSource for QuiesceSource<'_> {
 #[cfg(test)]
 #[path = "tests/quiesce_pause.rs"]
 mod pause_tests;
+
+impl super::Run<'_> {
+    pub(super) async fn reserve_terminal_capture(
+        &self,
+        sandbox: &dyn Sandbox,
+        recoverable: bool,
+    ) -> Result<Option<FileRecoveryPermit>> {
+        if !recoverable {
+            return Ok(None);
+        }
+        match agent_idle(sandbox).await {
+            Ok(true) => self.lessee.recovery.file(&self.interrupt).await.map(Some),
+            Ok(false) => Err(error::capture_unavailable(
+                "terminal capture has active file work",
+            )),
+            Err(failure) => {
+                let error_code = failure.code();
+                tracing::warn!(event = "run_checkpoint_agent_unproved", %error_code);
+                Err(failure)
+            }
+        }
+    }
+}

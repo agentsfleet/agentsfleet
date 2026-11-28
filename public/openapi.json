@@ -26843,6 +26843,7 @@
           "policy",
           "history",
           "resume_park",
+          "resume_from_checkpoint",
           "inputs_waiting",
           "owner"
         ],
@@ -26921,6 +26922,10 @@
           "policy": {
             "$ref": "#/components/schemas/ExecutionPolicy",
             "description": "What the run is permitted to do."
+          },
+          "resume_from_checkpoint": {
+            "type": "boolean",
+            "description": "Whether the deployment resumes a dead run of an ordinary turn from its\ncheckpoint. False, nothing reads an ordinary turn's save, so the\nrunner takes none; a durable task saves either way."
           },
           "resume_park": {
             "type": "boolean",

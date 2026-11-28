@@ -85,8 +85,11 @@ impl TurnCheckpoints {
     ) -> Result<TurnCheckpointResponse> {
         match &request.action {
             TurnCheckpointAction::Begin(begin) => {
-                if matches!(begin.workspace, af_wire::run::TurnWorkspace::Files { .. }) {
-                    self.files()?;
+                // No storage is a setting, not an outage: a retry cannot help.
+                if matches!(begin.workspace, af_wire::run::TurnWorkspace::Files { .. })
+                    && self.storage.is_none()
+                {
+                    return Err(TurnCheckpointRefusal::Unconfigured.into());
                 }
                 Ok(TurnCheckpointResponse::Begun(Box::new(
                     runs.begin_turn_checkpoint(presented, request, self.keys.cipher())

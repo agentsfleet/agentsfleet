@@ -119,6 +119,9 @@ pub(crate) struct Shared<'run> {
     /// runs keeps the thread's saved summary readable.
     pub(crate) fixed: String,
     pub(crate) started: Instant,
+    /// Whether any loop of the run has called a tool that runs in the
+    /// sandbox: until one has, the workspace is as the run found it.
+    pub(crate) touched: std::sync::atomic::AtomicBool,
 }
 
 /// What every call of `run` shares, its memory beginning as `memory`. The
@@ -194,6 +197,7 @@ impl<'run> Shared<'run> {
             instructions: prompt.instructions,
             fixed: prompt.fixed,
             started,
+            touched: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
