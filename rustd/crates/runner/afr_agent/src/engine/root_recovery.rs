@@ -28,9 +28,9 @@ pub(crate) struct RootRecovery {
     pub(crate) pinned: usize,
     #[garde(dive)]
     pub(crate) folds: Vec<FoldRef>,
-    #[garde(skip)]
+    #[garde(dive)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) task_source: Option<afr_tools::TaskSource>,
+    pub(crate) task_source: Option<af_wire::run::TaskSource>,
 }
 
 impl RootRecovery {

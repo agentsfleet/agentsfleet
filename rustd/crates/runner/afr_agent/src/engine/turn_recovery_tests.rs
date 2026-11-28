@@ -1,7 +1,9 @@
 //! Exact event, workspace and incorporated inputs are proved before root restoration.
 
 use super::{RootRecovery, TurnRecovery, TurnSnapshot};
-use af_wire::run::{CheckpointOperationId, FoldRef, RunPayload, TurnResume, TurnWorkspace};
+use af_wire::run::{
+    CheckpointOperationId, FoldRef, RunPayload, TaskSource, TurnResume, TurnWorkspace,
+};
 use guffbolt::{Message, Replay};
 
 fn id(number: u32) -> CheckpointOperationId {
@@ -38,6 +40,10 @@ fn root() -> crate::Result<RootRecovery> {
             turn_id: id(7),
             sequence: 1,
         }],
+        task_source: Some(TaskSource {
+            turn_id: id(7).0,
+            bytes: "request and incorporated follow-up".len(),
+        }),
         ..RootRecovery::default()
     })
 }
@@ -80,6 +86,12 @@ fn ordinary_state_restores_answers_input_membership_and_current_secret_scrubbing
     assert_eq!(root.pinned, 1);
     assert_eq!(root.driver.completed_steps(), 1);
     assert_eq!(root.folds, recovered.adopted);
+    assert_eq!(
+        root.task_source
+            .as_ref()
+            .map(|source| (&source.turn_id, source.bytes)),
+        Some((&id(7).0, "request and incorporated follow-up".len()))
+    );
     assert!(
         root.driver
             .answers()
@@ -178,11 +190,17 @@ fn unsupported_format_refuses_even_when_its_bytes_match_the_descriptor() -> crat
 
 #[test]
 fn capture_requires_plain_authority_and_a_bounded_complete_root() -> crate::Result<()> {
-    for case in 0..2 {
+    for case in 0..3 {
         let mut run = payload();
         let mut root = root()?;
         match case {
             0 => run.durable_task = Some(super::recovery_tests::task()),
+            1 => {
+                root.task_source = Some(TaskSource {
+                    turn_id: id(9).0,
+                    bytes: 1,
+                })
+            }
             _ => root.messages.push(Message::User(
                 "x".repeat(af_wire::protocol::MESSAGE_BYTES_MAX),
             )),
@@ -193,6 +211,24 @@ fn capture_requires_plain_authority_and_a_bounded_complete_root() -> crate::Resu
             })
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_matching_digest_cannot_restore_a_task_source_outside_the_adopted_turns() -> crate::Result<()> {
+    let (mut run, mut recovered) = fixture()?;
+    let mut bytes: serde_json::Value = serde_json::from_slice(&recovered.history)?;
+    bytes["root"]["task_source"]["turn_id"] = serde_json::json!(id(9));
+    recovered.history = zeroize::Zeroizing::new(serde_json::to_vec(&bytes)?);
+    recovered.descriptor.history_digest = af_core::etag::sha256_hex(&recovered.history);
+    run.turn_resume = Some(recovered.descriptor.clone());
+    assert!(
+        recovered
+            .restore(&run, TurnWorkspace::ApiOnly, &crate::fixture::scrub())
+            .is_err_and(
+                |failure| failure.code() == af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
+            )
+    );
     Ok(())
 }
 

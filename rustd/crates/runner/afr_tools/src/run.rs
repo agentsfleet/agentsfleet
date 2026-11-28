@@ -13,12 +13,12 @@ use dashmap::DashMap;
 
 use af_egress::Egress;
 use af_wire::access_verb::{Hostname, RedirectEvidence, RefusedTool};
+use af_wire::run::TaskSource;
 use afr_executor::Sizes;
 use afr_memory::Loaded;
 use tokio::sync::Mutex;
 
 use guffbolt::tools::{Limits, Sessions};
-use serde::{Deserialize, Serialize};
 
 use crate::generic::RunMemory;
 use crate::sandbox::Checkout;
@@ -57,15 +57,6 @@ pub struct Run<'run> {
     pub calls: CallNumbers,
     /// The most recent human input the run received, before secret masking.
     pub task_source: Mutex<Option<TaskSource>>,
-}
-
-/// The data needed to name a message and its byte span at the task boundary.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TaskSource {
-    /// The message's turn.
-    pub turn_id: String,
-    /// The byte length of the original message.
-    pub bytes: usize,
 }
 
 /// Each open call's number in its run, by the provider's id for the call.
