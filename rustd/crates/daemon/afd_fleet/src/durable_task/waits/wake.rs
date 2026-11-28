@@ -92,13 +92,17 @@ async fn wake(
     let mut transaction = transaction::begin(&mut connection).await?;
     guard::scope(&mut transaction, scope).await?;
     let Some(woken) = transition(&mut transaction, scope, id, check, &continuation).await? else {
+        transaction.rollback().await.map_err(query(CONTEXT))?;
+        transaction::recycle(connection);
         return Ok(false);
     };
     super::super::continuation::retire(&mut transaction, id).await?;
     let admitted = tasks.turns.stage(&mut transaction, prepared).await?;
     if admitted.replayed {
-        // Dropping the transaction rolls the wake back: this delivery woke the
-        // task once already.
+        // This delivery woke the task once already: roll the wake back and
+        // hand the healthy connection back to the pool.
+        transaction.rollback().await.map_err(query(CONTEXT))?;
+        transaction::recycle(connection);
         return Ok(false);
     }
     sqlx::query(sql::BIND_TURN)
