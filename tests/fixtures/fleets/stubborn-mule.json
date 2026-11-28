@@ -2,7 +2,7 @@
   "name": "stubborn-mule",
   "journey": "task",
   "about": "Keeps going until the job is done. It starts a task with its own finish line and works until the check says done.",
-  "first_message": "Acknowledge this message in one line. Please handle my next work request as a background task. Start it with task_start using the api_only target. Use my whole request as its objective and leave the work for the task’s own run. Write one completion check in your own words. I want to verify a note from the actual memory_recall result. In the yes condition, name that tool and quote the full line I should see, \"count-to-three (note): three\". A store receipt, an assistant saying it checked, or a read with a different line is insufficient.",
+  "first_message": "Acknowledge this message in one line. Handle my next request as a background task using task_start and the api_only target. Use my whole request as its objective and leave execution to the task. Write one completion check in your own words about the current memory_recall result. The check passes exactly when that tool returns a line equal to \"count-to-three (note): three\". It fails when that line is absent from the tool result. Name memory_recall and quote the line in the yes condition. The check reads a single step. Leave the earlier write and its ordering out of both conditions. The task history records them.",
   "follow_ups": [
     "In the background, store the word three once under the memory key count-to-three. Keep working until you read the entry back and verify that its key is count-to-three and its value is exactly three."
   ],
