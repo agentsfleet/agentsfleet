@@ -11,6 +11,13 @@ export class LocalBootstrapError extends Error {
   constructor(message: string, readonly status?: number) { super(message); }
 }
 
+export async function runOp(args: string[]): Promise<string> {
+  const child = Bun.spawn(["op", ...args], {stdin: "ignore", stdout: "pipe", stderr: "inherit", signal: AbortSignal.timeout(20_000)});
+  const output = await new Response(child.stdout).text();
+  if (await child.exited !== 0) throw new LocalBootstrapError(`1Password could not run: op ${args[0]} ${args[1] ?? ""}`.trim());
+  return output;
+}
+
 /** An existing encrypted bag survives repeat setup with or without machine credentials. */
 export async function saveSecret(request: Request, workspaceId: string, name: string, data: Bag | (() => Bag | Promise<Bag>)): Promise<void> {
   const path = `/v1/workspaces/${workspaceId}/secrets`;

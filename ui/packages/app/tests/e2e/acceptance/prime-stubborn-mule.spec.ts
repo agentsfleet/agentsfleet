@@ -46,7 +46,7 @@ const PERSON_ACTOR_PREFIX = "steer:";
 const FINISHED: readonly string[] = [DURABLE_TASK_STATUS.done, DURABLE_TASK_STATUS.blocked, DURABLE_TASK_STATUS.cancelled, DURABLE_TASK_STATUS.exhausted];
 const TasksSchema = z.object({items: z.array(z.object({id: z.uuidv7(), title: z.string().min(1), status: z.string()}))});
 const TaskSchema = z.object({context: z.object({
-  objective: z.string(), state: z.string(),
+  objective: z.string(), state: z.string(), checkpoint_generation: z.number().int().nullable(),
   questions: z.array(z.object({name: z.string(), question: z.object({instructions: z.string()})})).min(1),
   usage: z.object({runs: z.number().int(), decision_calls: z.number().int()}),
 })});
@@ -123,12 +123,25 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     }, TASK_TIMEOUT_MS);
     if (finished === null) throw new Error(`task ${task().taskId} was still unfinished after ${TASK_TIMEOUT_MS / 1000} s; last state ${(await detail()).state}`);
     const {state, usage} = finished;
+    const checked = (await threadOf(workspaceId, primed().id)).filter((turn) => goalChecks(turn).length > 0);
+    // Preserve the fixture's observed actions before teardown. Tool payloads stay out of the report.
+    await test.info().attach("task-completion-evidence", {contentType: "application/json", body: JSON.stringify({
+      state, usage, checkpoint_generation: finished.checkpoint_generation,
+      turns: checked.map((turn) => ({
+        turn_id: turn.turn_id,
+        activity: readDurableTaskActivityHistory(turn.durable_task_activity)?.items.map(({progress}) => [progress.operation, progress.phase]),
+        memory_calls: (turn.tool_calls?.calls ?? []).filter(({name}) => name === "memory_store" || name === "memory_recall").map(call => ({
+          name: call.name, status: call.status,
+          expected_key: (call.arguments.key ?? call.arguments.query) === "count-to-three",
+          recalled_three: call.name === "memory_recall" && [call.output_head, call.output_tail].some(text =>
+            text?.split("\n").some(line => /^count-to-three \([^)]*\): three$/u.test(line))),
+        })),
+      })),
+    })});
     expect(state).toBe(DURABLE_TASK_STATUS.done);
     expect(await tasks(), "a finished task leaves the fleet's unfinished work").toEqual([]);
     expect(usage.runs, "the task ran").toBeGreaterThan(0);
     expect(usage.decision_calls, "a completion check judged it").toBeGreaterThan(0);
-    // The task's own runs are turns on the fleet's thread, and each records its completion check.
-    const checked = (await threadOf(workspaceId, primed().id)).filter((turn) => goalChecks(turn).length > 0);
     expect(checked.length, "a task run's turn records its completion check").toBeGreaterThan(0);
     expect(checked.map((turn) => turn.turn_id)).not.toContain(task().asked.turn_id);
   });

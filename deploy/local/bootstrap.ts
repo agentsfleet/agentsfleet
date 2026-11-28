@@ -1,7 +1,9 @@
 import { chmod, lstat, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { configureCiCheckpoints, checkpointToml } from "./ci-checkpoints";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { LocalBootstrapError, configureWebVendors, saveSecret, type Op, type Request } from "./bootstrap-vault";
+import { LocalBootstrapError, configureWebVendors, runOp, saveSecret, type Op, type Request } from "./bootstrap-vault";
 import { readCatalogue, CATALOGUE_URL } from "../../scripts/model-catalogue/catalogue";
 import { desiredRows } from "../../scripts/model-catalogue/rows";
 import { FIXTURE_KEY } from "../../ui/packages/app/tests/e2e/acceptance/fixtures/constants";
@@ -221,13 +223,6 @@ async function connectorVault(op: Op): Promise<string> {
   return match.vault.id;
 }
 
-async function runOp(args: string[]): Promise<string> {
-  const child = Bun.spawn(["op", ...args], {stdin: "ignore", stdout: "pipe", stderr: "inherit", signal: AbortSignal.timeout(TIMEOUT_MS)});
-  const output = await new Response(child.stdout).text();
-  if (await child.exited !== 0) throw new LocalBootstrapError(`1Password could not run: op ${args[0]} ${args[1] ?? ""}`.trim());
-  return output;
-}
-
 /** Only the dedicated local fixture may gain a signing bag; retries keep its key. */
 export async function configureSigning(request: Request, workspaceId: string, configuredWorkspace?: string): Promise<void> {
   if (configuredWorkspace && configuredWorkspace !== workspaceId) return;
@@ -312,6 +307,12 @@ export async function bootstrap(): Promise<void> {
   const { revokeSession } = await clerkAdmin();
   const { base, namespace, request, sessionId, workspaceId, keys } = await platformSession();
   try {
+    if (process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT) {
+      const state = z.string().min(1).parse(process.env.LOCAL_ACCEPTANCE_STATE);
+      const storage = await configureCiCheckpoints(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID,
+        runOp, process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT);
+      await writeFile(join(state, "ci-checkpoints.toml"), checkpointToml(storage), {mode: 0o600});
+    }
     await configureWebVendors(request, workspaceId, runOp, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
     await configureModel(request, workspaceId, keys);
     const decision = await configureDecisions(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID);

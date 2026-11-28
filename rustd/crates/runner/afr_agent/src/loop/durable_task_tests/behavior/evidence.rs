@@ -19,6 +19,56 @@ fn reading(bytes: u32, native: &mut Goals, this_run: &mut af_wire::run::RunPaylo
 }
 
 #[tokio::test]
+async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -> crate::Result<()>
+{
+    let store = &afr_tools::catalog::MEMORY_STORE;
+    let recall = &afr_tools::catalog::MEMORY_RECALL;
+    let script = Script::new([vec![
+        call(
+            "write",
+            store.name(),
+            serde_json::json!({"key": "count-to-three", "content": "three"}),
+        ),
+        call(
+            "read",
+            recall.name(),
+            serde_json::json!({"query": "count-to-three"}),
+        ),
+        ended(false),
+    ]]);
+    let engine = super::super::super::tests::engine(
+        vec![
+            Canned::boxed(store, "Stored"),
+            Canned::boxed(recall, "count-to-three: three"),
+        ],
+        &script,
+    );
+    let this_run = assigned_run(&[store.name(), recall.name()], 16_384);
+    let native = goals([evaluation("DONE", Some(1.0), 1.0)]);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let _output = run(&engine, &this_run, &native, &prepared).await?;
+    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    assert_eq!(requests.len(), 1);
+    let request = requests.first().ok_or_else(crate::decision::unavailable)?;
+    let group = &request.evidence["completed_group"];
+    assert_eq!(
+        group,
+        &serde_json::json!([
+            {"role": "assistant", "text": "", "calls": [
+                {"call_id": "write", "name": "memory_store", "arguments": {"key": "count-to-three", "content": "three"}},
+                {"call_id": "read", "name": "memory_recall", "arguments": {"query": "count-to-three"}}
+            ]},
+            {"role": "tool", "call_id": "write", "output": "Stored"},
+            {"role": "tool", "call_id": "read", "output": "count-to-three: three"}
+        ])
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn raw_evidence_within_the_models_limit_is_sent_whole() -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
     let script = Script::new([vec![
@@ -255,7 +305,7 @@ async fn expiring_slice_assesses_continuation_before_starting_another_action() -
 /// Do not call the production evidence builder: dropping or reordering a member must fail.
 fn canonical(repeats: usize) -> String {
     [
-        r#"{"answer":"","completed_group":[{"role":"assistant","text":"","calls":[{"name":"update_plan","arguments":{}}]},{"role":"tool","call_id":"plan","output":""#,
+        r#"{"answer":"","completed_group":[{"role":"assistant","text":"","calls":[{"call_id":"plan","name":"update_plan","arguments":{}}]},{"role":"tool","call_id":"plan","output":""#,
         &"evidence ".repeat(repeats),
         r#""}]}"#,
     ].concat()

@@ -38,7 +38,11 @@ cleanup() {
     wait "$ui_pid" || true
   fi
   if [ -n "${LOCAL_ACCEPTANCE_CA:-}" ]; then acceptance_untrust_certificate "$LOCAL_ACCEPTANCE_CA" || status=$?; fi
-  acceptance_adapter_cleanup || status=$?
+  if acceptance_adapter_cleanup; then
+    acceptance_ci_checkpoint_cleanup || status=$?
+  else
+    status=$?
+  fi
   rm -- "$DEV_LOCK" || status=$?
   exit "$status"
 }
@@ -89,7 +93,7 @@ export LOCAL_DEV_ENV_FILE="$LOCAL_ACCEPTANCE_STATE/daemon.env"
 make --no-print-directory _ensure-local-daemon
 acceptance_platform
 unset parallel_bootstrap_key exa_bootstrap_key
-# Runtime model and web vendor credentials now live in the local encrypted vault.
+# The platform workspace and its credential bags now exist.
 make --no-print-directory _ensure-local-daemon
 export ACCEPTANCE_RUNNER_TOKEN
 ACCEPTANCE_RUNNER_TOKEN="$(bun -e '

@@ -126,7 +126,7 @@ fn evidence(message: &Message) -> serde_json::Value {
         }
         Message::Assistant { text, calls, .. } => {
             serde_json::json!({ "role": "assistant", "text": text,
-            "calls": calls.iter().map(|call| serde_json::json!({ "name": call.name, "arguments": call.arguments })).collect::<Vec<_>>() })
+            "calls": calls.iter().map(|call| serde_json::json!({ "call_id": call.id, "name": call.name, "arguments": call.arguments })).collect::<Vec<_>>() })
         }
         Message::ToolResult {
             call_id, output, ..
