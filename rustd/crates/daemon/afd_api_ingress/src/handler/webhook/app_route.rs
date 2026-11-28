@@ -100,12 +100,14 @@ const ACTOR_APP_GITHUB: &str = "github-app";
     description = concat!(
         "Receives signed GitHub events and starts runs for matching subscribed fleets. ",
         "Duplicate deliveries do not start another run. Repair pull requests, workflow ",
-        "results, and `deployment_status` deliveries do not start unrelated investigations.",
+        "results, and `deployment_status` deliveries do not start unrelated investigations. ",
+        "A finished workflow run or check run on the exact head a durable task waits on ",
+        "wakes that task once.",
     ),
     request_body(content = serde_json::Value, description = afd_http::openapi::DELIVERY),
     params(
         afd_http::openapi::path::Provider,
-        ("X-GitHub-Event" = String, Header, description = "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, or `deployment_status`."),
+        ("X-GitHub-Event" = String, Header, description = "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, `check_run`, or `deployment_status`."),
         ("X-GitHub-Delivery" = String, Header, description = "Delivery identifier supplied by GitHub."),
         ("X-Hub-Signature-256" = String, Header, description = "Hash-based Message Authentication Code (HMAC)-SHA256 of the raw body, prefixed with `sha256=`."),
     ),
@@ -198,6 +200,7 @@ async fn route<D: IngressPlane>(
         ));
     };
 
+    webhook::task_wake::wake(services, &workspace, installation, &delivery, &body).await?;
     let digest = match delivery.classify(Policy::AppIngress, services.now()) {
         Ingest::Accept(digest) => digest,
         Ingest::Ignore(reason) => return Ok(dropped(event, reason)),

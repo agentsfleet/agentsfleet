@@ -13,6 +13,12 @@ const EVENT_WORKFLOW_RUN: &str = "workflow_run";
 /// The `x-github-event` word for a pull request.
 const EVENT_PULL_REQUEST: &str = "pull_request";
 
+/// The `x-github-event` word for one check's result.
+const EVENT_CHECK_RUN: &str = "check_run";
+
+/// The action GitHub sends a finished `check_run` under.
+const ACTION_COMPLETED: &str = "completed";
+
 /// What every delivery carries beside its event's own body: the two fields the
 /// App ingress routes on.
 ///
@@ -33,6 +39,8 @@ struct Installation {
 /// The repository a delivery is about.
 #[derive(Debug, Deserialize)]
 struct Repository {
+    /// The immutable identity a durable task's target is bound to.
+    id: Option<u64>,
     full_name: Option<String>,
 }
 
@@ -118,6 +126,21 @@ pub(super) struct WorkflowRun {
     pub(super) id: i64,
 }
 
+/// A `check_run` delivery's own body: only what a task's wait reads.
+///
+/// The action is GitHub's word, so one it adds later still reads.
+#[derive(Debug, Deserialize)]
+pub(super) struct CheckRunEvent {
+    action: String,
+    check_run: CheckRun,
+}
+
+/// The commit one check ran on.
+#[derive(Debug, Deserialize)]
+struct CheckRun {
+    head_sha: String,
+}
+
 /// A run with no stated attempt is its first — `orelse 1`, mirrored.
 pub(super) const fn one() -> i64 {
     1
@@ -138,6 +161,8 @@ fn run_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Workflow
 pub(super) enum Body {
     PullRequest(PullRequestEvent),
     WorkflowRun(WorkflowRunEvent),
+    /// One check's result: it wakes a task's wait and no fleet.
+    CheckRun(CheckRunEvent),
     /// An event kind this daemon serves no rule for; its body is not read.
     Other,
 }
@@ -168,6 +193,7 @@ impl Delivery {
         let body = match event {
             EVENT_PULL_REQUEST => Body::PullRequest(serde_json::from_slice(body)?),
             EVENT_WORKFLOW_RUN => Body::WorkflowRun(serde_json::from_slice(body)?),
+            EVENT_CHECK_RUN => Body::CheckRun(serde_json::from_slice(body)?),
             _ => Body::Other,
         };
         Ok(Self { envelope, body })
@@ -185,6 +211,27 @@ impl Delivery {
     pub(crate) fn repository(&self) -> Option<&str> {
         let repository = self.envelope.repository.as_ref()?;
         repository.full_name.as_deref()
+    }
+
+    /// The repository's immutable identity, when the delivery names one.
+    pub(crate) fn repository_id(&self) -> Option<u64> {
+        self.envelope.repository.as_ref()?.id
+    }
+
+    /// The head a FINISHED check result ran on: a completed workflow run or
+    /// check run, whatever its conclusion, since a waiting task waits for its
+    /// checks to finish and reads their conclusions itself.
+    pub(crate) fn finished_head(&self) -> Option<&str> {
+        let head = match &self.body {
+            Body::WorkflowRun(run) if run.action == RunAction::Completed => {
+                run.workflow_run.head_sha.as_str()
+            }
+            Body::CheckRun(check) if check.action == ACTION_COMPLETED => {
+                check.check_run.head_sha.as_str()
+            }
+            _ => return None,
+        };
+        (!head.is_empty()).then_some(head)
     }
 }
 

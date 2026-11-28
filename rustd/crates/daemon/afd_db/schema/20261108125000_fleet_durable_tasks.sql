@@ -65,6 +65,10 @@ CREATE TABLE fleet.durable_tasks (
 CREATE UNIQUE INDEX uq_durable_tasks_wait_owner_run_id ON fleet.durable_tasks (wait_owner_run_id)
     WHERE wait_owner_run_id IS NOT NULL;
 
+-- A check result finds the tasks waiting on its head (`durable_task/waits/sql/waiting_on_head.sql`).
+CREATE INDEX idx_durable_tasks_live_wait_head ON fleet.durable_tasks (workspace_id, wait_expected_head)
+    WHERE wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL;
+
 CREATE INDEX idx_durable_tasks_fleet_created_at_id ON fleet.durable_tasks (fleet_id, created_at DESC, id DESC);
 
 CREATE INDEX idx_durable_tasks_expires_at_unfinished ON fleet.durable_tasks (expires_at, id)

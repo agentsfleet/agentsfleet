@@ -17,6 +17,8 @@ closed_set! {
         Resume => "resume",
         /// Fence future task effects.
         Cancel => "cancel",
+        /// Wake the tasks waiting on a finished check's exact head.
+        CheckWake => "check_wake",
         /// Reserve funding and issue one physical decision credential.
         DecisionReserve => "decision_reserve",
         /// Record one canonical result or retained accounting uncertainty.

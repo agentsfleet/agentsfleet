@@ -22,6 +22,8 @@ use crate::harness;
 
 #[path = "app_ingress_live/fixture.rs"]
 mod fixture;
+#[path = "app_ingress_live/task_wake.rs"]
+mod task_wake;
 
 use self::fixture::{APP_SECRET, Fixture, Mapped, OTHER_REPOSITORY, REPOSITORY, WRONG_SECRET};
 use self::harness::webhook as signed;

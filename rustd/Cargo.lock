@@ -542,6 +542,7 @@ dependencies = [
  "afd_auth",
  "afd_connector",
  "afd_cron",
+ "afd_fleet",
  "afd_gate",
  "afd_http",
  "afd_identity",

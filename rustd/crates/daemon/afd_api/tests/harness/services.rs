@@ -305,6 +305,10 @@ impl IngressPlane for Fleet {
         &self.approvals
     }
 
+    fn tasks(&self) -> &dyn afd_fleet::durable_task::DurableTaskLifecycle {
+        &self.tasks
+    }
+
     fn schedules(&self) -> &Self::Schedules {
         &self.schedules
     }

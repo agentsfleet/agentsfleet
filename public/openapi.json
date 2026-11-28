@@ -3439,7 +3439,7 @@
           "Webhooks"
         ],
         "summary": "Receive a provider event",
-        "description": "Receives signed GitHub events and starts runs for matching subscribed fleets. Duplicate deliveries do not start another run. Repair pull requests, workflow results, and `deployment_status` deliveries do not start unrelated investigations.",
+        "description": "Receives signed GitHub events and starts runs for matching subscribed fleets. Duplicate deliveries do not start another run. Repair pull requests, workflow results, and `deployment_status` deliveries do not start unrelated investigations. A finished workflow run or check run on the exact head a durable task waits on wakes that task once.",
         "operationId": "ingest_connector_webhook",
         "parameters": [
           {
@@ -3454,7 +3454,7 @@
           {
             "name": "X-GitHub-Event",
             "in": "header",
-            "description": "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, or `deployment_status`.",
+            "description": "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, `check_run`, or `deployment_status`.",
             "required": true,
             "schema": {
               "type": "string"

@@ -6,6 +6,11 @@ use crate::{Result, error::query};
 use af_core::id::Uuid7;
 use sqlx::{PgConnection, types::Json};
 
+mod wake;
+
+pub use wake::DurableTaskCheck;
+pub(in crate::durable_task) use wake::on_check;
+
 pub(in crate::durable_task) async fn arm(
     connection: &mut PgConnection,
     task: &Uuid7,

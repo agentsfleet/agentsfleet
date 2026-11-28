@@ -57,6 +57,7 @@ pub use types::{
     DurableTaskSnapshot, DurableTaskStatements, DurableTaskSummary, PreparedDurableTask,
     PreparedPlan,
 };
+pub use waits::DurableTaskCheck;
 
 pub use lifecycle::{DurableTaskFuture, DurableTaskLifecycle};
 pub use report::{CheckpointGuard, DurableTaskReportOwner, DurableTaskSettlement, PreparedReport};

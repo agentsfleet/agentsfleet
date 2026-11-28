@@ -123,6 +123,7 @@ A `CONTINUE` or `WAIT` below its own thresholds ends the run the same way.
 Waiting frees the fleet's thread, so other turns and tasks run meanwhile.
 A task holds one wait, stored on its own row (`fleet.durable_tasks.wait_*`) with the head and check results read when it was armed.
 A `task_input` from a person cancels the wait and queues the next attempt.
+So does a finished `workflow_run` or `check_run` delivered through the GitHub App ingress on the exact head the wait names, in the task's repository and installation, whatever its conclusion; a result on any other head wakes nothing, and a redelivered body wakes the task once, keyed by its replay digest (`afd_fleet/src/durable_task/waits/wake.rs`).
 
 Each attempt holds the grants approved for the fleet when that run is issued.
 A grant approved while the task waits reaches its next run, and a revoked one is gone from it.
@@ -279,7 +280,6 @@ A decision call counts against its allowance once, on its first report.
 
 What is not built:
 
-- Nothing wakes a wait when CI finishes; a waiting task stays waiting until a person sends a `task_input` or its deadline passes.
 - The only timer pass for tasks is checkpoint maintenance ([checkpoints](checkpoints.md#limits)): nothing reclaims abandoned input claims or reconciles unknown effects.
 - An expired task is simply no longer assigned.
 - A message cannot name a task directly; only the fleet's model links it with `task_input`.
