@@ -69,7 +69,7 @@ async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
         .expect("the runner, event and runs seed");
 
     for run in [&live, &settled] {
-        sqlx::query("INSERT INTO thread.run_web_calls (run_id, vendor, operation, call_count, created_at, updated_at) VALUES ($1, 'parallel', 'search', 1, now(), now())")
+        sqlx::query("INSERT INTO thread.run_web_calls (run_id, call_number, vendor, operation, effect_key, call_count, created_at, updated_at) VALUES ($1, 1, 'parallel', 'search', 'receipt-key', 1, now(), now())")
             .bind(run)
             .execute(&mut *lane.connection().await)
             .await

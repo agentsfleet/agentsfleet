@@ -93,9 +93,15 @@ pub fn asked(body: &[u8], members: &[&str]) -> String {
 impl Effect<'_> {
     /// The key the effect lands once under within `turn`.
     fn key(&self, turn: &Uuid7) -> String {
-        let named = format!("{}\n{}\n{}", turn.as_str(), self.tool, self.call);
-        af_core::etag::sha256_hex(named.as_bytes())
+        key(turn, self.tool, self.call)
     }
+}
+
+/// The key `call` of `tool` lands once under within `turn`: what an effect's
+/// item and a web call's receipt are both found by.
+pub(crate) fn key(turn: &Uuid7, tool: &str, call: &str) -> String {
+    let named = format!("{}\n{}\n{}", turn.as_str(), tool, call);
+    af_core::etag::sha256_hex(named.as_bytes())
 }
 
 /// What claiming a call's item found.

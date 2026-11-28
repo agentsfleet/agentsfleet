@@ -2,6 +2,7 @@
 
 mod extract;
 mod fallback;
+mod receipt;
 mod scenario;
 mod vendor;
 
