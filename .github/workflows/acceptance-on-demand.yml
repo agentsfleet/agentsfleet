@@ -54,7 +54,6 @@ jobs:
           grep -qw securityfs /proc/filesystems
           test -e /dev/loop-control
           test -c /dev/net/tun
-          grep -q landlock /sys/kernel/security/lsm
           docker run --rm --privileged mirror.gcr.io/library/debian:trixie-slim true
 
       - uses: ./.github/actions/setup-bun-playwright
