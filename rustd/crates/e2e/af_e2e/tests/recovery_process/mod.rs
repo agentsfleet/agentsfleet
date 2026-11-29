@@ -44,18 +44,23 @@ async fn killed_runner_mid_turn_restarts_on_another_host() -> Checked {
     initial.call(FILE_WRITE.name(), &note)?;
     let written = first.next(&mut model).await?;
     proof::wrote(&written.body);
+    // The file's save publishes while the run asks on, and a boundary that
+    // found it publishing would take no save of the answer: its commit first.
+    chain::moved(&scene, None).await?;
     let covered = seed::fold(&scene, SAVED_INPUT).await?;
-    written.answer(ACCEPTED)?;
-    let interrupted = first.next(&mut model).await?;
+    let interrupted = chain::accepted(&scene, (&mut first, &mut model), written, &covered).await?;
     proof::prefix(&interrupted.body, &[ACCEPTED, SAVED_INPUT]);
-    let checkpoint = proof::checkpoint(&scene, &covered).await?;
     let later = seed::fold(&scene, LATER_INPUT).await?;
     let first_log = first.kill().await?;
-    assert!(first_log.contains("respawn_checkpoint_committed"));
+    assert!(
+        first_log.contains("respawn_checkpoint_committed"),
+        "the first host's run read no save's receipt: {first_log}"
+    );
     let deadline = proof::deadline(&scene).await?;
     let mut second = Worker::start(&scene, &token, &model)?;
     proof::no_early_issue(&scene, &replacement, deadline).await?;
     let resumed = second.next(&mut model).await?;
+    let checkpoint = proof::checkpoint(&scene, &covered).await?;
     proof::prefix(&resumed.body, &[ACCEPTED, SAVED_INPUT, LATER_INPUT]);
     // The replacement's workspace started empty: only the restore put the file there.
     let (resumed, read) = proof::observe(
@@ -72,7 +77,8 @@ async fn killed_runner_mid_turn_restarts_on_another_host() -> Checked {
     let winner = proof::replacement(&scene, &replacement, deadline).await?;
     proof::adopted(&scene, &winner, &[covered.clone(), later.clone()]).await?;
     resumed.answer(COMPLETED)?;
-    proof::settled(&scene, &winner, &[covered, later]).await?;
+    // The replacement asked twice: on resuming, and after its read.
+    proof::settled(&scene, &winner, &[covered, later], 2).await?;
     proof::quarantined(&scene).await?;
     let second_log = second.stop().await?;
     assert!(second_log.contains("respawn_checkpoint_restored"));

@@ -85,15 +85,21 @@ fn printed(body: &Value) -> String {
     }
 }
 
+/// The generation the turn's head names, which covers `covered` alone.
+///
+/// Read once the replacement asks: the dead host's run is fenced off by then,
+/// so nothing of it can still commit, and the replacement has made no call
+/// yet, so it has saved nothing of its own.
 pub(super) async fn checkpoint(scene: &Scenario, covered: &Uuid7) -> Checked<Uuid7> {
     let mut connection = scene.booted.database.acquire().await?;
-    let (id, ready, sealed, folds): (Uuid7, bool, bool, Vec<Uuid7>) = sqlx::query_as(
+    let head: Option<(Uuid7, bool, bool, Vec<Uuid7>)> = sqlx::query_as(
         "SELECT p.id,p.ready_at IS NOT NULL,p.root_sealed IS NOT NULL,p.covered_fold_ids
         FROM thread.turns h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.id=$1",
     )
     .bind(&scene.turn_id)
-    .fetch_one(&mut *connection)
+    .fetch_optional(&mut *connection)
     .await?;
+    let (id, ready, sealed, folds) = head.ok_or("the turn's head names no generation")?;
     assert!(ready && sealed);
     assert_eq!(folds, vec![covered.clone()]);
     Ok(id)
@@ -185,7 +191,14 @@ pub(super) async fn adopted(scene: &Scenario, winner: &Winner, ids: &[Uuid7]) ->
     Ok(())
 }
 
-pub(super) async fn settled(scene: &Scenario, winner: &Winner, folds: &[Uuid7]) -> Checked {
+/// The turn and its folds settle once with both answers, and the winner is
+/// billed its own `asked` model requests and none of the dead run's.
+pub(super) async fn settled(
+    scene: &Scenario,
+    winner: &Winner,
+    folds: &[Uuid7],
+    asked: usize,
+) -> Checked {
     let outcome = tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let mut connection = scene.booted.database.acquire().await?;
@@ -219,7 +232,7 @@ pub(super) async fn settled(scene: &Scenario, winner: &Winner, folds: &[Uuid7]) 
         .bind(&winner.run).bind(af_wire::usage::LineKind::Model.as_str()).fetch_all(&mut *connection).await?;
     assert_eq!(
         usage,
-        vec![(321, 123)],
+        vec![(321, 123); asked],
         "restored answers never rebill the old attempt's model tokens"
     );
     Ok(())

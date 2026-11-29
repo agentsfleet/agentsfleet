@@ -7,7 +7,7 @@
 
 use super::{
     ACCEPTED, COMPLETED, Checked, LATER_INPUT, NOTE, NOTE_PATH, SAVED_INPUT, custody::Custody,
-    model::Model, proof, seed, worker::Worker,
+    model::Asked, model::Model, proof, seed, worker::Worker,
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
@@ -23,7 +23,8 @@ const SEED_DIRECTORY: &str = "seeded";
 const SEED_NAME_BYTES: usize = 200;
 /// The deltas the drill needs over its full manifest before the kill.
 const DELTAS: usize = 3;
-/// The tool rounds the drill takes at most to reach them.
+/// The tool rounds the drill takes at most to reach them, and then to save
+/// the input the run folded in.
 const ROUNDS: usize = 10;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -66,9 +67,7 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
     }
     let written = content(round - 1);
     let covered = seed::fold(&scene, SAVED_INPUT).await?;
-    step.answer(ACCEPTED)?;
-    let interrupted = first.next(&mut model).await?;
-    let checkpoint = proof::checkpoint(&scene, &covered).await?;
+    let interrupted = accepted(&scene, (&mut first, &mut model), step, &covered).await?;
     assert!(deltas(&scene).await? >= DELTAS, "the head is a delta chain");
     let later = seed::fold(&scene, LATER_INPUT).await?;
     first.kill().await?;
@@ -76,6 +75,7 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
     let mut second = Worker::start(&scene, &token, &model)?;
     proof::no_early_issue(&scene, &replacement, deadline).await?;
     let resumed = second.next(&mut model).await?;
+    let checkpoint = proof::checkpoint(&scene, &covered).await?;
     proof::prefix(&resumed.body, &[ACCEPTED, SAVED_INPUT, LATER_INPUT]);
     let (resumed, read) = proof::observe(
         resumed,
@@ -102,7 +102,8 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
     let winner = proof::replacement(&scene, &replacement, deadline).await?;
     proof::adopted(&scene, &winner, &[covered.clone(), later.clone()]).await?;
     resumed.answer(COMPLETED)?;
-    proof::settled(&scene, &winner, &[covered, later]).await?;
+    // The replacement asked three times: on resuming, and after each call.
+    proof::settled(&scene, &winner, &[covered, later], 3).await?;
     let second_log = second.stop().await?;
     assert!(second_log.contains(checkpoint.as_str()));
     drop(interrupted);
@@ -179,6 +180,76 @@ pub(super) async fn moved(scene: &Scenario, before: Option<&Uuid7>) -> Checked {
         Ok(moved) => moved,
         Err(_skipped) => Ok(()),
     }
+}
+
+/// Answers `step` with the accepted answer while `fold` waits unread, then
+/// has the first host commit a generation that covers both: the model request
+/// the run is left asking.
+///
+/// The run folds the input in after its answer and asks again, and the
+/// boundary before that ask saves both. A save publishes after its run
+/// resumed, so its generation becomes the head after the request is asked;
+/// and a boundary that finds the save before it still publishing takes none,
+/// which leaves the cover to a later boundary. So the drill waits for the
+/// head to move, and has the run read the note, which changes nothing a save
+/// holds, for one more boundary each time the head does not cover the fold.
+pub(super) async fn accepted(
+    scene: &Scenario,
+    (first, model): (&mut Worker, &mut Model),
+    step: Asked,
+    fold: &Uuid7,
+) -> Checked<Asked> {
+    let mut before = head(scene).await?;
+    step.answer(ACCEPTED)?;
+    let mut step = first.next(model).await?;
+    let mut rounds = 0;
+    loop {
+        moved(scene, before.as_ref()).await?;
+        if covers(scene, fold).await? {
+            return Ok(step);
+        }
+        if rounds == ROUNDS {
+            first.tell()?;
+            let saved = generations(scene).await?;
+            return Err(format!(
+                "{ROUNDS} more boundaries committed no save of the folded input; the turn's \
+                 generations, each with whether it is ready, abandoned and the folds it covers: \
+                 {saved:?}"
+            )
+            .into());
+        }
+        rounds += 1;
+        before = head(scene).await?;
+        step.call(FILE_READ.name(), &json!({"path": NOTE_PATH}))?;
+        step = first.next(model).await?;
+    }
+}
+
+/// Whether the turn's head generation covers `fold`.
+async fn covers(scene: &Scenario, fold: &Uuid7) -> Checked<bool> {
+    let mut connection = scene.booted.database.acquire().await?;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM thread.turns t
+            JOIN runner.checkpoints c ON c.id=t.head_checkpoint_id
+            WHERE t.id=$1 AND $2=ANY(c.covered_fold_ids))",
+    )
+    .bind(&scene.turn_id)
+    .bind(fold)
+    .fetch_one(&mut *connection)
+    .await?)
+}
+
+/// Every generation the turn's saves began, oldest first: its number, whether
+/// it is ready, whether it is abandoned, and the folds it covers once ready.
+async fn generations(scene: &Scenario) -> Checked<Vec<(i64, bool, bool, Option<Vec<Uuid7>>)>> {
+    let mut connection = scene.booted.database.acquire().await?;
+    Ok(sqlx::query_as(
+        "SELECT generation,ready_at IS NOT NULL,abandoned_at IS NOT NULL,covered_fold_ids
+        FROM runner.checkpoints WHERE turn_id=$1 ORDER BY generation",
+    )
+    .bind(&scene.turn_id)
+    .fetch_all(&mut *connection)
+    .await?)
 }
 
 /// The deltas between the turn's head and the full manifest its chain starts

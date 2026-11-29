@@ -34,10 +34,6 @@ impl Worker {
     /// drill with its status and the failure it logged, and any failure prints
     /// everything the runner logged above it: the fixture's stderr is the only
     /// account of why a runner stopped or never asked.
-    #[expect(
-        clippy::print_stderr,
-        reason = "a failing drill prints its runner's log into the lane log, where the test harness shows it beside the failure"
-    )]
     pub(super) async fn next(&mut self, model: &mut Model) -> Checked<super::model::Asked> {
         let result = tokio::select! {
             request = model.next() => request,
@@ -55,9 +51,20 @@ impl Worker {
             }
         };
         if result.is_err() {
-            eprintln!("the runner logged:\n{}", self.log()?);
+            self.tell()?;
         }
         result
+    }
+
+    /// Prints everything the runner logged, above a failure only its log
+    /// accounts for: why it stopped, never asked, or took no save.
+    #[expect(
+        clippy::print_stderr,
+        reason = "a failing drill prints its runner's log into the lane log, where the test harness shows it beside the failure"
+    )]
+    pub(super) fn tell(&self) -> Checked {
+        eprintln!("the runner logged:\n{}", self.log()?);
+        Ok(())
     }
 
     pub(super) async fn stop(mut self) -> Checked<String> {
