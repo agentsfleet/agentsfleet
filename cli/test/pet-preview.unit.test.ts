@@ -3,11 +3,13 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PassThrough} from "node:stream";
+import {inflateSync} from "node:zlib";
 import {stripVTControlCharacters} from "node:util";
 import {runCli} from "../src/cli.ts";
 import {playOrbit} from "../src/commands/pet/play.ts";
 import {SIGINT, SIGTERM} from "../src/constants/signals.ts";
 import {ORBIT_ROWS} from "../src/output/orbit.ts";
+import {ORBIT_PIXEL_HEIGHT, ORBIT_PIXEL_WIDTH} from "../src/output/orbit-pixels.ts";
 import {terminal} from "../src/output/palette.ts";
 
 let state: string;
@@ -67,8 +69,8 @@ test("plays, scores, restarts and restores the terminal on Q", async () => {
     await appeared(plain, "Score 00050 Best 00050");
     await appeared(plain, "Missed! Space serve");
     const frames = plain().split("Orbit  Score");
-    expect(frames.at(-2)).toContain("|                           o   |");
-    expect(frames.at(-1)).toContain("|        *      o               |");
+    expect(frames.at(-2)).toContain("|::                           o   ::|");
+    expect(frames.at(-1)).toContain("|::        *      o               ::|");
     expect(frames.at(-1)).toContain("Lives [oo.]");
     game.input.write("R");
     expect(plain().split("Score 00050").at(-1)).toContain("Score 00000 Best 00050");
@@ -85,12 +87,33 @@ test("plays, scores, restarts and restores the terminal on Q", async () => {
 });
 
 test("keeps the game readable in a terminal with color disabled", async () => {
-  const game = harness(["pet"], {tty: true, interactive: true, noColor: "1"});
+  const game = harness(["pet"], {tty: true, interactive: true, term: "xterm-kitty", noColor: "1"});
   await appeared(game.read, "Orbit  Score 00000 Best 00000");
   game.input.write("q");
   const result = await game.result();
   expect(result.stdout).toContain("Lives [ooo]");
   expect(result.stdout).not.toContain("\u001b[38;5;");
+  expect(result.stdout).not.toContain("\x1b_G");
+});
+
+test("draws and removes a pixel court in Kitty", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, term: "xterm-kitty"});
+  try {
+    await appeared(game.read, "\x1b_Ga=T");
+    const match = /\x1b_Ga=T,i=(\d+),f=24,[^;]+;([^\x1b]+)\x1b\\/u.exec(game.read());
+    const id = match?.[1];
+    const pixels = match?.[2];
+    if (!id || !pixels) throw new Error("Kitty frame was not transmitted");
+    expect(inflateSync(Buffer.from(pixels, "base64"))).toHaveLength(ORBIT_PIXEL_WIDTH * ORBIT_PIXEL_HEIGHT * 3);
+    game.input.write(" ");
+    await appeared(game.read, "Rally x1");
+    expect(game.read().split(`a=T,i=${id},`).length).toBeGreaterThanOrEqual(3);
+    game.input.write("q");
+    expect((await game.result()).stdout).toContain(`a=d,d=I,i=${id},q=2`);
+  } finally {
+    game.input.write("q");
+    await game.result();
+  }
 });
 
 test("starts muted and plays a star effect after sound is enabled", async () => {

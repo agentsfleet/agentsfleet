@@ -11,11 +11,13 @@ test("draws a fixed-size colorful court with a readable plain-text fallback", ()
   expect(frame).toHaveLength(ORBIT_ROWS);
   expect(frame[0]).toBe("Orbit  Score 00000 Best 00000");
   expect(frame[1]).toContain("Lives [ooo]");
-  expect(frame[2]).toBe("|" + " ".repeat(31) + "|");
+  expect(frame[2]).toBe("|[]" + " ".repeat(31) + "[]|");
   expect(frame[3]).toContain("*");
   expect(frame[7]).toContain("o");
   expect(frame[8]).toContain("[===]");
-  expect(frame[9]).toBe("|" + " ".repeat(31) + "|");
+  expect(frame[9]).toBe("|::" + " ".repeat(31) + "::|");
+  expect(frame[10]).toContain("====:====:");
+  expect(frame.slice(1, 11).every(row => row.length === ORBIT_COLUMNS)).toBe(true);
   expect(frame.at(-1)).toBe("Space serve  S sound off");
   expect(frame.every(row => row.length <= ORBIT_COLUMNS && /^[ -~]+$/u.test(row))).toBe(true);
   const colored = orbitFrame(startOrbit(), {mode: ColorMode.XTERM256});
@@ -51,7 +53,7 @@ test("a ball that arrives at a visible edge from the side still rebounds", () =>
   const playing = serveOrbit(startOrbit());
   const grazed = stepOrbit({...playing, ballX: 12, horizontal: 0.5, vertical: 1});
   expect(grazed).toMatchObject({ballX: 12.5, returns: 1, lives: 3, horizontal: -1});
-  expect(orbitFrame(grazed)[7]?.[14]).toBe("o");
+  expect(orbitFrame(grazed)[7]?.[16]).toBe("o");
   const missed = stepOrbit({...playing, ballX: 11.5, horizontal: 0.5, vertical: 1});
   expect(missed).toMatchObject({ballY: 6, phase: "playing", lives: 3, returns: 0});
 });
@@ -93,10 +95,10 @@ test("lets a miss fall below the paddle before using a life and resetting to cen
   expect(alongside).toMatchObject({ballY: 6, lives: 3, phase: "playing"});
   const below = stepOrbit(alongside);
   expect(below).toMatchObject({ballY: 7, lives: 3, phase: "playing"});
-  expect(orbitFrame(below)[9]?.[1]).toBe("o");
+  expect(orbitFrame(below)[9]?.[3]).toBe("o");
   const ready = stepOrbit(below);
   expect(ready).toMatchObject({ballX: 15, ballY: 3, phase: "ready", lives: 2, streak: 0, score: 50});
-  expect(orbitFrame(ready)[5]?.[16]).toBe("o");
+  expect(orbitFrame(ready)[5]?.[18]).toBe("o");
   expect(orbitFrame(ready).at(-1)).toBe("Missed! Space serve  S sound off");
   expect(stepOrbit(ready)).toBe(ready);
   expect(serveOrbit(moveOrbit(ready, -1))).toMatchObject({ballX: 15, ballY: 3, phase: "playing"});

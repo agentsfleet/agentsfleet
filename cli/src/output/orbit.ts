@@ -36,13 +36,22 @@ const STAR_POINTS = 50;
 const RETURNS_PER_LEVEL = 4;
 const LEVEL_TICK_MS = [135, 115, 95, 80] as const;
 const STARS = [{x: 19, y: 1}, {x: 8, y: 3}, {x: 27, y: 2}, {x: 15, y: 4}] as const;
-const BORDER = `+${"-".repeat(WIDTH)}+`;
-const LIVES_LABEL = "+= Lives ";
+export const orbitCourt = {width: WIDTH, height: HEIGHT, paddleWidth: PADDLE.length, paddleRow: PADDLE_ROW} as const;
+
+export function orbitStar(state: Orbit) {
+  return STARS[state.target] ?? STARS[0];
+}
+const SOLID_WALL = {left: "|[]", right: "[]|"} as const;
+const MORTAR_JOINT = {left: "|::", right: "::|"} as const;
+const COURT_COLUMNS = WIDTH + SOLID_WALL.left.length + SOLID_WALL.right.length;
+const BRICK_COURSE = "====:";
+const LIVES_LABEL = "+== Lives ";
+const FLOOR = `+${BRICK_COURSE.repeat(Math.ceil((COURT_COLUMNS - 2) / BRICK_COURSE.length)).slice(0, COURT_COLUMNS - 2)}+`;
 const CONTROLS = "Arrows/A/D move  R restart  Q quit";
 const READY_HINT = "Space serve";
 const PLAIN: StyleOpts = {mode: ColorMode.NONE};
 const COMPACT_SCORE = new Intl.NumberFormat("en-US", {notation: "compact", maximumFractionDigits: 0});
-export const ORBIT_COLUMNS = Math.max(WIDTH + 2, CONTROLS.length);
+export const ORBIT_COLUMNS = Math.max(COURT_COLUMNS, CONTROLS.length);
 export const ORBIT_ROWS = HEIGHT + 5;
 
 export function startOrbit(best = 0): Orbit {
@@ -107,7 +116,7 @@ export function stepOrbit(state: Orbit): Orbit {
   const next = {...state, ballX, ballY, horizontal, vertical: ballY === 0 ? 1 as const : state.vertical};
   // The top of the paddle is half a cell above its row center.
   if (state.vertical === 1 && ballY === PADDLE_ROW) return landOnPaddle(next, reflectX(state.ballX + state.horizontal / 2));
-  const star = STARS[state.target] ?? STARS[0];
+  const star = orbitStar(state);
   if (Math.round(ballX) !== star.x || ballY !== star.y) return next;
   return points({...next, target: (state.target + 1) % STARS.length}, STAR_POINTS);
 }
@@ -124,21 +133,21 @@ function orbitHint(state: Orbit, style: StyleOpts): string {
 
 export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false): readonly string[] {
   const ballX = Math.round(state.ballX);
-  const star = STARS[state.target] ?? STARS[0];
+  const star = orbitStar(state);
   const lives = `[${"o".repeat(state.lives)}${".".repeat(STARTING_LIVES - state.lives)}]`;
   const top = palette.muted(LIVES_LABEL, style) + palette.error(lives, style)
-    + palette.muted(` ${"=".repeat(WIDTH - LIVES_LABEL.length - lives.length)}+`, style);
-  const wall = palette.muted("|", style);
+    + palette.muted(` ${FLOOR.slice(LIVES_LABEL.length + lives.length + 1)}`, style);
   const rows = Array.from({length: HEIGHT}, (_, y) => {
+    const wall = y % 2 === 0 ? SOLID_WALL : MORTAR_JOINT;
     const cells = Array.from({length: WIDTH}, (_, x) => {
       if (x === ballX && y === state.ballY) return palette.pulse("o", style);
       if (x === star.x && y === star.y) return palette.evidence("*", style);
       const paddleCell = y === PADDLE_ROW ? PADDLE[x - state.paddle] : undefined;
       return paddleCell ? palette.accent(paddleCell, style) : " ";
     });
-    return `${wall}${cells.join("")}${wall}`;
+    return `${palette.muted(wall.left, style)}${cells.join("")}${palette.muted(wall.right, style)}`;
   });
   const scores = `${palette.pulse(PET_NAME, style)}  Score ${palette.evidence(scoreText(state.score), style)} Best ${palette.success(scoreText(state.best), style)}`;
   const hint = `${orbitHint(state, style)}  ${palette.accent(sound ? "S sound on" : "S sound off", style)}`;
-  return [scores, top, ...rows, palette.muted(BORDER, style), CONTROLS, hint];
+  return [scores, top, ...rows, palette.muted(FLOOR, style), CONTROLS, hint];
 }

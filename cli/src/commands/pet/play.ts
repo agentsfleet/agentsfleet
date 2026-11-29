@@ -4,6 +4,7 @@ import { emitKeypressEvents } from "node:readline";
 import { PassThrough } from "node:stream";
 import { SIGINT, SIGTERM } from "../../constants/signals.ts";
 import { moveOrbit, orbitFrame, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit } from "../../output/orbit.ts";
+import { ColorMode } from "../../output/capability.ts";
 import { terminal, type StyleOpts } from "../../output/palette.ts";
 import { orbitAudio, type OrbitSound } from "./audio.ts";
 
@@ -27,6 +28,12 @@ export function isOrbitInput(input: NodeJS.ReadableStream | undefined): input is
   return Boolean(input && "isTTY" in input && input.isTTY && "setRawMode" in input && typeof input.setRawMode === "function");
 }
 
+function supportsKittyOrbit(style?: StyleOpts): boolean {
+  const env = style?.env ?? process.env;
+  return env.TERM === "xterm-kitty" && !env.TMUX && !env.STY
+    && !env.NO_COLOR && env.FORCE_COLOR !== "0" && style?.mode !== ColorMode.NONE;
+}
+
 export async function playOrbit(input: RawInput, screen: WritableStreamLike, owner: AbortSignal, style?: StyleOpts): Promise<Outcome> {
   const {columns, rows} = screen;
   if (columns === undefined || rows === undefined || columns <= ORBIT_COLUMNS || rows <= ORBIT_ROWS) return "small";
@@ -35,16 +42,19 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   const resized = () => columns !== screen.columns || rows !== screen.rows;
   let reserved = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const draw = (frame: readonly string[]) => {
+  const graphics = supportsKittyOrbit(style) ? (await import("../../output/orbit-kitty.ts")).createKittyOrbitRenderer() : undefined;
+  if (owner.aborted) return "interrupted";
+  const draw = (frame: string) => {
     try {
       if (resized()) finished.resolve("resized");
-      else screen.write(terminal.repaintRows(frame));
+      else screen.write(frame);
     } catch (cause) {
       finished.reject(cause);
     }
   };
   const audio = orbitAudio(screen);
-  const game = orbitControls(draw, finished.resolve, audio, style);
+  const game = orbitControls(draw, finished.resolve, audio, (state, sound) =>
+    graphics?.render(state, style, sound) ?? terminal.repaintRows(orbitFrame(state, style, sound)));
   const tick = () => {
     if (resized()) {
       finished.resolve("resized");
@@ -73,18 +83,20 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
       controls();
     } finally {
       try {audio.stop();}
-      finally {if (reserved) screen.write(resized() ? "\r\n" : terminal.clearRows(ORBIT_ROWS));}
+      finally {
+        if (reserved) screen.write((graphics?.clear() ?? "") + (resized() ? "\r\n" : terminal.clearRows(ORBIT_ROWS)));
+      }
     }
   }
 }
 
 function orbitControls(
-  render: (frame: readonly string[]) => void, finish: (outcome: Outcome) => void,
-  audio: ReturnType<typeof orbitAudio>, style?: StyleOpts,
+  render: (frame: string) => void, finish: (outcome: Outcome) => void,
+  audio: ReturnType<typeof orbitAudio>, repaint: (state: ReturnType<typeof startOrbit>, sound: boolean) => string,
 ) {
   let state = startOrbit();
   let sound = false;
-  const frame = () => orbitFrame(state, style, sound);
+  const frame = () => repaint(state, sound);
   return {
     frame,
     delay: () => orbitTickMs(state),
