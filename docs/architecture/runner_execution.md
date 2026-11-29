@@ -10,7 +10,9 @@ executable: false
 
 ## What it is
 
-`agentsfleet-runner` is one binary with two entries, `run` and `probe` ([main](../../rustd/crates/runner/main/src/main.rs)). Inside each microVM runs a second binary, `agentsfleet-guest`, the guest agent ([guest](../../rustd/crates/guest/main/src/main.rs)); it ships only inside the guest's initramfs and is never installed on a host. This page follows a run from the moment the daemon pushes it to the moment its report is acknowledged.
+`agentsfleet-runner` is one binary with two entries, `run` and `probe` ([main](../../rustd/crates/runner/main/src/main.rs)). Inside each microVM runs a second binary, `agentsfleet-guest`, the guest agent ([guest](../../rustd/crates/guest/main/src/main.rs)). It ships only inside the guest's initramfs and is never installed on a host.
+
+This page follows a run from the moment the daemon pushes it to the moment its report is acknowledged.
 
 | Part | What it is |
 |---|---|
@@ -86,7 +88,9 @@ Usage rides both renewals and the report, one line per provider request, with no
 
 ### Crates
 
-The runner's crates sit in `rustd/crates/runner/` and import nothing from `daemon/`. No runner crate links a datastore crate. The guest agent's crates sit in `rustd/crates/guest/` with the `afg_` prefix and link only `foundation/` and `protocol/` crates; a runner crate links one only in a dev table ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
+The runner's crates sit in `rustd/crates/runner/` and import nothing from `daemon/`. No runner crate links a datastore crate. The guest agent's crates sit in `rustd/crates/guest/` with the `afg_` prefix and link only `foundation/` and `protocol/` crates.
+
+A runner crate links one only in a dev table ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
 
 | Crate | Role |
 |---|---|
@@ -161,7 +165,8 @@ The supervisor sees an engine only through `afr_engine`'s `Engine`, `Sandbox` an
 - `prepare(spec)` builds a sandbox under a `Uuid7` the caller mints. A second `prepare` for a live identifier is refused naming that sandbox.
 - A build whose outcome the engine cannot tell answers `Ambiguous`. The supervisor sweeps that identifier once and never builds it again ([build](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs)).
 - `environment()` names the engine and the root: the toolbox by its SHA-256 digest. A checkpoint restore compares that digest.
-- `quiesce()` reads from the engine's own mechanism whether a tenant process remains. A checkpoint is captured only when it reads quiet. On Firecracker the guest's agent answers: quiet when no call of its own runs and the tenant leaf lists no process, so one a call left behind reads busy ([leaf](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs)). `kill()` ends the monitor and returns once it has exited, and a guest whose monitor has ended reads quiet.
+- `quiesce()` reads from the engine's own mechanism whether a tenant process remains, and a checkpoint is captured only when it reads quiet. On Firecracker the guest's agent answers quiet when no call of its own runs and the tenant leaf lists no process. A process a call left behind reads busy ([leaf](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs)).
+- `kill()` ends the monitor and returns once it has exited, and a guest whose monitor has ended reads quiet.
 
 Each engine sweeps what a crashed runner left when the engine is built.
 
@@ -169,7 +174,7 @@ Each engine sweeps what a crashed runner left when the engine is built.
 
 A processed run's sandbox parks in the first mode its engine offers, and a sandbox whose engine offers none is killed ([park](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs)). A parked sandbox is its own type, `Parked`, which runs nothing until it resumes.
 
-- `Stop` is Firecracker's. The guest syncs, its monitor stops, and only the disk stays. Resume boots a fresh microVM on that disk. The run waits `[sandbox] park_resume_timeout_seconds` (2) for its guest agent to answer, then gives the park up for a fresh sandbox.
+- `Stop` is Firecracker's. The guest syncs, its monitor stops, and only the disk stays, and resume boots a fresh microVM on that disk. The run waits `[sandbox] park_resume_timeout_seconds` (2) for its guest agent to answer, then gives the park up for a fresh sandbox.
 - `Pause` keeps memory and disk while every process stops, and no engine offers it.
 
 #### Egress plans
@@ -184,7 +189,7 @@ A new allowlist on a running microVM refills the tap's set, then replaces the gu
 
 #### Files in and out
 
-No engine offers a host path into its sandbox. Files cross only through the guest agent's `import` and `export`: a tar stream confined to `/workspace`, sent in chunks under the 64 MiB frame ([tree](../../rustd/crates/protocol/af_guest_wire/src/tree/mod.rs), [pack](../../rustd/crates/protocol/af_guest_wire/src/tree/pack.rs), [unpack](../../rustd/crates/protocol/af_guest_wire/src/tree/unpack.rs)).
+No engine offers a host path into its sandbox. Files cross only through the guest agent's `import` and `export`. Each is a tar stream confined to `/workspace`, sent in chunks under the 64 MiB frame ([tree](../../rustd/crates/protocol/af_guest_wire/src/tree/mod.rs), [pack](../../rustd/crates/protocol/af_guest_wire/src/tree/pack.rs), [unpack](../../rustd/crates/protocol/af_guest_wire/src/tree/unpack.rs)).
 
 An import is spooled on the workspace disk and checked whole before its first write. One entry leaving its root refuses the whole stream, and set-id bits are dropped. An export streams as it is packed.
 
@@ -208,7 +213,9 @@ The lane prints what may differ between engines beside each run: the root image,
 
 #### Firecracker
 
-`afr_engine_firecracker` builds one microVM per run through the stock jailer ([engine](../../rustd/crates/runner/afr_engine_firecracker/src/lib.rs)). Its boot admits the host only when `/dev/kvm`, the Kernel-based Virtual Machine (KVM) device, opens for reading and writing. Otherwise the runner exits naming `kvm` ([device check](../../rustd/crates/runner/afr_engine_firecracker/src/kvm.rs)). A host whose packet filter cannot hold a guest to its egress is refused the same way, naming `nftables` ([admission](../../rustd/crates/runner/afr_engine_firecracker/src/engine/backend.rs)).
+`afr_engine_firecracker` builds one microVM per run through the stock jailer ([engine](../../rustd/crates/runner/afr_engine_firecracker/src/lib.rs)). Its boot admits the host only when `/dev/kvm`, the Kernel-based Virtual Machine (KVM) device, opens for reading and writing.
+
+Otherwise the runner exits naming `kvm` ([device check](../../rustd/crates/runner/afr_engine_firecracker/src/kvm.rs)). A host whose packet filter cannot hold a guest to its egress is refused the same way, naming `nftables` ([admission](../../rustd/crates/runner/afr_engine_firecracker/src/engine/backend.rs)).
 
 Each boot first makes a jail user, the image lock, and a network namespace with its tap and host table. It then makes the chroot and a cgroup leaf, and the jailer starts Firecracker from one `--config-file`, with no API socket ([boot](../../rustd/crates/runner/afr_engine_firecracker/src/engine/build.rs)).
 
@@ -220,21 +227,39 @@ Each boot first makes a jail user, the image lock, and a network namespace with 
 | `eth0` | The tap, only when the plan reaches a network |
 | vsock | Guest context identifier 3; the host's end is a Unix socket in the jail |
 
-The guest's memory is the grant rounded up to whole mebibytes. Its processors are the grant rounded up to whole virtual CPUs, at most 32 ([grant](../../rustd/crates/runner/afr_engine_firecracker/src/capabilities.rs)). The monitor's cgroup sets `memory.high` at the guest memory plus `[firecracker] monitor_overhead_mib` (64 MiB, the spike's measured monitor overhead), and admission reserves that much per microVM. Its `memory.max` sits `[firecracker] write_cache_mib` higher (256 MiB, Indy's number). The host caches a guest's unsaved workspace writes in that cgroup, so past `memory.high` the kernel slows the monitor and writes the pages back before `memory.max` kills it ([cgroup](../../rustd/crates/runner/afr_cgroup/src/cgroup/mod.rs)). The monitor's cgroup sets no `pids.max`: its threads are Firecracker's own, and the process cap is the tenant's, enforced inside the guest.
+The guest's memory is the grant rounded up to whole mebibytes. Its processors are the grant rounded up to whole virtual CPUs, at most 32 ([grant](../../rustd/crates/runner/afr_engine_firecracker/src/capabilities.rs)).
+
+The monitor's cgroup sets `memory.high` at the guest memory plus `[firecracker] monitor_overhead_mib` (64 MiB, the spike's measured monitor overhead). Admission reserves that much per microVM. Its `memory.max` sits `[firecracker] write_cache_mib` higher (256 MiB, Indy's number).
+
+The host caches a guest's unsaved workspace writes in that cgroup. Past `memory.high` the kernel slows the monitor and writes the pages back before `memory.max` kills it ([cgroup](../../rustd/crates/runner/afr_cgroup/src/cgroup/mod.rs)).
+
+The monitor's cgroup sets no `pids.max`. Its threads are Firecracker's own, and the process cap is the tenant's, enforced inside the guest.
 
 `[firecracker]` in the runner's file names `firecracker`, `jailer`, `kernel`, `initrd`, `first_jail_id`, `memory_overcommit`, `disk_overcommit`, `warm_pool`, `monitor_overhead_mib` and `write_cache_mib` ([section](../../rustd/crates/runner/main/src/config/firecracker.rs)). The program defaults are `/usr/local/bin/firecracker` and `/usr/local/bin/jailer`. The guest defaults are `/usr/local/lib/agentsfleet/vmlinux` and `/usr/local/lib/agentsfleet/guest.cpio`.
 
 #### Inside a microVM
 
-The guest kernel starts `agentsfleet-guest` as its first process ([entry](../../rustd/crates/guest/afg_entry/src/lib.rs)). It refuses to start unless it is process 1 with a vsock device, naming which it is not, so it never mounts over a host ([admission](../../rustd/crates/guest/afg_entry/src/admit.rs)). Its death ends the microVM, and the run resumes from its checkpoint on a fresh one. It mounts the toolbox drive's `/usr` and `/etc`, and the workspace drive at `/workspace` and `/tmp`. It brings loopback up, so a process inside reaches its own `127.0.0.1` with or without a network device. It sets the guest kernel to overcommit memory always, so a process asking for more than the guest holds is ended by the out-of-memory killer and its run reads `out_of_memory`, instead of failing on a refused allocation. Then it serves the guest agent on vsock port 1024.
+The guest kernel starts `agentsfleet-guest` as its first process ([entry](../../rustd/crates/guest/afg_entry/src/lib.rs)). It refuses to start unless it is process 1 with a vsock device, naming which it is not. That way it never mounts over a host ([admission](../../rustd/crates/guest/afg_entry/src/admit.rs)).
 
-Every tenant process runs in the guest's tenant cgroup leaf, whose `pids.max` is `[sandbox] pids_max`, passed on the guest's kernel command line as `--pids-max` ([guest entry](../../rustd/crates/guest/afg_entry/src/vm/linux.rs)). A fork bomb stops there with `EAGAIN`, and the guest agent, outside the leaf, still answers. When a run ends, the supervisor reads the leaf's `pids.events` `max` count through the guest agent; above zero, it logs `sandbox_pids_limit_hit` with `refused` and `pids_max` and counts `agentsfleet_runner_sandbox_pids_limit_hits_total`, the data `pids_max` is tuned from ([park](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs)).
+Its death ends the microVM, and the run resumes from its checkpoint on a fresh one. It mounts the toolbox drive's `/usr` and `/etc`, and the workspace drive at `/workspace` and `/tmp`. It brings loopback up, so a process inside reaches its own `127.0.0.1` with or without a network device.
 
-The guest agent is the VM's root service. Tenant code runs in an inner environment the guest agent builds: a new process namespace, a new mount namespace and a new inter-process communication (IPC) namespace, whose init reaps orphans ([inner environment](../../rustd/crates/guest/afg_confine/src/inner/mod.rs)).
+It sets the guest kernel to overcommit memory always. A process asking for more than the guest holds is then ended by the out-of-memory killer. Its run reads `out_of_memory`, instead of failing on a refused allocation.
+
+Then it serves the guest agent on vsock port 1024.
+
+Every tenant process runs in the guest's tenant cgroup leaf. The leaf's `pids.max` is `[sandbox] pids_max`, passed on the guest's kernel command line as `--pids-max` ([guest entry](../../rustd/crates/guest/afg_entry/src/vm/linux.rs)).
+
+A fork bomb stops there with `EAGAIN`, and the guest agent, outside the leaf, still answers. When a run ends, the supervisor reads the leaf's `pids.events` `max` count through the guest agent.
+
+Above zero, the supervisor logs `sandbox_pids_limit_hit` with `refused` and `pids_max` and counts `agentsfleet_runner_sandbox_pids_limit_hits_total`, the data `pids_max` is tuned from ([park](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs)).
+
+The guest agent is the VM's root service. Tenant code runs in an inner environment the guest agent builds.
+
+The environment has a new process namespace, a new mount namespace and a new inter-process communication (IPC) namespace. The process namespace's init reaps orphans ([inner environment](../../rustd/crates/guest/afg_confine/src/inner/mod.rs)).
 
 Each tenant process enters it as uid and gid 1000, under `no_new_privs`, Landlock and seccomp with `unshare` refused. The guest agent stands outside that confinement, and the VM is the wall around both. Which confinement a process applies is the guest agent's choice, behind one seam ([confinement](../../rustd/crates/guest/afg_confine/src/harden/confinement.rs)); a tenant's request names none.
 
-A process is born into the inner process namespace because the thread that forks it was readied first. Once the fork is done the guest agent puts that thread back, since a thread readied that way can start no thread of its own process ([entry](../../rustd/crates/guest/afg_agent/src/server/launch/inner.rs)).
+A process is born into the inner process namespace because the thread that forks it was readied first. Once the fork is done, the guest agent puts that thread back. A thread readied that way can start no thread of its own process ([entry](../../rustd/crates/guest/afg_agent/src/server/launch/inner.rs)).
 
 The guest agent's `renew` ends the inner environment, empties `/workspace` and builds it again while the VM runs on. Ending the namespace's init ends every process in it, so no tenant process outlives a renewal. The IPC namespace goes with its last process, so no System V object or POSIX message queue a tenant made outlives one either.
 
@@ -242,9 +267,17 @@ The host reaches the guest agent through the monitor's socket with a `CONNECT 10
 
 #### The console
 
-Each microVM's serial console, `ttyS0`, carries the guest kernel's messages and the guest agent's own log lines; Firecracker writes it to its standard output. The engine pipes the monitor's standard output and error and reads each in a task of its own, one line at a time, logging every line as `sandbox_console` with `sandbox_id`, `stream` and `line` through the runner's own logging and export. A line longer than Linux's default pipe capacity, 64 KiB, is logged in pieces of that size, each but the last marked `continues` ([console](../../rustd/crates/runner/afr_engine_firecracker/src/console.rs)). The task ends when the pipe closes, and it reads as fast as the monitor writes, so the guest never waits on it.
+Each microVM's serial console, `ttyS0`, carries the guest kernel's messages and the guest agent's own log lines. Firecracker writes it to its standard output.
 
-No tenant process writes a console line. Landlock grants a tenant writes beneath `/workspace`, `/tmp`, `/dev/pts` and `/dev/shm` and to `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty` and `/dev/ptmx` alone, so `/dev/console`, `/dev/ttyS0` and `/dev/kmsg` refuse it ([walls](../../rustd/crates/guest/afg_confine/src/harden/mod.rs)). A kernel message a tenant provokes, such as an out-of-memory kill, is the kernel's line.
+The engine pipes the monitor's standard output and error. It reads each in a task of its own, one line at a time. Every line is logged as `sandbox_console` with `sandbox_id`, `stream` and `line`, through the runner's own logging and export.
+
+A line longer than Linux's default pipe capacity, 64 KiB, is logged in pieces of that size. Each piece but the last is marked `continues` ([console](../../rustd/crates/runner/afr_engine_firecracker/src/console.rs)).
+
+The task ends when the pipe closes. It reads as fast as the monitor writes, so the guest never waits on it.
+
+No tenant process writes a console line. Landlock grants a tenant writes beneath `/workspace`, `/tmp`, `/dev/pts` and `/dev/shm` and to `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty` and `/dev/ptmx` alone.
+
+So `/dev/console`, `/dev/ttyS0` and `/dev/kmsg` refuse it ([walls](../../rustd/crates/guest/afg_confine/src/harden/mod.rs)). A kernel message a tenant provokes, such as an out-of-memory kill, is the kernel's line.
 
 #### Only the host reaches the guest agent
 
@@ -269,7 +302,9 @@ Each microVM has its own kernel. Between two microVMs on one host, these walls a
 
 A microVM reserves its guest memory, and the host backs it only as the guest touches it. Its workspace image is sparse, and the host backs it only as the guest writes it. A Firecracker host therefore admits more guests than its memory or its disk holds at full size ([bound](../../rustd/crates/runner/afr_engine/src/engine/bound.rs)).
 
-At boot, after its sweep, the engine reads `MemAvailable` from `/proc/meminfo` and the free space of the file system holding its state directory. Memory admits `[firecracker] memory_overcommit`, 4 by default, times `MemAvailable`, divided by one microVM's cgroup reservation. Disk admits `[firecracker] disk_overcommit`, 8 by default, times the free space, divided by one sandbox's granted disk. `sandboxes_max` is the lesser of the two.
+At boot, after its sweep, the engine reads `MemAvailable` from `/proc/meminfo` and the free space of the file system holding its state directory.
+
+Memory admits `[firecracker] memory_overcommit`, 4 by default, times `MemAvailable`, divided by one microVM's cgroup reservation. Disk admits `[firecracker] disk_overcommit`, 8 by default, times the free space, divided by one sandbox's granted disk. `sandboxes_max` is the lesser of the two.
 
 A build past the bound is refused naming the resource that made it, memory or disk, before any monitor starts ([admission](../../rustd/crates/runner/afr_engine_firecracker/src/admission.rs)). A `Stop` park or a destroy frees its reservation, so a parked sandbox holds none.
 
@@ -320,7 +355,9 @@ The supervisor resolves those names to IPv4 and writes them into the sandbox's `
 
 The run is refused when a name fails to resolve, resolves only to IPv6, or the netlink build fails. It is refused too when a secret's host resolves to a private or reserved address.
 
-At boot the runner builds one table and tears it down, and a host where that fails is refused naming `nftables`: it runs no sandbox it could not hold to its plan. The runner then takes the host's egress lock, so a second runner is refused before it removes anything ([lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs)), and sweeps the tables a crashed runner left.
+At boot the runner builds one table and tears it down. A host where that fails is refused naming `nftables`: the runner runs no sandbox it could not hold to its plan.
+
+The runner then takes the host's egress lock, so a second runner is refused before it removes anything ([lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs)). It also sweeps the tables a crashed runner left.
 
 A fleet's two network toggles decide what its HTTP tools reach under that ceiling. `http_egress` is `restricted` or `public`, and `package_domains` adds the package registries; both start off.
 
@@ -369,7 +406,7 @@ Model keys stay in the supervisor. The run carries them and the fleet's approved
 
 The supervisor fetches repositories with the run's one-hour, repository-scoped token. The fetch sends it in an in-memory header, and the clone's configuration names the plain URL ([clone](../../rustd/crates/runner/afr_supervisor/src/workspace_clone/mod.rs)).
 
-The token stays with the host mirror. The checkout lands in a host stage and crosses into the sandbox by `import`, so no byte of the imported stream carries the token ([checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs)).
+The token stays with the host mirror. The checkout lands in a host stage and crosses into the sandbox by `import`. No byte of the imported stream carries the token ([checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs)).
 
 A `${secrets.github.token}` placeholder resolves through `POST /v1/runners/me/credentials/mint`, which reads the fleet's current grants. The egress guard puts the token only into a request's `Authorization` header and masks it in the response.
 
@@ -401,11 +438,13 @@ A turn that moves to another runner restores its files from a [checkpoint](check
 
 ### Toolbox
 
-The toolbox is a minimal Debian root filesystem with git, Python 3, ripgrep, jq, curl, uv and Bun, and a small set of everyday tools: `ps` and `pgrep` (procps), `unzip`, `xz`, `bzip2`, `zstd`, `file`, `patch`, `make` and `tree`. Every Debian package in it is the newest its pinned snapshot serves, and it holds no C compiler. Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, no Perl and no Go.
+The toolbox is a minimal Debian root filesystem with git, Python 3, ripgrep, jq, curl, uv and Bun. It adds a small set of everyday tools: `ps` and `pgrep` (procps), `unzip`, `xz`, `bzip2`, `zstd`, `file`, `patch`, `make` and `tree`. Every Debian package in it is the newest its pinned snapshot serves, and it holds no C compiler.
+
+Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, no Perl and no Go.
 
 `make toolbox-image` builds it with mmdebstrap from pinned Debian snapshots ([manifest](../../scripts/toolbox/manifest.txt)). It ships as a read-only Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds of one release record are byte-identical. The amd64 build refuses an image above 159,999,999 bytes, under 160 MB (Indy, Nov 27, 2026), and the kernel lane's `test_toolbox_image_fits_its_size_cap` holds it to the same number.
+Two builds of one release record are byte-identical. The amd64 build refuses an image above 159,999,999 bytes, under 160 MB (Indy, Nov 27, 2026). The kernel lane's `test_toolbox_image_fits_its_size_cap` holds it to the same number.
 
 The Continuous Integration (CI) host scans the image with Syft and Grype, and a fixable Critical finding blocks signing. The tool cosign then signs the release manifest, and the runner checks that signature offline.
 

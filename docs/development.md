@@ -398,14 +398,15 @@ follows is the repo-workflow half that page does not carry.
 - **Suites that start a runner** (`integration_rust_runner*`,
   `integration_runner_schedule_tool`, `integration_runner_stream::recovery`
   and `recovery_process` in `af_e2e`) build their sandboxes as Firecracker
-  microVMs, so they run where one boots: Linux with root, a usable `/dev/kvm`,
+  microVMs. They run where one boots: Linux with root, a usable `/dev/kvm`,
   and `AFR_TOOLBOX_IMAGE`, `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` set as the
   kernel lane takes them. `make test-integration-kvm` runs them there, and CI's
-  kernel job does on every pull request. `make test-integration-rustd` skips
-  them by name and keeps every test that needs no runner. The release
-  candidate builds every binary with `--no-default-features`
-  (`scripts/build-candidate.sh`), and `af_e2e`'s layer test holds the
-  shipped runner to linking no guest crate.
+  kernel job does on every pull request.
+
+- `make test-integration-rustd` skips those suites by name and keeps every
+  test that needs no runner. The release candidate builds every binary with
+  `--no-default-features` (`scripts/build-candidate.sh`), and `af_e2e`'s
+  layer test holds the shipped runner to linking no guest crate.
 
 ## Runner kernel lane on Debian 13
 
@@ -420,7 +421,9 @@ The host also needs:
 - The `firecracker` and `jailer` binaries at `/usr/local/bin/`.
 - `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD`, naming the guest kernel and the guest's initial file system, the guest set's `vmlinux` and `guest.cpio`.
 
-The guest set is built in two steps on a Linux host. `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel; it takes minutes, so keep its directory. `make guest-set` then packs the initramfs around the static guest agent, `agentsfleet-guest`, which it reads from `GUEST_BINARY` (default `dist/candidate/bin/agentsfleet-guest-linux-amd64`) and which must report this checkout's `VERSION`. Build that binary as the release candidate does:
+The guest set is built in two steps on a Linux host. `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel. It takes minutes, so keep its directory.
+
+`make guest-set` then packs the initramfs around the static guest agent, `agentsfleet-guest`. It reads the agent from `GUEST_BINARY` (default `dist/candidate/bin/agentsfleet-guest-linux-amd64`), and the agent must report this checkout's `VERSION`. Build that binary as the release candidate does:
 
 ```bash
 make candidate-native-linux CANDIDATE_PACKAGE=agentsfleet_guest \

@@ -336,10 +336,12 @@ physical_block_size=4096
 
 So the guest issues no discard and no `fstrim` reaches the volume. `afr_volume` therefore builds none: `Request::Discard` is in the disk seam and the volume refuses it.
 
-Firecracker 1.18.0 can offer it. Its `BlockDeviceConfig` carries a `discard` field, and the binary holds the refusals "Discard is not supported with the async IO engine." and "Discard is not supported with read-only drives." (`strings firecracker`). Turning it on needs four changes:
+Firecracker 1.18.0 can offer it. Its `BlockDeviceConfig` carries a `discard` field.
+
+The binary holds the refusals "Discard is not supported with the async IO engine." and "Discard is not supported with read-only drives." (`strings firecracker`). Turning it on needs four changes:
 
 1. The workspace drive's machine configuration sets `discard`, on the synchronous engine the drive already uses.
-2. The ublk device advertises discard and write-zeroes limits. libublk 0.4.8's `set_default_params` sets `UBLK_PARAM_TYPE_BASIC` alone (`src/io.rs:1071-1089`), so the queue would add `UBLK_PARAM_TYPE_DISCARD` and answer `UBLK_IO_OP_DISCARD` and `UBLK_IO_OP_WRITE_ZEROES`.
+2. The ublk device advertises discard and write-zeroes limits. libublk 0.4.8's `set_default_params` sets `UBLK_PARAM_TYPE_BASIC` alone (`src/io.rs:1071-1089`). The queue would add `UBLK_PARAM_TYPE_DISCARD` and answer `UBLK_IO_OP_DISCARD` and `UBLK_IO_OP_WRITE_ZEROES`.
 3. The volume frees a discarded chunk in its cache and marks it written, so the next delta names it as zeros. A delta cannot leave a chunk out: the restore would read the parent's bytes there.
 4. The guest mounts the workspace with `discard`, or runs `fstrim` before a save.
 
@@ -349,15 +351,19 @@ Firecracker 1.18.0 can offer it. Its `BlockDeviceConfig` carries a `discard` fie
 
 ### The monitor task the host logged as blocked
 
-The dev host logged a `firecracker` task blocked for over 362 seconds during §5's work. The cause is recorded where it was fixed, in `afr_volume/src/layer/ublk/device/queue.rs`. A queue that ended for any reason but the driver taking it down was dropped with commands still in flight. Dropping the queue unregisters its ring's files, and this kernel waits for a ring's commands before it lets the files go, so the drop never returned and the server never came back. The monitor's `fsync` then waited on writeback that no server answered, and that wait takes no signal.
+The dev host logged a `firecracker` task blocked for over 362 seconds during §5's work. The cause is recorded where it was fixed, in `afr_volume/src/layer/ublk/device/queue.rs`.
+
+A queue that ended for any reason but the driver taking it down was dropped with commands still in flight. Dropping the queue unregisters its ring's files, and this kernel waits for a ring's commands before it lets the files go. So the drop never returned and the server never came back.
+
+The monitor's `fsync` then waited on writeback that no server answered, and that wait takes no signal.
 
 The queue now closes its ring first. The driver takes the commands back and holds the device for the next server, and the queue's drop returns.
 
 ### A stalled origin, with and without the fix
 
-Dimension 5.9's trial restores a guest lazily, makes the origin hold a read and never answer, has the guest read, then kills and destroys the sandbox. It holds each step to `kernel.hung_task_timeout_secs`, the kernel's own bound.
+Dimension 5.9's trial restores a guest lazily and makes the origin hold a read and never answer. It has the guest read, then kills and destroys the sandbox. It holds each step to `kernel.hung_task_timeout_secs`, the kernel's own bound.
 
-With the fix it passed: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 4.71s`. A kill and a destroy now tell the volume it is detached first, so the read the origin holds fails at once and the monitor waits on nothing when the signal lands.
+With the fix it passed: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 4.71s`. A kill and a destroy now tell the volume it is detached first. So the read the origin holds fails at once and the monitor waits on nothing when the signal lands.
 
 Run once without those two calls, on the host's clone only, the trial never ended and was stopped after 600 seconds. It left a device no command can remove:
 
@@ -367,25 +373,47 @@ Run once without those two calls, on the host's clone only, the trial never ende
 | the lane's last thread, exiting | `D` | `blkdev_open`, `bdev_open`: it waits for that lock, and it still holds the queue's ring and the driver's device open |
 | a helper sent to delete the device | `D` | `ublk_ctrl_del_dev`, `ublk_stop_dev`, `ublk_wait_tagset_rqs_idle`: it waits for the read to end |
 
-`/sys/kernel/debug/block/ublkb0/hctx0/busy` showed one `READ` with `state=in_flight`. The driver fails a dead server's requests only when the server's ring closes. The ring stays open while one thread of its process lives, that thread waits on the monitor, and the monitor waits on the read. A thread that only exits cancels nothing on the ring, so the three wait on each other for good.
+`/sys/kernel/debug/block/ublkb0/hctx0/busy` showed one `READ` with `state=in_flight`. The driver fails a dead server's requests only when the server's ring closes.
+
+The ring stays open while one thread of its process lives, that thread waits on the monitor, and the monitor waits on the read. A thread that only exits cancels nothing on the ring, so the three wait on each other for good.
 
 The fix removes the first step: the read fails before the monitor is signalled.
 
 ### The same wait, reached without a kill
 
-That fix covers a monitor the engine ends. A monitor ended from outside, by the kernel for memory or by an operator, exits on the held read all the same, and a sandbox then dropped with no kill and no destroy opened the drive to write it back: the second row of the table above, with the runner alive.
+That fix covers a monitor the engine ends. A monitor ended from outside, by the kernel for memory or by an operator, exits on the held read all the same.
 
-Three changes close it, all in code that was there. A drive dropped without `Served::remove` tells its disk it is detached before it stops (`afr_volume/src/layer/ublk/device/mod.rs`, `Drop for Device`), so the held read fails, the monitor's close returns, and the drop opens no drive. A save's write-back refuses a disk that ended before it opens the drive (`settle`, the same file). A park that failed ends its disk before it releases the monitor, as a kill does (`afr_engine_firecracker/src/engine/vm.rs`, `park`).
+A sandbox then dropped with no kill and no destroy opened the drive to write it back. That is the second row of the table above, with the runner alive.
 
-Dimension 5.9's trial now runs both orders. The second restores a guest lazily, has the origin hold the guest's read, sends the monitor `SIGKILL` by its process identifier, waits until a task of the monitor shows state `D`, then drops the sandbox on a thread of the lane. On `zombie-dev-worker-ant`, kernel `6.12.118+deb13-amd64`, on Nov 28, 2026: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 9.16s`. After it `lsmod` showed `ublk_drv` with a use count of 0, `/dev` held `ublk-control` alone, and `ps -eo state` listed no task in state `D`.
+Three changes close it, all in code that was there. A drive dropped without `Served::remove` tells its disk it is detached before it stops (`afr_volume/src/layer/ublk/device/mod.rs`, `Drop for Device`). So the held read fails, the monitor's close returns, and the drop opens no drive.
+
+A save's write-back refuses a disk that ended before it opens the drive (`settle`, the same file). A park that failed ends its disk before it releases the monitor, as a kill does (`afr_engine_firecracker/src/engine/vm.rs`, `park`).
+
+Dimension 5.9's trial now runs both orders. The second restores a guest lazily and has the origin hold the guest's read. It sends the monitor `SIGKILL` by its process identifier and waits until a task of the monitor shows state `D`.
+
+Then it drops the sandbox on a thread of the lane. On `zombie-dev-worker-ant`, kernel `6.12.118+deb13-amd64`, on Nov 28, 2026: `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 9.16s`. After it `lsmod` showed `ublk_drv` with a use count of 0, `/dev` held `ublk-control` alone, and `ps -eo state` listed no task in state `D`.
 
 The trial's origin now lets its held read go when the trial ends, passed or failed, so a failing run leaves no request unanswered. The order was not run with the fix removed: that run is the one that cost a reboot.
 
-The full kernel lane then ran once on the same build: `test result: FAILED. 83 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.21s`. The one failure is again `test_toolbox_build_is_reproducible`, whose second build printed `curl: (6) Could not resolve host: github.com` from the lane's own network namespace. After it `ublk_drv` had a use count of 0 and no task was in state `D`. `rmmod ublk_drv` and `rm -rf --one-file-system /root/m258` both returned 0, and `lsmod | sort`, `/proc/mounts`, `ip -br link`, `ls /dev` and `ls /run` matched their state before the run. The runner service stayed `active` with `MainPID=869` and `NRestarts=0`. `df -k /` showed 8,192 KiB more used than before, outside `/root/m258` and not traced.
+The full kernel lane then ran once on the same build: `test result: FAILED. 83 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.21s`. The one failure is again `test_toolbox_build_is_reproducible`, whose second build printed `curl: (6) Could not resolve host: github.com` from the lane's own network namespace. After it `ublk_drv` had a use count of 0 and no task was in state `D`.
 
-**Still open: a runner killed while one of its threads waits on a drive.** The driver fails a dead server's requests when the queue's ring closes, and on a `SIGKILL` the ring closes only when the runner's last thread has exited. A thread inside `fsync`, `BLKFLSBUF`, an `open` or `UBLK_CMD_STOP_DEV` on its own drive waits where no signal reaches it, on requests only that ring's close can fail, so it never exits. This was read from the driver's source (`ublk_uring_cmd_cancel_fn`, `ublk_wait_tagset_rqs_idle`) and the stacks above, and not run, because the run would hold the host. It is reachable when a runner is killed during a save's write-back. Nothing inside the runner's process can close it: the wait has to happen in another process, or the block server has to, and either is new code for Indy to choose.
+`rmmod ublk_drv` and `rm -rf --one-file-system /root/m258` both returned 0, and `lsmod | sort`, `/proc/mounts`, `ip -br link`, `ls /dev` and `ls /run` matched their state before the run. The runner service stayed `active` with `MainPID=869` and `NRestarts=0`. `df -k /` showed 8,192 KiB more used than before, outside `/root/m258` and not traced.
 
-**The dev host held that device until it was rebooted on Nov 28, 2026.** After that run `/dev/ublkb0`, `/dev/ublkc0` and `/dev/ublk-control` were present, `ublk_drv` was loaded with a use count of 4, `loop` showed a use count of 4 against 2 before, and the three tasks above could not be killed. The reboot cleared them: before the next trial `lsmod` listed no `ublk_drv`, `/dev` held no `ublk` node, no task was in state `D`, and the runner service was `active` with `MainPID=869` and `NRestarts=0`.
+**Still open: a runner killed while one of its threads waits on a drive.**
+
+The driver fails a dead server's requests when the queue's ring closes. On a `SIGKILL` the ring closes only when the runner's last thread has exited.
+
+A thread inside `fsync`, `BLKFLSBUF`, an `open` or `UBLK_CMD_STOP_DEV` on its own drive waits where no signal reaches it. It waits on requests only that ring's close can fail, so it never exits.
+
+This was read from the driver's source (`ublk_uring_cmd_cancel_fn`, `ublk_wait_tagset_rqs_idle`) and the stacks above, and not run, because the run would hold the host. It is reachable when a runner is killed during a save's write-back.
+
+Nothing inside the runner's process can close it. The wait has to happen in another process, or the block server has to, and either is new code for Indy to choose.
+
+**The dev host held that device until it was rebooted on Nov 28, 2026.**
+
+After that run `/dev/ublkb0`, `/dev/ublkc0` and `/dev/ublk-control` were present, and `ublk_drv` was loaded with a use count of 4. `loop` showed a use count of 4 against 2 before, and the three tasks above could not be killed. The reboot cleared them.
+
+Before the next trial `lsmod` listed no `ublk_drv`, `/dev` held no `ublk` node, and no task was in state `D`. The runner service was `active` with `MainPID=869` and `NRestarts=0`.
 
 ### An origin that fails mid-fill
 
@@ -401,7 +429,7 @@ Dimension 5.10's trial fails every read of the origin once the guest has booted 
 | Runner service | `active`, `MainPID=505404`, `NRestarts=0`, active since Nov 26, 2026 | the same | `systemctl show agentsfleet-runner -p MainPID -p NRestarts -p ActiveState -p ActiveEnterTimestamp` |
 | Loaded modules, mounts, network links, `/dev`, `/run` | recorded | no difference | `diff` on `lsmod \| sort`, `/proc/mounts`, `ip -br link`, `ls /dev` and `ls /run` |
 
-The full kernel lane ran once on this host: `test result: FAILED. 81 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.32s`. The one failure is `test_toolbox_build_is_reproducible`, whose second build could not resolve `github.com` from the lane's own network namespace; every Firecracker, snapshot, volume and supervisor trial passed.
+The full kernel lane ran once on this host: `test result: FAILED. 81 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.32s`. The one failure is `test_toolbox_build_is_reproducible`, whose second build could not resolve `github.com` from the lane's own network namespace. Every Firecracker, snapshot, volume and supervisor trial passed.
 
 ## Not measured
 

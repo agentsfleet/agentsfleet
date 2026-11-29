@@ -348,7 +348,12 @@ OpenTelemetry Protocol (OTLP) is the export format for traces, logs and metrics.
 |---|---|---|
 | `cipher` | `aes_256_gcm` | You measure a save and a restore without encryption: `plain` stores bytes as they are, and boot logs `checkpoint_cipher_plain` |
 
-A save uploads at most the ceiling for its kind, counted in new bytes with authentication tags. The daemon refuses a save above it and tells the fleet's owner once per streak of refusals, since every later save is refused too while the excess stays; the first save that fits again says so. The numbers are Indy's (Nov 28, 2026).
+A save uploads at most the ceiling for its kind, counted in new bytes with authentication tags. The daemon refuses a save above it.
+
+It tells the fleet's owner once per streak of refusals, since every later save is refused too while the excess stays.
+The first save that fits again says so.
+
+The numbers are Indy's (Nov 28, 2026).
 
 | Key | Default | Change it when… |
 |---|---|---|

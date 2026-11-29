@@ -4,7 +4,7 @@
 
 **Host:** Amazon Web Services (AWS), `ap-south-1`, one `c7i.4xlarge` at a time with nested virtualization on. The dev host was never touched.
 
-**Approved by:** Indy, Nov 28, 2026: "i also approve doing burst in AWS" and "E or C … I want those two evaluated", as the agent that started this run relayed them. That agent relayed the later measurements too.
+**Approved by:** Indy, Nov 28, 2026, as relayed by the agent that started this run. The words, as relayed, were "i also approve doing burst in AWS" and "E or C … I want those two evaluated". That agent relayed the later measurements too.
 
 **Scope:** the spike that `docs/v2/pending/M260_001_P1_DOCS_INFRA_SPIKE_MONITOR_SERVES_ITS_DISK.md` describes, widened to a second design and run off the dev host. Every helper lived under `/eval` on the instance and in a scratch directory on the Mac. Both are deleted, and this file is all the run added to the repository.
 
@@ -50,7 +50,7 @@ To earn that lead safely, E needs a fetch pool, copy-on-write saves and its list
 
 1. **Compress chunks before they are sealed.** This workspace shrank to between a fifth and a sixth. At 50 MB/s the plain chunks took 140 seconds to fetch and the compressed forms 25 to 28.
 2. **Fetch more at once.** Eight connections moved 7.0 GB in 4 to 5 seconds here. The shipped window is four (`af_chunk_store/src/store.rs:30`).
-3. **Build C's save only if the walk becomes the problem.** A reflink copy and an extent diff replace the guest's walk: 19 ms against 0.31 to 8.2 seconds, with no help from the guest. The diff feeds the chunk store we have, and it needs no `btrfs send`.
+3. **Build C's save only if the walk becomes the problem.** A reflink copy and an extent diff replace the guest's walk. The pair takes 19 ms against 0.31 to 8.2 seconds, with no help from the guest. The diff feeds the chunk store we have, and it needs no `btrfs send`.
 4. **Count its cost first.** Every save leaves the image sharing blocks with its parent copy, so later writes fragment it. XFS did no better than btrfs: a cold sequential read fell to a thirtieth, and the reflink copy itself slowed to 255 ms.
 5. **Give deleted space back offline.** Firecracker offers the guest no discard. `e2fsck -E discard` on a stopped image returned 2.3 GB after the guest deleted 2 GiB of files.
 6. **Reserve disk in admission.** About 40 sparse 16 GiB workspaces fit 100 GiB at 2 GiB each, and 6 fit with reservation. Past the volume's end a guest sees I/O errors, and on btrfs so do its neighbours.
@@ -101,7 +101,7 @@ A Python harness stamped each console line with the host's monotonic clock. Ever
 
 The runner stand-in was a bash script that started the monitor as its child and waited for it.
 
-**The workspace.** It is an 8 GiB ext4 image built on the host at `/workspace`, so the guest finds every path where the build left it.
+**The workspace.** It is an 8 GiB ext4 image built on the host at `/workspace`. So the guest finds every path where the build left it.
 
 | Part | Size | What |
 |---|---|---|
@@ -234,8 +234,8 @@ Source: `python3 helpers/h.py killtest <design> <workload> <victim> 10`, `killre
 - **Threads of a dying monitor.** `spike-monitor`, `console`, `vcpu*`, `fc_vcpu *`, `fc_api` and `firecracker` appeared once each at 0.05 seconds in a few runs. They were gone at 0.25 seconds, and so was the process.
 - **`kvm-nx-lpage-re`.** It is a KVM kernel thread that ran as the killed guest's memory was freed. It showed in one sample of two runs.
 - **Writeback threads.** `kworker/…flush-259:1` and `flush-btrfs-*` are the kernel writing dirty pages. Each showed in one sample.
-- **`virtio-worker` and `python3`.** The first is BoxLite's device thread waiting on a disk write in a live monitor, and the second is the object store. Each showed in one sample.
-- **`firecracker`, all ten cold-read runs with the runner killed, on C and on the baseline.** The monitor outlived its runner and went on reading a cold disk, so its thread sat in D at up to seven of seven samples. A task waiting on a disk read is in D by definition.
+- **`virtio-worker` and `python3`.** The first is BoxLite's device thread waiting on a disk write in a live monitor. The second is the object store. Each showed in one sample.
+- **`firecracker`, all ten cold-read runs with the runner killed, on C and on the baseline.** The monitor outlived its runner. It went on reading a cold disk, so its thread sat in D at up to seven of seven samples. A task waiting on a disk read is in D by definition.
 
 That last case is a live reader, and three facts show it. The monitor's I/O counters in `/proc/<pid>/io` advanced after the kill in all twenty runs. Its own `SIGKILL` at cleanup took effect, with no D task afterwards.
 
@@ -260,7 +260,7 @@ After `SIGKILL` of C's monitor during writes, `e2fsck -fy` on a copy of the imag
 
 ## Correctness
 
-**All three pass.** Each restored save passed `e2fsck -fn` with exit 0 and no repair, and every listed file's SHA-256 matched the guest's own list.
+**All three pass.** Each restored save passed `e2fsck -fn` with exit 0 and no repair. Every listed file's SHA-256 matched the guest's own list.
 
 **Method** (`python3 helpers/h3.py correctness <design>`). The guest ran a writer that never stopped: it rewrote 1 to 4 MiB files in a `churn` directory, each with a sync. At each of two save points the guest wrote 64 MiB of new files and synced.
 
@@ -296,17 +296,19 @@ One guest ran three saves on each design. The first was a full save. The second 
 
 Source: `python3 helpers/h.py saves e ws0` and `saves c pr`; `saves.jsonl`. E's compressed sizes are each chunk compressed alone and summed.
 
-**E's pause is the upload.** The spike holds the disk's lock while it sends, and the fast store took about 1.6 GiB each second. At 100 MiB each second the same three saves would hold the guest's disk for about 65, 0.6 and 3.5 seconds.
+**E's pause is the upload.** The spike holds the disk's lock while it sends. The fast store took about 1.6 GiB each second. At 100 MiB each second the same three saves would hold the guest's disk for about 65, 0.6 and 3.5 seconds.
 
 **C's pause is a snapshot.** Of the 19.1 ms, the snapshot took 16.9 ms and the two Firecracker calls took 2.2 ms. The stream left with the guest running; the full one took 9.6 seconds to send and compress.
 
-**A snapshot under load costs more.** With the guest writing at full speed, ten snapshots took a median of 387 ms with the monitor paused, from 14 to 486 ms. Without the pause they took 346 ms, from 138 to 362 ms.
+**A snapshot under load costs more.** With the guest writing at full speed, ten snapshots took a median of 387 ms with the monitor paused. They ranged from 14 to 486 ms. Without the pause they took 346 ms, from 138 to 362 ms.
 
 Source: `h.py snapload 10`. A snapshot first writes the subvolume's dirty pages, so its time follows what the guest had not yet flushed.
 
 **The reflink alone, guest stopped.** Ten runs each on the 8 GiB image: `cp --reflink=always` took a median of 5.27 ms, from 5.04 to 5.94 ms. `btrfs subvolume snapshot -r` took 5.83 ms, from 4.72 to 6.37 ms, and starting a process cost 1.1 ms of each.
 
-**The `btrfs send -p` stream for the 1 MiB change is 1,120,802 bytes.** An extent diff of the same two snapshots, from the kernel's file extent map (FIEMAP), found 1,118,208 changed bytes in 10 ranges. Cut into our 8 MiB chunks, those ranges touch 7 chunks, 56 MiB, which is what E sent.
+**The `btrfs send -p` stream for the 1 MiB change is 1,120,802 bytes.**
+
+An extent diff of the same two snapshots, from the kernel's file extent map (FIEMAP), found 1,118,208 changed bytes in 10 ranges. Cut into our 8 MiB chunks, those ranges touch 7 chunks, 56 MiB, which is what E sent.
 
 After the build, the extent diff found 164,990,976 bytes in 158 ranges. Those touch 43 chunks, 344 MiB.
 
@@ -370,7 +372,7 @@ Source: `h3.py starts <cold|warm|resume> <variant> <store>`; `starts.jsonl`. The
 
 **Warm, the three are one boot apart.** Each took 1.3 to 1.5 seconds to its first line. The two high p99 values are each the first run after the image was fetched, which paid for the flush.
 
-**What a warm start is on each.** On C it is a new writable snapshot of a local read-only one, 17 ms before the jailer starts. On the baseline it is the image file where the last run left it.
+**What a warm start is on each.** On C it is a new writable snapshot of a local read-only one. It takes 17 ms before the jailer starts. On the baseline it is the image file where the last run left it.
 
 On E it is the monitor on a complete local image. The spike's lazy disk cannot resume a part-filled cache, because its lists are not on disk. So E's warm row and its resume are the same measurement.
 
@@ -389,7 +391,7 @@ On E it is the monitor on a complete local image. The spike's lazy disk cannot r
 | Random 4 KiB write, depth 16 | 39,926 each second (37,583-40,203) | **6,958** (6,798-7,289) | 61,474 (57,202-63,144) |
 | 4 KiB writes, each with a sync | 236 each second (209-244) | 112 (111-121) | 102 (95-105) |
 
-**How to read it.** The cold read is 400 reads, one in each 8 MiB chunk that nothing had touched, with the host's page cache dropped. On E each one fetches a whole chunk from the store, and on C and the baseline each one reads a cold disk.
+**How to read it.** The cold read is 400 reads, one in each 8 MiB chunk that nothing had touched. The host's page cache is dropped first. On E each one fetches a whole chunk from the store, and on C and the baseline each one reads a cold disk.
 
 The file jobs ran ten seconds each on a 768 MiB file with direct I/O in the guest. Both monitors go through the host's page cache, so these rows measure the monitor and the host file system more than the disk.
 
@@ -436,11 +438,11 @@ The image was `truncate -s 16G` and `mkfs.ext4`. The guest unpacked the 5 GiB wo
 | Guest stopped, `e2fsck -fy -E discard` | not needed | **4,347,981,824**, exit 0 | **4,348,051,456**, exit 0 |
 | Mount time, empty and filled | 0.094 s lazy; not run filled | 0.064 and 0.047 s | 0.050 and 0.048 s |
 
-**Only what is written is allocated, on all three.** An empty 16 GiB workspace costs 6 to 141 MB, and the mount takes under a tenth of a second.
+**Only what is written is allocated, on all three.** An empty 16 GiB workspace costs 6 to 141 MB. The mount takes under a tenth of a second.
 
 **Space comes back online only on E.** BoxLite's block device offers discard, and the spike's backend punches holes in its cache. Firecracker 1.18.0 offers none (`discard_max_bytes` is 0), so on C and the baseline a delete frees nothing on the host.
 
-**Offline, the space comes back on C and the baseline.** With the guest stopped, `e2fsck -E discard` took the image file from 6.69 GB to 4.35 GB, and btrfs's own use fell by 2.3 GB. Hole punching of zero blocks alone returned 73 MB, since deleted data is not zeroes.
+**Offline, the space comes back on C and the baseline.** With the guest stopped, `e2fsck -E discard` took the image file from 6.69 GB to 4.35 GB. And btrfs's own use fell by 2.3 GB. Hole punching of zero blocks alone returned 73 MB, since deleted data is not zeroes.
 
 ### Overcommit
 
@@ -468,9 +470,9 @@ Two guests shared a 4 GiB volume. A neighbour rewrote one 512 MiB file while the
 
 **Nothing hung or wedged, on any design.** Every D state ended, no monitor died of it, and the file system stayed writable once space returned.
 
-**On btrfs a full volume is every tenant's problem.** An overwrite needs a new extent, so a guest that only rewrites its own blocks fails too. On ext4 an overwrite of allocated blocks needs no new space.
+**On btrfs a full volume is every tenant's problem.** An overwrite needs a new extent. So a guest that only rewrites its own blocks fails too. On ext4 an overwrite of allocated blocks needs no new space.
 
-**E has a failure of its own here.** A fetch must land in the cache, so on a full volume a guest's reads of absent chunks fail as well.
+**E has a failure of its own here.** A fetch must land in the cache. So on a full volume a guest's reads of absent chunks fail as well.
 
 ### What bounds it
 
@@ -547,7 +549,7 @@ The two monitors cost the same. A guest costs what it touches, about 0.12 GiB id
 
 That count assumes no memory overcommit. This run's store sat in memory and held 9 GiB, which is why `MemAvailable` began at 21 GB.
 
-**File data is cached twice on every design.** A guest read about 0.8 GiB of files through its own page cache (`h3.py dcache e` and `dcache c`; `fincore` on the host file).
+**File data is cached twice on every design.** A guest read about 0.8 GiB of files through its own page cache. The evidence is `h3.py dcache e` and `dcache c`, and `fincore` on the host file.
 
 | After the guest cached 0.8 GiB | E | C and baseline |
 |---|---|---|
@@ -624,7 +626,7 @@ With `CONFIG_X86_MPPARSE=y` and `CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y` added, th
 - **No rate limiter and no seccomp filter.** `grep -rln seccomp src/vmm src/hypervisor` lists one README.
 - **No static build.** `cargo build --target x86_64-unknown-linux-musl` fails with three errors in `boxlite-hypervisor` (`kvm/kick.rs:54`, `kvm/kick.rs:116`, `kvm/vcpu.rs:464`). The stock jailer's chroot therefore needs the loader, `libc` and `libgcc_s` copied in.
 
-**What the spike's backend does not do.** It keeps the present and dirty lists in memory, so a killed monitor's cache cannot be reused. It fetches one chunk at a time with no read-ahead, verifies only a chunk's length, and neither seals nor compresses.
+**What the spike's backend does not do.** It keeps the present and dirty lists in memory. So a killed monitor's cache cannot be reused. It fetches one chunk at a time with no read-ahead, verifies only a chunk's length, and neither seals nor compresses.
 
 A save uploads while it holds the lock. A production backend needs copy-on-write of chunks under upload and a fetch pool on the pending path. It also needs retries, and the lists written to disk in a safe order.
 
@@ -733,7 +735,9 @@ The spike's harness for C was shell commands: `btrfs subvolume snapshot`, `btrfs
 | Seccomp | filter mode, 1 filter | off | off |
 | Root | the jail, after `pivot_root` | the host's | the jail, with its loader and libraries copied in by hand |
 
-**The stock jailer can launch BoxLite's monitor, and the guest reached its idle marker there.** The jailer gave it the user, the empty capability set and the jail. The seccomp filter and `NoNewPrivs` are Firecracker's own work, so E has neither until we write them.
+**The stock jailer can launch BoxLite's monitor, and the guest reached its idle marker there.**
+
+The jailer gave it the user, the empty capability set and the jail. The seccomp filter and `NoNewPrivs` are Firecracker's own work, so E has neither until we write them.
 
 **Other privileged steps.** The runner already runs as root, since `deploy/baremetal/agentsfleet-runner.service` names no `User=` (line 105). C's snapshot, send and receive ran as root from the harness, and E and the baseline add no privileged process.
 
@@ -783,10 +787,10 @@ The spike sealed nothing. In production each design seals what it uploads, and E
 
 ### Design E
 
-1. **A stalled store stops every disk of the guest.** With the store stopped during a cold read, the guest's reads of its own root disk stopped for 5.3 seconds, the fetch's timeout. They had been 0.11 seconds apart, and the workspace read then failed with `I/O error, dev vdb` (`h.py stall`).
+1. **A stalled store stops every disk of the guest.** The store stopped during a cold read. The guest's reads of its own root disk stopped for 5.3 seconds, the fetch's timeout. They had been 0.11 seconds apart, and the workspace read then failed with `I/O error, dev vdb` (`h.py stall`).
 2. **A save holds the disk for its upload.** A full save held it 4.0 seconds against a store on loopback. At 100 MiB each second that is 65 seconds.
 3. **Small writes cost whole chunks.** A 1 MiB file sent 56 MiB, and 1 MiB of scattered writes sent 144 MiB, on every save.
-4. **Lazy does not finish a build sooner on a slow store.** One fetch at a time made the build end at 24.1 seconds, behind a bulk restore's 17.9.
+4. **Lazy does not finish a build sooner on a slow store.** One fetch at a time made the build end at 24.1 seconds. That is behind a bulk restore's 17.9.
 5. **A killed monitor forgets what it had.** Which chunks were present and dirty lived in its memory. Work since the last save is on the host's disk and cannot be used.
 6. **A full host volume fails the guest's reads.** A fetch has to land in the cache first, and the backend answered `No space left on device`.
 7. **Our pinned kernel does not boot.** E needs a second guest kernel build, kept in step with the first.
@@ -796,11 +800,11 @@ The spike sealed nothing. In production each design seals what it uploads, and E
 
 ### Design C
 
-1. **A full volume fails every guest on it.** The neighbour's guest took 23 write errors and shut down, though it was only overwriting its own blocks. On ext4, under E and the baseline, the neighbour took none.
+1. **A full volume fails every guest on it.** The neighbour's guest took 23 write errors and shut down. Yet it was only overwriting its own blocks. On ext4, under E and the baseline, the neighbour took none.
 2. **Deleted space does not come back at once.** Seconds after the full-volume case deleted both workspaces, the next jail failed to copy its monitor: `No space left on device`.
 3. **The image fragments.** A cold sequential read fell from 877 to 39 MiB each second after 100 small saves. Fixing it with a defragment unshares every snapshot.
-4. **A restore is the whole image, every time.** It also needs every stream since the last full one, in order, and one missing stream ends the chain.
-5. **The guest cannot give space back.** Firecracker 1.18.0 offers no discard, so a deleted file stays allocated on the host until the image is trimmed offline.
+4. **A restore is the whole image, every time.** It also needs every stream since the last full one, in order. One missing stream ends the chain.
+5. **The guest cannot give space back.** Firecracker 1.18.0 offers no discard. So a deleted file stays allocated on the host until the image is trimmed offline.
 6. **A snapshot under writes takes a third to a half of a second.** Its time follows the guest's unflushed data, which a tenant controls.
 7. **`btrfs receive` is a root parser of remote bytes.** A stream must be opened and checked before it runs. A killed receive leaves a partial subvolume to delete.
 8. **Every runner host needs a new file system.** The dev host is ext4 on a mirror today.
@@ -809,9 +813,9 @@ The spike sealed nothing. In production each design seals what it uploads, and E
 ### Baseline
 
 1. **It needs the guest.** The save is a walk by the guest agent. A guest that is wedged or hostile cannot be saved from outside.
-2. **The pause grows with the tree, not with the change.** The walk took 0.31 seconds over 254,978 entries when warm and 8.2 seconds when cold.
+2. **The pause grows with the tree, not with the change.** The walk took 0.31 seconds over 254,978 entries when warm. It took 8.2 seconds when cold.
 3. **A full save reads everything.** It took 42 seconds here with the workspace frozen.
-4. **A restore is every file, every time.** Uncompressed, this workspace is 6.1 GB, which is 123 seconds of download at 50 MB/s before any file is written.
+4. **A restore is every file, every time.** Uncompressed, this workspace is 6.1 GB. That is 123 seconds of download at 50 MB/s before any file is written.
 5. **A large file with scattered changes is sent by the chunk.** This run did not measure it.
 
 ## What this run did not measure, and what it got wrong first
@@ -821,7 +825,7 @@ The spike sealed nothing. In production each design seals what it uploads, and E
 - **Sealing.** No design sealed or checked what it stored, so the cipher's cost is in none of the numbers.
 - **A guest network.** No guest had one, so E's missing tap device was read from source and not run into.
 - **A request past the disk's end.** The guest's kernel refuses to send one, and this guest cannot load a module.
-- **Memory limits.** No monitor ran in a memory cgroup, so how far a guest can push the host's page cache was not bounded or measured.
+- **Memory limits.** No monitor ran in a memory cgroup. So how far a guest can push the host's page cache was not bounded or measured.
 - **Local disks.** Both volumes were network disks capped at 600 MiB each second. A runner host's own disks would shorten every flush and cold read here.
 - **Quota accounting at scale.** The qgroup run kept no snapshots.
 - **Kernel-thread time.** The sum drops a thread's time when the thread exits, and one sample went negative. Treat the kernel's share of processor time as a lower bound.

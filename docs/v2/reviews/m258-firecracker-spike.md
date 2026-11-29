@@ -35,9 +35,11 @@ The guest reported `PRETTY_NAME="Debian GNU/Linux 13 (trixie)"`, `6.18.62`, `2` 
 
 ## Dimension 1.1: the toolbox boots as a VM's root
 
-Passed. The kernel version came from inside the guest twice. The guest's `/init` printed `kernel=6.18.62`, read from `/proc/sys/kernel/osrelease`, to the serial console. A command spawned through the executor over vsock printed `6.18.62` from `uname -r`. The host's own kernel is `6.12.111+deb13-amd64`, so neither answer can have come from the host.
+Passed. The kernel version came from inside the guest twice. The guest's `/init` printed `kernel=6.18.62`, read from `/proc/sys/kernel/osrelease`, to the serial console.
 
-20 boots ran in sequence on a fresh workspace image, with no other VM running. Each was timed from process start until the guest printed that it listened on vsock, and until the executor answered `list_dir` through the host's vsock socket:
+A command spawned through the executor over vsock printed `6.18.62` from `uname -r`. The host's own kernel is `6.12.111+deb13-amd64`, so neither answer can have come from the host.
+
+20 boots ran in sequence on a fresh workspace image, with no other VM running. Each was timed from process start until the guest printed that it listened on vsock. It was also timed until the executor answered `list_dir` through the host's vsock socket:
 
 | | guest ready | executor answers | VMM resident set size (RSS) |
 |---|---|---|---|
@@ -60,9 +62,11 @@ The guest kernel already carries `CONFIG_VIRTIO_BALLOON=y` and `CONFIG_PAGE_REPO
 
 ## Dimension 1.2: the executor answers through the vsock handshake
 
-Passed. `CONNECT 1024` answered `"OK 1073741824"`, and `list_dir .` answered `["lost+found"]` in 4 ms. `CONNECT 1025`, a port no one listens on, answered `""` with no `OK`, and the client exited 1. A spawned `sh -c` ended `Exited(0)` in 32 ms.
+Passed. `CONNECT 1024` answered `"OK 1073741824"`, and `list_dir .` answered `["lost+found"]` in 4 ms. `CONNECT 1025`, a port no one listens on, answered `""` with no `OK`, and the client exited 1.
 
-The entry was a spike helper that links the real executor crate, not the runner's own binary: the runner has no guest mode yet, and building one is §7. The helper hands the vsock descriptor to the executor as a stream, which §3's `Transport` replaces.
+A spawned `sh -c` ended `Exited(0)` in 32 ms.
+
+The entry was a spike helper that links the real executor crate, not the runner's own binary. The runner has no guest mode yet, and building one is §7. The helper hands the vsock descriptor to the executor as a stream, which §3's `Transport` replaces.
 
 ## Dimension 1.3: a stopped VM loses no synced byte
 
@@ -76,7 +80,11 @@ An unsynced write, `cde50ee4…`, killed the same way, was gone after the reboot
 
 A `Stop` hold must therefore sync the guest before the VMM stops, as §7's hold says.
 
-**A first run that does not count.** A VM left by a failed first script kept `workspace.ext4` mounted while the first 20 boots and both kills ran, so two VMs wrote one ext4 image. The guest console then read `EXT4-fs error (device vdb): ext4_lookup:1789: inode #13: … iget: checksum invalid`. That run was discarded, and every number above is from the re-run. It is also a finding: nothing stops a second VMM from attaching a workspace image a live VM holds, so §7 must.
+**A first run that does not count.**
+
+A VM left by a failed first script kept `workspace.ext4` mounted while the first 20 boots and both kills ran. So two VMs wrote one ext4 image. The guest console then read `EXT4-fs error (device vdb): ext4_lookup:1789: inode #13: … iget: checksum invalid`.
+
+That run was discarded, and every number above is from the re-run. It is also a finding: nothing stops a second VMM from attaching a workspace image a live VM holds, so §7 must.
 
 ## Who can reach the executor
 
@@ -95,4 +103,6 @@ Under §7 the socket lives in each jail, owned by that jail's user.
 
 ## For D15, the pool
 
-A pooled VM saves about 200 ms of the start (median 201 ms to the executor's answer), and an idle pooled 2 GiB VM holds about 111 MiB of host memory. Indy ruled a pool of four (D15) with these numbers unmeasured. They are recorded here for any re-ruling.
+A pooled VM saves about 200 ms of the start (median 201 ms to the executor's answer). An idle pooled 2 GiB VM holds about 111 MiB of host memory.
+
+Indy ruled a pool of four (D15) with these numbers unmeasured. They are recorded here for any re-ruling.

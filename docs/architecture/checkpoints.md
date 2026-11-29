@@ -52,11 +52,21 @@ Harness::save_boundary                         afr_agent loop/recovery_boundary.
          -> release the quiesce, naming the committed generation
 ```
 
-A save pauses for one identity read per entry and a copy of the changed bytes. The guest agent keeps each path's device, inode, size, mode and nanosecond modification and change times at the last committed quiesce; an entry whose identity is unchanged is skipped unless its change time falls at or after that quiesce's coarse clock tick, which re-reads it. The record is a hint a restore never trusts. A guest agent without it (a new connection or host) copies everything once, and that save writes a full manifest ([walk](../../rustd/crates/protocol/af_guest_wire/src/tree/quiesces.rs), [guest volume](../../rustd/crates/runner/afr_engine/src/file_snapshots/volume.rs)). The spool is held to the disk the run was granted, and so is the content its files claim, holes included.
+A save pauses for one identity read per entry and a copy of the changed bytes. The guest agent keeps each path's identity from the last committed quiesce: its device, inode, size, mode and nanosecond modification and change times.
 
-A durable task's saves take the same quiesce. Its retained base and its final checkpoint quiesce the workspace as a boundary's save does; the final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint, and walks the whole workspace otherwise ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout is still exported once, to prove it matches its head before the base is saved.
+It skips an entry whose identity is unchanged. A change time at or after that quiesce's coarse clock tick re-reads the entry anyway.
 
-A save over its parent writes a delta: the changed entries and a `Remove` for each path gone, with `parent_checkpoint_id` naming the parent. A restore applies the chain's full manifest, then each delta in order ([chain](../../rustd/crates/protocol/af_chunk_store/src/chain.rs)). A save writes a full manifest, with no parent, once the chain's delta pages with its own would outnumber a full manifest's pages; both counts come from the save's own layout ([lineage](../../rustd/crates/runner/afr_supervisor/src/recovery/lineage.rs)). The foreign key has no cascade, so Postgres refuses to delete an ancestor a delta names, and purge skips it; a superseded chain goes newest first.
+The record is a hint a restore never trusts. A guest agent without it (a new connection or host) copies everything once, and that save writes a full manifest ([walk](../../rustd/crates/protocol/af_guest_wire/src/tree/quiesces.rs), [guest volume](../../rustd/crates/runner/afr_engine/src/file_snapshots/volume.rs)). The spool is held to the disk the run was granted, and so is the content its files claim, holes included.
+
+A durable task's saves take the same quiesce. Its retained base and its final checkpoint quiesce the workspace as a boundary's save does.
+
+The final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint. Otherwise it walks the whole workspace ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout is still exported once, to prove it matches its head before the base is saved.
+
+A save over its parent writes a delta: the changed entries and a `Remove` for each path gone, with `parent_checkpoint_id` naming the parent. A restore applies the chain's full manifest, then each delta in order ([chain](../../rustd/crates/protocol/af_chunk_store/src/chain.rs)).
+
+A save writes a full manifest, with no parent, once the chain's delta pages plus its own would outnumber a full manifest's pages. Both counts come from the save's own layout ([lineage](../../rustd/crates/runner/afr_supervisor/src/recovery/lineage.rs)).
+
+The foreign key has no cascade. Postgres refuses to delete an ancestor a delta names, and purge skips it. A superseded chain goes newest first.
 
 A checkpoint names its turn and owner, never a version of the fleet. A restore under a different model keeps the conversation and tool results. It drops only reasoning the old provider signed, because another provider cannot read it.
 
@@ -96,7 +106,11 @@ If a refused replay leaves a pending generation, the owner must prove it was aba
 
 ### Snapshots
 
-A Firecracker sandbox serves `Snapshots`: `quiesce` holds the workspace for one walk and returns once the fleet runs on, and `publish` reads that walk's changes after it ([seam](../../rustd/crates/runner/afr_engine/src/engine/snapshots/mod.rs), [Firecracker](../../rustd/crates/runner/afr_engine_firecracker/src/engine/snapshot.rs)). A recovery save is a `quiesce` followed by the daemon's own publication above, so the daemon still mints the checkpoint at begin, the history root still rides the commit, and the quiesce is released naming the committed generation. `take` is a `quiesce` against the last take, then a `publish` into the chunk store the supervisor handed the build; `restore` and `forget` read and drop from that store.
+A Firecracker sandbox serves `Snapshots`. `quiesce` holds the workspace for one walk and returns once the fleet runs on. `publish` reads that walk's changes after it ([seam](../../rustd/crates/runner/afr_engine/src/engine/snapshots/mod.rs), [Firecracker](../../rustd/crates/runner/afr_engine_firecracker/src/engine/snapshot.rs)).
+
+A recovery save is a `quiesce` followed by the daemon's own publication above. The daemon still mints the checkpoint at begin, and the history root still rides the commit. The quiesce is released naming the committed generation.
+
+`take` is a `quiesce` against the last take, then a `publish` into the chunk store the supervisor handed the build. `restore` and `forget` read and drop from that store.
 
 ```text
 take(id)       quiesce(last take) -> publish into the store -> release(id)
@@ -104,16 +118,20 @@ restore(ref)   environment? -> tree -> read every chunk -> renew -> import
                -> the run's hosts file again -> the run's egress plan read back
 ```
 
-A snapshot names the environment it was taken on: the engine, the toolbox digest and the guest agent's digest, the SHA-256 of the initial file system the guest boots from. A restore compares it with the sandbox's before it reads the store, and refuses a mismatch naming `environment`. It reads every chunk before the guest agent renews, so a read that fails leaves the workspace as it was. The VM monitor keeps running through it.
+A snapshot names the environment it was taken on. That is the engine, the toolbox digest and the guest agent's digest, the SHA-256 of the initial file system the guest boots from.
+
+A restore compares it with the sandbox's before it reads the store, and refuses a mismatch naming `environment`. It reads every chunk before the guest agent renews, so a read that fails leaves the workspace as it was. The VM monitor keeps running through it.
 
 | Saved state | Restores on | Never on, and why |
 |---|---|---|
 | A file-format generation | a Firecracker sandbox with the same toolbox and guest agent digests | a root that is the host's own files, which the environment check refuses |
 | Memory | nowhere | no engine snapshots memory; Firecracker runs `--no-api` |
 
-Workspaces are saved as files. A block layer that served each workspace as a device fetched chunk by chunk was built and cut from M258 (Indy, Nov 28, 2026); the [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps its history and evidence.
+Workspaces are saved as files. M258 built and cut a block layer that served each workspace as a device fetched chunk by chunk (Indy, Nov 28, 2026). The [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps its history and evidence.
 
-A restore returns only once the run's egress plan reads back in force, so a snapshot taken under an older plan never brings it back. The store lives in the supervisor; no key, nonce or link reaches the guest across a take and a restore, which the kernel lane's planted-token search checks ([trial](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_keys.rs)).
+A restore returns only once the run's egress plan reads back in force. A snapshot taken under an older plan never brings it back.
+
+The store lives in the supervisor. No key, nonce or link reaches the guest across a take and a restore, which the kernel lane's planted-token search checks ([trial](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_keys.rs)).
 
 ### Restore on a replacement runner
 
@@ -155,9 +173,17 @@ The key is used as stored. It seals every file chunk and the turn's history root
 
 The secret list shows the row to the tenant. The tenant's secret routes refuse to create, replace or delete that name with 403 `UZ-VAULT-006`.
 
-`[checkpoint] cipher` names what seals a new checkpoint: `aes_256_gcm` by default, or `plain`, which stores bytes as they are so a deployment can measure a save and a restore without encryption. Boot logs `checkpoint_cipher_plain` while `plain` is set. Each checkpoint and each object records its cipher, and a restore opens with the recorded one ([checkpoint cipher](../../rustd/crates/foundation/af_crypto/src/checkpoint.rs)).
+`[checkpoint] cipher` names what seals a new checkpoint. It is `aes_256_gcm` by default, or `plain`, which stores bytes as they are so a deployment can measure a save and a restore without encryption.
 
-The daemon hands the key, the cipher and the object's registered nonce to the supervisor with each save's and restore's authorization. The supervisor compresses each chunk as an LZ4 (Lempel-Ziv 4) block when that shrinks it, then seals with AES-256-GCM (Advanced Encryption Standard, Galois/Counter Mode), bound to workspace, repository, object, format and that choice, and wipes the key when it drops it. A trailing byte names the stored form, so a flipped byte fails the tag ([stored form](../../rustd/crates/protocol/af_chunk_store/src/form.rs)). Each registration is charged the chunk uncompressed, its tag and that byte; the upload stores in no more. A compromised runner host that also reads the bucket reads that workspace's checkpoints.
+Boot logs `checkpoint_cipher_plain` while `plain` is set. Each checkpoint and each object records its cipher, and a restore opens with the recorded one ([checkpoint cipher](../../rustd/crates/foundation/af_crypto/src/checkpoint.rs)).
+
+The daemon hands the key, the cipher and the object's registered nonce to the supervisor with each save's and restore's authorization.
+
+The supervisor compresses each chunk as an LZ4 (Lempel-Ziv 4) block when that shrinks it. It then seals with AES-256-GCM (Advanced Encryption Standard, Galois/Counter Mode), bound to workspace, repository, object, format and that choice. It wipes the key when it drops it.
+
+A trailing byte names the stored form, so a flipped byte fails the tag ([stored form](../../rustd/crates/protocol/af_chunk_store/src/form.rs)). Each registration is charged the chunk uncompressed, its tag and that byte, and the upload stores in no more.
+
+A compromised runner host that also reads the bucket reads that workspace's checkpoints.
 
 Every object carries its own random 96-bit nonce, because all of a workspace's objects share one key.
 
@@ -216,14 +242,15 @@ make bench-recovery BENCH_PROFILE=rig BENCH_FLEETS=1 BENCH_WORKSPACES=shared
 
 Latency runs from the later of the old run's and thread's expiry to the first restored model request ([bench](../../rustd/crates/e2e/af_e2e/benches/recovery/measure.rs)).
 
-The bench first prints what sealing and opening cost, with no datastore: one 8 MiB chunk and a 1 GiB checkpoint, stored plain, under RustCrypto's AES-256-GCM and under `aws-lc-rs`'s ([cipher bench](../../rustd/crates/e2e/af_e2e/benches/recovery/cipher.rs)). `--cipher-only` stops after those lines.
+The bench first prints what sealing and opening cost, with no datastore. It measures one 8 MiB chunk and a 1 GiB checkpoint, stored plain, under RustCrypto's AES-256-GCM and under `aws-lc-rs`'s ([cipher bench](../../rustd/crates/e2e/af_e2e/benches/recovery/cipher.rs)). `--cipher-only` stops after those lines.
 
 ## Limits
 
 - Resume is off in both deployments (`[runner.recovery] resume_from_checkpoint = false`). Both set `[checkpoint.storage]` to their own R2 bucket, so file checkpoints save ([prod](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml), [dev](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml)).
 - Without `[checkpoint.storage]`, the daemon refuses file checkpoints; history-only checkpoints still save.
 - A replacement runner restores through the host stage, as above, not through `Snapshots::restore`: no chunk store reads a daemon checkpoint back yet.
-- Checkpoint maintenance runs in the daemon's `checkpoint_maintenance` worker every five minutes, the time a claimed bucket delete stays claimed ([worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs)). It removes expired and superseded generations, keeping every ancestor a remaining delta names, then erases each object no remaining generation, base or pin names once it is `orphan_after_minutes` old, and deletes it from the bucket. Only the daemon deletes from the bucket.
+- Checkpoint maintenance runs in the daemon's `checkpoint_maintenance` worker every five minutes, the time a claimed bucket delete stays claimed ([worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs)). It removes expired and superseded generations, keeping every ancestor a remaining delta names. It then erases each object no remaining generation, base or pin names once it is `orphan_after_minutes` old, and deletes it from the bucket.
+- Only the daemon deletes from the bucket.
 - No quota caps a workspace's total stored bytes. The per-save upload bounds above are the only size limits.
 - A signed link cannot be revoked before it expires. A stopped run cannot publish, and no sandbox receives a link or key.
 - A master-key rotation is not built. Rotating a workspace's checkpoint key deletes its checkpoints instead of sealing them again.
