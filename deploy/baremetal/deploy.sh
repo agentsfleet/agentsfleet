@@ -49,10 +49,10 @@ fi
 readonly REPO="agentsfleet/agentsfleet"
 # The host's paths and the unit's name (layout.sh, which the runner playbook
 # reads too), the log line, what a toolbox set is and how it is staged
-# (toolbox.sh, which the playbook reads too), and restarting and
+# (toolbox.sh, which the playbook reads too), and stopping, restarting and
 # health-checking the unit
-# (`restart_services`, `verify_healthy`), beside this file on the host as in
-# the repository.
+# (`drain_runner`, `restart_services`, `verify_healthy`), beside this file on
+# the host as in the repository.
 # shellcheck source=./layout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/layout.sh"
 # shellcheck source=./log.sh
@@ -336,10 +336,16 @@ main() {
   remove_bubblewrap
   install_binary "$binary"
   stage_toolbox "$toolbox_dir"
+  # The engine copies the kernel and initramfs out of the guest set's directory
+  # at every boot, and hashes the initramfs once per process for the digest its
+  # checkpoints record. A guest set replaced under a serving runner would boot
+  # this release's guest agent under the previous release's runner, recorded
+  # under the previous initramfs's digest, so the runner stops first.
+  drain_runner "$SERVICE_NAME" "$DRAIN_TIMEOUT_SECONDS"
   stage_guest "$toolbox_dir"
   sync_systemd_unit
   sync_env
-  restart_services "$SERVICE_NAME" "$DRAIN_TIMEOUT_SECONDS"
+  restart_services "$SERVICE_NAME"
 
   if verify_healthy "$SERVICE_NAME" "$HEALTH_ATTEMPTS" "$HEALTH_DELAY_SECONDS" "$HEALTH_STABLE_SECONDS"; then
     log "Deploy complete: ${BINARY_NAME} ${VERSION}"

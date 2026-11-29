@@ -26,9 +26,11 @@ drain_runner() {
   fi
 }
 
+# Enables the unit and starts it. deploy.sh drains the runner first, before it
+# replaces the guest set a serving runner boots from, so nothing is stopped
+# here.
 restart_services() {
-  local unit="$1" drain_timeout="$2"
-  drain_runner "$unit" "$drain_timeout"
+  local unit="$1"
   log "Restarting runner ..."
   systemctl enable "$unit"
   systemctl restart "$unit"
