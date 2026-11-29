@@ -220,6 +220,60 @@ test_deploy_syncs_the_unit_then_reloads_systemd() {
   fi
 }
 
+# ── §1c — bubblewrap removal ─────────────────────────────────────────────────
+
+# Runs remove_bubblewrap on a host whose dpkg-query answers `dpkg_status` (empty
+# means the package is unknown and dpkg-query exits 1). Every apt-get call lands
+# in `calls` with the environment's DEBIAN_FRONTEND.
+remove_bubblewrap_calls() {
+  local dpkg_status="$1" calls="$2" bin="$WORK_DIR/bin-$RANDOM"
+  mkdir -p "$bin"
+  cat >"$bin/dpkg-query" <<STUB
+#!/usr/bin/env bash
+[[ -n "$dpkg_status" ]] || exit 1
+printf '%s' "$dpkg_status"
+STUB
+  cat >"$bin/apt-get" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "${DEBIAN_FRONTEND:-}" "$*" >>"$APT_CALLS"
+exit 0
+STUB
+  chmod +x "$bin/dpkg-query" "$bin/apt-get"
+  (
+    export APT_CALLS="$calls" PATH="$bin:$PATH"
+    # shellcheck source=./deploy.sh
+    source "$DEPLOY_SH" >/dev/null 2>&1
+    set +e
+    remove_bubblewrap >/dev/null 2>&1
+  )
+}
+
+test_deploy_purges_bubblewrap_only_when_installed() {
+  local name="test_deploy_purges_bubblewrap_only_when_installed"
+  local calls="$WORK_DIR/apt-installed-$RANDOM"
+
+  remove_bubblewrap_calls "install ok installed" "$calls"
+  if ! grep -qx 'noninteractive purge -y bubblewrap' "$calls" 2>/dev/null; then
+    bad "$name" "a host with bubblewrap installed did not get a noninteractive purge: $(cat "$calls" 2>/dev/null)"
+    return
+  fi
+
+  calls="$WORK_DIR/apt-absent-$RANDOM"
+  remove_bubblewrap_calls "" "$calls"
+  if [[ -e "$calls" ]]; then
+    bad "$name" "a host without bubblewrap made an apt call: $(cat "$calls")"
+    return
+  fi
+
+  calls="$WORK_DIR/apt-removed-$RANDOM"
+  remove_bubblewrap_calls "deinstall ok config-files" "$calls"
+  if [[ -e "$calls" ]]; then
+    bad "$name" "a host whose bubblewrap is already removed made an apt call: $(cat "$calls")"
+    return
+  fi
+  ok "$name"
+}
+
 # ── §2 — deploy mutex ────────────────────────────────────────────────────────
 
 # The holder signals readiness with a marker file rather than the parent probing
@@ -324,6 +378,7 @@ test_deploy_version_exact_match_skips
 test_deploy_malformed_version_reinstalls
 test_deploy_version_match_unhealthy_service_reinstalls
 test_deploy_syncs_the_unit_then_reloads_systemd
+test_deploy_purges_bubblewrap_only_when_installed
 test_deploy_takes_the_lock_before_any_write
 
 if command -v flock >/dev/null 2>&1; then

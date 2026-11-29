@@ -270,6 +270,20 @@ stage_toolbox() {
   log "Staged toolbox → ${incoming}"
 }
 
+# Bubblewrap was the runner's sandbox before it became Firecracker-only, and
+# hosts provisioned then still carry the package. Runs after every check that
+# can refuse this deploy, so a refused deploy leaves the host as it was. The
+# status string is matched whole: `deinstall ok installed` is a package marked
+# for removal, which this does not purge twice.
+remove_bubblewrap() {
+  local status
+  status=$(dpkg-query -W -f='${Status}' bubblewrap 2>/dev/null || true)
+  [[ "$status" == "install ok installed" ]] || return 0
+  log "Removing bubblewrap: the runner is Firecracker-only."
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y bubblewrap \
+    || die "could not purge the bubblewrap package"
+}
+
 # Installs the guest set under `src` where the Firecracker engine boots each
 # microVM from: the monitor and jailer, the guest kernel, and the initramfs
 # built around this release's guest agent, agentsfleet-guest.
@@ -319,6 +333,7 @@ main() {
   fi
 
   check_deploy_inputs "$binary" "$toolbox_dir"
+  remove_bubblewrap
   install_binary "$binary"
   stage_toolbox "$toolbox_dir"
   stage_guest "$toolbox_dir"
