@@ -37,7 +37,7 @@ jobs:
           - arch: amd64
             cache: cargo-dist-guest-amd64
             runner: ubuntu-latest
-            package: agentsfleet_guest
+            package: afg_entry
             binary: agentsfleet-guest
             filename: agentsfleet-guest-linux-amd64
     runs-on: ${{ matrix.runner }}
