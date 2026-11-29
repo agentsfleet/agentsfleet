@@ -214,7 +214,7 @@ impl Engine for FakeEngine {
         }
         match self.build {
             Builds::Ready => {}
-            Builds::Refused => return Err(std::io::Error::other("no landlock").into()),
+            Builds::Refused => return Err(std::io::Error::other("no toolbox").into()),
             Builds::Ambiguous => return Err(afr_engine::ambiguous(spec.id, "prepare")),
         }
         let prepared = self.prepared.fetch_add(1, Ordering::SeqCst);

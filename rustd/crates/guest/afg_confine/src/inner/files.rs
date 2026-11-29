@@ -13,7 +13,7 @@ use std::path::Path;
 
 use rustix::fs::{Gid, Uid};
 
-use crate::error::{Result, unconfined};
+use crate::error::{Result, unusable};
 
 /// Why a file identity that did not take is refused.
 const DETAIL_UNCHANGED: &str = "the guest agent's file identity did not change";
@@ -34,7 +34,7 @@ impl FilesAs {
         if set(user) == user {
             Ok(())
         } else {
-            Err(unconfined(DETAIL_UNCHANGED))
+            Err(unusable(DETAIL_UNCHANGED))
         }
     }
 

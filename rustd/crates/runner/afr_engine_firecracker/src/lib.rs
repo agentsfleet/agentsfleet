@@ -32,7 +32,6 @@ pub mod machine;
 mod admission;
 mod capabilities;
 mod config;
-mod confinement;
 #[cfg_attr(
     not(any(target_os = "linux", test)),
     expect(dead_code, reason = "only a Linux host boots a microVM")
@@ -55,11 +54,6 @@ pub use self::capabilities::{CAPABILITIES as FIRECRACKER_CAPABILITIES, MAX_CPU_M
 pub use self::config::{
     Binaries, DISK_OVERCOMMIT, FIRECRACKER_PATH, FIRST_JAIL_ID, FirecrackerTuning, INITRD_PATH,
     JAILER_PATH, KERNEL_PATH, MEMORY_OVERCOMMIT, MONITOR_OVERHEAD_BYTES, WRITE_CACHE_BYTES,
-};
-#[cfg(target_os = "linux")]
-pub use self::confinement::LANDLOCK_ABI;
-pub use self::confinement::{
-    LSM_PATH, SECCOMP_ACTIONS_PATH, landlock_enforceable, landlock_listed, seccomp_offered,
 };
 #[cfg(target_os = "linux")]
 pub use self::engine::{FirecrackerBackend, FirecrackerConfig, FirecrackerEngine};

@@ -39,10 +39,10 @@ pub(crate) enum ErrorKind {
         source: af_cgroup::Error,
     },
 
-    /// The inner environment or its confinement could not be built.
+    /// The inner environment could not be built.
     #[error(transparent)]
     Confine {
-        /// The confinement's failure.
+        /// The inner environment's failure.
         source: afg_confine::Error,
     },
 

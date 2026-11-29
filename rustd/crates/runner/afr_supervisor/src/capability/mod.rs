@@ -1,24 +1,19 @@
 //! What this host can enforce, as the heartbeat states it.
 //!
-//! The capability report names the engine and the wall it builds — the
-//! daemon checks them against the host's assigned tier and degrades a host
-//! whose engine is not its tier's. A self-test carries the host's mechanisms
-//! as named checks: whether the kernel confines files and system calls,
-//! whether the cgroup controllers are delegated, whether `/dev/kvm` lets a
-//! microVM engine run here, whether its packet filter can hold a guest to
-//! its egress, and whether the kernel can mount the toolbox, without which
-//! no sandbox builds.
+//! The capability report names the engine and the wall it builds. A
+//! self-test carries the host's mechanisms as named checks: whether the
+//! cgroup controllers are delegated, whether `/dev/kvm` lets a microVM
+//! engine run here, whether its packet filter can hold a guest to its
+//! egress, and whether the kernel can mount the toolbox, without which no
+//! sandbox builds.
 
 use std::borrow::Cow;
 
 use af_core::spelling::to_spelling;
 use af_wire::runner::{
-    CapabilityReport, NetworkPolicy, SandboxTier, SelftestCheck, SelftestReport,
+    CapabilityReport, Kvm, NetworkPolicy, SandboxTier, SelftestCheck, SelftestReport,
 };
-use af_wire::runner::{Isolation, Kvm};
-use afr_engine::{
-    Capabilities, HostProbe, MECHANISM_LANDLOCK, MECHANISM_NFTABLES, MECHANISM_SECCOMP,
-};
+use afr_engine::{Capabilities, HostProbe, MECHANISM_NFTABLES};
 use serde::Serialize;
 
 const CHECK_CGROUP: &str = "cgroup_controllers";
@@ -26,11 +21,6 @@ const CHECK_KVM: &str = "kvm";
 const CHECK_TOOLBOX: &str = "toolbox_filesystem";
 const CHECK_DIRECT_IO: &str = "workspace_direct_io";
 
-const LANDLOCK_ON: &str = "Landlock is enabled, so file system access can be confined.";
-const LANDLOCK_OFF: &str =
-    "Landlock is not enabled in this kernel; file system access cannot be confined.";
-const SECCOMP_ON: &str = "Seccomp is available, so system calls can be filtered.";
-const SECCOMP_OFF: &str = "Seccomp is not available; system calls cannot be filtered.";
 /// Each names every controller in `afr_engine::REQUIRED_CONTROLLERS`, which a
 /// test holds them to.
 const CGROUP_ON: &str = "The cpu and memory controllers are delegated to this runner.";
@@ -72,11 +62,10 @@ pub fn capability_report<'a>(
 #[must_use]
 pub fn selftest<'a>(
     probe: &HostProbe,
-    engine: &Capabilities,
     tier: SandboxTier,
     network: NetworkPolicy,
 ) -> SelftestReport<'a> {
-    let checks = checks(probe, engine);
+    let checks = checks(probe);
     SelftestReport {
         all_ok: checks.iter().all(|check| check.ok),
         checks,
@@ -101,15 +90,13 @@ pub struct ProbeAnswer<'a> {
 pub fn probe_answer<'a>(probe: &'a HostProbe, engine: &Capabilities) -> ProbeAnswer<'a> {
     ProbeAnswer {
         capability_report: capability_report(probe, engine, None),
-        checks: checks(probe, engine),
+        checks: checks(probe),
     }
 }
 
-/// Every fact the probe found that `engine` relies on, as a named check: the
-/// KVM device and the packet filter only for an engine behind a virtual
-/// machine, so a host is never judged on what its engine does not use.
-/// Direct I/O only when the probe was given a state directory to try it on.
-fn checks<'a>(probe: &HostProbe, engine: &Capabilities) -> Vec<SelftestCheck<'a>> {
+/// Every fact the probe found, as a named check. Direct I/O only when the
+/// probe was given a state directory to try it on.
+fn checks<'a>(probe: &HostProbe) -> Vec<SelftestCheck<'a>> {
     let kvm = match probe.kvm {
         Kvm::Usable => (true, KVM_USABLE),
         Kvm::Denied => (false, KVM_DENIED),
@@ -117,26 +104,19 @@ fn checks<'a>(probe: &HostProbe, engine: &Capabilities) -> Vec<SelftestCheck<'a>
     };
     let mut checks = vec![
         check(
-            MECHANISM_LANDLOCK,
-            verdict(probe.landlock, LANDLOCK_ON, LANDLOCK_OFF),
+            CHECK_CGROUP,
+            verdict(probe.has_required_controllers(), CGROUP_ON, CGROUP_OFF),
+        ),
+        check(CHECK_KVM, kvm),
+        check(
+            MECHANISM_NFTABLES,
+            verdict(probe.egress, NFTABLES_ON, NFTABLES_OFF),
         ),
         check(
-            MECHANISM_SECCOMP,
-            verdict(probe.seccomp, SECCOMP_ON, SECCOMP_OFF),
+            CHECK_TOOLBOX,
+            verdict(probe.toolbox_filesystem, TOOLBOX_ON, TOOLBOX_OFF),
         ),
     ];
-    checks.push(check(
-        CHECK_CGROUP,
-        verdict(probe.has_required_controllers(), CGROUP_ON, CGROUP_OFF),
-    ));
-    if engine.isolation == Isolation::HardwareVm {
-        let nftables = verdict(probe.egress, NFTABLES_ON, NFTABLES_OFF);
-        checks.extend([check(CHECK_KVM, kvm), check(MECHANISM_NFTABLES, nftables)]);
-    }
-    checks.push(check(
-        CHECK_TOOLBOX,
-        verdict(probe.toolbox_filesystem, TOOLBOX_ON, TOOLBOX_OFF),
-    ));
     checks.extend(
         probe
             .workspace_direct_io

@@ -11,8 +11,6 @@ use crate::test_support::{Behaviour, FakeAgent, FakeEngine, bounded};
 
 fn probe() -> HostProbe {
     HostProbe {
-        landlock: true,
-        seccomp: true,
         cgroup_controllers: vec!["cpu".to_owned()],
         kvm: Kvm::Absent,
         toolbox_filesystem: true,

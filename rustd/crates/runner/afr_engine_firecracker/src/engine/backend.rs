@@ -40,9 +40,6 @@ impl Backend for FirecrackerBackend<'_> {
     fn measure(&self, paths: &HostPaths) -> Result<HostProbe> {
         afr_cgroup::enable_controllers(&paths.cgroup_root)?;
         Ok(HostProbe {
-            landlock: crate::landlock_enforceable()
-                && crate::landlock_listed(Path::new(crate::LSM_PATH)),
-            seccomp: crate::seccomp_offered(Path::new(crate::SECCOMP_ACTIONS_PATH)),
             cgroup_controllers: afr_cgroup::delegated_controllers(&paths.cgroup_root),
             kvm: crate::probe(Path::new(crate::KVM_PATH)),
             toolbox_filesystem: afr_image::toolbox_filesystem(Path::new(
@@ -132,8 +129,6 @@ mod tests {
     /// A host with everything a microVM needs.
     fn host() -> HostProbe {
         HostProbe {
-            landlock: true,
-            seccomp: true,
             cgroup_controllers: REQUIRED_CONTROLLERS.map(str::to_owned).into(),
             kvm: Kvm::Usable,
             toolbox_filesystem: true,

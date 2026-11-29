@@ -11,8 +11,7 @@
 //! workspace handle is read-only.
 //!
 //! Taking the link is split from serving. [`bind`] needs no runtime and no
-//! workspace, so a caller takes its link before it confines itself and before
-//! any request is read.
+//! workspace, so a caller takes its link before any request is read.
 
 mod files;
 mod launch;
@@ -96,8 +95,8 @@ pub struct Server {
 
 /// Claims `socket` for the guest agent, which serves the first connection.
 ///
-/// Synchronous, and needs no runtime: a caller binds before it hardens
-/// itself, then serves with what it kept.
+/// Synchronous, and needs no runtime: a caller binds first, then serves
+/// with what it kept.
 ///
 /// # Errors
 /// When `socket` exists already or cannot be created.

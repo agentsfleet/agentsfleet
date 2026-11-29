@@ -13,8 +13,7 @@
 //!   leave  ─► the forking thread's next children are born in the guest agent's
 //!             own process namespace again, where alone it may start a thread
 //!          ─► child: init's mount and IPC namespaces, cd, pickable again,
-//!             the guest user, no_new_privs, Landlock, seccomp (no namespace
-//!             made or joined) ─► exec
+//!             the guest user ─► exec
 //!   renew  ─► SIGKILL init: the kernel ends every process inside, and init
 //!             is reaped only once they all are; its IPC namespace goes with
 //!             its last process, and every System V object and POSIX queue
@@ -35,12 +34,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use afg_agent::{Entry, InnerEnvironment};
+use procfs_core::FromRead as _;
+use procfs_core::process::Status;
 use rustix::fs::{Gid, Uid};
 use rustix::process::{PidfdFlags, Signal, WaitId, WaitIdOptions};
 use rustix::thread::ThreadNameSpaceType;
 
-use crate::error::{Result, unconfined};
-use crate::harden::{Confinement, DEV_SHM, PROC_SELF_STATUS, SANDBOX_TMP, single_threaded};
+use crate::error::{Result, unusable};
 
 mod enter;
 mod files;
@@ -51,17 +51,31 @@ mod oom;
 use self::enter::Entering;
 use self::files::{FilesAs, clear};
 
+/// Where POSIX shared memory lives: a private `tmpfs` per sandbox, which
+/// Python's `multiprocessing` and Chromium need. Its pages are the guest's
+/// own memory, so the memory limit covers it.
+pub const DEV_SHM: &str = "/dev/shm";
+/// Where the workspace disk's `tmp/` is bound: scratch space that shares the
+/// disk's limit, so filling it answers `ENOSPC` rather than taking the
+/// run's memory.
+const SANDBOX_TMP: &str = "/tmp";
+/// The guest agent's own process status, which says how many threads it has.
+const PROC_SELF_STATUS: &str = "/proc/self/status";
 /// Why a spawn found no environment to enter: a renewal is building the
 /// next one.
 const DETAIL_RENEWING: &str = "the inner environment is being built again";
+/// Why a guest agent that already started a thread builds no environment.
+const DETAIL_SECOND_THREAD: &str = "a second thread exists, so the file identity would miss it";
+/// Why a process status that does not parse builds no environment: it
+/// proves nothing about the guest agent's threads.
+const DETAIL_STATUS_UNREAD: &str = "the process status does not parse";
 /// The trees beside the workspace a tenant process writes and its files
 /// outlive it in: the disk's scratch space and the shared-memory `tmpfs`. A
 /// pseudo-terminal goes with the process that held it.
 const SCRATCH: [&str; 2] = [SANDBOX_TMP, DEV_SHM];
 
 /// A process namespace, a mount namespace and an IPC namespace of their own,
-/// which every tenant process runs in as the guest user, confined as a
-/// sandbox is.
+/// which every tenant process runs in as the guest user.
 #[derive(Debug)]
 pub struct Namespaced {
     user: (Uid, Gid),
@@ -70,9 +84,6 @@ pub struct Namespaced {
     /// one is staged in.
     hosts: PathBuf,
     staging: PathBuf,
-    /// What every process started inside puts on itself, which the guest agent
-    /// chose when it built the environment.
-    confinement: Box<dyn Confinement>,
     /// The environment's init, by its process descriptor; none while a
     /// renewal builds the next one.
     init: Mutex<Option<OwnedFd>>,
@@ -88,21 +99,13 @@ impl Namespaced {
     /// inherits that. This process is never the out-of-memory killer's pick
     /// from now on, and each tenant process is pickable again as it enters.
     /// Its hosts file is the mount on `hosts`, and each new one is staged in
-    /// `staging`, which no tenant process writes. Every process started
-    /// inside applies `confinement` to itself: the guest agent's choice, which
-    /// no request reaches.
+    /// `staging` as a file of user 0's.
     ///
     /// # Errors
     /// A second thread already exists, so the file identity would miss it;
     /// the standing or the identity would not change; or the environment
     /// would not build.
-    pub fn build(
-        user: (u32, u32),
-        workspace: &Path,
-        hosts: &Path,
-        staging: &Path,
-        confinement: Box<dyn Confinement>,
-    ) -> Result<Self> {
+    pub fn build(user: (u32, u32), workspace: &Path, hosts: &Path, staging: &Path) -> Result<Self> {
         single_threaded(&fs::read_to_string(PROC_SELF_STATUS)?)?;
         oom::spare(oom::OOM_SCORE_ADJ)?;
         let user = (Uid::from_raw(user.0), Gid::from_raw(user.1));
@@ -113,7 +116,6 @@ impl Namespaced {
             workspace: workspace.to_owned(),
             hosts: hosts.to_owned(),
             staging: staging.to_owned(),
-            confinement,
             init: Mutex::new(None),
             ours: rustix::process::pidfd_open(rustix::process::getpid(), PidfdFlags::empty())?,
         };
@@ -133,11 +135,10 @@ impl InnerEnvironment for Namespaced {
         let init = self
             .held()
             .as_ref()
-            .ok_or_else(|| io::Error::other(unconfined(DETAIL_RENEWING)))?
+            .ok_or_else(|| io::Error::other(unusable(DETAIL_RENEWING)))?
             .try_clone()?;
-        let confine = self.confinement.prepare().map_err(io::Error::other)?;
         let joined = init.try_clone()?;
-        let mut entering = Entering::new(init, cwd, self.user, confine)?;
+        let entering = Entering::new(init, cwd, self.user)?;
         // Last, so a refusal above leaves the thread as it was. The calling
         // thread's next child is born inside: a process cannot move itself
         // into another process namespace, only its children.
@@ -187,6 +188,22 @@ impl InnerEnvironment for Namespaced {
 /// does; opening a file by its handle needs one of them.
 pub fn files_as_root<T>(user: (u32, u32), step: impl FnOnce() -> T) -> T {
     FilesAs::root((Uid::from_raw(user.0), Gid::from_raw(user.1)), step)
+}
+
+/// Refuses unless exactly one thread exists, read from `/proc/<pid>/status`
+/// text: a file identity is a thread's own, and one set now reaches only
+/// the threads made after.
+///
+/// # Errors
+/// More than one thread, or a status that does not parse.
+fn single_threaded(status: &str) -> Result<()> {
+    let status =
+        Status::from_read(status.as_bytes()).map_err(|_unparsed| unusable(DETAIL_STATUS_UNREAD))?;
+    if status.threads == 1 {
+        Ok(())
+    } else {
+        Err(unusable(DETAIL_SECOND_THREAD))
+    }
 }
 
 /// Every tree a tenant process writes that outlives it: `workspace`, then

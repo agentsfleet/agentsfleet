@@ -28,9 +28,6 @@ const SLEEPERS_LEFT: &str = "for _ in 1 2 3 4 5 6 7 8 9 10; do \
      [ \"$n\" = 0 ] && break; sleep 0.2; done; echo \"$n\"";
 /// What that count reads when the whole group is gone.
 const NONE_LEFT: &str = "0";
-/// Prints the status of a process the shell started, capabilities included.
-const OWN_STATUS: &str = "cat /proc/self/status";
-
 /// `outputs` as exactly `N` answers.
 pub(crate) fn answers<const N: usize>(outputs: &[ToolOutput]) -> Result<&[ToolOutput; N], Failed> {
     outputs
@@ -128,12 +125,11 @@ pub(crate) fn shell_timeout(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// A process `shell` starts holds no capability and cannot leave loopback.
+/// A process `shell` starts cannot leave loopback.
 pub(crate) fn shell_inherits_sandbox(lane: &Lane) -> Result<(), Failed> {
-    let calls = [shell(OWN_STATUS, None), shell(REACH_OUT, None)];
+    let calls = [shell(REACH_OUT, None)];
     let outputs = shell_calls(lane, "shell-confined", &calls)?;
-    let [status, reach] = answers(&outputs)?;
-    afg_confine::capabilities_dropped(&status.text)?;
+    let [reach] = answers(&outputs)?;
     expect(
         reach.text.contains(UNREACHABLE),
         format!("no route out, got {:?}", reach.text),

@@ -1,16 +1,16 @@
-//! Assigned policy against reported capability, resolved to the row's verdict.
+//! Reported capability, resolved to the row's verdict.
 //!
-//! Pure — no clock, no rows, no datastore — so the whole matrix is a unit test
-//! and the heartbeat only orchestrates reads and writes around it.
+//! Pure — no clock, no rows, no datastore — so it is a unit test and the
+//! heartbeat only orchestrates reads and writes around it.
 //!
-//! # A tier names its engine
+//! # A host proves itself by reporting
 //!
-//! Each tier names the engine that builds it, and the
-//! runner's report names the engine it runs. The verdict compares the two: a
-//! `firecracker` runner proves its tier by reporting `engine: firecracker`
-//! behind a hardware virtual machine, whose own kernel confines files, system
-//! calls and processes, whose size caps its resources, and whose network the
-//! host holds to the assigned posture. The daemon asks a host for no Linux
+//! One engine builds every sandbox: Firecracker, behind a hardware virtual
+//! machine whose own kernel confines files, system calls and processes, whose
+//! size caps its resources, and whose network the host holds to the assigned
+//! posture. A report can name no other engine or wall, so nothing here
+//! compares one with the assignment: a host that has reported is healthy, and
+//! one that never has is degraded. The daemon asks a host for no Linux
 //! mechanism by name.
 //!
 //! # A verdict is one value, not two fields that must agree
@@ -24,32 +24,10 @@
 //! runner row verbatim, and an operator greps for them. Change their bytes
 //! only on purpose.
 
-use af_wire::runner::{AssignedPolicy, CapabilityReport, Isolation, SandboxEngine, SandboxTier};
+use af_wire::runner::CapabilityReport;
 
 /// The host has never reported what it can enforce.
 pub const REASON_NO_CAPABILITY_REPORT: &str = "no capability report";
-/// The runner reports an engine, or a wall, other than the one its tier
-/// names.
-pub const REASON_ENGINE_NOT_THE_TIERS: &str = "the runner's engine is not its tier's";
-
-/// The engine a tier names and the wall that engine must report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Wall {
-    /// The engine that builds the tier's sandboxes.
-    engine: SandboxEngine,
-    /// The isolation that engine puts between a sandbox and the host.
-    isolation: Isolation,
-}
-
-/// The wall `tier` demands.
-const fn wall_of(tier: SandboxTier) -> Wall {
-    match tier {
-        SandboxTier::Firecracker => Wall {
-            engine: SandboxEngine::Firecracker,
-            isolation: Isolation::HardwareVm,
-        },
-    }
-}
 
 /// Whether a runner may take work, and why not when it may not.
 ///
@@ -57,9 +35,9 @@ const fn wall_of(tier: SandboxTier) -> Wall {
 /// combinations that pair can spell are unrepresentable here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
-    /// The host proved everything its assignment demands.
+    /// The host has reported what it runs.
     Healthy,
-    /// Something the assignment demands is missing, and this is what.
+    /// The host has not proved it can take work, and this is why.
     Degraded {
         /// One of this module's `REASON_*` constants. Always `'static`: a
         /// verdict is never row-owned text, so it can be written to a row and
@@ -93,24 +71,15 @@ impl Verdict {
     }
 }
 
-/// Resolves the assignment against what the host reported it runs.
+/// Resolves what the host reported it runs to the row's verdict.
 ///
-/// A tier names an engine, so a host that has never reported is degraded, and
-/// one whose report names another engine or wall is degraded with its own
-/// reason.
+/// A host that has never reported has proved nothing, so it is degraded.
 #[must_use]
-pub fn reconcile(
-    policy: &AssignedPolicy<'_>,
-    achievable: Option<&CapabilityReport<'_>>,
-) -> Verdict {
-    let wall = wall_of(policy.sandbox_tier);
-    let Some(report) = achievable else {
-        return Verdict::degraded(REASON_NO_CAPABILITY_REPORT);
-    };
-    if report.engine == wall.engine && report.isolation == wall.isolation {
+pub const fn reconcile(achievable: Option<&CapabilityReport<'_>>) -> Verdict {
+    if achievable.is_some() {
         Verdict::Healthy
     } else {
-        Verdict::degraded(REASON_ENGINE_NOT_THE_TIERS)
+        Verdict::degraded(REASON_NO_CAPABILITY_REPORT)
     }
 }
 

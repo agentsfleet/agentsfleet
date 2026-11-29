@@ -54,20 +54,16 @@ fn non_boolean_settings_are_rejected_instead_of_coerced() {
     }
 }
 
-/// Each tier is spelled for its engine and reads back as itself; a tier named
-/// for a host mechanism is no tier at all.
+/// The tier is spelled for its engine and reads back as itself; a name that
+/// is no engine's is no tier at all.
 #[test]
 fn test_a_tier_names_its_engine() -> serde_json::Result<()> {
-    for (tier, spelled) in [
-        (SandboxTier::Firecracker, "\"firecracker\""),
-        (SandboxTier::Firecracker, "\"firecracker\""),
-    ] {
-        assert_eq!(serde_json::to_string(&tier)?, spelled);
-        assert_eq!(serde_json::from_str::<SandboxTier>(spelled)?, tier);
-    }
-    let retired = serde_json::from_str::<SandboxTier>("\"landlock_full\"")
-        .expect_err("a mechanism-named tier is refused");
-    assert!(retired.is_data());
+    let (tier, spelled) = (SandboxTier::Firecracker, "\"firecracker\"");
+    assert_eq!(serde_json::to_string(&tier)?, spelled);
+    assert_eq!(serde_json::from_str::<SandboxTier>(spelled)?, tier);
+    let unknown = serde_json::from_str::<SandboxTier>("\"container\"")
+        .expect_err("a tier no engine builds is refused");
+    assert!(unknown.is_data());
     Ok(())
 }
 
@@ -88,11 +84,15 @@ fn test_a_report_naming_a_linux_mechanism_is_refused() -> serde_json::Result<()>
     assert_eq!(serde_json::from_str::<CapabilityReport<'_>>(&text)?, report);
 
     if let Some(fields) = wire.as_object_mut() {
-        fields.insert("landlock".to_owned(), serde_json::json!(true));
+        fields.insert("cgroup_controllers".to_owned(), serde_json::json!(true));
     }
     let text = wire.to_string();
     let refused = serde_json::from_str::<CapabilityReport<'_>>(&text)
         .expect_err("a report naming a Linux mechanism is refused");
-    assert!(refused.to_string().contains("unknown field `landlock`"));
+    assert!(
+        refused
+            .to_string()
+            .contains("unknown field `cgroup_controllers`")
+    );
     Ok(())
 }

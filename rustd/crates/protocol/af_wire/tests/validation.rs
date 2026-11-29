@@ -93,7 +93,7 @@ fn a_selftest_check_refuses_an_empty_name_or_detail() {
     assert!(empty_name.validate().is_err(), "an empty name");
 
     let empty_detail = SelftestCheck {
-        name: Cow::Borrowed("landlock"),
+        name: Cow::Borrowed("kvm"),
         ok: true,
         detail: Cow::Borrowed(""),
     };
@@ -120,7 +120,7 @@ fn one_oversized_check_inside_a_legal_roster_still_fails_the_report() {
 #[test]
 fn a_selftest_report_bounds_the_policy_strings_it_echoes() {
     let at_limit = SelftestReport {
-        checks: vec![check_named("landlock".to_owned())],
+        checks: vec![check_named("kvm".to_owned())],
         all_ok: true,
         sandbox_tier: Cow::Owned(of_len(TEXT_MAX_CHARS)),
         network_policy: Cow::Owned(of_len(TEXT_MAX_CHARS)),

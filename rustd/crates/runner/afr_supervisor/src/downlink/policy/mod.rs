@@ -50,7 +50,7 @@ impl Assignment {
 pub(crate) struct Heartbeat<'a> {
     plane: &'a ControlPlane,
     probe: &'a HostProbe,
-    /// What the runner's engine states, which the report and self-test name.
+    /// What the runner's engine states, which the report names.
     engine: Capabilities,
     /// The engine's admission bound, which the report states.
     sandboxes_max: Option<u32>,
@@ -98,7 +98,7 @@ impl<'a> Heartbeat<'a> {
         let selftest = self
             .label
             .filter(|_| self.selftest_due)
-            .map(|(tier, network)| selftest(self.probe, &self.engine, tier, network));
+            .map(|(tier, network)| selftest(self.probe, tier, network));
         let parked = self.parks.fleets().await;
         let host = self.host.facts(self.sandboxes).await;
         let request = HeartbeatRequest {

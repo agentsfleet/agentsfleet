@@ -29,8 +29,8 @@ const MODE: u32 = 0o644;
 const PREFIX: &str = ".hosts";
 
 /// Puts `file` in place of the hosts file at `hosts`, staging it in
-/// `staging`, a directory on the same namespace's file systems that no
-/// tenant process writes. Acts with the calling thread's file identity,
+/// `staging`, a directory on the same namespace's file systems, under a
+/// name no other file has. Acts with the calling thread's file identity,
 /// which must be user 0's, so the tenant cannot write what it reads.
 ///
 /// # Errors

@@ -6,14 +6,11 @@
 
 use af_wire::runner::Kvm;
 
-/// The mechanism names a refusal and the self-test share.
-pub const MECHANISM_LANDLOCK: &str = "landlock";
-/// See [`MECHANISM_LANDLOCK`].
-pub const MECHANISM_SECCOMP: &str = "seccomp";
-/// See [`MECHANISM_LANDLOCK`]; the toolbox's file system is EROFS.
+/// A mechanism name a refusal and the self-test share: the toolbox's file
+/// system is EROFS.
 pub const MECHANISM_TOOLBOX_FILESYSTEM: &str = "erofs";
-/// See [`MECHANISM_LANDLOCK`]; the packet filter every guest's egress is
-/// held by is an `nf_tables` table.
+/// See [`MECHANISM_TOOLBOX_FILESYSTEM`]; the packet filter every guest's
+/// egress is held by is an `nf_tables` table.
 pub const MECHANISM_NFTABLES: &str = "nftables";
 /// The cgroup controllers every run's limits are written through: `cpu` for
 /// `cpu.max`, and `memory` for `memory.high`, `memory.max` and
@@ -25,17 +22,8 @@ pub const MECHANISM_NFTABLES: &str = "nftables";
 pub const REQUIRED_CONTROLLERS: [&str; 2] = ["cpu", "memory"];
 
 /// One probe of the host, taken at boot and refreshed per heartbeat.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is a separately reported mechanism, as on the wire's capability report"
-)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostProbe {
-    /// Landlock is enabled in the running kernel, at the interface every
-    /// sandbox's ruleset needs.
-    pub landlock: bool,
-    /// Seccomp filtering is available.
-    pub seccomp: bool,
     /// Controllers enabled in the delegated cgroup's subtree.
     pub cgroup_controllers: Vec<String>,
     /// What `/dev/kvm` allows.

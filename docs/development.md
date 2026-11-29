@@ -309,6 +309,7 @@ Changing debug settings causes a first rebuild; compare subsequent runs with mat
 `make lint-rustd` and `make test-unit-rust` keep their complete checks and failing exit statuses.
 Their callers, including the push hook and `orly gate pr`, inherit the same exported settings.
 `orly gate work` runs conformance checks and gains no compiler-cache speedup.
+
 Direct Cargo commands inherit these settings too; no repository-specific launcher is required.
 See [Cargo's build cache](https://doc.rust-lang.org/cargo/reference/build-cache.html) and [sccache's Rust limits](https://github.com/mozilla/sccache/blob/main/docs/Rust.md).
 
@@ -440,7 +441,7 @@ The agent is never installed on a host: it reaches a microVM only as `guest.cpio
 The lane holds Firecracker to the conformance suite in `afr_engine::conformance`, then runs its own trials ([lane](../rustd/crates/runner/main/examples/kernel_lane/main.rs)).
 
 The lane starts the production `afr_engine_firecracker::FirecrackerEngine` with the built toolbox image.
-It exercises confinement, filesystem and resource limits, network policies, tool runs, warm starts, park and resume, and cleanup.
+It exercises filesystem and resource limits, network policies, tool runs, warm starts, park and resume, and cleanup.
 Unit and service integration tests cover additional runner logic.
 
 Caller tests start with a run carrying a steer and instructions, then drive the real supervisor, agent loop and tool catalog.

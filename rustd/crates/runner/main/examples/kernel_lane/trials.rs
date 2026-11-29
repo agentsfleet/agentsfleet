@@ -9,9 +9,7 @@ use afr_firewall::far::{FAR_GREETING, FAR_LISTED, FAR_PORT, FAR_UNLISTED, Far};
 use libtest_mimic::{Arguments, Conclusion, Failed, Trial};
 
 use crate::budgets::{start_budgets, warm_beats_cold};
-use crate::confinement::{
-    no_capabilities, plants_nothing, seccomp_refuses, tenant_holds_no_agent_socket,
-};
+use crate::confinement::{plants_nothing, tenant_holds_no_agent_socket};
 use crate::delegation::{boots_disabled, refuses_populated, refuses_unavailable};
 use crate::exhaustion::{
     disk_fill_under_memory_limit_ends_in_enospc, fork_bomb_stops_at_the_process_cap,
@@ -59,12 +57,10 @@ const ENGINE_TRIALS: &[(&str, Body)] = &[
         refuses_unavailable,
     ),
     ("test_boot_preserves_activation_failure", refuses_populated),
-    ("test_sandbox_process_has_no_capabilities", no_capabilities),
     (
         "test_sandbox_cannot_plant_files_on_the_host",
         plants_nothing,
     ),
-    ("test_seccomp_refuses_listed_syscalls", seccomp_refuses),
     (
         "test_tenant_process_holds_no_agent_socket",
         tenant_holds_no_agent_socket,

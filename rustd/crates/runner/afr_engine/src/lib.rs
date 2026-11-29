@@ -52,7 +52,6 @@ pub use self::file_snapshots::{
 };
 pub use self::network::{Allowlist, Network, NetworkKind, RESOLV_CONF};
 pub use self::probe::{
-    HostProbe, MECHANISM_LANDLOCK, MECHANISM_NFTABLES, MECHANISM_SECCOMP,
-    MECHANISM_TOOLBOX_FILESYSTEM, REQUIRED_CONTROLLERS,
+    HostProbe, MECHANISM_NFTABLES, MECHANISM_TOOLBOX_FILESYSTEM, REQUIRED_CONTROLLERS,
 };
 pub use self::warm_slots::WarmSlots;

@@ -22,10 +22,9 @@
 //!
 //! The guest agent is the guest's root service and stays outside the inner
 //! environment it builds: process, mount and inter-process communication
-//! namespaces of their own, where each tenant process becomes the toolbox's sandbox user
-//! and puts today's confinement on itself — `no_new_privs`, Landlock and
-//! seccomp — before it execs. The guest agent can end that environment and
-//! build it again while the guest runs on, so a restore needs no reboot.
+//! namespaces of their own, where each tenant process becomes the toolbox's
+//! sandbox user before it execs. The guest agent can end that environment
+//! and build it again while the guest runs on, so a restore needs no reboot.
 //!
 //! The leaf has no memory limit of its own: the guest's memory is the run's,
 //! and the host bounds the whole microVM. Its `memory.events` counts each
@@ -48,7 +47,7 @@ use af_cgroup::{
 };
 use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
 use afg_agent::{InnerEnvironment, LeafFreezer, Tenant};
-use afg_confine::{DEV_SHM, Hardened, Namespaced};
+use afg_confine::{DEV_SHM, Namespaced};
 use rustix::fs::{Gid, Uid};
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
@@ -301,14 +300,11 @@ fn agent(entry: GuestEntry) -> Result<()> {
     let on_disk = Path::new(DISK).join(DISK_WORKSPACE);
     let tracker = tracker(Path::new(DISK), &on_disk, &leaf.join(CGROUP_PROCS));
     let tenant = Arc::new(tenant(&leaf)?);
-    // The guest agent's choice, made here once: every tenant process is
-    // hardened, and no request names another confinement.
     let inner: Arc<dyn InnerEnvironment> = Arc::new(Namespaced::build(
         GUEST_USER,
         workspace,
         Path::new(HOSTS),
         Path::new(RUN),
-        Box::new(Hardened::new()?),
     )?);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -10,8 +10,8 @@ use super::{Isolation, Kvm, SandboxEngine};
 /// What this host can actually enforce.
 //
 // Probed at startup and refreshed per beat. The engine fields say what builds
-// the sandboxes and the wall it puts around them, so the daemon reads the
-// engine as proof of its tier and never asks for a host mechanism.
+// the sandboxes and the wall it puts around them, and the daemon asks a host
+// for no mechanism by name.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]

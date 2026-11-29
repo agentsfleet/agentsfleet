@@ -180,7 +180,7 @@ impl Engine for Counting {
                 left.checked_sub(1)
             });
         if refused.is_ok() {
-            return Err(crate::error::refused("landlock"));
+            return Err(crate::error::refused("erofs"));
         }
         self.started.fetch_add(1, Ordering::SeqCst);
         self.built.lock().unwrap().push(spec.egress.network.kind());

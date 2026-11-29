@@ -98,11 +98,11 @@ impl EngineFailure for Launcher {
 #[test]
 fn test_an_engine_failure_keeps_the_seam_refusal_it_carries() {
     let missing = Error::engine(Launcher {
-        carried: Some(refused("landlock")),
+        carried: Some(refused("erofs")),
     });
     let own = Error::engine(Launcher { carried: None });
 
-    assert_eq!(missing.missing_mechanism(), Some("landlock"));
+    assert_eq!(missing.missing_mechanism(), Some("erofs"));
     assert_eq!(own.missing_mechanism(), None);
     assert_eq!(own.egress_refusal(), None);
     assert!(!own.is_ambiguous());

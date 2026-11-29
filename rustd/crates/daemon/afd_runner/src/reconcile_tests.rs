@@ -1,6 +1,4 @@
-use af_wire::runner::{
-    AssignedPolicy, CapabilityReport, Isolation, Kvm, NetworkPolicy, SandboxEngine, SandboxTier,
-};
+use af_wire::runner::{CapabilityReport, Isolation, Kvm, SandboxEngine};
 
 use super::{Verdict, reconcile};
 
@@ -14,43 +12,21 @@ const VM: CapabilityReport<'static> = CapabilityReport {
     sandboxes_max: None,
 };
 
-/// Every network posture an assignment may name.
-const NETWORKS: [NetworkPolicy; 3] = [
-    NetworkPolicy::AllowAll,
-    NetworkPolicy::DenyAllEgress,
-    NetworkPolicy::AllowListEgress,
-];
-
-const fn assigned(tier: SandboxTier, network_policy: NetworkPolicy) -> AssignedPolicy<'static> {
-    AssignedPolicy {
-        durable_tasks_enabled: false,
-        decision_model_id: None,
-        sandbox_tier: tier,
-        network_policy,
-        registry_allowlist: Vec::new(),
-        worker_count: 1,
-    }
-}
-
-/// A `firecracker` tier is proven by a Firecracker report behind a hardware
-/// virtual machine, under every network posture.
+/// A host that has reported what it runs may take work.
 #[test]
-fn test_a_tier_names_its_engine() {
-    for network in NETWORKS {
-        let firecracker = assigned(SandboxTier::Firecracker, network);
-        assert_eq!(reconcile(&firecracker, Some(&VM)), Verdict::Healthy);
-    }
+fn test_a_host_that_reported_is_healthy() {
+    let verdict = reconcile(Some(&VM));
+
+    assert_eq!(verdict, Verdict::Healthy);
+    assert_eq!(verdict.reason(), None);
 }
 
-/// A host that has never reported has proved nothing, whatever it was
-/// assigned: it reads degraded, in the sentence an operator greps for.
+/// A host that has never reported has proved nothing: it reads degraded, in
+/// the sentence an operator greps for.
 #[test]
 fn test_a_host_that_never_reported_is_degraded_and_named() {
-    for network in NETWORKS {
-        let firecracker = assigned(SandboxTier::Firecracker, network);
-        let verdict = reconcile(&firecracker, None);
+    let verdict = reconcile(None);
 
-        assert!(verdict.is_degraded());
-        assert_eq!(verdict.reason(), Some("no capability report"));
-    }
+    assert!(verdict.is_degraded());
+    assert_eq!(verdict.reason(), Some("no capability report"));
 }

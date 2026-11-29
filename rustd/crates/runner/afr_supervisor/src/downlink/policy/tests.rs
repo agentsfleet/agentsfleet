@@ -44,8 +44,6 @@ pub(super) fn idle_parks() -> Parks {
 
 pub(super) fn probe() -> HostProbe {
     HostProbe {
-        landlock: true,
-        seccomp: true,
         cgroup_controllers: vec!["cpu".to_owned(), "memory".to_owned(), "pids".to_owned()],
         kvm: Kvm::Absent,
         toolbox_filesystem: true,

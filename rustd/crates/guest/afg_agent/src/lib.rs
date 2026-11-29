@@ -10,7 +10,7 @@
 //! [`bind`] claims a socket path, and [`streamed`] takes a connected byte
 //! stream, a virtual machine's vsock connection; [`Server::serve`] serves that
 //! one connection, owning every process it starts. Taking the link is split
-//! from serving so a caller takes it before it confines itself.
+//! from serving, so a caller holds it before any request is read.
 
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]

@@ -33,8 +33,8 @@ pub(crate) struct Prepared<'r> {
 
 impl<'r> Prepared<'r> {
     /// Validates `request`, clamps its worker count and mints the runner's ids
-    /// and token. The verdict is reconciled against no capability report, so an
-    /// assignment that demands enforcement opens degraded until the first beat.
+    /// and token. The verdict is reconciled against no capability report, so a
+    /// runner opens degraded until its first beat.
     pub(crate) fn of(
         runners: &Runners,
         request: &'r RegisterRequest<'r>,
@@ -50,7 +50,7 @@ impl<'r> Prepared<'r> {
         Ok(Self {
             host_id: &request.host_id,
             decision_model_id: stored.assignment.decision_model_id,
-            verdict: reconcile(&assigned, None),
+            verdict: reconcile(None),
             labels_json: render_list(&stored.labels),
             registry_json: render_list(&assigned.registry_allowlist),
             assigned,

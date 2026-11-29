@@ -57,8 +57,6 @@ afr_firewall.workspace = true
 # The verified toolbox a guest's read-only drive is, and the workspace image
 # formatted for its data drive.
 afr_image.workspace = true
-# The Landlock ruleset the host probe asks the kernel whether it can build.
-landlock.workspace = true
 # The monitor's process group, signalled when a sandbox ends.
 libc.workspace = true
 # The host's `MemAvailable`, parsed from `/proc/meminfo`, which the memory

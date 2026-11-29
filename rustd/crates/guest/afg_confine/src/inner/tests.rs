@@ -11,7 +11,8 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Command;
 
-use super::{clear, end, enter, init, written};
+use super::{clear, end, enter, init, single_threaded, written};
+use crate::error::ErrorKind;
 
 /// Makes a System V segment, semaphore set and queue, and a POSIX queue
 /// named `$1` where the queue file system is mounted.
@@ -102,4 +103,54 @@ fn a_renewal_empties_every_tree_a_tenant_wrote_and_touches_nothing_a_link_named(
         ["/workspace", "/tmp", "/dev/shm"].map(Path::new),
         "what a renewal empties"
     );
+}
+
+/// A whole `/proc/<pid>/status`, as the guest agent reads its own before it
+/// builds an environment: the parser takes nothing less, and a fragment
+/// proves nothing about a process.
+const STATUS: &str = "Name:\tagentsfleet-guest\nUmask:\t0022\nState:\tR (running)\n\
+Tgid:\t7\nNgid:\t0\nPid:\t7\nPPid:\t1\nTracerPid:\t0\nUid:\t0\t0\t0\t0\n\
+Gid:\t0\t0\t0\t0\nFDSize:\t64\nGroups:\t \nNStgid:\t7\nNSpid:\t7\n\
+NSpgid:\t1\nNSsid:\t1\nVmPeak:\t    8012 kB\nVmSize:\t    8012 kB\nVmLck:\t       0 kB\n\
+VmPin:\t       0 kB\nVmHWM:\t    1652 kB\nVmRSS:\t    1652 kB\nRssAnon:\t     100 kB\n\
+RssFile:\t    1552 kB\nRssShmem:\t       0 kB\nVmData:\t     344 kB\nVmStk:\t     132 kB\n\
+VmExe:\t      28 kB\nVmLib:\t    1804 kB\nVmPTE:\t      52 kB\nVmSwap:\t       0 kB\n\
+Threads:\t1\nSigQ:\t0/32138\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\n\
+SigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\nSigCgt:\t0000000000000000\n\
+CapInh:\t0000000000000000\nCapPrm:\t000001ffffffffff\nCapEff:\t000001ffffffffff\n\
+CapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nCpus_allowed:\t7f\n\
+Cpus_allowed_list:\t0-6\nMems_allowed:\t1\nMems_allowed_list:\t0\n\
+voluntary_ctxt_switches:\t2\nnonvoluntary_ctxt_switches:\t0\n";
+
+/// What `status` is refused for, when it is.
+fn refusal(status: &str) -> Option<&'static str> {
+    match single_threaded(status).err()?.kind() {
+        ErrorKind::Unusable { detail } => Some(detail),
+        ErrorKind::Io { .. } | ErrorKind::System { .. } => None,
+    }
+}
+
+/// A guest agent builds its environment while it has one thread: the file
+/// identity it takes then is the one every later thread inherits.
+#[test]
+fn a_guest_agent_with_one_thread_builds_an_environment() {
+    single_threaded(STATUS).unwrap();
+}
+
+/// A second thread would keep user 0's file identity, so a guest agent that
+/// has one builds nothing; a status that does not parse proves nothing
+/// about its threads and is refused too.
+#[test]
+fn a_second_thread_or_an_unread_status_builds_no_environment() {
+    let two = STATUS.replace("Threads:\t1", "Threads:\t2");
+
+    assert_eq!(
+        refusal(&two),
+        Some("a second thread exists, so the file identity would miss it")
+    );
+    assert_eq!(
+        refusal("Name:\tx\n"),
+        Some("the process status does not parse")
+    );
+    assert_eq!(refusal(""), Some("the process status does not parse"));
 }

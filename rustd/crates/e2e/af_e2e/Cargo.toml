@@ -32,10 +32,6 @@ afr_agent = { workspace = true, features = ["test-util"] }
 afr_engine.workspace = true
 afr_guest_client.workspace = true
 af_guest_wire.workspace = true
-# The layer test holds the host's Landlock probe and the guest's ruleset to
-# one interface version: the runner links no guest crate, so only here do the
-# two meet.
-afg_confine.workspace = true
 # The pause bench times a save that reads only what the guest's watch says
 # was touched, beside one that reads every entry.
 afg_entry.workspace = true

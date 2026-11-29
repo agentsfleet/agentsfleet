@@ -55,8 +55,7 @@ const WRITTEN: &str = "/workspace /tmp /dev/shm";
 /// How many of the objects a tenant talks between its processes through it
 /// holds: of a System V segment, semaphore set and queue under one key, then
 /// of one POSIX queue. Told `make` at `$1` it makes each first; told `find`,
-/// it only looks each up. Landlock refuses a tenant the queue, which no path
-/// it may write names, so only a kernel that lets one be made counts it.
+/// it only looks each up. Only a kernel that lets a queue be made counts it.
 const IPC_HELD: &str = "python3 -c 'import ctypes, os, sys\n\
 make = sys.argv[1] == \"make\"\n\
 libc, key, flags = ctypes.CDLL(None), 0x41465201, 0o1600 if make else 0\n\

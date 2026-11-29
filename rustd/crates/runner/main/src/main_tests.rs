@@ -207,8 +207,6 @@ fn a_quiet_log_level_quiets_the_journal_and_never_the_spans() {
 /// A host with every mechanism the Firecracker engine needs, or with none.
 fn host(capable: bool) -> HostProbe {
     HostProbe {
-        landlock: capable,
-        seccomp: capable,
         cgroup_controllers: REQUIRED_CONTROLLERS
             .iter()
             .map(|&controller| controller.to_owned())

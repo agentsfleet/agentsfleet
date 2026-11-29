@@ -206,7 +206,6 @@ impl FakeGuest {
             }
             run::BACKGROUND_ALIVE => (out(if state.running { run::ALIVE } else { run::GONE }), 0),
             run::REACH_OUT => (out(run::UNREACHABLE), 0),
-            walls::WRITE_EVERYWHERE => (out("workspace-ok\ndev-denied\nopt-denied\n"), 0),
             walls::FILL_TMP | walls::FILL_SHARED_MEMORY => (out(FULL), FAILED),
             walls::ECHO_OK | walls::ALLOCATE_BESIDE_IT => (out(walls::OK), 0),
             network::RESOLVERS => (out("0"), 0),

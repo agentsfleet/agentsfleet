@@ -111,18 +111,6 @@ fn a_release_build_with_default_features_is_named() {
     );
 }
 
-/// The host's probe asks its kernel whether it can build the guest's Landlock
-/// ruleset, and the guest builds it; the runner links no guest crate, so each
-/// names the interface version, and this holds them to one.
-#[cfg(target_os = "linux")]
-#[test]
-fn the_host_probe_and_the_guest_ruleset_name_one_landlock_abi() {
-    assert_eq!(
-        afr_engine_firecracker::LANDLOCK_ABI,
-        afg_confine::LANDLOCK_ABI
-    );
-}
-
 #[test]
 fn only_the_runner_binary_and_e2e_name_an_engine_crate() {
     let violations = engine_edges(&Workspace::load());

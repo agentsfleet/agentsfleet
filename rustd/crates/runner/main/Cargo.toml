@@ -60,8 +60,8 @@ guffbolt.workspace = true
 afr_supervisor.workspace = true
 # The seam `run` serves runs through, whichever engine it built.
 afr_engine.workspace = true
-# Our Firecracker microVM engine, which also reads the Landlock and seccomp
-# facts `probe` reports.
+# Our Firecracker microVM engine, which also reads the KVM fact `probe`
+# reports.
 afr_engine_firecracker.workspace = true
 # The cgroup root the service manager delegated, and the toolbox a deploy
 # staged: what Firecracker is booted over. With the egress tables, the
@@ -94,11 +94,9 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 # The run entry's storage home.
 tempfile.workspace = true
-# A real guest agent served on a scratch socket, the client a run reaches it
-# through, and the confinement the kernel lane reads back: dev-dependencies
-# only, which the layer rule allows.
+# A real guest agent served on a scratch socket, and the client a run
+# reaches it through: dev-dependencies only, which the layer rule allows.
 afg_agent.workspace = true
-afg_confine.workspace = true
 afr_guest_client.workspace = true
 # `MapEnv`, so the log-level fallback is tested without the process environment.
 af_core = { workspace = true, features = ["test-util"] }
@@ -141,8 +139,7 @@ rustix.workspace = true
 bytes.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-# The system-call numbers and errno values the lane's confinement and
-# delegation trials read back.
+# The errno values the lane's egress and delegation trials read back.
 libc.workspace = true
 # The egress far host, killed-run leftovers and host objects the kernel lane
 # proves egress against.

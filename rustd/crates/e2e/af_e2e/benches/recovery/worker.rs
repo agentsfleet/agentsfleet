@@ -80,8 +80,6 @@ pub(super) async fn run(address: SocketAddr, root: &Path) -> Checked {
 /// builds no sandbox, so no fact the host could report changes what it builds.
 fn stated_host() -> afr_engine::HostProbe {
     afr_engine::HostProbe {
-        landlock: true,
-        seccomp: true,
         cgroup_controllers: afr_engine::REQUIRED_CONTROLLERS.map(str::to_owned).to_vec(),
         kvm: af_wire::runner::Kvm::Absent,
         toolbox_filesystem: true,

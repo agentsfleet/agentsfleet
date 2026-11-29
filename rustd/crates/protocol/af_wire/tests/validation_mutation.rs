@@ -68,7 +68,7 @@ impl Seeded {
 /// nearly right reaches deep and is where a parser actually breaks.
 const SEED_CORPUS: [&str; 4] = [
     r#"{"message":"restart","operation_id":"op_1"}"#,
-    r#"{"name":"landlock","ok":true,"detail":"applied"}"#,
+    r#"{"name":"kvm","ok":true,"detail":"usable"}"#,
     r#"{"checks":[{"name":"a","ok":true,"detail":"d"}],"all_ok":true,"sandbox_tier":"t","network_policy":"n"}"#,
     r#"{"input_tokens":1,"cached_input_tokens":0,"output_tokens":0}"#,
 ];

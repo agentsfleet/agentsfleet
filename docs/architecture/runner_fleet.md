@@ -93,9 +93,9 @@ Policy flows down. Sandbox tier, network policy, registry allowlist, worker coun
 
 An operator changes them with `agentsfleet platform runners update --policy`. Every heartbeat reply carries the current policy, so a change reaches the host within one beat.
 
-Capability flows up. At boot the runner probes Landlock, seccomp, its delegated control groups (cgroups), `/dev/kvm`, the toolbox filesystem and egress enforcement.
+Capability flows up. At boot the runner probes its delegated control groups (cgroups), `/dev/kvm`, the toolbox filesystem and egress enforcement.
 
-Every heartbeat carries a capability report that names what builds the host's sandboxes ([report](../../rustd/crates/protocol/af_wire/src/runner/capability.rs)). The daemon compares it with the assigned tier and writes `degraded_reason` when the host falls short ([reconcile](../../rustd/crates/daemon/afd_runner/src/reconcile.rs)).
+Every heartbeat carries a capability report that names what builds the host's sandboxes ([report](../../rustd/crates/protocol/af_wire/src/runner/capability.rs)). The daemon writes `degraded_reason` on a host that has never sent one ([reconcile](../../rustd/crates/daemon/afd_runner/src/reconcile.rs)).
 
 | Field | Values |
 |---|---|
@@ -108,7 +108,7 @@ Every heartbeat carries a capability report that names what builds the host's sa
 
 A `hardware_vm` report proves file system isolation, system-call filtering, resource limits and process containment, because the guest kernel is the wall. The daemon asks the host for no Linux mechanism by name.
 
-The runner's self-test states each probed fact as a named check ([self-test](../../rustd/crates/runner/afr_supervisor/src/capability/mod.rs)). The checks are `landlock`, `seccomp`, `cgroup_controllers`, `toolbox_filesystem`, `kvm` for a `hardware_vm` engine only, and `workspace_direct_io` when the probe had a state directory.
+The runner's self-test states each probed fact as a named check ([self-test](../../rustd/crates/runner/afr_supervisor/src/capability/mod.rs)). The checks are `cgroup_controllers`, `kvm`, `nftables` and `toolbox_filesystem`, and `workspace_direct_io` when the probe had a state directory.
 
 `agentsfleet-runner probe` prints the capability report and every check as JSON ([probe](../../rustd/crates/runner/main/src/probe.rs)). It exits zero only when Firecracker's boot would admit the host. That boot needs a usable Kernel-based Virtual Machine (KVM) device, the toolbox filesystem and every required controller.
 
@@ -120,7 +120,7 @@ The daemon keeps the latest value of each on the runner row, and `agentsfleet pl
 
 The check fails closed on both sides. The daemon issues nothing to a degraded or unreadable row, and a runner with no readable policy takes no work.
 
-A policy change re-checks the stored report inside the same request. A tightening the host cannot meet degrades the row at once; runs already issued finish under their old policy.
+A policy change re-reads the stored report inside the same request, so a row with none stays degraded. Runs already issued finish under their old policy.
 
 The heartbeat interval travels in the welcome, never in the heartbeat reply. A changed interval reaches a host when it reconnects.
 
@@ -128,13 +128,13 @@ A runner whose durable-task switch is off takes no new durable run. It is never 
 
 ### Sandbox tiers
 
-The tier is an assigned attribute that sets what the daemon demands of the capability report ([runner types](../../rustd/crates/protocol/af_wire/src/runner/mod.rs)).
+The tier is an assigned attribute that names the engine a runner's sandboxes are built by ([runner types](../../rustd/crates/protocol/af_wire/src/runner/mod.rs)).
 
-| `sandbox_tier` | Where | What the daemon demands |
+| `sandbox_tier` | Where | What its report names |
 |---|---|---|
-| `firecracker` | A Linux host with a usable KVM device | A report naming `engine: firecracker` with `isolation: hardware_vm` |
+| `firecracker` | A Linux host with a usable KVM device | `engine: firecracker` with `isolation: hardware_vm` |
 
-A `firecracker` runner that has never reported reads degraded as `no capability report`. One whose report names another wall reads degraded as `the runner's engine is not its tier's`.
+A runner that has never reported reads degraded as `no capability report`. Its first report clears that: one engine and one wall exist, so a report can name no other.
 
 The tier never picks the engine; the runner's build and its `--engine` flag do ([runner runtime](runner_execution.md#sandbox-engines)). Network reach is the separate [egress policy](runner_execution.md#network-egress). On a Mac the runner runs inside a Linux virtual machine.
 

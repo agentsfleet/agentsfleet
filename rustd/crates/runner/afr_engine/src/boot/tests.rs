@@ -91,8 +91,6 @@ impl Backend for TestBackend {
             .open(&control)?
             .write_all(b"+cpu +memory")?;
         Ok(HostProbe {
-            landlock: false,
-            seccomp: false,
             cgroup_controllers: fs::read_to_string(control)?
                 .split_whitespace()
                 .map(str::to_owned)

@@ -134,7 +134,6 @@ pub const TRIALS: &[Trial] = trials![
     "test_a_sandbox_enforces_what_its_engine_granted" => files::grant_is_stated,
     "test_a_command_streams_its_output_and_exit_code" => files::streams_and_exit_code,
     "test_files_cross_by_import_and_export" => files::import_then_export,
-    "test_landlock_denies_write_outside_workspace" => walls::writes_stay_in_the_workspace,
     "test_full_tmp_answers_enospc" => walls::full_tmp_answers_enospc,
     "test_full_shared_memory_spares_the_tenant" => walls::full_shared_memory_spares_the_tenant,
     "test_sandbox_has_no_network" => network::isolated_reaches_nothing,

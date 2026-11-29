@@ -20,8 +20,8 @@ af_core.workspace = true
 af_cgroup.workspace = true
 # What the guest kernel's command line says, and the vsock port and user.
 af_guest_wire.workspace = true
-# The agent every microVM serves, and the confinement every tenant process
-# puts on itself.
+# The agent every microVM serves, and the inner environment every tenant
+# process runs in.
 afg_agent.workspace = true
 afg_confine.workspace = true
 # The listener seam a test drives without a vsock device.

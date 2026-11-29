@@ -44,10 +44,11 @@ impl Workspace {
     ///
     /// Checked through the handle, then named by path for the process to
     /// change into, so a process already inside the sandbox could swap the
-    /// directory for a link between the two. The sandbox's own mounts and its
-    /// Landlock rules are the wall that move would meet; changing directory
-    /// through the open handle instead would take `unsafe` code in the child
-    /// between fork and exec, which this crate does not carry.
+    /// directory for a link between the two. The sandbox's own mounts are
+    /// the wall that move would meet: the process starts where the link
+    /// leads, a directory it could have changed into itself. Changing
+    /// directory through the open handle instead would take `unsafe` code in
+    /// the child between fork and exec, which this crate does not carry.
     pub(super) fn directory(&self, path: Option<&str>) -> Result<PathBuf> {
         let inside = path.map_or(Ok(Path::new(CURRENT_DIRECTORY)), |path| self.inside(path))?;
         self.dir.open_dir(inside).map_err(confined)?;

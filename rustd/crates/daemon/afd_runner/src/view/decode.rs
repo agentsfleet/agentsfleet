@@ -274,8 +274,8 @@ mod tests {
     fn a_self_test_passes_only_when_every_stored_check_did() {
         let tier = || Some("firecracker".to_owned());
         let network = || Some("deny_all_egress".to_owned());
-        let passed = r#"[{"name":"landlock","ok":true,"detail":""}]"#;
-        let failed = r#"[{"name":"landlock","ok":true,"detail":""},{"name":"seccomp","ok":false,"detail":"absent"}]"#;
+        let passed = r#"[{"name":"kvm","ok":true,"detail":""}]"#;
+        let failed = r#"[{"name":"kvm","ok":true,"detail":""},{"name":"nftables","ok":false,"detail":"absent"}]"#;
 
         let passed = selftest(Some(passed.to_owned()), tier(), network());
         let failed = selftest(Some(failed.to_owned()), tier(), network());

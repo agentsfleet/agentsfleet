@@ -22,8 +22,9 @@ fn entry(word: &str) -> Output {
         .expect("the runner binary starts")
 }
 
-/// The checks Firecracker's boot admission refuses a host on.
-const ADMITTING: [&str; 4] = [
+/// The checks `probe` states, in order: Firecracker's boot admission refuses
+/// a host on each.
+const CHECKS: [&str; 4] = [
     "cgroup_controllers",
     "kvm",
     "nftables",
@@ -40,21 +41,16 @@ fn probe_answers_with_the_report_and_every_check() {
     let answer: serde_json::Value =
         serde_json::from_slice(&probed.stdout).expect("probe prints JSON");
     let checks = answer["checks"].as_array().expect("probe names its checks");
-    assert_eq!(checks.len(), 6, "{answer}");
-    for relied_on in ["kvm", "nftables"] {
-        assert!(
-            checks.iter().any(|check| check["name"] == relied_on),
-            "{answer}"
-        );
-    }
+    let names: Vec<&str> = checks
+        .iter()
+        .filter_map(|check| check["name"].as_str())
+        .collect();
+    assert_eq!(names, CHECKS, "{answer}");
     assert_eq!(
         answer["capability_report"]["engine"], "firecracker",
         "{answer}"
     );
-    let admitted = checks
-        .iter()
-        .filter(|check| ADMITTING.iter().any(|name| check["name"] == *name))
-        .all(|check| check["ok"] == true);
+    let admitted = checks.iter().all(|check| check["ok"] == true);
     assert_eq!(probed.status.success(), admitted, "{answer}");
 }
 

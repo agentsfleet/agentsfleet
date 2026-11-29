@@ -1017,19 +1017,15 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 # type (`af_core::json::strict_object_from_slice`).
 serde_ignored = { version = "0.1.14", default-features = false }
 # The runner's kernel surface, Linux only: safe system calls for process
-# groups, signals, `no_new_privs` and mounts; Landlock rulesets; a seccomp
-# program compiled to classic BPF in Rust, the library Firecracker ships.
+# groups, signals, namespaces and mounts.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "mount", "process", "thread"] }
-landlock = { version = "0.4.8", default-features = false }
-seccompiler = { version = "0.5.0", default-features = false }
 # The JSON-RPC 2.0 envelope the guest agent's link rides — request, response,
 # notification and error object — rather than a hand-written copy of the spec.
 jsonrpsee-types = { version = "0.26.2", default-features = false }
 # Scratch directories and atomically persisted files: the report spool and
 # every test that needs a real filesystem.
 tempfile = { version = "3.27.0", default-features = false }
-# The system-call numbers the sandbox's seccomp program refuses; rustix exposes
-# the calls, not their numbers.
+# The kernel's own numbers and the system calls rustix has no wrapper for.
 # tokio-quiche 0.23.0 and quiche 0.30.1 still cap this below 0.2.190; retain the published
 # transport. parking_lot 0.13 waits on the same cap: its parking_lot_core 0.10 needs 0.2.191.
 # gix 0.91 waits on it too: its gix-hashtable 0.19 takes parking_lot 0.13.

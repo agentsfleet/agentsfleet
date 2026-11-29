@@ -4,8 +4,8 @@
 //! which Firecracker writes to its own standard output; the agent's error
 //! stream is that console too. Each line is logged as `sandbox_console`,
 //! naming the sandbox, through the runner's own logging and export, so a
-//! guest that never answers says why. The tenant cannot write to it: its
-//! confinement grants no console device (`afg_confine::WRITABLE_DEVICES`).
+//! guest that never answers says why. The tenant cannot write to it: the
+//! guest's console devices are user 0's, and a tenant process is not.
 //!
 //! One reader task per pipe, which ends when the pipe closes: the monitor
 //! exited. It reads as fast as the monitor writes, so the guest's console

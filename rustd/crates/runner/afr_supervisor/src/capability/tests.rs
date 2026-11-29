@@ -14,8 +14,6 @@ const MICROVM: Capabilities = Capabilities {
 
 fn probe(kvm: Kvm, toolbox_filesystem: bool) -> HostProbe {
     HostProbe {
-        landlock: true,
-        seccomp: true,
         cgroup_controllers: vec!["cpu".to_owned(), "memory".to_owned()],
         kvm,
         toolbox_filesystem,
@@ -36,19 +34,16 @@ fn check(report: &af_wire::runner::SelftestReport<'_>, name: &str) -> (bool, Str
 fn test_capability_report_states_kvm_and_toolbox_fs() {
     let usable = selftest(
         &probe(Kvm::Usable, true),
-        &MICROVM,
         SandboxTier::Firecracker,
         NetworkPolicy::AllowAll,
     );
     let denied = selftest(
         &probe(Kvm::Denied, true),
-        &MICROVM,
         SandboxTier::Firecracker,
         NetworkPolicy::AllowAll,
     );
     let absent = selftest(
         &probe(Kvm::Absent, false),
-        &MICROVM,
         SandboxTier::Firecracker,
         NetworkPolicy::DenyAllEgress,
     );
@@ -79,8 +74,6 @@ fn test_capability_report_states_kvm_and_toolbox_fs() {
 #[test]
 fn every_missing_mechanism_fails_its_own_check() {
     let bare = HostProbe {
-        landlock: false,
-        seccomp: false,
         cgroup_controllers: vec!["cpu".to_owned()],
         kvm: Kvm::Absent,
         toolbox_filesystem: false,
@@ -88,12 +81,7 @@ fn every_missing_mechanism_fails_its_own_check() {
         egress: false,
     };
 
-    let report = selftest(
-        &bare,
-        &MICROVM,
-        SandboxTier::Firecracker,
-        NetworkPolicy::AllowAll,
-    );
+    let report = selftest(&bare, SandboxTier::Firecracker, NetworkPolicy::AllowAll);
 
     assert!(report.checks.iter().all(|check| !check.ok));
     assert!(
@@ -138,8 +126,6 @@ fn the_probe_answer_is_the_report_plus_every_check() {
     assert_eq!(
         names,
         [
-            "landlock",
-            "seccomp",
             "cgroup_controllers",
             "kvm",
             "nftables",
@@ -162,7 +148,7 @@ fn a_host_denied_its_kvm_device_fails_on_the_kvm_check_alone() {
     let tier = SandboxTier::Firecracker;
     let network = NetworkPolicy::AllowAll;
 
-    let microvm = selftest(&probe(Kvm::Denied, true), &MICROVM, tier, network);
+    let microvm = selftest(&probe(Kvm::Denied, true), tier, network);
 
     assert!(!microvm.all_ok);
     let failing: Vec<_> = microvm
@@ -184,12 +170,7 @@ fn test_direct_io_check_follows_the_probe() {
             egress: false,
             ..probe(Kvm::Usable, true)
         };
-        selftest(
-            &probe,
-            &MICROVM,
-            SandboxTier::Firecracker,
-            NetworkPolicy::AllowAll,
-        )
+        selftest(&probe, SandboxTier::Firecracker, NetworkPolicy::AllowAll)
     };
 
     let unnamed = stated(None);
@@ -240,12 +221,7 @@ fn the_cgroup_check_asks_for_the_processor_and_memory_controllers_alone() {
             cgroup_controllers: controllers.iter().map(|&name| name.to_owned()).collect(),
             ..probe(Kvm::Usable, true)
         };
-        let report = selftest(
-            &host,
-            &MICROVM,
-            SandboxTier::Firecracker,
-            NetworkPolicy::AllowAll,
-        );
+        let report = selftest(&host, SandboxTier::Firecracker, NetworkPolicy::AllowAll);
         check(&report, "cgroup_controllers")
     };
 

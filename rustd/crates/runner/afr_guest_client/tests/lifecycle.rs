@@ -82,7 +82,7 @@ async fn a_second_agent_on_a_bound_socket_is_refused() {
 fn a_socket_is_bound_with_no_runtime_and_served_once_one_runs() {
     let (_scratch, socket, root) = scratch();
 
-    // Bound outside any runtime, as the sandbox binds before it hardens.
+    // Bound outside any runtime: binding needs none.
     let listener = afg_agent::bind(&socket).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -151,8 +151,10 @@ impl Runners {
             Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
         };
         let report = capability(row.capability_report_json.as_deref());
-        let assigned = row.assignment.decode()?;
-        let verdict = reconcile(&assigned, report.as_ref());
+        // A stored assignment outside its wire enums fails here, before a
+        // verdict is answered for it.
+        row.assignment.decode()?;
+        let verdict = reconcile(report.as_ref());
         Ok(Decision::Allowed(Beat {
             assignment: row.assignment,
             verdict,
@@ -175,8 +177,10 @@ impl Runners {
         let incoming = bounded_report(beat);
         let host = host::HostColumns::of(self.refused_facts(), runner, beat.host);
         let stored = capability(row.capability_report_json.as_deref());
-        let assigned = row.assignment.decode()?;
-        let verdict = reconcile(&assigned, incoming.or(stored.as_ref()));
+        // Decoded before any write: a stored assignment outside its wire
+        // enums fails the beat before its verdict or liveness is recorded.
+        row.assignment.decode()?;
+        let verdict = reconcile(incoming.or(stored.as_ref()));
 
         verdict::persist(
             connection,
