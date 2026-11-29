@@ -66,9 +66,40 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
     )]
 
-    use afr_engine::{Cap, Limits};
+    use af_wire::runner::{Isolation, SandboxEngine};
+    use afr_engine::{Cap, Capabilities, Limits, ParkMode, ResourceFacts};
 
-    use super::{MAX_CPU_MILLIS, grant, memory_mib, vcpus};
+    use super::{CAPABILITIES, MAX_CPU_MILLIS, grant, memory_mib, vcpus};
+
+    /// The engine states every fact a heartbeat reports and a park reads: a
+    /// hardware VM that parks only by stopping, offers snapshots and enforces
+    /// each cap. A park by pausing, outside its table, is refused naming
+    /// `park`.
+    #[test]
+    fn test_the_engine_states_a_hardware_vm_that_stops_to_park_and_enforces_every_cap() {
+        // pin test: the literal is what the engine states
+        assert_eq!(
+            CAPABILITIES,
+            Capabilities {
+                engine: SandboxEngine::Firecracker,
+                isolation: Isolation::HardwareVm,
+                parks: &[ParkMode::Stop],
+                snapshots: true,
+                resources: ResourceFacts {
+                    memory: Cap::Enforced,
+                    cpu: Cap::Enforced,
+                    pids: Cap::Enforced,
+                    disk: Cap::Enforced,
+                },
+            }
+        );
+
+        CAPABILITIES.require_park(ParkMode::Stop).unwrap();
+        let paused = CAPABILITIES.require_park(ParkMode::Pause).unwrap_err();
+
+        assert_eq!(paused.unsupported_operation(), Some("park"));
+        assert_eq!(paused.detail(), "the firecracker engine cannot park");
+    }
 
     #[test]
     fn test_a_grant_rounds_up_to_whole_vcpus_and_mebibytes() {

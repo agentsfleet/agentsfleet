@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_guest_wire::Sizes;
+use af_wire::runner::{Isolation, SandboxEngine};
 use afr_cgroup::RunCgroup;
-use afr_engine::Limits;
+use afr_engine::{Engine as _, Environment, Limits, Root};
 use afr_image::{HostTools, Toolbox};
 
 use super::{FirecrackerConfig, FirecrackerEngine};
@@ -20,6 +21,9 @@ use crate::config::{
 
 /// A sandbox the first engine would be running: a directory its identifier names.
 const LIVE: &str = "0198f0c2-7a3e-7c1d-9b2e-000000000001";
+/// What a guest's initial file system holds, and the SHA-256 that names it.
+const INITRD: &[u8] = b"an initial file system";
+const INITRD_SHA256: &str = "171dbd505f3d85a7e919a45c702a2619a181e1254ce183a5785223e47535230a";
 
 /// The engine's tuning as a runner's file sets it by default.
 fn tuning() -> FirecrackerTuning {
@@ -35,6 +39,57 @@ fn tuning() -> FirecrackerTuning {
         monitor_overhead_bytes: MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: WRITE_CACHE_BYTES,
     }
+}
+
+/// An engine states what it is and where its guests run before it builds
+/// one: a hardware VM, rooted on the verified toolbox its digest names and
+/// served by the guest agent its initial file system's digest names.
+#[tokio::test]
+async fn the_engine_states_a_hardware_vm_rooted_on_the_toolbox_its_digest_names() {
+    let root = tempfile::tempdir().unwrap();
+    let initrd = root.path().join("guest.cpio");
+    fs::write(&initrd, INITRD).unwrap();
+    let binaries = Binaries {
+        initrd,
+        ..Binaries::default()
+    };
+    let engine = FirecrackerEngine::new(FirecrackerConfig {
+        tuning: FirecrackerTuning {
+            binaries,
+            ..tuning()
+        },
+        toolbox: Arc::new(Toolbox::at(
+            root.path().join("toolbox"),
+            "digest".to_owned(),
+        )),
+        cgroup_root: root.path().join("cgroup"),
+        state_dir: root.path().join("runs"),
+        tools: HostTools::default(),
+    })
+    .unwrap();
+
+    let stated = engine.capabilities();
+    let environment = engine.environment().await.unwrap();
+
+    assert_eq!(
+        (stated.engine, stated.isolation),
+        (SandboxEngine::Firecracker, Isolation::HardwareVm)
+    );
+    assert_eq!(
+        environment,
+        Environment {
+            engine: SandboxEngine::Firecracker,
+            root: Root::Toolbox {
+                digest: "digest".into()
+            },
+            guest_agent: Some(INITRD_SHA256.into()),
+        }
+    );
+    assert_eq!(
+        environment.root.toolbox(),
+        Some("digest"),
+        "the root a checkpoint records"
+    );
 }
 
 /// A second runner started over a serving one's state directory is refused
