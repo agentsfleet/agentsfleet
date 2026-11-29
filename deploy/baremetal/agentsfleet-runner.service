@@ -124,7 +124,7 @@ ProtectSystem=strict
 # a writable host-wide cgroup mount. The host probe requires `cpu` and `memory`
 # (`afr_engine::REQUIRED_CONTROLLERS`): a monitor's cgroup caps its guest's
 # memory and processors, and nothing else is written through it.
-Delegate=cpu io memory pids
+Delegate=cpu memory
 DelegateSubgroup=runner
 IOAccounting=yes
 MemoryAccounting=yes
