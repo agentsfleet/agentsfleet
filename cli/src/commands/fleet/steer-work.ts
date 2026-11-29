@@ -9,14 +9,14 @@ import { renderRepository } from "./tasks.ts";
 
 /** Read the admitted turn's saved task identities without sending more work. */
 export function readSteeredWork(workspace: string, fleet: string, turn: string,
-  token: Redacted.Redacted<string>, signal?: AbortSignal) {
+  token: Redacted.Redacted<string>, signal?: AbortSignal, savedTurn?: Record<string, unknown>) {
   return Effect.gen(function* () {
     const output = yield* Output;
     if (output.format !== OUTPUT_FORMAT.text || signal?.aborted) return;
     const http = yield* HttpClient;
     const read = Effect.gen(function* () {
-      const saved = yield* http.request<unknown>({path: wsFleetTurnPath(workspace, fleet, turn), token, signal,
-        timeoutMs: 5000});
+      const saved = savedTurn ?? (yield* http.request<unknown>({path: wsFleetTurnPath(workspace, fleet, turn), token, signal,
+        timeoutMs: 5000}));
       if (!isRecord(saved) || saved["turn_id"] !== turn) return;
       const history = saved["durable_task_activity"];
       if (!isRecord(history) || !Array.isArray(history["items"])) return;

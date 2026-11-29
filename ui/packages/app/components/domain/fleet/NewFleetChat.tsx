@@ -1,7 +1,6 @@
 "use client";
 
 import type { ThreadMessage } from "@assistant-ui/react";
-import type { WorkspaceModel } from "@/lib/api/workspace-models";
 import { useEffect, useMemo, useState } from "react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 import { GitPullRequestIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
@@ -11,6 +10,7 @@ import { runtimeModelLabel } from "@/lib/api/workspace-models";
 import { ChatThread } from "../shared/chat/ChatThread";
 import { SteerComposer } from "../conversation/composer/SteerComposer";
 import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelContext";
+import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { PreviewAttachmentAdapter } from "@/lib/api/preview-attachment-adapter";
 
@@ -19,14 +19,14 @@ const NO_MESSAGES: readonly ThreadMessage[] = [];
 const ignore = (): void => undefined;
 
 /** New fleet: the first message creates the fleet and its first turn, then the page becomes that fleet's chat. */
-export function NewFleetChat({workspace, models}: {workspace: string; models: readonly WorkspaceModel[]}) {
+export function NewFleetChat({workspace}: {workspace: string}) {
+  const {models, loading, error, open} = useNewFleetModels(workspace);
   const [modelOverride, setModelOverride] = useState<string | null>(null);
-  const model = modelOverride ?? models.find(choice => choice.is_default && choice.eligibility.runtime)?.ref ?? null;
-  const creation = useFleetCreation(workspace, model);
+  const creation = useFleetCreation(workspace, modelOverride);
   const choice = useMemo<FleetModelChoice>(() => ({
-    models, selected: model, label: model === null ? "Choose model" : runtimeModelLabel(models, model),
-    changing: false, error: null, select: setModelOverride,
-  }), [models, model]);
+    models, selected: modelOverride, label: modelOverride === null ? "Choose model" : runtimeModelLabel(models, modelOverride),
+    changing: false, loading, error, open, select: setModelOverride,
+  }), [models, modelOverride, loading, error, open]);
   const attachments = useMemo(() => new PreviewAttachmentAdapter(workspace, null, null), [workspace]);
   useEffect(() => {attachments.connect(); return () => attachments.dispose();}, [attachments]);
   const adapter = useMemo(() => ({messages: NO_MESSAGES, isRunning: creation.creating, onNew: creation.onNew, adapters: {attachments}}),

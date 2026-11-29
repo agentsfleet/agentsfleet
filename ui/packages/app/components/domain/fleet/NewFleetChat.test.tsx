@@ -8,6 +8,7 @@ import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { NewFleetChat } from "./NewFleetChat";
 import { useFleetCreation } from "./useFleetCreation";
+import { useNewFleetModels } from "./use-new-fleet-models";
 
 const navigation = vi.hoisted(() => ({replace: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => navigation, usePathname: () => "/w/workspace/fleets/new"}));
@@ -18,16 +19,25 @@ vi.mock("@/lib/streaming/operation-id", async original => {
 });
 
 const CREATE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
+const MODEL_LIST = `/live/v1/workspaces/${WORKSPACE}/models`;
 const DEFAULT_MODEL = {...MODEL, ref: "platform-default", label: "Default runtime model", is_default: true};
 const MESSAGE = "Watch checkout errors and tell me when the null-cart bug comes back 🦉";
 const CREATED = () => response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID, disposition: "queued"}, replayed: false}, 201);
 const REFUSED = () => response({user_message: "No model is available to this workspace. Choose one in Models.", error_code: "UZ-SETUP-008"}, 409);
+let models: readonly WorkspaceModel[];
+let modelReads: string[];
+let modelAnswers: (() => Response | Promise<Response>)[];
 let answers: (() => Response | Promise<Response>)[];
 let posts: {message: string; operation_id: string; model_ref?: string}[];
 
 beforeEach(() => {
+  models = [MODEL, DEFAULT_MODEL]; modelReads = []; modelAnswers = [];
   answers = []; posts = []; mint.fail = false; navigation.replace.mockReset();
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
+    if (path === MODEL_LIST && init.method === "GET") {
+      modelReads.push(path);
+      return modelAnswers.shift()?.() ?? response({items: models, next_cursor: null}, 200);
+    }
     if (path !== CREATE || init.method !== "POST") return response({}, 599);
     if (typeof init.body === "string") posts.push(JSON.parse(init.body));
     const next = answers.shift();
@@ -36,8 +46,8 @@ beforeEach(() => {
 });
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
-function mount(models: readonly WorkspaceModel[] = [MODEL, DEFAULT_MODEL]) {
-  return render(<TooltipProvider><NewFleetChat workspace={WORKSPACE} models={models} /></TooltipProvider>);
+function mount() {
+  return render(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
 }
 function composer(): HTMLTextAreaElement {return screen.getByRole("textbox", {name: "What would you like your fleet to do?"});}
 async function send(text: string) {
@@ -46,19 +56,21 @@ async function send(text: string) {
 }
 
 describe("New fleet", () => {
-  it("preselects the workspace default by name and sends it with the first message", async () => {
+  it("sends with the workspace default without reading the model list", async () => {
     mount();
     expect(screen.getByRole("heading", {name: "New fleet"})).toBeTruthy();
-    expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toBe(DEFAULT_MODEL.label);
+    expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toBe("Choose model");
+    expect(modelReads).toEqual([]);
     await send(MESSAGE);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(`/w/${WORKSPACE}/fleets/${FLEET_ID}`));
-    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: DEFAULT_MODEL.ref}]);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
+    expect(modelReads).toEqual([]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a refused create returns its text to the composer", async () => {
     answers.push(REFUSED);
-    mount([{...DEFAULT_MODEL, eligibility: {runtime: false}}, MODEL]);
+    mount();
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toBe("Choose model");
     await send(MESSAGE);
     const reason = await screen.findByText("No model is available to this workspace. Choose one in Models.");
@@ -85,7 +97,7 @@ describe("New fleet", () => {
     await send(MESSAGE);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
     expect(posts).toHaveLength(2);
-    expect(posts[0]?.model_ref).toBe(DEFAULT_MODEL.ref);
+    expect(posts[0]?.model_ref).toBeUndefined();
     expect(posts[1]).toEqual(posts[0]);
   });
 
@@ -114,8 +126,10 @@ describe("New fleet", () => {
     const held = Promise.withResolvers<Response>();
     answers.push(() => held.promise);
     mount();
-    expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(DEFAULT_MODEL.label);
+    expect(modelReads).toEqual([]);
     fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
+    expect(await screen.findByRole("option", {name: DEFAULT_MODEL.label})).toBeTruthy();
+    expect(modelReads).toEqual([MODEL_LIST]);
     fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(MODEL.label);
     await send(MESSAGE);
@@ -124,6 +138,15 @@ describe("New fleet", () => {
     await act(async () => held.resolve(CREATED()));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
     expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: MODEL.ref}]);
+  });
+
+  it("sends an explicitly chosen default as the selected model", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
+    fireEvent.click(await screen.findByRole("option", {name: DEFAULT_MODEL.label}));
+    await send(MESSAGE);
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: DEFAULT_MODEL.ref}]);
   });
 
   it("puts a starter's words in the composer without sending them", async () => {
@@ -202,5 +225,35 @@ describe("the creation owner", () => {
     held.resolve(CREATED());
     await expect(sending).rejects.toThrow();
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("New fleet model catalogue", () => {
+  it("coalesces repeated opens and retries a failed catalogue read", async () => {
+    const held = Promise.withResolvers<Response>();
+    modelAnswers.push(() => held.promise);
+    const {result} = renderHook(() => useNewFleetModels(WORKSPACE));
+    act(() => {result.current.open(); result.current.open();});
+    expect(result.current.loading).toBe(true);
+    expect(modelReads).toEqual([MODEL_LIST]);
+    await act(async () => held.resolve(response({user_message: "Try again."}, 503)));
+    expect(result.current.error).toBe("Try again.");
+    await act(async () => result.current.open());
+    expect(result.current.models).toEqual(models);
+    expect(result.current.error).toBeNull();
+    act(() => result.current.open());
+    expect(modelReads).toEqual([MODEL_LIST, MODEL_LIST]);
+  });
+
+  it("cancels the catalogue request when the composer unmounts", async () => {
+    const held = Promise.withResolvers<Response>();
+    modelAnswers.push(() => held.promise);
+    const {result, unmount} = renderHook(() => useNewFleetModels(WORKSPACE));
+    act(() => result.current.open());
+    const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => held.resolve(response({items: models, next_cursor: null})));
   });
 });
