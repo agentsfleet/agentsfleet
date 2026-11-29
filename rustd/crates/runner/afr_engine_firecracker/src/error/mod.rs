@@ -115,16 +115,6 @@ impl Error {
     pub const fn code(&self) -> ErrorCode {
         error_code::INTERNAL_OPERATION_FAILED
     }
-
-    /// The image whose lock refused an attach, when that is the failure.
-    #[must_use]
-    pub fn held_image(&self) -> Option<&std::path::Path> {
-        if let ErrorKind::ImageHeld { image } = self.kind() {
-            Some(image)
-        } else {
-            None
-        }
-    }
 }
 
 impl afr_engine::EngineFailure for Error {

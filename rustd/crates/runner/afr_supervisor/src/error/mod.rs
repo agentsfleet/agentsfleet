@@ -150,7 +150,7 @@ pub(crate) enum ErrorKind {
         source: reqwest::Error,
     },
 
-    /// A physical checkpoint transfer failed; a PUT still requires native readback.
+    /// A physical checkpoint transfer failed.
     #[error("checkpoint {operation} did not complete")]
     CheckpointTransfer {
         operation: &'static str,

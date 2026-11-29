@@ -39,7 +39,7 @@ pub use self::files::{
     DirEntry, EntryKind, FileContent, Imported, Listing, MAX_LIST_ENTRIES, MAX_LISTING_BYTES,
 };
 pub use self::output::{Chunk, EDGE_BYTES, Stream};
-pub use self::protocol::{MAX_READ_BYTES, READ_CHUNK_BYTES, TRANSFER_CHUNK_BYTES};
+pub use self::protocol::{MAX_READ_BYTES, READ_CHUNK_BYTES};
 pub use self::search::{Found, Hit, Pattern, Search};
 pub use self::sizes::Sizes;
 pub use self::stream::AgentStream;

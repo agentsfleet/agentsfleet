@@ -203,22 +203,6 @@ pub(crate) fn durable_task_dependencies(
     }
 }
 
-/// Seals raw provider signing bytes under the key and associated data the router reads.
-/// The workspace secret API accepts objects; raw Svix fixtures must keep that API's key private.
-pub(crate) fn raw_secret_envelope(
-    workspace: &Uuid7,
-    name: &str,
-    plaintext: &[u8],
-) -> af_crypto::envelope::Envelope {
-    af_crypto::envelope::Sealer::new()
-        .seal(
-            &Kek::from_bytes(FIXTURE_KEK),
-            &af_crypto::aad::Aad::new(workspace.as_str(), name),
-            plaintext,
-        )
-        .expect("seal owned raw signing fixture with the router's vault key")
-}
-
 /// The production ingress over `database`, for a suite that drives one of its
 /// reads directly rather than through a delivery.
 ///

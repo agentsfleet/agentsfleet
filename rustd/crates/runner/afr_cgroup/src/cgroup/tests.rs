@@ -60,7 +60,7 @@ fn test_run_cgroup_writes_every_limit() {
 fn test_a_run_cgroup_splits_into_a_sandbox_leaf_and_a_smaller_tenant_leaf() {
     let root = tempfile::tempdir().unwrap();
 
-    let made = RunCgroup::create(root.path(), "run-9", &LIMITS, ROOM).unwrap();
+    RunCgroup::create(root.path(), "run-9", &LIMITS, ROOM).unwrap();
 
     let dir = root.path().join("run-9");
     assert_eq!(
@@ -74,8 +74,6 @@ fn test_a_run_cgroup_splits_into_a_sandbox_leaf_and_a_smaller_tenant_leaf() {
         (LIMITS.memory_bytes - ROOM.reserve_bytes).to_string(),
         "the tenant runs out before the sandbox"
     );
-    assert_eq!(made.tenant_procs(), tenant.join("cgroup.procs"));
-    assert_eq!(made.tenant_events(), tenant.join("memory.events"));
 }
 
 /// Without a throttle, a tenant writing past its disk fills its leaf with
@@ -185,16 +183,6 @@ fn test_swap_is_zeroed_where_the_kernel_accounts_it() {
 }
 
 #[test]
-fn test_io_is_limited_on_the_workspace_device() {
-    let root = tempfile::tempdir().unwrap();
-    let (made, dir) = plain(root.path(), "run-3");
-
-    made.limit_io((7, 3), 1_024).unwrap();
-    // pin test: literal is the contract
-    assert_eq!(read(&dir, "io.max"), "7:3 rbps=1024 wbps=1024");
-}
-
-#[test]
 fn test_a_cgroup_under_a_missing_root_is_refused() {
     let root = tempfile::tempdir().unwrap();
 
@@ -246,105 +234,4 @@ fn test_kill_writes_one_and_remove_names_the_cgroup_that_stayed() {
 
     assert!(left.to_string().contains("run-8"), "{left}");
     assert!(left.to_string().contains("could not be removed"), "{left}");
-}
-
-/// Both leaves stop together because the freezer is the run cgroup's own:
-/// it writes the request and reads the settled state beside the leaves,
-/// never inside one.
-#[test]
-fn test_the_freezer_acts_on_the_run_cgroup_itself() {
-    let root = tempfile::tempdir().unwrap();
-    let (made, dir) = plain(root.path(), "run-14");
-    fs::write(dir.join("cgroup.events"), "populated 1\nfrozen 1\n").unwrap();
-
-    let freezer = made.freezer();
-    freezer.freeze().unwrap();
-
-    assert_eq!(read(&dir, "cgroup.freeze"), "1");
-    assert!(freezer.is_frozen().unwrap());
-}
-
-/// The events file a tree reads as it empties, and while a process lives.
-const EMPTIED: &str = "populated 0\nfrozen 0\n";
-const LIVING: &str = "populated 1\nfrozen 0\n";
-
-/// The kind of the input/output failure beneath `error`: what tells a tree
-/// still populated from one whose events could not be read, which both name
-/// `cgroup.events`.
-fn io_kind(error: &crate::Error) -> Option<std::io::ErrorKind> {
-    std::error::Error::source(error)
-        .and_then(|cause| cause.downcast_ref::<std::io::Error>())
-        .map(std::io::Error::kind)
-}
-
-#[tokio::test(start_paused = true)]
-async fn test_a_killed_tree_that_empties_drains() {
-    let root = tempfile::tempdir().unwrap();
-    let (cgroup, dir) = plain(root.path(), "run-20");
-    fs::write(dir.join("cgroup.events"), EMPTIED).unwrap();
-
-    cgroup.kill_and_drain().await.unwrap();
-
-    assert_eq!(read(&dir, "cgroup.kill"), "1", "the whole tree was killed");
-}
-
-/// A process that outlives the kill past the drain bound, as one stuck in
-/// uninterruptible sleep does, fails the drain once the bound passes.
-#[tokio::test(start_paused = true)]
-async fn test_a_tree_still_populated_past_the_bound_fails_the_drain() {
-    let root = tempfile::tempdir().unwrap();
-    let (cgroup, dir) = plain(root.path(), "run-21");
-    fs::write(dir.join("cgroup.events"), LIVING).unwrap();
-    let started = tokio::time::Instant::now();
-
-    let refused = cgroup.kill_and_drain().await.unwrap_err();
-
-    assert_eq!(
-        io_kind(&refused),
-        Some(std::io::ErrorKind::ResourceBusy),
-        "still populated, not unreadable: {}",
-        refused.told()
-    );
-    assert!(
-        started.elapsed() >= super::DRAIN_POLL * u32::try_from(super::DRAIN_TRIES).unwrap(),
-        "the whole bound was waited"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn test_a_kill_the_kernel_refuses_fails_the_drain_at_once() {
-    let root = tempfile::tempdir().unwrap();
-    let cgroup = RunCgroup {
-        dir: root.path().join("never-made"),
-    };
-
-    let refused = cgroup.kill_and_drain().await.unwrap_err();
-
-    assert!(refused.to_string().contains("cgroup.kill"), "{refused}");
-}
-
-#[tokio::test(start_paused = true)]
-async fn test_a_tree_whose_events_cannot_be_read_fails_the_drain() {
-    let root = tempfile::tempdir().unwrap();
-    let (cgroup, _dir) = plain(root.path(), "run-22");
-    let started = tokio::time::Instant::now();
-
-    let refused = cgroup.kill_and_drain().await.unwrap_err();
-
-    assert_eq!(
-        io_kind(&refused),
-        Some(std::io::ErrorKind::NotFound),
-        "unreadable, not still populated: {}",
-        refused.told()
-    );
-    assert!(
-        refused
-            .to_string()
-            .contains("the cgroup file cgroup.events could not be read"),
-        "{refused}"
-    );
-    assert!(
-        started.elapsed() < super::DRAIN_POLL,
-        "refused at once, not after the bound"
-    );
 }

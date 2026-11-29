@@ -13,7 +13,7 @@ use netlink_packet_netfilter::NetfilterProtoFamily;
 use super::kernel::{Host, Kernel as _};
 use super::slot::{Claim, Slot};
 use super::testing::{DELLINK, DELTABLE, Fake, GETCHAIN, NEWTABLE, Protocol};
-use super::{enforceable, namespace_of, probe, sweep_from};
+use super::{enforceable, probe, sweep_from};
 use crate::error::Step;
 
 /// A file reading as forwarding on, in `dir`.
@@ -108,26 +108,6 @@ fn test_an_unprivileged_probe_reports_no_enforcement() {
             .field("reason")
             .is_some()
     );
-}
-
-/// A sandbox none of whose processes runs in a namespace of its own is
-/// refused rather than joined: joining the host's own namespace to itself
-/// would hold nothing.
-#[test]
-fn test_a_sandbox_sharing_the_hosts_namespace_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let procs = dir.path().join("cgroup.procs");
-    fs::write(
-        &procs,
-        format!("{}\nnot-a-pid\n4194304\n", std::process::id()),
-    )
-    .unwrap();
-
-    let refused = namespace_of(&procs).unwrap_err();
-    let unreadable = namespace_of(&dir.path().join("absent"));
-
-    assert_eq!(refused.egress_refusal(), Some(&EgressRefusal::NoNamespace));
-    unreadable.unwrap_err();
 }
 
 /// The boot sweep removes what carries this crate's names and nothing else,

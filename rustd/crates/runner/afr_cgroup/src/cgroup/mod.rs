@@ -16,11 +16,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use af_cgroup::{CGROUP_PROCS, Freezer, MEMORY_EVENTS, SUBTREE_CONTROL, TENANT_LEAF};
+use af_cgroup::{CGROUP_PROCS, SUBTREE_CONTROL, TENANT_LEAF};
 use afr_engine::{Limits, REQUIRED_CONTROLLERS};
 use backon::{BlockingRetryable as _, ConstantBuilder};
 
-use crate::error::{Result, cgroup, cgroup_left, cgroup_unreadable};
+use crate::error::{Result, cgroup, cgroup_left};
 
 mod delegated;
 
@@ -42,16 +42,8 @@ const TENANT_HIGH_SHARE: u64 = 8;
 const MEMORY_SWAP_MAX: &str = "memory.swap.max";
 /// Processor bandwidth: a quota per period, both in microseconds.
 const CPU_MAX: &str = "cpu.max";
-/// Per-device byte rates.
-const IO_MAX: &str = "io.max";
 /// Writing `1` kills every process in the cgroup and its descendants.
 const CGROUP_KILL: &str = "cgroup.kill";
-/// Whether the cgroup, or any cgroup below it, still holds a live process.
-const CGROUP_EVENTS: &str = "cgroup.events";
-/// The `cgroup.events` line an emptied tree reads.
-const UNPOPULATED: &str = "populated 0";
-/// What a tree still holding a process past the drain bound is told.
-const STILL_POPULATED: &str = "a process outlived the kill past the drain bound";
 /// The leaf the engine's own processes run in.
 pub const SANDBOX_LEAF: &str = "sandbox";
 /// Both leaves, in the order they are made.
@@ -175,19 +167,6 @@ impl RunCgroup {
         fs::write(self.tenant().join(MEMORY_HIGH), high.to_string()).map_err(cgroup(MEMORY_HIGH))
     }
 
-    /// Caps reads and writes to the block device `major:minor`.
-    ///
-    /// # Errors
-    /// `io.max` refuses the value; the `io` controller is required, so a host
-    /// without it never builds a sandbox to reach here.
-    pub fn limit_io(&self, device: (u32, u32), bytes_per_second: u64) -> Result<()> {
-        let (major, minor) = device;
-        self.write(
-            IO_MAX,
-            &format!("{major}:{minor} rbps={bytes_per_second} wbps={bytes_per_second}"),
-        )
-    }
-
     /// The file a process writes its identifier to in order to join the
     /// sandbox leaf: the engine's own.
     #[must_use]
@@ -195,28 +174,8 @@ impl RunCgroup {
         self.dir.join(SANDBOX_LEAF).join(CGROUP_PROCS)
     }
 
-    /// The file a process writes its identifier to in order to join the
-    /// tenant leaf.
-    #[must_use]
-    pub fn tenant_procs(&self) -> PathBuf {
-        self.tenant().join(CGROUP_PROCS)
-    }
-
-    /// The tenant leaf's `memory.events`, whose `oom_kill` count rises with
-    /// each tenant process the kernel kills for memory.
-    #[must_use]
-    pub fn tenant_events(&self) -> PathBuf {
-        self.tenant().join(MEMORY_EVENTS)
-    }
-
     fn tenant(&self) -> PathBuf {
         self.dir.join(TENANT_LEAF)
-    }
-
-    /// The handle that freezes and thaws this cgroup, both leaves at once.
-    #[must_use]
-    pub fn freezer(&self) -> Freezer {
-        Freezer::new(&self.dir)
     }
 
     /// Kills every process in the cgroup, descendants included.
@@ -225,47 +184,6 @@ impl RunCgroup {
     /// The kernel refuses the write, as one older than 5.14 does.
     pub fn kill(&self) -> Result<()> {
         self.write(CGROUP_KILL, KILL)
-    }
-
-    /// Kills every process in the cgroup, then waits for `cgroup.events` to
-    /// read `populated 0`, bounded as a removal is. Polls on the async
-    /// runtime, since each read is one small kernel file.
-    ///
-    /// # Errors
-    /// The kill is refused, the events cannot be read, or a process is still
-    /// alive once the bound passes.
-    pub async fn kill_and_drain(&self) -> Result<()> {
-        self.kill()?;
-        for _poll in 0..DRAIN_TRIES {
-            if !self.populated()? {
-                return Ok(());
-            }
-            tokio::time::sleep(DRAIN_POLL).await;
-        }
-        Err(cgroup(CGROUP_EVENTS)(std::io::Error::new(
-            std::io::ErrorKind::ResourceBusy,
-            STILL_POPULATED,
-        )))
-    }
-
-    /// Whether the entire tenant subtree is empty after its parent freezes.
-    ///
-    /// # Errors
-    /// The kernel's tenant events cannot be read; unknown content is not proof.
-    pub fn tenant_empty(&self) -> Result<bool> {
-        let events = fs::read_to_string(self.tenant().join(CGROUP_EVENTS))
-            .map_err(cgroup_unreadable(CGROUP_EVENTS))?;
-        Ok(events
-            .lines()
-            .filter(|line| line.starts_with("populated "))
-            .eq([UNPOPULATED]))
-    }
-
-    /// Whether the tree still holds a live process.
-    fn populated(&self) -> Result<bool> {
-        let events = fs::read_to_string(self.dir.join(CGROUP_EVENTS))
-            .map_err(cgroup_unreadable(CGROUP_EVENTS))?;
-        Ok(!events.lines().any(|line| line == UNPOPULATED))
     }
 
     /// Kills what remains, then removes the cgroup, leaves first, once its last
@@ -311,6 +229,3 @@ impl RunCgroup {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod recovery_tests;

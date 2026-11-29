@@ -17,10 +17,9 @@
 //!   └──────────────────┘         └───────────────────────────────────────┘
 //! ```
 
-use std::fs::{self, File};
+use std::fs;
 use std::net::Ipv4Addr;
-use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
-use std::os::unix::fs::MetadataExt as _;
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::path::Path;
 
 use af_core::error_code::{Coded as _, Logged};
@@ -53,8 +52,6 @@ use self::scope::Scope;
 const IP_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
 /// What [`IP_FORWARD`] reads when forwarding is on.
 const FORWARDING: &str = "1";
-/// This process's network namespace.
-const OWN_NAMESPACE: &str = "/proc/self/ns/net";
 /// The events the probe and the sweep are logged under.
 const EVENT_PROBE_FAILED: &str = "egress_probe_failed";
 const EVENT_SWEPT: &str = "egress_swept";
@@ -107,29 +104,6 @@ fn probe(kernel: &impl Kernel, forwarding: &Path) -> Result<()> {
         let scope = Scope::build(kernel, sandbox.as_fd(), &empty)?;
         scope.remove(kernel)
     })
-}
-
-/// The network namespace of a process in the sandbox whose cgroup lists its
-/// processes at `procs`.
-///
-/// The first one whose namespace is not this process's, held open so the
-/// sandbox can be joined to the host through it.
-///
-/// # Errors
-/// `procs` is unreadable, or no process listed runs in a namespace of its own.
-pub fn namespace_of(procs: &Path) -> Result<OwnedFd> {
-    let own = fs::metadata(OWN_NAMESPACE)?;
-    let listed = fs::read_to_string(procs)?;
-    listed
-        .split_whitespace()
-        .find_map(|pid| {
-            let file = File::open(format!("/proc/{pid}/ns/net")).ok()?;
-            // Read from the open file, not the path, so a pid reused between
-            // the two is never mistaken for the sandbox's.
-            let found = file.metadata().ok()?;
-            (found.ino() != own.ino() || found.dev() != own.dev()).then(|| OwnedFd::from(file))
-        })
-        .ok_or_else(|| egress_refused(EgressRefusal::NoNamespace))
 }
 
 /// Removes every egress table and link a previous run of this host left, in

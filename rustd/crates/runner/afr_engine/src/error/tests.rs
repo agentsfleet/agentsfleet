@@ -23,10 +23,6 @@ fn test_each_egress_refusal_keeps_its_sentence() {
              pass: ip filter FORWARD, inet ufw forward",
         ),
         (
-            EgressRefusal::NoNamespace,
-            "no process in the sandbox runs in a network namespace of its own",
-        ),
-        (
             EgressRefusal::NoSlot,
             "every egress slot on this host is held by a running sandbox",
         ),
@@ -62,7 +58,6 @@ fn test_each_egress_refusal_is_logged_under_its_own_name() {
     let names = [
         (EgressRefusal::ForwardingOff, "forwarding_off"),
         (EgressRefusal::ForwardDropped(Vec::new()), "forward_dropped"),
-        (EgressRefusal::NoNamespace, "no_namespace"),
         (EgressRefusal::NoSlot, "no_slot"),
         (EgressRefusal::HeldElsewhere, "held_elsewhere"),
         (EgressRefusal::NoScope, "no_scope"),

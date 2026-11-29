@@ -50,9 +50,7 @@ pub use self::file_snapshots::{
     Bounded, FREEZE_TENANT, FileSnapshots, GuestQuiesce, GuestVolume, quiesce_workspace,
     restore_workspace,
 };
-pub use self::network::{
-    Allowlist, Network, NetworkKind, RESOLV_CONF, SANDBOX_HOSTS, SANDBOX_RESOLV_CONF,
-};
+pub use self::network::{Allowlist, Network, NetworkKind, RESOLV_CONF};
 pub use self::probe::{
     HostProbe, MECHANISM_LANDLOCK, MECHANISM_NFTABLES, MECHANISM_SECCOMP,
     MECHANISM_TOOLBOX_FILESYSTEM, REQUIRED_CONTROLLERS,

@@ -15,10 +15,6 @@ use std::net::Ipv4Addr;
 
 use crate::error::Result;
 
-/// Where the rendered names file is bound inside the sandbox.
-pub const SANDBOX_HOSTS: &str = "/etc/hosts";
-/// Where the resolver-less resolver file is bound inside the sandbox.
-pub const SANDBOX_RESOLV_CONF: &str = "/etc/resolv.conf";
 /// The sandbox's resolver file: no server, so a name outside the allowlist
 /// fails at once and no query leaves to tunnel data through.
 pub const RESOLV_CONF: &str =

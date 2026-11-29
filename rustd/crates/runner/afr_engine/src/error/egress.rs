@@ -9,8 +9,6 @@ const FORWARDING_OFF: &str = "the host does not forward IPv4 (net.ipv4.ip_forwar
 /// What [`EgressRefusal::ForwardDropped`] says, before the chains it names.
 const FORWARD_DROPPED: &str =
     "a forward chain on the host drops by policy, so no allowlisted connection would pass";
-/// What [`EgressRefusal::NoNamespace`] says.
-const NO_NAMESPACE: &str = "no process in the sandbox runs in a network namespace of its own";
 /// What [`EgressRefusal::NoSlot`] says.
 const NO_SLOT: &str = "every egress slot on this host is held by a running sandbox";
 /// What [`EgressRefusal::HeldElsewhere`] says.
@@ -26,8 +24,6 @@ pub enum EgressRefusal {
     /// Forward chains on the host drop by policy, each named
     /// `family table chain`.
     ForwardDropped(Vec<String>),
-    /// No process in the sandbox runs in a network namespace of its own.
-    NoNamespace,
     /// Every egress slot on the host is held.
     NoSlot,
     /// Another runner process owns the host's egress objects.
@@ -55,7 +51,6 @@ impl EgressRefusal {
         match self {
             Self::ForwardingOff => "forwarding_off",
             Self::ForwardDropped(_) => "forward_dropped",
-            Self::NoNamespace => "no_namespace",
             Self::NoSlot => "no_slot",
             Self::HeldElsewhere => "held_elsewhere",
             Self::NoScope => "no_scope",
@@ -70,7 +65,6 @@ impl fmt::Display for EgressRefusal {
         match self {
             Self::ForwardingOff => f.write_str(FORWARDING_OFF),
             Self::ForwardDropped(chains) => write!(f, "{FORWARD_DROPPED}: {}", chains.join(", ")),
-            Self::NoNamespace => f.write_str(NO_NAMESPACE),
             Self::NoSlot => f.write_str(NO_SLOT),
             Self::HeldElsewhere => f.write_str(HELD_ELSEWHERE),
             Self::NoScope => f.write_str(NO_SCOPE),

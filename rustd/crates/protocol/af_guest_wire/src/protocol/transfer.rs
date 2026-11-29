@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
-use super::{MAX_FRAME_BYTES, base64_bytes};
+use super::base64_bytes;
 
 /// `fs/import_open`: open a spool for a tar stream to unpack under a path.
 pub const METHOD_IMPORT_OPEN: &str = "fs/import_open";
@@ -34,11 +34,6 @@ pub const fn transfer_chunk_bytes(frame: usize) -> usize {
     let chunk = frame / 2 / 4 * 3;
     if chunk == 0 { 1 } else { chunk }
 }
-
-/// The chunk an unconfigured link carries, derived from the 64 MiB frame
-/// ceiling ([`MAX_FRAME_BYTES`]) and base64's expansion: 24 MiB, 32 MiB once
-/// encoded.
-pub const TRANSFER_CHUNK_BYTES: usize = transfer_chunk_bytes(MAX_FRAME_BYTES);
 
 /// `fs/import_open` parameters.
 #[derive(Debug, Serialize, Deserialize)]

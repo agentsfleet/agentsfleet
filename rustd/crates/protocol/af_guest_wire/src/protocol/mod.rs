@@ -31,7 +31,6 @@ pub use self::quiesce::{
     METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, QuiesceReleaseParams, QuiesceWalkParams,
     QuiesceWalked,
 };
-pub use self::transfer::TRANSFER_CHUNK_BYTES;
 pub use self::transfer::{
     ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
     METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
@@ -79,7 +78,7 @@ pub const NOTIFY_EXITED: &str = "process/exited";
 ///
 /// A write of a file is the largest message, and
 /// this caps it before base64 expands it by a third; a tree crosses in chunks
-/// cut to fit it ([`TRANSFER_CHUNK_BYTES`]).
+/// cut to fit it ([`transfer_chunk_bytes`]).
 pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// What ends every message on the wire.
 pub const DELIMITER: u8 = b'\n';

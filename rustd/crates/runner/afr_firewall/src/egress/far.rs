@@ -17,9 +17,11 @@ use afr_engine::Allowlist;
 
 use super::kernel::{Host, Kernel as _};
 use super::slot::Slot;
-use super::{FORWARDING, IP_FORWARD, OWN_NAMESPACE, forwards, link, probe, rules};
+use super::{FORWARDING, IP_FORWARD, forwards, link, probe, rules};
 use crate::error::{Error, Result, Step, netlink};
 
+/// This process's network namespace.
+const OWN_NAMESPACE: &str = "/proc/self/ns/net";
 /// The far host's link: its host end, and the end in its own namespace.
 const FAR_LINK: &str = "afx0";
 const FAR_PEER: &str = "afy0";
