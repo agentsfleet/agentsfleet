@@ -8,6 +8,8 @@ executable: false
 
 # Postgres schemas
 
+> Read this when you add a table or need to know which schema holds one. Parent: [`README.md`](./README.md) · Schema rules: [`.orly/standards/domains/sql.md`](../../.orly/standards/domains/sql.md).
+
 ## What it is
 
 This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
@@ -22,12 +24,8 @@ Placement, naming and deletion are decided here once, so no two features store t
 
 ### Rules
 
-The [SQL standard](../../.orly/standards/domains/sql.md) owns every schema rule.
-That covers placement (SQL-PLACE), column names (SQL-FKNAME, SQL-STATUS, SQL-COUNTER), time columns (SQL-TIMECOL, SQL-TSTYPE) and one fact per home (SQL-ONEFACT).
-It also covers retry keys (SQL-RETRYKEY), immutable tables (SQL-IMMUTABLE) and the deletion matrix (SQL-ERASE).
-
-Schema files hold no status or value literals: no `CHECK` value list and no string `DEFAULT`.
-Status words are named constants in Rust.
+The [SQL standard](../../.orly/standards/domains/sql.md) owns every schema rule, from placement (SQL-PLACE) and column names (SQL-FKNAME) to retry keys (SQL-RETRYKEY) and the deletion matrix (SQL-ERASE).
+Schema files hold no status or value literals, so a status word is a named constant in Rust.
 
 Constraint names follow one pattern, so a refusal is matched by name (SQL-FKSTATE).
 `<table>` is the bare table name, without its schema.
@@ -47,16 +45,13 @@ Postgres indexes neither side of a foreign key on its own, and every `ON DELETE 
 
 ### Files and migrations
 
-Each table has one file, `<UTC yyyymmddHHMMSS>_<schema>_<table>.sql`, holding its whole `CREATE`.
-That includes columns, constraints, indexes, grants, functions and triggers.
+One file per table, its whole `CREATE`, and the single `ALTER` exception are in [the project instructions](../../.orly/LOCAL.md) and the SQL standard.
 Files apply in foreign-key order from the list in `afd_db/src/migration.rs`.
 
-The only `ALTER` adds a foreign key that closes a cycle, in the later table's file.
-Three exist: `thread.turns` to `runner.checkpoints`, `fleet.durable_tasks` to `runner.checkpoints`, and `fleet.durable_task_items` to `fleet.durable_tasks`.
-A fourth closes `model.platform_models` to `model.decision_revisions`.
+Four foreign keys close a cycle, each in the later table's file.
+They run from `thread.turns` to `runner.checkpoints`, `fleet.durable_tasks` to `runner.checkpoints`, `fleet.durable_task_items` to `fleet.durable_tasks`, and `model.platform_models` to `model.decision_revisions`.
 
 SQLx's `Migrator` applies the files under a bounded advisory lock and keeps checksums in the `audit` schema, so an edited applied file is refused.
-Until the first production deploy, a change to a table edits its file.
 
 ### Runtime SQL
 
@@ -139,18 +134,8 @@ A durable task's accepted plan is its source turn's `thread.turns.plan`, and its
 
 [Thread model](thread_model.md) owns every column and key of these tables.
 
-| Table | Purpose |
-|---|---|
-| `threads` | One conversation per fleet: fence, sticky runner, sandbox park, resume state |
-| `turns` | One input on a thread and its answer; the fleet's work queue |
-| `runs` | One try at a turn by one runner; settled runs outlive a fleet purge |
-| `items` | Full arguments and output of each tool call a run made |
-| `deliveries` | An answer owed to a destination until delivered or abandoned |
-| `compactions` | One fleet's private working summary, written only by a compaction |
-| `replay_receipts` | Every retry key, keyed `(scope, operation_id)`; append-only |
-
-A fleet create answers its retry key for 24 hours by default (`[fleet.create] replay_window_hours`; `afd_fleet_lifecycle::tuning::DEFAULT_REPLAY_WINDOW`).
-After that, the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
+The [thread model](thread_model.md) gives each table's purpose, columns and keys, and `replay_receipts` is append-only.
+After the create's retry window ([API resources](./api_resources.md#shared-wire-rules)), the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
 
 ### runner
 

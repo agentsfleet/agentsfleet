@@ -8,6 +8,8 @@ executable: false
 
 # Checkpoints
 
+> Read this when you change what a run saves, how a replacement runner restores it, or where checkpoint files and keys live. Parent: [`README.md`](./README.md) · Dead-runner recovery: [`runner_fleet.md`](./runner_fleet.md#failure-recovery-model).
+
 ## What it is
 
 A checkpoint is a saved copy of a run's progress. A replacement runner restores the latest complete checkpoint when the first runner dies mid-turn.
@@ -127,7 +129,7 @@ A restore compares it with the sandbox's before it reads the store, and refuses 
 | A file-format generation | a Firecracker sandbox with the same toolbox and guest agent digests | a root that is the host's own files, which the environment check refuses |
 | Memory | nowhere | no engine snapshots memory; Firecracker runs `--no-api` |
 
-Workspaces are saved as files. M258 built and cut a block layer that served each workspace as a device fetched chunk by chunk (Indy, Nov 28, 2026). The [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps its history and evidence.
+Workspaces are saved as files, never as a device fetched chunk by chunk (Indy, Nov 28, 2026). The [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps the evidence.
 
 A restore returns only once the run's egress plan reads back in force. A snapshot taken under an older plan never brings it back.
 
@@ -226,35 +228,19 @@ Remote object reads and writes run outside the database transaction. The daemon 
 
 ### Checking recovery on a rig
 
-The recovery bench kills a source runner after a complete checkpoint and connects a replacement. It verifies the higher fence and the restored inputs, then waits for settlement.
-
-Run it on a local rig whose database the bench may reset.
-
-```bash
-make bench-recovery BENCH_PROFILE=rig BENCH_FLEETS=1 BENCH_WORKSPACES=shared
-```
-
-```text
-→ [bench-recovery] profile=rig shape=default
-... Running benches/recovery/main.rs (<varies>)
-{"shape":"recovery","workload":"api_only","fleets":1,...}
-```
-
-Latency runs from the later of the old run's and thread's expiry to the first restored model request ([bench](../../rustd/crates/e2e/af_e2e/benches/recovery/measure.rs)).
-
-The bench first prints what sealing and opening cost, with no datastore. It measures one 8 MiB chunk and a 1 GiB checkpoint, stored plain, under RustCrypto's AES-256-GCM and under `aws-lc-rs`'s ([cipher bench](../../rustd/crates/e2e/af_e2e/benches/recovery/cipher.rs)). `--cipher-only` stops after those lines.
+`make bench-recovery` kills a source runner after a complete checkpoint, connects a replacement and verifies the higher fence and the restored inputs.
+[The development notes](../development.md#recovery-bench-on-a-rig) hold its command, its output and the cipher cost lines it prints first.
 
 ## Limits
 
-- Resume is off in both deployments (`[runner.recovery] resume_from_checkpoint = false`). Both set `[checkpoint.storage]` to their own R2 bucket, so file checkpoints save ([prod](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml), [dev](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml)).
+- Resume is off in both deployments, though both set `[checkpoint.storage]` to their own R2 bucket, so file checkpoints save ([prod](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml), [dev](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml)).
 - Without `[checkpoint.storage]`, the daemon refuses file checkpoints; history-only checkpoints still save.
 - A replacement runner restores through the host stage, as above, not through `Snapshots::restore`: no chunk store reads a daemon checkpoint back yet.
 - Checkpoint maintenance runs in the daemon's `checkpoint_maintenance` worker every five minutes, the time a claimed bucket delete stays claimed ([worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs)). It removes expired and superseded generations, keeping every ancestor a remaining delta names. It then erases each object no remaining generation, base or pin names once it is `orphan_after_minutes` old, and deletes it from the bucket.
-- Only the daemon deletes from the bucket.
 - No quota caps a workspace's total stored bytes. The per-save upload bounds above are the only size limits.
 - A signed link cannot be revoked before it expires. A stopped run cannot publish, and no sandbox receives a link or key.
 - A master-key rotation is not built. Rotating a workspace's checkpoint key deletes its checkpoints instead of sealing them again.
-- Work after the last save can repeat, external effects included.
+- Work after the last save can repeat, as [restore](#restore-on-a-replacement-runner) explains.
 
 ## Related pages
 

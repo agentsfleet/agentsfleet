@@ -185,8 +185,7 @@ Every read parses a stored profile strictly, so a field this build does not know
 An issue on a runner that selects the profile is refused as `profile`, logged once per revision, and its runner keeps its stream.
 Every admin catalogue list and update on that profile fails.
 
-The [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md#replace-the-decision-model) replaces such a profile without a reset when the change edits no applied schema slot.
-A change that edits an applied slot in place makes `migrate` refuse with `migrate_refused_slot_edited`, so a development database needs a teardown.
+The [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md#replace-the-decision-model) replaces a profile.
 
 One `DecisionEvaluator` trait in `af_providers` has one implementation, `DecisionClient`, with four wire adapters: TypeSafe, OpenAI, Perplexity and Cloudflare.
 The daemon resolves the provider key from the platform-admin workspace's vault, chosen by `PLATFORM_ADMIN_WORKSPACE_ID`.
@@ -198,13 +197,8 @@ A goal call bills under the issuing run's work identity, as one usage line of ki
 Before issuing a call, the daemon checks the payer's funds for USD 0.02 (`CALL_NANOS`) and reserves nothing.
 Each physical call is billed once, on its receipt, whichever of the receipt, renewal or report delivers it.
 
-| Bound | Value | Source |
-|---|---|---|
-| Connect timeout | 3 seconds | `af_providers` decision client |
-| One physical request | 12 seconds | `af_providers` decision client |
-| One logical decision | 30 seconds | `durable_task/decision/mod.rs` |
-| Retries | One, after a 429 or 529 | `durable_task/decision/attempt.rs` |
-| Reply size | The 32 MiB message ceiling | `af_providers::transport` |
+A connect times out at 3 seconds and one physical request at 12 seconds (the `[provider]` decision keys in the [configuration reference](./config_reference.md)).
+One logical decision gets 30 seconds, with one retry after a 429 or 529 (`durable_task/decision/mod.rs`, `attempt.rs`). A reply may be as large as the 32 MiB message ceiling.
 
 An unknown network outcome is never retried, and missing usage is never treated as free.
 Timeouts, unsupported replies and provider failures never default to success.
@@ -251,11 +245,8 @@ A failed save keeps the previous checkpoint and reports a blocked handoff.
 
 ### Reading and controlling a task
 
-| Route | Who | What it does |
-|---|---|---|
-| `GET F/durable_tasks` | `FleetRead` | Lists unfinished tasks: title, state, version, next dependency |
-| `GET F/durable_tasks/{id}` | `FleetRead` | Returns progress, statements, generation, evidence and an ETag |
-| `PATCH F/durable_tasks/{id}` | `FleetWrite`, a signed-in person | Pauses, resumes or cancels, or edits the statements, under `If-Match` |
+A person with `fleet:read` lists the unfinished tasks (title, state, version, next dependency). One task returns its progress, statements, generation, evidence and an ETag.
+A signed-in person, with `fleet:write`, pauses, resumes or cancels a task, or edits its statements, through `PATCH F/durable_tasks/{id}` under `If-Match`.
 
 The runner-side routes live under `L/durable_tasks/`: bindings, inputs, input receipts, decisions, effects and checkpoints.
 [`api_resources.md`](./api_resources.md) and `public/openapi.json` hold their request and response shapes.
@@ -289,19 +280,7 @@ What is not built:
 - An expired task is simply no longer assigned.
 - A message cannot name a task directly; only the fleet's model links it with `task_input`.
 
-| Code | HTTP | Meaning |
-|---|---|---|
-| `UZ-DT-001` | 404 | No such task in this workspace and fleet |
-| `UZ-DT-002` | 409 | The task changed or no longer allows this transition |
-| `UZ-DT-003` | 409 | A replay with different content |
-| `UZ-DT-004` | 409 | No valid target, or the source turn is not a person's |
-| `UZ-DT-005` | 429 | An allowance or the unfinished-task cap is spent |
-| `UZ-DT-006` | 503 | No reviewed profile, confirmed funds or platform key |
-| `UZ-DT-007` | 409 | An ambiguous answer or association |
-| `UZ-DT-008` | 409 | The checkpoint cannot restore this task generation |
-| `UZ-DT-009` | 503 | Checkpoint storage is unavailable |
-| `UZ-DT-010` | 409 | A publication may have happened; reconcile first |
-| `UZ-DT-013` | 412 | A stale resource tag |
+Every task failure is a `UZ-DT-` code. The registry in `rustd/crates/foundation/af_core/src/error_code/durable_task.rs` owns each code's status and meaning, and the codes this page names stay in its prose.
 
 ## Related
 

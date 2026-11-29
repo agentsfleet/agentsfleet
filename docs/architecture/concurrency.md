@@ -91,40 +91,15 @@ Workers keep unacknowledged reports in memory; no report is written to disk.
 | Client events | `async-nats` event callback | The NATS client to the gap watcher | The callback sets a flag per cause and wakes the watcher; a burst becomes one gap |
 | Subject fan-out | `broadcast`, 256 messages (`Tuning::channel_capacity`) | A subject's pump to every local reader | Each reader gets the same `Arc<Message>`; a reader 256 behind is told how many it missed |
 | Cancellation | `CancellationToken` | The supervisor to every task and connection | Edge-triggered, so it interrupts a blocked read |
-| Turn queue | Postgres rows, `thread.turns` | Intake to assignment passes | Thread and turn fences; the report settles the turn |
-| Delivery queue | Postgres rows, `thread.deliveries` | The report to any replica's outbound worker | The claim token names the holder |
 | NATS subjects | Core NATS, at most once | Daemon publishers to each process's hub | Lossy; [Datastores](./datastore_scaling.md#when-a-signal-is-lost) names each subject's backstop |
 
+The turn and delivery queues are Postgres rows, not channels ([thread model](./thread_model.md)).
 Each process holds one NATS connection for every publisher and viewer, with one native subscription per subject that has local readers.
 `readers_share_one_channel_and_one_payload` and `concurrent_openers_make_exactly_one_pump` prove it (`afd_bus/src/nats/hub/mod.rs`).
 
 ### Locks
 
-Each lock is documented where it is declared (C4).
-
-| Lock | Declared at | Protects | Ordering |
-|---|---|---|---|
-| Bus adapter state | `afd_bus::nats`'s `Adapter::live`, tokio `RwLock` | The live client, channel map and watcher | Each publish and subscribe holds a read guard; only shutdown takes the write guard |
-| Hub channel map | `afd_bus::nats`'s hub `Channels` | The subject-to-sender map only | Leaf; never held across an await |
-| Publish debt | `afd_bus::nats`'s `Signals` | Subjects published in the last 2 s and those owed a gap, up to 4,096 | Leaf; never held across an await |
-| Outbound lane map | `afd_outbound`'s `lanes::Inner` | Lane membership against lane retirement | Reserve capacity before locking; no await while held |
-| Runner series table | `af_observability`'s `RunnerMetrics` | Up to 4,096 per-runner series | Read lock for lookup; counters are atomics bumped after release |
-| Wake queue | `afd_bus::wake::Wake` | Up to 64 recent fleet ids (`AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY`) | Leaf; no I/O while held |
-| Metric instruments | `af_observability`'s instrument registry | Claimed family names and live gauge handles | Leaf |
-| Capability caches | `afd_identity`'s `ProviderCapabilities` | Two Moka caches of 4,096 subjects each | `try_get_with` coalesces concurrent fetches |
-| JSON Web Key Set (JWKS) cache | `afd_identity`'s `KeyCache` | The key set (`RwLock`) and a single-flight gate (mutex) | The gate is held across a fetch with the key-set lock released |
-| Run ledger | `afr_agent`'s `Ledger` | One run's open calls | Taken to open and to end a call, never across its handler |
-| Child registry | `guffbolt`'s `agents::registry` `Shared::book` | One run's child agents and their counts | Leaf |
-| Process events | `afr_guest_client`'s events `Shared` | One process's output state | Leaf |
-| Verified toolboxes | `afr_image`'s `Toolboxes` | Images one host has verified | Leaf |
-| Run memory | `afr_tools`'s `RunMemory`, tokio `RwLock` | The fleet's memory for one run | Held for one read or write |
-| Run egress | `afr_tools`'s `Run::egress`, tokio mutex | The run's network policy and minted credentials | Held to admit or mask, never across a send |
-| Exec sessions | `guffbolt`'s `tools::process::Sessions` | One run's open shell sessions | Leaf; each session's process has its own lock |
-| Mirror locks | `afr_supervisor`'s `Mirrors` | One lock per repository mirror | The map lock fetches the mirror's lock, which spans fetch and checkout |
-| Run clock, run timeline | `afr_supervisor`'s `RunClock`, `Timeline` | One run's frame clock and segment timings | Leaf |
-| Egress host lock | `afr_firewall`'s egress `HELD` | The host egress lock file | Leaf |
-| Memory admission | `afr_engine_firecracker`'s `Admission`, a tokio `Semaphore` | One permit per microVM under `sandboxes_max` | `try_acquire_owned`, never awaited; a `Stop` park or a destroy drops the permit |
-| Workspace image lock | `afr_engine_firecracker`'s `ImageLock`, the kernel's `flock` | One workspace image while its monitor runs | Taken without waiting before the drive is attached; a second attach is refused |
+C4 puts each lock's protected state and ordering rule in the doc comment where it is declared, so this page keeps no copy.
 
 C3's load-bearing case is the hub.
 A subject's first reader subscribes only after the map lock is released.
@@ -214,7 +189,6 @@ No transaction sets its own bounds with `set_config`.
 
 ## Limits
 
-- No checker enforces C3 or C4; review does.
 - A detached task after a join timeout may still hold references when the process exits.
 - Two-replica expiry races and lock-wait timeouts are not measured.
 - A reservation's money check can overshoot by one call per concurrent reservation.

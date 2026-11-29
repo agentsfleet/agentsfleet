@@ -421,6 +421,7 @@ The host also needs:
 
 - The `firecracker` and `jailer` binaries at `/usr/local/bin/`.
 - `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD`, naming the guest kernel and the guest's initial file system, the guest set's `vmlinux` and `guest.cpio`.
+- Kernel same-page merging off, so `/sys/kernel/mm/ksm/run` reads `0`.
 
 The guest set is built in two steps on a Linux host. `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel. It takes minutes, so keep its directory.
 
@@ -435,7 +436,6 @@ make guest-set
 ```
 
 The agent is never installed on a host: it reaches a microVM only as `guest.cpio`'s `/init`.
-- Kernel same-page merging off, so `/sys/kernel/mm/ksm/run` reads `0`.
 
 `KERNEL_LANE_ENGINE` names the engine the lane builds. It defaults to `firecracker`, and any other name fails the lane.
 The lane holds Firecracker to the conformance suite in `afr_engine::conformance`, then runs its own trials ([lane](../rustd/crates/runner/main/examples/kernel_lane/main.rs)).
@@ -546,6 +546,37 @@ The reported trimmed size varies; use `df -h /System/Volumes/Data` on the Mac to
 To rebuild an existing machine, save any Linux-only files first. **`orb delete "$kernel_machine"` erases that machine's Linux disk**, including its build cache and toolbox images.
 
 The shared Mac checkout survives. Delete only your disposable machine, then repeat the steps above.
+
+### A Firecracker spike, or a host that already runs a runner
+
+A spike on Firecracker uses the same pieces as the lane. Every piece is built from the repository, and nothing on a host carries over from an earlier run.
+
+1. Check the host: Linux, root, a usable `/dev/kvm`, cgroup v2, and outbound access to `snapshot.debian.org` and the pinned release downloads. `scripts/toolbox/guest.txt` pins the guest kernel and the monitor.
+2. Build the guest set with `make guest-pinned` and `make guest-set`, as in the steps above.
+3. Build the toolbox with `sudo make toolbox-image`, which reads `scripts/toolbox/manifest.txt`. Changing what a guest can run means changing that manifest. The build checks its size cap, licences and package inventory.
+4. Run `make test-kernel` with `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` set. The `kernel_lane` example takes a trial name and `--exact` to run one trial alone. A new trial is a file under `rustd/crates/runner/main/examples/kernel_lane/`, wired with one line in `main.rs` and one in `trials.rs`.
+5. On a host that already runs a runner, run the lane inside private network and mount namespaces with `unshare`, because the live runner holds `/run/agentsfleet/egress.lock`. The reproducible-build trial then fails, because it needs outbound network. CI's kernel job runs it.
+6. A trial that needs a kernel module, such as `erofs` for the toolbox, loads it with `modprobe` and unloads it afterwards if it loaded it.
+7. Leave nothing behind. Keep every file under one directory, stop each process by its identifier, and delete the directory when done. Compare `lsmod`, `/proc/mounts`, `ip -br link` and `/dev` with their state before, and check that the runner's process identifier and restart count did not move.
+
+## Recovery bench on a rig
+
+`make bench-recovery` kills a source runner after a complete checkpoint and connects a replacement. It verifies the higher fence and the restored inputs, then waits for settlement.
+Run it on a local rig whose database the bench may reset.
+
+```bash
+make bench-recovery BENCH_PROFILE=rig BENCH_FLEETS=1 BENCH_WORKSPACES=shared
+```
+
+```text
+→ [bench-recovery] profile=rig shape=default
+... Running benches/recovery/main.rs (<varies>)
+{"shape":"recovery","workload":"api_only","fleets":1,...}
+```
+
+Latency runs from the later of the old run's and thread's expiry to the first restored model request ([bench](../rustd/crates/e2e/af_e2e/benches/recovery/measure.rs)).
+
+The bench first prints what sealing and opening cost, with no datastore. It measures one 8 MiB chunk and a 1 GiB checkpoint, stored plain, under RustCrypto's AES-256-GCM and under `aws-lc-rs`'s ([cipher bench](../rustd/crates/e2e/af_e2e/benches/recovery/cipher.rs)). `--cipher-only` stops after those lines.
 
 ## agentsfleet CLI conventions
 

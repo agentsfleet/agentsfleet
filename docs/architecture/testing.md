@@ -61,19 +61,8 @@ The rest of `lint-all` covers the ast-grep rules, the model allowlist, TypeScrip
 `make test-kernel` proves the runner's Firecracker sandbox on a real Linux kernel, as root, on a host with a usable `/dev/kvm` and cgroup v2.
 It finishes with `test-kernel-startup`, the runner's startup under systemd, and fails rather than skips.
 
-#### Running the kernel lane, or a Firecracker spike, on a KVM host
+The lane's host setup, a Firecracker spike and a host that already runs a runner are in [the development notes](../development.md#runner-kernel-lane-on-debian-13).
 
-A spike on Firecracker uses the same pieces as the lane. Every one of them is built from the repository, and nothing on a host carries over from an earlier run.
-
-1. **The host.** Linux, root, a usable `/dev/kvm`, cgroup v2, and outbound access to `snapshot.debian.org` and the pinned release downloads for the build steps. The guest kernel and the monitor are pinned in `scripts/toolbox/guest.txt`.
-2. **The guest set.** `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel from `scripts/toolbox/guest.config`. It takes minutes, so cache its directory.
-
-   Build the static guest agent with `make candidate-native-linux CANDIDATE_PACKAGE=afg_entry CANDIDATE_BINARY=agentsfleet-guest`. Then `make guest-set` wraps it into `guest.cpio` beside the pinned files and refuses a guest whose version is not the runner's.
-3. **The toolbox.** `sudo make toolbox-image` builds the read-only EROFS image from `scripts/toolbox/manifest.txt`. Changing what a guest can run means changing that manifest; the build checks its size cap, licences and package inventory.
-4. **The lane.** `make test-kernel`, with `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` naming the guest set's `vmlinux` and `guest.cpio`. The `kernel_lane` example takes a trial name and `--exact` to run one trial alone. A new trial is a file under `rustd/crates/runner/main/examples/kernel_lane/` wired with one line in `main.rs` and `trials.rs`.
-5. **A host that already runs a runner.** The live runner holds `/run/agentsfleet/egress.lock`, so run the lane inside private network and mount namespaces (`unshare`). The reproducible-build trial then fails, because it needs outbound network; CI's kernel job runs it.
-6. **Kernel modules.** A trial that needs one loads it with `modprobe` (`erofs` for the toolbox) and unloads it after, if it loaded it.
-7. **Leave nothing.** Keep every file under one directory, stop every process by its identifier, and delete the directory when done. Compare `lsmod`, `/proc/mounts`, `ip -br link` and `/dev` with their state before, and check the runner's process identifier and restart count did not move.
 `make check-version` checks that `cli/package.json` and `rustd/Cargo.toml` match `VERSION`.
 
 Rust lanes `cd` into `rustd/` so Cargo reads `rust-toolchain.toml`; from the repository root it would use whatever compiler the shell has.

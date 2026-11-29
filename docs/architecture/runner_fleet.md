@@ -8,6 +8,8 @@ executable: false
 
 # Runner fleet
 
+> Read this when you register or change a runner, or trace how a turn is placed and recovered. Parent: [`README.md`](./README.md) · Stream: [`runner_protocol.md`](./runner_protocol.md) · Sandbox: [`runner_execution.md`](./runner_execution.md).
+
 ## What it is
 
 A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `agentsfleetd`. This page covers the daemon's side: how runners enrol, take policy, report health, receive work and get replaced.
@@ -95,12 +97,10 @@ An operator changes them with `agentsfleet platform runners update --policy`. Ev
 
 Capability flows up. At boot the runner probes its delegated control groups (cgroups), `/dev/kvm`, the toolbox filesystem and egress enforcement.
 
-Every heartbeat carries a capability report that names what builds the host's sandboxes ([report](../../rustd/crates/protocol/af_wire/src/runner/capability.rs)). The daemon writes `degraded_reason` on a host that has never sent one ([reconcile](../../rustd/crates/daemon/afd_runner/src/reconcile.rs)).
+Every heartbeat carries a capability report that names what builds the host's sandboxes, `engine: firecracker` with `isolation: hardware_vm` ([report](../../rustd/crates/protocol/af_wire/src/runner/capability.rs)). The daemon writes `degraded_reason` on a host that has never sent one ([reconcile](../../rustd/crates/daemon/afd_runner/src/reconcile.rs)).
 
 | Field | Values |
 |---|---|
-| `engine` | `firecracker` |
-| `isolation` | `hardware_vm` |
 | `kvm` | `usable`, `denied` or `absent`: whether `/dev/kvm` opens for reading and writing |
 | `sandboxes_max` | How many sandboxes the host's memory holds at once; absent when the engine reserves no memory per sandbox |
 | `durable_tasks_v1` | `true` when the build supports fenced task work and workspace handoff; omitted when false |
@@ -128,13 +128,9 @@ A runner whose durable-task switch is off takes no new durable run. It is never 
 
 ### Sandbox tiers
 
-The tier is an assigned attribute that names the engine a runner's sandboxes are built by ([runner types](../../rustd/crates/protocol/af_wire/src/runner/mod.rs)).
+The tier is an assigned attribute that names the engine a runner's sandboxes are built by ([runner types](../../rustd/crates/protocol/af_wire/src/runner/mod.rs)). Its one value, `firecracker`, means a Linux host with a usable KVM device, and its report names `engine: firecracker` with `isolation: hardware_vm`.
 
-| `sandbox_tier` | Where | What its report names |
-|---|---|---|
-| `firecracker` | A Linux host with a usable KVM device | `engine: firecracker` with `isolation: hardware_vm` |
-
-A runner that has never reported reads degraded as `no capability report`. Its first report clears that: one engine and one wall exist, so a report can name no other.
+A runner that has never reported reads degraded as `no capability report`. Its first report clears that, because one engine and one wall exist.
 
 The tier never picks the engine; the runner's build and its `--engine` flag do ([runner runtime](runner_execution.md#sandbox-engines)). Network reach is the separate [egress policy](runner_execution.md#network-egress). On a Mac the runner runs inside a Linux virtual machine.
 
@@ -183,9 +179,16 @@ The keeper reuses its park only when the fleet's last run ran there, the park is
 
 ### Placement
 
-The candidate query prefers parked fleets, then a recent wake hint, then the runner's previous fleet. The rest go by how long each head has waited while its thread was free. That age is the later of its queued time and its thread's last release.
+An ordinary pass reads one head turn per eligible fleet and orders the fleets in four steps:
 
-A head a pass freed without a run, after a fault or a refusal, so waits behind turns queued before that release. Runners that read the same order skip each other's locked rows at the assignment.
+1. Fleets this runner keeps parked.
+2. The fleet a wake hint names.
+3. Fleets whose last run was on this runner.
+4. The head that has waited longest while its thread was free, with the turn id breaking ties.
+
+That wait is the later of the head's queued time and its thread's last release. A head a pass freed without a run, after a fault or a refusal, so waits behind turns queued before that release. Runners that read the same order skip each other's locked rows at the assignment.
+
+A recovery pass ignores locality and takes the oldest eligible head first ([recovery after a lost wake](#recovery-after-a-lost-wake)).
 
 A fleet's `required_tags` must be a subset of the runner's labels. Tenant ownership, cordon state and capacity are checked again under the host lock.
 
@@ -199,7 +202,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 |---|---|---|
 | Runner dies mid-run | A later assignment takes the unsettled turn after the 38-second lease expires | The turn's fence rises; the old runner cannot write |
 | A turn's runs keep lapsing | After `[turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
-| Wake notification lost | The turn waits for the next event that starts an assignment pass | The turn is already committed in Postgres |
+| Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
 | The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
 | Report fails before commit | The runner retries the report | No charge or settlement without the report transaction |
 | Report answer lost | The runner retries and gets the stored outcome | A repeated report adds no usage |
@@ -212,7 +215,7 @@ The replacement restores the turn's latest checkpoint when resume is on ([checkp
 
 ### Recovery after a lost wake
 
-No timer looks for lost work. A recovery pass starts when the message bus reports a gap or lag, a wake subscription opens or drops, or a notification is unreadable.
+[No timer looks for lost work](datastore_scaling.md#when-a-signal-is-lost). A recovery pass starts when the message bus reports a gap or lag, a wake subscription opens or drops, or a notification is unreadable.
 
 A connection that ends with no successor sleeps once until the latest deadline of its live runs, then requests one pass. At boot the gateway reads the latest outstanding deadline and schedules one pass at it.
 

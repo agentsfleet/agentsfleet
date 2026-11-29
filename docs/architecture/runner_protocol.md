@@ -8,6 +8,8 @@ executable: false
 
 # Runner stream protocol
 
+> Read this when you change what the runner and `agentsfleetd` send on the stream, or debug a lease, a reconnect or a refused run. Parent: [`README.md`](./README.md) · Runner side: [`runner_fleet.md`](./runner_fleet.md).
+
 ## What it is
 
 Each runner opens one outbound connection to `agentsfleetd`. It carries work, cancellation, lease renewals, progress and results for every run on that host.
@@ -145,7 +147,15 @@ A chat run reads and saves its thread's compacted context on the work stream, un
 
 Some run verbs stay HTTP routes under `/v1/runners/me/runs/{run_id}`, fenced by the run's token. They include access requests, trigger rows, task bindings and full tool records ([API resources](api_resources.md)).
 
-A run sends one `POST /searches` or `POST /extracts` under that same run URL for each web tool call. Both carry `fencing_token` and `call_number`. Only a public fleet may use them. Each physical vendor dispatch has a committed reservation. The daemon has a 12-second budget across all attempts. A lost response has an unknown outcome and the runner does not resend it.
+A run sends one `POST /searches` or `POST /extracts` under that same run URL for each web tool call. Both carry `fencing_token` and `call_number`. Only a public fleet may use them.
+
+The daemon has a 12-second budget across all attempts. Each physical vendor dispatch first commits a reservation in `thread.run_web_calls`, for the run, call, vendor and operation. A search that falls back from Parallel to Exa reserves each call separately.
+
+A lost response has an unknown outcome, and the runner does not resend it.
+
+A crash after a reservation can leave an unused count. The counts bound attempted calls and add no customer billing line.
+
+Each row also keeps the call's answer under its effect key. A replacement run asking what a dead run of the same turn was already answered reads that answer and dispatches nothing.
 
 A temporary extract failure permits one credential-free local read only when its 502 or 503 problem carries both `UZ-WEB-009` and `local_read_permitted: true`. The runner uses the remaining tool deadline and checks network policy on every hop.
 

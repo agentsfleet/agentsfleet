@@ -1,5 +1,5 @@
 ---
-type: explanation
+type: reference
 audience: operator
 verified: 2026-11-25
 product_version: 0.90.0
@@ -91,8 +91,8 @@ Sizes use mebibytes (MiB) and kibibytes (KiB). A count, size or timeout refuses 
 | `drain_timeout_seconds` | 15 | Shutdown cuts off requests that were close to done |
 | `background_task_join_timeout_seconds` | 10 | Shutdown logs background tasks that did not stop in time |
 | `max_live_activity_notices` | 16 | Live activity on dashboards lags behind runs |
-| `max_request_body_mib` | 1 | Senders get `413` for bodies they need to send, such as webhook deliveries; lower it when large bodies use too much memory. A route that carries chat text or a runner frame reads the larger size that text or frame needs |
-| `read_timeout_seconds` | 300 | Clients on slow links are dropped while still sending a request; lower it when stalled connections hold sockets too long. It is the time a client gets to send a request's headers, and then its body; past it the connection is dropped. It never cuts a response, so live streams are unaffected. An idle HTTP/1 keep-alive connection closes after the same time |
+| `max_request_body_mib` | 1 | Senders get `413` for bodies they need to send, such as webhook deliveries, or large bodies use too much memory (lower it); a route that carries chat text or a runner frame reads the larger size it needs |
+| `read_timeout_seconds` | 300 | Clients on slow links are dropped while still sending a request, or stalled connections hold sockets too long (lower it); it bounds a request's headers and then its body, never a response, and an idle HTTP/1 keep-alive connection closes after the same time |
 
 #### `[api]`
 
@@ -232,7 +232,6 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `checkpoints.restore_pin_minutes` | 30 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
 | `checkpoints.objects_per_delete_call` | 256 | One maintenance pass should collect more or fewer objects |
-
 
 #### `[fleet.durable_tasks]` and `[fleet.durable_tasks.defaults]`
 
