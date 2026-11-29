@@ -21,6 +21,8 @@
 
 **[agentsfleet](https://agentsfleet.net)** is an open-source runtime for agents that do recurring jobs. Each fleet has a model, tools, pinned memory, triggers, schedules, and the access a person approved for it. Events or messages wake the fleet; runners investigate with its permitted tools and save the results.
 
+Each run's tools run inside their own [Firecracker microVM](docs/architecture/runner_execution.md#sandbox-engines) (a minimal virtual machine), started by the runner and served by `agentsfleet-guest`.
+
 - **Controlled access** — tools and network rules determine which actions a fleet can perform.
 - **Durable results** — event history records requests, outcomes, and reports; live activity shows work in progress.
 - **Model choice** — use the platform model or an account model configured with your own provider key.

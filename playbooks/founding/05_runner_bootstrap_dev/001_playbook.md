@@ -10,7 +10,8 @@ executable: false
 
 ## What this does
 
-The Human prepares the host and provider state, the Agent prepares the host, and the Pipeline deploys and verifies the runner.
+The Human prepares the host and provider state, and the Agent prepares the host.
+The operator registers the runner with the command-line interface (CLI), and the Pipeline deploys and verifies it.
 It ends with the first fully green development run.
 
 ## Before you begin
@@ -59,13 +60,18 @@ It installs no runner binary, writes no token and starts no service.
 3. Leave runner-dependent live acceptance for step 06.
 4. Restart with the [development deploy commands](../../deploy/dev/001_playbook.md#steps) while the runner stays disabled.
 
-### 4. Human creates the runner token
+### 4. Operator registers the runner
 
-1. Open `https://app-dev.agentsfleet.net` → **Avatar → Platform → Runners → Add runner**.
-2. Enter the Tailscale hostname as **Host identifier** and select the `firecracker` tier under **Isolation**.
-3. Save the once-revealed `agt_r` token straight into the host item's concealed `runner-token` field.
+The operator uses the CLI session from `admin_bootstrap`, which holds the `runner:register` and `runner:write` scopes.
+Follow [runner onboarding, steps 2 and 3](../../operations/runner_onboarding/001_playbook.md#steps) with these values:
 
-Never store a placeholder token. If the value is lost, revoke the runner and add it again.
+- Set `VAULT` to `<VAULT_DEV>` and `<RUNNER_ITEM>` to `agentsfleet-dev-runner-ant`.
+- Pass `--labels dev`. The `--host-id` is the item's `tailscale-hostname`, `agentsfleet-dev-runner-ant`.
+- Save the token straight into the item's concealed `runner-token` field.
+
+Never store a placeholder token.
+If the token is lost, run `agentsfleet platform runners rotate-token <RUNNER_ID> --token-out <FILE>` and store the new file the same way.
+`<RUNNER_ID>` is the `ID` from `agentsfleet platform runners list`, and `<FILE>` is a new private file.
 
 ### 5. Agent enables the runner and deploys
 
@@ -78,7 +84,7 @@ Record its `run_id` as `DEV_VERIFY_RUN_ID` for step 06.
 
 In `metal / deploy-metal`, the Pipeline installs the tracked systemd unit and writes the environment file without exposing the token.
 It turns on IPv4 forwarding and starts the service.
-It fails unless `cpu`, `io`, `memory` and `pids` are delegated to the service and forwarding is on.
+It fails unless `cpu` and `memory` are delegated to the service and forwarding is on.
 
 ## Verify it works
 

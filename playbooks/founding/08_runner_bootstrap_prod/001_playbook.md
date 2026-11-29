@@ -11,6 +11,7 @@ executable: false
 ## What this does
 
 The Human prepares hosts and provider state, and the Agent prepares the hosts.
+The operator registers each runner with the command-line interface (CLI).
 The Pipeline deploys the runners in step 09; nothing deploys from a workstation.
 
 ## Before you begin
@@ -61,13 +62,19 @@ Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbo
    gh run watch "$PROD_RELEASE_RUN_ID" --repo agentsfleet/agentsfleet --exit-status
    ```
 
-### 3. Human creates the runner tokens
+### 3. Operator registers the runners
 
-1. Open `https://app.agentsfleet.net` → **Avatar → Platform → Runners** and add one runner per inventory entry.
-2. Set **Host identifier** to that host's `tailscale-hostname` and select the `firecracker` tier under **Isolation**.
-3. Store each once-revealed `agt_r` token in the matching item's `runner-token` field.
+The operator uses the CLI session from `admin_bootstrap`, which holds the `runner:register` and `runner:write` scopes.
+Follow [runner onboarding, steps 2 and 3](../../operations/runner_onboarding/001_playbook.md#steps) once for each entry in `PROD_RUNNER_HOSTS`, with these values:
 
-Never store a placeholder token. If a value is lost, revoke that runner and add it again.
+- Set `VAULT` to `ZMB_CD_PROD` and `<RUNNER_ITEM>` to the entry's `vault_key`.
+- Pass `--labels prod`. The `--host-id` is that item's `tailscale-hostname`.
+- Save each token straight into that item's concealed `runner-token` field.
+- Delete each token file before the next registration, because the CLI never overwrites an existing file.
+
+Never store a placeholder token.
+If a token is lost, run `agentsfleet platform runners rotate-token <RUNNER_ID> --token-out <FILE>` and store the new file the same way.
+`<RUNNER_ID>` is the `ID` from `agentsfleet platform runners list`, and `<FILE>` is a new private file.
 
 ### 4. Agent enables the rollout
 

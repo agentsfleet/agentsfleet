@@ -47,7 +47,7 @@ Indy creates external state, the agent prepares the host, and the deployment pip
    PASS: <PRODUCTION_RUNNER_ITEM> host preparation completed
    ```
 
-   Preparation checks the `cpu`, `io`, `memory` and `pids` cgroup v2 controllers, installs packages, enables IPv4 forwarding and creates directories.
+   Preparation checks the `cpu` and `memory` cgroup v2 controllers, installs packages, enables IPv4 forwarding and creates directories.
    It loads the Kernel-based Virtual Machine (KVM) and tap modules, and fails on a host without hardware virtualization.
    It installs no binary, writes no token and starts no service.
 
@@ -87,6 +87,6 @@ Indy creates external state, the agent prepares the host, and the deployment pip
 
 - The item holds a real `runner-token`, not a placeholder.
 - The runner deployment and verification jobs are green.
-- The host gate confirms `cpu`, `io`, `memory` and `pids` delegation.
+- The host gate confirms `cpu` and `memory` delegation.
 - `agentsfleet platform runners list` shows the runner `online`.
 - `agentsfleet platform runners show <RUNNER_ID>` shows the engine `firecracker`, the isolation tier `firecracker` and the health `Ready`.
