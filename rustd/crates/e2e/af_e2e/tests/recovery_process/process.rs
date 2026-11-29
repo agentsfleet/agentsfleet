@@ -2,7 +2,16 @@
 use super::{Checked, model::Model, worker::Worker};
 use crate::e2e::Scenario;
 use tokio::process::Command;
+
+/// The event the fixture logs its own failure under, the reason beside it
+/// (`agentsfleet_runner`'s `tests/recovery_process/main.rs`).
+const FIXTURE_FAILED: &str = "recovery_fixture_failed";
+
 impl Worker {
+    /// Starts the fixture as a runner process of its own. Its Firecracker
+    /// engine takes the host's egress lock for the life of the process
+    /// (`afr_firewall::own_host`), so a second holder is refused at boot: a
+    /// drill needs the host to itself, in a test process that boots no engine.
     pub(super) fn start(scene: &Scenario, token: &str, model: &Model) -> Checked<Self> {
         // The fixture is `agentsfleet_runner`'s binary, which the lane builds
         // first: it sits in the profile directory this test binary is built
@@ -21,17 +30,32 @@ impl Worker {
         Self::start_with(&binary, scene, token, model)
     }
 
+    /// The runner's next model request. A runner that exits first fails the
+    /// drill with its status and the failure it logged, and any failure prints
+    /// everything the runner logged above it: the fixture's stderr is the only
+    /// account of why a runner stopped or never asked.
+    #[expect(
+        clippy::print_stderr,
+        reason = "a failing drill prints its runner's log into the lane log, where the test harness shows it beside the failure"
+    )]
     pub(super) async fn next(&mut self, model: &mut Model) -> Checked<super::model::Asked> {
         let result = tokio::select! {
             request = model.next() => request,
             status = self.child.wait() => {
                 let status = status?;
-                Err(std::io::Error::other(format!("runner exited before the next model request: {status}")).into())
+                let log = self.log()?;
+                let said = log
+                    .lines()
+                    .find(|line| line.contains(FIXTURE_FAILED))
+                    .unwrap_or("it logged no failure of its own");
+                Err(std::io::Error::other(format!(
+                    "runner exited before the next model request: {status}: {said}"
+                ))
+                .into())
             }
         };
         if result.is_err() {
-            let log = std::fs::read_to_string(self.home.path().join("runner.log"))?;
-            tracing::error!(event = "recovery_fixture_process_failed", diagnostic = log);
+            eprintln!("the runner logged:\n{}", self.log()?);
         }
         result
     }
@@ -48,7 +72,7 @@ impl Worker {
         assert!(status.success());
         let status =
             tokio::time::timeout(std::time::Duration::from_secs(60), self.child.wait()).await??;
-        let log = std::fs::read_to_string(self.home.path().join("runner.log"))?;
+        let log = self.log()?;
         assert!(status.success(), "runner shutdown: {log}");
         Ok(log)
     }

@@ -42,14 +42,22 @@ test-kernel-startup:  ## Prove default and explicit engine startup under systemd
 # lane (test-coverage-kernel); every other lane skips them by name. The
 # drills checkpoint into the CI R2 bucket, so they read AGENTSFLEET_R2_CI_* too.
 # A test that starts a runner joins the filter by its module path.
-KVM_E2E_FILTER := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
-KVM_E2E_SKIP := $(addprefix --skip ,$(KVM_E2E_FILTER))
+KVM_E2E_FILTER := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery
+# The recovery drills start the runner as a process of its own, and a runner
+# process holds the host's egress lock for its life (afr_firewall::own_host).
+# The suites above boot their engines inside the test process, which holds that
+# lock until it exits, so the drills run in an invocation of their own, one at
+# a time; every other lane skips both filters.
+KVM_DRILL_FILTER := recovery_process::
+KVM_E2E_SKIP := $(addprefix --skip ,$(KVM_E2E_FILTER) $(KVM_DRILL_FILTER))
 
 test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-runner suites that start a runner, on a Kernel-based Virtual Machine (KVM) host (Linux, root, the toolbox and guest artifacts)
 	@$(_RUSTD_NEED_CARGO)
 	@cd $(RUSTD_DIR) && cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture
 	@echo "→ [rustd] Running the suites that start a runner on this KVM host..."; \
 	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored $(KVM_E2E_FILTER))
+	@echo "→ [rustd] Running the recovery drills, one runner process at a time..."; \
+	$(call _rust_lane,rustd-integration-kvm-drills.log,[rustd] KVM recovery drills,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored --test-threads=1 $(KVM_DRILL_FILTER))
 
 # The kernel lane under coverage, so the Linux-only lines it reaches count, then
 # the suites that start a runner (test-integration-kvm), which need the same

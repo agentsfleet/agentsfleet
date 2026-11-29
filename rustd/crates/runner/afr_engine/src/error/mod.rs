@@ -31,9 +31,7 @@ pub use self::egress::EgressRefusal;
 pub use self::fault::{EngineFailure, Fault};
 #[cfg(feature = "test-util")]
 pub use self::raise::ambiguous;
-pub use self::raise::{
-    egress_refused, refused, sandbox_exists, snapshot_refused, unconfined, unsupported,
-};
+pub use self::raise::{egress_refused, refused, sandbox_exists, snapshot_refused, unsupported};
 
 af_core::error_shell!(
     /// A sandbox failure, with the backtrace of where it was raised.
@@ -72,13 +70,6 @@ pub(crate) enum ErrorKind {
         /// The guest agent's failure.
         #[source]
         source: af_guest_wire::Error,
-    },
-
-    /// A sandbox still holds or allows something it must not.
-    #[error("the sandbox is not confined: {detail}")]
-    Unconfined {
-        /// What remained.
-        detail: &'static str,
     },
 
     /// The operating system refused the entropy an identifier needs.
@@ -180,7 +171,6 @@ impl Error {
             ErrorKind::Io { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Task { .. }
-            | ErrorKind::Unconfined { .. }
             | ErrorKind::Entropy { .. }
             | ErrorKind::Unsupported { .. }
             | ErrorKind::Ambiguous { .. }
@@ -206,7 +196,6 @@ impl Error {
             | ErrorKind::Refused { .. }
             | ErrorKind::Task { .. }
             | ErrorKind::GuestAgent { .. }
-            | ErrorKind::Unconfined { .. }
             | ErrorKind::Entropy { .. }
             | ErrorKind::Unsupported { .. }
             | ErrorKind::Ambiguous { .. }

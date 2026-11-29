@@ -57,13 +57,6 @@ pub fn sandbox_exists(sandbox: &af_core::id::Uuid7) -> Error {
     .into()
 }
 
-/// Refuses to serve from a sandbox that still holds or allows what it must
-/// not.
-#[must_use]
-pub fn unconfined(detail: &'static str) -> Error {
-    ErrorKind::Unconfined { detail }.into()
-}
-
 /// Refuses a snapshot offered to a sandbox it does not belong to, naming what
 /// differs.
 #[must_use]

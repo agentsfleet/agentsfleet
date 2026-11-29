@@ -11,6 +11,10 @@ use tokio::process::{Child, Command};
 /// this file needs no storage module.
 pub(super) const STORAGE_KNOB_PREFIX: &str = "AGENTSFLEET_R2_CI_";
 
+/// The file in a worker's home that takes everything its process writes to
+/// stderr, which is where the fixture logs.
+const RUNNER_LOG: &str = "runner.log";
+
 pub(super) struct Worker {
     pub(super) child: Child,
     pub(super) home: tempfile::TempDir,
@@ -31,7 +35,7 @@ impl Worker {
             .prefix("afr-recovery-")
             .disable_cleanup(true)
             .tempdir_in("/tmp")?;
-        let log = std::fs::File::create(home.path().join("runner.log"))?;
+        let log = std::fs::File::create(home.path().join(RUNNER_LOG))?;
         let mut command = Command::new(binary);
         // A runner holds no storage credential: it moves checkpoint bytes
         // only through the daemon's presigned transfers.
@@ -69,8 +73,13 @@ impl Worker {
 
     pub(super) async fn kill(mut self) -> Checked<String> {
         self.child.kill().await?;
-        let log = std::fs::read_to_string(self.home.path().join("runner.log"))?;
+        let log = self.log()?;
         self.home.close()?;
         Ok(log)
+    }
+
+    /// Everything the worker's process has logged so far.
+    pub(super) fn log(&self) -> Checked<String> {
+        Ok(std::fs::read_to_string(self.home.path().join(RUNNER_LOG))?)
     }
 }

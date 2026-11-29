@@ -210,8 +210,8 @@ fn test_undo_removes_an_empty_cgroup_and_logs_one_it_cannot() {
     let (full, full_dir) = plain(root.path(), "run-7");
     fs::write(full_dir.join("memory.max"), "1").unwrap();
 
-    let first = empty.undo(afr_engine::error::unconfined("first").into());
-    let second = full.undo(afr_engine::error::unconfined("second").into());
+    let first = empty.undo(afr_engine::error::refused("first").into());
+    let second = full.undo(afr_engine::error::refused("second").into());
 
     assert!(!empty_dir.exists(), "an empty cgroup is removed");
     assert!(first.to_string().contains("first") && second.to_string().contains("second"));

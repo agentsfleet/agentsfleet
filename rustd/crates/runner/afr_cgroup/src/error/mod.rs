@@ -62,8 +62,7 @@ pub(crate) enum ErrorKind {
         source: std::io::Error,
     },
 
-    /// A refusal in the seam's words: a host missing a controller, a tree
-    /// that is not confined.
+    /// A refusal in the seam's words: a host missing a controller.
     #[error(transparent)]
     Seam {
         /// The seam's refusal.
