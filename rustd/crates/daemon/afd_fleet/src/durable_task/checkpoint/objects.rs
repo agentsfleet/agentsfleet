@@ -3,17 +3,22 @@
 use super::{guard, lock_storage, object_row::Object, row::Plan};
 use crate::durable_task::storage::registration::{self, NewObject, Registration};
 use crate::durable_task::storage::{R2CheckpointStore, WorkspaceKey, recorded};
+use crate::run::save_ceilings::{self, Oversize, Saver};
 use crate::{
     Result,
     durable_task::{
-        DurableTaskRefusal, DurableTaskRun, DurableTasks, guard as durable_task_guard, transaction,
+        DurableTaskRefusal, DurableTaskRun, DurableTasks, execution, guard as durable_task_guard,
+        transaction,
     },
     error::query,
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
-    CheckpointObjectsInput, CheckpointObjectsPage, CheckpointTransferPurpose,
+    CheckpointMode, CheckpointObjectsInput, CheckpointObjectsPage, CheckpointPlaintext,
+    CheckpointTransferPurpose,
 };
+use afd_api_wire::activity::SaveScope;
+use afd_turns::view::activity::Announcement;
 use sqlx::{PgConnection, Postgres, Transaction, types::Json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,7 +32,7 @@ pub(in crate::durable_task) async fn register(
     let pin = durable_task_guard::id(&input.pin_id, "pin_id")?;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let (_owned, plan, pin) = guard::owned(
+    let (owned, plan, pin) = guard::owned(
         &mut tx,
         run,
         &input.durable_task,
@@ -36,7 +41,18 @@ pub(in crate::durable_task) async fn register(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let items = registered(tasks, storage, &mut tx, &plan, &pin, input).await?;
+    let items = match registered(tasks, storage, &mut tx, &plan, &pin, input).await? {
+        Ok(items) => items,
+        Err(oversize) => {
+            let told = refused(&mut tx, &owned, &plan, oversize).await?;
+            tx.commit()
+                .await
+                .map_err(query("commit a save refused for its size"))?;
+            transaction::recycle(connection);
+            told.announce_on(&tasks.runs.streams()).await;
+            return Err(DurableTaskRefusal::LimitExhausted.into());
+        }
+    };
     tx.commit()
         .await
         .map_err(query("commit registered object ownership"))?;
@@ -54,8 +70,11 @@ async fn registered(
     plan: &Plan,
     pin: &super::row::Pin,
     input: &CheckpointObjectsInput,
-) -> Result<Vec<af_wire::durable_task::CheckpointObject>> {
-    let (key, content) = allocate(tasks, storage, connection, plan, input).await?;
+) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
+    let (key, content) = match allocate(tasks, storage, connection, plan, input).await? {
+        Ok(allocated) => allocated,
+        Err(oversize) => return Ok(Err(oversize)),
+    };
     let objects = matching(connection, plan, &content).await?;
     let eligible: Vec<_> = objects
         .iter()
@@ -76,7 +95,33 @@ async fn registered(
                 .ok_or(DurableTaskRefusal::CheckpointIncompatible)?
                 .wire(storage, plan, &key)
         })
-        .collect()
+        .collect::<Result<_>>()
+        .map(Ok)
+}
+
+/// Records a save refused for its size on the caller's transaction.
+async fn refused(
+    connection: &mut PgConnection,
+    owned: &execution::Owned,
+    plan: &Plan,
+    oversize: Oversize,
+) -> Result<Announcement> {
+    Saver {
+        workspace: &owned.current.workspace_id,
+        fleet: &owned.current.fleet_id,
+        scope: scope(plan)?,
+        task: owned.current.durable_task_id.as_ref(),
+    }
+    .refused(connection, oversize)
+    .await
+}
+
+/// The ceiling a plan's mode names: a retained base or an increment.
+pub(super) fn scope(plan: &Plan) -> Result<SaveScope> {
+    Ok(match plan.mode()? {
+        CheckpointMode::RetainBase => SaveScope::TaskBase,
+        CheckpointMode::Incremental => SaveScope::TaskIncrement,
+    })
 }
 
 async fn allocate(
@@ -85,7 +130,7 @@ async fn allocate(
     connection: &mut Transaction<'_, Postgres>,
     plan: &Plan,
     input: &CheckpointObjectsInput,
-) -> Result<(WorkspaceKey, Vec<String>)> {
+) -> Result<std::result::Result<(WorkspaceKey, Vec<String>), Oversize>> {
     lock_storage(connection, &plan.workspace_id).await?;
     let key = storage
         .keys()
@@ -107,14 +152,28 @@ async fn allocate(
     )
     .await?;
     let existing = matching(connection, plan, &content).await?;
+    let new = missing(tasks, storage, plan, (&input.objects, &content), &existing)?;
+    if let Some(oversize) = reserve(tasks, storage, connection, plan, &new).await? {
+        return Ok(Err(oversize));
+    }
+    Ok(Ok((key, content)))
+}
+
+/// The registrations of the descriptors no stored object already holds.
+fn missing(
+    tasks: &DurableTasks,
+    storage: &R2CheckpointStore,
+    plan: &Plan,
+    (descriptors, content): (&[CheckpointPlaintext], &[String]),
+    existing: &[Object],
+) -> Result<Vec<NewObject>> {
     let found: BTreeSet<_> = existing
         .iter()
         .map(|object| object.content_identity.as_str())
         .collect();
-    let new = input
-        .objects
+    descriptors
         .iter()
-        .zip(&content)
+        .zip(content)
         .filter(|(_, content)| !found.contains(content.as_str()))
         .map(|(descriptor, content)| {
             registration::prepare(
@@ -129,15 +188,7 @@ async fn allocate(
                 content,
             )
         })
-        .collect::<Result<Vec<_>>>()?;
-    reserve(
-        connection,
-        plan,
-        &new,
-        (storage, tasks.times().orphan_seconds()),
-    )
-    .await?;
-    Ok((key, content))
+        .collect()
 }
 
 async fn matching(
@@ -155,15 +206,22 @@ async fn matching(
 }
 
 async fn reserve(
+    tasks: &DurableTasks,
+    storage: &R2CheckpointStore,
     connection: &mut PgConnection,
     plan: &Plan,
     new: &[NewObject],
-    (storage, orphan_seconds): (&R2CheckpointStore, i32),
-) -> Result<()> {
+) -> Result<Option<Oversize>> {
+    let ceiling = tasks.runs.limits().save_ceilings.of(scope(plan)?);
+    // Only the chunks the daemon must presign are charged; one the workspace
+    // already stores costs this save nothing, however large.
     let new_bytes = new
         .iter()
         .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
-        .ok_or(DurableTaskRefusal::LimitExhausted)?;
+        .unwrap_or(i64::MAX);
+    if let Some(oversize) = save_ceilings::past(plan.uploaded_bytes, new_bytes, ceiling) {
+        return Ok(Some(oversize));
+    }
     if plan
         .uploaded_bytes
         .checked_add(new_bytes)
@@ -179,7 +237,7 @@ async fn reserve(
             .bind(&plan.owner_run_id)
             .bind(plan.owner_fence)
             .bind(storage.bucket_reference())
-            .bind(orphan_seconds)
+            .bind(tasks.times().orphan_seconds())
             .execute(&mut *connection)
             .await
             .map_err(query("allocate one nonce per missing object"))?;
@@ -190,7 +248,7 @@ async fn reserve(
             .await
             .map_err(query("account checkpoint's unique upload allowance"))?;
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(super) async fn attach(
@@ -201,17 +259,12 @@ pub(super) async fn attach(
     sqlx::query(include_str!("sql/objects_attach.sql"))
         .bind(objects)
         .bind(&plan.workspace_id)
-        .bind(
-            (plan.mode()? == af_wire::durable_task::CheckpointMode::Incremental)
-                .then_some(&plan.id),
-        )
-        .bind(
-            if plan.mode()? == af_wire::durable_task::CheckpointMode::RetainBase {
-                plan.base_id.as_ref()
-            } else {
-                None
-            },
-        )
+        .bind((plan.mode()? == CheckpointMode::Incremental).then_some(&plan.id))
+        .bind(if plan.mode()? == CheckpointMode::RetainBase {
+            plan.base_id.as_ref()
+        } else {
+            None
+        })
         .execute(connection)
         .await
         .map_err(query(

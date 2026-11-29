@@ -6,7 +6,8 @@ use af_wire::durable_task::DurableTaskState;
 use sqlx::PgConnection;
 
 use super::super::{
-    DurableTaskScope, DurableTasks, continuation::Continuation, guard, row, sql, transaction,
+    DurableTaskScope, DurableTasks, continuation::Continuation, github::BoundPr, guard, row, sql,
+    transaction,
 };
 use crate::error::{Result, query};
 
@@ -74,6 +75,27 @@ pub(in crate::durable_task) async fn on_check(
         }
     }
     Ok(woken)
+}
+
+/// Wakes `id`, waiting at `generation` on `target`'s head, when the read
+/// after its wait was armed found the checks finished. That read is the
+/// delivery: one per armed wait, so a second read wakes nothing.
+pub(in crate::durable_task) async fn on_recheck(
+    tasks: &DurableTasks,
+    scope: &DurableTaskScope,
+    id: &Uuid7,
+    target: &BoundPr,
+    generation: u64,
+) -> Result<bool> {
+    let delivery = format!("recheck:{generation}");
+    let check = DurableTaskCheck {
+        workspace_id: &scope.workspace_id,
+        installation_id: target.installation_id,
+        repository_id: target.repository_id,
+        head: &target.head,
+        delivery: &delivery,
+    };
+    wake(tasks, scope, id, &check).await
 }
 
 /// Wakes one task, or answers `false` when its wait moved, it left waiting,

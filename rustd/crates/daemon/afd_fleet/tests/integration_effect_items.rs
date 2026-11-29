@@ -13,7 +13,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet::run::effect::{Claim, Effect};
+use afd_fleet::run::effect::{Claim, Effect, Landing};
 use afd_fleet::run::{Billed, RunService, Standing};
 use serde_json::json;
 
@@ -92,6 +92,7 @@ pub(crate) fn asking<'a>(
         fencing_token: fence,
         tool: MESSAGE,
         call,
+        landing: Landing::OncePerTurn,
     }
 }
 

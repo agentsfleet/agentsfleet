@@ -13,11 +13,7 @@ use super::{
     row::Plan,
     transaction,
 };
-use crate::{
-    Result,
-    error::query,
-    run::{Runs, save_ceilings},
-};
+use crate::{Result, error::query, run::Runs};
 
 impl Runs {
     /// Allocate one event-owned plan after proving the live ordinary attempt.
@@ -56,23 +52,6 @@ impl Runs {
             // over nothing else.
             if begin.parent.is_some() && begin.parent != begin.expected_head {
                 return Err(TurnCheckpointRefusal::Incompatible.into());
-            }
-            let scope = afd_api_wire::activity::SaveScope::Turn;
-            let ceiling = self.limits().save_ceilings.of(scope);
-            if begin.new_bytes > ceiling {
-                let saver = save_ceilings::Saver {
-                    workspace: &owner.current.workspace_id,
-                    fleet: &owner.current.fleet_id,
-                    scope,
-                    task: None,
-                };
-                let told = saver
-                    .refused(&mut owner.tx, begin.new_bytes, ceiling)
-                    .await?;
-                owner.commit().await?;
-                transaction::recycle(connection);
-                told.announce_on(&self.streams()).await;
-                return Err(TurnCheckpointRefusal::Limit.into());
             }
             allocation::room(&mut owner, head.as_ref()).await?;
             let receipt = (&operation, digest.as_str());

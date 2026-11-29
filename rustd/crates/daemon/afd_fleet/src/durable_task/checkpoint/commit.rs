@@ -18,7 +18,6 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPlan, CheckpointTransferPurpose,
 };
-use afd_api_wire::activity::SaveScope;
 use afd_turns::view::activity::Announcement;
 use sqlx::PgConnection;
 
@@ -72,7 +71,7 @@ pub(in crate::durable_task) async fn publish(
     )
     .await?;
     fresh(&owned, &plan, input)?;
-    accept(&mut tx, &plan, &input.uploaded).await?;
+    accept(&mut tx, &plan, &pin, &input.uploaded).await?;
     verify_manifest(&mut tx, &plan, input).await?;
     sqlx::query(include_str!("sql/plan_ready.sql"))
         .bind(&plan.id)
@@ -148,14 +147,10 @@ async fn resumed(
     owned: &super::super::execution::Owned,
     plan: &Plan,
 ) -> Result<Announcement> {
-    let scope = match plan.mode()? {
-        CheckpointMode::RetainBase => SaveScope::TaskBase,
-        CheckpointMode::Incremental => SaveScope::TaskIncrement,
-    };
     Saver {
         workspace: &owned.current.workspace_id,
         fleet: &owned.current.fleet_id,
-        scope,
+        scope: super::objects::scope(plan)?,
         task: owned.current.durable_task_id.as_ref(),
     }
     .resumed(connection)
@@ -163,13 +158,28 @@ async fn resumed(
 }
 
 /// Records the uploads the runner saw accepted, under the workspace's storage
-/// lock, before the manifest's completeness is proved.
-async fn accept(connection: &mut PgConnection, plan: &Plan, uploaded: &[String]) -> Result<()> {
+/// lock, before the manifest's completeness is proved. The pin the guard
+/// judged live by the daemon's clock is judged again by the database's, which
+/// is the clock a registration's supersede reads.
+async fn accept(
+    connection: &mut PgConnection,
+    plan: &Plan,
+    pin: &Pin,
+    uploaded: &[String],
+) -> Result<()> {
     let uploaded = uploaded
         .iter()
         .map(|id| durable_task_guard::id(id, "uploaded"))
         .collect::<Result<Vec<_>>>()?;
     super::lock_storage(connection, &plan.workspace_id).await?;
+    let live: bool = sqlx::query_scalar(include_str!("sql/pin_live_now.sql"))
+        .bind(&pin.id)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(query("judge the writer pin by the database clock"))?;
+    if !live {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
     super::accept(
         connection,
         &plan.workspace_id,

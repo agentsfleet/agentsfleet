@@ -29,6 +29,10 @@ use crate::form::{self, FORM_BYTES, Form};
 /// encrypting cipher adds, and the byte naming its stored form.
 pub const MAX_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + af_crypto::TAG_LEN as u64 + FORM_BYTES;
 
+// The wire bounds a stored length at this ceiling without depending on the
+// cipher crates, so it names the same sum.
+const _: () = assert!(MAX_OBJECT_BYTES == af_wire::durable_task::CHECKPOINT_STORED_OBJECT_BYTES);
+
 /// The manifest format every object is bound to.
 const FORMAT_VERSION: u32 = 1;
 

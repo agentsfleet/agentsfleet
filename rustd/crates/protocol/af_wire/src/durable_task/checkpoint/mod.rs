@@ -21,6 +21,12 @@ pub use plan::{
 pub const CHECKPOINT_FORMAT: u32 = 1;
 /// Largest plaintext chunk retained in one authenticated buffer.
 pub const CHECKPOINT_OBJECT_BYTES: u64 = 8 * 1024 * 1024;
+/// The most one stored object takes.
+///
+/// A full chunk that did not compress, the 16-byte tag AES-256-GCM adds and
+/// the byte naming its stored form: `af_chunk_store::MAX_OBJECT_BYTES`,
+/// which asserts the sum.
+pub const CHECKPOINT_STORED_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + 16 + 1;
 /// Maximum bytes in a complete serialized page.
 pub const CHECKPOINT_PAGE_BYTES: usize = 1024 * 1024;
 /// Maximum objects registered or authorized in one request.

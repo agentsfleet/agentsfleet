@@ -2,7 +2,7 @@
 
 use af_core::id::Uuid7;
 
-use super::{Effect, asked};
+use super::{Effect, Landing, asked};
 
 const TURN: &str = "019f0000-0000-7000-8000-000000000003";
 const OTHER_TURN: &str = "019f0000-0000-7000-8000-000000000004";
@@ -14,6 +14,7 @@ fn effect<'a>(item_id: &'a Uuid7, call_number: u64, fence: u64, call: &'a str) -
         fencing_token: fence,
         tool: "message",
         call,
+        landing: Landing::OncePerTurn,
     }
 }
 

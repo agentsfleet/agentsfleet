@@ -17,6 +17,7 @@ use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 use serde_json::Value;
 use std::sync::Arc;
 
+mod recheck;
 mod support;
 use support::{Observation, checkpoint_row, completion, continuing, counts, decision, observe};
 
@@ -93,6 +94,10 @@ async fn scenario(
     }
     // These responses become available only after the WAIT receipt committed.
     observe(&server, observation);
+    if expected == DurableTaskState::Waiting {
+        // The read after the wait is armed sees the same checks.
+        observe(&server, observation);
+    }
     settle(&fixture, &tasks, semantic, expected, &checkpoint, &saved).await;
     server.finish().await;
     fixture.model.finish().await.expect("model cleanup");
@@ -214,6 +219,10 @@ async fn a_pull_request_completion_waits_for_running_checks_and_finishes_only_on
             let semantic = completion(&fixture, task.clone()).await;
             let durable_task_id = id(&semantic.durable_task.durable_task_id);
             observe(&server, observation);
+            if armed == 1 {
+                // The read after the wait is armed sees the same checks.
+                observe(&server, observation);
+            }
             assert_eq!(completed(case, &tasks, semantic).await, expected);
             assert_eq!(
                 counts(case, &durable_task_id).await.2,

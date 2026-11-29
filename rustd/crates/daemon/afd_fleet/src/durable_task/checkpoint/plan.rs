@@ -4,7 +4,6 @@ use super::{
     guard,
     row::{Pin, Plan},
 };
-use crate::run::save_ceilings::Saver;
 use crate::{
     Result,
     durable_task::{
@@ -19,8 +18,6 @@ use crate::{
 use af_core::clock;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointMode, CheckpointPlan, CheckpointPlanInput};
-use afd_api_wire::activity::SaveScope;
-use afd_turns::view::activity::Announcement;
 use sqlx::{PgConnection, types::Json};
 
 /// A task's allocation receipt: the plan the operation created and the request
@@ -86,14 +83,6 @@ pub(in crate::durable_task) async fn create(
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
     parent(&mut tx, input, &owned, &task).await?;
-    if let Some(told) = over_ceiling(tasks, &mut tx, &owned, input).await? {
-        tx.commit()
-            .await
-            .map_err(query("commit a save refused for its size"))?;
-        transaction::recycle(connection);
-        told.announce_on(&tasks.runs.streams()).await;
-        return Err(DurableTaskRefusal::LimitExhausted.into());
-    }
     super::lock_storage(&mut tx, &owned.current.workspace_id).await?;
     sqlx::query(include_str!("sql/abandon_capture.sql"))
         .bind(&task)
@@ -126,34 +115,6 @@ pub(in crate::durable_task) async fn create(
         .map_err(query("commit checkpoint plan and writer pin"))?;
     transaction::recycle(connection);
     Ok(response)
-}
-
-/// The notice for a save above the daemon's ceiling for its mode, recorded on
-/// the caller's transaction; none when the save fits.
-async fn over_ceiling(
-    tasks: &DurableTasks,
-    connection: &mut PgConnection,
-    owned: &execution::Owned,
-    input: &CheckpointPlanInput,
-) -> Result<Option<Announcement>> {
-    let scope = match input.mode {
-        CheckpointMode::RetainBase => SaveScope::TaskBase,
-        CheckpointMode::Incremental => SaveScope::TaskIncrement,
-    };
-    let ceiling = tasks.runs.limits().save_ceilings.of(scope);
-    if input.new_bytes <= ceiling {
-        return Ok(None);
-    }
-    let saver = Saver {
-        workspace: &owned.current.workspace_id,
-        fleet: &owned.current.fleet_id,
-        scope,
-        task: owned.current.durable_task_id.as_ref(),
-    };
-    saver
-        .refused(connection, input.new_bytes, ceiling)
-        .await
-        .map(Some)
 }
 
 /// A delta is applied over the task's current checkpoint, over the same

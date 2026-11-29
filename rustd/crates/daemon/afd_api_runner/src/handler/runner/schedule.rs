@@ -35,7 +35,7 @@ use afd_api_wire::schedule::Page;
 use afd_cron::model::DEFAULT_TIMEZONE;
 use afd_cron::{NewSchedule, Reconciled, Refused, Source, validate};
 use afd_fleet::run::Standing;
-use afd_fleet::run::effect::Effect;
+use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::write_fence::WriteFence;
 use afd_http::handler::schedule::{checked, not_fleet_owned, not_found, refused, rendered};
 use afd_http::handler::{Refusal, parameter, parse_id, read_strict_body};
@@ -135,6 +135,7 @@ pub(crate) async fn create<D: RunnerPlane>(
         fencing_token: request.fencing_token,
         tool: effect::SCHEDULE_CREATE,
         call: &call,
+        landing: Landing::OncePerTurn,
     };
     let claimed = match effect::claimed(&*services, &run, item, StatusCode::CREATED).await? {
         Ok(claimed) => claimed,

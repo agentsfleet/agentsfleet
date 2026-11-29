@@ -65,6 +65,21 @@ pub struct Effect<'a> {
     pub tool: &'static str,
     /// What the call asks for, as every run of the turn would send it.
     pub call: &'a str,
+    /// Whether a dead run's same ask answers this run's.
+    pub landing: Landing,
+}
+
+/// Whether a replacement run's ask is answered by what a dead run of the turn
+/// stored for the same ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landing {
+    /// Once per turn: a replacement's nth ask reads a dead run's nth answer,
+    /// so the destination sees one request. A message, a create, a run-now.
+    OncePerTurn,
+    /// Once per call: only a retry of this run's own call reads its answer.
+    /// An edit that sets state, which a replacement's deliberate repeat must
+    /// set again: a replayed pause after an unpause leaves the state wrong.
+    OncePerCall,
 }
 
 /// The body fields that differ between runs asking the same call.
@@ -222,6 +237,7 @@ impl RunService {
         let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
         let landed: Option<Landed> = match stored {
             Some(_) => None,
+            None if effect.landing == Landing::OncePerCall => None,
             None => sqlx::query_as(statement::SELECT_LANDED)
                 .bind(&key)
                 .bind(fence)

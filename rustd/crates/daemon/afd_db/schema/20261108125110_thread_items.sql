@@ -11,7 +11,9 @@
 -- other item. `kind`, `tool`, `status` and `changes` are read by the item detail
 -- (`afd_turns/src/view/history/select_tool_call.sql`). `effect_key` is the digest of an
 -- effect's turn, tool and call as every run of the turn would ask it, NULL for an item no
--- effect wrote: a replacement run asking a call a dead run landed finds its answer.
+-- effect wrote: a replacement run asking a call a dead run landed finds its answer. `answer`
+-- is the body that effect answered, NULL for an item no effect wrote: a retry and a
+-- replacement replay it, and the run's record post, which rewrites `output`, never touches it.
 CREATE TABLE thread.items (
     id                   UUID PRIMARY KEY,
     workspace_id         UUID    NOT NULL,
@@ -30,6 +32,7 @@ CREATE TABLE thread.items (
     truncated            BOOLEAN NOT NULL,
     changes              JSONB,
     effect_key           TEXT,
+    answer               TEXT,
     sources              JSONB,
     created_at           TIMESTAMPTZ(3)  NOT NULL,
     updated_at           TIMESTAMPTZ(3)  NOT NULL,

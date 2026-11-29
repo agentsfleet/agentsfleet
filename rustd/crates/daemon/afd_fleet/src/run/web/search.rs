@@ -79,7 +79,9 @@ impl RunService {
                         vendor: name.name().to_owned(),
                         results,
                     };
-                    claim.answered(&self.runs, name, SEARCH, &answer).await;
+                    claim
+                        .answered(&self.runs, &live.turn_id, (name, SEARCH), &answer)
+                        .await;
                     return Ok(answer);
                 }
                 Err(failed) => attempts.push((name, status(&failed))),

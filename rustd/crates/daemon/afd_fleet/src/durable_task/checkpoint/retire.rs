@@ -16,12 +16,31 @@ use crate::{
     error::query,
 };
 
-/// Generations and bases go first, each waiting for an operation that holds
-/// its row; the storage lock comes after them, as it does in a registration.
+/// The generations' owners go first, turns then tasks, as a capture holds
+/// its owner before its plan: a generation's delete clears its owner's
+/// reference, so taking the owner after the generation inverts that order.
+/// Generations and bases follow, each waiting for an operation that holds its
+/// row; the storage lock comes after them, as it does in a registration.
 async fn retire_in(
     tx: &mut Transaction<'_, Postgres>,
     workspace: &Uuid7,
 ) -> Result<RetiredCheckpoints> {
+    for (owners, context) in [
+        (
+            include_str!("sql/retire_lock_turns.sql"),
+            "hold the turns a workspace's generations belong to",
+        ),
+        (
+            include_str!("sql/retire_lock_tasks.sql"),
+            "hold the tasks a workspace's generations belong to",
+        ),
+    ] {
+        sqlx::query(owners)
+            .bind(workspace)
+            .execute(&mut **tx)
+            .await
+            .map_err(query(context))?;
+    }
     let generations = sqlx::query(include_str!("sql/retire_checkpoints.sql"))
         .bind(workspace)
         .execute(&mut **tx)

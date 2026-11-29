@@ -22,8 +22,12 @@ use crate::{
         },
     },
     error::query,
-    run::Runs,
+    run::{
+        Runs,
+        save_ceilings::{self, Oversize},
+    },
 };
+use afd_api_wire::activity::SaveScope;
 
 const FILE: &str = "file";
 
@@ -44,7 +48,23 @@ pub(super) async fn register(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let items = register_content(&mut custody, runs, storage, objects).await?;
+    let items = match register_content(&mut custody, runs, storage, objects).await? {
+        Ok(items) => items,
+        Err(oversize) => {
+            let told = save_ceilings::Saver {
+                workspace: &custody.owner.current.workspace_id,
+                fleet: &custody.owner.current.fleet_id,
+                scope: SaveScope::Turn,
+                task: None,
+            }
+            .refused(&mut custody.owner.tx, oversize)
+            .await?;
+            custody.commit().await?;
+            transaction::recycle(connection);
+            told.announce_on(&runs.streams()).await;
+            return Err(TurnCheckpointRefusal::Limit.into());
+        }
+    };
     custody.commit().await?;
     transaction::recycle(connection);
     Ok(TurnCheckpointResponse::Objects(items))
@@ -55,7 +75,7 @@ async fn register_content(
     runs: &Runs,
     storage: &crate::durable_task::storage::R2CheckpointStore,
     objects: &[CheckpointPlaintext],
-) -> Result<Vec<af_wire::durable_task::CheckpointObject>> {
+) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
     let format = i32::try_from(custody.plan.format_version)
         .map_err(|_overflow| TurnCheckpointRefusal::Incompatible)?;
     let workspace = custody.owner.current.workspace_id.clone();
@@ -91,10 +111,13 @@ async fn register_content(
         cipher: recorded(&custody.plan.cipher)?,
     };
     let new = missing(runs, storage, scope, (objects, &content), &existing)?;
-    reserve(custody, &new, storage.bucket_reference()).await?;
+    let ceiling = runs.limits().save_ceilings.of(SaveScope::Turn);
+    if let Some(oversize) = reserve(custody, &new, (storage.bucket_reference(), ceiling)).await? {
+        return Ok(Err(oversize));
+    }
     let registered = matching(custody, &content).await?;
     protect_registered(custody, &registered).await?;
-    ordered(custody, storage, registered, &content, &key)
+    ordered(custody, storage, registered, &content, &key).map(Ok)
 }
 
 fn missing(
@@ -162,11 +185,20 @@ async fn matching(custody: &mut FileOwner<'_>, content: &[String]) -> Result<Vec
     .map_err(query("hold matching event-owned content"))
 }
 
-async fn reserve(custody: &mut FileOwner<'_>, new: &[NewObject], bucket: &str) -> Result<()> {
+async fn reserve(
+    custody: &mut FileOwner<'_>,
+    new: &[NewObject],
+    (bucket, ceiling): (&str, u64),
+) -> Result<Option<Oversize>> {
+    // Only the chunks the daemon must presign are charged; one the workspace
+    // already stores costs this save nothing, however large.
     let bytes = new
         .iter()
         .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
-        .ok_or(TurnCheckpointRefusal::Limit)?;
+        .unwrap_or(i64::MAX);
+    if let Some(oversize) = save_ceilings::past(custody.plan.uploaded_bytes, bytes, ceiling) {
+        return Ok(Some(oversize));
+    }
     if custody
         .plan
         .uploaded_bytes
@@ -194,7 +226,7 @@ async fn reserve(custody: &mut FileOwner<'_>, new: &[NewObject], bucket: &str) -
             .await
             .map_err(query("account turn upload budget"))?;
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(super) async fn attach(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<()> {

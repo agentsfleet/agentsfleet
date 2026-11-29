@@ -50,6 +50,31 @@ impl SaveCeilings {
     }
 }
 
+/// A save whose registered chunks would carry it past its ceiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Oversize {
+    /// The new bytes the save would upload with this registration.
+    pub new_bytes: u64,
+    /// The ceiling they pass.
+    pub ceiling_bytes: u64,
+}
+
+/// The oversize when a save that already charged `uploaded` bytes charges
+/// `adding` more past `ceiling`. Only chunks the daemon must presign are
+/// charged: a chunk the workspace already stores costs the save nothing.
+#[must_use]
+pub(crate) fn past(uploaded: i64, adding: i64, ceiling_bytes: u64) -> Option<Oversize> {
+    // Both are sums of stored sizes, never negative; a sum past `i64` is past
+    // every ceiling.
+    let new_bytes = uploaded
+        .checked_add(adding)
+        .map_or(u64::MAX, |sum| u64::try_from(sum).unwrap_or_default());
+    (new_bytes > ceiling_bytes).then_some(Oversize {
+        new_bytes,
+        ceiling_bytes,
+    })
+}
+
 /// Whose save it is, for the notices it can raise.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Saver<'a> {
@@ -64,8 +89,10 @@ impl Saver<'_> {
     pub(crate) async fn refused(
         &self,
         connection: &mut PgConnection,
-        new_bytes: u64,
-        ceiling_bytes: u64,
+        Oversize {
+            new_bytes,
+            ceiling_bytes,
+        }: Oversize,
     ) -> Result<Announcement> {
         record_save_refused(
             connection,

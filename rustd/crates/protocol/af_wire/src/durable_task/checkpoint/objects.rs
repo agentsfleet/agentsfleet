@@ -14,8 +14,9 @@ pub struct CheckpointPlaintext {
     /// Private plaintext SHA-256, verified again after decryption.
     #[garde(custom(super::digest))]
     pub sha256: String,
-    /// Plaintext chunk length in bytes.
-    #[garde(range(min = 1, max = i64::MAX.unsigned_abs()))]
+    /// Plaintext chunk length in bytes. Bounded by the largest chunk sealed
+    /// in one authenticated buffer, which no capture exceeds.
+    #[garde(range(min = 1, max = super::CHECKPOINT_OBJECT_BYTES))]
     pub size: u64,
     /// Declared file, Git or history bytes.
     #[garde(
@@ -64,8 +65,8 @@ pub struct CheckpointUpload {
     /// Stored length: the chunk, compressed when that shrinks it. Under
     /// `aes_256_gcm` it adds a 16-byte tag, and one byte names the stored
     /// form. It is never more than the registration was charged. Bounded
-    /// by its Postgres `BIGINT` column.
-    #[garde(range(min = 1, max = i64::MAX.unsigned_abs()))]
+    /// by the largest stored object: a full chunk, the tag and the form byte.
+    #[garde(range(min = 1, max = super::CHECKPOINT_STORED_OBJECT_BYTES))]
     pub ciphertext_length: u64,
 }
 

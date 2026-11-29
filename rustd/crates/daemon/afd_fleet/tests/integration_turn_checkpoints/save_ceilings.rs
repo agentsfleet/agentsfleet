@@ -1,8 +1,15 @@
-//! A turn save over the daemon's ceiling is refused and told to the fleet once
+//! A turn save is charged the chunks it must upload: a registration that
+//! carries it past the daemon's ceiling is refused and told to the fleet once
 //! per streak; the next save that fits says so.
 
 use af_core::error_code;
-use af_wire::run::{TurnCheckpointAction, TurnWorkspace};
+use af_wire::{
+    durable_task::CheckpointPlaintext,
+    run::{
+        CheckpointOperationId, TurnCheckpointAbandon, TurnCheckpointAction, TurnCheckpointObjects,
+        TurnCheckpointRef, TurnCheckpointResponse as Response, TurnWorkspace,
+    },
+};
 use afd_fleet::run::{RunLimits, save_ceilings::SaveCeilings};
 use serde_json::json;
 
@@ -10,7 +17,9 @@ use super::{
     Case, Checked,
     custody::code,
     publication::{publish, root},
-    sandbox, turn_store,
+    sandbox,
+    storage::Files,
+    turn_store,
 };
 
 /// A file save's begin with `new_bytes` to upload.
@@ -53,52 +62,82 @@ async fn notices(case: &Case) -> Checked<Vec<serde_json::Value>> {
         .collect())
 }
 
-// Value: protects=the daemon, not the runner, names a turn save's ceiling, and
-// the owner hears of a refused streak once; fails_when=Begin stops comparing
-// new_bytes with the ceiling, writes a notice per refusal, or never writes the
-// resumed notice; why_new=the ceiling had no case; seam=the production Begin
-// and Commit over live Postgres.
+/// What a file chunk of `size` plaintext bytes is charged when it is registered.
+fn charged(size: u64) -> u64 {
+    af_chunk_store::stored_ceiling(size, af_wire::durable_task::CheckpointCipher::default())
+}
+
+/// Registers 101 bytes of new content on `checkpoint`, twice, and is refused
+/// both times.
+async fn oversized_twice(files: &Files, checkpoint: &TurnCheckpointRef) {
+    for label in ["first", "second"] {
+        let oversized = CheckpointPlaintext {
+            sha256: af_core::etag::sha256_hex(label.as_bytes()),
+            size: 101,
+            kind: "file".into(),
+        };
+        let registered = files
+            .execute(TurnCheckpointAction::Objects(TurnCheckpointObjects {
+                checkpoint: checkpoint.clone(),
+                objects: vec![oversized],
+            }))
+            .await;
+        assert_eq!(code(registered), Some(error_code::RUN_CHECKPOINT_LIMIT));
+    }
+}
+
+// Value: protects=the daemon, not the runner, names a turn save's ceiling,
+// charges a registration only the chunks it must presign, and the owner hears
+// of a refused streak once; fails_when=Begin refuses the declared catalog,
+// registration stops comparing the save's new bytes with the ceiling, writes a
+// notice per refusal, or Commit never writes the resumed notice; why_new=the
+// ceiling moved from the declared Begin to registration; seam=the production
+// Begin, Objects, Abandon and Commit over live Postgres.
 #[tokio::test]
 #[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_turn_save_over_the_ceiling_is_refused_and_told_once_then_resumed() -> Checked {
     let mut case = Case::new().await?;
     case.runs = case.runs.clone().with_limits(RunLimits {
         save_ceilings: SaveCeilings {
-            turn: 100,
+            turn: charged(100),
             ..SaveCeilings::default()
         },
         ..RunLimits::default()
     });
-    for _ in 0..2 {
-        assert_eq!(
-            code(case.begin(files_begin(&case, 101)).await),
-            Some(error_code::RUN_CHECKPOINT_LIMIT)
-        );
-    }
+    let files = Files::for_case(case).await?;
+    let Response::Begun(plan) = files
+        .execute(files_begin(&files.case, 10 * charged(100)).action)
+        .await?
+    else {
+        return Err("a Begin is never refused for what it declares".into());
+    };
+    let checkpoint = TurnCheckpointRef {
+        checkpoint_id: plan.checkpoint_id.clone(),
+        pin_id: CheckpointOperationId(plan.pin.id.clone()),
+    };
+    oversized_twice(&files, &checkpoint).await;
+    let refusal = json!({"kind": "save_refused_for_size", "scope": "turn",
+                         "new_bytes": charged(101), "ceiling_bytes": charged(100)});
     assert_eq!(
-        case.counts().await?.0,
-        0,
-        "a refused save allocates nothing"
-    );
-    assert_eq!(
-        notices(&case).await?,
-        [
-            json!({"kind": "save_refused_for_size", "scope": "turn", "new_bytes": 101, "ceiling_bytes": 100})
-        ],
+        notices(&files.case).await?,
+        std::slice::from_ref(&refusal),
         "one notice per streak"
     );
+    // The runner abandons a capture its registration refused.
+    files
+        .execute(TurnCheckpointAction::Abandon(TurnCheckpointAbandon {
+            checkpoint,
+        }))
+        .await?;
 
-    let store = turn_store(&case)?;
-    let history = root(&case, TurnWorkspace::ApiOnly);
-    publish(&case, &store, &history).await?;
+    let store = turn_store(&files.case)?;
+    let history = root(&files.case, TurnWorkspace::ApiOnly);
+    publish(&files.case, &store, &history).await?;
     assert_eq!(
-        notices(&case).await?,
-        [
-            json!({"kind": "save_refused_for_size", "scope": "turn", "new_bytes": 101, "ceiling_bytes": 100}),
-            json!({"kind": "save_resumed", "scope": "turn"}),
-        ],
+        notices(&files.case).await?,
+        [refusal, json!({"kind": "save_resumed", "scope": "turn"})],
         "the next save that fits says so"
     );
-    case.fixtures.cleanup().await;
+    files.finish().await;
     Ok(())
 }

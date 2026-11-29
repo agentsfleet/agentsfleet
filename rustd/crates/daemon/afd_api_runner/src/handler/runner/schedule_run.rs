@@ -28,7 +28,7 @@ use af_wire::schedule_verb::{ScheduleRun, ScheduleRunRequest};
 use af_wire::turn::TurnsResponse;
 use afd_cron::{ACTOR_PREFIX, FireTarget, schedule_actor};
 use afd_fleet::run::Standing;
-use afd_fleet::run::effect::Effect;
+use afd_fleet::run::effect::{Effect, Landing};
 use afd_http::handler::schedule::not_found;
 use afd_http::handler::{Refusal, parameter, read_strict_body};
 use afd_state::FleetStatus;
@@ -118,6 +118,7 @@ pub(crate) async fn run<D: RunnerPlane>(
         fencing_token: request.fencing_token,
         tool: effect::SCHEDULE_RUN,
         call: &call,
+        landing: Landing::OncePerTurn,
     };
     // Before the schedule is read: a `once` schedule retires when it fires,
     // so a retry of the call that fired it must answer from its item.

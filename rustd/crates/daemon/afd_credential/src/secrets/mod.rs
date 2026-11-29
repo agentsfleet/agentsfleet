@@ -135,9 +135,12 @@ pub async fn declared(
     connectors: &dyn Connectors,
 ) -> Result<Declared> {
     // A name the vault would refuse is one it cannot hold: dropped here, it is
-    // reported below as missing, which fails the event closed.
+    // reported below as missing, which fails the event closed. So is the
+    // workspace's checkpoint key: its row is in the tenant's vault, but it
+    // seals the workspace's checkpoints and is never a fleet's credential.
     let valid: Vec<SecretName> = names
         .iter()
+        .filter(|name| **name != afd_vault::CHECKPOINT_KEY_NAME)
         .filter_map(|name| SecretName::parse(name).ok())
         .collect();
     let held = vault.load_many(workspace_id, &valid).await?;
@@ -270,6 +273,25 @@ mod tests {
         let refused = declared(&unreachable_vault(), &workspace(), &[""], &Registry)
             .await
             .expect_err("a refused name holds no credential");
+
+        assert_eq!(refused.code(), error_code::AGENTSFLEET_CREDENTIAL_MISSING);
+    }
+
+    // Value: protects=the workspace's checkpoint key never reaches a fleet's
+    // run as a declared credential; fails_when=resolution loads the reserved
+    // name like any other; why_new=a tenant could not write the name but a
+    // fleet could declare it and receive its bytes; seam=the resolution a run
+    // takes its credentials from, before any vault read.
+    #[tokio::test]
+    async fn a_fleet_cannot_declare_the_workspace_checkpoint_key() {
+        let refused = declared(
+            &unreachable_vault(),
+            &workspace(),
+            &[afd_vault::CHECKPOINT_KEY_NAME],
+            &Registry,
+        )
+        .await
+        .expect_err("the checkpoint key is no fleet's credential");
 
         assert_eq!(refused.code(), error_code::AGENTSFLEET_CREDENTIAL_MISSING);
     }

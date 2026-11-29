@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_wire::message_verb::{MESSAGE_DELIVERY_DEADLINE, MessagePosted, MessageRequest};
-use afd_fleet::run::effect::Effect;
+use afd_fleet::run::effect::{Effect, Landing};
 use afd_http::handler::{Refusal, read_strict_body};
 use afd_outbound::Interim;
 use axum::Json;
@@ -101,6 +101,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
         fencing_token: request.fencing_token,
         tool: effect::MESSAGE,
         call: &call,
+        landing: Landing::OncePerTurn,
     };
     let claimed = match effect::claimed(&*services, &standing, item, StatusCode::OK).await? {
         Ok(claimed) => claimed,

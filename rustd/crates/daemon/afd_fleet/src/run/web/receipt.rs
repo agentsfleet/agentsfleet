@@ -75,7 +75,8 @@ impl Claim<'_> {
         Ok(Some(answer))
     }
 
-    /// Keeps `answer` as this call's receipt from `vendor`.
+    /// Keeps `answer` as this call's receipt from `vendor`, on the row this
+    /// ask reserved within `turn`.
     ///
     /// The vendor has already been charged, so a receipt that cannot be
     /// written still returns the answer; only a replacement run asking the
@@ -83,8 +84,8 @@ impl Claim<'_> {
     pub(super) async fn answered<T: Serialize + Sync>(
         &self,
         runs: &Runs,
-        vendor: VendorName,
-        operation: &'static str,
+        turn: &Uuid7,
+        (vendor, operation): (VendorName, &'static str),
         answer: &T,
     ) {
         let kept = async {
@@ -97,6 +98,7 @@ impl Claim<'_> {
                 .bind(vendor.name())
                 .bind(operation)
                 .bind(response)
+                .bind(self.key(turn, operation))
                 .execute(&mut *connection)
                 .await
                 .map_err(reservation)?;

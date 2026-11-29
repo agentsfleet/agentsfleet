@@ -66,7 +66,9 @@ impl RunService {
             .await;
         match result {
             Ok(response) => {
-                claim.answered(&self.runs, name, EXTRACT, &response).await;
+                claim
+                    .answered(&self.runs, &live.turn_id, (name, EXTRACT), &response)
+                    .await;
                 Ok(response)
             }
             Err(WebFailure::Transport) => self.extract_outage(claim, None, deadline).await,

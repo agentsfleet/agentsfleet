@@ -46,6 +46,8 @@ pub mod renew;
 pub mod report;
 mod runner_runs;
 pub mod save_ceilings;
+#[cfg(test)]
+mod save_ceilings_tests;
 pub mod scope;
 pub mod settle;
 pub mod sql;

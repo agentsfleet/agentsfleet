@@ -14,7 +14,29 @@ pub(in crate::durable_task) struct Session<'a> {
     deadline: jiff::Timestamp,
 }
 
+/// A read session's credential, kept past the report that minted it so the
+/// daemon can read its head once more after the report arms a wait. It is a
+/// reader's installation token and expires when that token does.
+#[derive(Debug, Clone)]
+pub(in crate::durable_task) struct Reader {
+    credential: Minted,
+    installation_id: u64,
+}
+
 impl<'a> Session<'a> {
+    /// The credential this read session holds, for one later read.
+    pub(in crate::durable_task) fn reader(&self) -> Option<Reader> {
+        self.read_only.then(|| Reader {
+            credential: self.credential.clone(),
+            installation_id: self.installation_id,
+        })
+    }
+
+    /// A read session over `client` again, from a kept credential.
+    pub(super) fn resumed(client: &'a reqwest::Client, reader: Reader) -> Self {
+        Self::new(client, reader.credential, reader.installation_id, true)
+    }
+
     pub(super) const fn new(
         client: &'a reqwest::Client,
         credential: Minted,

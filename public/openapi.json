@@ -20485,7 +20485,7 @@
           "size": {
             "type": "integer",
             "format": "int64",
-            "description": "Plaintext chunk length in bytes.",
+            "description": "Plaintext chunk length in bytes. Bounded by the largest chunk sealed\nin one authenticated buffer, which no capture exceeds.",
             "minimum": 0
           }
         },
@@ -20814,7 +20814,7 @@
           "ciphertext_length": {
             "type": "integer",
             "format": "int64",
-            "description": "Stored length: the chunk, compressed when that shrinks it. Under\n`aes_256_gcm` it adds a 16-byte tag, and one byte names the stored\nform. It is never more than the registration was charged. Bounded\nby its Postgres `BIGINT` column.",
+            "description": "Stored length: the chunk, compressed when that shrinks it. Under\n`aes_256_gcm` it adds a 16-byte tag, and one byte names the stored\nform. It is never more than the registration was charged. Bounded\nby the largest stored object: a full chunk, the tag and the form byte.",
             "minimum": 0
           },
           "ciphertext_sha256": {
