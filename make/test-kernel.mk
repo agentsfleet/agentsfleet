@@ -1,7 +1,7 @@
 # The runner's Firecracker sandbox on a real Linux kernel: the kernel lane, the
 # systemd startup proof, and the daemon-and-runner suites that start a runner.
 # Each FAILS naming what is missing rather than skipping.
-.PHONY: test-runner-kernel test-runner-startup test-coverage-runner-kernel test-integration-kvm
+.PHONY: test-kernel test-kernel-startup test-coverage-kernel test-integration-kvm
 
 # Cargo builds as the invoking user; only the lane binary runs as root, through
 # cargo's per-host runner variable. An empty KERNEL_LANE_RUNNER (already root)
@@ -16,7 +16,7 @@ KERNEL_LANE_HOST = $(shell cd $(RUSTD_DIR) && rustc -vV | sed -n 's/^host: //p' 
 # lane boots (`make guest-pinned guest-set` writes both); the lane refuses to
 # run without either. The monitor and jailer are read where a host installs
 # them (install_guest in deploy/baremetal/toolbox.sh).
-test-runner-kernel:  ## Hold the runner's engine (KERNEL_LANE_ENGINE, default firecracker) to the conformance suite on a real Linux kernel, then its own trials; fails, never skips
+test-kernel:  ## Hold the runner's engine (KERNEL_LANE_ENGINE, default firecracker) to the conformance suite on a real Linux kernel, then its own trials; fails, never skips
 	@$(KERNEL_LANE_RUNNER) bash playbooks/operations/acceptance/test_toolbox_first_use.sh
 	@image="$${AFR_TOOLBOX_IMAGE:-}"; \
 	  if [ -z "$$image" ]; then image="$$($(KERNEL_LANE_RUNNER) bash scripts/toolbox/build.sh "$(TOOLBOX_DIR)")" || exit $$?; fi; \
@@ -25,11 +25,11 @@ test-runner-kernel:  ## Hold the runner's engine (KERNEL_LANE_ENGINE, default fi
 	  AFR_KERNEL_LANE_ENGINE="$(KERNEL_LANE_ENGINE)" \
 	  CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" \
 	  cargo run --locked -p agentsfleet_runner --features test-util --example kernel_lane
-	@$(MAKE) --no-print-directory test-runner-startup
+	@$(MAKE) --no-print-directory test-kernel-startup
 
 # The deployed unit and the shipping binary: an absent toolbox must refuse
 # admission after host preparation.
-test-runner-startup:  ## Prove default and explicit engine startup under systemd on a Linux host
+test-kernel-startup:  ## Prove default and explicit engine startup under systemd on a Linux host
 	@cd $(RUSTD_DIR) && cargo build --locked -p agentsfleet_runner --bin agentsfleet-runner
 	@target="$$(cd $(RUSTD_DIR) && cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')" && \
 	  $(KERNEL_LANE_RUNNER) bash scripts/test-runner-startup.sh "$$target/debug/agentsfleet-runner" deploy/baremetal/agentsfleet-runner.service
@@ -39,7 +39,7 @@ test-runner-startup:  ## Prove default and explicit engine startup under systemd
 # usable /dev/kvm, and the toolbox image and guest kernel and initramfs the
 # kernel lane takes (AFR_TOOLBOX_IMAGE, AFR_GUEST_KERNEL, AFR_GUEST_INITRD,
 # AFR_TOOLBOX_SOURCE). Continuous Integration's kernel job runs them beside that
-# lane (test-coverage-runner-kernel); every other lane skips them by name. The
+# lane (test-coverage-kernel); every other lane skips them by name. The
 # drills checkpoint into the CI R2 bucket, so they read AGENTSFLEET_R2_CI_* too.
 # A test that starts a runner joins the filter by its module path.
 KVM_E2E_FILTER := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
@@ -53,13 +53,13 @@ test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-
 
 # The kernel lane under coverage, so the Linux-only lines it reaches count, then
 # the suites that start a runner (test-integration-kvm), which need the same
-# host; test-coverage-rustd-merge grades its report with the shards'.
-test-coverage-runner-kernel:  ## Measure the kernel lane under coverage into rustd/lcov-kernel.info for test-coverage-rustd-merge
+# host; test-coverage-merge grades its report with the shards'.
+test-coverage-kernel:  ## Measure the kernel lane under coverage into rustd/lcov-kernel.info for test-coverage-merge
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
 	  cargo llvm-cov clean --locked --workspace; \
-	  cd ..; $(MAKE) --no-print-directory test-runner-kernel; \
+	  cd ..; $(MAKE) --no-print-directory test-kernel; \
 	  $(MAKE) --no-print-directory test-integration-kvm; \
 	  $(call _lcov_report,lcov-kernel.info,lcov-kernel.rev)
 	@echo "✓ [rustd] kernel lane measured: $(RUSTD_DIR)/lcov-kernel.info"

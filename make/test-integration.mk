@@ -1,5 +1,5 @@
 # The Rust lane against live Postgres + NATS (make/test-infra.mk).
-.PHONY: test-integration-rustd test-coverage-rustd-merge rustd-coverage-shards _migrate-test-db _integration-plain _integration-coverage
+.PHONY: test-integration test-coverage-merge rustd-coverage-shards _migrate-test-db _integration-plain _integration-coverage
 
 # The schema, once per lane, through the daemon's own `migrate`, so it applies
 # the way a deployment does. The reset is its prerequisite, not a sibling, so
@@ -26,7 +26,7 @@ _migrate-test-db: $(TEST_STATE_DEP)
 	@$(_api_login)
 
 # Integration tests are `#[ignore]`d and run only here, with `--ignored`;
-# test-unit-rustd still compiles and lints them.
+# test-unit-rust still compiles and lints them.
 
 # Modules that need the cluster to themselves (`integration_bus_exclusive` stops
 # a NATS node), run apart; both invocations share this one filter.
@@ -37,7 +37,7 @@ EXCLUSIVE_SKIP := $(addprefix --skip ,$(EXCLUSIVE_FILTER))
 # that needs a datastore. RUSTD_COVERAGE=1 runs both test tiers under the coverage
 # instrument instead, every shard in turn or one with RUSTD_SHARD=<shard>, which
 # is how Continuous Integration (CI) splits the lane across machines.
-test-integration-rustd: $(if $(RUSTD_COVERAGE),_integration-coverage,_integration-plain)  ## Run the Rust integration suite against compose Postgres + NATS (RUSTD_COVERAGE=1 measures coverage, RUSTD_SHARD=<one> measures one Continuous Integration shard)
+test-integration: $(if $(RUSTD_COVERAGE),_integration-coverage,_integration-plain)  ## Run the Rust integration suite against compose Postgres + NATS (RUSTD_COVERAGE=1 measures coverage, RUSTD_SHARD=<one> measures one Continuous Integration shard)
 	@:
 
 _integration-plain: $(TEST_STATE_DEP) _migrate-test-db
@@ -78,7 +78,7 @@ _RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERA
   --crate-floor guffbolt=$(RUSTD_GUFFBOLT_FLOOR) --crate-floor guffbolt-ai=$(RUSTD_GUFFBOLT_FLOOR) \
   $(if $(RUSTD_PATCH_BASE),--patch-floor $(RUSTD_PATCH_FLOOR) --patch-base $(RUSTD_PATCH_BASE))
 
-# Each shard owns its Postgres and NATS; test-coverage-rustd-merge grades them.
+# Each shard owns its Postgres and NATS; test-coverage-merge grades them.
 # A shard is a layer group, named by folder globs under rustd/ as the unit
 # shards are (make/test-unit.mk), so a crate is measured in the shard of the
 # folder it sits in:
@@ -109,7 +109,7 @@ RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
 RUSTD_SHARDS := foundation harness runner daemon-api daemon e2e guffbolt
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
-# Plus the kernel lane's report (test-coverage-runner-kernel), which runs the
+# Plus the kernel lane's report (test-coverage-kernel), which runs the
 # suites that start a runner too: not a shard, because it needs root and a real
 # kernel.
 RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel
@@ -183,7 +183,7 @@ ifeq ($(_RUSTD_SHARD_ALL),yes)
 	$(call _lcov_report,lcov-all.info)
 	@$(_RUSTD_COVERAGE_JUDGE) --out $(RUSTD_DIR)/lcov.info $(RUSTD_DIR)/lcov-all.info
 else
-	@echo "→ [rustd] Rendering shard $(RUSTD_SHARD)'s profile; test-coverage-rustd-merge grades the floor..."; \
+	@echo "→ [rustd] Rendering shard $(RUSTD_SHARD)'s profile; test-coverage-merge grades the floor..."; \
 	started=$$(date +%s); \
 	$(call _lcov_report,lcov-$(RUSTD_SHARD).info,lcov-$(RUSTD_SHARD).rev); \
 	echo "✓ [rustd] shard $(RUSTD_SHARD)'s profile rendered ($$(( $$(date +%s) - started ))s)"
@@ -192,7 +192,7 @@ endif
 
 # The floor over every shard's report, for CI's merge job; a missing shard, or
 # one measured at another commit, is refused.
-test-coverage-rustd-merge:  ## Grade the Rust line floor once over every shard's lcov report
+test-coverage-merge:  ## Grade the Rust line floor once over every shard's lcov report
 	@$(_RUSTD_COVERAGE_JUDGE) --revision "$$(git rev-parse HEAD)" --out $(RUSTD_DIR)/lcov.info \
 	  $(foreach report,$(RUSTD_COVERAGE_REPORTS),$(RUSTD_DIR)/lcov-$(report).info)
 

@@ -156,8 +156,8 @@ browser_open · browser · screenshot ─► afr_tools RunBrowser ─► CDP ove
 | Gate | Fires? | Satisfaction strategy |
 |------|--------|-----------------------|
 | `make lint-all` | yes | fix the code; `cargo shear` and both standalone crates stay clean |
-| `make test-unit-all` | yes | guffbolt, guffbolt-ai, `afr_tools`, `afr_agent`, app and CLI Dimensions, against fake vendors and a fake CDP endpoint |
-| `make test-integration-rustd` | yes | every daemon Dimension, against fake vendor servers |
+| `make test-unit` | yes | guffbolt, guffbolt-ai, `afr_tools`, `afr_agent`, app and CLI Dimensions, against fake vendors and a fake CDP endpoint |
+| `make test-integration` | yes | every daemon Dimension, against fake vendor servers |
 | OpenAPI drift and `INVENTORY` counts | yes | regenerate with `--no-banner`; update both route files |
 | `make check-version` | yes | the runner protocol `VERSION` and the published crates move as the gate requires |
 | `af_e2e/tests/layers.rs` | yes | `chromiumoxide` sits in `afr_tools`, the stream source in `afr_supervisor`, and neither reaches `daemon/` |
@@ -326,7 +326,7 @@ Use CDP request interception before navigation on each target. Apply shared egre
 
 - **Dimension 8.1** — private and metadata addresses are refused → Test `the_browser_refuses_a_private_address` (unit, `afr_tools`, a fake CDP session, a stub resolver): a name resolving to `10.0.0.5` → failed. `169.254.169.254`, as a literal and through a name, → failed `blocked_address`.
 - **Dimension 8.2** — a private fleet reaches only its allowlist → Test `the_browser_refuses_a_host_a_private_fleet_lacks` (unit): `allow: [example.org]`. `www.booking.com` fails with `http_request`'s `host_not_allowed` sentence; `example.org` continues with no header.
-- **Dimension 8.3** — what the check misses meets the engine's wall → Test `a_browser_request_the_check_misses_meets_the_engines_wall` (integration, `make test-runner-kernel`): a private fleet's page. Its WebSocket and WebRTC connections to an unlisted host and to `10.0.0.5` all fail.
+- **Dimension 8.3** — what the check misses meets the engine's wall → Test `a_browser_request_the_check_misses_meets_the_engines_wall` (integration, `make test-kernel`): a private fleet's page. Its WebSocket and WebRTC connections to an unlisted host and to `10.0.0.5` all fail.
   Run the policy matrix against real enforcement. Include an unrestricted runner assignment paired with a restricted fleet and verify browser unavailability unless the engine separately enforces that fleet’s policy.
 
 ### §9 — The real path, end to end
@@ -433,23 +433,23 @@ POST L/access   {fencing_token, name, scope?} | {fencing_token, host, evidence?:
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | A search answers through the first working vendor, and each dispatch has a committed reservation (§1) | `make test-integration-rustd` | exit 0; `a_vendor_call_is_counted_before_it_leaves ... ok`, `a_failed_vendor_falls_over_to_the_next ... ok`, `a_cooling_vendor_is_skipped_until_its_named_wait_ends ... ok` | P0 | |
-| R2 | A private fleet sends nothing, and no key leaves the daemon (§1) | `make test-integration-rustd` | exit 0; `a_web_call_that_may_not_leave_reaches_no_vendor ... ok`, `no_vendor_key_reaches_a_runner_or_a_log ... ok` | P0 | |
-| R3 | Every wire offers our `web_search` and no provider tool (§2) | `make test-unit-all` | exit 0; `every_wire_offers_web_search_as_a_function ... ok` | P0 | |
+| R1 | A search answers through the first working vendor, and each dispatch has a committed reservation (§1) | `make test-integration` | exit 0; `a_vendor_call_is_counted_before_it_leaves ... ok`, `a_failed_vendor_falls_over_to_the_next ... ok`, `a_cooling_vendor_is_skipped_until_its_named_wait_ends ... ok` | P0 | |
+| R2 | A private fleet sends nothing, and no key leaves the daemon (§1) | `make test-integration` | exit 0; `a_web_call_that_may_not_leave_reaches_no_vendor ... ok`, `no_vendor_key_reaches_a_runner_or_a_log ... ok` | P0 | |
+| R3 | Every wire offers our `web_search` and no provider tool (§2) | `make test-unit` | exit 0; `every_wire_offers_web_search_as_a_function ... ok` | P0 | |
 | R4 | No hosted-search code is left (§2) | `git grep -n -w -e WEB_SEARCH_MESSAGES -e HOSTED_ELSEWHERE -e HostedToolUnavailable -e hosted_tool_unavailable -e web_search_20250305 -- rustd` | 0 matches | P0 | |
-| R5 | `web_fetch` routes by policy, follows 20 redirects and keeps JSON-LD (§3) | `make test-unit-all` | exit 0; `an_unlisted_host_goes_to_extract_only_on_a_public_fleet ... ok`, `the_twenty_first_redirect_is_refused ... ok`, `a_fetched_page_comes_back_as_markdown_with_its_json_ld ... ok` | P0 | |
-| R6 | A fleet asks for a host and a person approves it once (§4) | `make test-integration-rustd` | exit 0; `a_host_request_raises_one_card_and_waits ... ok`, `an_approved_host_joins_the_allowlist_and_opens_no_search ... ok`, `a_host_request_for_an_address_is_refused ... ok` | P0 | |
-| R7 | Sources show, and a hostile URL is not a link (§5) | `make test-unit-all` | exit 0; `a_completed_search_carries_its_sources ... ok`; `the run summary links only web sources` passed | P1 | |
+| R5 | `web_fetch` routes by policy, follows 20 redirects and keeps JSON-LD (§3) | `make test-unit` | exit 0; `an_unlisted_host_goes_to_extract_only_on_a_public_fleet ... ok`, `the_twenty_first_redirect_is_refused ... ok`, `a_fetched_page_comes_back_as_markdown_with_its_json_ld ... ok` | P0 | |
+| R6 | A fleet asks for a host and a person approves it once (§4) | `make test-integration` | exit 0; `a_host_request_raises_one_card_and_waits ... ok`, `an_approved_host_joins_the_allowlist_and_opens_no_search ... ok`, `a_host_request_for_an_address_is_refused ... ok` | P0 | |
+| R7 | Sources show, and a hostile URL is not a link (§5) | `make test-unit` | exit 0; `a_completed_search_carries_its_sources ... ok`; `the run summary links only web sources` passed | P1 | |
 | R8 | The spike is recorded before the browser build (§6) | `git grep -n -e "Dimension 6\.1\*\* — DONE" -- docs/v2` | one line | P0 | |
-| R9 | The browser acts on references, takes the image gate and refuses what the policy refuses (§7, §8) | `make test-unit-all` | exit 0; `a_click_on_a_reference_answers_the_fresh_snapshot ... ok`, `a_screenshot_takes_the_image_gate ... ok`, `the_browser_refuses_a_private_address ... ok`, `the_browser_refuses_a_host_a_private_fleet_lacks ... ok` | P0 | |
+| R9 | The browser acts on references, takes the image gate and refuses what the policy refuses (§7, §8) | `make test-unit` | exit 0; `a_click_on_a_reference_answers_the_fresh_snapshot ... ok`, `a_screenshot_takes_the_image_gate ... ok`, `the_browser_refuses_a_private_address ... ok`, `the_browser_refuses_a_host_a_private_fleet_lacks ... ok` | P0 | |
 | R10 | No browser refusal text is left (§7) | `git grep -n -w -e WAITS_FOR_FIRECRACKER -e NO_BROWSER -e test_browser_tools_refuse_until_firecracker -- rustd` | 0 matches | P1 | |
 | R11 | The live paths work (§9) | `make acceptance SUITE=all` | exit 0; `prime-curious-otter.spec.ts` and `prime-nosy-magpie.spec.ts` passed | P1 | |
-| R12 | The asking turn resumes and its scripted retry reads only after approval (§9.3–4) | `make test-integration-rustd` | both af_e2e redirect grant cases pass | P0 | |
-| R13 | Host and credential grants keep separate authority, dispatch is bounded, and reloaded sources preserve redirect privacy (§1, §4, §5) | `make test-integration-rustd` | Dimensions 1.8, 4.7–8 and 5.3 pass | P0 | |
-| R14 | Save refusal and recovery render from the existing fleet chat feed and survive reload (§10) | `(cd ui/packages/app && bun run typecheck)`, `make test-coverage-app`, `make dry-app` | Typecheck and coverage pass, both component tests and the fake-stream browser test pass, and both screenshots are attached | P1 | |
+| R12 | The asking turn resumes and its scripted retry reads only after approval (§9.3–4) | `make test-integration` | both af_e2e redirect grant cases pass | P0 | |
+| R13 | Host and credential grants keep separate authority, dispatch is bounded, and reloaded sources preserve redirect privacy (§1, §4, §5) | `make test-integration` | Dimensions 1.8, 4.7–8 and 5.3 pass | P0 | |
+| R14 | Save refusal and recovery render from the existing fleet chat feed and survive reload (§10) | `(cd ui/packages/app && bun run typecheck)`, `make test-unit-app`, `make dry-app` | Typecheck and coverage pass, both component tests and the fake-stream browser test pass, and both screenshots are attached | P1 | |
 | S1 | Lint | `make lint-all` | exit 0 | P0 | |
-| S2 | Unit | `make test-unit-all` | exit 0 | P0 | |
-| S3 | Integration | `make test-integration-rustd` | exit 0 | P0 | |
+| S2 | Unit | `make test-unit` | exit 0 | P0 | |
+| S3 | Integration | `make test-integration` | exit 0 | P0 | |
 | S4 | Version | `make check-version` | exit 0 | P0 | |
 | S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
 

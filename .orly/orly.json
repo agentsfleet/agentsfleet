@@ -16,13 +16,13 @@
     "verify.unit": [
       [
         "make",
-        "test-unit-all"
+        "test-unit"
       ]
     ],
     "verify.integration": [
       [
         "make",
-        "test-integration-rustd"
+        "test-integration"
       ]
     ],
     "verify.version": [
@@ -34,14 +34,14 @@
     "burst.integration": [
       [
         "make",
-        "test-integration-rustd"
+        "test-integration"
       ]
     ],
     "burst.unit": [
       [
         "make",
         "-k",
-        "test-unit-all"
+        "test-unit"
       ]
     ],
     "burst.acceptance": [

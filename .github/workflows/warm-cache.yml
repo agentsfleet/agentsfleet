@@ -38,7 +38,7 @@ jobs:
           save-if: true
 
       - name: Compile the unit shards' test binaries
-        run: make build-test-unit-rustd
+        run: make build-test-unit-rust
 
   # The integration shards and the kernel lane restore only the cargo registry
   # and git checkouts, which their own comments keep out of the target tree.

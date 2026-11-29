@@ -7,7 +7,7 @@
  * surface as a connection error instead of the expected stem. Nothing here
  * needs credentials or a live target, which is the point: before M171 the
  * only proof that `events` and `steer` reject a missing identifier lived in
- * the live lane, so `make test-unit-all` never ran it.
+ * the live lane, so `make test-unit` never ran it.
  *
  * The claim under test is uniformity. One shape (`✕ error:` + a labelled fix),
  * one exit code (validation), one stream (stderr for failure, stdout for

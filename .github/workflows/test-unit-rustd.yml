@@ -8,8 +8,9 @@ name: test-unit-rustd
 # instead of their sum. A workflow of its own, as `test-integration-rustd.yml`
 # is, rather than more jobs in `test.yml`.
 #
-# One job per `test-unit-rustd-<shard>` target in make/test-unit.mk, which says
-# what each shard holds. Three named jobs rather than a matrix, so every target
+# One job per `test-unit-rust-<shard>` target in make/test-unit.mk, which says
+# what each shard holds. The job ids keep their old names: they are required
+# check names. Three named jobs rather than a matrix, so every target
 # this file runs is spelled out and `make check-gh-actions-valid` can resolve
 # it.
 #
@@ -81,7 +82,7 @@ jobs:
           shared-key: rustd-unit
           save-if: false
       - name: Test the runner's crates
-        run: make test-unit-rustd-runner
+        run: make test-unit-rust-runner
 
   test-unit-rustd-daemon:
     runs-on: ubuntu-latest
@@ -96,7 +97,7 @@ jobs:
           shared-key: rustd-unit
           save-if: false
       - name: Test agentsfleetd
-        run: make test-unit-rustd-daemon
+        run: make test-unit-rust-daemon
 
   test-unit-rustd-daemon-libs:
     runs-on: ubuntu-latest
@@ -119,7 +120,7 @@ jobs:
       - name: Clear restored Rust build artifacts
         run: cargo clean --manifest-path rustd/Cargo.toml
       - name: Test the daemon's library crates
-        run: make test-unit-rustd-daemon-libs
+        run: make test-unit-rust-daemon-libs
 
   test-miri-secret-wiping:
     runs-on: ubuntu-latest

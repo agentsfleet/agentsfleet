@@ -1,8 +1,8 @@
 coverage:
   status:
     # Rust carries no Codecov status: its floor lives once, as
-    # RUSTD_COVERAGE_FLOOR in make/test-integration-rustd.mk, and CI's
-    # test-integration-rustd merge job grades the overall and patch coverage
+    # RUSTD_COVERAGE_FLOOR in make/test-integration.mk, and CI's
+    # test-integration merge job grades the overall and patch coverage
     # with it (Indy, Nov 23, 2026: "make the change in 1 place and it fixes
     # across"). Codecov still reports the rust-afd flag.
     project:

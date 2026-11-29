@@ -1,6 +1,6 @@
 name: test-integration-rustd
 
-# The Rust substrate against live Postgres and NATS, through `make test-integration-rustd`,
+# The Rust substrate against live Postgres and NATS, through `make test-integration`,
 # the same target `orly gate pr` runs: one lane proves integration everywhere. Its
 # `RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>` arguments run one shard under the coverage
 # instrument, so the shards can spread across machines and merge below.
@@ -40,7 +40,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # The shard list lives in make/test-integration-rustd.mk once; the matrix
+  # The shard list lives in make/test-integration.mk once; the matrix
   # reads it, so a shard added there is measured here without a second edit.
   plan:
     runs-on: ubuntu-latest
@@ -141,7 +141,7 @@ jobs:
           ( while true; do free -m | awk '/^Mem:/ {print $3}'; sleep 5; done ) > "$RUNNER_TEMP/memory.log" &
           sampler=$!
           status=0
-          make test-integration-rustd RUSTD_COVERAGE=1 RUSTD_SHARD=${{ matrix.shard }} || status=$?
+          make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=${{ matrix.shard }} || status=$?
           kill "$sampler"
           echo "Peak memory in use on the runner: $(sort -n "$RUNNER_TEMP/memory.log" | tail -1) MiB of $(free -m | awk '/^Mem:/ {print $2}') MiB"
           exit "$status"
@@ -165,7 +165,7 @@ jobs:
   # is. It boots Firecracker microVMs, so it needs the runner's KVM device,
   # which root opens as it is. It is the only run that reaches the Linux-only
   # sandbox lines (egress, cgroups, mounts), so its report joins the shards' in
-  # the merge below. `make test-coverage-runner-kernel` runs the lane under the
+  # the merge below. `make test-coverage-kernel` runs the lane under the
   # instrument and fails, never skips, when the kernel lacks a mechanism. It
   # then runs the daemon-and-runner suites that start a runner
   # (`make test-integration-kvm`), whose sandboxes are the same microVMs, so
@@ -299,7 +299,7 @@ jobs:
           AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
           AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
       - name: Measure the kernel lane and the runner suites
-        run: make test-coverage-runner-kernel
+        run: make test-coverage-kernel
       - name: Show datastore logs when the kernel job fails
         if: failure()
         run: docker compose logs --tail 200 postgres ant bee elk
@@ -372,7 +372,7 @@ jobs:
           path: rustd
           merge-multiple: true
       - name: Grade the line and patch floors over every shard
-        run: make test-coverage-rustd-merge RUSTD_PATCH_BASE="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
+        run: make test-coverage-merge RUSTD_PATCH_BASE="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
       - name: Upload Rust coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

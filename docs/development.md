@@ -254,7 +254,7 @@ Run `bash scripts/local-dev-test.sh` for launcher regression checks; success pri
 Set `<SIBLING_CHECKOUT>` to an existing sibling checkout's absolute path; its `local-dev.sh` and `local-dev-state.sh` must match this checkout.
 
 Run `bash scripts/local-dev-test.sh --live "<SIBLING_CHECKOUT>"` for the two-worktree proof; success prints `OK` and exits 0.
-`make test-integration-rustd` retains its own disposable stack and destructive reset behavior.
+`make test-integration` retains its own disposable stack and destructive reset behavior.
 See [shared development worktrees](#shared-development-worktrees) for the isolation boundaries.
 
 ## TypeScript checks and builds
@@ -306,7 +306,7 @@ Eligible library metadata can be cached, but observed Clippy invocations bypasse
 Repeated lint also benefits from Cargo's existing output in that worktree.
 Changing debug settings causes a first rebuild; compare subsequent runs with matching settings.
 
-`make lint-rustd` and `make test-unit-rustd` keep their complete checks and failing exit statuses.
+`make lint-rustd` and `make test-unit-rust` keep their complete checks and failing exit statuses.
 Their callers, including the push hook and `orly gate pr`, inherit the same exported settings.
 `orly gate work` runs conformance checks and gains no compiler-cache speedup.
 Direct Cargo commands inherit these settings too; no repository-specific launcher is required.
@@ -320,11 +320,11 @@ not in any contributor's dotfiles. Hook fixes are normal repo PRs.
 - **pre-push classifies the outgoing range into lint and unit surfaces** by file
   pattern:
   - `*.rs` and `rustd/*` → `lint-rustd`
-  - `cli/*` → `test-coverage-cli`
-  - `ui/packages/app/*` → `test-coverage-app`
-  - `ui/packages/website/*` → `test-coverage-website`
-  - `ui/packages/design-system/*` → both `test-coverage-design-system` and
-    `test-coverage-app`
+  - `cli/*` → `test-unit-cli`
+  - `ui/packages/app/*` → `test-unit-app`
+  - `ui/packages/website/*` → `test-unit-website`
+  - `ui/packages/design-system/*` → both `test-unit-design-system` and
+    `test-unit-app`
 
   Each is the target its Continuous Integration (CI) job in
   `.github/workflows/test.yml` runs. Zero matches →
@@ -403,14 +403,14 @@ follows is the repo-workflow half that page does not carry.
   kernel lane takes them. `make test-integration-kvm` runs them there, and CI's
   kernel job does on every pull request.
 
-- `make test-integration-rustd` skips those suites by name and keeps every
+- `make test-integration` skips those suites by name and keeps every
   test that needs no runner. The release candidate builds every binary with
   `--no-default-features` (`scripts/build-candidate.sh`), and `af_e2e`'s
   layer test holds the shipped runner to linking no guest crate.
 
 ## Runner kernel lane on Debian 13
 
-Run `make test-runner-kernel` on a Debian 13 host that exposes the KVM device, matching the runner hosts, such as the dev runner host.
+Run `make test-kernel` on a Debian 13 host that exposes the KVM device, matching the runner hosts, such as the dev runner host.
 An OrbStack Debian 13 machine serves only if its `/dev/kvm` opens for reading and writing. The steps below build one from the repository root on macOS.
 
 The lane needs root, a usable `/dev/kvm`, EROFS, control groups (cgroup) v2 and IPv4 forwarding.
@@ -522,7 +522,7 @@ The service integration lane checks daemon storage and Slack delivery.
       CARGO_BUILD_JOBS=1 \
       CARGO_TARGET_DIR="$HOME/.cache/agentsfleet/kernel-target" \
       AFR_GUEST_KERNEL=<GUEST_KERNEL> AFR_GUEST_INITRD=<GUEST_INITRD> \
-      make test-runner-kernel TOOLBOX_DIR="$HOME/.cache/agentsfleet/toolbox"'
+      make test-kernel TOOLBOX_DIR="$HOME/.cache/agentsfleet/toolbox"'
    ```
 
    `<GUEST_KERNEL>` is the guest kernel's path and `<GUEST_INITRD>` the guest's initial file system's path.

@@ -203,7 +203,7 @@ The host unpacks an export with the same `af_guest_wire::tree` checks the guest 
 
 #### The conformance suite
 
-`afr_engine::conformance`, behind the `test-util` feature, is one list of 16 named trials over `&dyn Engine` ([suite](../../rustd/crates/runner/afr_engine/src/conformance/mod.rs)). `make test-runner-kernel` holds Firecracker to the suite on a real Linux kernel with a usable `/dev/kvm`, then runs its own trials. `KERNEL_LANE_ENGINE` defaults to `firecracker`, and any other name fails the lane.
+`afr_engine::conformance`, behind the `test-util` feature, is one list of 16 named trials over `&dyn Engine` ([suite](../../rustd/crates/runner/afr_engine/src/conformance/mod.rs)). `make test-kernel` holds Firecracker to the suite on a real Linux kernel with a usable `/dev/kvm`, then runs its own trials. `KERNEL_LANE_ENGINE` defaults to `firecracker`, and any other name fails the lane.
 
 The trials cover the grant, command streams, file transfer, write walls, a full `/tmp` and `/dev/shm`, no network, and the verdict matrix. They also cover the planted-token search, kill, each park mode and four snapshot trials.
 

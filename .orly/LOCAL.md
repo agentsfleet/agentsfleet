@@ -28,24 +28,24 @@ facts.
   `orly gate pr` runs by hand at CHORE(close), before `gh pr create`.
   `.orly/orly.json` declares `verify.lint`, `verify.unit`,
   `verify.integration`, and `verify.version` (`make lint-all`,
-  `make test-unit-all`, `make test-integration-rustd`, `make check-version`).
+  `make test-unit`, `make test-integration`, `make check-version`).
   REVIEW remains a separate lifecycle stage.
 - **One lane needs live datastores.** The Zig integration and memory-leak
   lanes went with the rest of the Zig gating; `make/test-infra.mk` survived
-  them, and M176 built `make test-integration-rustd` on it — docker compose
-  Postgres and NATS, schemas reset per run. `make test-integration-rustd
+  them, and M176 built `make test-integration` on it — docker compose
+  Postgres and NATS, schemas reset per run. `make test-integration
   RUSTD_COVERAGE=1` (with `RUSTD_SHARD=<shard>` in Continuous Integration) runs
   the same `#[ignore]`d tests under the coverage instrument with
   `--include-ignored`, so one target proves integration everywhere. Nothing
-  else a developer runs needs either: `make test-unit-all` stays
+  else a developer runs needs either: `make test-unit` stays
   datastore-free, because every Rust test that needs one is `#[ignore]`d and
   runs only in that lane.
   `KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
 - **Make targets are the only repository claims — never hand-roll their
   equivalents.** lint → `make lint-all`
   (Rust lint rides `lint-rustd`) ·
-  unit → `make test-unit-all` (cargo workspace + every TypeScript coverage
-  gate) · integration → `make test-integration-rustd` (live Postgres + NATS) ·
+  unit → `make test-unit` (cargo workspace + every TypeScript coverage
+  gate) · integration → `make test-integration` (live Postgres + NATS) ·
   version → `make check-version` · dry lanes → `make dry-app` /
   `make dry`. A package-scoped runner
   (`cd ui/packages/app && bun run test`, `cargo test -p af_wire`, …) is
@@ -55,7 +55,7 @@ facts.
   `(cd cli && bun install && bun run build)` **and a `bun install` inside each
   `ui/packages/*` package** before repository tests. The root install alone
   leaves `ui/packages/app` short of its own dependencies, and
-  `make test-coverage-all` then fails resolving `next/headers` — a failure that
+  `make test-unit-ts` then fails resolving `next/headers` — a failure that
   looks like a code defect and is not one.
   `provision-env-1password` (dotfiles) writes machine-level environment files
   under `~/.config/agentsfleet/`; its shared `.env` exports their paths for

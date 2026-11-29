@@ -52,7 +52,7 @@ egm-review/
 # from now resolves what was tested, not whatever has since been published.
 rustd/target/
 
-# Coverage report written by `make test-integration-rustd RUSTD_COVERAGE=1`.
+# Coverage report written by `make test-integration RUSTD_COVERAGE=1`.
 rustd/lcov*.info
 rustd/lcov-*.rev
 

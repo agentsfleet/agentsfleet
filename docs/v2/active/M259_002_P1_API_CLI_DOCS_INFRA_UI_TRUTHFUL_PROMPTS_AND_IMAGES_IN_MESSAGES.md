@@ -146,8 +146,8 @@ A **loop** is the root agent or one child it spawned. **Guidance** is the prompt
 | Gate | Fires? | Satisfaction strategy |
 |------|--------|-----------------------|
 | `make lint-all` | yes | fix the code; guffbolt stays standalone |
-| `make test-unit-all` | yes | every prompt, tool, app and CLI Dimension |
-| `make test-integration-rustd` | yes | §9's daemon Dimensions, against a fake Messages provider |
+| `make test-unit` | yes | every prompt, tool, app and CLI Dimension |
+| `make test-integration` | yes | §9's daemon Dimensions, against a fake Messages provider |
 | OpenAPI drift | yes | regenerate with `--no-banner` |
 | `make check-version` | yes | the runner protocol `VERSION` and the published crates move as the gate requires |
 | `guffbolt_tool_specs_name_no_host_product` | yes | guffbolt's guidance stays product-neutral; product sentences live in `afr_agent` and `afr_tools` |
@@ -317,19 +317,19 @@ N/A: no product or operator signal changes. An image count rides no event until 
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | Each loop hears only about its own tools, and its summary survives (§1, §7) | `make test-unit-all` | exit 0; `a_run_is_told_only_about_the_tools_it_holds ... ok`, `a_child_given_fewer_tools_is_told_about_fewer ... ok`, `a_tool_set_change_keeps_the_saved_summary ... ok`, `the_harness_facts_sit_inside_the_fixed_text ... ok` | P0 | |
-| R2 | A delivered turn names its source, and harness text is tagged (§2) | `make test-unit-all` | exit 0; `a_delivered_turn_is_told_its_source ... ok`, `a_continue_reason_reaches_the_model_tagged_as_the_harness ... ok` | P1 | |
-| R3 | The date, network, workspace and engine facts are stated (§3) | `make test-unit-all` | exit 0; `a_runs_prompt_carries_the_turns_date_outside_the_digest ... ok`, `a_private_fleets_prompt_says_search_is_off ... ok` | P1 | |
-| R4 | A judged follow-up repeats its prefix (§4) | `make test-unit-all` | exit 0; `a_judged_follow_up_repeats_the_first_runs_prefix ... ok` | P1 | |
-| R5 | No offered tool refuses every call (§5) | `make test-unit-all` | exit 0; `no_offered_tool_refuses_every_call ... ok`, `a_withheld_tools_earlier_call_still_replays ... ok` | P1 | |
-| R6 | Every example parses, and the offered specs match their golden file (§6) | `make test-unit-all` | exit 0; `every_example_a_tool_gives_parses_as_its_arguments ... ok`, `the_offered_tool_specs_match_their_golden_file ... ok` | P1 | |
-| R7 | guffbolt's approved fixes hold (§8) | `make test-unit-all` | exit 0; `tool_search_answers_eight_when_no_limit_is_named ... ok`, `grep_cuts_a_long_line_at_500_characters ... ok` | P2 | |
-| R8 | A person's image reaches a model that sees, and is refused for one that does not (§9) | `make test-integration-rustd` | exit 0; `a_message_with_an_image_reaches_the_model ... ok`, `an_image_for_a_model_that_takes_none_is_refused ... ok`, `a_message_image_past_the_wire_bounds_is_refused ... ok` | P1 | |
-| R9 | The app and the CLI send images (§9) | `make test-unit-all` | exit 0; `the composer sends an attached image` and `fleet steer --image sends the file` passed | P1 | |
+| R1 | Each loop hears only about its own tools, and its summary survives (§1, §7) | `make test-unit` | exit 0; `a_run_is_told_only_about_the_tools_it_holds ... ok`, `a_child_given_fewer_tools_is_told_about_fewer ... ok`, `a_tool_set_change_keeps_the_saved_summary ... ok`, `the_harness_facts_sit_inside_the_fixed_text ... ok` | P0 | |
+| R2 | A delivered turn names its source, and harness text is tagged (§2) | `make test-unit` | exit 0; `a_delivered_turn_is_told_its_source ... ok`, `a_continue_reason_reaches_the_model_tagged_as_the_harness ... ok` | P1 | |
+| R3 | The date, network, workspace and engine facts are stated (§3) | `make test-unit` | exit 0; `a_runs_prompt_carries_the_turns_date_outside_the_digest ... ok`, `a_private_fleets_prompt_says_search_is_off ... ok` | P1 | |
+| R4 | A judged follow-up repeats its prefix (§4) | `make test-unit` | exit 0; `a_judged_follow_up_repeats_the_first_runs_prefix ... ok` | P1 | |
+| R5 | No offered tool refuses every call (§5) | `make test-unit` | exit 0; `no_offered_tool_refuses_every_call ... ok`, `a_withheld_tools_earlier_call_still_replays ... ok` | P1 | |
+| R6 | Every example parses, and the offered specs match their golden file (§6) | `make test-unit` | exit 0; `every_example_a_tool_gives_parses_as_its_arguments ... ok`, `the_offered_tool_specs_match_their_golden_file ... ok` | P1 | |
+| R7 | guffbolt's approved fixes hold (§8) | `make test-unit` | exit 0; `tool_search_answers_eight_when_no_limit_is_named ... ok`, `grep_cuts_a_long_line_at_500_characters ... ok` | P2 | |
+| R8 | A person's image reaches a model that sees, and is refused for one that does not (§9) | `make test-integration` | exit 0; `a_message_with_an_image_reaches_the_model ... ok`, `an_image_for_a_model_that_takes_none_is_refused ... ok`, `a_message_image_past_the_wire_bounds_is_refused ... ok` | P1 | |
+| R9 | The app and the CLI send images (§9) | `make test-unit` | exit 0; `the composer sends an attached image` and `fleet steer --image sends the file` passed | P1 | |
 | R10 | The live paths hold: the image fleet and every prime fleet pass (§9, Behaviour evals) | `make acceptance SUITE=all` | exit 0; `prime-keen-hawk.spec.ts` and every `prime-*.spec.ts` passed | P1 | |
 | S1 | Lint | `make lint-all` | exit 0 | P0 | |
-| S2 | Unit | `make test-unit-all` | exit 0 | P0 | |
-| S3 | Integration | `make test-integration-rustd` | exit 0 | P0 | |
+| S2 | Unit | `make test-unit` | exit 0 | P0 | |
+| S3 | Integration | `make test-integration` | exit 0 | P0 | |
 | S4 | Version | `make check-version` | exit 0 | P0 | |
 | S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
 

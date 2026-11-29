@@ -112,8 +112,8 @@ for startup, status, ownership and teardown.
 
 ```bash
 make lint-all
-make test-unit-all
-make test-integration-rustd   # needs Docker: live Postgres + NATS
+make test-unit
+make test-integration   # needs Docker: live Postgres + NATS
 make acceptance              # Linux + privileged Docker; a PR labelled "acceptance" runs it in CI
 ```
 
