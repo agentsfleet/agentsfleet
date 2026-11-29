@@ -16,7 +16,7 @@ use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use super::super::super::files::Workspace;
-use super::super::super::launch::{Recorded, recorded_tenant};
+use super::super::super::launch::{Hold, Recorded, recorded_tenant};
 use super::super::Session;
 use crate::server::bind;
 use crate::server::host_tests::Host;
@@ -139,13 +139,7 @@ async fn served(freezer: &Arc<Recorded>, methods: &[&'static str]) -> Vec<serde_
     let serving = tokio::spawn(async move { server.serve(&root).await });
     let mut host = Host::connect(&socket).await;
     let leaf = LeafParams { leaf: Leaf::Tenant };
-    let spawn = SpawnParams {
-        argv: Cow::Owned(vec!["true".to_owned()]),
-        cwd: None,
-        env: Cow::Owned(BTreeMap::new()),
-        pty: false,
-        timeout_ms: None,
-    };
+    let spawn = spawn_true();
     let mut answers = Vec::new();
     for method in methods {
         answers.push(if *method == METHOD_SPAWN {
@@ -197,4 +191,115 @@ async fn a_session_that_ends_frozen_thaws_its_leaf() {
         "{refused}"
     );
     assert_eq!(freezer.asked(), ["freeze", "thaw"]);
+}
+
+/// A session over a tenant frozen by `freezer`, the answers it queues, and
+/// the leaf's directory, kept while the session runs.
+fn tenant_session(
+    freezer: &Arc<Recorded>,
+) -> (
+    Session,
+    mpsc::UnboundedReceiver<Bytes>,
+    [tempfile::TempDir; 2],
+) {
+    let (leaf, tenant) = recorded_tenant(Arc::clone(freezer));
+    let root = tempfile::tempdir().unwrap();
+    let (outbound, answers) = mpsc::unbounded_channel();
+    let (output, _events) = mpsc::channel(1);
+    let session = Session::new(
+        Arc::new(Workspace::open(root.path()).unwrap()),
+        Arc::new(tenant),
+        None,
+        None,
+        outbound,
+        output,
+        Sizes::DEFAULT,
+    );
+    (session, answers, [leaf, root])
+}
+
+/// The answer `session` queued last, and the refusal's message it carries.
+fn answered(answers: &mut mpsc::UnboundedReceiver<Bytes>) -> (serde_json::Value, String) {
+    let answer: serde_json::Value = serde_json::from_slice(&answers.try_recv().unwrap()).unwrap();
+    let message = answer
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    (answer, message)
+}
+
+/// A spawn of `true`.
+fn spawn_true() -> SpawnParams<'static> {
+    SpawnParams {
+        argv: Cow::Owned(vec!["true".to_owned()]),
+        cwd: None,
+        env: Cow::Owned(BTreeMap::new()),
+        pty: false,
+        timeout_ms: None,
+    }
+}
+
+/// A freeze waits for a thread of the blocking pool, and a spawn that
+/// arrives meanwhile is refused: the leaf is held from when the freeze is
+/// asked, where spawns are checked, so none is placed in a leaf that freezes
+/// under it. The pool's one thread is kept busy, so the freeze cannot start
+/// before the spawn is answered.
+#[test]
+fn a_spawn_behind_a_freeze_still_waiting_for_its_thread_is_refused() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let freezer = Recorded::shared();
+        let (mut session, mut answers, _kept) = tenant_session(&freezer);
+        let (release, busy) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || busy.recv());
+        let leaf = LeafParams { leaf: Leaf::Tenant };
+
+        session.dispatch(&request(1, METHOD_FREEZE, &leaf).unwrap());
+        session.dispatch(&request(2, METHOD_SPAWN, &spawn_true()).unwrap());
+        let (spawned, refusal) = answered(&mut answers);
+        let asked_meanwhile = freezer.asked();
+        release.send(()).unwrap();
+        blocker.await.unwrap().unwrap();
+        let served = session.calls.join_next().await.unwrap();
+        session.reaped(served);
+        let (frozen, _none) = answered(&mut answers);
+
+        assert_eq!(asked_meanwhile, Vec::<&str>::new(), "the freeze waits");
+        assert!(
+            refusal.starts_with("the tenant leaf could not be thawed"),
+            "{spawned}"
+        );
+        assert!(frozen.get("result").is_some(), "{frozen}");
+        assert_eq!(freezer.asked(), ["freeze"]);
+        assert_eq!(session.placement.hold(), Hold::Frozen);
+    });
+}
+
+/// A freeze that fails, and is thawed, holds nothing: the spawn after it
+/// starts.
+#[tokio::test]
+async fn a_freeze_that_fails_holds_nothing_for_the_next_spawn() {
+    let freezer = Recorded::refusing();
+    let (mut session, mut answers, _kept) = tenant_session(&freezer);
+    let leaf = LeafParams { leaf: Leaf::Tenant };
+
+    session.dispatch(&request(1, METHOD_FREEZE, &leaf).unwrap());
+    let served = session.calls.join_next().await.unwrap();
+    session.reaped(served);
+    let (_unfrozen, refusal) = answered(&mut answers);
+    session.dispatch(&request(2, METHOD_SPAWN, &spawn_true()).unwrap());
+    let (spawned, _none) = answered(&mut answers);
+
+    assert!(
+        refusal.starts_with("the tenant leaf could not be frozen"),
+        "{refusal}"
+    );
+    assert_eq!(freezer.asked(), ["freeze", "thaw"]);
+    assert_eq!(session.placement.hold(), Hold::Thawed);
+    assert!(spawned.pointer("/result/process_id").is_some(), "{spawned}");
 }

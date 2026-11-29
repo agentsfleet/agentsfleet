@@ -16,10 +16,12 @@
 //! Where the guest tracks what is touched between walks ([`Tracker`]), a
 //! walk reads those entries alone and answers what reading all would.
 //!
-//! A stream carries each byte its tree holds on disk once: a file with
-//! several names is packed under the first and as a link to it under each
-//! other, and a hole in a file is left out of the stream and is a hole again
-//! where it lands.
+//! An export's stream carries each byte its tree holds on disk once: a file
+//! with several names is packed under the first and as a link to it under
+//! each other, and a hole in a file is left out of the stream and is a hole
+//! again where it lands. A quiesce's stream leaves holes out too, and packs
+//! every name of a file as a file ([`SecondNames`]): a save keeps each name
+//! as a file of its own, and its reader takes no link.
 
 use std::io;
 use std::path::Path;
@@ -41,7 +43,7 @@ mod track;
 mod unpack;
 mod walk;
 
-pub use self::pack::pack;
+pub use self::pack::{SecondNames, pack};
 pub use self::quiesces::{QuiesceWalk, Quiesces};
 pub use self::track::{Touched, Tracked, Tracker, Whole};
 pub use self::unpack::unpack;

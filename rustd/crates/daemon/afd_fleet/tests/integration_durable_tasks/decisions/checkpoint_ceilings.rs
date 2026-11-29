@@ -107,9 +107,9 @@ async fn register(
         .await
 }
 
-/// Registers `size` bytes of new content on a fresh plan, twice, and is
-/// refused both times; then the plan's window ends, as a runner's next save
-/// finds it.
+/// Registers `size` bytes of new content twice, each on a plan of its own as
+/// a runner's next boundary makes one, and is refused both times. A refusal
+/// ends its plan and releases its pin, so the next plan is made at once.
 async fn refused(
     tasks: &DurableTasks,
     case: &Case,
@@ -117,8 +117,8 @@ async fn refused(
     shape: Shape<'_>,
     size: u64,
 ) {
-    let plan = planned(tasks, case, task, shape, charged(size)).await;
     for attempt in ["first", "second"] {
+        let plan = planned(tasks, case, task, shape.clone(), charged(size)).await;
         let failure = register(tasks, case, task, &plan, vec![chunk(attempt, size)])
             .await
             .expect_err("new content above the ceiling is refused");
@@ -126,15 +126,22 @@ async fn refused(
             error_code::Coded::code(&failure),
             error_code::DURABLE_TASK_LIMIT_EXHAUSTED
         );
+        let ended: (bool, bool) = sqlx::query_as(
+            "SELECT c.abandoned_at IS NOT NULL, p.released_at IS NOT NULL
+             FROM runner.checkpoints c JOIN runner.checkpoint_pins p ON p.checkpoint_id = c.id
+             WHERE c.id = $1 AND p.id = $2",
+        )
+        .bind(id(&plan.checkpoint_id))
+        .bind(id(&plan.pin.id))
+        .fetch_one(&mut *observer(case).await)
+        .await
+        .expect("read the refused plan and its writer pin");
+        assert_eq!(
+            ended,
+            (true, true),
+            "the refused plan is abandoned and its pin released"
+        );
     }
-    let lapsed = sqlx::query(
-        "UPDATE runner.checkpoints SET expires_at = now() - interval '1 minute' WHERE id = $1",
-    )
-    .bind(id(&plan.checkpoint_id))
-    .execute(&mut *observer(case).await)
-    .await
-    .expect("the refused capture's window ends");
-    assert_eq!(lapsed.rows_affected(), 1);
 }
 
 /// Saves a fresh plan that registers nothing new.
@@ -275,16 +282,9 @@ async fn unchanged(case: &Case) {
     .await
     .expect("the earlier save's upload is verified");
     assert_eq!(verified.rows_affected(), 1);
-    // A task holds one pending capture; the earlier one's window ends, as a
-    // runner's next save finds it, and its verified chunk stays stored.
-    let lapsed = sqlx::query(
-        "UPDATE runner.checkpoints SET expires_at = now() - interval '1 minute' WHERE id = $1",
-    )
-    .bind(id(&earlier.checkpoint_id))
-    .execute(&mut *observer(case).await)
-    .await
-    .expect("the earlier capture's window ends");
-    assert_eq!(lapsed.rows_affected(), 1);
+    // A task holds one pending capture, so the earlier save commits before
+    // the next is planned; its verified chunk stays stored.
+    complete(&wide, case, &task, &earlier).await;
 
     let tight = limited(&fixture, charged(10), charged(10));
     let catalog = charged(large) + charged(10);

@@ -60,10 +60,16 @@ impl Tenant {
         *self.hold.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Holds the leaf for a freeze about to be asked.
+    pub(super) fn hold_frozen(&self) {
+        self.held(Hold::Frozen);
+    }
+
     /// Freezes the leaf, held from before the request: a freeze that half
     /// settled may hold some of it. One that fails is thawed before it is
     /// answered; a thaw that fails too leaves the thaw owed.
     pub(super) fn freeze_leaf(&self) -> Result<()> {
+        // Held again here: a thaw may have run since the freeze was asked.
         self.held(Hold::Frozen);
         self.freezer.freeze().map_err(|failure| {
             match self.freezer.thaw() {

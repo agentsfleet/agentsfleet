@@ -187,7 +187,7 @@ impl Session {
         let id = request.id.clone().into_owned();
         match request.method.as_ref() {
             METHOD_RECOVERY_IDLE => self.recovery_idle(id, params(request)),
-            METHOD_FREEZE => self.on_leaf(id, params(request), |leaf| leaf.freeze()),
+            METHOD_FREEZE => self.freeze(id, params(request)),
             METHOD_THAW => self.on_leaf(id, params(request), |leaf| leaf.thaw()),
             METHOD_SPAWN => self.spawn(id, params::<SpawnParams<'static>>(request)),
             METHOD_WRITE => {

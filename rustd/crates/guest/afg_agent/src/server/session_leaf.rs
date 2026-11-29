@@ -40,6 +40,18 @@ impl Session {
         self.answer(id, idle);
     }
 
+    /// Freezes the leaf. It is held from here, where spawns are checked,
+    /// before the freeze goes to the blocking pool: a spawn that arrived
+    /// while the freeze waited for a thread there would pass its check and
+    /// be placed in a leaf that then freezes under it. A freeze that fails
+    /// is thawed where it ran, and then holds nothing.
+    pub(super) fn freeze(&mut self, id: Id<'static>, params: Result<LeafParams>) {
+        if params.is_ok() {
+            self.placement.hold_for_freeze();
+        }
+        self.on_leaf(id, params, |leaf| leaf.freeze());
+    }
+
     /// Freezes or thaws the leaf with `call`, off the runtime's threads: it
     /// blocks until the kernel reports the leaf settled.
     pub(super) fn on_leaf(

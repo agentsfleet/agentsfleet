@@ -67,9 +67,10 @@ fn entry(change: &Change) -> Option<&CheckpointEntry> {
     }
 }
 
-/// A file past one chunk is handed on as two, after its entry; a directory,
-/// a link and a second name are entries, the second name read again from the
-/// first; a pipe is nothing; and a reader that stops is not read further.
+/// A file past one chunk is handed on as two, after its entry, and so is a
+/// second name of it, packed as the file it is saved as; a directory and a
+/// link are entries; a pipe is nothing; and a reader that stops is not read
+/// further.
 #[tokio::test]
 async fn test_a_quiesce_reads_as_entries_with_each_files_chunks_after_it() {
     let big = vec![1; usize::try_from(CHECKPOINT_OBJECT_BYTES).unwrap() + 1];
@@ -77,7 +78,7 @@ async fn test_a_quiesce_reads_as_entries_with_each_files_chunks_after_it() {
         ("./dir/", EntryType::Directory, b""),
         ("dir/big", EntryType::Regular, &big),
         ("dir/link", EntryType::Symlink, b"big"),
-        ("dir/same", EntryType::Link, b"dir/big"),
+        ("dir/same", EntryType::Regular, &big),
         ("pipe", EntryType::Fifo, b""),
     ]));
 
@@ -87,7 +88,7 @@ async fn test_a_quiesce_reads_as_entries_with_each_files_chunks_after_it() {
         .await;
     let stopped = read_all(spool.path(), Some(2)).unwrap();
     let stopped_in_a_chunk = read_all(spool.path(), Some(3)).unwrap();
-    let stopped_in_a_second_name = read_all(spool.path(), Some(5)).unwrap();
+    let stopped_in_the_second_name = read_all(spool.path(), Some(5)).unwrap();
 
     let entries: Vec<&CheckpointEntry> = streamed.iter().filter_map(entry).collect();
     let paths: Vec<&str> = entries.iter().map(|entry| entry.path()).collect();
@@ -103,18 +104,16 @@ async fn test_a_quiesce_reads_as_entries_with_each_files_chunks_after_it() {
     assert!(same.executable && same.size == u64::try_from(big.len()).unwrap());
     assert_eq!(stopped.len(), 2);
     assert_eq!(stopped_in_a_chunk.len(), 3);
-    assert_eq!(stopped_in_a_second_name.len(), 5);
+    assert_eq!(stopped_in_the_second_name.len(), 5);
 }
 
-/// A name leaving the workspace, a second name of nothing packed and a file
-/// shorter than its size each end the read with a failure; a dropped reader
-/// ends it with none.
+/// A name leaving the workspace and a file shorter than its size each end
+/// the read with a failure; a dropped reader ends it with none.
 #[tokio::test]
 async fn test_a_quiesce_no_walk_packs_is_refused() {
     for refused in [
         stream(&[("/etc/passwd", EntryType::Regular, b"x")]),
         stream(&[("../out", EntryType::Regular, b"x")]),
-        stream(&[("dir/same", EntryType::Link, b"missing")]),
     ] {
         read_all(spooled(&refused).path(), None).unwrap_err();
     }
@@ -131,88 +130,60 @@ async fn test_a_quiesce_no_walk_packs_is_refused() {
     named(None).unwrap_err();
 }
 
-/// A second name counts its first's bytes against the room, as the file of
-/// its own it is saved as; one naming a file packed only after it, or no
-/// file, is refused.
+/// Every name of a file is packed with its bytes, and counts them against
+/// the room, as the file of its own it is saved as.
 #[test]
-fn a_second_name_counts_against_the_room_and_names_an_earlier_file() {
-    let linked = spooled(&stream(&[
+fn every_name_of_a_file_counts_its_bytes_against_the_room() {
+    let named_twice = spooled(&stream(&[
         ("a", EntryType::Regular, &[1; 9]),
-        ("b", EntryType::Link, b"a"),
-    ]));
-    let early = spooled(&stream(&[
-        ("b", EntryType::Link, b"a"),
-        ("a", EntryType::Regular, &[1; 9]),
+        ("b", EntryType::Regular, &[1; 9]),
     ]));
 
-    let refused = read(linked.path(), 17, &mut |_change| true).unwrap_err();
-    let fits = read(linked.path(), 18, &mut |_change| true);
-    let before = read(early.path(), u64::MAX, &mut |_change| true).unwrap_err();
+    let refused = read(named_twice.path(), 17, &mut |_change| true).unwrap_err();
+    let fits = read(named_twice.path(), 18, &mut |_change| true);
 
     assert_eq!(
         cause(&refused).map(io::Error::kind),
         Some(io::ErrorKind::FileTooLarge)
     );
     assert!(fits.is_ok(), "{fits:?}");
-    assert_eq!(
-        cause(&before).map(ToString::to_string).as_deref(),
-        Some("a second name links to no file packed before it")
-    );
+}
+
+/// A second name packed as a link is refused, wherever the file it names
+/// sits, and is handed on as nothing: a quiesce packs every name as a file,
+/// and a reader that followed a link would keep every file its stream named.
+#[test]
+fn a_second_name_packed_as_a_link_is_refused() {
+    let linked: [(&str, EntryType, &[u8]); 2] = [
+        ("a", EntryType::Regular, &[1; 9]),
+        ("b", EntryType::Link, b"a"),
+    ];
+    let early = [linked[1], linked[0]];
+    for entries in [linked, early] {
+        let spool = spooled(&stream(&entries));
+        let mut paths = Vec::new();
+
+        let refused = read(spool.path(), u64::MAX, &mut |change| {
+            paths.extend(entry(&change).map(|entry| entry.path().to_owned()));
+            true
+        })
+        .unwrap_err();
+
+        assert_eq!(
+            cause(&refused).map(io::Error::kind),
+            Some(io::ErrorKind::InvalidData)
+        );
+        assert_eq!(
+            cause(&refused).map(ToString::to_string).as_deref(),
+            Some("a second name packed as a link, which a quiesce never packs")
+        );
+        assert!(!paths.contains(&"b".to_owned()), "{paths:?}");
+    }
 }
 
 /// The input and output failure a read ended with.
 fn cause(failure: &crate::Error) -> Option<&io::Error> {
     std::error::Error::source(failure)?.downcast_ref::<io::Error>()
-}
-
-/// The bytes this thread has read so far, as the kernel counts them.
-#[cfg(target_os = "linux")]
-fn read_by_this_thread() -> u64 {
-    let io = std::fs::read_to_string("/proc/thread-self/io").unwrap();
-    io.lines()
-        .find_map(|line| line.strip_prefix("rchar: "))
-        .unwrap()
-        .parse()
-        .unwrap()
-}
-
-/// A thousand second names of a file packed after a thousand directories
-/// read the spool about twice: each name reads the file again from its own
-/// header, never the stream again from its start, which would read it
-/// hundreds of times.
-#[cfg(target_os = "linux")]
-#[test]
-fn a_thousand_hard_links_to_one_file_save_in_linear_time() {
-    let names: Vec<String> = (0..1000).map(|n| format!("n{n}")).collect();
-    let mut entries: Vec<(&str, EntryType, &[u8])> = names
-        .iter()
-        .map(|name| (name.as_str(), EntryType::Directory, &b""[..]))
-        .collect();
-    entries.push(("target", EntryType::Regular, b"x"));
-    let links: Vec<String> = (0..1000).map(|n| format!("l{n}")).collect();
-    entries.extend(
-        links
-            .iter()
-            .map(|link| (link.as_str(), EntryType::Link, &b"target"[..])),
-    );
-    let bytes = stream(&entries);
-    let spool = spooled(&bytes);
-    let mut files = 0;
-
-    let before = read_by_this_thread();
-    read(spool.path(), u64::MAX, &mut |change| {
-        files += usize::from(matches!(change, Change::Entry(CheckpointEntry::File(_))));
-        true
-    })
-    .unwrap();
-    let read_bytes = read_by_this_thread() - before;
-
-    assert_eq!(files, 1001);
-    let spool_bytes = u64::try_from(bytes.len()).unwrap();
-    assert!(
-        read_bytes <= 4 * spool_bytes,
-        "{read_bytes} bytes read for a {spool_bytes}-byte spool"
-    );
 }
 
 /// A sparse file of one mebibyte, its one block of data at its end, as GNU
@@ -233,17 +204,16 @@ fn sparse(name: &str) -> (Header, Vec<u8>) {
     (header, data)
 }
 
-/// A sparse file and a second name of it save as two files of its whole
-/// size, and both restore as such, their one block of data at the end.
+/// A sparse file packed under each of its two names saves as two files of
+/// its whole size, and both restore as such, their one block of data at the
+/// end.
 #[tokio::test]
-async fn a_sparse_file_with_a_hard_link_saves_and_restores() {
+async fn a_sparse_file_packed_under_two_names_saves_and_restores_as_two_files() {
     let mut builder = Builder::new(Vec::new());
-    let (header, data) = sparse("a");
-    builder.append(&header, data.as_slice()).unwrap();
-    let mut link = Header::new_gnu();
-    link.set_entry_type(EntryType::Link);
-    link.set_size(0);
-    builder.append_link(&mut link, "b", "a").unwrap();
+    let (first, data) = sparse("a");
+    let (second, _same) = sparse("b");
+    builder.append(&first, data.as_slice()).unwrap();
+    builder.append(&second, data.as_slice()).unwrap();
     let spool = spooled(&builder.into_inner().unwrap());
     let store = MemoryStore::default();
     let id = fresh_sandbox_id();

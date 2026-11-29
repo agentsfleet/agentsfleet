@@ -20,7 +20,7 @@
 //! the leaf holds whatever a placed process forks — while it keeps answering.
 //! A process placed in a frozen leaf stops before it execs, and the spawn
 //! waiting on it would hold the guest agent's one runtime thread, so no spawn
-//! is placed until the leaf is thawed ([`Hold`]).
+//! is placed from when a freeze is asked until the leaf is thawed ([`Hold`]).
 
 use std::fmt;
 use std::fs::File;
@@ -78,6 +78,13 @@ pub(crate) trait Placement: Send + Sync + fmt::Debug {
     fn hold(&self) -> Hold {
         Hold::Thawed
     }
+
+    /// Holds this placement for a freeze about to be asked, so nothing is
+    /// placed from now on. It runs where spawns are checked, before the
+    /// freeze goes to a thread it may wait for: a spawn that arrived in
+    /// between would pass its check and be placed in a leaf that then
+    /// freezes under it. A placement with no leaf holds nothing.
+    fn hold_for_freeze(&self) {}
 
     /// Stops every process placed here, and every one they forked; a freeze
     /// that fails is thawed before it is answered, so it holds nothing. A
@@ -228,6 +235,10 @@ impl Placement for Tenant {
 
     fn hold(&self) -> Hold {
         self.hold_now()
+    }
+
+    fn hold_for_freeze(&self) {
+        self.hold_frozen();
     }
 
     fn freeze(&self) -> Result<()> {

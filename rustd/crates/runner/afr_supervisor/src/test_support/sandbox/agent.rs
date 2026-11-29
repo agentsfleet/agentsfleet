@@ -2,7 +2,7 @@
 
 use super::{AGENT_GONE, FREEZE, Parking, THAW};
 use af_guest_wire::protocol::QuiesceWalked;
-use af_guest_wire::tree::Quiesces;
+use af_guest_wire::tree::{Quiesces, SecondNames};
 use af_guest_wire::{DirEntry, EntryKind, FileContent, Imported, Listing, Sizes};
 use afr_guest_client::{GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
@@ -125,7 +125,7 @@ impl GuestAgent for FakeGuest {
         let dir = Dir::open_ambient_dir(self.served()?, ambient_authority())?;
         let spool = tempfile::tempfile()?;
         let inside: Vec<_> = paths.iter().map(Path::new).collect();
-        af_guest_wire::tree::pack(&dir, &inside, &spool)?;
+        af_guest_wire::tree::pack(&dir, &inside, SecondNames::Linked, &spool)?;
         let mut rewind = &spool;
         rewind.seek(SeekFrom::Start(0))?;
         tokio::io::copy(&mut tokio::fs::File::from_std(spool), into).await?;
@@ -147,7 +147,7 @@ impl GuestAgent for FakeGuest {
             .walk(&dir, parent, Sizes::DEFAULT.max_frame_bytes)?;
         let spool = tempfile::tempfile()?;
         let roots: Vec<_> = walked.roots.iter().map(PathBuf::as_path).collect();
-        af_guest_wire::tree::pack(&dir, &roots, &spool)?;
+        af_guest_wire::tree::pack(&dir, &roots, SecondNames::Whole, &spool)?;
         let mut rewind = &spool;
         rewind.seek(SeekFrom::Start(0))?;
         tokio::io::copy(&mut tokio::fs::File::from_std(spool), into).await?;

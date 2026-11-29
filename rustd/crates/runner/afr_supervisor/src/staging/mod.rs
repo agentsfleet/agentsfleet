@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 
 use af_core::id::Uuid7;
 use af_guest_wire::Imported;
+use af_guest_wire::tree::SecondNames;
 use afr_engine::Bounded;
 use afr_guest_client::GuestAgent;
 use cap_std::ambient_authority;
@@ -127,7 +128,7 @@ impl Staged {
         let (source, spool) = (self.path().join(at), self.spool()?);
         let packed = tokio::task::spawn_blocking(move || {
             let dir = Dir::open_ambient_dir(&source, ambient_authority())?;
-            af_guest_wire::tree::pack(&dir, &[Path::new(WHOLE)], &spool)?;
+            af_guest_wire::tree::pack(&dir, &[Path::new(WHOLE)], SecondNames::Linked, &spool)?;
             let mut rewind = &spool;
             rewind.seek(SeekFrom::Start(0))?;
             Ok::<_, af_guest_wire::Error>(spool)

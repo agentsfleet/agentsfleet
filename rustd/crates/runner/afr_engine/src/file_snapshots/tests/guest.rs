@@ -119,13 +119,21 @@ fn refused() -> af_guest_wire::Error {
     std::io::Error::other("refused by the fake").into()
 }
 
-/// `nodes` packed as a walk packs them.
-fn packed(nodes: &BTreeMap<String, Node>) -> std::io::Result<Vec<u8>> {
+/// `nodes` packed as a walk packs them: a second name as a file of its own,
+/// holding the bytes its first name has in `held`.
+fn packed(
+    nodes: &BTreeMap<String, Node>,
+    held: &BTreeMap<String, Node>,
+) -> std::io::Result<Vec<u8>> {
     let mut builder = Builder::new(Vec::new());
     for (path, node) in nodes {
         let mut header = Header::new_gnu();
         header.set_size(0);
         header.set_mode(0o644);
+        let node = match node {
+            Node::SecondName(first) => held.get(first).unwrap_or(node),
+            named => named,
+        };
         match node {
             Node::Directory => {
                 header.set_entry_type(EntryType::Directory);
@@ -140,9 +148,8 @@ fn packed(nodes: &BTreeMap<String, Node>) -> std::io::Result<Vec<u8>> {
                 header.set_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
                 builder.append_data(&mut header, path, bytes.as_slice())?;
             }
-            Node::SecondName(first) => {
-                header.set_entry_type(EntryType::Link);
-                builder.append_link(&mut header, path, first)?;
+            Node::SecondName(_) => {
+                return Err(std::io::Error::other("a second name of no file"));
             }
         }
     }
@@ -223,7 +230,7 @@ impl GuestAgent for Guest {
                 entries: u64::try_from(held.nodes.len()).unwrap_or(u64::MAX),
                 changed_bytes: 0,
             };
-            (packed(&changed)?, walked)
+            (packed(&changed, &held.nodes)?, walked)
         };
         into.write_all(&stream).await?;
         Ok(walked)

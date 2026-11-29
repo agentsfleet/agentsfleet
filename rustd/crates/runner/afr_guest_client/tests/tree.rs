@@ -216,6 +216,45 @@ async fn test_a_file_with_eight_names_is_exported_once_and_restored_as_links() {
     );
 }
 
+// Value: protects=a save's quiesce carries every name of a file as a file with its bytes, the only
+// kind its reader takes; fails_when=a second name is packed as a link to the first;
+// seam=real guest agent and client over a Unix socket; no_claim=what the host saves from the stream.
+#[tokio::test]
+async fn test_a_file_with_eight_names_is_quiesced_as_eight_files() {
+    let harness = start().await;
+    std::fs::write(harness.root.join("name0"), vec![0xA5; MIB]).unwrap();
+    for other in 1..8 {
+        std::fs::hard_link(
+            harness.root.join("name0"),
+            harness.root.join(format!("name{other}")),
+        )
+        .unwrap();
+    }
+
+    let mut quiesced = Vec::new();
+    let walked = tokio::time::timeout(PATIENCE, harness.client.quiesce_walk(None, &mut quiesced))
+        .await
+        .unwrap()
+        .expect("the workspace quiesces");
+
+    let mut packed = Vec::new();
+    for entry in Archive::new(quiesced.as_slice()).entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut content = Vec::new();
+        entry.read_to_end(&mut content).unwrap();
+        let kind = entry.header().entry_type();
+        packed.push((name, kind.as_byte(), content == vec![0xA5; MIB]));
+    }
+    packed.sort();
+    let regular = EntryType::Regular.as_byte();
+    let expected: Vec<_> = (0..8)
+        .map(|name| (format!("name{name}"), regular, true))
+        .collect();
+    assert_eq!(packed, expected, "each name is a file holding its bytes");
+    assert_eq!(walked.changed_bytes, 8 * 1_048_576);
+}
+
 // Value: protects=a file's holes cost its export and its restore nothing;
 // fails_when=a hole is read into the stream as zeros, or written out as zeros where it lands;
 // seam=real guest agent and client over a Unix socket; no_claim=file systems without SEEK_HOLE.

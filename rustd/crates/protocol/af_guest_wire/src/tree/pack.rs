@@ -14,19 +14,33 @@ use tar::{Builder, EntryType, Header};
 use super::{CURRENT_DIRECTORY, PERMISSION_BITS, Parents, confined, regular};
 use crate::error::Result;
 
+/// How a pack writes the names a file has past its first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecondNames {
+    /// As links to the first, so the stream carries each byte the tree holds
+    /// on disk once: an export, and the import that lands it.
+    Linked,
+    /// As files of their own, each with its bytes: a save's quiesce, whose
+    /// reader saves every name as a file and refuses a link, since following
+    /// one would have it keep every file its stream named.
+    Whole,
+}
+
 /// Packs `paths` inside `dir`, and everything below each, into `into`.
 ///
 /// `.` packs what `dir` holds. A link is packed as its target's name, never
 /// followed, and children are packed in name order, so one tree always packs
 /// to the same stream. A file with several names is packed under the first
-/// and as a link to it under each other, and a file's holes are left out, so
-/// the stream carries each byte the tree holds on disk once.
+/// and, as `names` says, as a link to it or as a file again under each other.
+/// A file's holes are left out, so a stream whose second names are linked
+/// carries each byte the tree holds on disk once.
 ///
 /// # Errors
 /// A path that leaves `dir` or is not there, or a read or write that failed.
-pub fn pack(dir: &Dir, paths: &[&Path], into: impl io::Write) -> Result<()> {
+pub fn pack(dir: &Dir, paths: &[&Path], names: SecondNames, into: impl io::Write) -> Result<()> {
     let mut packing = Packing {
         builder: Builder::new(into),
+        names,
         named: HashMap::new(),
     };
     for path in paths {
@@ -43,8 +57,10 @@ pub fn pack(dir: &Dir, paths: &[&Path], into: impl io::Write) -> Result<()> {
 /// One stream being packed.
 struct Packing<W: io::Write> {
     builder: Builder<W>,
+    names: SecondNames,
     /// Each packed file that has another name, by its device and inode, and
-    /// the name it was packed under: what its other names link to.
+    /// the name it was packed under: what its other names link to. Empty
+    /// when every name is packed whole.
     named: HashMap<(u64, u64), PathBuf>,
 }
 
@@ -78,13 +94,14 @@ impl<W: io::Write> Packing<W> {
     }
 
     /// Packs the regular file at `path`: its content, holes left out, or,
-    /// when the stream holds it already under another name, a link to that
-    /// name under `header`.
+    /// when second names are linked and the stream holds it already under
+    /// another name, a link to that name under `header`.
     fn file(&mut self, dir: &Dir, path: &Path, mut header: Header) -> Result<()> {
         let mut file = regular(dir, path, OpenOptions::new().read(true), Parents::Keep)?.into_std();
         // The opened file's own identity, whatever its name says by now.
         let found = file.metadata()?;
-        let identity = (found.nlink() > 1).then(|| (found.dev(), found.ino()));
+        let linked = self.names == SecondNames::Linked && found.nlink() > 1;
+        let identity = linked.then(|| (found.dev(), found.ino()));
         if let Some(first) = identity.and_then(|identity| self.named.get(&identity)) {
             header.set_entry_type(EntryType::Link);
             self.builder.append_link(&mut header, path, first)?;

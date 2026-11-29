@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use af_guest_wire::protocol::MAX_FRAME_BYTES;
-use af_guest_wire::tree::{Quiesces, Tracker, Whole, pack};
+use af_guest_wire::tree::{Quiesces, SecondNames, Tracker, Whole, pack};
 use cap_std::{ambient_authority, fs::Dir};
 
 use crate::Checked;
@@ -243,7 +243,7 @@ fn committed(
         .iter()
         .map(std::path::PathBuf::as_path)
         .collect();
-    pack(dir, &roots, std::io::sink())?;
+    pack(dir, &roots, SecondNames::Whole, std::io::sink())?;
     *generation += 1;
     let label = format!("generation-{generation}");
     quiesces.release(walked.quiesce, Some(&label))?;

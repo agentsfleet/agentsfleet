@@ -31,7 +31,7 @@ impl Recorded {
     }
 
     /// One whose every freeze fails, as a leaf that never settles does.
-    fn refusing() -> Arc<Self> {
+    pub(crate) fn refusing() -> Arc<Self> {
         Arc::new(Self {
             refuses_freeze: true,
             ..Self::default()

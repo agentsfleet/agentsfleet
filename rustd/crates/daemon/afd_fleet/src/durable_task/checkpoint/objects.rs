@@ -1,6 +1,10 @@
 //! One workspace storage lock and bounded set operations arbitrate upload owners.
 
-use super::{guard, lock_storage, object_row::Object, row::Plan};
+use super::{
+    guard, lock_storage,
+    object_row::Object,
+    row::{Pin, Plan},
+};
 use crate::durable_task::storage::registration::{self, NewObject, Registration};
 use crate::durable_task::storage::{R2CheckpointStore, WorkspaceKey, recorded};
 use crate::run::save_ceilings::{self, Oversize, Saver};
@@ -45,6 +49,7 @@ pub(in crate::durable_task) async fn register(
         Ok(items) => items,
         Err(oversize) => {
             let told = refused(&mut tx, &owned, &plan, oversize).await?;
+            abandon(&mut tx, &plan, &pin).await?;
             tx.commit()
                 .await
                 .map_err(query("commit a save refused for its size"))?;
@@ -68,7 +73,7 @@ async fn registered(
     storage: &R2CheckpointStore,
     connection: &mut Transaction<'_, Postgres>,
     plan: &Plan,
-    pin: &super::row::Pin,
+    pin: &Pin,
     input: &CheckpointObjectsInput,
 ) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
     let (key, content) = match allocate(tasks, storage, connection, plan, input).await? {
@@ -114,6 +119,24 @@ async fn refused(
     }
     .refused(connection, oversize)
     .await
+}
+
+/// Abandons the plan a size refusal ends, and releases its writer pin, on the
+/// caller's transaction. A task holds one pending capture, and the runner
+/// saves again at its next boundary under a new operation: left pending, this
+/// plan would refuse that one until its transfer window ended.
+async fn abandon(connection: &mut PgConnection, plan: &Plan, pin: &Pin) -> Result<()> {
+    sqlx::query(include_str!("../../run/turn_checkpoint/sql/abandon.sql"))
+        .bind(&plan.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(query("abandon a capture refused for its size"))?;
+    sqlx::query(include_str!("sql/pin_release.sql"))
+        .bind(&pin.id)
+        .execute(connection)
+        .await
+        .map_err(query("release the writer pin of a refused capture"))?;
+    Ok(())
 }
 
 /// The ceiling a plan's mode names: a retained base or an increment.

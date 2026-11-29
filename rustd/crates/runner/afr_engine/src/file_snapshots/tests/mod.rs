@@ -62,7 +62,6 @@ async fn test_a_restore_lands_what_the_take_saved_and_nothing_after() {
     guest.put("src", Node::Directory);
     guest.put("src/run.sh", file(b"#!/bin/sh\n", true));
     guest.put("src/notes", file(b"notes", false));
-    // After the first name, as a walk packs it.
     guest.put("src/notes-again", Node::SecondName("src/notes".to_owned()));
     guest.put("latest", Node::Symlink("src/notes".to_owned()));
     let saved = guest.held().nodes.clone();

@@ -19,7 +19,7 @@ use super::Workspace;
 use af_guest_wire::Imported;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::transfer_chunk_bytes;
-use af_guest_wire::tree::{self, QuiesceWalk, Quiesces, Tracker};
+use af_guest_wire::tree::{self, QuiesceWalk, Quiesces, SecondNames, Tracker};
 
 impl Workspace {
     /// A fresh spool on the workspace disk that no name reaches.
@@ -63,15 +63,17 @@ impl Workspace {
             .map(|path| self.inside(path.as_ref()).map(Path::to_owned))
             .collect::<Result<Vec<_>>>()?;
         let (sender, chunks) = sync_channel(1);
-        self.pack_into(inside, chunk_bytes, sender)?;
+        self.pack_into(inside, SecondNames::Linked, chunk_bytes, sender)?;
         Ok(chunks)
     }
 
     /// Walks the workspace for a quiesce against `parent`, recording its
     /// identities in `quiesces`, and starts packing what changed into `sender`
-    /// as [`Workspace::export`] packs. With a `tracker`, the walk reads only
-    /// what it says was touched since `parent`'s walk. The answer it gives
-    /// travels in a frame of `frame_bytes`.
+    /// as [`Workspace::export`] packs, but for a file's second names: each is
+    /// packed as a file, since a save's reader takes no link. With a
+    /// `tracker`, the walk reads only what it says was touched since
+    /// `parent`'s walk. The answer it gives travels in a frame of
+    /// `frame_bytes`.
     ///
     /// # Errors
     /// The walk could not read the workspace; nothing is packed or kept.
@@ -91,6 +93,7 @@ impl Workspace {
         drop(quiesces);
         self.pack_into(
             walked.roots.clone(),
+            SecondNames::Whole,
             transfer_chunk_bytes(frame_bytes),
             sender,
         )?;
@@ -98,10 +101,12 @@ impl Workspace {
     }
 
     /// Packs `inside`, paths already held inside the workspace, on a thread
-    /// of its own into `sender`, at most `chunk_bytes` a chunk.
+    /// of its own into `sender`, at most `chunk_bytes` a chunk, a file's
+    /// second names written as `names` says.
     fn pack_into(
         &self,
         inside: Vec<PathBuf>,
+        names: SecondNames,
         chunk_bytes: usize,
         sender: SyncSender<Result<Vec<u8>>>,
     ) -> Result<()> {
@@ -115,7 +120,7 @@ impl Workspace {
                     buffer: Vec::with_capacity(chunk_bytes),
                 };
                 let borrowed = inside.iter().map(PathBuf::as_path).collect::<Vec<_>>();
-                let packed = tree::pack(&dir, &borrowed, &mut writer)
+                let packed = tree::pack(&dir, &borrowed, names, &mut writer)
                     .and_then(|()| io::Write::flush(&mut writer).map_err(Into::into));
                 if let Err(failure) = packed {
                     // The reader may be gone; then nothing is owed.
