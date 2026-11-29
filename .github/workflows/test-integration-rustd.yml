@@ -240,7 +240,12 @@ jobs:
           CANDIDATE_BINARY: agentsfleet-guest
           CANDIDATE_FILENAME: agentsfleet-guest-linux-amd64
           CANDIDATE_ARCH: amd64
-        run: make candidate-native-linux
+        # The toolbox step builds under dist/ as root; the compile writes
+        # dist/candidate as the runner user.
+        run: |
+          sudo mkdir -p dist
+          sudo chown "$(id -u):$(id -g)" dist
+          make candidate-native-linux
       - name: Build and install the guest set
         id: guest
         uses: ./.github/actions/guest-set

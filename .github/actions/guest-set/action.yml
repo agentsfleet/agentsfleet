@@ -80,6 +80,9 @@ runs:
         OUTPUT_DIR: ${{ inputs.output-dir }}
       run: |
         set -euo pipefail
+        # An artifact download drops the execute bit; guest-set runs the
+        # binary to read its version.
+        chmod +x "$GUEST_BINARY"
         make --no-print-directory guest-set GUEST_PINNED_DIR="$PWD/$PINNED_DIR" GUEST_BINARY="$GUEST_BINARY" GUEST_DIR="$PWD/$OUTPUT_DIR"
         source deploy/baremetal/toolbox.sh
         guest_set_files "$OUTPUT_DIR" >/dev/null
