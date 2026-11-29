@@ -8,13 +8,13 @@ executable: false
 
 # Architecture index
 
+Read this when you have a question about how `agentsfleet` is built and need the one page that answers it.
+Each page owns one topic, and every other page links to it. Find your question below, open that one section, and stop there.
+
 > [!TIP]
 > **Using `agentsfleet`?** Start at **[docs.agentsfleet.net](https://docs.agentsfleet.net)** for login, your first fleet and runner installation. This folder explains the implementation for contributors.
 
-This folder explains how `agentsfleet` is built. Each page owns one topic, and every other page links to it.
-Find your question below, open that one section, and stop there.
-
-Why the product exists, and for whom, is in the [product thesis](../product/thesis.md).
+The [product thesis](../product/thesis.md) says why the product exists, and for whom.
 Reviews and evaluations live under `docs/reviews/` and define no architecture.
 
 ## Question index
@@ -24,7 +24,6 @@ Each row answers one question, and no two rows share a section.
 | Question | Section |
 |---|---|
 | How do the pieces fit together? | [high_level.md#the-pieces](./high_level.md#the-pieces) |
-| Which page owns a topic? | [high_level.md#where-each-topic-lives](./high_level.md#where-each-topic-lives) |
 | What is a fleet made of? | [user_flow.md#what-a-fleet-is-made-of](./user_flow.md#what-a-fleet-is-made-of) |
 | How does a first message create a fleet? | [user_flow.md#starting-a-fleet](./user_flow.md#starting-a-fleet) |
 | How does a fleet get a secret or GitHub access? | [user_flow.md#access](./user_flow.md#access) |
@@ -82,7 +81,7 @@ Each row answers one question, and no two rows share a section.
 
 | Page | Owns |
 |---|---|
-| [`high_level.md`](./high_level.md) | The pieces, the design rules and where each topic lives |
+| [`high_level.md`](./high_level.md) | The pieces and the design rules |
 | [`user_flow.md`](./user_flow.md) | What a fleet is, how it starts, what it may access and what wakes it |
 | [`data_flow.md`](./data_flow.md) | A message's path from intake to answer, schedules and the live view |
 | [`run_flow.md`](./run_flow.md) | One pull request review, end to end |

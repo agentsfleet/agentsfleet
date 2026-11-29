@@ -9,7 +9,7 @@ executable: false
 # Data flow
 
 Read this when you need to know where a message, webhook, schedule fire or Slack mention goes, from intake to the answer.
-This is the daemon's view. [Fleets](user_flow.md) is the person's view, and [run flow](run_flow.md) walks one example.
+This is the daemon's view. [User flow](user_flow.md) is the person's view, and [run flow](run_flow.md) walks one example.
 
 ## What it is
 
@@ -61,7 +61,7 @@ Producer      agentsfleetd                 Postgres               Runner      Vi
 
 No timer re-reads the ledger.
 An assignment pass starts on a thread wake, a full recheck after a bus gap or reconnect, or a runner connection that gains free slots.
-A wake the bus drops without a gap waits for the next of those events; the turn stays in Postgres.
+A wake the bus drops waits for the next of those events ([when a signal is lost](datastore_scaling.md#when-a-signal-is-lost)).
 
 ### Create and recovery
 
@@ -134,15 +134,12 @@ QStash, Upstash's hosted scheduler, owns the clock. The runner owns no timer.
 - **Run now.** A person's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
 - **A `once` schedule.** It retires after its fire is admitted. A retirement whose claim is held answers `UZ-SCHED-006`, so QStash repeats the fire.
 - **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge.
-  A concurrent change waits, so it cannot stale the tag after the schedules are gone.
-
-  On that transaction each schedule is marked `deleting` and removed from QStash (`afd_cron`'s `release_fleet_on`), within the scheduler's call budget.
-  Its row goes once QStash agrees, and only then does the fleet row go.
-  A schedule QStash keeps, one another syncer holds, or one the budget cut off stays `deleting`.
-
-  The delete then commits the removals that landed, keeps the fleet, and answers `409` `UZ-SCHED-012` with `current_state` `deleting`; repeating it finishes the job.
-  The purge refuses a fleet that still holds a schedule (`delete_locked`), so no schedule can cascade away registered.
-  A stale `If-Match` is refused before any schedule is touched.
+  A concurrent change waits, and a stale tag is refused before any schedule is touched.
+  - It marks each schedule `deleting` and removes it from QStash within the scheduler's call budget (`afd_cron`'s `release_fleet_on`).
+    A schedule's row goes once QStash agrees, and the fleet row goes last.
+  - A schedule QStash keeps, another syncer holds or the budget cut off stays `deleting`.
+    The delete commits the removals that landed, keeps the fleet and answers `409` `UZ-SCHED-012` with `current_state` `deleting`; repeating it finishes the job.
+  - The purge refuses a fleet that still holds a schedule (`delete_locked`), so no registered schedule can cascade away.
 
 The QStash signature covers the destination URL, the body and the message ID.
 It does not cover the `Upstash-Schedule-Id` header, so the daemon checks the named schedule and its fleet against the database.
@@ -150,9 +147,9 @@ Every schedule write proves the run again, so a runner that lost its run writes 
 
 ### Assignment and the fence
 
-1. Skip a runner whose isolation check is degraded or unreadable.
+1. Skip a runner whose isolation check is degraded or unreadable ([assigned policy](runner_fleet.md#assigned-policy-and-capability)).
 2. Read each eligible active fleet's oldest unsettled turn through `idx_turns_thread_id_sequence_unsettled`.
-3. Prefer fleets with a parked sandbox, recent wakes and the last runner, then the turn that has waited longest. Try at most 64 candidates.
+3. Order the candidates by [placement](runner_fleet.md#placement); [scaling](scaling.md#assignment-cost) sets how many a pass tries.
 4. Lock the fleet's `thread.threads` row and its oldest turn with `SKIP LOCKED`. A locked oldest turn blocks the turns behind it.
 5. In one statement, raise the thread's `fencing_token`, stamp it on the turn as `run_fence`, and open the turn (`received`). The same statement expires a lapsed prior run.
 6. Resolve the payer's balance. An empty wallet settles the turn `balance_exhausted` with no run.
@@ -243,7 +240,7 @@ Frames that arrive before the answer names the turn wait in a small buffer, then
 
 ## Limits
 
-- No timer re-reads Postgres. Work behind a lost wake waits for the next wake, bus gap recheck or free runner slot.
+- No timer re-reads Postgres, so work behind a lost wake waits for the next event that starts an assignment pass.
 - A fleet runs one turn at a time. A locked or long-running oldest turn holds every turn behind it.
 - A dead runner's turn waits until its run lease expires ([runner fleet](runner_fleet.md)).
 - Deliveries are at least once, so a person can see an answer twice. An abandoned delivery is never retried.
@@ -252,7 +249,7 @@ Frames that arrive before the answer names the turn wait in a small buffer, then
 
 ## Related pages
 
-- [Fleets](user_flow.md): the person's view of creating, shaping and talking to a fleet.
+- [User flow](user_flow.md): the person's view of creating, shaping and talking to a fleet.
 - [Run flow](run_flow.md): one pull request through this path.
 - [Thread model](thread_model.md): the turns, runs, items and deliveries tables.
 - [Datastore scaling](datastore_scaling.md): why Postgres holds facts, and the NATS subjects.

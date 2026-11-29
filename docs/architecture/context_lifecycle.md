@@ -73,7 +73,7 @@ The instructions ask for the goal, constraints, decisions, completed work, remai
 
 The reply must hold only the expected JSON fields and pass validation.
 A partial reply, a tool call, a malformed summary or missing usage publishes nothing.
-Validation proves shape and source identity, never that every relevant fact survived.
+Validation proves shape and source identity, and a summary can still drop a relevant fact.
 
 ### Measuring tokens
 

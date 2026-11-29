@@ -18,14 +18,14 @@ Each fleet is one conversation, and a person's first message on **New fleet** cr
 
 | Fact | Value | Where |
 |---|---|---|
-| Framework | Next.js 16.4.6, React 19.3.1, Turbopack | `package.json` |
+| Framework | Next.js App Router, React and Turbopack; `package.json` pins the versions | `package.json` |
 | Compiler | the React Compiler in annotation mode; only annotated components compile | `next.config.ts` |
 | Sign-in | Clerk; `auth()` on the server | `lib/auth/**` |
 | Backend address | `NEXT_PUBLIC_API_URL`; unset throws | `requireApiOrigin()` in `lib/api/client.ts` |
 | Live chat transport | same-origin `/live/v1/workspaces/{workspaceId}/…` route handlers | `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
 | Stream lifetime | handshake 30 s; body rotated at 240 s | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
-| Chat library | `@assistant-ui/react` 0.15.36 and `@assistant-ui/store` 0.3.23, pinned exactly and patched | root `package.json` |
+| Chat library | `@assistant-ui/react` and `@assistant-ui/store`, pinned exactly and patched | `package.json` and the root `package.json` |
 
 ```text
 ┌────────────────────── SERVER ──────────────────────┐
@@ -58,7 +58,7 @@ Small client leaves send less JavaScript and paint the page frame before its dat
 | `useEffect` is for subscriptions | Event streams, timers and observers; never a fetch on mount |
 
 Every server fetch makes one attempt and sets no deadline of its own; a caller that wants one passes its own signal.
-A failed send surfaces to the caller, and a resend carries the same operation id, so the API answers with the first turn.
+A failed send surfaces to the caller; [sending and reconnecting](#sending-and-reconnecting) covers the resend.
 A data region under `Suspense` never rejects, so a failed read shows a retry rather than an empty list.
 
 ### How the browser reaches the API
@@ -77,18 +77,29 @@ Models and billing resolve from the workspace owner's account; members get the o
 
 **New fleet** (`/w/{workspaceId}/fleets/new`) renders the composer, and opening it creates nothing.
 Its suggestion buttons fill the composer with editable text from `public/fleet-starters.json`.
-On sign-in at `/`, the server selects the default workspace, reads its first fleet and redirects directly to the conversation or new composer. The destination loads the workspace switcher, balance and invites. The billing page loads the global model catalog for display labels.
+The model picker loads the workspace's model choices when a person opens it.
+
+On sign-in at `/`, the server selects the default workspace and reads its first fleet.
+It then redirects directly to the conversation or the new composer.
+The destination loads the workspace switcher, balance and invites, and the billing page loads the global model catalog for display labels.
+
 `/w/{workspaceId}/fleets` redirects to the first fleet, or to **New fleet** when the workspace has none.
 
-Sending calls `POST /v1/workspaces/{workspace_id}/fleets`, and the browser replaces the URL with the fleet's page.
+Sending calls `POST /v1/workspaces/{workspace_id}/fleets` and shows a loader until the fleet's conversation opens.
+The browser then replaces the URL with the fleet's page.
 A refused create returns the text to the composer with **Resend** and names the code, such as `UZ-FLEET-005` when no model is usable.
+
 [Data flow](./data_flow.md) owns the create transaction and its retry key.
 
 ### The fleet page
 
 The sidebar's **Your Fleets** button shows or hides the workspace's fleet list (`components/layout/SidebarFleets.tsx`, `RecentFleetList.tsx`).
 **Fleet actions** holds **Archive**, permanent **Delete** and **Saved memories**.
-The fleet detail supplies each initial list the viewer has permission to read. Schedules require `schedule:read`, triggers require `fleet:read` and grants require `grant:read`. Pinned memory has its own read. Turn completion or an approval can refresh the lists.
+
+The fleet detail supplies each initial list the viewer has permission to read.
+Schedules require `schedule:read`, triggers require `fleet:read`, grants require `grant:read`, and pinned memory has its own read.
+Turn completion or an approval can refresh the lists.
+
 Beside the chat, three short lists show rows that exist (`components/domain/fleet/FleetListSections.tsx`).
 
 | List | Reads | A person's action |

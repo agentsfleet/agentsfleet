@@ -1,4 +1,14 @@
+---
+type: explanation
+audience: contributor
+verified: 2026-11-29
+product_version: 0.90.0
+executable: false
+---
+
 # Thread model
+
+Read this when you need the thread vocabulary, or the reason a thread table keeps or drops a foreign key.
 
 ## What it is
 
@@ -7,8 +17,8 @@ Each try at answering a turn is a **run**, and each tool call a run makes is an 
 Each answer owed to a chat destination is a **delivery**.
 
 These nouns are tables in the `thread` Postgres schema.
-This page lists what each table holds and how the tables are keyed.
-Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`; that file wins where this page disagrees.
+This page holds their vocabulary and their key design.
+Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
 
 ## Why it exists
 
@@ -23,16 +33,13 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 ### thread.threads
 
 One row per fleet, written in the transaction that creates the fleet (`20261108123650_thread_threads.sql`).
-Its `id` equals the fleet's id, and `ck_threads_id_is_fleet` holds that.
+Its `id` equals the fleet's id (`ck_threads_id_is_fleet`), and `fleet_id` cascades, so a thread goes with its fleet.
 
-| Column | Null | Meaning |
-|---|---|---|
-| `fleet_id` | no | Foreign key to `fleet.fleets`, `ON DELETE CASCADE`: a thread goes with its fleet |
-| `fencing_token` | no | Raised once per assignment; every write from a run must match it |
-| `last_runner_id` | yes | The sticky runner a parked sandbox waits on; `ON DELETE SET NULL` |
-| `run_expires_at` | no | When the live run lapses; a new thread starts already lapsed |
-| `park_expires_at` | yes | How long that runner keeps the sandbox for the fleet's next run |
-| `resume_context` | yes | Conversation state the next run resumes from, set by the report |
+The row carries the fence, the live run's lease and the sticky runner with its sandbox park.
+The report sets its `resume_context` for the next run.
+
+`fencing_token` rises once per assignment, and every write from a run must match it ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
+A new thread starts with its lease already lapsed, and `last_runner_id` is `ON DELETE SET NULL`.
 
 An assignment claims the row with one conditional upsert (`afd_fleet`'s `run/sql/shared/assign_thread.sql`).
 It raises the fence only when no live run or other runner's park blocks it.
@@ -40,36 +47,29 @@ It raises the fence only when no live run or other runner's park blocks it.
 ### thread.turns
 
 One row per input on a thread (`20261108125100_thread_turns.sql`).
-Intake writes a turn `queued`. The assignment that first runs it stamps its fence and sets `opened_at`.
+Intake writes a turn `queued`. The assignment that first runs it stamps its fence and sets `opened_at`, and the report settles it by setting `settled_at`.
 
-The report settles it by setting `settled_at`.
 A history-only receipt, such as a model change, is written opened and settled with no producer, so nothing runs it.
+The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
+`afd_turns::view::activity::commit` commits that transaction, then tells open tails; a refused commit announces nothing.
 
-Chat requests may store `images` beside `message` in `request_json`.
-The retry digest includes the attachments. An image sent during a live run stays queued for its own turn so the model receives the complete message.
+Chat requests may store `images` beside `message` in `request_json`, and the retry digest includes them.
+An image sent during a live run stays queued for its own turn, so the model receives the complete message.
 
-It is written on the change's own transaction (`afd_turns::view::activity::record_on`).
-`afd_turns::view::activity::commit` commits, then tells open tails; a refused commit announces nothing.
+The columns that carry a design rule:
 
-| Group | Columns | Meaning |
-|---|---|---|
-| Key | `id`, `thread_id`, `workspace_id`, `sequence` | `sequence` orders a thread's turns; `UNIQUE (thread_id, sequence)` |
-| Intake | `kind`, `actor`, `request_json` | What arrived and who sent it |
-| Retry key | `producer`, `producer_key`, `payload_digest` | All set or all NULL; `UNIQUE (producer, producer_key)` stops a duplicate |
-| Reply route | `reply_provider`, `reply_address` | Where a connector answer goes; both set or both NULL |
-| Run stamps | `run_fence`, `input_run_id`, `input_fence` | The run that took the turn as its head, and the run that folded it in |
-| Markers | `opened_at`, `interpreted_at`, `settled_at` | Opened as an event, read by a durable task, finished |
-| Answer | `status`, `answer_text`, `tool_calls`, `token_count`, `wall_ms`, `failure_reason`, `failure_detail` | The outcome; `tool_calls` is a summary, and `thread.items` holds the detail |
-| Continuation | `resumes_turn_id` | The turn this one continues; `ON DELETE SET NULL` |
-| Durable task | `durable_task_id`, `durable_task_generation`, `plan`, `plan_digest`, `durable_task_activity*` | Task link, its accepted plan (written once) and public progress |
-| Recovery | `head_checkpoint_id`, `next_checkpoint_generation` | The checkpoint a replacement run restores |
+- **Order.** `sequence` orders a thread's turns, and `UNIQUE (thread_id, sequence)` holds it.
+- **Retry key.** `producer`, `producer_key` and `payload_digest` are all set or all NULL, and `UNIQUE (producer, producer_key)` stops a duplicate.
+- **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
+- **Run stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the run that folded it in.
+- **Answer.** `tool_calls` is a summary, and `thread.items` holds the detail.
+- **Plan.** A durable task's accepted `plan` is written once, and `trg_turns_refuse_plan_change` refuses a second write.
 
-Foreign keys go to `thread.threads` and `identity.workspaces` with `ON DELETE CASCADE`.
+Foreign keys go to `thread.threads` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
 `fk_turns_durable_task_id_scope` points at `fleet.durable_tasks` by `(id, fleet_id, workspace_id)`.
 `fk_turns_head_checkpoint` is added by `ALTER` in the checkpoint table's file, because the two tables point at each other.
 
 Two triggers count a turn in `fleet.activity_counters` once, when it opens.
-`trg_turns_refuse_plan_change` refuses a second write of `plan`.
 
 The stored statuses are named in `af_core::turn::status`:
 
@@ -86,19 +86,9 @@ The stored statuses are named in `af_core::turn::status`:
 
 ### thread.runs
 
-One row per try at a turn (`20261108123200_thread_runs.sql`).
-Its statuses are `active`, `reported`, `expired` and `stopped`.
-
-| Column | Meaning |
-|---|---|
-| `fleet_id`, `workspace_id`, `tenant_id`, `turn_id`, `turn_created_at` | Scope, copied so billing and history read without a join |
-| `runner_id` | The runner; `ON DELETE SET NULL` |
-| `fencing_token`, `run_expires_at` | The assignment's fence and the renewal deadline |
-| `posture`, `provider`, `model` | What the run may do and which model it uses |
-| `last_metered_at` | Metering cursor; never past `run_expires_at` |
-| `cancel_requested_at` | The durable Stop mark |
-| `decision_snapshot` | The decision revision this run delivered |
-| `durable_task_*` | Task generation, stop generation and runtime accounting |
+One row per try at a turn (`20261108123200_thread_runs.sql`), with the statuses `active`, `reported`, `expired` and `stopped`.
+A run copies its scope and its turn's intake time, so billing and history read without a join.
+`cancel_requested_at` is the durable Stop mark, and `last_metered_at` is the metering cursor, which never passes `run_expires_at`.
 
 `runner_id` is the only foreign key.
 A settled run is history that outlives its fleet, turn and task, so those ids are held without a foreign key.
@@ -107,24 +97,18 @@ A settled run is history that outlives its fleet, turn and task, so those ids ar
 
 One row per tool call a run made, written when the call finishes (`20261108125110_thread_items.sql`).
 `kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::item`).
+For an edit, `changes` holds `[{path, added, removed}]`.
 
-The row holds `tool`, `arguments`, `output`, line counts, truncation flags, and for an edit, `changes` as `[{path, added, removed}]`.
-`fleet_id` cascades from the fleet; `turn_id` cascades from the turn.
-
-`run_id` is `ON DELETE SET NULL`, so an item outlives its run row.
-`fencing_token` then finds the run's head turn.
-`UNIQUE (run_id, sequence)` makes a retried post write each item once.
+`fleet_id` and `turn_id` cascade from the fleet and the turn, and `run_id` is `ON DELETE SET NULL`, so an item outlives its run row.
+`fencing_token` then finds the run's head turn, and `UNIQUE (run_id, sequence)` makes a retried post write each item once.
 
 ### thread.deliveries
 
 One row per answer owed to one destination (`20261108122700_thread_deliveries.sql`).
 A lane is one `(provider, workspace_id)` pair, ordered by `sequence`; Slack is the only provider.
+A claim writes a fresh `receipt`, and every later write matches it, so a lapsed holder's late write changes nothing ([outbound deliveries](data_flow.md#outbound-deliveries)).
 
-A worker claims a lane head by writing a fresh `receipt` and `claim_expires_at`.
-Every later write matches that receipt, so a lapsed holder's late write changes nothing.
-`delivered_at` or `abandoned_at` ends the row; `attempt_count` counts tries.
-
-`fleet_id` cascades from the fleet. `UNIQUE (fleet_id, turn_id)` allows one delivery per turn.
+`fleet_id` cascades from the fleet, and `UNIQUE (fleet_id, turn_id)` allows one delivery per turn.
 `turn_id` has no foreign key, because a Slack notice owes a delivery with no turn behind it.
 
 ### thread.compactions and thread.replay_receipts
@@ -134,7 +118,6 @@ Only a context compaction writes it, fenced by the run, and it cascades from the
 
 `thread.replay_receipts` holds every retry key, keyed `(scope, operation_id)`.
 It is append-only and has no foreign keys, so a key outlives what it created.
-
 `runner.history` records runner events, not conversations, so it stays in the `runner` schema.
 
 ## Limits
@@ -144,7 +127,7 @@ It is append-only and has no foreign keys, so a key outlives what it created.
 - Nothing deletes `runner.history` rows or settled runs; no retention policy exists.
 - `durable_task_activity` has no length cap in the schema.
 
-## Related
+## Related pages
 
 - [Postgres schemas](postgres_schemas.md): every schema, the naming rules and the deletion matrix.
 - [Data flow](data_flow.md): how a turn moves from intake to answer.
