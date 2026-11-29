@@ -4,6 +4,7 @@
 )]
 
 use std::fs;
+use std::io;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::symlink;
@@ -153,4 +154,18 @@ fn a_second_thread_or_an_unread_status_builds_no_environment() {
         Some("the process status does not parse")
     );
     assert_eq!(refusal(""), Some("the process status does not parse"));
+}
+
+/// A fork that failed is told by its own error, whatever number it answered
+/// with, and a fork that made a child is told by that child's process.
+#[test]
+fn a_failed_fork_is_reported_by_the_fork_and_a_child_by_its_process() {
+    let refused = || io::Error::from_raw_os_error(libc::EAGAIN);
+
+    for answer in [-1, -4_242, libc::pid_t::MIN, 0] {
+        let told = init::born(answer, refused()).unwrap_err();
+        assert_eq!(told.raw_os_error(), Some(libc::EAGAIN), "answered {answer}");
+    }
+    let child = init::born(4_242, refused()).unwrap();
+    assert_eq!(child.as_raw_pid(), 4_242);
 }

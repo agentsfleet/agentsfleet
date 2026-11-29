@@ -181,7 +181,10 @@ impl InnerEnvironment for Namespaced {
 }
 
 /// Runs `step` with the calling thread acting on files as user 0, then as
-/// `user` again, a user and group identifier, even when `step` panics.
+/// `user` again, a user and group identifier, once it returns.
+///
+/// A panic in `step` aborts the process in the release profile, and PID 1 then
+/// powers the VM off; a build that unwinds restores the identity first.
 ///
 /// A guest agent built over a [`Namespaced`] environment acts on files as the
 /// guest user, and the kernel drops user 0's file capabilities while it

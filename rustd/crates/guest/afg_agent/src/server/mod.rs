@@ -12,6 +12,9 @@
 //!
 //! Taking the link is split from serving. [`bind`] needs no runtime and no
 //! workspace, so a caller takes its link before any request is read.
+//!
+//! The guest has no thaw timer: the host owns the VM, and a frozen leaf thaws
+//! on `env/thaw` or when the connection ends.
 
 mod files;
 mod launch;

@@ -29,7 +29,9 @@ impl Session {
     }
 
     /// Starts the spawn a thaw went before, or answers why the thaw failed.
-    /// A thaw that panicked answers nothing, as any call that panicked does.
+    /// A panic aborts the process in the release profile, and PID 1 then
+    /// powers the VM off, so only a build that unwinds reaches the `Err`,
+    /// where the thaw answers nothing, as any call that panicked does.
     pub(super) fn thawed(&mut self, joined: std::result::Result<Thawing, JoinError>) {
         match joined {
             Ok((id, params, Ok(()))) => self.start(id, params),

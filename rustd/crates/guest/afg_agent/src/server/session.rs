@@ -260,8 +260,10 @@ impl Session {
     }
 
     /// Queues the answer of a call the blocking pool finished, and forgets
-    /// the transfer it names. A call that panicked answers nothing and names
-    /// none; its spool goes with the connection.
+    /// the transfer it names. A panic aborts the process in the release
+    /// profile, and PID 1 then powers the VM off, so only a build that
+    /// unwinds reaches the `Err`: there the call answers nothing and names
+    /// none, and its spool goes with the connection.
     ///
     /// A call is answered only here, once it is reaped: a caller that holds
     /// its answer finds that call running no longer, which an idle proof

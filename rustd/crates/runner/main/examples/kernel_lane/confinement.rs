@@ -1,6 +1,7 @@
 //! What a tenant process inside a guest is kept from: it holds no socket of
-//! the guest agent's, it is not root, and what it writes lands in an image
-//! only its jail's user opens.
+//! the guest agent's, it is not root, it makes no file where only the guest
+//! agent writes, and what it writes lands in an image only its jail's user
+//! opens.
 
 use std::fs;
 use std::os::unix::fs::MetadataExt as _;
@@ -13,8 +14,10 @@ use crate::run::{expect, in_sandbox, run, runtime, shell};
 
 /// The sandbox the planting trial runs in.
 const PLANT: &str = "plant";
-/// Says who it runs as and writes one file to its workspace.
-const PLANT_SCRIPT: &str = "id -u; echo y > /workspace/owned";
+/// Tries to leave a set-user-ID file in the guest's `/run`, then says who it
+/// runs as and writes one file where it may.
+const PLANT_SCRIPT: &str = "(echo x > /run/planted && chmod u+s /run/planted) \
+     2>/dev/null && echo planted || echo sealed; id -u; echo y > /workspace/owned";
 /// The user identifier of root, which no tenant process runs as.
 const ROOT_UID: u32 = 0;
 /// What a socket descriptor's link reads as, before its inode.
@@ -32,9 +35,9 @@ pub(crate) fn tenant_holds_no_agent_socket(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// Nothing a tenant does lands as root: the tenant runs as its own user, and
-/// the image its workspace file lands in is owned on the host by its jail's
-/// user, not root.
+/// Nothing a tenant does lands as root: the guest's `/run` takes no file from
+/// it, the tenant runs as its own user, and the image its workspace file lands
+/// in is owned on the host by its jail's user, not root.
 pub(crate) fn plants_nothing(lane: &Lane) -> Result<(), Failed> {
     runtime().block_on(async {
         let engine = lane.microvms()?;
@@ -45,7 +48,11 @@ pub(crate) fn plants_nothing(lane: &Lane) -> Result<(), Failed> {
         let owner = fs::metadata(image).map(|meta| meta.uid());
         sandbox.destroy().await?;
         let said = said?.output;
-        let uid = said.lines().next().and_then(|uid| uid.trim().parse().ok());
+        expect(
+            said.contains("sealed"),
+            format!("/run took a write: {said:?}"),
+        )?;
+        let uid = said.lines().nth(1).and_then(|uid| uid.trim().parse().ok());
         expect(
             uid.is_some_and(|uid: u32| uid != ROOT_UID),
             format!("runs as its own user, got {said:?}"),

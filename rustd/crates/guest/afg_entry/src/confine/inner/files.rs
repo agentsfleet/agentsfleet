@@ -38,8 +38,10 @@ impl FilesAs {
         }
     }
 
-    /// Runs `step` acting on files as user 0, then as `user` again, even
-    /// when `step` panics.
+    /// Runs `step` acting on files as user 0, then as `user` again once it
+    /// returns. A panic in `step` aborts the process in the release profile,
+    /// and PID 1 then powers the VM off, so no thread runs on as user 0; a
+    /// build that unwinds restores the identity as the scope drops.
     pub(super) fn root<T>(user: (Uid, Gid), step: impl FnOnce() -> T) -> T {
         let _back = Self::scoped((Uid::ROOT, Gid::ROOT), user);
         step()

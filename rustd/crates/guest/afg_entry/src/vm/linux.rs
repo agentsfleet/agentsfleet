@@ -2,6 +2,7 @@
 //!
 //! ```text
 //!   init (root) ─► /proc /sys /sys/fs/cgroup /dev /dev/pts /dev/shm
+//!               ─► /run, a tmpfs only root writes
 //!               ─► memory always overcommitted; loopback up
 //!               ─► vda erofs at /toolbox; its /usr and /etc bound in place
 //!               ─► vdb ext4 at /disk; its workspace/ and tmp/ at /workspace, /tmp
@@ -52,7 +53,7 @@ use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
 
 use super::tracker::tracker;
-use super::{PeerConnections, host_connection, loopback};
+use super::{PeerConnections, host_connection, loopback, run};
 use crate::confine::{DEV_SHM, Namespaced};
 use crate::error::Result;
 
@@ -165,7 +166,6 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
             quiet | MountFlags::NOEXEC,
             None,
         ),
-        ("tmpfs", RUN, "tmpfs", quiet | MountFlags::NOEXEC, None),
         (
             TOOLBOX_DRIVE,
             TOOLBOX,
@@ -189,6 +189,7 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
             .map_err(io::Error::other)?;
         mount(source, target, kind, flags, data.as_deref()).map_err(io::Error::from)?;
     }
+    run::mount_run(Path::new(RUN))?;
     for tree in TOOLBOX_TREES {
         let target = Path::new("/").join(tree);
         fs::create_dir_all(&target)?;

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use cap_std::fs::OpenOptions;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
-use grep_searcher::{Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
+use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
 use ignore::WalkBuilder;
 use jsonrpsee_types::{Id, Response, ResponsePayload};
 
@@ -28,6 +28,8 @@ use af_guest_wire::{Found, Hit, Pattern, Search};
 const SKIPPED: &str = ".git";
 /// The byte a searched line ends at: a pattern never matches across it.
 const LINE_END: u8 = b'\n';
+/// The byte that marks a file binary: its search stops where this is found.
+const BINARY: u8 = 0;
 /// A glob `globset` cannot compile.
 const DETAIL_GLOB: &str = "the glob does not compile";
 /// A pattern the regex matcher cannot compile.
@@ -48,7 +50,7 @@ impl Workspace {
         files.sort_unstable();
         let limit = usize::try_from(search.limit).unwrap_or(usize::MAX);
         let found = if let Some((matcher, pattern)) = matcher {
-            self.lines(files, &matcher, limit, pattern)
+            self.lines(files, &matcher, limit, pattern, frame)
         } else {
             listed(files, limit)
         };
@@ -89,13 +91,15 @@ impl Workspace {
             .collect())
     }
 
-    /// The first matching lines and their context in path order; only matches use the limit.
+    /// The first matching lines and their context in path order; only matches
+    /// use the limit. `frame` bounds the longest line any one file may hold.
     fn lines(
         &self,
         files: Vec<(String, PathBuf)>,
         matcher: &RegexMatcher,
         mut remaining: usize,
         pattern: &Pattern,
+        frame: usize,
     ) -> Found {
         let mut found = Found::default();
         for (shown, path) in files {
@@ -104,7 +108,7 @@ impl Workspace {
             let Ok(file) = self.regular_at(&path, &mut read, Parents::Keep) else {
                 continue;
             };
-            let Some(lines) = matched(&file.into_std(), matcher, remaining, pattern) else {
+            let Some(lines) = matched(&file.into_std(), matcher, remaining, pattern, frame) else {
                 continue;
             };
             remaining = lines.remaining;
@@ -163,12 +167,19 @@ fn line_matcher(pattern: &Pattern) -> Result<RegexMatcher> {
         .map_err(|_failure| error::invalid_params(DETAIL_PATTERN))
 }
 
-/// Matching lines and their context from one file. A read error or non-text line skips the file.
+/// Matching lines and their context from one file. A read error, a non-text
+/// line or a line longer than `frame` skips the file, and a NUL byte stops
+/// its search.
+///
+/// The searcher buffers a whole line, and the guest agent is exempt from the
+/// out-of-memory killer, so a file with no newline in it must not grow the
+/// buffer past the frame, the longest an answer can be.
 fn matched(
     file: &std::fs::File,
     matcher: &RegexMatcher,
     remaining: usize,
     pattern: &Pattern,
+    frame: usize,
 ) -> Option<Lines> {
     let context = usize::try_from(pattern.context).unwrap_or(usize::MAX);
     let mut lines = Lines {
@@ -185,6 +196,8 @@ fn matched(
         .line_number(true)
         .before_context(context)
         .after_context(context)
+        .heap_limit(Some(frame))
+        .binary_detection(BinaryDetection::quit(BINARY))
         .build()
         .search_file(matcher, file, &mut lines)
         .ok()?;

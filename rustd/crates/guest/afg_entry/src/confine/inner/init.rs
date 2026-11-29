@@ -57,7 +57,7 @@ pub(super) fn start() -> Result<OwnedFd> {
     }
     let forked = io::Error::last_os_error();
     rustix::thread::move_into_thread_name_spaces(ours.as_fd(), ThreadNameSpaceType::PROCESS_ID)?;
-    let init = Pid::from_raw(child).ok_or(forked)?;
+    let init = born(child, forked)?;
     let init = rustix::process::pidfd_open(init, PidfdFlags::empty())?;
     drop(said);
     let mut heard = [0; 1];
@@ -66,6 +66,18 @@ pub(super) fn start() -> Result<OwnedFd> {
     }
     rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED)?;
     Err(unusable(DETAIL_UNBUILT))
+}
+
+/// The init a fork answered `child` for, or `forked`, the error it set when
+/// it answered negative. A negative answer is read first: `Pid::from_raw`
+/// takes `-1` for a process in a release build and panics on it in a debug
+/// one, so the descriptor opened next would report its own error, not the
+/// fork's.
+pub(super) fn born(child: libc::pid_t, forked: io::Error) -> io::Result<Pid> {
+    Some(child)
+        .filter(|child| *child > 0)
+        .and_then(Pid::from_raw)
+        .ok_or(forked)
 }
 
 /// The init itself: its namespaces, the word on `ready`, then reaping.
