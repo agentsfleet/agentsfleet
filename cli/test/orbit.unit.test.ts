@@ -3,6 +3,12 @@ import {stripVTControlCharacters} from "node:util";
 import {ColorMode} from "../src/output/capability.ts";
 import {moveOrbit, orbitFrame, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit} from "../src/output/orbit.ts";
 import {terminal} from "../src/output/palette.ts";
+import {ORBIT_PIXEL_WIDTH, renderOrbitPixels} from "../src/output/orbit-pixels.ts";
+
+function pixel(state: ReturnType<typeof startOrbit>, x: number, y: number): number[] {
+  const offset = (y * ORBIT_PIXEL_WIDTH + x) * 3;
+  return [...renderOrbitPixels(state).subarray(offset, offset + 3)];
+}
 
 const ESC = "\u001b[";
 
@@ -30,7 +36,7 @@ test("draws a fixed-size colorful court with a readable plain-text fallback", ()
 test("aims with the paddle, multiplies the score on a streak and speeds up on the fourth return", () => {
   const playing = serveOrbit(startOrbit());
   const right = stepOrbit({...playing, ballX: 16, vertical: 1});
-  expect(right).toMatchObject({ballX: 17, ballY: 5, horizontal: 1, vertical: -1, streak: 1, score: 10});
+  expect(right).toMatchObject({ballX: 17, ballY: 6, horizontal: 1, vertical: -1, streak: 1, score: 10});
   const left = stepOrbit({...right, ballX: 13, ballY: 5, vertical: 1, returns: 3});
   expect(left).toMatchObject({ballX: 14, horizontal: -0.5, vertical: -1, streak: 2, score: 30, returns: 4});
   expect(orbitTickMs(left)).toBeLessThan(orbitTickMs(playing));
@@ -40,13 +46,27 @@ test("aims with the paddle, multiplies the score on a streak and speeds up on th
   expect(stepOrbit({...playing, ballX: 0, horizontal: -1})).toMatchObject({ballX: 1, horizontal: 1});
 });
 
-test("a center hit lifts off immediately and a slow shot reflects from the wall", () => {
+test("a center hit rebounds from the paddle row and a slow shot reflects from the wall", () => {
   const playing = serveOrbit(startOrbit());
   const contact = stepOrbit({...playing, ballX: 14, vertical: 1});
-  expect(contact).toMatchObject({ballX: 15, ballY: 5, horizontal: 0, returns: 1});
-  expect(stepOrbit(contact)).toMatchObject({ballX: 15, ballY: 4, returns: 1});
+  expect(contact).toMatchObject({ballX: 15, ballY: 6, horizontal: 0, returns: 1});
+  expect(stepOrbit(contact)).toMatchObject({ballX: 15, ballY: 5, returns: 1});
   const wall = stepOrbit({...playing, ballX: 0, horizontal: -0.5});
   expect(wall).toMatchObject({ballX: 0.5, horizontal: 0.5});
+});
+
+test("flashes at the brick and paddle before showing the rebound", () => {
+  const playing = serveOrbit(startOrbit());
+  const ceiling = stepOrbit({...playing, ballX: 14, ballY: 1});
+  expect(ceiling.impact).toEqual({kind: "ceiling", x: 15});
+  expect(pixel(ceiling, 111, 4)).toEqual([249, 193, 75]);
+  expect(stepOrbit(ceiling).impact).toBeUndefined();
+
+  const paddle = stepOrbit({...playing, ballX: 15, horizontal: 0, vertical: 1});
+  expect(paddle.impact).toEqual({kind: "paddle", x: 15});
+  expect(pixel(paddle, 107, 90)).toEqual([249, 193, 75]);
+  expect(pixel(paddle, 111, 88)).toEqual([101, 245, 220]);
+  expect(stepOrbit(paddle).impact).toBeUndefined();
 });
 
 test("a ball that arrives at a visible edge from the side still rebounds", () => {
@@ -64,7 +84,7 @@ test.each([
 ] as const)("returns a ball that grazes the $edge paddle edge between frames", ({ballX, horizontal, projectedX}) => {
   const playing = serveOrbit(startOrbit());
   expect(stepOrbit({...playing, ballX, horizontal, vertical: 1})).toMatchObject({
-    ballX: projectedX, ballY: 5, horizontal, vertical: -1, score: 10, returns: 1, lives: 3,
+    ballX: projectedX, ballY: 6, horizontal, vertical: -1, score: 10, returns: 1, lives: 3,
   });
 });
 
@@ -95,6 +115,8 @@ test("lets a miss fall below the paddle before using a life and resetting to cen
   expect(alongside).toMatchObject({ballY: 6, lives: 3, phase: "playing"});
   const below = stepOrbit(alongside);
   expect(below).toMatchObject({ballY: 7, lives: 3, phase: "playing"});
+  expect(pixel(alongside, 21, 91)).toEqual([255, 126, 90]);
+  expect(pixel(below, 21, 100)).toEqual([255, 126, 90]);
   expect(orbitFrame(below)[9]?.[3]).toBe("o");
   const ready = stepOrbit(below);
   expect(ready).toMatchObject({ballX: 15, ballY: 3, phase: "ready", lives: 2, streak: 0, score: 50});

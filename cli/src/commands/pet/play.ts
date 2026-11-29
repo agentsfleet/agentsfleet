@@ -44,10 +44,10 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   let timer: ReturnType<typeof setTimeout> | undefined;
   const graphics = supportsKittyOrbit(style) ? (await import("../../output/orbit-kitty.ts")).createKittyOrbitRenderer() : undefined;
   if (owner.aborted) return "interrupted";
-  const draw = (frame: string) => {
+  const draw = (frame: () => string) => {
     try {
       if (resized()) finished.resolve("resized");
-      else screen.write(frame);
+      else screen.write(frame());
     } catch (cause) {
       finished.reject(cause);
     }
@@ -74,7 +74,7 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
     const opening = game.frame();
     screen.write(terminal.reserveRows(ORBIT_ROWS));
     reserved = true;
-    draw(opening);
+    draw(() => opening);
     timer = setTimeout(tick, game.delay());
     return await finished.promise;
   } finally {
@@ -91,7 +91,7 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
 }
 
 function orbitControls(
-  render: (frame: string) => void, finish: (outcome: Outcome) => void,
+  render: (frame: () => string) => void, finish: (outcome: Outcome) => void,
   audio: ReturnType<typeof orbitAudio>, repaint: (state: ReturnType<typeof startOrbit>, sound: boolean) => string,
 ) {
   let state = startOrbit();
@@ -108,7 +108,7 @@ function orbitControls(
         if (effect) audio.play(effect);
       }
       state = next;
-      render(frame());
+      render(frame);
     },
     key(_character: string | undefined, pressed: Key) {
       switch (pressed.name) {
@@ -125,7 +125,7 @@ function orbitControls(
         case "right": case "d": state = moveOrbit(state, 1); break;
         default: return;
       }
-      render(frame());
+      render(frame);
     },
   };
 }
