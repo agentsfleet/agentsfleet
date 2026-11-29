@@ -9,8 +9,9 @@ set -euo pipefail
 # The controllers a run's limits are written through, which startup enables
 # and refuses a host without.
 readonly CONTROLLERS=(cpu memory)
-# Controllers the unit delegates and no run is written through: a host
-# without one of them still starts.
+# Controllers a host's kernel may offer this unit (its accounting settings
+# make them available) that no run's limits are written through, so the unit
+# delegates neither: a host without one of them still starts.
 readonly UNASKED=(io pids)
 readonly POLL_SECONDS=0.1
 readonly POLL_COUNT=300
@@ -222,6 +223,7 @@ for choice in default firecracker; do
   run_case no-kvm "$choice" 'this host cannot run a microVM: kvm is' 'InaccessiblePaths=/dev/kvm'
   run_case no-erofs "$choice" 'erofs is unavailable' 'InaccessiblePaths=/proc/filesystems'
 done
+# A retired engine's name is refused, never mapped onto Firecracker.
 run_case invalid-engine bubblewrap "invalid value 'bubblewrap'" '' 2
 if [ -n "${LLVM_PROFILE_FILE:-}" ]; then
   profiles=("$WORK"/*.profraw)

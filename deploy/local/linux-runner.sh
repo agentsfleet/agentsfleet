@@ -7,11 +7,9 @@ mapfile -t runner_pids < "$root/cgroup.procs"
 for pid in "${runner_pids[@]}"; do
   printf '%s\n' "$pid" >"$root/agentsfleet/runner/cgroup.procs"
 done
-printf '+cpu +io +memory +pids\n' >"$root/cgroup.subtree_control"
-printf '+cpu +io +memory +pids\n' >"$root/agentsfleet/cgroup.subtree_control"
-if ! mountpoint -q /sys/kernel/security; then
-  mount -t securityfs securityfs /sys/kernel/security
-fi
+# The two controllers the runner's host probe requires and the unit delegates.
+printf '+cpu +memory\n' >"$root/cgroup.subtree_control"
+printf '+cpu +memory\n' >"$root/agentsfleet/cgroup.subtree_control"
 if [ ! -e /dev/loop-control ]; then mknod -m 0600 /dev/loop-control c 10 237; fi
 storage=/var/lib/agentsfleet-runner
 mkdir -p "$storage/toolbox/incoming"

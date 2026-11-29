@@ -17,15 +17,26 @@ require_approvals() {
   fi
 }
 
+# The runner starts none of these programs: it writes its egress tables and
+# links over netlink, fetches repositories with a native git library and
+# verifies TLS against the system's trust store. A host holds a package for
+# what runs beside the runner instead:
+#   nftables        `nft`, which the runner collector's unit loads its table with
+#   iproute2        `ip`, which `wg-quick` and an operator reading links run
+#   ca-certificates the trust store the runner and curl verify servers against
+#   curl, jq        the readiness, identity and guest-set checks run on the host
+# Only a development host, which reaches its control plane over a WireGuard
+# peer and a private native stream, installs the two it alone runs: `wg-quick`
+# and the `openssl s_client` probes of that stream.
 install_host_dependencies() {
   runner_remote '
     set -e
     sudo apt-get update -qq
     sudo apt-get install -y --no-install-recommends \
-      nftables iproute2 ca-certificates git openssl curl jq
+      nftables iproute2 ca-certificates curl jq
   '
   if [ "$ENV" = dev ]; then
-    runner_remote 'sudo apt-get install -y --no-install-recommends wireguard-tools'
+    runner_remote 'sudo apt-get install -y --no-install-recommends wireguard-tools openssl'
   fi
 }
 

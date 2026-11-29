@@ -48,7 +48,7 @@ ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 \
 ```
 
 Each host prints `PASS: <VAULT_KEY> host preparation completed`.
-Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbook.md#2-agent-prepares-the-host): cgroup check, packages, IPv4 forwarding, directories, no binary or token.
+Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbook.md#2-agent-prepares-the-host), minus its OpenSSL and WireGuard tools: cgroup check, packages, IPv4 forwarding, directories, no binary or token.
 
 ### 2. Human and Agent prime the database
 

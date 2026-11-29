@@ -50,6 +50,7 @@ The script first refuses a host whose cgroup v2 lacks the `cpu` or `memory` cont
 It installs host packages, turns on IPv4 forwarding and creates deployment directories.
 
 The native connection gate requires OpenSSL 3.5 or newer with QUIC and hybrid key exchange, provided by Debian 13.
+Preparation installs OpenSSL and the WireGuard tools on this host alone, because only development runs that gate and the Fly peer.
 
 It installs no runner binary, writes no token and starts no service.
 
