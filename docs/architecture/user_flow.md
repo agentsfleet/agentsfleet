@@ -66,6 +66,7 @@ agentsfleet fleet create "<MESSAGE>" --name <NAME>
 In the browser, the person types the same message on **New fleet** and selects Send.
 The workspace default handles the first message unless the person chooses a model.
 The dashboard loads the workspace's model choices when the person opens the picker.
+
 The suggestion buttons there load editable text from `ui/packages/app/public/fleet-starters.json`.
 
 Both paths call `POST /v1/workspaces/{workspace_id}/fleets`:
