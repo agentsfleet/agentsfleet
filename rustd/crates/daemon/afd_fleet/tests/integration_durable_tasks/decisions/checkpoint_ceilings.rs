@@ -275,6 +275,16 @@ async fn unchanged(case: &Case) {
     .await
     .expect("the earlier save's upload is verified");
     assert_eq!(verified.rows_affected(), 1);
+    // A task holds one pending capture; the earlier one's window ends, as a
+    // runner's next save finds it, and its verified chunk stays stored.
+    let lapsed = sqlx::query(
+        "UPDATE runner.checkpoints SET expires_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(id(&earlier.checkpoint_id))
+    .execute(&mut *observer(case).await)
+    .await
+    .expect("the earlier capture's window ends");
+    assert_eq!(lapsed.rows_affected(), 1);
 
     let tight = limited(&fixture, charged(10), charged(10));
     let catalog = charged(large) + charged(10);
