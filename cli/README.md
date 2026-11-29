@@ -69,6 +69,7 @@ or aim with the paddle edges.
 
 Kitty displays a pixel-art court. Other terminals, terminal multiplexers,
 and sessions with `NO_COLOR` use the text court.
+
 In Kitty, a brief flash marks each paddle or ceiling contact. A missed ball
 turns coral and trails a spark as it drops.
 
