@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Nov 26, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, every run's tool calls share the runner host's kernel, and a VM engine cannot plug in while the seam leaks host paths
 
