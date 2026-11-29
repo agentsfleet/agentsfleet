@@ -330,6 +330,9 @@ deploy_reaches_install() {
     set +e
     acquire_deploy_lock() { [[ "$lock_status" -eq 0 ]] || exit "$lock_status"; }
     check_deploy_inputs() { :; }
+    # A CI host has bubblewrap installed; its purge is a host write of its own,
+    # proved by test_deploy_purges_bubblewrap_only_when_installed.
+    remove_bubblewrap() { :; }
     main runner v9.9.9 "$binary" "$WORK_DIR/toolbox" >/dev/null 2>&1
   )
   [[ -e "$sentinels/$SENTINEL_INSTALL" ]]
