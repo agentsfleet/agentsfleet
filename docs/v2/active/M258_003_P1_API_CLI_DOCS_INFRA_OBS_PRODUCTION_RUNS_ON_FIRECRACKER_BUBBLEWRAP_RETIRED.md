@@ -135,7 +135,7 @@ Make     make test-runner-kernel  (ENGINE defaults to firecracker)
 ## Out of Scope
 
 - Fly.io Sprites, the engine policy and its tenant route, CLI and page, burst, a Sprites rate and the macOS runner: a later milestone, unnamed (Indy: "I prefer we move the sprites to M260 milestone_001").
-- Checkpoint and snapshot on the chunk map: M258_002, built after this Workstream.
+- File saves that pause a fleet only for what changed, and the snapshot interface on them: M258_002, built after this Workstream.
 
 ## Discovery (consult log)
 
