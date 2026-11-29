@@ -23,8 +23,8 @@ use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
     CountParams, Counted, DELIMITER, KillParams, METHOD_COUNT, METHOD_DELETE_FILE, METHOD_FREEZE,
     METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR, METHOD_READ_FILE, METHOD_RECOVERY_IDLE,
-    METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE,
-    PathParams, ReadParams, SpawnParams, WriteFileParams, WriteParams,
+    METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_SYNC, METHOD_THAW, METHOD_WRITE,
+    METHOD_WRITE_FILE, PathParams, ReadParams, SpawnParams, WriteFileParams, WriteParams,
 };
 use af_guest_wire::tree::{Quiesces, Tracker};
 
@@ -189,6 +189,7 @@ impl Session {
             METHOD_RECOVERY_IDLE => self.recovery_idle(id, params(request)),
             METHOD_FREEZE => self.freeze(id, params(request)),
             METHOD_THAW => self.on_leaf(id, params(request), |leaf| leaf.thaw()),
+            METHOD_SYNC => self.sync(id),
             METHOD_SPAWN => self.spawn(id, params::<SpawnParams<'static>>(request)),
             METHOD_WRITE => {
                 let written = params::<WriteParams>(request)

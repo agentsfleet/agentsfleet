@@ -145,6 +145,37 @@ async fn a_call_the_agent_never_answers_times_out_and_gives_up_the_link() {
     assert!(after.to_string().contains("connection closed"), "{after}");
 }
 
+/// A flush takes as long as the guest's dirty memory takes to cross its
+/// drive, so a sync waits the time its caller names in place of the call
+/// deadline: answered after that deadline and inside its own, it succeeds;
+/// unanswered at its own, it fails as any call past its deadline does.
+#[tokio::test]
+async fn a_sync_waits_the_time_its_caller_names_in_place_of_the_call_deadline() {
+    let (client, agent) = silent();
+    let mut agent = BufReader::new(agent);
+    let answering = async {
+        let call = next_call(&mut agent).await;
+        tokio::time::sleep(SHORT * 2).await;
+        let answer = json!({ "jsonrpc": "2.0", "result": null, "id": call[ID] });
+        let line = format!("{answer}\n");
+        // Not `say`, which panics on a closed link: a client that gave the
+        // link up fails on its own answer, asserted below.
+        let _closed = agent.get_mut().write_all(line.as_bytes()).await;
+        call
+    };
+
+    let (synced, call) = tokio::join!(client.sync(PATIENCE), answering);
+    let unanswered = client.sync(Duration::ZERO).await.unwrap_err();
+
+    synced.unwrap();
+    assert_eq!(call["method"], "fs/sync");
+    assert_eq!(call["params"], json!({}));
+    assert_eq!(
+        unanswered.wire_message(),
+        "the guest agent did not answer fs/sync in time"
+    );
+}
+
 #[tokio::test]
 async fn a_send_into_an_agent_that_stopped_reading_is_given_up_too() {
     let (client, agent) = silent();

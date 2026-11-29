@@ -23,8 +23,8 @@ use crate::server::host_tests::Host;
 use af_guest_wire::Sizes;
 use af_guest_wire::protocol::{
     Leaf, LeafParams, METHOD_FREEZE, METHOD_LIST_DIR, METHOD_RECOVERY_IDLE, METHOD_SPAWN,
-    METHOD_THAW, NO_TENANT_LEAF_CODE, PathParams, RecoveryParams, RecoveryProof, SpawnParams,
-    request,
+    METHOD_SYNC, METHOD_THAW, NO_TENANT_LEAF_CODE, PathParams, RecoveryParams, RecoveryProof,
+    SpawnParams, request,
 };
 
 /// Longer than a local socket takes to connect.
@@ -278,6 +278,37 @@ fn a_spawn_behind_a_freeze_still_waiting_for_its_thread_is_refused() {
         assert_eq!(freezer.asked(), ["freeze"]);
         assert_eq!(session.placement.hold(), Hold::Frozen);
     });
+}
+
+/// A park freezes the leaf, then asks for the flush. The guest agent makes it
+/// itself, outside the leaf, so it answers while every tenant process is held
+/// and a spawn is still refused; the flush thaws nothing.
+#[tokio::test]
+async fn the_agent_flushes_while_its_leaf_stays_frozen() {
+    let freezer = Recorded::shared();
+    let (mut session, mut answers, _kept) = tenant_session(&freezer);
+    let leaf = LeafParams { leaf: Leaf::Tenant };
+    let none = serde_json::Map::new();
+
+    session.dispatch(&request(1, METHOD_FREEZE, &leaf).unwrap());
+    let served = session.calls.join_next().await.unwrap();
+    session.reaped(served);
+    let (frozen, _none) = answered(&mut answers);
+    session.dispatch(&request(2, METHOD_SYNC, &none).unwrap());
+    let served = session.calls.join_next().await.unwrap();
+    session.reaped(served);
+    let (flushed, _none) = answered(&mut answers);
+    session.dispatch(&request(3, METHOD_SPAWN, &spawn_true()).unwrap());
+    let (spawned, refusal) = answered(&mut answers);
+
+    assert!(frozen.get("result").is_some(), "{frozen}");
+    assert_eq!(flushed.get("result"), Some(&serde_json::Value::Null));
+    assert!(
+        refusal.starts_with("the tenant leaf could not be thawed"),
+        "{spawned}"
+    );
+    assert_eq!(freezer.asked(), ["freeze"]);
+    assert_eq!(session.placement.hold(), Hold::Frozen);
 }
 
 /// A freeze that fails, and is thawed, holds nothing: the spawn after it

@@ -56,6 +56,9 @@ pub const METHOD_DELETE_FILE: &str = "fs/delete";
 pub const METHOD_SEARCH: &str = "fs/search";
 /// An ordered proof that no earlier file operation is still executing.
 pub const METHOD_RECOVERY_IDLE: &str = "fs/recovery_idle";
+/// `fs/sync`: write every dirty page the guest holds back to its drives. It
+/// takes no parameters.
+pub const METHOD_SYNC: &str = "fs/sync";
 /// `env/renew`: end the inner environment, empty the workspace, build it
 /// again.
 pub const METHOD_RENEW: &str = "env/renew";

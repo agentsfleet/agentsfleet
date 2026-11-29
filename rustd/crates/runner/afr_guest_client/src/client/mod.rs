@@ -47,6 +47,7 @@ use af_guest_wire::{FileContent, Found, Imported, Listing, Search};
 
 mod call;
 mod connect;
+mod flush;
 mod link;
 pub mod route;
 mod tree;
@@ -117,11 +118,12 @@ impl Client {
         Ok(current.clone())
     }
 
-    /// Sends one call and waits, until the deadline, for the reply `wrap`
+    /// Sends one call and waits, until `deadline`, for the reply `wrap`
     /// routes back. A call past its deadline gives up the link: a guest agent
     /// that does not answer one call will not answer the next.
     async fn ask<P: Serialize + Sync, T: Send>(
         &self,
+        deadline: Duration,
         method: &'static str,
         params: &P,
         wrap: impl FnOnce(oneshot::Sender<Result<T>>) -> Reply + Send,
@@ -139,7 +141,7 @@ impl Client {
             line,
             reply: wrap(reply),
         };
-        let answered = tokio::time::timeout(self.deadline, async {
+        let answered = tokio::time::timeout(deadline, async {
             tokio::select! {
                 biased;
                 () = lost.cancelled() => Err(error::connection_lost()),
@@ -163,7 +165,8 @@ impl Client {
         method: &'static str,
         params: &P,
     ) -> Result<T> {
-        let raw: Box<RawValue> = self.ask(method, params, Reply::Value).await?;
+        let asked = self.ask(self.deadline, method, params, Reply::Value);
+        let raw: Box<RawValue> = asked.await?;
         Ok(decoded(&raw)?)
     }
 
@@ -183,7 +186,8 @@ impl Client {
 
     /// A call answered with nothing but that it was done.
     async fn order<P: Serialize + Sync>(&self, method: &'static str, params: &P) -> Result<()> {
-        self.ask(method, params, Reply::Value).await.map(drop)
+        let asked = self.ask(self.deadline, method, params, Reply::Value);
+        asked.await.map(drop)
     }
 }
 
@@ -238,7 +242,8 @@ impl GuestAgent for Client {
             pty: spawn.on_terminal(),
             timeout_ms: spawn.time_limit().map(saturating_millis),
         };
-        self.ask(METHOD_SPAWN, &params, Reply::Process).await
+        self.ask(self.deadline, METHOD_SPAWN, &params, Reply::Process)
+            .await
     }
 
     async fn write(&self, process: ProcessId, data: Bytes) -> Result<()> {

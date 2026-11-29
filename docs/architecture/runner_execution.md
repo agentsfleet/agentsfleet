@@ -174,7 +174,7 @@ Each engine sweeps what a crashed runner left when the engine is built.
 
 A processed run's sandbox parks in the first mode its engine offers, and a sandbox whose engine offers none is killed ([park](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs)). A parked sandbox is its own type, `Parked`, which runs nothing until it resumes.
 
-- `Stop` is Firecracker's. The guest syncs, its monitor stops, and only the disk stays, and resume boots a fresh microVM on that disk. The run waits `[sandbox] park_resume_timeout_seconds` (2) for its guest agent to answer, then gives the park up for a fresh sandbox.
+- `Stop` is Firecracker's. The guest agent freezes every tenant process and syncs, the monitor stops, and resume boots a fresh microVM on the disk that stays. The run waits `[sandbox] park_resume_timeout_seconds` (2) for its guest agent to answer, then gives the park up for a fresh sandbox.
 - `Pause` keeps memory and disk while every process stops, and no engine offers it.
 
 #### Egress plans
@@ -465,7 +465,7 @@ run start
   ├─ jailer → firecracker --config-file --no-api
   └─ ready once the agent answers over vsock and the plan reads back in force
             … the turn runs …
-  processed: guest sync → monitor stopped → disk kept; otherwise killed
+  processed: tenant frozen → guest sync → monitor stopped → disk kept; otherwise killed
   release: monitor → cgroup → host table and pair → namespace → chroot → lock, jail user
   destroy: release, then the directory and its image
 ```

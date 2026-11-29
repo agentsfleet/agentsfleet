@@ -1,16 +1,19 @@
 //! What a save asks of the tenant leaf: whether anything still runs, and the
-//! quiesce pause.
+//! quiesce pause. A park asks for the same freeze, then for the flush, and
+//! never thaws: its monitor's end takes the frozen leaf with it.
 //!
 //! ```text
 //!   fs/recovery_idle  calls    no call runs; a tenant process may
 //!                     file_jobs  no call runs and the leaf is empty
 //!   env/freeze        every process in the leaf stopped where it stands
 //!   env/thaw          every one running on
+//!   fs/sync           every write flushed to the drives, a frozen leaf's too
 //!   connection's end  a leaf it left frozen thawed
 //! ```
 //!
 //! The guest agent sits outside the leaf, so it answers every call while the
-//! leaf is frozen: the export a quiesce reads, a listing, a file read.
+//! leaf is frozen: the export a quiesce reads, a listing, a file read, the
+//! flush.
 
 use std::sync::Arc;
 
@@ -50,6 +53,18 @@ impl Session {
             self.placement.hold_for_freeze();
         }
         self.on_leaf(id, params, |leaf| leaf.freeze());
+    }
+
+    /// Writes every dirty page the guest holds back to its drives, off the
+    /// runtime's threads: it blocks until they are written. The guest agent
+    /// makes the system call itself, so the flush runs outside the leaf: a
+    /// park flushes what its frozen tenant processes wrote, and a frozen
+    /// process writes nothing behind it.
+    pub(super) fn sync(&mut self, id: Id<'static>) {
+        self.blocking(id, |_workspace| {
+            rustix::fs::sync();
+            (Ok(()), None)
+        });
     }
 
     /// Freezes or thaws the leaf with `call`, off the runtime's threads: it
