@@ -1,10 +1,10 @@
 //! One identifier builds one sandbox: of many callers preparing it at once,
 //! one builds under it and every other is refused naming it.
 //!
-//! A build starts its formatter as a child process, and a child holds every
-//! descriptor of the process that started it until it executes, another
-//! test's engine lock among them. So this suite holds one test and owns its
-//! binary.
+//! A build starts its formatter as a child process, and until that child
+//! executes it holds every descriptor of the process that started it, so a
+//! sibling test's pipe or socket would close late. This suite holds one test
+//! and owns its binary.
 #![cfg(target_os = "linux")]
 #![expect(
     clippy::unwrap_used,

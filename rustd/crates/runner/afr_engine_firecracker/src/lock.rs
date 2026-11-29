@@ -11,6 +11,12 @@
 //! before the engine's boot sweep, which removes every sandbox directory it
 //! finds, so a second runner started over a serving one's directory is
 //! refused instead of removing its live microVMs.
+//!
+//! A drop unlocks, then closes. The kernel keeps a lock on the open file for
+//! as long as any descriptor of it stays open, and a process the runner forks
+//! has every one of the runner's descriptors until it execs. Left to the
+//! close, a dropped lock would stay held for that moment, and a take made in
+//! it would be refused for a lock nobody owns.
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -26,12 +32,24 @@ use crate::error::state_held;
 #[cfg(target_os = "linux")]
 const STATE_LOCK_FILE: &str = "engine.lock";
 
+/// A locked file, unlocked when dropped: its close alone would leave the
+/// lock with any forked process that has not yet reached its exec.
+#[derive(Debug)]
+struct Held(File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // The close that follows releases it whatever this answers.
+        drop(self.0.unlock());
+    }
+}
+
 /// The exclusive lock on one state directory, released when dropped.
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(crate) struct StateLock {
-    /// Kept open: the lock lives as long as this descriptor.
-    _file: File,
+    /// Kept open: the lock lives until this is dropped.
+    _file: Held,
 }
 
 #[cfg(target_os = "linux")]
@@ -50,7 +68,7 @@ impl StateLock {
             .write(true)
             .open(&lock)?;
         match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
+            Ok(()) => Ok(Self { _file: Held(file) }),
             Err(TryLockError::WouldBlock) => Err(state_held(lock)),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }
@@ -60,8 +78,8 @@ impl StateLock {
 /// The exclusive lock on one workspace image, released when dropped.
 #[derive(Debug)]
 pub struct ImageLock {
-    /// Kept open: the lock lives as long as this descriptor.
-    _file: File,
+    /// Kept open: the lock lives until this is dropped.
+    _file: Held,
     image: PathBuf,
 }
 
@@ -75,7 +93,7 @@ impl ImageLock {
         let file = File::options().read(true).write(true).open(image)?;
         match file.try_lock() {
             Ok(()) => Ok(Self {
-                _file: file,
+                _file: Held(file),
                 image: image.to_owned(),
             }),
             Err(TryLockError::WouldBlock) => Err(image_held(image.to_owned())),
@@ -98,8 +116,57 @@ mod tests {
     )]
 
     use std::fs;
+    use std::io::{self, PipeWriter, Read as _, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Child, Command};
+    use std::thread::{self, JoinHandle};
 
     use super::ImageLock;
+
+    /// A program that exits at once.
+    const EXITS: &str = "/usr/bin/true";
+
+    /// A child stopped between its fork and its exec, where it has every
+    /// descriptor its parent had open at the fork. A byte written to the pipe
+    /// lets it exec, and the handle then joins to the started child.
+    fn forked_before_exec() -> (PipeWriter, JoinHandle<io::Result<Child>>) {
+        let (mut reached, at_fork) = io::pipe().unwrap();
+        let (wait, go) = io::pipe().unwrap();
+        let mut command = Command::new(EXITS);
+        let stop = move || {
+            (&at_fork).write_all(&[0])?;
+            (&wait).read_exact(&mut [0])
+        };
+        // SAFETY: the hook runs in the child between fork and exec, where only
+        // async-signal-safe calls are sound. It makes one `write` and one
+        // `read` on pipes opened before the fork, and allocates nothing.
+        unsafe { command.pre_exec(stop) };
+        // A spawn returns once its child execs, so this one waits on a thread
+        // of its own.
+        let spawning = thread::spawn(move || command.spawn());
+        reached.read_exact(&mut [0]).unwrap();
+        (go, spawning)
+    }
+
+    /// A process forked while a lock is held has the lock's descriptor until
+    /// it execs. The lock is free all the same once its owner drops it, so
+    /// the next take passes while such a child still stands before its exec.
+    #[test]
+    fn test_a_dropped_lock_is_free_while_a_forked_child_still_has_its_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("workspace.img");
+        fs::write(&image, b"").unwrap();
+        let held = ImageLock::take(&image).unwrap();
+        let (mut go, spawning) = forked_before_exec();
+
+        drop(held);
+        let retaken = ImageLock::take(&image).map_err(|refused| refused.detail());
+
+        go.write_all(&[0]).unwrap();
+        let exited = spawning.join().unwrap().unwrap().wait().unwrap();
+        assert_eq!(retaken.as_ref().map(ImageLock::image), Ok(image.as_path()));
+        assert!(exited.success(), "the child ran on to its exec: {exited}");
+    }
 
     #[test]
     fn test_a_second_attach_of_a_held_workspace_image_is_refused() {
