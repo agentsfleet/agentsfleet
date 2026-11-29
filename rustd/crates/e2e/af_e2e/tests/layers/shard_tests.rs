@@ -18,14 +18,14 @@ fn every_crate_runs_in_exactly_one_unit_shard() {
     );
     for name in &names {
         assert!(
-            unit.contains(&format!("test-unit-rustd-{name}:")),
+            unit.contains(&format!("test-unit-rust-{name}:")),
             "no target for shard {name}"
         );
     }
     let violations = shards::coverage(&workspace, &declared, &shards::Shards::new());
     assert!(violations.is_empty(), "unit shards: {violations:#?}");
 
-    let integration = shards::make_file("test-integration-rustd.mk");
+    let integration = shards::make_file("test-integration.mk");
     let measured = shards::declared(&integration, "RUSTD_COVER_");
     let listed: BTreeSet<String> = shards::words(&integration, "RUSTD_SHARDS")
         .into_iter()
