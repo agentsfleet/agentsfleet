@@ -48,7 +48,7 @@ describe("steer recovery reads the admitted event directly", () => {
     const output = Layer.succeed(Output, {...outputDouble({jsonMode: true}), info: (line: string) => Effect.sync(() => { lines.push(line); })});
     const outcome = await Effect.runPromise(pollTurnTerminal(WORKSPACE, FLEET, TURN, TOKEN)
       .pipe(Effect.provide(Layer.merge(http, output))));
-    expect(outcome).toEqual({kind: STATUS_COMPLETE, status: TURN_STATUS.PROCESSED});
+    expect(outcome).toMatchObject({kind: STATUS_COMPLETE, status: TURN_STATUS.PROCESSED, savedTurn: {turn_id: TURN}});
     expect(lines).toEqual([]);
   });
 
@@ -65,7 +65,7 @@ describe("steer recovery reads the admitted event directly", () => {
     const outcome = await Effect.runPromise(
       pollTurnTerminal(WORKSPACE, FLEET, TURN, TOKEN, abort.signal).pipe(Effect.provide(Layer.merge(http, Layer.succeed(Output, outputDouble())))),
     );
-    expect(outcome).toEqual({ kind: STATUS_COMPLETE, status: TURN_STATUS.PROCESSED });
+    expect(outcome).toEqual({ kind: STATUS_COMPLETE, status: TURN_STATUS.PROCESSED, savedTurn: {turn_id: TURN, status: TURN_STATUS.PROCESSED} });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({path: TURN_PATH, token: TOKEN, signal: abort.signal});
     expect(requests[0]?.timeoutMs).toBeUndefined();

@@ -18,7 +18,7 @@ import { ModelLabelsProvider } from "@/components/domain/models/ModelLabels";
 import { BILLING_MODEL, BILLING_MODEL_NAME, billingReport } from "@/tests/helpers/billing-report";
 import { OWN_ACCOUNT } from "@/tests/helpers/workspace-fixtures";
 import {VisualLifecycleNotice} from "./visual-lifecycle-notice";
-import { MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
 const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, async prefetch() {}};
 const PAGES = [
@@ -47,7 +47,7 @@ export function ResourcePagesFixture() {
 }
 
 function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
-  if (kind === "new") return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={WORKSPACE} models={[MODEL]} /></PageLayout>;
+  if (kind === "new") return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={WORKSPACE} /></PageLayout>;
   if (kind === "usage") return <ModelLabelsProvider labels={{[BILLING_MODEL]: BILLING_MODEL_NAME}}><UsageLayout>
     <BillingReportView report={billingReport({from_at: "2026-11-01T00:00:00Z", through_at: "2026-11-12T11:44:00Z"})} />
   </UsageLayout></ModelLabelsProvider>;

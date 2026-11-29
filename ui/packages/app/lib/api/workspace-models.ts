@@ -18,3 +18,21 @@ export type WorkspaceModel = z.infer<typeof ModelsSchema>["items"][number];
 export function runtimeModelLabel(models: readonly WorkspaceModel[] | null, ref: string): string {
   return models?.find(model => model.ref === ref)?.label ?? ref;
 }
+
+/** Read the workspace catalogue in its served order through the caller's transport. */
+export async function collectWorkspaceModels(
+  readPage: (query: string) => Promise<z.infer<typeof ModelsSchema>>,
+): Promise<WorkspaceModel[]> {
+  const models: WorkspaceModel[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const query: string = cursor === null ? "" : `?${new URLSearchParams({starting_after: cursor})}`;
+    const page = await readPage(query);
+    models.push(...page.items);
+    cursor = page.next_cursor;
+    if (cursor !== null && seen.has(cursor)) throw new Error("model pagination repeated a cursor");
+    if (cursor !== null) seen.add(cursor);
+  } while (cursor !== null);
+  return models;
+}

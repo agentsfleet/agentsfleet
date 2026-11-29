@@ -175,7 +175,7 @@ const settleTurn = (
     if (signal?.aborted || outcome.kind !== STATUS_COMPLETE) {
       return yield* failSteerInterrupted();
     }
-    yield* readSteeredWork(wsId, fleetId, turn.turn_id, token, signal);
+    yield* readSteeredWork(wsId, fleetId, turn.turn_id, token, signal, outcome.savedTurn);
     yield* renderOutcome(outcome, fleetId, turn);
   });
 
@@ -219,7 +219,8 @@ const renderOutcome = (
         turn_id: turnId,
         ...(turn.disposition ? { disposition: turn.disposition } : {}),
         ...(turn.folded_into_turn_id ? { folded_into_turn_id: turn.folded_into_turn_id } : {}),
-        ...outcome,
+        kind: outcome.kind,
+        status: outcome.status,
       });
     } else {
       yield* output.info("");

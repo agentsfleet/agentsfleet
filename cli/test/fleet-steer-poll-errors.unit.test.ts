@@ -95,7 +95,7 @@ test("event polling waits for an admitted event to reach the read store", async 
       Effect.provide(httpClientLayer), Effect.provide(config), Effect.provide(Layer.succeed(Output, outputDouble())),
     ),
   );
-  expect(result).toEqual({kind: "complete", status: "processed"});
+  expect(result).toEqual({kind: "complete", status: "processed", savedTurn: {turn_id: TURN_ID, status: "processed"}});
   expect(reads).toBe(2);
 });
 

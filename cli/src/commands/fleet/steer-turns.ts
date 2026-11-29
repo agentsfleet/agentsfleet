@@ -41,7 +41,7 @@ export const KIND_TURN_COMPLETE = "turn_complete" as const;
 export const TAIL_OPEN_MAX_WAIT_MS = 2_000;
 
 export type SteerOutcome =
-  | { readonly kind: typeof STATUS_COMPLETE; readonly status: string }
+  | { readonly kind: typeof STATUS_COMPLETE; readonly status: string; readonly savedTurn?: Record<string, unknown> }
   | { readonly kind: typeof STATUS_TIMEOUT }
   | { readonly kind: typeof STATUS_SSE_DISCONNECTED }
   | { readonly kind: typeof STATUS_SSE_ERROR; readonly detail: string };
@@ -238,7 +238,7 @@ const settledOutcome = (
   if (!isString(res.status) || !isTerminal(res.status)) return undefined;
   presentation.tools.history(res["tool_calls"]);
   if (isString(res["response_text"]) && res["response_text"]) printLine(`Final reply:\n${activityText(res["response_text"])}`);
-  return { kind: STATUS_COMPLETE, status: res.status };
+  return { kind: STATUS_COMPLETE, status: res.status, savedTurn: res };
 };
 
 const textPrinter = (output: Output) => (line: string): void => {

@@ -4,7 +4,7 @@ import {
 } from "@/lib/api/turns";
 import { listWorkspaceMembers, type WorkspaceMember } from "@/lib/api/tenant-members";
 import { request } from "@/lib/api/client";
-import { ModelsSchema, type WorkspaceModel } from "@/lib/api/workspace-models";
+import { collectWorkspaceModels, ModelsSchema, type WorkspaceModel } from "@/lib/api/workspace-models";
 
 /** Turns the chat view opens with — one thread request, bodies included. */
 export const CHAT_TURNS = 20;
@@ -30,16 +30,6 @@ export function startChatData(args: {workspaceId: string; fleetId: string; token
 /** Every page of the workspace's models, at the deployment's page size. */
 export async function readWorkspaceModels(workspaceId: string, token: string): Promise<WorkspaceModel[]> {
   const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/models`;
-  const models: WorkspaceModel[] = [];
-  const seen = new Set<string>();
-  let cursor: string | null = null;
-  do {
-    const query: string = cursor === null ? "" : `?${new URLSearchParams({starting_after: cursor})}`;
-    const page = ModelsSchema.parse(await request<unknown>(`${path}${query}`, {method: "GET"}, token));
-    models.push(...page.items);
-    cursor = page.next_cursor;
-    if (cursor !== null && seen.has(cursor)) throw new Error("model pagination repeated a cursor");
-    if (cursor !== null) seen.add(cursor);
-  } while (cursor !== null);
-  return models;
+  return collectWorkspaceModels(async query =>
+    ModelsSchema.parse(await request<unknown>(`${path}${query}`, {method: "GET"}, token)));
 }
