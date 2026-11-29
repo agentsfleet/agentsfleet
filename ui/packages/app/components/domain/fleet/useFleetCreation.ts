@@ -15,6 +15,7 @@ import { PENDING_SEND_STATE } from "../conversation/delivery/useFleetPendingSend
 
 export type FleetCreation = {
   creating: boolean;
+  destination: string | null;
   /** The first message that made no fleet yet, which the composer offers to send again. */
   pending: readonly PendingSend[];
   /** Why that message made no fleet, in the daemon's words where it gave them. */
@@ -37,7 +38,7 @@ const MINT_UNAVAILABLE = "This browser cannot name the message, so it was not se
  * the daemon answers with the fleet it may already have made.
  */
 export function useFleetCreation(workspace: string, model: string | null): FleetCreation {
-  const {creating, unsent, error, latest, create, remember, setError} = useCreateRequest(workspace);
+  const {creating, destination, unsent, error, latest, create, remember, setError} = useCreateRequest(workspace);
 
   const onNew = useCallback(async (message: AppendMessage): Promise<void> => {
     const text = fleetMessageText(message);
@@ -62,13 +63,15 @@ export function useFleetCreation(workspace: string, model: string | null): Fleet
   }, [latest, remember, setError]);
 
   const pending = useMemo(() => unsent ? [unsent] : NO_PENDING, [unsent]);
-  return useMemo(() => ({creating, pending, error, onNew, resend, dismiss}), [creating, pending, error, onNew, resend, dismiss]);
+  return useMemo(() => ({creating, destination, pending, error, onNew, resend, dismiss}),
+    [creating, destination, pending, error, onNew, resend, dismiss]);
 }
 
 /** One `POST W/fleets` at a time, cancelled with its page; a create that made no fleet stays as the unsent message. */
 function useCreateRequest(workspace: string) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
+  const [destination, setDestination] = useState<string | null>(null);
   const [unsent, setUnsent] = useState<PendingCreation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef<PendingCreation | null>(null);
@@ -88,18 +91,20 @@ function useCreateRequest(workspace: string) {
       const created = await createFleet(workspace, {message: text, operation_id: operationId,
         ...(model === null ? {} : {model_ref: model}), ...(images.length ? {images} : {})}, owner.current.signal);
       remember(null);
-      router.replace(workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`));
+      // Keep creation pending until navigation replaces this composer.
+      const href = workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`);
+      router.replace(href);
+      setDestination(href);
       return true;
     } catch (cause) {
       remember({operationId, model, text, images, ...(images.length ? {hasImages: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
       setError(requestErrorMessage(cause));
-      return false;
-    } finally {
       busy.current = false;
       setCreating(false);
+      return false;
     }
   }, [workspace, router, remember]);
-  return {creating, unsent, error, latest, create, remember, setError};
+  return {creating, destination, unsent, error, latest, create, remember, setError};
 }
 
 // An unconfirmed create may already exist. Replay the model and operation the

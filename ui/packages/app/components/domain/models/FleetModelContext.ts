@@ -11,6 +11,8 @@ export type FleetModelChoice = {
   label: string;
   /** A choice is on its way to the daemon: the composer waits for it. */
   changing: boolean;
+  loading?: boolean;
+  open?: () => void;
   error: string | null;
   select: (ref: string) => void;
 };

@@ -64,6 +64,11 @@ agentsfleet fleet create "<MESSAGE>" --name <NAME>
 `agentsfleet fleet steer @<NAME>` with no message opens an interactive chat, one turn per line.
 
 In the browser, the person types the same message on **New fleet** and selects Send.
+The workspace default handles the first message unless the person chooses a model.
+The dashboard loads the workspace's model choices when the person opens the picker.
+
+After Send, the dashboard shows a loader until the fleet's conversation opens.
+If creation fails, the composer shows the error and offers the message to send again.
 The suggestion buttons there load editable text from `ui/packages/app/public/fleet-starters.json`.
 
 Both paths call `POST /v1/workspaces/{workspace_id}/fleets`:
@@ -170,6 +175,8 @@ A person sends a message with `agentsfleet fleet steer` or the chat composer. Ea
 | `queued` | Work ahead of it holds the fleet's one run |
 
 The dashboard names every send with an `operation_id`, so **Try again** never sends twice ([web app](web_app.md)).
+When the CLI's live stream disconnects, it polls the saved turn to completion
+and reuses that response to show any saved task details.
 
 A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard look the name up with `GET …/fleets?name=`, then send an ordinary message.
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).

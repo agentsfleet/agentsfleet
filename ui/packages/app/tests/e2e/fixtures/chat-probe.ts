@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { test as base } from "@playwright/test";
 import { applicationCss } from "./fleet-output-browser-assets";
 import { summary, detail } from "@/tests/helpers/task-reads";
-import { FLEET_DETAIL, FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 import { SCHEDULE_TURN } from "@/tests/helpers/schedule-activity";
 import { visualDurableTaskDetail, visualDurableTaskPage } from "./refresh-visual-data";
 import { visualWakeup } from "./refresh-wakeup-data";
@@ -54,6 +54,8 @@ export const test = base.extend<object, {chatProbe: string}>({
           ...FLEET_DETAIL, id: `0199a801-1000-7000-8000-${String(index + 10).padStart(12, "0")}`, name: `review-fleet-${index + 2}`,
         })) : [];
         json({items: [{...FLEET_DETAIL, name: "ci-repairer"}, ...extra], total: null, next_cursor: null});
+      } else if (url.pathname === `${LIVE}/models` && request.method === "GET") {
+        json({items: [{...MODEL, is_default: true}], next_cursor: null});
       } else if (child?.[2] === "turns/stream") {
         response.writeHead(200, {"content-type": "text/event-stream", "cache-control": "no-cache"});
         response.write(HEARTBEAT);

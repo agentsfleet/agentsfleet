@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Layer, Redacted } from "effect";
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
-import { pollTurnTerminal, STATUS_TIMEOUT } from "../src/commands/fleet/steer-turns.ts";
+import { pollTurnTerminal, STATUS_COMPLETE, STATUS_TIMEOUT } from "../src/commands/fleet/steer-turns.ts";
 import { Output } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
 import { ServerError } from "../src/errors/index.ts";
@@ -18,7 +18,7 @@ const silentStream: StreamGetFn = async (): Promise<void> => {};
 // ── Poll terminal match (lines 213, 216) ──────────────────────────────────
 
 describe("steer — poll terminal match (lines 213, 216)", () => {
-  test("poll finds matching terminal event after empty response (line 213)", async () => {
+  test("poll reuses the matching terminal event after an empty response", async () => {
     const rec = makeRecorder();
     let pollCount = 0;
     const httpReply = <T>(input: HttpRequestInput): T => {
@@ -37,7 +37,27 @@ describe("steer — poll terminal match (lines 213, 216)", () => {
       }).pipe(Effect.provide(makeLayer(rec, httpReply))),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(pollCount).toBeGreaterThanOrEqual(2);
+    expect(pollCount).toBe(2);
+  });
+
+  test("keeps the saved turn out of JSON after recovering from a disconnected stream", async () => {
+    const rec = makeRecorder();
+    const httpReply = <T>(input: HttpRequestInput): T => (input.method === POST
+      ? {turn_id: TURN_ID}
+      : {turn_id: TURN_ID, status: TURN_STATUS.PROCESSED, response_text: "saved reply"}) as T;
+    const exit = await Effect.runPromiseExit(
+      steerEffectFromArgs(FLEET_ID, "go", {}, {
+        stdin: streamFrom([], false),
+        stdout: nullOutput(),
+        streamGet: silentStream,
+      }).pipe(Effect.provide(makeLayer(rec, httpReply, true))),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(rec.stdout).toEqual([JSON.stringify({
+      turn_id: TURN_ID,
+      kind: STATUS_COMPLETE,
+      status: TURN_STATUS.PROCESSED,
+    })]);
   });
 
   test("poll aborted signal exits loop immediately (line 216)", async () => {

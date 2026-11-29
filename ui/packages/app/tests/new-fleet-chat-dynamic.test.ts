@@ -32,7 +32,7 @@ afterEach(() => cleanup());
 
 describe("NewFleetChatDynamic", () => {
   it("mounts the composer after the dynamic-load tick with the workspace it was given", async () => {
-    const { findByTestId } = render(React.createElement(NewFleetChatDynamic, { workspace: "ws_prod", models: [] }));
+    const { findByTestId } = render(React.createElement(NewFleetChatDynamic, { workspace: "ws_prod" }));
     const inner = await findByTestId("mounted-inner");
     expect(inner.getAttribute("workspace")).toBe("ws_prod");
   });
