@@ -67,6 +67,8 @@ In the browser, the person types the same message on **New fleet** and selects S
 The workspace default handles the first message unless the person chooses a model.
 The dashboard loads the workspace's model choices when the person opens the picker.
 
+After Send, the dashboard shows a loader until the fleet's conversation opens.
+If creation fails, the composer shows the error and offers the message to send again.
 The suggestion buttons there load editable text from `ui/packages/app/public/fleet-starters.json`.
 
 Both paths call `POST /v1/workspaces/{workspace_id}/fleets`:

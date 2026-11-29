@@ -33,7 +33,12 @@ export function NewFleetFixture({research = false}: {research?: boolean}) {
   const [path, setPath] = useState(research ? `/w/${WORKSPACE}/fleets/${FLEET_ID}` : NEW_PATH);
   const router = useMemo(() => {
     const go = (href: string) => {history.replaceState(null, "", `${href}${location.search}`); setPath(href);};
-    return {bfcacheId: "new-fleet", back() {}, forward() {}, refresh() {}, push: go, replace: go, async prefetch() {}};
+    const replace = (href: string) => {
+      if (!new URLSearchParams(location.search).has("hold-fleet-navigation")) {go(href); return;}
+      document.documentElement.dataset.pendingFleetNavigation = "true";
+      window.addEventListener("commit-fleet-navigation", () => go(href), {once: true});
+    };
+    return {bfcacheId: "new-fleet", back() {}, forward() {}, refresh() {}, push: go, replace, async prefetch() {}};
   }, []);
   const fleet = FLEET_PATH.exec(path)?.[1];
   return <AppRouterContext value={router}><PathnameContext value={path}><SearchParamsContext value={new URLSearchParams()}>

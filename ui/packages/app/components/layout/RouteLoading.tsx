@@ -1,11 +1,13 @@
+import type { ReactNode } from "react";
 import { Spinner } from "@agentsfleet/design-system";
 
-export function RouteLoading({ fullScreen = false, label }: { fullScreen?: boolean; label?: string }) {
+export function RouteLoading({ fullScreen = false, label, children }: { fullScreen?: boolean; label?: string; children?: ReactNode }) {
   return (
     <div
-      className={`flex w-full flex-1 items-center justify-center p-xl ${fullScreen ? "min-h-dvh" : "min-h-full"}`}
+      className={`flex w-full flex-1 flex-col items-center justify-center gap-lg p-xl ${fullScreen ? "min-h-dvh" : "min-h-full"}`}
     >
       <Spinner variant={fullScreen ? "full-screen" : "page"} label={label ?? "Loading…"} aria-label={label ?? "Loading page"} />
+      {children}
     </div>
   );
 }

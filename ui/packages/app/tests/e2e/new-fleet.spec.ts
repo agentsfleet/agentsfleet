@@ -52,6 +52,34 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
   expect(errors).toEqual([]);
 });
 
+test("the first send shows a loader until the fleet conversation opens", async ({page, chatProbe}) => {
+  const allowCreate = Promise.withResolvers<void>();
+  await page.route(`**${CREATE_PATH}`, async route => {
+    if (route.request().method() === "POST") await allowCreate.promise;
+    await route.continue();
+  });
+  await page.goto(`${chatProbe}?newFleet=1&hold-fleet-navigation=1`);
+  const composer = page.getByRole("form", {name: "New fleet composer"});
+  await composer.getByRole("textbox").fill(MESSAGE);
+  const loader = page.getByRole("status", {name: "Starting your fleet…"});
+  try {
+    await composer.getByRole("button", {name: "Send", exact: true}).click();
+    await expect(loader).toBeVisible();
+    await expect(composer).toBeHidden();
+  } finally {
+    allowCreate.resolve();
+  }
+  // The POST completed and the router has been told to replace the page.
+  await expect(page.locator("html")).toHaveAttribute("data-pending-fleet-navigation", "true");
+  await expect(loader).toBeVisible();
+  await expect(composer).toBeHidden();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("commit-fleet-navigation")));
+  await expect(page.getByRole("log", {name: "Chat"}).getByText(MESSAGE, {exact: true})).toBeVisible();
+  await expect(loader).toBeHidden();
+  await expect(composer).toBeHidden();
+});
+
 test("the new fleet model picker reads its choices on first open", async ({page, chatProbe}) => {
   const modelReads: string[] = [];
   page.on("request", request => {

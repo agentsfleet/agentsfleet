@@ -133,11 +133,21 @@ describe("New fleet", () => {
     fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(MODEL.label);
     await send(MESSAGE);
-    expect(await screen.findByText("Starting your fleet…")).toBeTruthy();
-    expect(screen.getByRole("button", {name: starters[0]?.title})).toHaveProperty("disabled", true);
-    await act(async () => held.resolve(CREATED()));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
-    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: MODEL.ref}]);
+    expect(await screen.findByRole("status", {name: "Starting your fleet…"})).toBeTruthy();
+    expect(screen.queryByRole("form", {name: "New fleet composer"})).toBeNull();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {held.resolve(CREATED());});
+      expect(navigation.replace).toHaveBeenCalledExactlyOnceWith(`/w/${WORKSPACE}/fleets/${FLEET_ID}`);
+      expect(screen.getByRole("status", {name: "Starting your fleet…"})).toBeTruthy();
+      expect(screen.queryByRole("form", {name: "New fleet composer"})).toBeNull();
+      expect(screen.queryByRole("link", {name: "Open fleet conversation"})).toBeNull();
+      act(() => {vi.advanceTimersByTime(5_000);});
+      expect(screen.getByRole("link", {name: "Open fleet conversation"}).getAttribute("href")).toBe(`/w/${WORKSPACE}/fleets/${FLEET_ID}`);
+      expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: MODEL.ref}]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends an explicitly chosen default as the selected model", async () => {
