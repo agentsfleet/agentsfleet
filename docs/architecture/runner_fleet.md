@@ -100,7 +100,7 @@ Every heartbeat carries a capability report that names what builds the host's sa
 | Field | Values |
 |---|---|
 | `engine` | `firecracker` |
-| `isolation` | `hardware_vm` or `unconfined` |
+| `isolation` | `hardware_vm` |
 | `kvm` | `usable`, `denied` or `absent`: whether `/dev/kvm` opens for reading and writing |
 | `sandboxes_max` | How many sandboxes the host's memory holds at once; absent when the engine reserves no memory per sandbox |
 | `durable_tasks_v1` | `true` when the build supports fenced task work and workspace handoff; omitted when false |

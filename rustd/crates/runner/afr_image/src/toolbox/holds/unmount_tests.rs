@@ -24,11 +24,17 @@ fn should_keep_an_image_whose_unmount_is_refused() {
     toolboxes.verify(&one.manifest, &one.source).unwrap();
     toolboxes.verify(&two.manifest, &two.source).unwrap();
     recorder.refuse_unmounts.store(true, Ordering::SeqCst);
+    let capture = Capture::install();
 
     toolboxes.verify(&three.manifest, &three.source).unwrap();
-    let refused = toolboxes.retain().unwrap_err();
 
-    assert_eq!(refused.toolbox_refusal(), None, "the unmount's refusal");
+    let refused = capture.only("sandbox_toolbox_release_failed");
+    assert!(
+        refused
+            .field("reason")
+            .is_some_and(|reason| reason.contains("busy")),
+        "the unmount's refusal"
+    );
     assert_eq!(
         toolboxes.digests().len(),
         3,
@@ -41,7 +47,12 @@ fn should_keep_an_image_whose_unmount_is_refused() {
         "a close the kernel refuses forgets nothing"
     );
     recorder.refuse_unmounts.store(false, Ordering::SeqCst);
-    assert_eq!(toolboxes.retain().unwrap(), 1);
+    toolboxes.verify(&three.manifest, &three.source).unwrap();
+    assert_eq!(
+        toolboxes.digests(),
+        [two.manifest.sha256(), three.manifest.sha256()],
+        "the next verification lets the oldest go"
+    );
     toolboxes.close().unwrap();
     assert_eq!(toolboxes.digests(), [] as [String; 0]);
 }
@@ -64,11 +75,13 @@ fn should_release_an_image_already_removed_and_keep_one_it_cannot_remove() {
     fs::create_dir(&stuck).unwrap();
     fs::write(stuck.join("in the way"), b"").unwrap();
     drop(held);
+    let capture = Capture::install();
 
     toolboxes.verify(&four.manifest, &four.source).unwrap();
-    let refused = toolboxes.retain().unwrap_err();
 
-    assert_eq!(refused.toolbox_refusal(), None, "the removal's own failure");
+    capture
+        .only("sandbox_toolbox_release_failed")
+        .assert_uncoded_reason();
     assert_eq!(
         *recorder.unmounted.lock().unwrap(),
         [one.manifest.sha256()],

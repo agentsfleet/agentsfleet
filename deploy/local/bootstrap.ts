@@ -246,7 +246,7 @@ export async function enroll(request: Request, base: string, namespace: string, 
   // the daemon holds a tier to the engine its runner reports.
   const registration = await request(HTTP_METHOD.post, RUNNERS, { host_id: host, labels: [],
     assigned_policy: { durable_tasks_enabled: true, decision_model_id: decisionModelId, sandbox_tier: RUNNER_TIER,
-      network_policy: "allow_all", registry_allowlist: [], worker_count: 4, extra_binds: [] } });
+      network_policy: "allow_all", registry_allowlist: [], worker_count: 4 } });
   registrationSchema.parse(registration);
   await writeFile(temporary, `${JSON.stringify(registration)}\n`, { flag: EXCLUSIVE_CREATE, mode: 0o600 });
   await rename(temporary, record);

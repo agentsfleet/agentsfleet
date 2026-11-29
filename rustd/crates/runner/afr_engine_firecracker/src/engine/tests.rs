@@ -156,7 +156,7 @@ fn a_monitors_cgroup_throttles_at_its_reservation_and_caps_above_it() {
         };
         let monitor = super::build::monitor_limits(&granted, &tuned);
 
-        RunCgroup::create(root.path(), LIVE, &monitor, super::build::room(&tuned)).unwrap();
+        RunCgroup::create(root.path(), LIVE, &monitor, tuned.write_cache_bytes).unwrap();
 
         let dir = root.path().join(LIVE);
         let read =
@@ -167,11 +167,6 @@ fn a_monitors_cgroup_throttles_at_its_reservation_and_caps_above_it() {
             "{guest} MiB guest's throttle"
         );
         assert_eq!(read("memory.max"), max * MIB, "{guest} MiB guest's cap");
-        assert_eq!(
-            read("tenant/memory.max"),
-            guest * MIB,
-            "the overhead is the monitor's own"
-        );
         assert_eq!(
             monitor.memory_bytes,
             high * MIB,
@@ -196,7 +191,7 @@ fn the_process_cap_reaches_the_guests_tenant_leaf_and_never_the_monitor() {
         root.path(),
         LIVE,
         &super::build::monitor_limits(&granted, &tuned),
-        super::build::room(&tuned),
+        tuned.write_cache_bytes,
     )
     .unwrap();
     let entry = super::build::guest_entry(&granted, Sizes::DEFAULT);

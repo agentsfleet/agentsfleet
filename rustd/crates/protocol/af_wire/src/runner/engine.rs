@@ -19,8 +19,6 @@ pub enum SandboxEngine {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum Isolation {
-    /// None: the code runs as the runner's own processes.
-    Unconfined,
     /// A virtual machine with its own kernel, behind the processor's
     /// virtualization.
     HardwareVm,

@@ -57,7 +57,7 @@ pub(super) fn probe() -> HostProbe {
 /// The assignment every answer here carries.
 pub(super) fn policy() -> serde_json::Value {
     serde_json::json!({ "durable_tasks_enabled": true,"sandbox_tier": "firecracker", "network_policy": "allow_all",
-        "registry_allowlist": [], "worker_count": 3, "extra_binds": []})
+        "registry_allowlist": [], "worker_count": 3})
 }
 
 pub(super) fn reply(status: &str, selftest: bool) -> Answer {

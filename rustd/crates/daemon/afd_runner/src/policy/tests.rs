@@ -17,7 +17,6 @@ fn test_decode_resolves_a_fully_assigned_row() {
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: r#"["registry.npmjs.org","pypi.org"]"#.to_owned(),
         worker_count: 4,
-        sandbox_config_json: None,
     };
 
     let decoded = columns
@@ -31,8 +30,6 @@ fn test_decode_resolves_a_fully_assigned_row() {
         ["registry.npmjs.org", "pypi.org"]
     );
     assert_eq!(decoded.worker_count, 4);
-    // Absent binds are the normal state, not a reason to void the row.
-    assert!(decoded.extra_binds.is_empty(), "{:?}", decoded.extra_binds);
 }
 
 /// An unreadable policy column fails the read, naming the column, rather
@@ -46,7 +43,6 @@ fn test_decode_refuses_every_unreadable_column() {
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: "[]".to_owned(),
         worker_count: 1,
-        sandbox_config_json: None,
     };
     assert!(sound.decode().is_ok(), "the control row must decode");
 
@@ -96,7 +92,6 @@ fn test_decode_clamps_a_row_edited_out_of_band() {
         network_policy: "allow_all".to_owned(),
         registry_allowlist_json: "[]".to_owned(),
         worker_count: workers,
-        sandbox_config_json: None,
     };
 
     let below = out_of_range(-7);
@@ -106,26 +101,6 @@ fn test_decode_clamps_a_row_edited_out_of_band() {
 
     assert_eq!(floor.worker_count, af_core::limits::MIN_WORKERS);
     assert_eq!(ceiling.worker_count, af_core::limits::MAX_WORKERS);
-}
-
-/// A garbled bind list empties rather than voiding the assignment.
-#[test]
-fn test_extra_binds_degrade_to_the_baseline() {
-    let columns = AssignmentColumns {
-        durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
-        decision_model_id: None,
-        sandbox_tier: "firecracker".to_owned(),
-        network_policy: "allow_all".to_owned(),
-        registry_allowlist_json: "[]".to_owned(),
-        worker_count: 1,
-        sandbox_config_json: Some("{{not-json".to_owned()),
-    };
-
-    let decoded = columns
-        .decode()
-        .expect("a garbled bind list must not void the row");
-
-    assert!(decoded.extra_binds.is_empty(), "{:?}", decoded.extra_binds);
 }
 
 /// A steady verdict is recognised as steady; a moved one as moved.
@@ -170,49 +145,4 @@ fn only_a_healthy_verdict_over_a_degraded_row_clears_it() {
     assert!(!degraded.cleared_by(still), "still degraded");
     assert!(!healthy.cleared_by(Verdict::Healthy), "never degraded");
     assert!(!healthy.cleared_by(still), "a fresh degradation");
-}
-
-/// What an edit writes into `sandbox_config` is what every reader decodes.
-#[test]
-fn test_sandbox_config_round_trips_through_its_column() {
-    let bind = ExtraBind {
-        path: std::borrow::Cow::Borrowed("/srv/models"),
-        mode: af_wire::runner::BindMode::ReadOnly,
-        note: std::borrow::Cow::Borrowed("model cache"),
-    };
-    let rendered = SandboxConfig {
-        extra_binds: vec![bind.clone()],
-    }
-    .render();
-    let columns = AssignmentColumns {
-        durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
-        decision_model_id: None,
-        sandbox_tier: "firecracker".to_owned(),
-        network_policy: "allow_all".to_owned(),
-        registry_allowlist_json: "[]".to_owned(),
-        worker_count: 1,
-        sandbox_config_json: Some(rendered),
-    };
-
-    let decoded = columns.decode().expect("a rendered configuration decodes");
-
-    assert_eq!(decoded.extra_binds, vec![bind]);
-}
-
-/// A configuration naming no binds reads as the baseline, not as a fault.
-#[test]
-fn test_a_configuration_without_binds_is_the_baseline() {
-    let columns = AssignmentColumns {
-        durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
-        decision_model_id: None,
-        sandbox_tier: "firecracker".to_owned(),
-        network_policy: "allow_all".to_owned(),
-        registry_allowlist_json: "[]".to_owned(),
-        worker_count: 1,
-        sandbox_config_json: Some("{}".to_owned()),
-    };
-
-    let decoded = columns.decode().expect("an empty configuration decodes");
-
-    assert!(decoded.extra_binds.is_empty(), "{:?}", decoded.extra_binds);
 }

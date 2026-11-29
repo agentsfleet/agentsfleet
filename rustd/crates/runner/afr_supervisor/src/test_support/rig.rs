@@ -222,7 +222,6 @@ pub(crate) fn daemon(
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         interval_ms: INTERVAL_MS,
         granted_until: GRANTED_UNTIL,

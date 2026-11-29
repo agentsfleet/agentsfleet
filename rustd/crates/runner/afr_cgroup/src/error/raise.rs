@@ -11,7 +11,8 @@ af_core::error_lifts!(Error, ErrorKind:
 );
 
 /// Reports a cgroup control file that refused a write, naming the file. Public:
-/// the engine opens the tenant leaf's files for the sandbox entry.
+/// the engine opens the sandbox leaf's `cgroup.procs` itself, to start its
+/// monitor there.
 pub fn cgroup(file: &'static str) -> impl Fn(std::io::Error) -> Error {
     move |source| ErrorKind::Cgroup { file, source }.into()
 }

@@ -31,7 +31,7 @@ fn runner_item() -> Value {
         "created_at": RAISED,
         "assigned_policy": { "durable_tasks_enabled": true,
             "sandbox_tier": "firecracker", "network_policy": "allow_all",
-            "registry_allowlist": [], "worker_count": 1, "extra_binds": []
+            "registry_allowlist": [], "worker_count": 1
         },
         "achievable": null,
         "degraded": false,

@@ -27,7 +27,6 @@ fn healthy() -> Healthy {
             network_policy: NetworkPolicy::DenyAllEgress,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         interval_ms: 500,
         granted_until: jiff::Timestamp::constant(9, 0),

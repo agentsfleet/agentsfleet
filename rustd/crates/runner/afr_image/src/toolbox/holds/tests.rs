@@ -107,11 +107,11 @@ fn test_toolbox_holds_and_retention() {
     toolboxes.verify(&two.manifest, &two.source).unwrap();
     toolboxes.verify(&three.manifest, &three.source).unwrap();
     drop(run);
-    toolboxes.retain().unwrap();
+    toolboxes.verify(&three.manifest, &three.source).unwrap();
     let held_by_the_slot = toolboxes.digests();
     drop(slot);
-    let released = toolboxes.retain().unwrap();
-    let after_retain = recorder.unmounted.lock().unwrap().clone();
+    toolboxes.verify(&three.manifest, &three.source).unwrap();
+    let after_the_last_hold = recorder.unmounted.lock().unwrap().clone();
     toolboxes.verify(&four.manifest, &four.source).unwrap();
 
     let digest = |release: &Release| release.manifest.sha256().to_owned();
@@ -120,8 +120,11 @@ fn test_toolbox_holds_and_retention() {
         [digest(&one), digest(&two), digest(&three)],
         "two holds, one released: still mounted"
     );
-    assert_eq!(released, 1, "the last hold gone, the image goes");
-    assert_eq!(after_retain, [digest(&one)], "and goes at that retain");
+    assert_eq!(
+        after_the_last_hold,
+        [digest(&one)],
+        "the last hold gone, the image goes at the next verification"
+    );
     assert_eq!(
         *recorder.unmounted.lock().unwrap(),
         [digest(&one), digest(&two)],

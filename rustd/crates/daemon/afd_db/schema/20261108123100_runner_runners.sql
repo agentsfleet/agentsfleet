@@ -13,7 +13,6 @@ CREATE TABLE runner.runners (
     network_policy           TEXT    NOT NULL,
     registry_allowlist       JSONB   NOT NULL,
     worker_count             INTEGER NOT NULL,
-    sandbox_config           JSONB,
     capability_report        JSONB,
     degraded_reason          TEXT,
     last_seen_at             TIMESTAMPTZ(3)  NOT NULL,

@@ -6,17 +6,9 @@
 )]
 
 use af_core::limits::MAX_WORKERS;
-use af_wire::runner::{BindMode, ExtraBind, HOST_ID_MAX_BYTES, NetworkPolicy, SandboxTier};
+use af_wire::runner::{HOST_ID_MAX_BYTES, NetworkPolicy, SandboxTier};
 
 use super::*;
-
-fn bind(path: &str) -> ExtraBind<'_> {
-    ExtraBind {
-        path: Cow::Borrowed(path),
-        mode: BindMode::ReadOnly,
-        note: Cow::Borrowed("operator reason"),
-    }
-}
 
 fn policy(registry_allowlist: Vec<Cow<'_, str>>, worker_count: u32) -> AssignedPolicy<'_> {
     AssignedPolicy {
@@ -26,14 +18,6 @@ fn policy(registry_allowlist: Vec<Cow<'_, str>>, worker_count: u32) -> AssignedP
         network_policy: NetworkPolicy::AllowListEgress,
         registry_allowlist,
         worker_count,
-        extra_binds: Vec::new(),
-    }
-}
-
-fn with_binds(extra_binds: Vec<ExtraBind<'_>>) -> AssignedPolicy<'_> {
-    AssignedPolicy {
-        extra_binds,
-        ..policy(Vec::new(), 1)
     }
 }
 
@@ -48,12 +32,6 @@ fn request(host_id: String, assigned_policy: AssignedPolicy<'static>) -> Registe
 /// The sentence a request earns, or `None` when it is accepted.
 fn refused(value: &RegisterRequest<'_>) -> Option<&'static str> {
     registration(value).err().map(|error| error.detail())
-}
-
-fn binds_refusal(path: &str) -> Option<&'static str> {
-    assignment(&with_binds(vec![bind(path)]))
-        .err()
-        .map(|error| error.detail())
 }
 
 #[test]
@@ -110,19 +88,6 @@ fn test_register_request_bounds_refuse_with_their_sentences() {
         Some(DETAIL_REGISTRY_ALLOWLIST)
     );
 
-    let long_note = ExtraBind {
-        note: Cow::Owned("n".repeat(TEXT_MAX_CHARS + 1)),
-        ..bind("/srv/models")
-    };
-    assert_eq!(
-        refused(&request(host(), with_binds(vec![long_note]))),
-        Some(DETAIL_EXTRA_BIND_NOTE)
-    );
-    assert_eq!(
-        refused(&request(host(), with_binds(vec![bind("/")]))),
-        Some(DETAIL_EXTRA_BINDS)
-    );
-
     let labelled = |labels: Vec<Cow<'static, str>>| RegisterRequest {
         labels,
         ..request(host(), policy(Vec::new(), 1))
@@ -134,10 +99,7 @@ fn test_register_request_bounds_refuse_with_their_sentences() {
 }
 
 #[test]
-fn each_bind_sentence_names_its_own_bound() {
-    // Bounds used to share one sentence that named none of them.
-    assert!(DETAIL_EXTRA_BIND_NOTE.contains(&TEXT_MAX_CHARS.to_string()));
-    assert!(DETAIL_EXTRA_BINDS.contains(&BIND_PATH_MAX_BYTES.to_string()));
+fn the_label_sentence_names_its_own_bound() {
     assert!(DETAIL_LABELS.contains(&TEXT_MAX_CHARS.to_string()));
 }
 
@@ -180,44 +142,4 @@ fn registry_entries_accept_only_bare_hosts_and_optional_decimal_ports() {
             .expect_err("the registry entry is not a host[:port]");
         assert_eq!(error.detail(), DETAIL_REGISTRY_ALLOWLIST, "{refused}");
     }
-}
-
-#[test]
-fn test_extra_bind_validation_accepts_only_canonical_unprotected_paths() {
-    assert_eq!(binds_refusal("/srv/models"), None);
-    for refused in [
-        "relative/path",
-        "/srv/../root",
-        "/srv/data/",
-        "/",
-        "/etc/ssl",
-        "/run",
-        "/var",
-        "/etc/./ssl",
-        "//etc",
-        "/srv/nul\0byte",
-    ] {
-        assert_eq!(
-            binds_refusal(refused),
-            Some(DETAIL_EXTRA_BINDS),
-            "accepted {refused}"
-        );
-    }
-    assert_eq!(binds_refusal("/etcetera"), None);
-    assert_eq!(
-        binds_refusal(&format!("/{}", "a".repeat(BIND_PATH_MAX_BYTES))),
-        Some(DETAIL_EXTRA_BINDS)
-    );
-}
-
-#[test]
-fn test_extra_bind_validation_carries_no_count_bound() {
-    let many = (0..64)
-        .map(|index| ExtraBind {
-            path: Cow::Owned(format!("/srv/models-{index}")),
-            mode: BindMode::ReadOnly,
-            note: Cow::Borrowed(""),
-        })
-        .collect::<Vec<_>>();
-    let _stored = assignment(&with_binds(many)).expect("any number of binds fits");
 }

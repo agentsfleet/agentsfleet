@@ -74,18 +74,26 @@ fn test_unparseable_text_is_an_input_failure() {
     assert_eq!(refused.missing_mechanism(), None, "{refused}");
 }
 
+/// A run's limits are written through `cpu` and `memory` alone, so those are
+/// the two enabled, whatever else the host offers: one that offers neither
+/// `io` nor `pids` is readied all the same.
 #[test]
 fn test_delegated_controllers_are_enabled_with_only_positive_commands() {
-    for initial in ["", "cpu memory"] {
+    for (available, initial) in [
+        ("cpuset cpu io memory pids\n", ""),
+        ("cpuset cpu io memory pids\n", "cpu"),
+        ("cpu memory\n", ""),
+    ] {
         let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join(CONTROLLERS), "cpuset cpu io memory pids\n").unwrap();
+        fs::write(root.path().join(CONTROLLERS), available).unwrap();
         fs::write(root.path().join(SUBTREE_CONTROL), initial).unwrap();
 
         enable_controllers(root.path()).unwrap();
 
         assert_eq!(
             fs::read_to_string(root.path().join(SUBTREE_CONTROL)).unwrap(),
-            "+cpu +io +memory +pids"
+            "+cpu +memory",
+            "{available:?}"
         );
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
     }
@@ -93,12 +101,7 @@ fn test_delegated_controllers_are_enabled_with_only_positive_commands() {
 
 #[test]
 fn test_each_unavailable_controller_refuses_before_activation() {
-    for (available, missing) in [
-        ("cpuset io memory pids", "cpu"),
-        ("cpu memory pids", "io"),
-        ("cpu io pids", "memory"),
-        ("cpu io memory", "pids"),
-    ] {
+    for (available, missing) in [("cpuset io memory pids", "cpu"), ("cpu io pids", "memory")] {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join(CONTROLLERS), available).unwrap();
         fs::write(root.path().join(SUBTREE_CONTROL), "").unwrap();
@@ -140,7 +143,7 @@ fn test_unreadable_controller_availability_keeps_the_cause() {
 #[test]
 fn test_activation_does_not_create_a_missing_control_file() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join(CONTROLLERS), "cpu io memory pids").unwrap();
+    fs::write(root.path().join(CONTROLLERS), "cpu memory").unwrap();
 
     let error = enable_controllers(root.path()).unwrap_err();
 
@@ -161,7 +164,7 @@ fn test_activation_does_not_create_a_missing_control_file() {
 #[test]
 fn test_activation_write_failure_keeps_the_cause() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join(CONTROLLERS), "cpu io memory pids").unwrap();
+    fs::write(root.path().join(CONTROLLERS), "cpu memory").unwrap();
     fs::create_dir(root.path().join(SUBTREE_CONTROL)).unwrap();
 
     let error = enable_controllers(root.path()).unwrap_err();

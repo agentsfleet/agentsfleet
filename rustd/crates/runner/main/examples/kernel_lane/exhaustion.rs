@@ -14,7 +14,6 @@ use afr_engine::{Engine as _, Limits, Network};
 use afr_guest_client::GuestAgent;
 use libtest_mimic::Failed;
 
-use crate::firecracker::room;
 use crate::lane::{Lane, id_of, isolated, spec};
 use crate::run::{expect, in_sandbox, in_sandbox_each, run as run_in, runtime, shell};
 
@@ -239,7 +238,7 @@ pub(crate) fn sweep_removes_a_leftover(lane: &Lane) -> Result<(), Failed> {
         &lane.config.cgroup_root,
         id_of(name).as_str(),
         &Limits::default(),
-        room(&lane.config.tuning),
+        lane.config.tuning.write_cache_bytes,
     )?);
     fs::create_dir_all(lane.run_dir(name))?;
     expect(

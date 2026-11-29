@@ -19,7 +19,7 @@ async fn disabling_new_durable_work_keeps_software_capability_and_ordinary_worke
                 "status": "ok", "assigned_policy": {
                     "durable_tasks_enabled": enabled,
                     "sandbox_tier": "firecracker", "network_policy": "allow_all",
-                    "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
+                    "registry_allowlist": [], "worker_count": 1,
                 },
                 "degraded": false, "degraded_reason": null, "selftest_requested": false,
                 "release_parked": [],

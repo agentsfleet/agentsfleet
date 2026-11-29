@@ -41,7 +41,6 @@ pub(crate) fn enrolment(
             network_policy: network,
             registry_allowlist: vec![Cow::Borrowed("registry.npmjs.org")],
             worker_count: workers,
-            extra_binds: Vec::new(),
         },
         labels: vec![Cow::Borrowed("fixture")],
     }

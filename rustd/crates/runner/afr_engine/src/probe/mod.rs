@@ -15,11 +15,14 @@ pub const MECHANISM_TOOLBOX_FILESYSTEM: &str = "erofs";
 /// See [`MECHANISM_LANDLOCK`]; the packet filter every guest's egress is
 /// held by is an `nf_tables` table.
 pub const MECHANISM_NFTABLES: &str = "nftables";
-/// The cgroup controllers every run's limits are written through.
+/// The cgroup controllers every run's limits are written through: `cpu` for
+/// `cpu.max`, and `memory` for `memory.high`, `memory.max` and
+/// `memory.swap.max`.
 ///
-/// `io` is among them: a host that cannot cap a run's disk throughput cannot
-/// keep one run from starving the others, so it builds no sandbox.
-pub const REQUIRED_CONTROLLERS: [&str; 4] = ["cpu", "io", "memory", "pids"];
+/// A host is asked for no other. A run's disk throughput is its monitor's
+/// own rate limit and its process count is capped inside the guest, so the
+/// host writes neither `io.max` nor `pids.max`.
+pub const REQUIRED_CONTROLLERS: [&str; 2] = ["cpu", "memory"];
 
 /// One probe of the host, taken at boot and refreshed per heartbeat.
 #[expect(

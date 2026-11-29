@@ -1,24 +1,20 @@
-//! The cgroup v2 freezer: stopping every process of a run where it stands,
+//! The cgroup v2 freezer: stopping every process of a cgroup where it stands,
 //! and letting it run on.
 //!
-//! The run's own cgroup is the one frozen, so its `sandbox` and `tenant`
-//! leaves stop together: a frozen guest agent with a running tenant process, or
-//! the reverse, never exists. The write is only a request; the kernel reports
-//! the whole subtree settled through the `frozen` key of `cgroup.events`, and
-//! nothing is called frozen before it says so
+//! The write is only a request; the kernel reports the whole subtree settled
+//! through the `frozen` key of `cgroup.events`, and nothing is called frozen
+//! before it says so
 //! (<https://docs.kernel.org/admin-guide/cgroup-v2.html>, `cgroup.freeze`).
 //!
-//! Inside a microVM the guest's tenant leaf is frozen alone, by the in-VM
-//! agent beside it, which keeps answering while tenant code is held. The
-//! agent acts on files as the guest user, so its freezer, made by
-//! [`Freezer::opened`], holds both files open from the start: the kernel
-//! checks a cgroup file's access when it is opened.
+//! Inside a microVM the in-VM agent freezes the guest's tenant leaf from
+//! beside it, and keeps answering while tenant code is held. The agent acts
+//! on files as the guest user, so a freezer holds both of its files open from
+//! the start: the kernel checks a cgroup file's access when it is opened.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use backon::{BlockingRetryable as _, ConstantBuilder};
@@ -50,32 +46,18 @@ const SETTLE_TRIES: usize = 200;
 /// `frozen`.
 const EVENTS_MAX_BYTES: usize = 256;
 
-/// Freezes and thaws one run's cgroup. A handle on its path alone, so it can
-/// be moved off the async runtime while the sandbox keeps the cgroup.
-#[derive(Debug, Clone)]
-pub struct Freezer {
-    dir: PathBuf,
-    /// Its two files, when they were opened up front.
-    held: Option<Arc<Held>>,
-}
-
-/// `cgroup.freeze`, open for writing, and `cgroup.events`, for reading.
+/// Freezes and thaws one cgroup through its two files, held open.
 #[derive(Debug)]
-struct Held {
+pub struct Freezer {
+    /// The cgroup's directory, which an unsettled freeze or thaw names.
+    dir: PathBuf,
+    /// `cgroup.freeze`, open for writing.
     freeze: File,
+    /// `cgroup.events`, open for reading.
     events: File,
 }
 
 impl Freezer {
-    /// The freezer of the cgroup at `dir`, its files opened on each use.
-    #[must_use]
-    pub fn new(dir: &Path) -> Self {
-        Self {
-            dir: dir.to_owned(),
-            held: None,
-        }
-    }
-
     /// The freezer of the cgroup at `dir`, its `cgroup.freeze` and
     /// `cgroup.events` opened now under the caller's present credentials,
     /// which every later freeze and thaw goes through.
@@ -91,7 +73,8 @@ impl Freezer {
             File::open(dir.join(CGROUP_EVENTS)).map_err(cgroup_unreadable(CGROUP_EVENTS))?;
         Ok(Self {
             dir: dir.to_owned(),
-            held: Some(Arc::new(Held { freeze, events })),
+            freeze,
+            events,
         })
     }
 
@@ -149,23 +132,16 @@ impl Freezer {
             .map_err(|failed| failed.unwrap_or_else(|| cgroup_unsettled(&self.dir, wanted.name())))
     }
 
-    /// Writes `value` to `cgroup.freeze`, through the held file when there
-    /// is one.
+    /// Writes `value` to `cgroup.freeze`, through the held file.
     fn request(&self, value: &str) -> io::Result<()> {
-        let Some(held) = &self.held else {
-            return fs::write(self.dir.join(CGROUP_FREEZE), value);
-        };
-        held.freeze.write_all_at(value.as_bytes(), 0)
+        self.freeze.write_all_at(value.as_bytes(), 0)
     }
 
-    /// `cgroup.events`, whole, read from its start through the held file
-    /// when there is one: the kernel renders it afresh on each read there.
+    /// `cgroup.events`, whole, read from its start through the held file:
+    /// the kernel renders it afresh on each read there.
     fn events(&self) -> io::Result<String> {
-        let Some(held) = &self.held else {
-            return fs::read_to_string(self.dir.join(CGROUP_EVENTS));
-        };
         let mut buffer = [0; EVENTS_MAX_BYTES];
-        let read = held.events.read_at(&mut buffer, 0)?;
+        let read = self.events.read_at(&mut buffer, 0)?;
         Ok(String::from_utf8_lossy(buffer.get(..read).unwrap_or_default()).into_owned())
     }
 }

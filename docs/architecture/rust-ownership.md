@@ -38,8 +38,8 @@ New code calls the owner; it never writes a second copy.
 | Egress plan read-back | `afr_engine::enforce`, retried through `backon` | each engine's `EgressEnforcer` and the stale-plan refusal |
 | Trees into and out of a sandbox | `af_guest_wire::tree`, over `tar` and `cap-std` | the confinement checks, run by both the guest agent and the host stage |
 | Toolbox and workspace images | `afr_image` | verify, stage, adopt and holds; loop devices and mounts |
-| Cgroup limits | `afr_cgroup` | tenant attribution |
-| Cgroup v2 file names and the freezer | `af_cgroup` | the host's run cgroups and the guest's tenant leaf alike |
+| Cgroup limits | `afr_cgroup` | the memory each engine adds to its guest's: the monitor's overhead and the write cache |
+| Cgroup v2 file names and the freezer | `af_cgroup` | which files the host's run cgroups and the guest's tenant leaf write; only the guest agent freezes, and only its tenant leaf |
 | The guest agent's link | `af_guest_wire`'s messages, framing and refusals; `afr_guest_client` on the host, `afg_agent` in the guest | no other crate speaks the link, and neither end links the other's crate |
 | Sandbox-side hardening | `afg_confine`, over `landlock` and `seccompiler` | the refused system calls and the inner environment |
 | Available memory | `procfs-core`'s `Meminfo` | the overcommit ratio and the per-microVM reservation |

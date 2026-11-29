@@ -13,19 +13,15 @@
 //! statement is read, and the decoder is a method on it. There is no argument
 //! order to get wrong because there are no arguments.
 //!
-//! # Every row carries an assignment, with one deliberate exception
+//! # Every row carries an assignment
 //!
 //! Enrolment writes the whole assignment and an operator edit replaces it
 //! whole, so a row always holds one. A tier, posture or registry list this
 //! build cannot read is a datastore fault and fails the read: a partial
 //! assignment is never silently completed with defaults.
-//!
-//! Enrollment and editing both write `sandbox_config`. An absent or garbled
-//! configuration resolves to empty binds, so a missing value cannot widen
-//! the sandbox or invent operator additions.
 
-use af_wire::runner::{AssignedPolicy, CapabilityReport, ExtraBind};
-use serde::{Deserialize, Serialize};
+use af_wire::runner::{AssignedPolicy, CapabilityReport};
+use serde::Deserialize;
 
 use af_core::id::Uuid7;
 use af_core::limits::WorkerCount;
@@ -58,15 +54,13 @@ pub struct AssignmentColumns {
     pub registry_allowlist_json: String,
     /// `runner.runners.worker_count`, unclamped as stored.
     pub worker_count: i32,
-    /// `runner.runners.sandbox_config`, as stored JSON.
-    pub sandbox_config_json: Option<String>,
 }
 
 impl AssignmentColumns {
     /// The assignment these columns spell.
     ///
-    /// Borrows `self`: the registry hosts and bind paths point into the stored
-    /// JSON rather than being copied out of it, which is what keeps the
+    /// Borrows `self`: the registry hosts point into the stored JSON rather
+    /// than being copied out of it, which is what keeps the
     /// heartbeat reply allocation-light on the path every host takes every ten
     /// seconds.
     ///
@@ -94,42 +88,7 @@ impl AssignmentColumns {
             // out-of-band can never size a host's worker pool outside the
             // shared bounds, which is `WorkerCount::clamping`'s reason for existing.
             worker_count: WorkerCount::clamping(self.worker_count.max(0).cast_unsigned()).get(),
-            extra_binds: self.extra_binds(),
         })
-    }
-
-    /// The operator's additional binds, or an empty list.
-    ///
-    /// The exception to the whole-assignment rule — see the module
-    /// documentation.
-    fn extra_binds(&self) -> Vec<ExtraBind<'_>> {
-        self.sandbox_config_json
-            .as_deref()
-            .and_then(parse_json::<SandboxConfig<'_>>)
-            .map_or_default(|config| config.extra_binds)
-    }
-}
-
-/// `runner.runners.sandbox_config`: the tier-specific knobs, as one object.
-///
-/// The keys are this struct's fields, spelled once by serde for both
-/// directions, so an edit's write and every reader's decode cannot disagree
-/// about where the binds live. Namespace tiers carry `extra_binds` today; a
-/// tier that reads other knobs adds them here.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SandboxConfig<'a> {
-    /// Paths an operator added to the sandbox.
-    #[serde(borrow, default)]
-    pub extra_binds: Vec<ExtraBind<'a>>,
-}
-
-impl SandboxConfig<'_> {
-    /// The object a `jsonb` column takes, as text: see
-    /// [`render_object`](crate::spelling::render_object), whose empty-object
-    /// fallback reads back as no binds.
-    #[must_use]
-    pub fn render(&self) -> String {
-        crate::spelling::render_object(self)
     }
 }
 
@@ -197,8 +156,8 @@ pub(crate) use af_core::spelling::from_spelling as parse_wire;
 
 /// A stored JSON column, deserialised borrowing from it.
 ///
-/// `None` on anything that does not parse. The caller decides what that means:
-/// the capability reads as absent, the bind list empties.
+/// `None` on anything that does not parse, which the capability read takes
+/// as absent.
 fn parse_json<'a, T: Deserialize<'a>>(raw: &'a str) -> Option<T> {
     serde_json::from_str(raw).ok()
 }

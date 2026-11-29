@@ -25,7 +25,6 @@ fn request() -> RegisterRequest<'static> {
             network_policy: NetworkPolicy::DenyAllEgress,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         labels: Vec::new(),
     }

@@ -20,7 +20,7 @@ use crate::auth::PersonIdentity;
 use crate::handler::{malformed, parse_id, refuse};
 
 const EVENT: &str = "runner_patch_failed";
-const DETAIL_PATCH_BODY: &str = "PATCH body must be {\"action\":\"cordon|drain|revoke|rotate|self_test\"} alone, or an edit carrying {\"assigned_policy\":{sandbox_tier, network_policy, registry_allowlist[], worker_count, extra_binds[], decision_model_id?}}, {\"labels\":[]}, or both";
+const DETAIL_PATCH_BODY: &str = "PATCH body must be {\"action\":\"cordon|drain|revoke|rotate|self_test\"} alone, or an edit carrying {\"assigned_policy\":{sandbox_tier, network_policy, registry_allowlist[], worker_count, decision_model_id?}}, {\"labels\":[]}, or both";
 
 enum Mutation<'r, 'a> {
     Transition(RunnerAdminAction),
@@ -256,7 +256,6 @@ mod tests {
             network_policy: af_wire::runner::NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         }
     }
 
@@ -328,7 +327,7 @@ mod tests {
     /// misspelled key inside it is still refused, so no policy lands half-read.
     #[test]
     fn a_misspelled_key_inside_the_assigned_policy_is_refused() {
-        let body = br#"{"action":null,"assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":1,"extra_binds":[],"wroker_count":4,"durable_tasks_enabled":true}}"#;
+        let body = br#"{"action":null,"assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":1,"wroker_count":4,"durable_tasks_enabled":true}}"#;
 
         let refused = afd_http::handler::read_strict_body::<RunnerAdminPatchRequest<'_>>(body)
             .err()

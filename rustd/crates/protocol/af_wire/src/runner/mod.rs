@@ -7,13 +7,12 @@
 //! a compromised host can lie, so placement trust stays operator-assigned.
 //!
 //! Every bound an enrolment, an assignment or a capability report must meet
-//! is declared on its type with garde; the bounds, the two grammar rules and the
+//! is declared on its type with garde; the bounds, the grammar rule and the
 //! shared label-list rule live in [`rules`](self::rules), and a reader proves
 //! them by validating.
 
 use std::borrow::Cow;
 
-use af_validate::TEXT_MAX_CHARS;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
@@ -26,11 +25,10 @@ mod selftest;
 pub use self::capability::{CapabilityReport, HostFacts};
 pub use self::engine::{Isolation, Kvm, SandboxEngine};
 pub use self::parked::{FLEET_ID_TEXT_BYTES, PARKED_MAX, ParkedFleets};
+use self::rules::registry_entry;
 pub use self::rules::{
-    BIND_PATH_MAX_BYTES, BIND_PATH_MIN_BYTES, HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES,
-    REGISTRY_PORT_MAX_DIGITS, label_list,
+    HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES, REGISTRY_PORT_MAX_DIGITS, label_list,
 };
-use self::rules::{bind_path, registry_entry};
 pub use self::selftest::{SelftestCheck, SelftestReport};
 
 /// The isolation strength assigned to a runner, named for the engine that
@@ -56,47 +54,13 @@ pub enum SandboxTier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkPolicy {
-    /// Everything outbound allowed, re-sharing the host network namespace.
-    /// Opt-in only, never a fallback.
+    /// Every public IPv4 address allowed; private, loopback, link-local and
+    /// other reserved ranges stay closed. Opt-in only, never a fallback.
     AllowAll,
     /// No outbound traffic at all.
     DenyAllEgress,
     /// Outbound only to permitted destinations through the enforced boundary.
     AllowListEgress,
-}
-
-/// Whether an operator-added bind is writable.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BindMode {
-    /// Visible but not writable.
-    ReadOnly,
-    /// Visible and writable.
-    ReadWrite,
-}
-
-/// One host path bound into every run's sandbox, in addition to the baseline.
-///
-/// An operator may ADD a path a host needs; never remove or re-mode one the
-/// sandbox depends on.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
-pub struct ExtraBind<'a> {
-    /// Host path to bind.
-    #[serde(borrow)]
-    #[garde(
-        length(bytes, min = BIND_PATH_MIN_BYTES, max = BIND_PATH_MAX_BYTES),
-        custom(bind_path)
-    )]
-    pub path: Cow<'a, str>,
-    /// Whether the bind is writable.
-    #[garde(skip)]
-    pub mode: BindMode,
-    /// Operator note explaining why the bind exists.
-    #[serde(borrow)]
-    #[garde(length(chars, max = TEXT_MAX_CHARS))]
-    pub note: Cow<'a, str>,
 }
 
 /// Sandbox isolation, outgoing network access, and concurrency settings assigned to this
@@ -133,10 +97,6 @@ pub struct AssignedPolicy<'a> {
     // Clamped, never refused, so it carries no bound: `WorkerCount::clamping`.
     #[garde(skip)]
     pub worker_count: u32,
-    /// Extra host paths bound into every run's sandbox.
-    #[serde(borrow)]
-    #[garde(dive)]
-    pub extra_binds: Vec<ExtraBind<'a>>,
 }
 
 /// Derived runtime liveness, computed by the fleet read and NEVER stored —

@@ -45,7 +45,7 @@ ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 \
 ```
 
 The last line is `PASS: agentsfleet-dev-runner-ant host preparation completed`.
-The script first refuses a host whose cgroup v2 lacks the `cpu`, `io`, `memory` or `pids` controller.
+The script first refuses a host whose cgroup v2 lacks the `cpu` or `memory` controller.
 It installs host packages, turns on IPv4 forwarding and creates deployment directories.
 
 The native connection gate requires OpenSSL 3.5 or newer with QUIC and hybrid key exchange, provided by Debian 13.

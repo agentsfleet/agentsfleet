@@ -1,7 +1,7 @@
 //! What a run's sandbox reaches: the egress the daemon assigned this
 //! runner, made concrete for one run when it binds.
 //!
-//! `allow_all` shares the host's network and `deny_all_egress` reaches
+//! `allow_all` reaches every public address and `deny_all_egress` reaches
 //! nothing. `allow_list_egress` reaches the operator's registry baseline, or
 //! [`PACKAGE_MANAGER_DOMAINS`] when the operator named none, plus the hosts the
 //! fleet's `network.allow` names. Each host is resolved to its IPv4 addresses
@@ -129,7 +129,7 @@ impl Egress {
 /// a parked sandbox must have been built to reach to serve it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Bound {
-    /// The host's own network.
+    /// Every public address.
     Host,
     /// Nothing beyond loopback.
     Isolated,
@@ -174,7 +174,7 @@ impl Bound {
 /// the sandbox takes the new addresses in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Reach {
-    /// The host's own network.
+    /// Every public address.
     Host,
     /// Nothing beyond loopback.
     Isolated,

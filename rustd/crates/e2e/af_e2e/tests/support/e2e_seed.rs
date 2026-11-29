@@ -122,7 +122,6 @@ pub(crate) fn enrolment() -> RegisterRequest<'static> {
             network_policy: NetworkPolicy::AllowListEgress,
             registry_allowlist: vec![Cow::Borrowed("registry.npmjs.org")],
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         labels: vec![Cow::Borrowed("fixture")],
     }

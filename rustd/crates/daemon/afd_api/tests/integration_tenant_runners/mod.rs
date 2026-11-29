@@ -178,7 +178,7 @@ impl Fixture {
 /// A registration body for `host`, with `labels`.
 fn body(host: &str, labels: &str, durable: bool) -> String {
     format!(
-        r#"{{"host_id":"{host}","assigned_policy":{{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"extra_binds":[],"durable_tasks_enabled":{durable}}},"labels":[{labels}]}}"#
+        r#"{{"host_id":"{host}","assigned_policy":{{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":2,"durable_tasks_enabled":{durable}}},"labels":[{labels}]}}"#
     )
 }
 

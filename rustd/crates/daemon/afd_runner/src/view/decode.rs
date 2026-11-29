@@ -12,8 +12,7 @@ use af_core::clock;
 use af_core::id::Uuid7;
 
 use af_wire::runner::{
-    AssignedPolicy, CapabilityReport, ExtraBind, HostFacts, RunnerLiveness, SelftestCheck,
-    SelftestReport,
+    AssignedPolicy, CapabilityReport, HostFacts, RunnerLiveness, SelftestCheck, SelftestReport,
 };
 use afd_api_wire::admin::{RunnerEventItem, RunnerEventType};
 use jiff::Timestamp;
@@ -52,7 +51,6 @@ pub(super) struct ItemRow {
     worker_count: i32,
     capability_report: Option<String>,
     degraded_reason: Option<String>,
-    sandbox_config: Option<String>,
     host_cpu_count: Option<i32>,
     host_memory_bytes: Option<i64>,
     host_free_disk_bytes: Option<i64>,
@@ -93,7 +91,6 @@ impl ItemRow {
             network_policy: self.network_policy,
             registry_allowlist_json: self.registry_allowlist,
             worker_count: self.worker_count,
-            sandbox_config_json: self.sandbox_config,
         };
         let cordon = match (self.cordon_reason, self.cordoned_at) {
             (None, None) => None,
@@ -189,15 +186,6 @@ fn own_policy(policy: AssignedPolicy<'_>) -> AssignedPolicy<'static> {
             .map(|host| Cow::Owned(host.into_owned()))
             .collect(),
         worker_count: policy.worker_count,
-        extra_binds: policy.extra_binds.into_iter().map(own_bind).collect(),
-    }
-}
-
-fn own_bind(bind: ExtraBind<'_>) -> ExtraBind<'static> {
-    ExtraBind {
-        path: Cow::Owned(bind.path.into_owned()),
-        mode: bind.mode,
-        note: Cow::Owned(bind.note.into_owned()),
     }
 }
 

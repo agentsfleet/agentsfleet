@@ -32,7 +32,6 @@ const BEAT_ANSWER: &str = r#"{
     "network_policy": "allow_all",
     "registry_allowlist": [],
     "worker_count": 1,
-    "extra_binds": [],
     "durable_tasks_enabled": true
   },
   "degraded": false,

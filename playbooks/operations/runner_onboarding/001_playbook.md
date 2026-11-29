@@ -67,7 +67,7 @@ Indy creates external state, the agent prepares the host, and the deployment pip
    `DECISION_MODEL_ID` is the `id` of the `typesafe` row in `agentsfleet platform models list`; a durable task's goal check runs on that model:
 
    ```bash
-   printf '{"durable_tasks_enabled":true,"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":4,"extra_binds":[],"decision_model_id":"%s"}' \
+   printf '{"durable_tasks_enabled":true,"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":4,"decision_model_id":"%s"}' \
      "$DECISION_MODEL_ID" > policy.json
    agentsfleet platform runners register --host-id "$(op read "op://$VAULT/<RUNNER_ITEM>/tailscale-hostname")" \
      --policy policy.json --labels dev --token-out runner-token

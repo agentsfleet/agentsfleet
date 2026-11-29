@@ -6,21 +6,26 @@
 # a healthy service with the release key is proved by deployment acceptance.
 set -euo pipefail
 
-readonly CONTROLLERS=(cpu io memory pids)
+# The controllers a run's limits are written through, which startup enables
+# and refuses a host without.
+readonly CONTROLLERS=(cpu memory)
+# Controllers the unit delegates and no run is written through: a host
+# without one of them still starts.
+readonly UNASKED=(io pids)
 readonly POLL_SECONDS=0.1
 readonly POLL_COUNT=300
 
 prepare() {
   local work="$1" root="$2" mode="$3" controller commands=()
-  for controller in "${CONTROLLERS[@]}"; do
+  for controller in "${CONTROLLERS[@]}" "${UNASKED[@]}"; do
     commands+=("-$controller")
   done
   printf '%s ' "${commands[@]}" > "$root/cgroup.subtree_control"
   case "$mode" in
-    enabled) printf '+cpu +io +memory +pids' > "$root/cgroup.subtree_control" ;;
-    partial) printf '+memory +pids' > "$root/cgroup.subtree_control" ;;
+    enabled) printf '+cpu +memory' > "$root/cgroup.subtree_control" ;;
+    partial) printf '+memory' > "$root/cgroup.subtree_control" ;;
     missing-*)
-      for controller in "${CONTROLLERS[@]}"; do
+      for controller in "${CONTROLLERS[@]}" "${UNASKED[@]}"; do
         if [ "$controller" != "${mode#missing-}" ]; then
           printf '+%s' "$controller" > "$root/cgroup.subtree_control"
         fi
@@ -207,6 +212,9 @@ for choice in default firecracker; do
   done
   for controller in "${CONTROLLERS[@]}"; do
     run_case "missing-$controller" "$choice" "$controller is unavailable"
+  done
+  for controller in "${UNASKED[@]}"; do
+    run_case "missing-$controller" "$choice" 'release_unstaged'
   done
   run_case populated "$choice" 'Device or resource busy'
   run_case readonly "$choice" 'Read-only file system' "ReadOnlyPaths=$ROOT/cgroup.subtree_control"

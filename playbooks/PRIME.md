@@ -102,7 +102,7 @@ Fix the secret or catalogue before retrying a failed model selection.
 
 ## Enroll a runner
 
-1. On the Debian 13 runner, install `nftables iproute2 ca-certificates git openssl curl jq`. Prepare cgroup v2 with the `cpu`, `io`, `memory` and `pids` controllers, EROFS and the networking required by the selected policy.
+1. On the Debian 13 runner, install `nftables iproute2 ca-certificates git openssl curl jq`. Prepare cgroup v2 with the `cpu` and `memory` controllers, EROFS and the networking required by the selected policy.
 
    The runner boots a Firecracker virtual machine for each run. The host therefore needs a Kernel-based Virtual Machine (KVM) device at `/dev/kvm` that root can open for reading and writing.
 

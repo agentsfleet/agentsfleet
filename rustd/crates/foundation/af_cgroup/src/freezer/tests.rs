@@ -13,10 +13,12 @@ const SETTLED_FROZEN: &str = "populated 1\nfrozen 1\n";
 /// What it publishes for one whose tree runs.
 const SETTLED_THAWED: &str = "populated 1\nfrozen 0\n";
 
-/// A freezer over a plain directory whose `cgroup.events` reads `events`.
+/// A freezer opened over a plain directory whose `cgroup.events` reads
+/// `events` and whose `cgroup.freeze` holds no request yet.
 fn reporting(dir: &Path, events: &str) -> Freezer {
+    fs::write(dir.join("cgroup.freeze"), "").unwrap();
     fs::write(dir.join("cgroup.events"), events).unwrap();
-    Freezer::new(dir)
+    Freezer::opened(dir).unwrap()
 }
 
 #[test]
@@ -57,29 +59,42 @@ fn test_a_freeze_the_kernel_never_reports_is_refused_as_unsettled() {
 
 /// A freeze the kernel refuses to take is never waited out: the refusal
 /// names `cgroup.freeze`, the file that refused it.
+// `/dev/full` is Linux's: it opens for writing and refuses every write.
+#[cfg(target_os = "linux")]
 #[test]
 fn test_a_freeze_the_kernel_refuses_names_its_control_file() {
     let dir = tempfile::tempdir().unwrap();
-    let freezer = reporting(dir.path(), SETTLED_FROZEN);
-    // A directory where the control file goes refuses every write.
-    fs::create_dir(dir.path().join("cgroup.freeze")).unwrap();
+    fs::write(dir.path().join("cgroup.events"), SETTLED_FROZEN).unwrap();
+    std::os::unix::fs::symlink("/dev/full", dir.path().join("cgroup.freeze")).unwrap();
+    let freezer = Freezer::opened(dir.path()).unwrap();
 
     let refused = freezer.freeze().unwrap_err().to_string();
 
-    assert!(refused.contains("cgroup.freeze"), "{refused}");
+    assert!(
+        refused.contains("the cgroup refused a write to cgroup.freeze"),
+        "{refused}"
+    );
 }
 
-/// The refusal says the file could not be read: it was never written.
+/// The refusal says the file could not be read: the request was written, and
+/// the wait for it ended at the first read.
 #[test]
 fn test_an_unreadable_events_file_ends_the_wait_at_once() {
     let dir = tempfile::tempdir().unwrap();
-    let freezer = Freezer::new(dir.path());
+    fs::write(dir.path().join("cgroup.freeze"), "").unwrap();
+    // A directory where the events file goes opens, and refuses every read.
+    fs::create_dir(dir.path().join("cgroup.events")).unwrap();
+    let freezer = Freezer::opened(dir.path()).unwrap();
 
     let refused = freezer.freeze().unwrap_err().to_string();
 
     assert!(
         refused.contains("the cgroup file cgroup.events could not be read"),
         "{refused}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("cgroup.freeze")).unwrap(),
+        "1"
     );
 }
 
@@ -110,10 +125,10 @@ fn test_a_thaw_the_kernel_never_reports_is_refused_as_unsettled() {
     assert!(refused.contains("did not settle thawed"), "{refused}");
 }
 
-/// A freezer opened up front keeps its two files: the cgroup's directory
-/// moved away, it still writes the request and reads the tree settled.
+/// A freezer keeps its two files: the cgroup's directory moved away, it
+/// still writes the request and reads the tree settled.
 #[test]
-fn test_an_opened_freezer_freezes_and_thaws_through_the_files_it_holds() {
+fn test_a_freezer_freezes_and_thaws_through_the_files_it_holds() {
     let dir = tempfile::tempdir().unwrap();
     let cgroup = dir.path().join("tenant");
     fs::create_dir(&cgroup).unwrap();
@@ -136,12 +151,21 @@ fn test_an_opened_freezer_freezes_and_thaws_through_the_files_it_holds() {
     assert!(!cgroup.exists());
 }
 
-/// A cgroup with no freezer file refuses the open, naming the file.
+/// A cgroup missing either file refuses the open, naming the file.
 #[test]
 fn test_a_freezer_is_not_opened_over_a_cgroup_without_its_files() {
     let dir = tempfile::tempdir().unwrap();
 
-    let refused = Freezer::opened(dir.path()).unwrap_err().to_string();
+    let no_freeze = Freezer::opened(dir.path()).unwrap_err().to_string();
+    fs::write(dir.path().join("cgroup.freeze"), "").unwrap();
+    let no_events = Freezer::opened(dir.path()).unwrap_err().to_string();
 
-    assert!(refused.contains("cgroup.freeze"), "{refused}");
+    assert!(
+        no_freeze.contains("the cgroup refused a write to cgroup.freeze"),
+        "{no_freeze}"
+    );
+    assert!(
+        no_events.contains("the cgroup file cgroup.events could not be read"),
+        "{no_events}"
+    );
 }

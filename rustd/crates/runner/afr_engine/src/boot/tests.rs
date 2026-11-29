@@ -89,7 +89,7 @@ impl Backend for TestBackend {
         fs::OpenOptions::new()
             .write(true)
             .open(&control)?
-            .write_all(b"+cpu +io +memory +pids")?;
+            .write_all(b"+cpu +memory")?;
         Ok(HostProbe {
             landlock: false,
             seccomp: false,
@@ -122,7 +122,7 @@ impl Backend for TestBackend {
             .push(START);
         assert_eq!(
             fs::read_to_string(paths.cgroup_root.join(SUBTREE_CONTROL))?,
-            "+cpu +io +memory +pids"
+            "+cpu +memory"
         );
         let resources = Box::new(TestResources(Recorder(Arc::clone(&self.events))));
         if self.refuse == Some(START) {
@@ -143,11 +143,7 @@ fn fixture() -> (tempfile::TempDir, HostPaths, TestBackend) {
     };
     fs::create_dir(&paths.cgroup_root).unwrap();
     fs::create_dir(&paths.state_dir).unwrap();
-    fs::write(
-        paths.cgroup_root.join("cgroup.controllers"),
-        "cpu io memory pids",
-    )
-    .unwrap();
+    fs::write(paths.cgroup_root.join("cgroup.controllers"), "cpu memory").unwrap();
     fs::write(paths.cgroup_root.join(SUBTREE_CONTROL), "").unwrap();
     let backend = TestBackend {
         events: Arc::default(),
@@ -164,10 +160,7 @@ fn test_boot_uses_backend_policy_and_drops_engine_before_resources() {
     assert_eq!(*events.lock().unwrap(), ["validate", "start"]);
     // Ordinary files retain the write command. This backend accepts these
     // facts without applying an engine's capability policy.
-    assert_eq!(
-        host.probe.cgroup_controllers,
-        ["+cpu", "+io", "+memory", "+pids"]
-    );
+    assert_eq!(host.probe.cgroup_controllers, ["+cpu", "+memory"]);
     drop(host);
     assert_eq!(
         *events.lock().unwrap(),

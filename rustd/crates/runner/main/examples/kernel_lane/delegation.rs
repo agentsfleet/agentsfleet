@@ -13,7 +13,6 @@ use afr_engine::{Limits, REQUIRED_CONTROLLERS};
 use afr_image::ToolboxHome;
 use libtest_mimic::Failed;
 
-use crate::firecracker::room;
 use crate::lane::Lane;
 use crate::run::expect;
 
@@ -75,8 +74,12 @@ pub(crate) fn boots_disabled(lane: &Lane) -> Result<(), Failed> {
                     host.probe.missing_controller().is_none(),
                     "boot reports every controller enabled",
                 )?;
-                let run =
-                    RunCgroup::create(root, RUN, &Limits::default(), room(&lane.config.tuning))?;
+                let run = RunCgroup::create(
+                    root,
+                    RUN,
+                    &Limits::default(),
+                    lane.config.tuning.write_cache_bytes,
+                )?;
                 let limited = expect(
                     fs::read_to_string(root.join(RUN).join("cpu.max"))?.trim() == DEFAULT_CPU_MAX,
                     "the child enforces the run limit",

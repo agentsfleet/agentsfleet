@@ -33,8 +33,8 @@ const SECCOMP_ON: &str = "Seccomp is available, so system calls can be filtered.
 const SECCOMP_OFF: &str = "Seccomp is not available; system calls cannot be filtered.";
 /// Each names every controller in `afr_engine::REQUIRED_CONTROLLERS`, which a
 /// test holds them to.
-const CGROUP_ON: &str = "The cpu, io, memory and pids controllers are delegated to this runner.";
-const CGROUP_OFF: &str = "The cpu, io, memory or pids controller is not delegated to this runner.";
+const CGROUP_ON: &str = "The cpu and memory controllers are delegated to this runner.";
+const CGROUP_OFF: &str = "The cpu or memory controller is not delegated to this runner.";
 const KVM_USABLE: &str = "The KVM device opens, so a microVM engine can run here.";
 const KVM_DENIED: &str = "The KVM device exists but this runner cannot open it.";
 const KVM_ABSENT: &str = "There is no KVM device, so no microVM engine can run here.";

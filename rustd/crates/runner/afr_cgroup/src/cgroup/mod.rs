@@ -1,12 +1,11 @@
-//! One cgroup v2 per run: its limits, its two leaves, and the kill that ends
-//! its whole tree.
+//! One cgroup v2 per run: its limits, its leaf, and the kill that ends its
+//! whole tree.
 //!
 //! The run's cgroup holds the limits and no process. The engine's own
-//! processes run in its `sandbox` leaf; every process the guest agent starts runs
-//! in its `tenant` leaf, whose memory limit sits [`Room::reserve_bytes`]
-//! below the run's throttle, so the kernel's out-of-memory killer chooses among
-//! tenant processes and never the sandbox's own — systemd's `Delegate=` shape,
-//! where a manager's processes and the subtree it hands out never share a leaf.
+//! processes, a microVM's jailer and the monitor it becomes, run in its
+//! `sandbox` leaf. Every process a run's code starts is the guest kernel's:
+//! the host sees none of them, and the guest makes a cgroup of its own for
+//! them.
 //!
 //! Plain writes to the control files the kernel publishes. `cgroups-rs` does
 //! v2 and `cgroup.kill`, but carries a D-Bus client for its systemd manager;
@@ -16,7 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use af_cgroup::{CGROUP_PROCS, SUBTREE_CONTROL, TENANT_LEAF};
+use af_cgroup::{CGROUP_PROCS, SUBTREE_CONTROL};
 use afr_engine::{Limits, REQUIRED_CONTROLLERS};
 use backon::{BlockingRetryable as _, ConstantBuilder};
 
@@ -34,10 +33,6 @@ const MEMORY_MAX: &str = "memory.max";
 /// Memory past which the kernel slows a cgroup's allocations and reclaims,
 /// rather than kills.
 const MEMORY_HIGH: &str = "memory.high";
-/// The tenant's throttle sits this share of its limit below it: room for
-/// pages already handed to the disk to finish writing, so a tenant writing
-/// past its disk is slowed until it reads `ENOSPC`, not killed first.
-const TENANT_HIGH_SHARE: u64 = 8;
 /// Swap a cgroup may use; zero, so a runaway is killed rather than paged out.
 const MEMORY_SWAP_MAX: &str = "memory.swap.max";
 /// Processor bandwidth: a quota per period, both in microseconds.
@@ -46,8 +41,6 @@ const CPU_MAX: &str = "cpu.max";
 const CGROUP_KILL: &str = "cgroup.kill";
 /// The leaf the engine's own processes run in.
 pub const SANDBOX_LEAF: &str = "sandbox";
-/// Both leaves, in the order they are made.
-const LEAVES: [&str; 2] = [SANDBOX_LEAF, TENANT_LEAF];
 /// What `cgroup.kill` and a zeroed `memory.swap.max` are written.
 const KILL: &str = "1";
 /// No swap at all.
@@ -66,21 +59,6 @@ const DRAIN_TRIES: usize = 1_000;
 /// Workspace-disk throughput, each way, in bytes per second.
 pub const DEFAULT_IO_BYTES_PER_SECOND: u64 = 200 * 1024 * 1024;
 
-/// The memory a run's cgroup holds beyond its tenant's, which the engine
-/// that makes it chooses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Room {
-    /// What the sandbox leaf's own processes keep when the tenant's are at
-    /// their limit: the tenant leaf's `memory.max` sits this far below the
-    /// run's `memory.high`, so the out-of-memory killer picks a tenant
-    /// process and never the engine's own.
-    pub reserve_bytes: u64,
-    /// How far the run's `memory.max` sits above its `memory.high`: room for
-    /// the host's cache of the run's unsaved disk writes, which the kernel
-    /// writes back under the throttle rather than kill for.
-    pub write_cache_bytes: u64,
-}
-
 /// One run's cgroup. Removing it is the only cleanup, and it consumes it.
 #[derive(Debug)]
 pub struct RunCgroup {
@@ -88,19 +66,29 @@ pub struct RunCgroup {
 }
 
 impl RunCgroup {
-    /// Makes the cgroup `name` under the delegated `root`, writes `limits`
-    /// with `headroom` beside them, and splits it into its two leaves.
+    /// Makes the cgroup `name` under the delegated `root`, writes `limits`,
+    /// its memory capped `write_cache_bytes` above its throttle, and makes
+    /// its leaf.
+    ///
+    /// `write_cache_bytes` is room for the host's cache of the run's unsaved
+    /// disk writes, which the kernel writes back under the throttle rather
+    /// than kill for; the engine that makes the cgroup chooses it.
     ///
     /// # Errors
     /// A directory cannot be made, or a control file refuses its value; what
     /// was made is removed again before the error returns.
-    pub fn create(root: &Path, name: &str, limits: &Limits, headroom: Room) -> Result<Self> {
+    pub fn create(
+        root: &Path,
+        name: &str,
+        limits: &Limits,
+        write_cache_bytes: u64,
+    ) -> Result<Self> {
         let made = Self {
             dir: root.join(name),
         };
         fs::create_dir(&made.dir)?;
-        made.limit(limits, headroom)
-            .and_then(|()| made.split(limits, headroom))
+        made.limit(limits, write_cache_bytes)
+            .and_then(|()| made.make_leaf())
             .map_err(|error| made.undo(error))?;
         Ok(made)
     }
@@ -130,15 +118,15 @@ impl RunCgroup {
     }
 
     /// Writes the run's limits: its memory throttled at `limits`' memory and
-    /// capped [`Room::write_cache_bytes`] above it. The host's cache of a
-    /// guest's unsaved image writes is charged here, so past the throttle the
-    /// kernel slows the writer and writes the pages back rather than killing
-    /// the monitor. `limits`' process count is the tenant's, which the guest
+    /// capped `write_cache_bytes` above it. The host's cache of a guest's
+    /// unsaved image writes is charged here, so past the throttle the kernel
+    /// slows the writer and writes the pages back rather than killing the
+    /// monitor. `limits`' process count is the tenant's, which the guest
     /// enforces on its own tenant leaf; the monitor's threads are the
     /// engine's, so no `pids.max` is written here.
-    fn limit(&self, limits: &Limits, room: Room) -> Result<()> {
+    fn limit(&self, limits: &Limits, write_cache_bytes: u64) -> Result<()> {
         let quota = (u64::from(limits.cpu_millis) * CPU_PERIOD_MICROS).div_euclid(MILLIS_PER_CORE);
-        let cap = limits.memory_bytes.saturating_add(room.write_cache_bytes);
+        let cap = limits.memory_bytes.saturating_add(write_cache_bytes);
         self.write(MEMORY_MAX, &cap.to_string())?;
         self.write(MEMORY_HIGH, &limits.memory_bytes.to_string())?;
         self.write(CPU_MAX, &format!("{quota} {CPU_PERIOD_MICROS}"))?;
@@ -150,32 +138,23 @@ impl RunCgroup {
         Ok(())
     }
 
-    /// Hands the run's controllers to its two leaves, caps the tenant
-    /// leaf's memory [`Room::reserve_bytes`] below the run's, and throttles it
-    /// an eighth below that cap. The run's own swap limit already covers both
-    /// leaves.
-    fn split(&self, limits: &Limits, room: Room) -> Result<()> {
+    /// Hands the run's controllers to its leaf and makes it. The leaf carries
+    /// no limit of its own: the run's cover everything in it.
+    fn make_leaf(&self) -> Result<()> {
         let enable = REQUIRED_CONTROLLERS.map(|controller| format!("+{controller}"));
         self.write(SUBTREE_CONTROL, &enable.join(" "))?;
-        LEAVES
-            .into_iter()
-            .try_for_each(|leaf| fs::create_dir(self.dir.join(leaf)))?;
-        let tenant = limits.memory_bytes.saturating_sub(room.reserve_bytes);
-        let high = tenant - tenant.div_euclid(TENANT_HIGH_SHARE);
-        fs::write(self.tenant().join(MEMORY_MAX), tenant.to_string())
-            .map_err(cgroup(MEMORY_MAX))?;
-        fs::write(self.tenant().join(MEMORY_HIGH), high.to_string()).map_err(cgroup(MEMORY_HIGH))
+        Ok(fs::create_dir(self.leaf())?)
     }
 
     /// The file a process writes its identifier to in order to join the
     /// sandbox leaf: the engine's own.
     #[must_use]
     pub fn procs(&self) -> PathBuf {
-        self.dir.join(SANDBOX_LEAF).join(CGROUP_PROCS)
+        self.leaf().join(CGROUP_PROCS)
     }
 
-    fn tenant(&self) -> PathBuf {
-        self.dir.join(TENANT_LEAF)
+    fn leaf(&self) -> PathBuf {
+        self.dir.join(SANDBOX_LEAF)
     }
 
     /// Kills every process in the cgroup, descendants included.
@@ -186,9 +165,9 @@ impl RunCgroup {
         self.write(CGROUP_KILL, KILL)
     }
 
-    /// Kills what remains, then removes the cgroup, leaves first, once its last
-    /// process has gone. Blocks while the kernel reaps: call it off an async
-    /// runtime.
+    /// Kills what remains, then removes the cgroup, its leaf first, once its
+    /// last process has gone. Blocks while the kernel reaps: call it off an
+    /// async runtime.
     ///
     /// # Errors
     /// The kill is refused, or the cgroup is still busy after five seconds, or
@@ -210,15 +189,14 @@ impl RunCgroup {
             .map_err(cgroup_left(&self.dir))
     }
 
-    /// Removes whichever leaves exist, then the cgroup: a cgroup with
-    /// children cannot go, and a crash between making the leaves and using
-    /// them may have left either.
+    /// Removes the leaf when it exists, then the cgroup: a cgroup with a
+    /// child cannot go, and a crash between making the cgroup and its leaf
+    /// leaves none.
     fn remove_dirs(&self) -> std::io::Result<()> {
-        LEAVES
-            .into_iter()
-            .map(|leaf| self.dir.join(leaf))
-            .filter(|leaf| leaf.is_dir())
-            .try_for_each(fs::remove_dir)?;
+        let leaf = self.leaf();
+        if leaf.is_dir() {
+            fs::remove_dir(leaf)?;
+        }
         fs::remove_dir(&self.dir)
     }
 

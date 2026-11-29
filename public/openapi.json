@@ -19156,8 +19156,7 @@
           "sandbox_tier",
           "network_policy",
           "registry_allowlist",
-          "worker_count",
-          "extra_binds"
+          "worker_count"
         ],
         "properties": {
           "decision_model_id": {
@@ -19171,13 +19170,6 @@
           "durable_tasks_enabled": {
             "type": "boolean",
             "description": "Permit new durable task runs; existing runs retain their issued mode."
-          },
-          "extra_binds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExtraBind"
-            },
-            "description": "Extra host paths bound into every run's sandbox."
           },
           "network_policy": {
             "$ref": "#/components/schemas/RunnerNetworkPolicy",
@@ -19465,14 +19457,6 @@
             "description": "Tokens without a published platform price."
           }
         }
-      },
-      "BindMode": {
-        "type": "string",
-        "description": "Whether an operator-added bind is writable.",
-        "enum": [
-          "read_only",
-          "read_write"
-        ]
       },
       "CapabilityReport": {
         "type": "object",
@@ -24157,29 +24141,6 @@
           }
         }
       },
-      "ExtraBind": {
-        "type": "object",
-        "description": "One host path bound into every run's sandbox, in addition to the baseline.\n\nAn operator may ADD a path a host needs; never remove or re-mode one the\nsandbox depends on.",
-        "required": [
-          "path",
-          "mode",
-          "note"
-        ],
-        "properties": {
-          "mode": {
-            "$ref": "#/components/schemas/BindMode",
-            "description": "Whether the bind is writable."
-          },
-          "note": {
-            "type": "string",
-            "description": "Operator note explaining why the bind exists."
-          },
-          "path": {
-            "type": "string",
-            "description": "Host path to bind."
-          }
-        }
-      },
       "ExtractRequest": {
         "type": "object",
         "description": "Read a single public page through a vendor.",
@@ -25237,7 +25198,6 @@
         "type": "string",
         "description": "The wall between a sandbox's code and the runner host.",
         "enum": [
-          "unconfined",
           "hardware_vm"
         ]
       },

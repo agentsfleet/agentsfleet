@@ -18,7 +18,6 @@ const fn assigned(tier: SandboxTier, network: NetworkPolicy) -> AssignedPolicy<'
         network_policy: network,
         registry_allowlist: Vec::new(),
         worker_count: 1,
-        extra_binds: Vec::new(),
     }
 }
 

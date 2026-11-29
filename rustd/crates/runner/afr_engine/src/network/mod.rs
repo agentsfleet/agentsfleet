@@ -1,13 +1,15 @@
 //! What a sandbox's network reaches: the egress policy the daemon assigned
 //! this runner, made concrete for one run.
 //!
-//! `allow_all` shares the host's network namespace. `deny_all_egress`, and the
-//! fail-closed answer to a missing assignment, gives the sandbox a namespace
-//! of its own with nothing but loopback. `allow_list_egress` gives it that
-//! namespace joined to the host by one veth pair, whose host-side rules admit
-//! only the addresses of an [`Allowlist`] (`afr_firewall`, Linux). The
-//! sandbox resolves no name itself: the allowlist's names reach it as a
-//! rendered `/etc/hosts`, and its `/etc/resolv.conf` names no server.
+//! Every sandbox has a network of its own, never the host's. `allow_all`
+//! joins it to the host by one link whose host-side rules admit every public
+//! address and drop each reserved range. `deny_all_egress`, and the
+//! fail-closed answer to a missing assignment, leaves it nothing but
+//! loopback. `allow_list_egress` joins it by that link with host-side rules
+//! that admit only the addresses of an [`Allowlist`] (`afr_firewall`, Linux).
+//! Under the last two the sandbox resolves no name itself: the allowlist's
+//! names reach it as a rendered `/etc/hosts`, and its `/etc/resolv.conf`
+//! names no server.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -26,7 +28,8 @@ const HOSTS_PREAMBLE: &str = "127.0.0.1 localhost\n::1 localhost\n";
 /// What one run's sandbox can reach.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Network<'a> {
-    /// The host's own network, shared.
+    /// Every public address, through the host: each reserved range is
+    /// dropped on the way.
     Host,
     /// Nothing beyond loopback.
     Isolated,
@@ -52,7 +55,7 @@ impl Network<'_> {
 /// a later plan may change an allowlist's addresses but never the kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkKind {
-    /// The host's own network.
+    /// Every public address.
     Host,
     /// Nothing beyond loopback.
     Isolated,

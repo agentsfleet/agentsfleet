@@ -1,6 +1,6 @@
 //! One cgroup v2 per sandbox, and the delegated root every one is made under.
 //!
-//! [`RunCgroup`] holds a run's limits and its two leaves; its one cleanup
+//! [`RunCgroup`] holds a run's limits and its leaf; its one cleanup
 //! consumes it. [`delegated_root`] finds the subtree the service manager handed
 //! this runner. The kernel file names this crate shares with the in-VM agent
 //! live in `af_cgroup`.
@@ -13,7 +13,7 @@ pub mod error;
 mod cgroup;
 
 pub use self::cgroup::{
-    DEFAULT_IO_BYTES_PER_SECOND, MECHANISM_DELEGATED_CGROUP, Room, RunCgroup, SANDBOX_LEAF,
+    DEFAULT_IO_BYTES_PER_SECOND, MECHANISM_DELEGATED_CGROUP, RunCgroup, SANDBOX_LEAF,
     SELF_CGROUP_PATH, delegated_controllers, delegated_root, enable_controllers,
 };
 pub use self::error::{Error, Result};

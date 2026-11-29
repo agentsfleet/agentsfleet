@@ -155,7 +155,6 @@ pub(crate) async fn allow_all_egress(scene: &crate::e2e::Scenario) {
         network_policy: NetworkPolicy::AllowAll,
         registry_allowlist: Vec::new(),
         worker_count: 1,
-        extra_binds: Vec::new(),
     };
     afd_runner::Runners::new(
         scene.booted.database.clone(),

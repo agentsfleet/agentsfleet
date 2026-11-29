@@ -32,7 +32,6 @@ export enum SandboxEngine {
 
 /** The wall a runner's engine puts between a sandbox's code and the host. */
 export enum Isolation {
-  Unconfined = "unconfined",
   HardwareVm = "hardware_vm",
 }
 
@@ -52,11 +51,6 @@ export enum RunnerNetworkPolicy {
   AllowAll = "allow_all",
   DenyAllEgress = "deny_all_egress",
   AllowListEgress = "allow_list_egress",
-}
-
-export enum BindMode {
-  ReadOnly = "read_only",
-  ReadWrite = "read_write",
 }
 
 export enum RunOutcome {

@@ -15,7 +15,7 @@ use std::sync::{Arc, PoisonError};
 
 use crate::engine::parts::Parts;
 use af_cgroup::CGROUP_PROCS;
-use afr_cgroup::{Room, RunCgroup};
+use afr_cgroup::RunCgroup;
 use afr_engine::{Allowlist, Limits, RESOLV_CONF, Result, until_in_force};
 use afr_firewall::{
     Destinations, GUEST_ADDRESS, GUEST_PREFIX_LEN, GuestNamespace, HostScope, TAP, TAP_ADDRESS,
@@ -115,7 +115,7 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
         &config.cgroup_root,
         kept.id.as_str(),
         &monitor_limits(granted, &config.tuning),
-        room(&config.tuning),
+        config.tuning.write_cache_bytes,
     )?);
     let argv = jail::jailer_arguments(
         &kept.layout,
@@ -188,16 +188,6 @@ pub(super) fn monitor_limits(granted: &Limits, tuning: &FirecrackerTuning) -> Li
             .memory_bytes
             .saturating_add(tuning.monitor_overhead_bytes),
         ..*granted
-    }
-}
-
-/// The monitor's cgroup's room: its leaf for the guest gives back the
-/// monitor overhead `monitor_limits` added, and its cap sits the write cache
-/// above its throttle.
-pub(super) const fn room(tuning: &FirecrackerTuning) -> Room {
-    Room {
-        reserve_bytes: tuning.monitor_overhead_bytes,
-        write_cache_bytes: tuning.write_cache_bytes,
     }
 }
 

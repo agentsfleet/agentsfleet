@@ -80,7 +80,6 @@ impl Server {
                 network_policy: NetworkPolicy::DenyAllEgress,
                 registry_allowlist: Vec::new(),
                 worker_count: 1,
-                extra_binds: Vec::new(),
             },
             interval_ms: 50,
             granted_until,

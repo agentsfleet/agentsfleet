@@ -117,7 +117,6 @@ fn healthy() -> crate::test_util::Healthy {
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: vec![],
             worker_count: 1,
-            extra_binds: vec![],
         },
         interval_ms: 1000,
         granted_until: fixture::deadline(),

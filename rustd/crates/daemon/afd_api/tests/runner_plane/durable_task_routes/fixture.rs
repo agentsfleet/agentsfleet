@@ -174,7 +174,6 @@ async fn enroll(database: &Db, owner: &Owner, model: &Uuid7) -> [Runner; 2] {
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         };
         let request = RegisterRequest {
             host_id: Cow::Owned(format!("{}-{suffix}", owner.tag)),

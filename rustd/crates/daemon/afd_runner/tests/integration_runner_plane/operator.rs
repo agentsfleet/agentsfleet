@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use af_core::clock;
 use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use af_wire::runner::{BindMode, ExtraBind, RunnerLiveness};
+use af_wire::runner::RunnerLiveness;
 use afd_api_wire::admin::{AdminState, RunnerAdminAction, RunnerEventType};
 use afd_runner::sql::NEVER_SEEN;
 use afd_runner::{DETAIL_SELFTEST_REFUSED, KeysetCursor, RunnerEdit};
@@ -26,8 +26,8 @@ const ACTOR: &str = "user_operator";
 /// How many runs still name a runner.
 const COUNT_RUNS: &str = "SELECT count(*) FROM thread.runs WHERE runner_id = $1";
 
-/// A bind the sandbox validator accepts.
-const BIND_PATH: &str = "/srv/models";
+/// The worker ceiling an edit assigns, past the one enrolment stores.
+const EDITED_WORKERS: u32 = 3;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs live Postgres: make test-integration-rustd"]
@@ -165,16 +165,11 @@ async fn test_the_operator_reads_derive_liveness_and_page_by_creation() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs live Postgres: make test-integration-rustd"]
-async fn test_an_edit_stores_its_binds_in_the_sandbox_configuration() {
+async fn test_an_edit_stores_its_policy_and_its_labels_and_records_the_assignment() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
-    let bind = ExtraBind {
-        path: Cow::Borrowed(BIND_PATH),
-        mode: BindMode::ReadOnly,
-        note: Cow::Borrowed("model cache"),
-    };
     let mut policy = enrolment().assigned_policy;
-    policy.extra_binds = vec![bind.clone()];
+    policy.worker_count = EDITED_WORKERS;
     let labels = [Cow::Borrowed("plane"), Cow::Borrowed("edited")];
 
     let edited = fixture
@@ -198,7 +193,7 @@ async fn test_an_edit_stores_its_binds_in_the_sandbox_configuration() {
         .await
         .expect("the edited row reads");
     let decoded = stored.assignment.decode().expect("the assignment decodes");
-    assert_eq!(decoded.extra_binds, vec![bind]);
+    assert_eq!(decoded, policy);
     let history = fixture.history(&runner).await;
     assert_eq!(
         history.first().map(|event| event.event_type),

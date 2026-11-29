@@ -91,7 +91,6 @@ fn should_not_leak_the_runner_token_through_debug() {
             network_policy: EgressPolicy::AllowAll,
             registry_allowlist: vec![],
             worker_count: 1,
-            extra_binds: vec![],
         },
     };
     let rendered = format!("{response:?}");

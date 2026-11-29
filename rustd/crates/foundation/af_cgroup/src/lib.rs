@@ -2,9 +2,9 @@
 //!
 //! The runner makes one cgroup per run on the host (`afr_cgroup`), and the
 //! in-VM agent makes the tenant leaf inside its guest (`agentsfleet-guest`).
-//! Both write the same kernel files, named here once, and both stop a tree
-//! with the same [`Freezer`]. Nothing here knows a run, an engine or a guest:
-//! only the kernel's interface
+//! Both write the same kernel files, named here once; the in-VM agent alone
+//! stops its tenant leaf, with the [`Freezer`]. Nothing here knows a run, an
+//! engine or a guest: only the kernel's interface
 //! (<https://docs.kernel.org/admin-guide/cgroup-v2.html>).
 
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]

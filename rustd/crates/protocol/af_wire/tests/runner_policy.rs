@@ -10,7 +10,7 @@ fn policy(enabled: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "durable_tasks_enabled": enabled,
         "sandbox_tier": "firecracker", "network_policy": "allow_all",
-        "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
+        "registry_allowlist": [], "worker_count": 1,
     })
 }
 
@@ -30,7 +30,7 @@ fn explicit_disabled_policy_survives_deserialize_and_serialize() -> serde_json::
 fn missing_setting_cannot_silently_reset_a_previously_disabled_runner() {
     let input = serde_json::json!({
         "sandbox_tier": "firecracker", "network_policy": "allow_all",
-        "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
+        "registry_allowlist": [], "worker_count": 1,
     })
     .to_string();
     let error = serde_json::from_str::<AssignedPolicy<'_>>(&input)

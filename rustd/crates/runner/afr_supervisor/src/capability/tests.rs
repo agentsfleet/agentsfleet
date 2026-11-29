@@ -1,22 +1,7 @@
 use af_wire::runner::{Isolation, Kvm, NetworkPolicy, SandboxEngine, SandboxTier};
-use afr_engine::{Cap, Capabilities, HostProbe, REQUIRED_CONTROLLERS, ResourceFacts};
+use afr_engine::{Capabilities, HostProbe, REQUIRED_CONTROLLERS, ResourceFacts};
 
 use super::{CGROUP_OFF, CGROUP_ON, capability_report, probe_answer, selftest};
-
-/// An engine stating no wall at all, which no engine of ours does: the
-/// checks still answer it as an engine that needs no KVM device.
-const UNCONFINED: Capabilities = Capabilities {
-    engine: SandboxEngine::Firecracker,
-    isolation: Isolation::Unconfined,
-    parks: &[],
-    snapshots: false,
-    resources: ResourceFacts {
-        memory: Cap::Absent,
-        cpu: Cap::Absent,
-        pids: Cap::Absent,
-        disk: Cap::Absent,
-    },
-};
 
 /// An engine behind a virtual machine, which relies on the KVM device.
 const MICROVM: Capabilities = Capabilities {
@@ -31,12 +16,7 @@ fn probe(kvm: Kvm, toolbox_filesystem: bool) -> HostProbe {
     HostProbe {
         landlock: true,
         seccomp: true,
-        cgroup_controllers: vec![
-            "cpu".to_owned(),
-            "memory".to_owned(),
-            "pids".to_owned(),
-            "io".to_owned(),
-        ],
+        cgroup_controllers: vec!["cpu".to_owned(), "memory".to_owned()],
         kvm,
         toolbox_filesystem,
         workspace_direct_io: None,
@@ -175,37 +155,15 @@ fn the_probe_answer_is_the_report_plus_every_check() {
     assert_eq!(refused, ["kvm", "nftables", "toolbox_filesystem"]);
 }
 
-/// A host is judged only on what its engine relies on: the KVM device for an
-/// engine behind a virtual machine, and not for one stating no wall.
+/// A host whose KVM device the runner cannot open fails its self-test on the
+/// KVM check alone, in that check's own sentence.
 #[test]
-fn the_checks_are_only_those_the_engine_relies_on() {
-    let host = probe(Kvm::Usable, true);
-    let checked = |engine: &Capabilities| -> Vec<String> {
-        probe_answer(&host, engine)
-            .checks
-            .iter()
-            .map(|check| check.name.to_string())
-            .collect()
-    };
-
-    for (engine, kvm) in [(MICROVM, true), (UNCONFINED, false)] {
-        let named = checked(&engine);
-        assert_eq!(named.iter().any(|name| name == "kvm"), kvm, "{named:?}");
-    }
-}
-
-/// An engine stating no wall needs no KVM device: a host without it passes its
-/// self-test, while the same host under an engine behind a virtual machine
-/// fails on the KVM check alone.
-#[test]
-fn a_host_without_kvm_fails_only_under_a_microvm_engine() {
+fn a_host_denied_its_kvm_device_fails_on_the_kvm_check_alone() {
     let tier = SandboxTier::Firecracker;
     let network = NetworkPolicy::AllowAll;
 
-    let unconfined = selftest(&probe(Kvm::Absent, true), &UNCONFINED, tier, network);
     let microvm = selftest(&probe(Kvm::Denied, true), &MICROVM, tier, network);
 
-    assert!(unconfined.all_ok, "{:?}", unconfined.checks);
     assert!(!microvm.all_ok);
     let failing: Vec<_> = microvm
         .checks
@@ -256,7 +214,8 @@ fn test_direct_io_check_follows_the_probe() {
 }
 
 /// The cgroup check's two sentences name every controller the sandbox
-/// requires, so the prose cannot drift from the set it reports on.
+/// requires and no controller a host is not asked for, so the prose cannot
+/// drift from the set it reports on.
 #[test]
 fn the_cgroup_check_names_every_required_controller() {
     for sentence in [CGROUP_ON, CGROUP_OFF] {
@@ -266,5 +225,32 @@ fn the_cgroup_check_names_every_required_controller() {
         for controller in REQUIRED_CONTROLLERS {
             assert!(words.contains(&controller), "{sentence} names {controller}");
         }
+        for unasked in ["io", "pids"] {
+            assert!(!words.contains(&unasked), "{sentence} names {unasked}");
+        }
+    }
+}
+
+/// The cgroup check passes a host that delegates `cpu` and `memory` and
+/// neither `io` nor `pids`, and fails one that lacks either of the two.
+#[test]
+fn the_cgroup_check_asks_for_the_processor_and_memory_controllers_alone() {
+    let delegating = |controllers: &[&str]| {
+        let host = HostProbe {
+            cgroup_controllers: controllers.iter().map(|&name| name.to_owned()).collect(),
+            ..probe(Kvm::Usable, true)
+        };
+        let report = selftest(
+            &host,
+            &MICROVM,
+            SandboxTier::Firecracker,
+            NetworkPolicy::AllowAll,
+        );
+        check(&report, "cgroup_controllers")
+    };
+
+    assert_eq!(delegating(&["cpu", "memory"]), (true, CGROUP_ON.to_owned()));
+    for lacking in [["io", "memory", "pids"], ["cpu", "io", "pids"]] {
+        assert_eq!(delegating(&lacking), (false, CGROUP_OFF.to_owned()));
     }
 }

@@ -33,7 +33,6 @@ struct PolicyColumns {
     degraded_reason: Option<String>,
     capability_report: Option<Json<Box<RawValue>>>,
     selftest_requested: bool,
-    sandbox_config: Option<Json<Box<RawValue>>>,
     #[sqlx(flatten)]
     authority: ConnectionColumns,
 }
@@ -57,7 +56,6 @@ impl From<PolicyColumns> for PolicyRow {
                 network_policy: row.network_policy,
                 registry_allowlist_json: row.registry_allowlist.0.get().to_owned(),
                 worker_count: row.worker_count,
-                sandbox_config_json: row.sandbox_config.map(|value| value.0.get().to_owned()),
             },
             stored: StoredVerdict {
                 reason: row.degraded_reason,

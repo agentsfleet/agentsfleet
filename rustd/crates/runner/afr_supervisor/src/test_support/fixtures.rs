@@ -73,7 +73,6 @@ pub(crate) fn healthy() -> crate::test_util::Healthy {
             network_policy: af_wire::runner::NetworkPolicy::DenyAllEgress,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         interval_ms: 500,
         granted_until: jiff::Timestamp::constant(7, 0),

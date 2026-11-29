@@ -11,9 +11,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use af_wire::runner::{
-    AssignedPolicy, BindMode, CapabilityReport, ExtraBind, NetworkPolicy, SandboxTier,
-};
+use af_wire::runner::{AssignedPolicy, CapabilityReport, NetworkPolicy, SandboxTier};
 use afd_api_wire::admin::{AdminState, RunnerAdminAction};
 use afd_runner::RunnerEdit;
 use tokio::sync::Barrier;
@@ -153,11 +151,6 @@ fn reassignment(worker_count: u32) -> AssignedPolicy<'static> {
         network_policy: NetworkPolicy::AllowListEgress,
         registry_allowlist: vec![Cow::Borrowed("registry.npmjs.org")],
         worker_count,
-        extra_binds: vec![ExtraBind {
-            path: Cow::Borrowed("/srv/models"),
-            mode: BindMode::ReadOnly,
-            note: Cow::Borrowed("shared model cache"),
-        }],
     }
 }
 

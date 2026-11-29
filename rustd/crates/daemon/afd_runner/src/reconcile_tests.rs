@@ -2,19 +2,24 @@ use af_wire::runner::{
     AssignedPolicy, CapabilityReport, Isolation, Kvm, NetworkPolicy, SandboxEngine, SandboxTier,
 };
 
-use super::{REASON_ENGINE_NOT_THE_TIERS, Verdict, reconcile};
+use super::{Verdict, reconcile};
 
-/// A host whose engine is `engine` behind `isolation`.
-const fn report(engine: SandboxEngine, isolation: Isolation) -> CapabilityReport<'static> {
-    CapabilityReport {
-        durable_tasks_v1: true,
-        build_id: None,
-        engine,
-        isolation,
-        kvm: Kvm::Usable,
-        sandboxes_max: None,
-    }
-}
+/// A Firecracker host behind a hardware virtual machine.
+const VM: CapabilityReport<'static> = CapabilityReport {
+    durable_tasks_v1: true,
+    build_id: None,
+    engine: SandboxEngine::Firecracker,
+    isolation: Isolation::HardwareVm,
+    kvm: Kvm::Usable,
+    sandboxes_max: None,
+};
+
+/// Every network posture an assignment may name.
+const NETWORKS: [NetworkPolicy; 3] = [
+    NetworkPolicy::AllowAll,
+    NetworkPolicy::DenyAllEgress,
+    NetworkPolicy::AllowListEgress,
+];
 
 const fn assigned(tier: SandboxTier, network_policy: NetworkPolicy) -> AssignedPolicy<'static> {
     AssignedPolicy {
@@ -24,28 +29,28 @@ const fn assigned(tier: SandboxTier, network_policy: NetworkPolicy) -> AssignedP
         network_policy,
         registry_allowlist: Vec::new(),
         worker_count: 1,
-        extra_binds: Vec::new(),
     }
 }
 
 /// A `firecracker` tier is proven by a Firecracker report behind a hardware
-/// virtual machine, under every network posture; a Firecracker report claiming
-/// another wall reads degraded with the mismatch's own reason.
+/// virtual machine, under every network posture.
 #[test]
 fn test_a_tier_names_its_engine() {
-    let vm = report(SandboxEngine::Firecracker, Isolation::HardwareVm);
-    let lying = report(SandboxEngine::Firecracker, Isolation::Unconfined);
-    let mismatch = Verdict::Degraded {
-        reason: REASON_ENGINE_NOT_THE_TIERS,
-    };
-
-    for network in [
-        NetworkPolicy::AllowAll,
-        NetworkPolicy::DenyAllEgress,
-        NetworkPolicy::AllowListEgress,
-    ] {
+    for network in NETWORKS {
         let firecracker = assigned(SandboxTier::Firecracker, network);
-        assert_eq!(reconcile(&firecracker, Some(&vm)), Verdict::Healthy);
-        assert_eq!(reconcile(&firecracker, Some(&lying)), mismatch);
+        assert_eq!(reconcile(&firecracker, Some(&VM)), Verdict::Healthy);
+    }
+}
+
+/// A host that has never reported has proved nothing, whatever it was
+/// assigned: it reads degraded, in the sentence an operator greps for.
+#[test]
+fn test_a_host_that_never_reported_is_degraded_and_named() {
+    for network in NETWORKS {
+        let firecracker = assigned(SandboxTier::Firecracker, network);
+        let verdict = reconcile(&firecracker, None);
+
+        assert!(verdict.is_degraded());
+        assert_eq!(verdict.reason(), Some("no capability report"));
     }
 }

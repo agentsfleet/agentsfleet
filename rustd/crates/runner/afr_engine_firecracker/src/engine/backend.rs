@@ -86,7 +86,7 @@ impl Backend for FirecrackerBackend<'_> {
 }
 
 /// Whether Firecracker boots on `host`: a usable KVM device first, then the
-/// toolbox's file system, every controller a monitor's leaf is limited
+/// toolbox's file system, every controller a monitor's cgroup is limited
 /// through, and a packet filter that built and removed an egress scope, so
 /// no guest runs on a host that cannot hold it to its plan.
 ///
@@ -162,13 +162,6 @@ mod tests {
                     ..host()
                 },
             ),
-            (
-                "io",
-                HostProbe {
-                    cgroup_controllers: vec!["cpu".into(), "memory".into(), "pids".into()],
-                    ..host()
-                },
-            ),
         ];
 
         for (missing, host) in lacking {
@@ -176,5 +169,25 @@ mod tests {
             assert_eq!(refused.missing_mechanism(), Some(missing));
         }
         admitted(&host()).unwrap();
+    }
+
+    /// A monitor's cgroup is limited through `cpu.max` and the `memory.*`
+    /// files alone, so a host that delegates neither `io` nor `pids` is
+    /// admitted, and one that lacks either of the two is refused naming it.
+    #[test]
+    fn test_firecracker_asks_a_host_for_the_processor_and_memory_controllers_alone() {
+        let delegating = |controllers: &[&str]| HostProbe {
+            cgroup_controllers: controllers.iter().map(|&name| name.to_owned()).collect(),
+            ..host()
+        };
+
+        admitted(&delegating(&["cpu", "memory"])).unwrap();
+        for (controllers, missing) in [
+            (["io", "memory", "pids"], "cpu"),
+            (["cpu", "io", "pids"], "memory"),
+        ] {
+            let refused = admitted(&delegating(&controllers)).unwrap_err();
+            assert_eq!(refused.missing_mechanism(), Some(missing));
+        }
     }
 }

@@ -3,9 +3,8 @@
 //!
 //! A sandbox holds the toolbox it runs on by keeping a clone of its `Arc`, so
 //! a hold is a strong count, and an image whose only `Arc` is this registry's
-//! is held by nothing. Retention runs at every verification and whenever the host
-//! calls [`Toolboxes::retain`]; an image held past its release goes at the
-//! first of those after its last sandbox does.
+//! is held by nothing. Retention runs at every verification; an image held past
+//! its release goes at the first one after its last sandbox does.
 
 use std::fmt;
 use std::fs;
@@ -104,7 +103,7 @@ impl<M: Mounter> Toolboxes<M> {
         verified.push(Arc::clone(&toolbox));
         let kept = self
             .retain_in(&mut verified)
-            .and_then(|_released| self.prune(&verified));
+            .and_then(|()| self.prune(&verified));
         drop(verified);
         if let Err(stuck) = kept {
             let Logged { error_code, reason } = stuck.logged();
@@ -112,15 +111,6 @@ impl<M: Mounter> Toolboxes<M> {
             tracing::warn!(error_code, reason, event);
         }
         Ok(toolbox)
-    }
-
-    /// Unmounts and removes every image past the newest
-    /// [`TOOLBOX_KEEP_RELEASES`] that no sandbox holds; how many went.
-    ///
-    /// # Errors
-    /// An unmount was refused; that image stays verified.
-    pub fn retain(&self) -> Result<usize> {
-        self.retain_in(&mut self.verified())
     }
 
     /// The digests verified, oldest first.
@@ -180,8 +170,10 @@ impl<M: Mounter> Toolboxes<M> {
         }
     }
 
-    fn retain_in(&self, verified: &mut Vec<Arc<Toolbox>>) -> Result<usize> {
-        let mut released = 0;
+    /// Unmounts and removes every image past the newest
+    /// [`TOOLBOX_KEEP_RELEASES`] that no sandbox holds. One whose release is
+    /// refused stays verified, and ends the pass.
+    fn retain_in(&self, verified: &mut Vec<Arc<Toolbox>>) -> Result<()> {
         let mut index = 0;
         while index < verified.len().saturating_sub(TOOLBOX_KEEP_RELEASES) {
             let held = verified
@@ -196,9 +188,8 @@ impl<M: Mounter> Toolboxes<M> {
                 verified.insert(index, toolbox);
                 return Err(refused);
             }
-            released += 1;
         }
-        Ok(released)
+        Ok(())
     }
 
     /// Removes `toolbox`'s published image, then unmounts it, so an image

@@ -31,8 +31,8 @@ const FIRST_RUN_VERSION: i64 = 0;
 ///
 /// # Why this one gets a struct and most statements do not
 ///
-/// It takes twenty-five positional parameters, and `$2`, `$4`, `$17` and
-/// `$20` are each read twice. A flat bind list is correct only as far as someone counts arguments
+/// It takes twenty-four positional parameters, and `$2`, `$4`, `$17` and
+/// `$19` are each read twice. A flat bind list is correct only as far as someone counts arguments
 /// against the statement text. Two same-typed arguments transposed —
 /// `host_id` and `token_hash` are both text, and one is a CREDENTIAL — compiles
 /// clean and writes the wrong column.
@@ -46,8 +46,6 @@ const FIRST_RUN_VERSION: i64 = 0;
 pub struct RegisterRow<'a> {
     /// Whether the enrolled runner accepts new durable task runs.
     pub durable_tasks_enabled: bool,
-    /// Complete validated sandbox configuration, including enrollment binds.
-    pub sandbox_config_json: &'a str,
     /// Proved catalogue selection, when an operator configured decisions.
     pub decision_model_id: Option<&'a Uuid7>,
     /// The runner's durable identifier.
@@ -117,7 +115,6 @@ impl<'a> RegisterRow<'a> {
             .bind(super::meta::SANDBOX_TIER)
             .bind(self.decision_model_id)
             .bind(super::meta::DECISION_MODEL_ID)
-            .bind(self.sandbox_config_json)
             .bind(self.durable_tasks_enabled)
             .bind(super::meta::DURABLE_TASKS_ENABLED)
             .bind(self.tenant_id)

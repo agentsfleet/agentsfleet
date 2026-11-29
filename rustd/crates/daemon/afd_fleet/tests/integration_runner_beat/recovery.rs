@@ -10,13 +10,11 @@ use std::borrow::Cow;
 use af_core::error_code::INTERNAL_DB_QUERY;
 use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use af_wire::runner::{
-    CapabilityReport, HeartbeatRequest, NetworkPolicy, ParkedFleets, SandboxTier,
-};
+use af_wire::runner::{HeartbeatRequest, NetworkPolicy, ParkedFleets, SandboxTier};
 use afd_db::config::DbRole;
 use afd_db::test_util::mint_id;
 use afd_runner::heartbeat::parked::prove;
-use afd_runner::reconcile::REASON_ENGINE_NOT_THE_TIERS;
+use afd_runner::reconcile::REASON_NO_CAPABILITY_REPORT;
 use afd_runner::{Beat, NO_REPORT};
 use jiff::Timestamp;
 
@@ -46,57 +44,63 @@ async fn beats_parking(fixtures: &Fixtures, runner: &Uuid7, fleet: &str, now: Ti
         .expect("a release read that fails does not fail the beat")
 }
 
-/// A host whose wall stops being its tier's is degraded on the next beat,
-/// and named.
+/// A host whose stored report no longer reads as one has proved nothing: the
+/// next beat that carries no report degrades the row, and names why.
 #[tokio::test]
 #[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
-async fn test_a_lost_guarantee_degrades_the_row_on_the_next_beat() {
+async fn test_a_stored_report_that_no_longer_reads_degrades_the_row_on_the_next_beat() {
     let fixtures = Fixtures::create().await;
-    let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
     let enrolled = fixtures
         .runners()
         .register(
-            &request,
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
         .await
         .expect("enrolment must succeed");
     let runner = enrolled.runner_id.clone();
-
-    for (offset, report) in [
-        (ONE_BEAT, capable()),
-        (
-            ONE_BEAT * 2,
-            CapabilityReport {
-                durable_tasks_v1: false,
-                build_id: None,
-                isolation: af_wire::runner::Isolation::Unconfined,
-                ..capable()
+    let reported = fixtures
+        .runners()
+        .heartbeat(
+            &runner,
+            &HeartbeatRequest {
+                capability_report: Some(capable()),
+                ..NO_REPORT
             },
-        ),
-    ] {
-        fixtures
-            .runners()
-            .heartbeat(
-                &enrolled.runner_id,
-                &HeartbeatRequest {
-                    capability_report: Some(report),
-                    selftest: None,
-                    parked: ParkedFleets::default(),
-                    closing: false,
-                    host: af_wire::runner::HostFacts::default(),
-                },
-                None,
-                fixtures.after(offset),
-            )
-            .await
-            .expect("the capability transition must land");
-    }
+            None,
+            fixtures.after(ONE_BEAT),
+        )
+        .await
+        .expect("the first report lands");
+    assert_eq!(reported.verdict, Verdict::Healthy, "a reported host");
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query("UPDATE runner.runners SET capability_report = '{}'::jsonb WHERE id = $1")
+        .bind(&runner)
+        .execute(&mut *connection)
+        .await
+        .expect("the unreadable report fixture lands");
+    drop(connection);
+
+    let answered = fixtures
+        .runners()
+        .heartbeat(&runner, &NO_REPORT, None, fixtures.after(ONE_BEAT * 2))
+        .await
+        .expect("a beat over an unreadable report still answers");
 
     assert_eq!(
+        answered.verdict,
+        Verdict::Degraded {
+            reason: REASON_NO_CAPABILITY_REPORT
+        }
+    );
+    assert_eq!(
         fixtures.text(Row::Runner(&runner), "degraded_reason").await,
-        Some(REASON_ENGINE_NOT_THE_TIERS.to_owned()),
+        Some("no capability report".to_owned()),
         "the reason is on the row an operator inspects"
     );
     fixtures.cleanup().await;

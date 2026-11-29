@@ -1,6 +1,6 @@
 [package]
 name = "afr_cgroup"
-description = "One cgroup v2 per sandbox: its limits, its two leaves, the kill that ends its tree, and the delegated root it is made under."
+description = "One cgroup v2 per sandbox: its limits, its leaf, the kill that ends its tree, and the delegated root it is made under."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -36,6 +36,5 @@ pub(crate) fn assigned(policy: NetworkPolicy, registry: &[&'static str]) -> Egre
         network_policy: policy,
         registry_allowlist: registry.iter().copied().map(Into::into).collect(),
         worker_count: 1,
-        extra_binds: Vec::new(),
     })
 }

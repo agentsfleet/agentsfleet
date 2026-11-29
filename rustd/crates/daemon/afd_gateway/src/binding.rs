@@ -305,7 +305,6 @@ mod tests {
                 network_policy: NetworkPolicy::AllowAll,
                 registry_allowlist: Vec::new(),
                 worker_count: 1,
-                extra_binds: Vec::new(),
             },
         }
     }

@@ -15,7 +15,7 @@ import { resolveAcceptanceEnv, resolveClerkSecret, resolveFixtureEmail } from ".
 
 const SCOPES = ["runner:register", "runner:write", "model:admin", "platform-key:admin"] as const;
 const POLICY = {sandbox_tier: "firecracker", network_policy: "deny_all_egress", registry_allowlist: [],
-  worker_count: 1, extra_binds: [], durable_tasks_enabled: true};
+  worker_count: 1, durable_tasks_enabled: true};
 const rotated = Schema.Struct({id: Schema.String, token_file: Schema.String});
 const signedIn = Schema.Struct({authenticated: Schema.Boolean, credential: Schema.String,
   source: Schema.String, scopes: Schema.Array(Schema.String)});

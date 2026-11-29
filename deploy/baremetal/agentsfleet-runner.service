@@ -120,10 +120,10 @@ Environment=HOME=/run/agentsfleet
 NoNewPrivileges=yes
 ProtectSystem=strict
 # Delegate only this service's subtree. The runner makes each monitor's cgroup
-# leaf beneath it and starts the jailer inside that leaf; it never receives a
-# writable host-wide cgroup mount. The host probe requires all four
-# controllers (`afr_engine::REQUIRED_CONTROLLERS`): a monitor's leaf caps its
-# guest's memory, processors and threads.
+# beneath it and starts the jailer inside that cgroup's leaf; it never receives
+# a writable host-wide cgroup mount. The host probe requires `cpu` and `memory`
+# (`afr_engine::REQUIRED_CONTROLLERS`): a monitor's cgroup caps its guest's
+# memory and processors, and nothing else is written through it.
 Delegate=cpu io memory pids
 DelegateSubgroup=runner
 IOAccounting=yes

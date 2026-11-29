@@ -105,7 +105,7 @@ A runner crate links one only in a dev table ([layer rules](../../rustd/crates/e
 | `afr_image`, `afr_firewall`, `afr_cgroup` | Building blocks: toolbox and workspace images, the host egress tables, and a run's cgroup limits |
 | `afr_guest_client` | The host's client for the guest agent: the `GuestAgent` seam the agent loop calls, the redialling link and the slot a run's agent is reached through |
 | `af_guest_wire` | What the runner and the guest agent both speak: the link's messages and framing, the refusals both name, the tree's tar stream and the guest kernel's command line |
-| `af_cgroup` | The cgroup v2 file names and the freezer both ends write |
+| `af_cgroup` | The cgroup v2 file names both ends write, and the freezer the guest agent stops its tenant leaf with |
 | `afg_agent`, `afg_confine`, `afg_entry`, `agentsfleet_guest` | The guest agent: the in-sandbox server, the hardening and inner environment each tenant process runs in, the guest's first-process entry, and its binary |
 | `af_wire` | The one wire format the daemon and runner share |
 

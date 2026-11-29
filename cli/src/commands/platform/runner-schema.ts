@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import {CordonReason, BindMode, Isolation, Kvm, RunDestination, RunKind, RunOutcome, RunnerEventType, RunnerLiveness, RunnerNetworkPolicy, RunnerState, SandboxEngine, SandboxTier} from "./runner-vocabulary.ts";
+import {CordonReason, Isolation, Kvm, RunDestination, RunKind, RunOutcome, RunnerEventType, RunnerLiveness, RunnerNetworkPolicy, RunnerState, SandboxEngine, SandboxTier} from "./runner-vocabulary.ts";
 import { instant } from "../../lib/instant.ts";
 
 const text = Schema.String.check(Schema.isMinLength(1));
@@ -11,7 +11,6 @@ export const RunnerPolicySchema = Schema.Struct({
   network_policy: Schema.Enum(RunnerNetworkPolicy),
   registry_allowlist: Schema.Array(text),
   worker_count: count.check(Schema.isGreaterThanOrEqualTo(1)),
-  extra_binds: Schema.Array(Schema.Struct({path: text, mode: Schema.Enum(BindMode), note: Schema.String})),
   durable_tasks_enabled: Schema.Boolean,
   decision_model_id: Schema.optionalKey(Schema.NullOr(text)),
 });
