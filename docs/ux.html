@@ -49,8 +49,8 @@ dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);bo
 input::placeholder{color:var(--muted);opacity:1}
 
 /* A consistent inset for select arrows across native browser controls. */
-select{appearance:none;padding-right:40px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23c2c7d0' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 7.5 5 5 5-5'/%3E%3C/svg%3E");background-position:right 12px center;background-size:16px 16px;background-repeat:no-repeat}
-[data-theme=light] select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23495361' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 7.5 5 5 5-5'/%3E%3C/svg%3E")}
+select:where(:not(.fleet-model-choice)){appearance:none;padding-right:40px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23c2c7d0' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 7.5 5 5 5-5'/%3E%3C/svg%3E");background-position:right 12px center;background-size:16px 16px;background-repeat:no-repeat}
+[data-theme=light] select:where(:not(.fleet-model-choice)){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23495361' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 7.5 5 5 5-5'/%3E%3C/svg%3E")}
 
 /* Amp reference follow-up: compact desktop type with comfortable touch input. */
 :root{--fs-reading:.875rem;--lh-reading:1.6;--fs-control:.875rem;--fs-meta:.75rem;--fs-page-title:1.5rem}
@@ -161,8 +161,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @supports (appearance:base-select){
   .composer-footer .fleet-model-choice,.fleet-model-choice::picker(select){appearance:base-select}
   .fleet-model-choice::picker-icon{display:none}
-  .fleet-model-choice button,.fleet-model-choice selectedcontent{display:block;min-width:0}
-  .fleet-model-choice selectedcontent{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fleet-model-choice button,.fleet-model-choice selectedcontent{display:block;min-width:0;max-width:100%;overflow:hidden}
+  .fleet-model-choice selectedcontent{text-overflow:ellipsis;white-space:nowrap}
   .fleet-model-choice::picker(select){padding:var(--s1);border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--text)}
   .fleet-model-choice option{padding:var(--s2) var(--s3)}
   .fleet-model-choice option:hover,.fleet-model-choice option:focus-visible{background:var(--raised)}
@@ -197,7 +197,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .work-group .trace>summary{min-height:36px}.work-group .trace pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:680px){.expanded .fleet-toggle,.fleet-history .fleet-row,.address-options button,.work-group .trace>summary{min-height:44px}}
 .composer-footer .icon-button,.composer-footer .send{flex:none}
-@media(max-width:680px){.composer{padding-inline:var(--s3)}}
+@media(max-width:680px){.composer{padding-inline:var(--s1)}.composer-footer .fleet-model-choice{padding-inline:var(--s5)}.model-control i{inset-inline-start:var(--s1)}.model-control i:last-child{inset-inline-start:auto;inset-inline-end:var(--s1)}}
 @media(pointer:coarse){.composer-footer [data-action="mention"],.composer-footer .send{width:44px;height:44px}}
 @media(pointer:fine){.summary .summary-row{min-height:32px}}
 @media(pointer:coarse){.summary .summary-row{min-height:44px}}

@@ -91,10 +91,14 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
     const referenceStop = reference.getByRole("button", {name: "Stop", exact: true});
     await expect(referenceStop).toBeVisible();
     const referenceCenter = await referenceSend.evaluate(center);
+    const referenceModel = reference.getByRole("combobox", {name: "Fleet model"});
     for (const control of [reference.locator('[data-action="attach"]'), reference.locator('[data-action="mention"]'),
-      reference.getByRole("combobox", {name: "Fleet model"}), referenceStop]) {
+      referenceModel, referenceStop]) {
       expect(Math.abs(await control.evaluate(center) - referenceCenter)).toBeLessThanOrEqual(1);
     }
+    const modelRight = await referenceModel.evaluate(node => node.getBoundingClientRect().right);
+    expect(await referenceModel.locator("selectedcontent").evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(modelRight);
+    expect(modelRight).toBeLessThan(await referenceStop.evaluate(node => node.getBoundingClientRect().left));
     expect(await reference.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await referenceStop.scrollIntoViewIfNeeded();
     await page.screenshot({path: info.outputPath("running-reference-320px.png"), scale: "css"});
