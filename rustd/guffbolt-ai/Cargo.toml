@@ -99,9 +99,9 @@ httpdate = { workspace = true, optional = true }
 # workspace: rig's minors break their API.
 rig-core = { workspace = true, optional = true }
 # The SHA-256 that binds an input count to the request it measured, and the
-# route and model digests a calibration reports. AWS-LC, the one backend the
-# agentsfleet workspace links, called directly because this crate is published
-# alone and depends on no workspace crate.
+# route and model digests a calibration reports. aws-lc-rs is the one backend
+# the agentsfleet workspace computes its cryptography on, and only the `wire`
+# feature compiles it here.
 aws-lc-rs = { workspace = true, optional = true }
 # The wire failures' kinds.
 thiserror = { workspace = true, optional = true }

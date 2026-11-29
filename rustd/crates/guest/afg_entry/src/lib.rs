@@ -1,13 +1,14 @@
 //! The agent as a Firecracker microVM's first process: what it proves, what
 //! it mounts, and the vsock connection it serves.
 //!
-//! `agentsfleet-guest` is a thin binary over this crate. It refuses unless it
-//! is the guest kernel's process 1 with a vsock device ([`admit`]); then it
-//! mounts the guest's drives, builds the tenant leaf and the inner
-//! environment, and serves `afg_agent` to the host. Its death ends the
-//! microVM, and the run resumes from its checkpoint on a fresh one. Before any
-//! tenant process starts it has the kernel record what is touched on the
-//! workspace's file system ([`track`]), so a save reads only that.
+//! `agentsfleet-guest` (`src/main.rs`) is a thin binary over this library. It
+//! refuses unless it is the guest kernel's process 1 with a vsock device
+//! ([`admit`]); then it mounts the guest's drives, builds the tenant leaf and
+//! the inner environment ([`confine`]), and serves `afg_agent` to the host.
+//! Its death ends the microVM, and the run resumes from its checkpoint on a
+//! fresh one. Before any tenant process starts it has the kernel record what
+//! is touched on the workspace's file system ([`track`]), so a save reads only
+//! that.
 //!
 //! A guest crate: it links `foundation/` and `protocol/` crates and its own
 //! layer's alone, never the runner's. Linux only past the admission check.
@@ -15,6 +16,10 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
+// The binary's own dependencies: the lint grades the library on its own.
+use {clap as _, tracing_subscriber as _};
+
+pub mod confine;
 pub mod error;
 
 mod admit;

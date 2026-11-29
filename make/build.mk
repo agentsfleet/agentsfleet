@@ -40,7 +40,7 @@ toolbox-image:  ## Build the runner's toolbox image (Linux, root; mmdebstrap + e
 # the monitor, its jailer and the guest kernel are the same bytes for one
 # manifest and builder, so their directory is cached; the initramfs is built
 # around GUEST_BINARY, which must be the static musl agentsfleet-guest
-# (`make candidate-native-linux CANDIDATE_PACKAGE=agentsfleet_guest
+# (`make candidate-native-linux CANDIDATE_PACKAGE=afg_entry
 # CANDIDATE_BINARY=agentsfleet-guest`). Linux only, as any user.
 GUEST_PINNED_DIR ?= $(CURDIR)/dist/guest-pinned
 GUEST_DIR ?= $(CURDIR)/dist/guest

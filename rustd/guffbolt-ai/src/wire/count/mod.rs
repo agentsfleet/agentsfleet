@@ -99,10 +99,7 @@ impl Route {
                 "o200k_proxy_estimate"
             },
             binding: self.count_binding(model, request)?,
-            route: hex::encode(digest(
-                &SHA256,
-                &serde_json::to_vec(&(self.settings(), model, self.context_tokens(), REVISION))?,
-            )),
+            route: hex::encode(digest(&SHA256, &self.identity(model)?)),
             model: hex::encode(digest(&SHA256, model.as_bytes())),
             api: match self.api() {
                 Api::Chat => "chat",
@@ -194,16 +191,17 @@ impl Route {
         Ok(())
     }
 
+    /// The route's JSON identity for `model`: what the route digest a
+    /// calibration reports and the binding of a count are both taken over.
+    fn identity(&self, model: &str) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&(self.settings(), model, self.context_tokens(), REVISION))
+    }
+
     fn count_binding(&self, model: &str, request: &CompletionRequest) -> Result<[u8; 32]> {
         let encoded = self.encode_stream(model, request.clone())?;
         let body = super::json::json_request(encoded.request)?.into_body();
         let mut hash = Context::new(&SHA256);
-        hash.update(&serde_json::to_vec(&(
-            self.settings(),
-            model,
-            self.context_tokens(),
-            REVISION,
-        ))?);
+        hash.update(&self.identity(model)?);
         hash.update(&body);
         let mut binding = [0_u8; 32];
         // SHA-256 always yields 32 bytes, so the copy is exact.

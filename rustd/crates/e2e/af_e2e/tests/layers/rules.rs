@@ -198,8 +198,8 @@ fn misplaced(name: &str, dir: &str) -> Option<&'static str> {
         return Some("a crate is one folder below its layer");
     }
     if folder == "main" {
-        return (!matches!(layer, Layer::Runner | Layer::Guest | Layer::Daemon))
-            .then_some("main/ holds the runner's, the guest's or the daemon's binary");
+        return (!matches!(layer, Layer::Runner | Layer::Daemon))
+            .then_some("main/ holds the runner's or the daemon's binary");
     }
     if folder != name {
         return Some("the folder is not the crate's name");

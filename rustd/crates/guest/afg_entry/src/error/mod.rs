@@ -43,7 +43,7 @@ pub(crate) enum ErrorKind {
     #[error(transparent)]
     Confine {
         /// The inner environment's failure.
-        source: afg_confine::Error,
+        source: crate::confine::Error,
     },
 
     /// The agent failed while it served.
@@ -62,7 +62,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 af_core::error_lifts!(Error, ErrorKind:
     std::io::Error => Io,
     af_cgroup::Error => Cgroup,
-    afg_confine::Error => Confine,
+    crate::confine::Error => Confine,
     af_guest_wire::Error => Agent,
 );
 

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use af_guest_wire::GUEST_USER;
 use af_guest_wire::tree::{Tracked, Tracker, Whole};
-use afg_confine::files_as_root;
 
+use crate::confine::files_as_root;
 use crate::track::Watch;
 
 /// The guest could not record what is touched in the workspace, so every

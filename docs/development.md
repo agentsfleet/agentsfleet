@@ -427,7 +427,7 @@ The guest set is built in two steps on a Linux host. `make guest-pinned` fetches
 `make guest-set` then packs the initramfs around the static guest agent, `agentsfleet-guest`. It reads the agent from `GUEST_BINARY` (default `dist/candidate/bin/agentsfleet-guest-linux-amd64`), and the agent must report this checkout's `VERSION`. Build that binary as the release candidate does:
 
 ```bash
-make candidate-native-linux CANDIDATE_PACKAGE=agentsfleet_guest \
+make candidate-native-linux CANDIDATE_PACKAGE=afg_entry \
   CANDIDATE_BINARY=agentsfleet-guest CANDIDATE_FILENAME=agentsfleet-guest-linux-amd64 \
   CANDIDATE_ARCH=amd64
 make guest-pinned

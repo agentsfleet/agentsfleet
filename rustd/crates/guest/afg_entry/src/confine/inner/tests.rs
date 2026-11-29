@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::{clear, end, enter, init, single_threaded, written};
-use crate::error::ErrorKind;
+use crate::confine::error::ErrorKind;
 
 /// Makes a System V segment, semaphore set and queue, and a POSIX queue
 /// named `$1` where the queue file system is mounted.

@@ -1363,19 +1363,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "afg_confine"
-version = "0.90.0"
-dependencies = [
- "af_core",
- "afg_agent",
- "libc",
- "procfs-core 0.18.0",
- "rustix 1.1.6",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "afg_entry"
 version = "0.90.0"
 dependencies = [
@@ -1383,9 +1370,9 @@ dependencies = [
  "af_core",
  "af_guest_wire",
  "afg_agent",
- "afg_confine",
  "async-trait",
  "cap-std",
+ "clap",
  "libc",
  "netlink-packet-core",
  "netlink-packet-route",
@@ -1398,6 +1385,7 @@ dependencies = [
  "tokio",
  "tokio-vsock",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -1704,18 +1692,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "agentsfleet_guest"
-version = "0.90.0"
-dependencies = [
- "af_core",
- "af_guest_wire",
- "afg_entry",
- "clap",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

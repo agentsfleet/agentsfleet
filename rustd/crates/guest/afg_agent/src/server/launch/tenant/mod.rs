@@ -5,7 +5,7 @@
 //! is still user 0, and hands all three in as a [`Tenant`]. Each process writes itself into the
 //! leaf between fork and exec, through that descriptor, so the kernel checks
 //! the move against the open-time credentials, not the tenant's. The guest agent
-//! is never the out-of-memory killer's pick (`afg_confine`), so a guest out of
+//! is never the out-of-memory killer's pick (`afg_entry`), so a guest out of
 //! memory loses a tenant process; the leaf's `oom_kill` count, which rises for
 //! a kill by any out-of-memory killer, is how such a kill is told from any
 //! other `SIGKILL`. A tool's command runs under `/bin/sh -c`, so the process

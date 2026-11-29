@@ -9,8 +9,8 @@
 #   protocol/    the types both binaries speak
 #   harness/     the model, secret and egress seams the agent harness drives
 #   runner/      `agentsfleet-runner` (`runner/main`) and the crates only it links
-#   guest/       `agentsfleet-guest` (`guest/main`), the in-VM agent, and the
-#                crates only it links
+#   guest/       `agentsfleet-guest` (the `afg_entry` binary), the in-VM agent,
+#                and the crates only it links
 #   daemon/      `agentsfleetd` (`daemon/main`) and the crates only it links
 #   e2e/         test-only crates that may depend on every layer; nothing
 #                depends on them
@@ -72,10 +72,9 @@ members = [
     "crates/runner/main",
     # guest: `agentsfleet-guest`, the in-VM agent, and the crates only it links
     "crates/guest/afg_agent",
-    "crates/guest/afg_confine",
+    # The in-VM agent binary `agentsfleet-guest`, beside its library and the
+    # inner environment tenant processes run in.
     "crates/guest/afg_entry",
-    # `agentsfleet_guest`, the in-VM agent binary; nothing depends on it.
-    "crates/guest/main",
     # daemon: `agentsfleetd` and the crates only it links
     "crates/daemon/afd_admin",
     "crates/daemon/afd_api",
@@ -223,9 +222,8 @@ afr_tools = { path = "crates/runner/afr_tools" }
 # --- guest: `agentsfleet-guest`, the in-VM agent, and the crates only it links
 # The agent: one host connection, its processes and its file calls.
 afg_agent = { path = "crates/guest/afg_agent" }
-# The confinement a tenant process puts on itself, and the inner environment.
-afg_confine = { path = "crates/guest/afg_confine" }
-# The agent as a microVM's first process: its admission, mounts and listener.
+# The agent as a microVM's first process: its admission, mounts, listener and
+# inner environment, and the `agentsfleet-guest` binary.
 afg_entry = { path = "crates/guest/afg_entry" }
 
 # --- daemon: `agentsfleetd` and the crates only it links

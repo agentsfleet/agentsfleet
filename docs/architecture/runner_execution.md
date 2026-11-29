@@ -10,7 +10,7 @@ executable: false
 
 ## What it is
 
-`agentsfleet-runner` is one binary with two entries, `run` and `probe` ([main](../../rustd/crates/runner/main/src/main.rs)). Inside each microVM runs a second binary, `agentsfleet-guest`, the guest agent ([guest](../../rustd/crates/guest/main/src/main.rs)). It ships only inside the guest's initramfs and is never installed on a host.
+`agentsfleet-runner` is one binary with two entries, `run` and `probe` ([main](../../rustd/crates/runner/main/src/main.rs)). Inside each microVM runs a second binary, `agentsfleet-guest`, the guest agent ([guest](../../rustd/crates/guest/afg_entry/src/main.rs)). It ships only inside the guest's initramfs and is never installed on a host.
 
 This page follows a run from the moment the daemon pushes it to the moment its report is acknowledged.
 
@@ -106,7 +106,7 @@ A runner crate links one only in a dev table ([layer rules](../../rustd/crates/e
 | `afr_guest_client` | The host's client for the guest agent: the `GuestAgent` seam the agent loop calls, the redialling link and the slot a run's agent is reached through |
 | `af_guest_wire` | What the runner and the guest agent both speak: the link's messages and framing, the refusals both name, the tree's tar stream and the guest kernel's command line |
 | `af_cgroup` | The cgroup v2 file names both ends write, and the freezer the guest agent stops its tenant leaf with |
-| `afg_agent`, `afg_confine`, `afg_entry`, `agentsfleet_guest` | The guest agent: the in-sandbox server, the inner environment each tenant process runs in, the guest's first-process entry, and its binary |
+| `afg_agent`, `afg_entry` | The guest agent: the in-sandbox server, and the guest's first-process entry with its binary and the inner environment each tenant process runs in |
 | `af_wire` | The one wire format the daemon and runner share |
 
 `afr_supervisor` reaches every engine through `afr_engine` and names no engine or building-block crate. Only the runner binary, `agentsfleet_runner`, and the `af_e2e` crate name an engine crate, and no engine crate names another ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
@@ -255,9 +255,9 @@ Above zero, the supervisor logs `sandbox_pids_limit_hit` with `refused` and `pid
 
 The guest agent is the VM's root service. Tenant code runs in an inner environment the guest agent builds.
 
-The environment has a new process namespace, a new mount namespace and a new inter-process communication (IPC) namespace. The process namespace's init reaps orphans ([inner environment](../../rustd/crates/guest/afg_confine/src/inner/mod.rs)).
+The environment has a new process namespace, a new mount namespace and a new inter-process communication (IPC) namespace. The process namespace's init reaps orphans ([inner environment](../../rustd/crates/guest/afg_entry/src/confine/inner/mod.rs)).
 
-Each tenant process enters it as uid and gid 1000, then starts its program ([entering](../../rustd/crates/guest/afg_confine/src/inner/enter.rs)). Nothing further confines it inside the guest. The guest agent stands outside the environment, and the VM is the wall around both.
+Each tenant process enters it as uid and gid 1000, then starts its program ([entering](../../rustd/crates/guest/afg_entry/src/confine/inner/enter.rs)). Nothing further confines it inside the guest. The guest agent stands outside the environment, and the VM is the wall around both.
 
 A process is born into the inner process namespace because the thread that forks it was readied first. Once the fork is done, the guest agent puts that thread back. A thread readied that way can start no thread of its own process ([entry](../../rustd/crates/guest/afg_agent/src/server/launch/inner.rs)).
 

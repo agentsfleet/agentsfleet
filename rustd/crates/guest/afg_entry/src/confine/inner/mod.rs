@@ -40,7 +40,7 @@ use rustix::fs::{Gid, Uid};
 use rustix::process::{PidfdFlags, Signal, WaitId, WaitIdOptions};
 use rustix::thread::ThreadNameSpaceType;
 
-use crate::error::{Result, unusable};
+use crate::confine::error::{Result, unusable};
 
 mod enter;
 mod files;

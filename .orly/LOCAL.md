@@ -115,12 +115,12 @@ repository:
   `runner/` only in a dev table (Indy, Nov 27, 2026). `e2e/` holds
   test-only crates that may depend on every layer: `af_e2e` drives the runner
   against `agentsfleetd`. Shared and `e2e/` crates are `af_*`, daemon-only
-  `afd_*`, runner-only `afr_*`, guest-only `afg_*`. A layer's binary sits in
-  `main/` (`daemon/main` is `agentsfleetd`, `runner/main` is
-  `agentsfleet_runner`, `guest/main` is `agentsfleet_guest`, the
-  `agentsfleet-guest` binary built only into the guest's `guest.cpio`); every
-  other folder is its crate's name. `af_e2e/tests/layers.rs` enforces these
-  rules from the manifests.
+  `afd_*`, runner-only `afr_*`, guest-only `afg_*`. The daemon's and the
+  runner's binary sits in `main/` (`daemon/main` is `agentsfleetd`,
+  `runner/main` is `agentsfleet_runner`). The guest has no `main/`, since
+  `agentsfleet-guest` is a `[[bin]]` of `afg_entry`, built only into the
+  guest's `guest.cpio`. Every other folder is its crate's name.
+  `af_e2e/tests/layers.rs` enforces these rules from the manifests.
   `rustd/guffbolt` is the one crate outside `rustd/crates/`: a standalone
   published crate that depends on no workspace crate, so it packages alone.
 - **Until the first production deploy, nothing is backward compatible.** The
@@ -189,7 +189,7 @@ repository:
   http://127.0.0.1:8222/healthz`; recreate the cluster only through
   `make _ensure-test-infra`.
 - Linux-only code in `afr_engine_firecracker`, `afr_firewall`, `afr_image`,
-  `afr_cgroup`, `afg_confine`, `afg_agent` and `afg_entry` is linted and
+  `afr_cgroup`, `afg_agent` and `afg_entry` is linted and
   tested on Linux; a Codex cloud task provides one.
 - cargo-mutants runs `--in-place` in a throwaway worktree.
 - Pre-commit grades the staged index, so commit whole files.

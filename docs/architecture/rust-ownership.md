@@ -41,7 +41,7 @@ New code calls the owner; it never writes a second copy.
 | Cgroup limits | `afr_cgroup` | the memory each engine adds to its guest's: the monitor's overhead and the write cache |
 | Cgroup v2 file names and the freezer | `af_cgroup` | which files the host's run cgroups and the guest's tenant leaf write; only the guest agent freezes, and only its tenant leaf |
 | The guest agent's link | `af_guest_wire`'s messages, framing and refusals; `afr_guest_client` on the host, `afg_agent` in the guest | no other crate speaks the link, and neither end links the other's crate |
-| The inner environment | `afg_confine`, over `rustix` | the namespaces a tenant process runs in, its entry as the guest user, and the renewal a restore starts from |
+| The inner environment | `afg_entry`'s `confine` module, over `rustix` | the namespaces a tenant process runs in, its entry as the guest user, and the renewal a restore starts from |
 | Available memory | `procfs-core`'s `Meminfo` | the overcommit ratio and the per-microVM reservation |
 | Path-segment and `LIKE` escaping | `af_validate::rules`; `afd_db` | nothing |
 | Approval status words | `afd_api_wire::approval` | nothing |

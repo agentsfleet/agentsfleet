@@ -47,13 +47,13 @@ use af_cgroup::{
 };
 use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
 use afg_agent::{InnerEnvironment, LeafFreezer, Tenant};
-use afg_confine::{DEV_SHM, Namespaced};
 use rustix::fs::{Gid, Uid};
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
 
 use super::tracker::tracker;
 use super::{PeerConnections, host_connection, loopback};
+use crate::confine::{DEV_SHM, Namespaced};
 use crate::error::Result;
 
 /// The drives, as the guest kernel names them in the order they are attached.

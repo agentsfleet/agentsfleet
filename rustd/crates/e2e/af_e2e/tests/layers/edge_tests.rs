@@ -129,12 +129,13 @@ fn a_crate_in_the_wrong_folder_is_named() {
     assert_eq!(
         folders(&workspace),
         [
-            "af_bin (crates/protocol/main): main/ holds the runner's, the guest's or the daemon's binary",
+            "af_bin (crates/protocol/main): main/ holds the runner's or the daemon's binary",
             "af_w (tools/af_w): sits in no layer folder under crates/",
             "afd_x (crates/runner/afd_x): the prefix is not the layer's",
             "afd_z (crates/daemon/afd_y): the folder is not the crate's name",
             "afg_r (crates/runner/afg_r): the prefix is not the layer's",
             "afr_g (crates/guest/afr_g): the prefix is not the layer's",
+            "agentsfleet_guest (crates/guest/main): main/ holds the runner's or the daemon's binary",
         ]
     );
 }

@@ -18,7 +18,7 @@ af_core::error_shell!(
     pub struct Error(ErrorKind);
 );
 
-/// Every way this crate fails.
+/// Every way an inner environment fails.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ErrorKind {
     /// A filesystem or process call failed.
@@ -47,7 +47,7 @@ pub(crate) enum ErrorKind {
     },
 }
 
-/// The one alias every signature in this crate spells.
+/// The one alias every signature in this module spells.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Error {

@@ -23,7 +23,7 @@ use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_change};
 use rustix::process::{Pid, PidfdFlags, WaitId, WaitIdOptions, WaitOptions};
 use rustix::thread::{ThreadNameSpaceType, UnshareFlags};
 
-use crate::error::{Result, unusable};
+use crate::confine::error::{Result, unusable};
 
 /// Why an init that ended before it said it was ready is refused.
 const DETAIL_UNBUILT: &str = "the inner environment's init ended before it was ready";
