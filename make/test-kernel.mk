@@ -49,7 +49,7 @@ test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-
 	@$(_RUSTD_NEED_CARGO)
 	@cd $(RUSTD_DIR) && cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture
 	@echo "→ [rustd] Running the suites that start a runner on this KVM host..."; \
-	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored $(KVM_E2E_FILTER))
+	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored $(KVM_E2E_FILTER))
 
 # The kernel lane under coverage, so the Linux-only lines it reaches count, then
 # the suites that start a runner (test-integration-kvm), which need the same
