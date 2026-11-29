@@ -283,3 +283,27 @@ fn test_a_removal_after_a_refused_refill_reads_its_own_answer() {
         );
     }
 }
+
+/// A scope dropped without its removal, as a boot cancelled midway drops
+/// one, removes its table through the socket that owns it and frees its
+/// slot: the table persists past that socket only for a runner that dies.
+/// A table that will not go keeps the slot held.
+#[test]
+fn a_scope_dropped_unreleased_removes_its_table_and_frees_its_slot() {
+    let capture = Capture::install();
+    let kernel = Fake::default();
+    let stuck = Fake::default().refusing(Protocol::Netfilter, DELTABLE, libc::EPERM);
+
+    drop(Scope::build(&kernel, namespace().as_fd(), &allowlist()).unwrap());
+    let slot = slot_in(&capture, "egress_scope_built");
+    let freed = Claim::exactly(kernel.slots(), slot).is_some();
+    drop(Scope::build(&stuck, namespace().as_fd(), &allowlist()).unwrap());
+    let held = slot_in(&capture, "egress_scope_dropped");
+
+    assert_eq!(kernel.seen_on(Protocol::Netfilter).last(), Some(&DELTABLE));
+    assert!(freed, "the slot is free again");
+    assert!(
+        Claim::exactly(stuck.slots(), held).is_none(),
+        "a table that would not go keeps its slot"
+    );
+}

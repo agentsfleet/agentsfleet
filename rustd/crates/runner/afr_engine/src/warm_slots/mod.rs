@@ -144,7 +144,11 @@ impl Engine for WarmSlots {
 
     async fn prepare(&self, spec: SandboxSpec<'_>) -> Result<Box<dyn Sandbox>> {
         let started = Instant::now();
-        let warm = if *spec.granted.limits() == self.limits {
+        // A slot is built to what the engine grants its limits, which an
+        // engine rounds up to whole cores and pages, so a run is matched
+        // against that grant, never the limits asked for.
+        let slot_grant = self.inner.grant(self.limits);
+        let warm = if slot_grant.is_ok_and(|slot| slot.limits() == spec.granted.limits()) {
             self.claim(spec.egress.network.kind()).await
         } else {
             None

@@ -20,6 +20,7 @@ use crate::network::Network;
 mod ahead;
 mod guest;
 mod restore;
+mod volume;
 
 /// The disk a test's sandbox was granted.
 const DISK: u64 = 1 << 20;
@@ -61,7 +62,8 @@ async fn test_a_restore_lands_what_the_take_saved_and_nothing_after() {
     guest.put("src", Node::Directory);
     guest.put("src/run.sh", file(b"#!/bin/sh\n", true));
     guest.put("src/notes", file(b"notes", false));
-    guest.put("src/again", Node::SecondName("src/notes".to_owned()));
+    // After the first name, as a walk packs it.
+    guest.put("src/notes-again", Node::SecondName("src/notes".to_owned()));
     guest.put("latest", Node::Symlink("src/notes".to_owned()));
     let saved = guest.held().nodes.clone();
 
@@ -72,7 +74,7 @@ async fn test_a_restore_lands_what_the_take_saved_and_nothing_after() {
 
     let held = guest.held();
     let mut expected = saved;
-    expected.insert("src/again".to_owned(), file(b"notes", false));
+    expected.insert("src/notes-again".to_owned(), file(b"notes", false));
     assert_eq!(held.nodes, expected);
     assert_eq!((held.frozen, held.thawed, held.renewed), (1, 1, 1));
     assert_eq!(held.released, [Some(snapshot.id().to_string())]);

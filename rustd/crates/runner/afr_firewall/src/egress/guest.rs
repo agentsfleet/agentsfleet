@@ -74,21 +74,27 @@ impl GuestNamespace {
             // process relies on changes. The bind below outlives the thread.
             unsafe { rustix::thread::unshare_unsafe(UnshareFlags::NEWNET) }
                 .map_err(io::Error::from)?;
+            // Held before the bind, so no step after it can fail and leave a
+            // namespace bound that no value here holds to remove.
+            let held = File::open(THREAD_NAMESPACE)?;
             fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .mode(NAMESPACE_MODE)
                 .open(path)?;
-            rustix::mount::mount_bind(THREAD_NAMESPACE, path).map_err(io::Error::from)
+            rustix::mount::mount_bind(THREAD_NAMESPACE, path).map_err(io::Error::from)?;
+            Ok::<_, io::Error>(held)
         });
-        if let Err(refused) = bound {
-            let _absent = fs::remove_file(path);
-            return Err(refused.into());
+        match bound {
+            Ok(file) => Ok(Self {
+                path: path.to_owned(),
+                file,
+            }),
+            Err(refused) => {
+                let _absent = fs::remove_file(path);
+                Err(refused.into())
+            }
         }
-        Ok(Self {
-            path: path.to_owned(),
-            file: File::open(path)?,
-        })
     }
 
     /// Where it is bound: what the jailer's `--netns` names.

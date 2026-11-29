@@ -135,6 +135,9 @@ pub(super) struct Counting {
     pub(super) built: Mutex<Vec<NetworkKind>>,
     /// The plans each sandbox it starts is held to after its build.
     pub(super) plans: Arc<Plans>,
+    /// The processor share it grants in steps of, in thousandths of a core,
+    /// rounding up; none grants the share asked.
+    pub(super) cpu_step: Option<u32>,
 }
 
 /// The plans the sandboxes of one engine were held to after their builds.
@@ -153,7 +156,13 @@ impl Engine for Counting {
     }
 
     fn grant(&self, limits: Limits) -> Result<Granted> {
-        CAPABILITIES.grant(limits)
+        let cpu_millis = self.cpu_step.map_or(limits.cpu_millis, |step| {
+            limits.cpu_millis.div_ceil(step) * step
+        });
+        CAPABILITIES.grant(Limits {
+            cpu_millis,
+            ..limits
+        })
     }
 
     fn admission_bound(&self) -> Option<crate::AdmissionBound> {
@@ -200,11 +209,12 @@ impl Engine for Counting {
 
 /// A pool of `slots` over `inner`, assigned the isolated network.
 pub(super) fn isolated(inner: &Arc<Counting>, slots: usize) -> WarmSlots {
-    let pool = WarmSlots::start(
-        Arc::clone(inner) as Arc<dyn Engine>,
-        slots,
-        Limits::default(),
-    );
+    isolated_with(inner, slots, Limits::default())
+}
+
+/// [`isolated`], its slots built to `limits`.
+pub(super) fn isolated_with(inner: &Arc<Counting>, slots: usize, limits: Limits) -> WarmSlots {
+    let pool = WarmSlots::start(Arc::clone(inner) as Arc<dyn Engine>, slots, limits);
     pool.network_assigned(NetworkKind::Isolated);
     pool
 }

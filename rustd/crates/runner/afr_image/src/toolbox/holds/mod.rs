@@ -288,3 +288,5 @@ impl<M: Mounter> Drop for MountedToolboxes<M> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unmount_tests;

@@ -2,6 +2,7 @@
 //! chunk per frame.
 
 use std::borrow::Cow;
+use std::io;
 
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -12,9 +13,15 @@ use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
     ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
     METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP, QuiesceWalkParams,
-    QuiesceWalked, TransferOpened, TransferParams, transfer_chunk_bytes,
+    METHOD_IMPORT_WRITE, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP,
+    QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, TransferOpened, TransferParams,
+    transfer_chunk_bytes,
 };
+
+/// Why an export's chunk is not one a stream ends or goes on with: an empty
+/// chunk that is not the last moves the offset nowhere, and asking again
+/// would ask for it again.
+const EMPTY_CHUNK: &str = "the guest agent answered an empty chunk before the export's end";
 
 impl Client {
     /// The most of a tree one frame of this link carries.
@@ -89,7 +96,8 @@ impl Client {
     }
 
     /// Walks the workspace for a save's quiesce and copies the export of what
-    /// changed into `into`.
+    /// changed into `into`. An export that fails releases the quiesce, as
+    /// committing nothing, so the guest agent keeps no identities for it.
     pub(super) async fn walk_quiesce(
         &self,
         parent: Option<&str>,
@@ -99,12 +107,20 @@ impl Client {
             parent: parent.map(str::to_owned),
         };
         let walked: QuiesceWalked = self.fetch(METHOD_QUIESCE_WALK, &walk).await?;
-        self.read_export(walked.transfer_id, into).await?;
+        if let Err(failure) = self.read_export(walked.transfer_id, into).await {
+            let release = QuiesceReleaseParams {
+                quiesce: walked.quiesce,
+                generation: None,
+            };
+            // The caller already has the failure that ended the save.
+            let _released = self.order(METHOD_QUIESCE_RELEASE, &release).await;
+            return Err(failure);
+        }
         Ok(walked)
     }
 
     /// Copies export `transfer_id` into `into` a chunk at a time, until the
-    /// guest agent says it ended.
+    /// guest agent says it ended; an empty chunk before the end is refused.
     async fn read_export(
         &self,
         transfer_id: u64,
@@ -117,6 +133,10 @@ impl Client {
                 offset,
             };
             let ExportChunk { data, end } = self.fetch(METHOD_EXPORT_READ, &read).await?;
+            if data.is_empty() && !end {
+                self.give_up(transfer_id).await;
+                return Err(io::Error::new(io::ErrorKind::InvalidData, EMPTY_CHUNK).into());
+            }
             if let Err(failure) = into.write_all(&data).await {
                 if !end {
                     self.give_up(transfer_id).await;

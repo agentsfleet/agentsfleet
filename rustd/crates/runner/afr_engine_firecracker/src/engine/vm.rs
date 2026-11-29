@@ -5,13 +5,15 @@ use std::fs;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use af_core::id::Uuid7;
 use af_guest_wire::Ending;
 use afr_engine::error::egress_refused;
 use afr_engine::{
     Allowlist, EgressEnforcer, EgressPlan, EgressRefusal, Environment, Generation, Granted, Killed,
-    Network, ParkMode, Parked, Quiescence, Result, Sandbox, SandboxState, Snapshots, enforce,
+    Limits, Network, ParkMode, Parked, Quiescence, Result, Sandbox, SandboxState, Snapshots,
+    enforce,
 };
 use afr_guest_client::{Client, GuestAgent, Spawn};
 use rustix::io::Errno;
@@ -23,12 +25,15 @@ use super::build::boot;
 use super::parts::Parts;
 use super::{Kept, Plan, Reach, Shared, lost};
 use crate::capabilities::CAPABILITIES;
+use crate::config::FirecrackerTuning;
 
 /// What flushes the guest's page cache to its drives before a stop: with the
 /// workspace drive on `Writeback`, a synced write survives the monitor's end.
 const SYNC: &str = "sync";
 /// Why a park whose guest would not sync refuses.
 const UNSYNCED: &str = "the guest's sync did not end cleanly";
+/// Why a park whose guest's sync outran its deadline refuses.
+const UNSYNCED_IN_TIME: &str = "the guest's sync outran the time its writes could take";
 
 /// One running microVM and the connection to its guest agent.
 #[derive(Debug)]
@@ -86,13 +91,42 @@ impl Vm {
         kept
     }
 
-    /// Flushes the guest's writes to its drives through its guest agent.
+    /// Flushes the guest's writes to its drives through its guest agent,
+    /// within the time those writes can take.
     async fn sync(&self) -> Result<()> {
-        let process = self.client.spawn(&Spawn::program(SYNC)).await?;
-        match process.ended(|_stream, _bytes| {}).await {
-            Some(Ending::Exited(0)) => Ok(()),
-            _unsynced => Err(afr_engine::error::unconfined(UNSYNCED)),
-        }
+        let tuning = &self.shared.config.tuning;
+        synced(
+            &self.client,
+            sync_deadline(self.kept.granted.limits(), tuning),
+        )
+        .await
+    }
+}
+
+/// How long a guest's sync may run. Every write it flushes is a dirty page
+/// held in the guest's memory, and the workspace drive's rate limiter lets
+/// through at most `io_bytes_per_second`, so the flush takes at most its
+/// memory over that rate; the guest agent's round trip is held to the ready
+/// timeout, as a boot's is.
+pub(super) fn sync_deadline(granted: &Limits, tuning: &FirecrackerTuning) -> Duration {
+    let flush = granted
+        .memory_bytes
+        .div_ceil(tuning.io_bytes_per_second.max(1));
+    Duration::from_secs(flush).saturating_add(tuning.ready_timeout)
+}
+
+/// Runs the guest's `sync` through `client`; refused when it fails or runs
+/// past `within`, the tenant process it started left to the monitor's end.
+pub(super) async fn synced(client: &Client, within: Duration) -> Result<()> {
+    let sync = async {
+        let process = client.spawn(&Spawn::program(SYNC)).await?;
+        Ok::<_, afr_engine::Error>(process.ended(|_stream, _bytes| {}).await)
+    };
+    match tokio::time::timeout(within, sync).await {
+        Ok(Ok(Some(Ending::Exited(0)))) => Ok(()),
+        Ok(Ok(_unsynced)) => Err(afr_engine::error::unconfined(UNSYNCED)),
+        Ok(Err(failure)) => Err(failure),
+        Err(_outran) => Err(afr_engine::error::unconfined(UNSYNCED_IN_TIME)),
     }
 }
 

@@ -36,6 +36,8 @@ pub(super) struct Held {
     pub(super) nodes: BTreeMap<String, Node>,
     pub(super) frozen: u32,
     pub(super) thawed: u32,
+    /// The thaws it refused.
+    pub(super) thaws_refused: u32,
     pub(super) renewed: u32,
     /// The parent each walk was asked against.
     pub(super) walked: Vec<Option<String>>,
@@ -56,6 +58,8 @@ pub(super) enum Fault {
     FreezeFails,
     /// The freeze fails, and so does the thaw after it.
     Stuck,
+    /// The first thaw fails; every later one works.
+    ThawFailsOnce,
     /// The release fails after the guest agent recorded it.
     ReleaseFails,
     /// It has no tenant leaf, and no tenant runs.
@@ -163,17 +167,24 @@ impl GuestAgent for Guest {
         match self.fault {
             Fault::NoLeaf | Fault::NoLeafBusy => return Err(af_guest_wire::error::no_tenant_leaf()),
             Fault::FreezeFails | Fault::Stuck => return Err(refused()),
-            Fault::None | Fault::ReleaseFails | Fault::Crowded => {}
+            Fault::None | Fault::ReleaseFails | Fault::Crowded | Fault::ThawFailsOnce => {}
         }
         self.held().frozen += 1;
         Ok(())
     }
 
     async fn thaw_tenant(&self) -> af_guest_wire::Result<()> {
-        if self.fault == Fault::Stuck {
+        let held = &mut *self.held();
+        let refuses = match self.fault {
+            Fault::Stuck => true,
+            Fault::ThawFailsOnce => held.thaws_refused == 0,
+            _thaws => false,
+        };
+        if refuses {
+            held.thaws_refused += 1;
             return Err(refused());
         }
-        self.held().thawed += 1;
+        held.thawed += 1;
         Ok(())
     }
 

@@ -2,6 +2,7 @@
 //! ones, writes its pages and commits; every refusal leaves no committed head.
 
 use super::*;
+use crate::client::Verb;
 use crate::recovery::ChangeSource;
 use af_wire::run::{TurnCheckpointPlan, TurnResume};
 use afr_agent::TurnSnapshot;
@@ -31,12 +32,14 @@ pub(super) enum Fault {
     WrongCommit,
     /// The commit acknowledges another generation than the one allocated.
     ChangedCommit,
+    /// The commit is recorded, and its reply lost.
+    LostCommitReply,
 }
 
 /// What the native owner saw of the captures it served.
 pub(super) struct Remote {
     objects: Vec<CheckpointObject>,
-    fault: Option<Fault>,
+    pub(super) fault: Option<Fault>,
     plan: Option<TurnCheckpointPlan>,
     pages: Vec<CheckpointPage>,
     pub(super) head: Option<TurnResume>,
@@ -105,7 +108,7 @@ impl Remote {
 
     pub(super) fn respond(&mut self, request: TurnCheckpointCommand) -> Result<Response> {
         match request.action {
-            Action::Begin(begin) => Ok(self.begin(begin)),
+            Action::Begin(begin) => self.begin(begin),
             Action::Objects(TurnCheckpointObjects { objects, .. }) => objects
                 .iter()
                 .enumerate()
@@ -174,6 +177,9 @@ impl Remote {
                 // a later save of the same bytes reuses it.
                 self.uploaded = true;
                 self.head = Some(saved.clone());
+                if self.fault == Some(Fault::LostCommitReply) {
+                    return Err(error::unavailable(Verb::TurnCheckpoint, 503));
+                }
                 Ok(Response::Committed(Box::new(saved)))
             }
             Action::PinRenew(TurnCheckpointPinRenew {
@@ -196,9 +202,17 @@ impl Remote {
             .ok_or_else(|| error::config("the capture named a chunk this fixture does not hold"))
     }
 
-    fn begin(&mut self, begin: af_wire::run::TurnCheckpointBegin) -> Response {
+    fn begin(&mut self, begin: af_wire::run::TurnCheckpointBegin) -> Result<Response> {
         if self.fault == Some(Fault::WrongBegin) {
-            return Response::Abandoned;
+            return Ok(Response::Abandoned);
+        }
+        // As the owner refuses it: a delta names the head it expects.
+        if begin.parent.is_some() && begin.parent != begin.expected_head {
+            return Err(error::refused(
+                Verb::TurnCheckpoint,
+                409,
+                Some(af_core::error_code::RUN_CHECKPOINT_CONFLICT),
+            ));
         }
         let generation = self.head.as_ref().map_or(1, |head| head.generation + 1);
         let pages = if self.fault == Some(Fault::ShortPlan) {
@@ -232,7 +246,7 @@ impl Remote {
         };
         self.pin = Some(plan.pin.clone());
         self.plan = Some(plan.clone());
-        Response::Begun(Box::new(plan))
+        Ok(Response::Begun(Box::new(plan)))
     }
 }
 

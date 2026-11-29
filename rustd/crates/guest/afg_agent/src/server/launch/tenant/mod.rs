@@ -18,14 +18,17 @@
 //! [`LeafFreezer`] over it with the three descriptors, and the guest agent,
 //! outside the leaf, freezes every tenant process — a detached one too, as
 //! the leaf holds whatever a placed process forks — while it keeps answering.
+//! A process placed in a frozen leaf stops before it execs, and the spawn
+//! waiting on it would hold the guest agent's one runtime thread, so no spawn
+//! is placed until the leaf is thawed ([`Hold`]).
 
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt as _;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use af_core::error_code;
 use rustix::fs::OFlags;
@@ -45,31 +48,6 @@ const PIDS_REFUSED: &str = "max";
 const EVENTS_MAX_BYTES: usize = 256;
 /// A `memory.events` read failed, so a kill reads as the ending reported.
 const EVENT_EVENTS_UNREAD: &str = "agent_memory_events_unread";
-/// A failed freeze could not be thawed either.
-const EVENT_UNTHAWED: &str = "agent_tenant_unthawed";
-
-/// The state a freeze reaches, and a thaw.
-const FROZEN: &str = "frozen";
-const THAWED: &str = "thawed";
-
-/// The cgroup freezer over the tenant leaf, handed in by the guest that made it.
-///
-/// It stops every process in the leaf where it stands and lets them run on;
-/// both block until the kernel reports the leaf settled.
-pub trait LeafFreezer: Send + Sync + fmt::Debug {
-    /// Returns once every process in the leaf is stopped.
-    ///
-    /// # Errors
-    /// The kernel refused the request, or the leaf did not settle.
-    fn freeze(&self) -> io::Result<()>;
-
-    /// Returns once no process in the leaf is stopped.
-    ///
-    /// # Errors
-    /// As [`LeafFreezer::freeze`].
-    fn thaw(&self) -> io::Result<()>;
-}
-
 /// Where the processes a session starts are placed.
 pub(crate) trait Placement: Send + Sync + fmt::Debug {
     /// Refuses, before anything is started, when no process could be placed.
@@ -95,6 +73,11 @@ pub(crate) trait Placement: Send + Sync + fmt::Debug {
     /// # Errors
     /// The count could not be read.
     fn pids_refused(&self) -> io::Result<u64>;
+
+    /// Whether a process placed here now could stop before it execs.
+    fn hold(&self) -> Hold {
+        Hold::Thawed
+    }
 
     /// Stops every process placed here, and every one they forked; a freeze
     /// that fails is thawed before it is answered, so it holds nothing. A
@@ -154,6 +137,9 @@ pub struct Tenant {
     seen: AtomicU64,
     /// The freezer over the leaf.
     freezer: Arc<dyn LeafFreezer>,
+    /// Set before a freeze is asked, so a freeze that half settled counts,
+    /// and thawed only once a thaw succeeds.
+    hold: Mutex<Hold>,
 }
 
 impl Tenant {
@@ -193,12 +179,19 @@ impl Tenant {
             pids_events,
             seen: AtomicU64::new(seen),
             freezer,
+            hold: Mutex::new(Hold::Thawed),
         })
     }
 }
 
 impl Placement for Tenant {
+    /// Refuses while the leaf may hold a process stopped: one placed now
+    /// would stop before it execs.
     fn check(&self) -> Result<()> {
+        if self.hold() != Hold::Thawed {
+            let held = io::Error::from(io::ErrorKind::ResourceBusy);
+            return Err(error::tenant_unfrozen(freezing::THAWED)(held));
+        }
         writable(&self.procs).map_err(error::tenant_unavailable)
     }
 
@@ -233,18 +226,16 @@ impl Placement for Tenant {
         count(&self.pids_events, PIDS_REFUSED)
     }
 
+    fn hold(&self) -> Hold {
+        self.hold_now()
+    }
+
     fn freeze(&self) -> Result<()> {
-        self.freezer.freeze().map_err(|failure| {
-            // A freeze that did not settle may still hold some of the leaf.
-            if let Err(stuck) = self.freezer.thaw() {
-                unthawed(&stuck);
-            }
-            error::tenant_unfrozen(FROZEN)(failure)
-        })
+        self.freeze_leaf()
     }
 
     fn thaw(&self) -> Result<()> {
-        self.freezer.thaw().map_err(error::tenant_unfrozen(THAWED))
+        self.thaw_leaf()
     }
 }
 
@@ -254,15 +245,6 @@ fn unread(failure: &io::Error) {
     let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
     let reason = failure.to_string();
     let event = EVENT_EVENTS_UNREAD;
-    tracing::warn!(error_code, reason, event);
-}
-
-/// Logs a thaw that failed after a failed freeze: the leaf may still hold
-/// some tenant processes, and the next thaw is what frees them.
-fn unthawed(failure: &io::Error) {
-    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    let reason = failure.to_string();
-    let event = EVENT_UNTHAWED;
     tracing::warn!(error_code, reason, event);
 }
 
@@ -319,6 +301,11 @@ fn event_count(events: &[u8], key: &str) -> Option<u64> {
         .lines()
         .find_map(|line| line.strip_prefix(key)?.strip_prefix(' ')?.parse().ok())
 }
+
+mod freezing;
+
+pub(crate) use self::freezing::Hold;
+pub use self::freezing::LeafFreezer;
 
 #[cfg(test)]
 pub(super) mod freeze_tests;

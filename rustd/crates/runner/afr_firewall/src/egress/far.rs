@@ -67,17 +67,17 @@ pub fn objects() -> Result<Vec<String>> {
 }
 
 /// Leaves slot `index`'s table and link in the host's namespace, held by no
-/// scope, as a run killed mid-run leaves them.
+/// scope, as a runner killed mid-run leaves them.
 ///
 /// # Errors
 /// No such slot, or the kernel refused.
 pub fn leave(index: u8) -> Result<()> {
     let slot = Slot::new(index)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, NO_SUCH_SLOT))?;
-    // Unowned, as a runner built before tables were owned leaves it: an owned
-    // table goes with the socket that made it.
+    // Built as a scope builds it, through a socket that closes at once, as a
+    // dead runner's does: the table stays in force with no owner.
     Host.netfilter()?
-        .acknowledged(rules::install_unowned(slot, &[]))?;
+        .acknowledged(rules::install_held(slot, &[], rules::Policy::LISTED))?;
     // Both ends in the host's namespace, so the pair outlives every process.
     let own = fs::File::open(OWN_NAMESPACE)?;
     link::join(&mut Host.route()?, slot, own.as_fd())?;

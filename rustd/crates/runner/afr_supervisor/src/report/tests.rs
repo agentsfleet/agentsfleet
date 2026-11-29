@@ -96,8 +96,8 @@ fn a_fleet_failure_inside_a_finished_run_reports_its_class() {
     assert_eq!(report.telemetry.time_to_first_token_ms, 0);
 }
 
-/// Dimension 1.2: a run that asked the person reports `waiting` with its
-/// question, not a failure.
+/// A run that asked the person reports `waiting` with its question, not a
+/// failure.
 #[test]
 fn a_waiting_run_reports_waiting() {
     let run = payload(RUN_ID, FLEET_ID);

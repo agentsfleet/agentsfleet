@@ -2,8 +2,11 @@
 //! allowlist, and the veth pair joining its namespace to the host.
 //!
 //! The table is owned by the netfilter socket that built it ([`rules`]), so
-//! the scope keeps that socket for its whole life: its removal goes through
-//! it, and if the runner dies first, closing it removes the table.
+//! the scope keeps that socket for its whole life and its removal goes
+//! through it. A scope dropped without its removal, as a boot cancelled
+//! midway drops one, removes its table through that socket as it drops. If
+//! the runner dies first, the table stays in force, owned by no socket,
+//! until the next runner's boot sweep removes it.
 
 use std::borrow::BorrowMut;
 use std::io;
@@ -27,11 +30,15 @@ const EVENT_BUILT: &str = "egress_scope_built";
 const EVENT_REFUSED: &str = "egress_scope_refused";
 const EVENT_LEFT: &str = "egress_scope_left";
 const EVENT_REFILLED: &str = "egress_scope_refilled";
+const EVENT_DROPPED: &str = "egress_scope_dropped";
 
-/// A built scope; [`Scope::remove`] is its one release.
+/// A built scope; [`Scope::remove`] is its one release, and dropping it
+/// unreleased removes its table.
 #[derive(Debug)]
-pub(crate) struct Scope<W = Socket> {
-    claim: Claim,
+pub(crate) struct Scope<W: Wire = Socket> {
+    slot: Slot,
+    /// The slot's hold, until the scope is released.
+    claim: Option<Claim>,
     /// The socket that owns the scope's table.
     netfilter: Netlink<W>,
 }
@@ -75,7 +82,11 @@ impl<W: Wire> Scope<W> {
             .netfilter()
             .map_err(netlink(Step::OpenNetfilter))
             .inspect_err(|error| refused(Some(slot), hosts, error))?;
-        let mut scope = Self { claim, netfilter };
+        let mut scope = Self {
+            slot,
+            claim: Some(claim),
+            netfilter,
+        };
         match scope.attach(kernel, netns, allowlist, policy) {
             Ok(()) => {
                 let slot = slot.index();
@@ -99,7 +110,7 @@ impl<W: Wire> Scope<W> {
         allowlist: &Allowlist,
         policy: Policy,
     ) -> Result<()> {
-        let slot = self.claim.slot();
+        let slot = self.slot;
         rules::apply(&mut self.netfilter, slot, allowlist.addresses(), policy)
             .map_err(netlink(Step::InstallRules))?;
         let mut route = kernel.route().map_err(netlink(Step::OpenRoute))?;
@@ -117,7 +128,7 @@ impl<W: Wire> Scope<W> {
     /// # Errors
     /// The kernel refused the swap; the set holds what it held before.
     pub(crate) fn refill(&mut self, allowlist: &Allowlist) -> Result<()> {
-        let slot = self.claim.slot();
+        let slot = self.slot;
         rules::refill(&mut self.netfilter, slot, allowlist.addresses())
             .map_err(netlink(Step::RefillRules))?;
         let (slot, hosts) = (slot.index(), allowlist.hosts());
@@ -133,7 +144,7 @@ impl<W: Wire> Scope<W> {
     /// The kernel refused the socket or the read.
     pub(crate) fn enforced<K: Kernel<Wire = W>>(&self, kernel: &K) -> Result<Vec<Ipv4Addr>> {
         let mut netfilter = kernel.netfilter().map_err(netlink(Step::OpenNetfilter))?;
-        rules::enforced(&mut netfilter, self.claim.slot()).map_err(netlink(Step::ReadRules))
+        rules::enforced(&mut netfilter, self.slot).map_err(netlink(Step::ReadRules))
     }
 
     /// Deletes the link, then the table through the socket that owns it, and
@@ -143,16 +154,37 @@ impl<W: Wire> Scope<W> {
     /// The kernel refused a removal. The slot stays held for this process's
     /// life, so no later scope meets what was left.
     pub(crate) fn remove<K: Kernel<Wire = W>>(mut self, kernel: &K) -> Result<()> {
-        let slot = self.claim.slot();
+        let (slot, claim) = (self.slot, self.claim.take());
         match remove_with(kernel, slot, || Ok(&mut self.netfilter)) {
             Ok(()) => Ok(()),
             Err(error) => {
                 let Logged { error_code, reason } = error.logged();
                 let event = EVENT_LEFT;
                 tracing::warn!(slot = slot.index(), error_code, reason, event);
-                self.claim.abandon();
+                if let Some(claim) = claim {
+                    claim.abandon();
+                }
                 Err(error)
             }
+        }
+    }
+}
+
+impl<W: Wire> Drop for Scope<W> {
+    /// Removes the table of a scope never released, through the socket that
+    /// owns it: it persists past that socket only so a dead runner's tables
+    /// stay in force. Its link goes with the namespace at its other end. A
+    /// table that will not go keeps the slot held for this process's life.
+    fn drop(&mut self) {
+        let Some(claim) = self.claim.take() else {
+            return;
+        };
+        let slot = self.slot;
+        if let Err(error) = rules::remove(&mut self.netfilter, &slot.table()) {
+            let Logged { error_code, reason } = netlink(Step::RemoveRules)(error).logged();
+            let event = EVENT_DROPPED;
+            tracing::warn!(slot = slot.index(), error_code, reason, event);
+            claim.abandon();
         }
     }
 }

@@ -126,3 +126,39 @@ async fn test_a_crossed_or_stale_ref_is_refused_before_any_chunk_is_read() {
     assert_eq!(source.reads(), 0);
     assert_eq!((offering.held().renewed, bare.held().renewed), (0, 0));
 }
+
+/// A saved tree larger than the disk the sandbox was granted is refused
+/// before any chunk is read or the workspace renewed, whether or not the
+/// sandbox offers snapshots: the workspace holds what it held.
+#[tokio::test]
+async fn a_restore_larger_than_the_granted_disk_is_refused() {
+    let (source, snapshot) = saved().await;
+    let (files, spools) = snapshots(&Arc::new(MemoryStore::default()));
+    // One byte short of the five `notes` saved.
+    let offering = Guest {
+        files: Some(files),
+        ..Guest::on_disk(4)
+    };
+    offering.put("stale", file(b"from before", false));
+    let bare = Guest::on_disk(4);
+
+    let mut refusals = Vec::new();
+    for guest in [&offering, &bare] {
+        let refused = restore_workspace(guest, spools.path(), &snapshot, &*source)
+            .await
+            .unwrap_err();
+        let cause = std::error::Error::source(&refused)
+            .and_then(|cause| cause.downcast_ref::<io::Error>())
+            .map(io::Error::kind);
+        refusals.push(cause);
+    }
+
+    assert_eq!(refusals, [Some(io::ErrorKind::FileTooLarge); 2]);
+    assert_eq!(source.reads(), 0);
+    assert_eq!((offering.held().renewed, bare.held().renewed), (0, 0));
+    assert_eq!(
+        offering.held().nodes.get("stale"),
+        Some(&file(b"from before", false))
+    );
+    assert!(bare.held().nodes.is_empty());
+}

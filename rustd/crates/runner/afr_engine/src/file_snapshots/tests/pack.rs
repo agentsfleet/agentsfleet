@@ -3,17 +3,17 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
 )]
 
-use std::collections::BTreeMap;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::Path;
 
-use af_chunk_store::{Change, ChunkSource as _, ChunkStore as _, MemoryStore, Resolved};
-use af_wire::durable_task::{CHECKPOINT_OBJECT_BYTES, CheckpointEntry, CheckpointFile};
+use af_chunk_store::{Change, ChunkSource as _, ChunkStore as _, MemoryStore};
+use af_wire::durable_task::{CHECKPOINT_OBJECT_BYTES, CheckpointEntry};
 use futures_util::StreamExt as _;
 use tar::{Builder, EntryType, Header};
 
-use super::{changes, named, pack, read, relative};
+use super::{changes, named, read, relative};
 use crate::engine::fresh_sandbox_id;
+use crate::file_snapshots::stream;
 
 /// A tar stream of `entries`, each `(name, type, content)`, its names
 /// written raw so a test can name one no builder would.
@@ -131,72 +131,162 @@ async fn test_a_quiesce_no_walk_packs_is_refused() {
     named(None).unwrap_err();
 }
 
-/// The tree a store saved for one executable file, `run`, with a
-/// directory, a link and a removal set beside it.
-async fn saved(store: &MemoryStore) -> BTreeMap<String, CheckpointEntry> {
+/// A second name counts its first's bytes against the room, as the file of
+/// its own it is saved as; one naming a file packed only after it, or no
+/// file, is refused.
+#[test]
+fn a_second_name_counts_against_the_room_and_names_an_earlier_file() {
+    let linked = spooled(&stream(&[
+        ("a", EntryType::Regular, &[1; 9]),
+        ("b", EntryType::Link, b"a"),
+    ]));
+    let early = spooled(&stream(&[
+        ("b", EntryType::Link, b"a"),
+        ("a", EntryType::Regular, &[1; 9]),
+    ]));
+
+    let refused = read(linked.path(), 17, &mut |_change| true).unwrap_err();
+    let fits = read(linked.path(), 18, &mut |_change| true);
+    let before = read(early.path(), u64::MAX, &mut |_change| true).unwrap_err();
+
+    assert_eq!(
+        cause(&refused).map(io::Error::kind),
+        Some(io::ErrorKind::FileTooLarge)
+    );
+    assert!(fits.is_ok(), "{fits:?}");
+    assert_eq!(
+        cause(&before).map(ToString::to_string).as_deref(),
+        Some("a second name links to no file packed before it")
+    );
+}
+
+/// The input and output failure a read ended with.
+fn cause(failure: &crate::Error) -> Option<&io::Error> {
+    std::error::Error::source(failure)?.downcast_ref::<io::Error>()
+}
+
+/// The bytes this thread has read so far, as the kernel counts them.
+#[cfg(target_os = "linux")]
+fn read_by_this_thread() -> u64 {
+    let io = std::fs::read_to_string("/proc/thread-self/io").unwrap();
+    io.lines()
+        .find_map(|line| line.strip_prefix("rchar: "))
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// A thousand second names of a file packed after a thousand directories
+/// read the spool about twice: each name reads the file again from its own
+/// header, never the stream again from its start, which would read it
+/// hundreds of times.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_thousand_hard_links_to_one_file_save_in_linear_time() {
+    let names: Vec<String> = (0..1000).map(|n| format!("n{n}")).collect();
+    let mut entries: Vec<(&str, EntryType, &[u8])> = names
+        .iter()
+        .map(|name| (name.as_str(), EntryType::Directory, &b""[..]))
+        .collect();
+    entries.push(("target", EntryType::Regular, b"x"));
+    let links: Vec<String> = (0..1000).map(|n| format!("l{n}")).collect();
+    entries.extend(
+        links
+            .iter()
+            .map(|link| (link.as_str(), EntryType::Link, &b"target"[..])),
+    );
+    let bytes = stream(&entries);
+    let spool = spooled(&bytes);
+    let mut files = 0;
+
+    let before = read_by_this_thread();
+    read(spool.path(), u64::MAX, &mut |change| {
+        files += usize::from(matches!(change, Change::Entry(CheckpointEntry::File(_))));
+        true
+    })
+    .unwrap();
+    let read_bytes = read_by_this_thread() - before;
+
+    assert_eq!(files, 1001);
+    let spool_bytes = u64::try_from(bytes.len()).unwrap();
+    assert!(
+        read_bytes <= 4 * spool_bytes,
+        "{read_bytes} bytes read for a {spool_bytes}-byte spool"
+    );
+}
+
+/// A sparse file of one mebibyte, its one block of data at its end, as GNU
+/// tar packs one: its header names the block, and only the block follows.
+fn sparse(name: &str) -> (Header, Vec<u8>) {
+    let real = 1 << 20;
+    let data = vec![7; 512];
+    let mut header = Header::new_gnu();
+    header.set_path(name).unwrap();
+    header.set_entry_type(EntryType::GNUSparse);
+    header.set_mode(0o644);
+    header.set_size(512);
+    let gnu = header.as_gnu_mut().unwrap();
+    gnu.set_real_size(real);
+    gnu.sparse[0].set_offset(real - 512);
+    gnu.sparse[0].set_length(512);
+    header.set_cksum();
+    (header, data)
+}
+
+/// A sparse file and a second name of it save as two files of its whole
+/// size, and both restore as such, their one block of data at the end.
+#[tokio::test]
+async fn a_sparse_file_with_a_hard_link_saves_and_restores() {
+    let mut builder = Builder::new(Vec::new());
+    let (header, data) = sparse("a");
+    builder.append(&header, data.as_slice()).unwrap();
+    let mut link = Header::new_gnu();
+    link.set_entry_type(EntryType::Link);
+    link.set_size(0);
+    builder.append_link(&mut link, "b", "a").unwrap();
+    let spool = spooled(&builder.into_inner().unwrap());
+    let store = MemoryStore::default();
     let id = fresh_sandbox_id();
     let mut publication = store.publish(&id, None).await.unwrap();
-    let spool = spooled(&stream(&[("run", EntryType::Regular, b"#!/bin/sh\n")]));
-    for change in read_all(spool.path(), None).unwrap() {
+
+    let seen = read_all(spool.path(), None).unwrap();
+    let sizes: Vec<(String, u64)> = seen
+        .iter()
+        .filter_map(entry)
+        .filter_map(|entry| match entry {
+            CheckpointEntry::File(file) => Some((file.path.clone(), file.size)),
+            _other => None,
+        })
+        .collect();
+    for change in seen {
         publication.add(change).await.unwrap();
     }
     publication.commit().await.unwrap();
-    let mut entries = store.tree(&id).await.unwrap().tree.into_entries();
-    let (d, l, x) = ("d".to_owned(), "l".to_owned(), "x".to_owned());
-    entries.insert(d.clone(), CheckpointEntry::Directory { path: d });
-    let target = "run".to_owned();
-    entries.insert(l.clone(), CheckpointEntry::Symlink { path: l, target });
-    entries.insert(x.clone(), CheckpointEntry::Remove { path: x });
-    entries
-}
-
-/// Each entry `packed` holds, by its path: its type and mode.
-fn landed(packed: &mut std::fs::File) -> BTreeMap<String, (EntryType, u32)> {
-    let mut archive = tar::Archive::new(packed);
-    archive
-        .entries()
-        .unwrap()
-        .map(|entry| {
-            let entry = entry.unwrap();
-            let header = entry.header();
-            let path = entry.path().unwrap().to_string_lossy().into_owned();
-            (path, (header.entry_type(), header.mode().unwrap()))
-        })
-        .collect()
-}
-
-/// A saved tree packs into the stream an import takes: each file's objects
-/// read in order, its executable bit kept, and a removal packing nothing; a
-/// file whose objects fall short of its size is refused.
-#[tokio::test]
-async fn test_a_saved_tree_packs_into_an_import_stream() {
-    let store = MemoryStore::default();
-    let mut entries = saved(&store).await;
+    let tree = store.tree(&id).await.unwrap().tree;
     let spools = tempfile::tempdir().unwrap();
-
-    let mut packed = pack(&Resolved::from(entries.clone()), &store, spools.path())
+    let packed = stream::pack(&tree, &store, spools.path(), 2 << 20)
         .await
         .unwrap();
 
-    let landed = landed(&mut packed);
-    let kinds = ["run", "d", "l"].map(|path| landed.get(path).copied());
     assert_eq!(
-        kinds,
+        sizes,
+        [("a".to_owned(), 1 << 20), ("b".to_owned(), 1 << 20)]
+    );
+    let mut restored = Vec::new();
+    for entry in tar::Archive::new(packed).entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut content = Vec::new();
+        io::Read::read_to_end(&mut entry, &mut content).unwrap();
+        let tail = content.split_off(content.len() - 512);
+        let holes = content.iter().all(|byte| *byte == 0);
+        restored.push((path, content.len() + 512, holes, tail == data));
+    }
+    assert_eq!(
+        restored,
         [
-            Some((EntryType::Regular, 0o755)),
-            Some((EntryType::Directory, 0o755)),
-            Some((EntryType::Symlink, 0o777)),
+            ("a".to_owned(), 1 << 20, true, true),
+            ("b".to_owned(), 1 << 20, true, true)
         ]
     );
-    assert_eq!(landed.len(), 3);
-    let short = CheckpointFile {
-        path: "short".to_owned(),
-        executable: false,
-        size: 9,
-        objects: Vec::new(),
-    };
-    entries.insert("short".to_owned(), CheckpointEntry::File(short));
-    pack(&Resolved::from(entries), &store, spools.path())
-        .await
-        .unwrap_err();
 }

@@ -1,5 +1,5 @@
 //! A write through a shared mapping, on a real microVM, is saved by the next
-//! quiesce (Dimension 3.4), whichever way the tenant holds the file.
+//! quiesce, whichever way the tenant holds the file.
 //!
 //! The tenant writes a page through `MAP_SHARED` before one quiesce and writes
 //! the same page again after it. A page still dirty would take no fault on

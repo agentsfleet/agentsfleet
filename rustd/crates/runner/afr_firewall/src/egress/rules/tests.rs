@@ -175,19 +175,33 @@ fn test_the_table_is_built_in_one_batch() {
     );
 }
 
-/// An empty allowlist builds the table and set with nothing in the set: the
-/// sandbox reaches nothing, and the kernel is never sent an empty element list.
 /// The table asks to be owned by the socket that builds it, so no other
-/// process may delete or flush it and it goes when that socket closes.
+/// process may delete or flush it, and to persist past that socket, so a
+/// runner that dies leaves it in force.
 #[test]
 fn test_the_table_is_owned_by_its_builder() {
     let inners = read_back(install(Slot::new(4).unwrap(), &[]));
 
-    let owned = tables(&inners).iter().any(|message| {
-        matches!(message, NfTablesMessage::NewTable(table)
-            if table.attributes.contains(&TableAttribute::Flags(TableFlags::Owner)))
-    });
-    assert!(owned, "the new table carries NFT_TABLE_F_OWNER");
+    let flags: Vec<&TableFlags> = tables(&inners)
+        .iter()
+        .filter_map(|message| match message {
+            NfTablesMessage::NewTable(table) => {
+                table
+                    .attributes
+                    .iter()
+                    .find_map(|attribute| match attribute {
+                        TableAttribute::Flags(flags) => Some(flags),
+                        _other => None,
+                    })
+            }
+            _other => None,
+        })
+        .collect();
+    assert_eq!(
+        flags,
+        [&(TableFlags::Owner | TableFlags::Persisent)],
+        "NFT_TABLE_F_OWNER and NFT_TABLE_F_PERSIST"
+    );
 }
 
 #[test]

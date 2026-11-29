@@ -18,9 +18,12 @@
 //! all, so a slot never has half its rules.
 //!
 //! The table is owned by the socket that built it (`NFT_TABLE_F_OWNER`): no
-//! other socket may change or delete it, a `nft flush ruleset` on the host
-//! passes it by, and the kernel removes it when that socket closes, a crashed
-//! runner's included. [`super::Scope`] keeps the socket for the scope's life.
+//! other socket may change or delete it, and a `nft flush ruleset` on the
+//! host passes it by. It persists past that socket (`NFT_TABLE_F_PERSIST`,
+//! Linux 6.9): a runner that dies leaves its tables holding every monitor it
+//! started, which outlive it until systemd ends them, and the kernel only
+//! drops their owner, so the next runner's boot sweep removes them.
+//! [`super::Scope`] keeps the socket for the scope's life.
 
 use std::io;
 use std::net::Ipv4Addr;
@@ -114,35 +117,24 @@ pub(crate) const RESERVED: [(Ipv4Addr, u8); 9] = [
     (Ipv4Addr::new(224, 0, 0, 0), 3),
 ];
 
+/// What every slot's table is: owned by the socket that builds it, and kept
+/// in force once that socket closes.
+const SLOT_TABLE: TableFlags = TableFlags::Owner.union(TableFlags::Persisent);
+
 /// The batch that builds `slot`'s table, set and chains, admitting `addresses`,
-/// owned by the socket that sends it, as a shared-kernel sandbox's is.
+/// as a shared-kernel sandbox's is.
 #[cfg(test)]
 pub(super) fn install(slot: Slot, addresses: &[Ipv4Addr]) -> Vec<Message> {
-    install_flagged(slot, addresses, TableFlags::Owner, Policy::LISTED)
+    install_held(slot, addresses, Policy::LISTED)
 }
 
 /// The batch that builds `slot`'s table, set and chains under `policy`,
-/// admitting `addresses`, owned by the socket that sends it.
+/// admitting `addresses`, owned by the socket that sends it and kept in force
+/// after it closes.
 pub(super) fn install_held(slot: Slot, addresses: &[Ipv4Addr], policy: Policy) -> Vec<Message> {
-    install_flagged(slot, addresses, TableFlags::Owner, policy)
-}
-
-/// [`install`] with no owner, so the table outlives the socket that sent it:
-/// the leftover a runner built before tables were owned leaves behind.
-#[cfg(feature = "test-util")]
-pub(super) fn install_unowned(slot: Slot, addresses: &[Ipv4Addr]) -> Vec<Message> {
-    install_flagged(slot, addresses, TableFlags::empty(), Policy::LISTED)
-}
-
-fn install_flagged(
-    slot: Slot,
-    addresses: &[Ipv4Addr],
-    flags: TableFlags,
-    policy: Policy,
-) -> Vec<Message> {
     let table = slot.table();
     let link = slot.link();
-    let mut messages = vec![new_table(&table, flags), new_set(&table)];
+    let mut messages = vec![new_table(&table, SLOT_TABLE), new_set(&table)];
     messages.extend(slot_chains(&table));
     if !addresses.is_empty() {
         messages.push(elements(&table, addresses));

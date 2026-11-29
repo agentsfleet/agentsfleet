@@ -20,7 +20,7 @@ use std::path::Path;
 use af_chunk_store::{ChunkSource, Resolved};
 use afr_guest_client::GuestAgent;
 
-use super::{WHOLE, pack};
+use super::{WHOLE, stream};
 use crate::engine::{Sandbox, SnapshotRef};
 use crate::error::{Result, SnapshotRefusal, snapshot_refused};
 
@@ -50,7 +50,8 @@ async fn saved(
 /// `spools` for `sandbox`'s import.
 ///
 /// # Errors
-/// As [`saved`], or a chunk would not read.
+/// As [`saved`]; the tree is larger than the disk `sandbox` was granted; or
+/// a chunk would not read.
 pub(super) async fn packed(
     sandbox: &dyn Sandbox,
     spools: &Path,
@@ -58,7 +59,7 @@ pub(super) async fn packed(
     source: &dyn ChunkSource,
 ) -> Result<File> {
     let tree = saved(sandbox, snapshot, source).await?;
-    pack::pack(&tree, source, spools).await
+    stream::pack(&tree, source, spools, disk_bytes(sandbox)).await
 }
 
 /// Imports `packed` over the whole workspace `agent` serves.
@@ -97,5 +98,11 @@ pub async fn restore_workspace(
     if !listed.entries.is_empty() || listed.truncated {
         return Err(io::Error::new(io::ErrorKind::DirectoryNotEmpty, NOT_EMPTY).into());
     }
-    import(agent, pack::pack(&tree, source, spools).await?).await
+    let packed = stream::pack(&tree, source, spools, disk_bytes(sandbox)).await?;
+    import(agent, packed).await
+}
+
+/// The disk `sandbox` was granted: what a restored tree lands on.
+fn disk_bytes(sandbox: &dyn Sandbox) -> u64 {
+    sandbox.granted().limits().disk_bytes
 }

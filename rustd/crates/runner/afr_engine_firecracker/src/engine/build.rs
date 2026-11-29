@@ -97,13 +97,20 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
         names: names.is_some(),
     };
     let rendered = machine::render(&boot, TAP).map_err(unrendered)?;
-    let with = Furnishing {
-        binaries: &config.tuning.binaries,
-        toolbox: config.toolbox.device()?,
-        config: &rendered,
-        names: names.as_deref(),
-    };
-    jail::furnish(&kept.layout, owner, with)?;
+    let toolbox = config.toolbox.device()?;
+    let (layout, binaries) = (kept.layout.clone(), config.tuning.binaries.clone());
+    // The kernel and initramfs are copied in whole for every boot: a blocking
+    // thread's work, never a runtime thread's.
+    tokio::task::spawn_blocking(move || {
+        let with = Furnishing {
+            binaries: &binaries,
+            toolbox,
+            config: &rendered,
+            names: names.as_deref(),
+        };
+        jail::furnish(&layout, owner, with)
+    })
+    .await??;
     let cgroup = parts.cgroup.insert(RunCgroup::create(
         &config.cgroup_root,
         kept.id.as_str(),

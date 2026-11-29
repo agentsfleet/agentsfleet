@@ -19,15 +19,17 @@ const EVENT_RELEASE_FAILED: &str = "sandbox_teardown_failed";
 /// Everything one boot holds while its monitor runs; released once.
 #[derive(Debug, Default)]
 pub(crate) struct Parts {
+    /// The jailer's process, then the monitor's; behind a lock so whether it
+    /// still runs is read through `&self`. Declared first, so a boot dropped
+    /// without its release kills its monitor before any other piece drops:
+    /// no guest outlives its scope's socket or its namespace.
+    pub(super) child: Mutex<Option<Child>>,
     pub(super) reservation: Option<Reservation>,
     pub(super) jail: Option<JailId>,
     pub(super) lock: Option<ImageLock>,
     pub(super) namespace: Option<GuestNamespace>,
     pub(super) scope: Option<HostScope>,
     pub(super) cgroup: Option<RunCgroup>,
-    /// The jailer's process, then the monitor's; behind a lock so whether it
-    /// still runs is read through `&self`.
-    pub(super) child: Mutex<Option<Child>>,
 }
 
 impl Parts {

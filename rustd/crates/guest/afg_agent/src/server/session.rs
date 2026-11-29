@@ -60,6 +60,9 @@ impl Running {
 /// transfer it finished, if any.
 type Served = (Bytes, Option<u64>);
 
+/// A spawn waiting on the thaw its leaf was owed, and how the thaw went.
+type Thawing = (Id<'static>, Result<SpawnParams<'static>>, Result<()>);
+
 /// The state one connection owns.
 pub(super) struct Session {
     workspace: Arc<Workspace>,
@@ -75,6 +78,8 @@ pub(super) struct Session {
     /// Calls on the blocking pool; each ends with its answer for the session
     /// to queue, and a transfer it finished for the session to forget.
     calls: JoinSet<Served>,
+    /// Spawns waiting on a thaw, on the blocking pool.
+    thawing: JoinSet<Thawing>,
     next_process: u64,
     /// Trees crossing in chunks, by the number the client names them by.
     transfers: HashMap<u64, Transfer>,
@@ -110,6 +115,7 @@ impl Session {
             processes: HashMap::new(),
             running: JoinSet::new(),
             calls: JoinSet::new(),
+            thawing: JoinSet::new(),
             next_process: 0,
             transfers: HashMap::new(),
             next_transfer: 0,
@@ -148,12 +154,17 @@ impl Session {
                 Some(served) = self.calls.join_next(), if !self.calls.is_empty() => {
                     self.reaped(served);
                 }
+                Some(thawed) = self.thawing.join_next(), if !self.thawing.is_empty() => {
+                    self.thawed(thawed);
+                }
             }
         }
         // Dropping every hold is what tells each process to stop.
         self.processes.clear();
         while self.running.join_next().await.is_some() {}
         self.calls.shutdown().await;
+        self.thawing.shutdown().await;
+        self.release_leaf().await;
     }
 
     /// Decodes one line and routes it.

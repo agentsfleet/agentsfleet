@@ -7,6 +7,7 @@
 )]
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,8 +22,9 @@ use crate::server::bind;
 use crate::server::host_tests::Host;
 use af_guest_wire::Sizes;
 use af_guest_wire::protocol::{
-    Leaf, LeafParams, METHOD_FREEZE, METHOD_LIST_DIR, METHOD_RECOVERY_IDLE, METHOD_THAW,
-    NO_TENANT_LEAF_CODE, PathParams, RecoveryParams, RecoveryProof, request,
+    Leaf, LeafParams, METHOD_FREEZE, METHOD_LIST_DIR, METHOD_RECOVERY_IDLE, METHOD_SPAWN,
+    METHOD_THAW, NO_TENANT_LEAF_CODE, PathParams, RecoveryParams, RecoveryProof, SpawnParams,
+    request,
 };
 
 /// Longer than a local socket takes to connect.
@@ -122,4 +124,77 @@ async fn the_host_freezes_and_thaws_the_leaf_while_the_agent_answers() {
     let no_leaf = Some(i64::from(NO_TENANT_LEAF_CODE));
     assert_eq!((code(&bare_frozen), code(&bare_thawed)), (no_leaf, no_leaf));
     assert!(bare_listed.get("result").is_some());
+}
+
+/// Serves one connection over a tenant frozen by `freezer`, asks it each of
+/// `methods` in turn, then closes it and waits for the session's end; what
+/// each answered.
+async fn served(freezer: &Arc<Recorded>, methods: &[&'static str]) -> Vec<serde_json::Value> {
+    let (_leaf, tenant) = recorded_tenant(Arc::clone(freezer));
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("w");
+    fs::create_dir(&root).unwrap();
+    let socket = dir.path().join("tenant.sock");
+    let server = bind(&socket).unwrap().with_tenant(Arc::new(tenant));
+    let serving = tokio::spawn(async move { server.serve(&root).await });
+    let mut host = Host::connect(&socket).await;
+    let leaf = LeafParams { leaf: Leaf::Tenant };
+    let spawn = SpawnParams {
+        argv: Cow::Owned(vec!["true".to_owned()]),
+        cwd: None,
+        env: Cow::Owned(BTreeMap::new()),
+        pty: false,
+        timeout_ms: None,
+    };
+    let mut answers = Vec::new();
+    for method in methods {
+        answers.push(if *method == METHOD_SPAWN {
+            host.ask(method, &spawn).await
+        } else {
+            host.ask(method, &leaf).await
+        });
+    }
+    drop(host);
+    tokio::time::timeout(PATIENCE, serving)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    answers
+}
+
+/// A thaw that failed leaves the thaw owed: the next spawn thaws the leaf
+/// before it places its process, and starts it.
+#[tokio::test]
+async fn a_failed_thaw_is_retried_before_the_next_spawn() {
+    let freezer = Recorded::failing_thaws(1);
+
+    let answers = served(&freezer, &[METHOD_FREEZE, METHOD_THAW, METHOD_SPAWN]).await;
+
+    let [frozen, thawed, spawned] = <[_; 3]>::try_from(answers).unwrap();
+    assert!(frozen.get("result").is_some(), "{frozen}");
+    assert!(thawed.get("error").is_some(), "{thawed}");
+    assert!(spawned.pointer("/result/process_id").is_some(), "{spawned}");
+    assert_eq!(freezer.asked(), ["freeze", "thaw", "thaw"]);
+}
+
+/// A spawn while a pause holds the leaf is refused at once, the leaf left
+/// held for the pause; a connection that ends with the leaf frozen thaws it.
+#[tokio::test]
+async fn a_session_that_ends_frozen_thaws_its_leaf() {
+    let freezer = Recorded::shared();
+
+    let answers = served(&freezer, &[METHOD_FREEZE, METHOD_SPAWN]).await;
+
+    let [frozen, refused] = <[_; 2]>::try_from(answers).unwrap();
+    assert!(frozen.get("result").is_some(), "{frozen}");
+    let message = refused
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        message.starts_with("the tenant leaf could not be thawed"),
+        "{refused}"
+    );
+    assert_eq!(freezer.asked(), ["freeze", "thaw"]);
 }

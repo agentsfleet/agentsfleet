@@ -5,11 +5,11 @@
 use self::fixture::{
     Log, Recording, owner, quiesce_files, quiesced, recorded_plane, sandbox, save, save_against,
 };
-use super::capture_tests::{Checked, Remote, snapshot, workspace};
+use super::capture_tests::{Checked, Fault, Remote, snapshot, workspace};
 use super::{Encrypted, ID, encrypted, scope};
 use crate::recovery::NativeTurn;
 use crate::recovery::transfer::http_tests::server::Server;
-use crate::run_loop::quiesce::QuiesceSource;
+use crate::run_loop::quiesce::{QuiesceSource, release};
 use crate::staging::Staging;
 use af_core::{id::Uuid7, test_util::trace::Capture};
 use afr_engine::Sandbox;
@@ -103,6 +103,52 @@ async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> C
     assert!(log.steps().ends_with(&["release uncommitted"]));
     let failed = logs.only("checkpoint_publication_failed");
     assert_eq!(failed.field("owner_kind"), Some("turn"));
+    Ok(())
+}
+
+/// While a commit whose reply was lost is pending, the next quiesce reads
+/// the whole workspace: the save reconciles that commit first, which moves
+/// the head past the tree held, so a delta on the old head would name a
+/// parent the owner refuses.
+#[tokio::test]
+async fn a_save_after_a_lost_commit_reply_reads_the_whole_workspace() -> Checked {
+    let Encrypted { objects, payloads } = encrypted()?;
+    let server = Server::simultaneous(payloads).await?;
+    let (root, staged) = (workspace()?, tempfile::tempdir()?);
+    let (sandbox, steps) = sandbox(root.path()).await?;
+    let (log, stop) = (Log::default(), CancellationToken::new());
+    let staging = Staging::new(staged.path().to_owned());
+    let volume = Recording::over(sandbox.as_ref(), &staging, steps, &log);
+    let remote = Arc::new(Mutex::new(Remote::new(objects, &server.url, None)?));
+    let (plane, _calls) = recorded_plane(Arc::clone(&remote), log.clone());
+    let (run, transfers) = (Uuid7::parse(ID)?, server.transfers());
+    let mut native = NativeTurn::new(&plane, &run, 1, &transfers);
+    let first = save(&mut native, sandbox.as_ref(), &volume, &stop).await??;
+    owner(&remote)?.fault = Some(Fault::LostCommitReply);
+    // Optional, so the lost reply is not retried within this save.
+    let parent = native.parent().cloned();
+    let quiesce = quiesced(sandbox.as_ref(), &volume, parent.as_ref()).await?;
+    let source = QuiesceSource(&*quiesce);
+    let lost = native
+        .capture(snapshot(scope()), Some(&source), &stop, true)
+        .await;
+    release(quiesce, None).await;
+    let pending_parent = native.parent().cloned();
+    owner(&remote)?.fault = None;
+
+    let next = save(&mut native, sandbox.as_ref(), &volume, &stop).await?;
+
+    assert!(lost.is_err_and(|failure| failure.is_retryable()));
+    assert_eq!(pending_parent, None, "no delta while a commit is pending");
+    let next = next?;
+    assert_eq!(next.generation, 3, "the pending commit, then this one");
+    assert_eq!(first.generation, 1);
+    assert_eq!(owner(&remote)?.head.as_ref(), Some(&next));
+    assert_eq!(
+        native.parent().map(ToString::to_string),
+        Some(next.checkpoint_id.0),
+        "the next quiesce reads against the new head"
+    );
     Ok(())
 }
 

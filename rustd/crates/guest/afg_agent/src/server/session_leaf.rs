@@ -6,6 +6,7 @@
 //!                     file_jobs  no call runs and the leaf is empty
 //!   env/freeze        every process in the leaf stopped where it stands
 //!   env/thaw          every one running on
+//!   connection's end  a leaf it left frozen thawed
 //! ```
 //!
 //! The guest agent sits outside the leaf, so it answers every call while the
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use jsonrpsee_types::Id;
 
 use super::Session;
-use crate::server::launch::Placement;
+use crate::server::launch::{Hold, Placement};
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{Leaf, LeafParams, RecoveryParams, RecoveryProof};
 
@@ -34,7 +35,7 @@ impl Session {
                 RecoveryProof::FileJobs => self.placement.idle()?,
                 RecoveryProof::Calls => true,
             };
-            Ok(self.calls.is_empty() && leaf_idle)
+            Ok(self.calls.is_empty() && self.thawing.is_empty() && leaf_idle)
         });
         self.answer(id, idle);
     }
@@ -55,7 +56,25 @@ impl Session {
             Err(failure) => self.answer::<()>(id, Err(failure)),
         }
     }
+
+    /// Thaws a leaf the connection left frozen, off the runtime's threads: a
+    /// host that ended mid-pause wants nothing held, and the next session's
+    /// spawns would join it. A thaw that fails is owed to the next spawn.
+    pub(super) async fn release_leaf(&self) {
+        if self.placement.hold() == Hold::Thawed {
+            return;
+        }
+        let placement = Arc::clone(&self.placement);
+        if let Ok(Err(stuck)) = tokio::task::spawn_blocking(move || placement.thaw()).await {
+            let (error_code, reason) = (stuck.code().as_str(), stuck.wire_message());
+            let event = EVENT_LEFT_FROZEN;
+            tracing::warn!(error_code, reason, event);
+        }
+    }
 }
+
+/// A leaf the connection left frozen would not thaw.
+const EVENT_LEFT_FROZEN: &str = "agent_tenant_left_frozen";
 
 #[cfg(test)]
 #[path = "leaf_tests.rs"]

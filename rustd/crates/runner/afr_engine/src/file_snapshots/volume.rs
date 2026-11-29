@@ -39,7 +39,8 @@ const SPOOL_SUFFIX: &str = ".quiesce";
 pub struct GuestVolume<'a> {
     sandbox: &'a dyn Sandbox,
     spools: &'a Path,
-    /// Whether the pause froze the tenant leaf, so the resume thaws it.
+    /// Whether the pause froze the tenant leaf and no thaw has succeeded
+    /// since, so the resume thaws it.
     frozen: AtomicBool,
 }
 
@@ -115,7 +116,12 @@ impl WorkspaceVolume for GuestVolume<'_> {
             return Err(std::io::Error::from(std::io::ErrorKind::FileTooLarge).into());
         }
         let walked = walked?;
-        stream.flush().await?;
+        if let Err(unflushed) = stream.flush().await {
+            // Released as committing nothing, so the guest agent keeps no
+            // identities for a quiesce no save holds.
+            let _released = agent.quiesce_release(walked.quiesce, None).await;
+            return Err(unflushed.into());
+        }
         Ok(GuestQuiesce {
             spool,
             parent: parent.filter(|_| walked.delta).cloned(),
@@ -123,10 +129,12 @@ impl WorkspaceVolume for GuestVolume<'_> {
         })
     }
 
-    /// Thaws the leaf the pause froze, if it froze one.
+    /// Thaws the leaf the pause froze, if it froze one; a thaw that fails
+    /// leaves it frozen as far as this volume knows, so asking again thaws.
     async fn resume(&self) -> Result<()> {
-        if self.frozen.swap(false, Ordering::SeqCst) {
+        if self.frozen.load(Ordering::SeqCst) {
             self.sandbox.agent().thaw_tenant().await?;
+            self.frozen.store(false, Ordering::SeqCst);
         }
         Ok(())
     }

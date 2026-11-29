@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use self::fakes::{Counting, isolated, settle};
+use self::fakes::{Counting, isolated, isolated_with, settle};
 use crate::engine::{AdmissionBound, Engine, Limits, Overcommitted, SandboxSpec, fresh_sandbox_id};
 
 mod fakes;
@@ -77,6 +77,33 @@ async fn test_a_request_with_other_limits_starts_cold() {
         Some("cold")
     );
     cold.destroy().await.unwrap();
+    slots.shutdown().await;
+}
+
+/// An engine that rounds a grant up to whole cores builds its slots to the
+/// rounded grant, and a run asking the same limits is granted the same: it is
+/// served warm, though neither grant is the limits asked for.
+#[tokio::test]
+async fn a_run_asking_a_part_core_is_served_from_a_slot_of_its_rounded_grant() {
+    let inner = Arc::new(Counting {
+        cpu_step: Some(1_000),
+        ..Counting::default()
+    });
+    let asked = Limits {
+        cpu_millis: 1_500,
+        ..Limits::default()
+    };
+    let slots = isolated_with(&inner, 1, asked);
+    settle().await;
+    let run = fresh_sandbox_id();
+    let spec = SandboxSpec::granted_by(&slots, &run, asked).unwrap();
+    let granted_millis = spec.granted.limits().cpu_millis;
+
+    let warm = slots.prepare(spec).await.unwrap();
+
+    assert_eq!(granted_millis, 2_000, "the engine rounds the grant up");
+    assert_ne!(warm.id(), &run, "warm: the slot's own identifier");
+    warm.destroy().await.unwrap();
     slots.shutdown().await;
 }
 

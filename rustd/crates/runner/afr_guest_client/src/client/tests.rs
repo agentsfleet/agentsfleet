@@ -225,3 +225,63 @@ async fn a_process_read_to_its_end_sends_no_kill() {
     assert_eq!(next["method"], METHOD_LIST_DIR, "{next}");
     listed.unwrap();
 }
+
+/// An empty chunk before the export's end moves the offset nowhere, so it is
+/// refused rather than asked for again: the transfer is given up and the
+/// quiesce released as committing nothing, and the walk fails.
+#[tokio::test]
+async fn an_empty_chunk_before_the_end_is_refused_and_its_quiesce_released() {
+    use af_guest_wire::protocol::{
+        METHOD_EXPORT_READ, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP,
+    };
+
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let client = Client::over(ours, PATIENCE, af_guest_wire::Sizes::DEFAULT);
+    let mut agent = BufReader::new(theirs);
+    let mut into = Vec::new();
+    let walked = json!({
+        "quiesce": 9, "transfer_id": 3, "delta": false, "removed": [],
+        "entries": 1, "changed_bytes": 0,
+    });
+    let replying = async {
+        let walk = answer(&mut agent, walked).await;
+        let read = answer(&mut agent, json!({ "data": "", "end": false })).await;
+        let dropped = answer(&mut agent, Value::Null).await;
+        let released = answer(&mut agent, Value::Null).await;
+        [walk, read, dropped, released]
+    };
+
+    let (failed, calls) = tokio::time::timeout(PATIENCE, async {
+        tokio::join!(client.quiesce_walk(None, &mut into), replying)
+    })
+    .await
+    .unwrap();
+
+    let failure = failed.unwrap_err();
+    assert!(
+        failure
+            .wire_message()
+            .contains("an empty chunk before the export's end"),
+        "{}",
+        failure.wire_message()
+    );
+    let methods = calls
+        .iter()
+        .map(|call| call["method"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        methods,
+        [
+            METHOD_QUIESCE_WALK,
+            METHOD_EXPORT_READ,
+            METHOD_TRANSFER_DROP,
+            METHOD_QUIESCE_RELEASE
+        ]
+    );
+    assert_eq!(calls[2]["params"], json!({ "transfer_id": 3 }));
+    assert_eq!(
+        calls[3]["params"],
+        json!({ "quiesce": 9, "generation": null })
+    );
+    assert_eq!(into, Vec::<u8>::new(), "nothing was copied");
+}

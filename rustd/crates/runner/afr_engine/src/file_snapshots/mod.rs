@@ -35,8 +35,10 @@ use crate::error::{Result, SnapshotRefusal, snapshot_refused};
 
 mod ahead;
 mod bounded;
+mod headers;
 mod pack;
 mod restore;
+mod stream;
 mod volume;
 
 pub use self::bounded::Bounded;

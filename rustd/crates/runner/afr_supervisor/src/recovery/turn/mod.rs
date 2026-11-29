@@ -54,8 +54,14 @@ impl<'a> NativeTurn<'a> {
     }
 
     /// The generation a quiesce may read only what changed since: the head, when
-    /// this run's own save committed it and holds the tree it resolves to.
+    /// this run's own save committed it and holds the tree it resolves to. None
+    /// while a commit is pending: the next save reconciles it first, which may
+    /// move the head past the tree held, and a delta on the old head would
+    /// name a parent that is not the head the save expects.
     pub(crate) fn parent(&self) -> Option<&Uuid7> {
+        if self.publication.pending.is_some() {
+            return None;
+        }
         let lineage = self.publication.lineage.as_ref()?;
         let head = self.publication.head.as_ref()?;
         let head = Uuid7::parse(&head.checkpoint_id.0).ok()?;

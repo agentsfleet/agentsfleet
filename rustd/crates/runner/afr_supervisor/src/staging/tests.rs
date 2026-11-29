@@ -1,5 +1,5 @@
 //! Checkout and recovery cross into a workspace the host has no path to,
-//! through the guest agent's `import` and `export` (Dimension 3.3).
+//! through the guest agent's `import` and `export`, never a path on the host.
 
 #![expect(
     clippy::unwrap_used,

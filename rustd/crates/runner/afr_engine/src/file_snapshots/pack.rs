@@ -1,51 +1,50 @@
-//! A quiesce's tar stream read as the changes a store publishes, and a saved tree
-//! packed back into the tar stream a guest agent's import takes.
+//! A quiesce's tar stream read as the changes a store publishes.
 //!
 //! ```text
 //!   quiesce spool ─► entries in stream order, each file's chunks after it
-//!   saved tree ─► directory · link · file (its objects read in order) ─► spool
 //! ```
-//!
-//! A saved tree's objects are read a window ahead ([`Ahead`]), so a restore
-//! has as many reads in flight as a window names and holds no more plaintext.
 //!
 //! The stream is read on a blocking thread and handed across a one-slot
 //! channel, so a reader holds at most a chunk or two of plaintext. A second
-//! name of a file, packed as a link to its first, is read again from the
-//! first: each name is saved as a file of its own.
+//! name of a file, packed as a link to its first, is read again from where
+//! the first sits in the spool: each name is saved as a file of its own, and
+//! its bytes count against the room the stream is held to.
 
+use std::collections::HashMap;
 use std::convert::identity;
 use std::fs::File;
-use std::io::{self, Read, Seek as _, Write as _};
+use std::io::{self, Read, Seek as _, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
-use af_chunk_store::{Change, ChunkKey, ChunkSource, Resolved};
+use af_chunk_store::{Change, ChunkKey};
 use af_wire::durable_task::{CHECKPOINT_OBJECT_BYTES, CheckpointEntry, CheckpointFile};
 use futures_util::{StreamExt as _, stream::BoxStream};
-use tar::{Archive, Builder, EntryType, Header};
+use tar::{Archive, EntryType};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
-use super::ahead::Ahead;
-use super::byte_count;
+use super::{byte_count, headers};
 use crate::error::Result;
 
 /// The permission bits that make a file executable.
 const EXECUTABLE: u32 = 0o111;
-/// The modes a restored entry lands with: a tree saves only whether a file
-/// is executable.
-const DIRECTORY_MODE: u32 = 0o755;
-const FILE_MODE: u32 = 0o644;
-const EXECUTABLE_MODE: u32 = 0o755;
-const LINK_MODE: u32 = 0o777;
 /// Why a stream or a saved tree is not one a restore lands.
 const NOT_RELATIVE: &str = "an entry's name leaves the workspace or is not UTF-8";
 const UNKNOWN_LINK: &str = "a second name links to no file packed before it";
-const SHORT_FILE: &str = "a file's bytes do not add up to its size";
+pub(super) const SHORT_FILE: &str = "a file's bytes do not add up to its size";
 
 /// The stream's reader, and the thread reading it.
 type Reading = (mpsc::Receiver<Change>, JoinHandle<Result<()>>);
+
+/// A file the stream packed, as a later name of it reads it again: where its
+/// header sits in the spool, its size and whether it is executable.
+#[derive(Debug, Clone, Copy)]
+struct Packed {
+    header: u64,
+    size: u64,
+    executable: bool,
+}
 
 /// Every change the tar stream at `spool` holds, from the first, the content
 /// its files claim held to `room`; the stream ends with the read's failure,
@@ -73,17 +72,17 @@ async fn next(state: Option<Reading>) -> Option<(Result<Change>, Option<Reading>
 
 /// Hands `emit` each entry of the stream at `spool`, each file's chunks
 /// after it; stops, with no error, once `emit` answers that nothing reads on.
-/// A stream whose files claim more than `room`, holes included, is refused:
-/// every byte read is a chunk a store takes.
+/// A stream whose files claim more than `room`, holes and every second name
+/// included, is refused: every byte read is a chunk a store takes. So is one
+/// whose extension records [`headers::check`] refuses, before tar reads any.
 fn read(spool: &Path, room: u64, emit: &mut dyn FnMut(Change) -> bool) -> Result<()> {
+    headers::check(&mut File::open(spool)?)?;
     let mut archive = Archive::new(File::open(spool)?);
+    let mut packed: HashMap<String, Packed> = HashMap::new();
     let mut claimed = 0_u64;
     for entry in archive.entries()? {
         let mut entry = entry?;
-        claimed = claimed.saturating_add(entry.size());
-        if claimed > room {
-            return Err(io::Error::from(io::ErrorKind::FileTooLarge).into());
-        }
+        claim(&mut claimed, entry.size(), room)?;
         let path = relative(&entry.path()?)?;
         let kind = entry.header().entry_type();
         let reads_on = match kind {
@@ -94,11 +93,18 @@ fn read(spool: &Path, room: u64, emit: &mut dyn FnMut(Change) -> bool) -> Result
             }
             EntryType::Link => {
                 let first = relative(Path::new(named(entry.link_name()?.as_deref())?))?;
-                again(spool, &first, &path, emit)?
+                let first = *packed.get(&first).ok_or_else(|| invalid(UNKNOWN_LINK))?;
+                claim(&mut claimed, first.size, room)?;
+                again(spool, first, &path, emit)?
             }
             EntryType::Regular | EntryType::GNUSparse | EntryType::Continuous => {
-                let executable = entry.header().mode()? & EXECUTABLE != 0;
-                file(&mut entry, &path, executable, emit)?
+                let first = Packed {
+                    header: entry.raw_header_position(),
+                    size: entry.size(),
+                    executable: entry.header().mode()? & EXECUTABLE != 0,
+                };
+                packed.insert(path.clone(), first);
+                file(&mut entry, &path, first.executable, emit)?
             }
             // A socket, a pipe or a device: nothing a tree carries.
             _other => true,
@@ -110,22 +116,35 @@ fn read(spool: &Path, room: u64, emit: &mut dyn FnMut(Change) -> bool) -> Result
     Ok(())
 }
 
-/// Reads the file packed first as `first` again, saved as `path`.
+/// Adds `size` to what the stream has `claimed`, refused past `room`.
+fn claim(claimed: &mut u64, size: u64, room: u64) -> Result<()> {
+    *claimed = claimed.saturating_add(size);
+    if *claimed > room {
+        return Err(io::Error::from(io::ErrorKind::FileTooLarge).into());
+    }
+    Ok(())
+}
+
+/// Reads the file packed as `first` again, from its own header in `spool`,
+/// saved as `path`. The entry found there is the one the first read took, so
+/// it holds the size that read found.
 fn again(
     spool: &Path,
-    first: &str,
+    first: Packed,
     path: &str,
     emit: &mut dyn FnMut(Change) -> bool,
 ) -> Result<bool> {
-    let mut archive = Archive::new(File::open(spool)?);
-    for entry in archive.entries()? {
-        let mut entry = entry?;
-        if entry.header().entry_type().is_file() && relative(&entry.path()?)? == first {
-            let executable = entry.header().mode()? & EXECUTABLE != 0;
-            return file(&mut entry, path, executable, emit);
-        }
+    let mut at = File::open(spool)?;
+    at.seek(SeekFrom::Start(first.header))?;
+    let mut archive = Archive::new(at);
+    let mut entry = archive
+        .entries()?
+        .next()
+        .ok_or_else(|| invalid(UNKNOWN_LINK))??;
+    if entry.size() != first.size {
+        return Err(invalid(UNKNOWN_LINK));
     }
-    Err(invalid(UNKNOWN_LINK))
+    file(&mut entry, path, first.executable, emit)
 }
 
 /// Hands `emit` the file entry `content` is, then its chunks; whether a
@@ -166,67 +185,6 @@ fn file<R: Read>(
     Ok(true)
 }
 
-/// Packs `tree` into a fresh spool under `spools`, each file's objects read
-/// from `source` a window ahead and written in order, and hands the spool
-/// back from its start.
-///
-/// # Errors
-/// An object would not read, a file's objects do not add up to its size, or
-/// the spool would not write.
-pub(super) async fn pack(tree: &Resolved, source: &dyn ChunkSource, spools: &Path) -> Result<File> {
-    let mut builder = Builder::new(tempfile::tempfile_in(spools)?);
-    let mut ahead = Ahead::new(tree, source);
-    for (path, entry) in tree.entries() {
-        let mut header = Header::new_gnu();
-        header.set_size(0);
-        match entry {
-            CheckpointEntry::Directory { .. } => {
-                header.set_entry_type(EntryType::Directory);
-                header.set_mode(DIRECTORY_MODE);
-                builder.append_data(&mut header, path, io::empty())?;
-            }
-            CheckpointEntry::Symlink { target, .. } => {
-                header.set_entry_type(EntryType::Symlink);
-                header.set_mode(LINK_MODE);
-                builder.append_link(&mut header, path, target)?;
-            }
-            CheckpointEntry::File(file) => {
-                let mut content = gather(file, &mut ahead, spools).await?;
-                header.set_entry_type(EntryType::Regular);
-                header.set_mode(if file.executable {
-                    EXECUTABLE_MODE
-                } else {
-                    FILE_MODE
-                });
-                header.set_size(file.size);
-                builder.append_data(&mut header, path, &mut content)?;
-            }
-            // A resolved tree has applied every removal.
-            CheckpointEntry::Remove { .. } => {}
-        }
-    }
-    let mut spool = builder.into_inner()?;
-    spool.rewind()?;
-    Ok(spool)
-}
-
-/// `file`'s content, its objects taken from `ahead` in order into a spool
-/// under `spools`, handed back from its start.
-async fn gather(file: &CheckpointFile, ahead: &mut Ahead<'_>, spools: &Path) -> Result<File> {
-    let mut content = tempfile::tempfile_in(spools)?;
-    let mut gathered = 0;
-    for _object in &file.objects {
-        let bytes = ahead.next().await?;
-        content.write_all(&bytes)?;
-        gathered += byte_count(bytes.len());
-    }
-    if gathered != file.size {
-        return Err(invalid(SHORT_FILE));
-    }
-    content.rewind()?;
-    Ok(content)
-}
-
 /// `path` as a workspace-relative name, its parts joined by `/`.
 fn relative(path: &Path) -> Result<String> {
     let mut parts = Vec::new();
@@ -255,7 +213,7 @@ fn named(target: Option<&Path>) -> Result<&str> {
 }
 
 /// A stream or a tree no restore lands, saying why.
-fn invalid(why: &'static str) -> crate::Error {
+pub(super) fn invalid(why: &'static str) -> crate::Error {
     io::Error::new(io::ErrorKind::InvalidData, why).into()
 }
 

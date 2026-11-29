@@ -9,9 +9,10 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{Inherit, LeafFreezer, Placement, Tenant};
+use super::{Hold, Inherit, LeafFreezer, Placement, Tenant};
 
 /// A freezer standing in for the guest's: it records each request in order
 /// and fails the freezes it is told to.
@@ -19,6 +20,8 @@ use super::{Inherit, LeafFreezer, Placement, Tenant};
 pub(crate) struct Recorded {
     asked: Mutex<Vec<&'static str>>,
     refuses_freeze: bool,
+    /// How many thaws, from the first, fail.
+    refused_thaws: AtomicUsize,
 }
 
 impl Recorded {
@@ -31,6 +34,14 @@ impl Recorded {
     fn refusing() -> Arc<Self> {
         Arc::new(Self {
             refuses_freeze: true,
+            ..Self::default()
+        })
+    }
+
+    /// One whose first `thaws` thaws fail, as a leaf that is slow to settle.
+    pub(crate) fn failing_thaws(thaws: usize) -> Arc<Self> {
+        Arc::new(Self {
+            refused_thaws: AtomicUsize::new(thaws),
             ..Self::default()
         })
     }
@@ -62,7 +73,15 @@ impl LeafFreezer for Recorded {
 
     fn thaw(&self) -> io::Result<()> {
         self.ask("thaw");
-        Ok(())
+        let refused = self
+            .refused_thaws
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            });
+        match refused {
+            Ok(_left) => Err(io::Error::from(io::ErrorKind::TimedOut)),
+            Err(_none_left) => Ok(()),
+        }
     }
 }
 
@@ -120,6 +139,45 @@ fn a_failed_freeze_is_thawed_before_it_is_refused() {
         "{}",
         refused.wire_message()
     );
+}
+
+/// A frozen leaf, and one whose thaw failed, refuse to place a process,
+/// which would stop before it execs; the thaw is owed until one succeeds,
+/// and a failed freeze whose thaw failed too owes it as well.
+#[test]
+fn a_leaf_is_held_until_a_thaw_succeeds_and_places_nothing_meanwhile() {
+    let stuck = Arc::new(Recorded {
+        refuses_freeze: true,
+        refused_thaws: AtomicUsize::new(1),
+        ..Recorded::default()
+    });
+    let (_stuck_dir, stuck_tenant) = tenant(stuck);
+    let (_dir, tenant) = tenant(Recorded::failing_thaws(1));
+    let mut seen = vec![tenant.hold()];
+
+    tenant.freeze().unwrap();
+    seen.push(tenant.hold());
+    let frozen_check = tenant.check().unwrap_err();
+    tenant.thaw().unwrap_err();
+    seen.push(tenant.hold());
+    let owed_check = tenant.check().unwrap_err();
+    tenant.thaw().unwrap();
+    seen.push(tenant.hold());
+    stuck_tenant.freeze().unwrap_err();
+
+    assert_eq!(seen, [Hold::Thawed, Hold::Frozen, Hold::Owed, Hold::Thawed]);
+    for refused in [&frozen_check, &owed_check] {
+        assert!(
+            refused
+                .wire_message()
+                .starts_with("the tenant leaf could not be thawed"),
+            "{}",
+            refused.wire_message()
+        );
+    }
+    tenant.check().unwrap();
+    assert_eq!(stuck_tenant.hold(), Hold::Owed);
+    assert_eq!(Inherit.hold(), Hold::Thawed);
 }
 
 /// With no leaf there is nothing to freeze, and the refusal says so, apart
