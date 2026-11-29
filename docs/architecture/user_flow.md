@@ -101,6 +101,7 @@ Otherwise the grant goes `pending`, with the asked-for scope kept as `requested_
 The run ends waiting, and its turn settles `waiting`, so the fleet's later messages are not held behind it.
 
 On the API, only a signed-in person answers the card; an API key gets 403. The Slack callback is checked by its signature alone.
+
 Approve moves `requested_scope` into `scope`. Deny sets the grant `revoked`, and a later request raises a new card.
 
 Either answer writes a new turn that resumes the waiting work ([waiting on a person](data_flow.md#waiting-on-a-person)).

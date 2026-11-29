@@ -139,7 +139,7 @@ The runner exports four span kinds: `runner.run`, `invoke_agent`, `chat` and `ex
 Each run is its own root trace, and `runner.run` gains each reached segment as `agentsfleet.runner.<segment>_ms`.
 A tool span names its tool from the published catalog, or `_other`, so a tool name the model invented never leaves the host.
 
-The runner keeps at most 256 spans per run and 128 per second, and a run's root span is always kept (`afr_telemetry`'s `budget` module).
+The runner keeps at most 256 spans per run and 128 per second. A run's root span is always kept (`afr_telemetry`'s `budget` module).
 A span under a dropped span is dropped too, and each one counts in `agentsfleet_runner_spans_suppressed_total`.
 
 ### The chat path's signals

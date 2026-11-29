@@ -263,7 +263,9 @@ Every line is logged as `sandbox_console` with `sandbox_id`, `stream` and `line`
 
 The task reads as fast as the monitor writes, so the guest never waits on it.
 
-No tenant process writes a console line. The guest mounts the kernel's own `/dev` ([guest entry](../../rustd/crates/guest/afg_entry/src/vm/linux.rs)), which leaves `/dev/console` and `/dev/ttyS0` to user 0 alone and `/dev/kmsg` read-only to every other user. A tenant process is uid 1000, so each of the three refuses its write.
+No tenant process writes a console line.
+
+The guest mounts the kernel's own `/dev` ([guest entry](../../rustd/crates/guest/afg_entry/src/vm/linux.rs)). It leaves `/dev/console` and `/dev/ttyS0` to user 0 alone and `/dev/kmsg` read-only to every other user. A tenant process is uid 1000, so each of the three refuses its write.
 
 A kernel message a tenant provokes, such as an out-of-memory kill, is the kernel's line.
 
@@ -315,10 +317,10 @@ The guest agent mounts a fixed set of file systems before it serves the host ([g
 | `/proc`, `/sys`, `/dev`, `/dev/pts` | The guest kernel's own | As the guest mounts them |
 | `/dev/shm` | A private in-memory filesystem, a quarter of the run's memory | Read-write |
 | `/tmp`, `/workspace` | Directories on the workspace drive, `vdb` | Read-write |
-| `/run` | A private in-memory filesystem | Read-write |
+| `/run` | A private in-memory filesystem, mode `0755`: only the guest agent writes there (its hosts and resolver files) | Read-only for tenants |
 | `/etc/hosts`, `/etc/resolv.conf` | The names drive, `vdc`, under `deny_all_egress` and `allow_list_egress`; the toolbox's own under `allow_all` | Read-only |
 
-No host file reaches a microVM except through its drives. Inside the guest, file permissions alone decide where a tenant process writes. `/workspace`, `/tmp`, `/dev/shm` and `/run` take its writes, and the read-only toolbox takes none.
+No host file reaches a microVM except through its drives. Inside the guest, file permissions alone decide where a tenant process writes. `/workspace`, `/tmp` and `/dev/shm` take its writes; the read-only toolbox and `/run` take none.
 
 ### Network egress
 

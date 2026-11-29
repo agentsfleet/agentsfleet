@@ -169,6 +169,7 @@ The runner's stream, renewals, folds and reports are not HTTP verbs; [runner pro
 Every failure is `application/problem+json`: `{docs_uri, title, detail, error_code, request_id, user_message?}`.
 A 409 adds `current_state`, and a 412 adds the current `etag`.
 An oversized body is `413 UZ-REQ-002`.
+
 Validation detail names the field and never echoes private message content.
 
 The registry in `rustd/crates/foundation/af_core/src/error_code/` owns each code, and `public/openapi.json` lists the codes each route returns.
