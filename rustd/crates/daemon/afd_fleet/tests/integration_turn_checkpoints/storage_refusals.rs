@@ -141,7 +141,7 @@ async fn a_backend_that_replaces_create_only_objects_is_unavailable() -> Checked
 /// The event a bucket that stores a body unlike its bound checksum is named under.
 const CHECKSUM_IGNORED: &str = "checkpoint_bucket_ignores_checksum";
 
-// Value: protects=Dimension 2.8, a bucket that stores a body unlike the
+// Value: protects=a bucket that stores a body unlike the
 // SHA-256 its link binds never holds checkpoint custody, and one that refuses
 // it does; fails_when=the probe checks only the write-once answer, accepts the
 // ignoring bucket, or refuses the honest one; why_new=the checksum stands in

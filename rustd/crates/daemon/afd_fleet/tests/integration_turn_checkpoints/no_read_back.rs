@@ -19,7 +19,7 @@ use af_wire::{
 /// Where every checkpoint object is stored, beside the bucket's own probes.
 const OBJECTS: &str = "/checkpoint-test/workspaces/";
 
-// Value: protects=Dimension 2.7, a publication stores each new chunk once and
+// Value: protects=a publication stores each new chunk once and
 // reads none back, and an object whose PUT the runner reports failed never
 // becomes verified or part of a head; fails_when=the daemon GETs or HEADs an
 // object, the commit verifies an object the runner did not report, or it
