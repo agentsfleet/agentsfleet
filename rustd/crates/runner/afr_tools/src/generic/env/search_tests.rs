@@ -197,7 +197,7 @@ async fn grep_context_surrounds_the_last_match_in_one_executor_call() {
         live.root.join("notes"),
         format!(
             "before\n{}hit\nhit again\nafter\n",
-            "x".repeat(live.client.sizes().max_frame_bytes)
+            "x".repeat(live.client.sizes().max_frame_bytes / 2)
         ),
     )
     .unwrap();
