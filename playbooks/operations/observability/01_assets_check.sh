@@ -48,7 +48,7 @@ check_dashboard_shape() {
   [ "$(jq -r .uid "${DASHBOARDS[@]}" | sort -u | wc -l)" -eq 6 ] || fail "dashboard UIDs must be unique"
   for dashboard in "${DASHBOARDS[@]}"; do
     case "${dashboard##*/}" in
-      dashboard.json) expected='[3,6,7,8,20,28,35,37,101,106]' ;;
+      dashboard.json) expected='[6,7,8,20,35,37,101,106]' ;;
       dashboard-chat.json) expected='[38,40,41,42,43,44,45,46,47,103,104,105]' ;;
       dashboard-api-db.json) expected='[1,2,110,111,112,113,114,115]' ;;
       dashboard-scheduler.json) expected='[120,121,122,123,124,126]' ;;

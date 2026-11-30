@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-12
-product_version: 0.76.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -31,6 +31,10 @@ It uses Bun's native Postgres client.
 5. Check each model's exact context limit against its provider's models API.
    An identity without one is reported as `NOT SEEDED` and left out.
 6. Keep every supplied cache-write rate: unspecified-lifetime, five-minute and one-hour.
+7. Confirm [IP allowlisting](../ip_allowlisting/001_playbook.md) is not yet applied to the environment.
+   The gate and its verify step connect to PlanetScale directly from the machine the agent runs on, with the `migrator-connection-string`, so a workstation cannot connect once the restriction applies.
+   The founding route already orders it so: the catalogue is primed in founding steps 05 and 08, and the allowlist applies in steps 06 and 09.
+   A catalogue change after the restriction has no approved path yet; stop and ask Indy.
 
 ## Steps
 
@@ -83,10 +87,10 @@ A durable task's goal check calls TypeSafe, a decision-only model the snapshot a
 Catalogue applies keep this row: an apply deletes only rows with no decision revision.
 Sync the `typesafe` bag first, and skip this section when `models list` already shows the row.
 
-1. In development, create the decision model from the local bootstrap's definition, which carries an acceptance-only price:
+1. In development, create the decision model from its definition in `deploy/local/bootstrap-decision.ts`, which carries an acceptance-only price:
 
    ```bash
-   bun -e 'import { decisionModel } from "./deploy/local/bootstrap.ts"; console.log(JSON.stringify(decisionModel()))' \
+   bun -e 'import { decisionModel } from "./deploy/local/bootstrap-decision.ts"; console.log(JSON.stringify(decisionModel()))' \
      | agentsfleet platform models create --file - --json
    ```
 
@@ -100,7 +104,7 @@ Sync the `typesafe` bag first, and skip this section when `models list` already 
    🦉 The agent creates the row with that rate in place of the acceptance price:
 
    ```bash
-   bun -e 'import { decisionModel } from "./deploy/local/bootstrap.ts"; console.log(JSON.stringify(decisionModel()))' \
+   bun -e 'import { decisionModel } from "./deploy/local/bootstrap-decision.ts"; console.log(JSON.stringify(decisionModel()))' \
      | jq --argjson prices "$TYPESAFE_PRICES" '.decision.prices = $prices' \
      | agentsfleet platform models create --file - --json
    ```

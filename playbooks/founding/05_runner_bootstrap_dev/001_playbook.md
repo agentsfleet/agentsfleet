@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
-product_version: 0.75.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -60,6 +60,7 @@ It installs no runner binary, writes no token and starts no service.
 2. Work through [Prime a clean database](../../hosted/README.md#prime-a-clean-database) steps 3 to 6, with vault names from the development environment.
    Stop there: step 4 below enrolls the runner, step 5 redeploys, and [step 06](../06_verify_dev/001_playbook.md) covers observability.
 3. Leave runner-dependent live acceptance for step 06.
+   The first acceptance run after the step 5 deploy creates the fixture person's workspaces and fails on the Slack and GitHub journeys until the Human [restores the fixture connections](../../hosted/README.md#restore-the-fixture-connections) and the acceptance jobs rerun.
 4. Restart with the [development deploy commands](../../deploy/dev/001_playbook.md#steps) while the runner stays disabled.
 
 ### 4. Operator registers the runner
