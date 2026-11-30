@@ -29,7 +29,7 @@ use af_wire::activity::ActivityFrame;
 use af_wire::run::RunPayload;
 use afr_agent::testing::Discard;
 use afr_agent::{AgentEngine as _, AgentRun, Loop, Meter, RunOutput};
-use afr_executor::Executor;
+use afr_guest_client::GuestAgent;
 use afr_tools::Catalog;
 use afr_tools::catalog::UPDATE_PLAN;
 use afr_tools::stub::Stub;
@@ -226,7 +226,7 @@ pub(crate) fn payload(provider: &str, tools: &[&str], message: &str) -> RunPaylo
             "base_url": null, "repository_binding": null, "http_origin_policies": [],
             "context": {"tool_window": 0, "memory_checkpoint_every": 0,
                 "stage_chunk_threshold": 0.75, "model": "model-1", "context_cap_tokens": 200_000}},
-        "name": "support-triage", "history": [], "resume_hold": false, "inputs_waiting": true,
+        "name": "support-triage", "history": [], "resume_park": false, "resume_from_checkpoint": false, "inputs_waiting": true,
         "owner": {"kind": "fleet", "fleet_id": "f"}
     });
     // Leaked so the borrowed payload lives as long as the test that reads it.
@@ -265,27 +265,27 @@ pub(crate) async fn run(
 }
 
 /// Runs `run` on `engine` to its end, its sandbox-side calls served by
-/// `executor`, with every frame it sent.
+/// `agent`, with every frame it sent.
 pub(crate) async fn run_with(
     engine: &Loop,
     run: &RunPayload<'_>,
-    executor: Option<&dyn Executor>,
+    agent: Option<&dyn GuestAgent>,
 ) -> (RunOutput, Vec<ActivityFrame<'static>>) {
-    run_with_verbs(engine, run, executor, &afr_tools::CLOSED).await
+    run_with_verbs(engine, run, agent, &afr_tools::CLOSED).await
 }
 
 pub(crate) async fn run_with_verbs(
     engine: &Loop,
     run: &RunPayload<'_>,
-    executor: Option<&dyn Executor>,
+    agent: Option<&dyn GuestAgent>,
     verbs: &dyn afr_tools::RunVerbs,
 ) -> (RunOutput, Vec<ActivityFrame<'static>>) {
     let (sent, frames) = std::sync::mpsc::channel();
     let sink = move |frame| sent.send(frame).expect("the suite holds the receiver");
     let stop = CancellationToken::new();
-    let executor = executor.map_or_else(
-        || afr_executor::ExecutorSlot::unavailable(afr_executor::Unavailable::NoSandbox),
-        afr_executor::ExecutorSlot::ready,
+    let agent = agent.map_or_else(
+        || afr_guest_client::AgentSlot::unavailable(afr_guest_client::Unavailable::NoSandbox),
+        afr_guest_client::AgentSlot::ready,
     );
     let run = AgentRun {
         recovery: None,
@@ -294,7 +294,7 @@ pub(crate) async fn run_with_verbs(
         recovered_turn: None,
         run,
         memory: afr_memory::Seed::default(),
-        executor: &executor,
+        agent: &agent,
         mint: &CountingMint::never(),
         verbs,
         checkpoint: &Discard,

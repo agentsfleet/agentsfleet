@@ -11,9 +11,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use af_wire::runner::{
-    AssignedPolicy, BindMode, CapabilityReport, ExtraBind, NetworkPolicy, SandboxTier,
-};
+use af_wire::runner::{AssignedPolicy, CapabilityReport, NetworkPolicy, SandboxTier};
 use afd_api_wire::admin::{AdminState, RunnerAdminAction};
 use afd_runner::RunnerEdit;
 use tokio::sync::Barrier;
@@ -29,7 +27,7 @@ async fn enrol(fixtures: &Fixtures) -> Uuid7 {
     fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
@@ -64,7 +62,6 @@ async fn transition(
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_runner_admin_transitions() {
     let fixtures = Fixtures::create().await;
     let enrolled = enrol(&fixtures).await;
@@ -107,7 +104,6 @@ async fn test_runner_admin_transitions() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn concurrent_identical_transitions_append_one_event() {
     let fixtures = Fixtures::create().await;
     let enrolled = enrol(&fixtures).await;
@@ -149,20 +145,14 @@ fn reassignment(worker_count: u32) -> AssignedPolicy<'static> {
     AssignedPolicy {
         decision_model_id: None,
         durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
-        sandbox_tier: SandboxTier::LandlockFull,
+        sandbox_tier: SandboxTier::Firecracker,
         network_policy: NetworkPolicy::AllowListEgress,
         registry_allowlist: vec![Cow::Borrowed("registry.npmjs.org")],
         worker_count,
-        extra_binds: vec![ExtraBind {
-            path: Cow::Borrowed("/srv/models"),
-            mode: BindMode::ReadOnly,
-            note: Cow::Borrowed("shared model cache"),
-        }],
     }
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_runner_policy_assignment_is_atomic_idempotent_and_reconciled() {
     let fixtures = Fixtures::create().await;
     let enrolled = enrol(&fixtures).await;
@@ -263,15 +253,10 @@ async fn store_full_capability(fixtures: &Fixtures, runner: &Uuid7) {
     let capability = serde_json::to_string(&CapabilityReport {
         durable_tasks_v1: false,
         build_id: None,
-        landlock: true,
-        seccomp: true,
-        cgroup_controllers: vec![
-            Cow::Borrowed("cpu"),
-            Cow::Borrowed("memory"),
-            Cow::Borrowed("pids"),
-        ],
-        bubblewrap: true,
-        egress_enforcement: true,
+        engine: af_wire::runner::SandboxEngine::Firecracker,
+        isolation: af_wire::runner::Isolation::HardwareVm,
+        kvm: af_wire::runner::Kvm::Usable,
+        sandboxes_max: None,
     })
     .expect("the capability fixture serializes");
     let mut connection = fixtures
@@ -289,7 +274,6 @@ async fn store_full_capability(fixtures: &Fixtures, runner: &Uuid7) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_runner_policy_assignment_refuses_revocation() {
     let fixtures = Fixtures::create().await;
     let enrolled = enrol(&fixtures).await;

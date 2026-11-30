@@ -8,7 +8,6 @@ use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use super::fixture::{Case, exercise};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn corrupt_saved_state_cannot_become_success_or_disappear_from_its_owner() {
     exercise(unreadable).await;
 }

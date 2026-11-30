@@ -22,7 +22,7 @@ use af_core::error_code;
 use af_core::id::Uuid7;
 use af_observability::metrics::label::scheduler::FireOutcome;
 use afd_cron::{FireTarget, VerifiedFire};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
 use axum::{Json, body::Bytes};

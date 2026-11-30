@@ -39,7 +39,6 @@ mod writes;
 use fixture::{Fixture, Line};
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn report_totals_cover_the_whole_period() {
     let f = Fixture::shared().await;
     let mut rows: Vec<_> = (0..31)
@@ -72,7 +71,6 @@ async fn report_totals_cover_the_whole_period() {
 }
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn out_of_period_lines_are_excluded() {
     let f = Fixture::shared().await;
     let mut old = Line::call(&f.tenant, &f.fleet, 888);
@@ -119,7 +117,6 @@ async fn out_of_period_lines_are_excluded() {
 }
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn exact_filters_preserve_unfiltered_choices_and_deleted_fleet_labels() {
     let f = Fixture::shared().await;
     let other = fixture::id();

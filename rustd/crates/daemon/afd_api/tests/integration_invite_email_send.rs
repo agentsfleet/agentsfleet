@@ -20,7 +20,6 @@ use crate::integration_workspace_members::fixture::Members;
 /// Sending again after a failure is a new attempt under a new
 /// key, and the invite flips to `sent`.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_send_again_after_failure() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::RefuseAuth(535), Session::Accept]).await;
@@ -49,7 +48,6 @@ async fn test_send_again_after_failure() {
 /// Sending again with no relay is `503 UZ-INV-005`, and an
 /// invite that is not pending is `404 UZ-INV-001`.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_send_again_unconfigured_refused() {
     let members = Members::create().await;
     let router = owner_fleet(&members, None).await.router();
@@ -74,7 +72,6 @@ async fn test_send_again_unconfigured_refused() {
 /// Sending again: a revoked invite is not found and counts nothing; a relay
 /// that refuses is `503 UZ-INV-005` and the invite lists as `failed`.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_send_again_refusals_leave_the_row_true() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![
@@ -123,7 +120,6 @@ async fn test_send_again_refusals_leave_the_row_true() {
 /// created and listed, nothing is sent and nothing counted, and sending again
 /// delivers it as the first attempt.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_email_count_failure_keeps_invite() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::Accept]).await;
@@ -163,7 +159,6 @@ async fn test_email_count_failure_keeps_invite() {
 /// cost of reading an unrecorded send as failed, pinned here so a change to
 /// that choice is a visible one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_email_unrecorded_keeps_invite() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::Accept, Session::Accept]).await;
@@ -205,7 +200,6 @@ async fn test_email_unrecorded_keeps_invite() {
 /// The store refuses the invite itself: the route answers the outage, nothing
 /// is listed, and no email goes.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_invite_store_failure_issues_nothing() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::Accept]).await;
@@ -231,7 +225,6 @@ async fn test_invite_store_failure_issues_nothing() {
 /// revoke landing in that gap: the create still answers 201 and nothing is
 /// sent or counted.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_invite_gone_before_its_email_sends_nothing() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::Accept]).await;
@@ -248,7 +241,6 @@ async fn test_invite_gone_before_its_email_sends_nothing() {
 /// The store refuses a removal: the route answers the outage and the member
 /// stays.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_member_removal_store_failure_keeps_member() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![]).await;

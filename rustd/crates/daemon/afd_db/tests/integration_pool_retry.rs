@@ -6,8 +6,8 @@
 //! second attempt is the whole point of naming it: a stall is the one acquire
 //! failure the next budget can change.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -31,7 +31,6 @@ use af_core::test_util::trace::install_subscriber;
 /// retry that was skipped and a retry that failed produce the same error. And
 /// not more than two: a retry that retried would turn one slow 503 into a hang.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_stalled_acquire_is_retried_once_then_named() {
     install_subscriber();
     let proxy = FaultProxy::to(lane_target()).await;
@@ -86,7 +85,6 @@ async fn test_a_stalled_acquire_is_retried_once_then_named() {
 /// on its budget; the retry is what meets a datastore that answers, and the
 /// elapsed time proves the success was the retry's and not the first try's.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_retry_that_finds_the_datastore_back_succeeds() {
     install_subscriber();
     let proxy = FaultProxy::to(lane_target()).await;

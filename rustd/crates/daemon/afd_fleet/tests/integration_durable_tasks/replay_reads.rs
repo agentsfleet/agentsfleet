@@ -7,7 +7,6 @@ use std::time::Duration;
 use tokio::time::{interval, timeout};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn accepted_replays_share_thread_and_run_read_locks() {
     exercise(async |case| {
         let plan = case.plan("shared-receipt", 3);
@@ -45,7 +44,6 @@ async fn accepted_replays_share_thread_and_run_read_locks() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn accepted_replays_wait_for_writers_and_recheck_the_fence() {
     exercise(async |case| {
         let plan = case.plan("fenced-receipt", 1);

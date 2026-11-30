@@ -11,7 +11,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use super::{Binding, StoredTrigger};
 

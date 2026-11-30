@@ -20,7 +20,6 @@ const SUBJECT: &str = "user_workspace_ownership";
 const UNKNOWN_SUBJECT: &str = "user_workspace_ownership_absent";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn ownership_preserves_credential_authority_and_platform_override() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

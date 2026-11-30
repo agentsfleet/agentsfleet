@@ -7,8 +7,9 @@ use crate::{
 };
 #[cfg(feature = "openapi")]
 use afd_api_wire::workspace_model::{CursorPage, WorkspaceModel};
-use afd_http::handler::{Refusal, setup_refusal};
-use afd_setup::{Access, types::ModelsQuery};
+use afd_credential::catalogue::ModelsQuery;
+use afd_fleet_lifecycle::Access;
+use afd_http::handler::{Refusal, fleet_refusal};
 use axum::{
     Json,
     extract::{Query, State, rejection::QueryRejection},
@@ -54,7 +55,7 @@ pub(crate) async fn list<D: TenantPlane>(
         .creations()
         .models(access, query)
         .await
-        .map_err(setup_refusal)?;
+        .map_err(fleet_refusal)?;
     Ok(Json(page).into_response())
 }
 

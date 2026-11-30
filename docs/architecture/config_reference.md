@@ -1,5 +1,5 @@
 ---
-type: explanation
+type: reference
 audience: operator
 verified: 2026-11-25
 product_version: 0.90.0
@@ -91,8 +91,8 @@ Sizes use mebibytes (MiB) and kibibytes (KiB). A count, size or timeout refuses 
 | `drain_timeout_seconds` | 15 | Shutdown cuts off requests that were close to done |
 | `background_task_join_timeout_seconds` | 10 | Shutdown logs background tasks that did not stop in time |
 | `max_live_activity_notices` | 16 | Live activity on dashboards lags behind runs |
-| `max_request_body_mib` | 1 | Senders get `413` for bodies they need to send, such as webhook deliveries; lower it when large bodies use too much memory. A route that carries chat text or a runner frame reads the larger size that text or frame needs |
-| `read_timeout_seconds` | 300 | Clients on slow links are dropped while still sending a request; lower it when stalled connections hold sockets too long. It is the time a client gets to send a request's headers, and then its body; past it the connection is dropped. It never cuts a response, so live streams are unaffected. An idle HTTP/1 keep-alive connection closes after the same time |
+| `max_request_body_mib` | 1 | Senders get `413` for bodies they need to send, such as webhook deliveries, or large bodies use too much memory (lower it); a route that carries chat text or a runner frame reads the larger size it needs |
+| `read_timeout_seconds` | 300 | Clients on slow links are dropped while still sending a request, or stalled connections hold sockets too long (lower it); it bounds a request's headers and then its body, never a response, and an idle HTTP/1 keep-alive connection closes after the same time |
 
 #### `[api]`
 
@@ -161,7 +161,7 @@ Each key overrides `[database]` and the environment for that role only.
 | `health.heartbeat_interval_seconds` | 10 | Runners should report more or less often |
 | `health.offline_after_seconds` | unset: 3 × `ttl_seconds` (114) | Runners are marked offline too fast or too slow |
 | `health.healthy_before_uncordon_seconds` | 30 | A recovered runner should get work sooner or later |
-| `sandboxes.max_idle_hold_seconds` | 600 | Frozen sandboxes hold host resources too long, or follow-ups miss a warm sandbox |
+| `sandboxes.max_idle_park_seconds` | 600 | Frozen sandboxes hold host resources too long, or follow-ups miss a warm sandbox |
 
 #### `[runner.recovery]` and `[runner.scheduling]`
 
@@ -197,7 +197,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `max_runs_per_turn` | 3 | Turns fail after runner crashes that a further try would survive |
 | `max_queued_turns` | 100,000 | New messages are refused in a burst, or a backlog waits too long |
 | `history_turns_per_page` | 100 | Loading chat history for a run is slow |
-| `checkpoints.retention_days` | 7 | No effect today; see Limits |
+| `checkpoints.retention_days` | 7 | Settled turns' checkpoints should be kept longer or shorter |
 | `checkpoints.transfer_window_minutes` | 15 | Large checkpoint uploads or restores run out of time |
 | `checkpoints.restore_pin_minutes` | 2 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
@@ -224,15 +224,14 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 |---|---|---|
 | `slice_seconds` | 600 | Tasks should check their funds more or less often |
 | `operation_timeout_seconds` | 30 | GitHub reads or storage calls inside a task time out |
-| `terminal_retention_days` | 7 | No effect today; see Limits |
-| `checkpoints.keep_generations` | 3 | No effect today; see Limits |
+| `terminal_retention_days` | 7 | Finished tasks' checkpoints should be kept longer or shorter |
+| `checkpoints.keep_generations` | 3 | A task should keep more or fewer past saves |
 | `checkpoints.upload_link_ttl_minutes` | 5 | Runners' upload links expire before large uploads start |
 | `checkpoints.download_link_ttl_minutes` | 5 | Runners' download links expire before large downloads start |
 | `checkpoints.transfer_window_minutes` | 15 | Large task checkpoints run out of time |
 | `checkpoints.restore_pin_minutes` | 30 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
-| `checkpoints.objects_per_delete_call` | 256 | No effect today; see Limits |
-
+| `checkpoints.objects_per_delete_call` | 256 | One maintenance pass should collect more or fewer objects |
 
 #### `[fleet.durable_tasks]` and `[fleet.durable_tasks.defaults]`
 
@@ -255,13 +254,13 @@ Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply 
 | `defaults.max_publication_attempts` | 8 | New objectives need more or fewer publication tries |
 | `defaults.max_decision_calls` | 128 | New objectives need more or fewer decision calls |
 
-#### `[setup]`
+#### `[fleet.create]`
 
 | Key | Default | Change it when… |
 |---|---|---|
 | `replay_window_hours` | 24 | A repeated fleet create should replay its first answer for longer or shorter |
 
-The section takes its name from `afd_setup`, the crate that creates a fleet.
+Its settings reach `afd_fleet_lifecycle`, the crate that creates a fleet, as `FleetTuning`.
 Within the window, a create that repeats its `operation_id` answers the first fleet ([API resources](./api_resources.md#shared-wire-rules)).
 
 #### `[auth]`
@@ -340,9 +339,28 @@ OpenTelemetry Protocol (OTLP) is the export format for traces, logs and metrics.
 | `otlp.log_queue_capacity` | 2,048 | Log records are dropped under load |
 | `otlp.log_batch_size` | 512 | The collector refuses large batches |
 
-#### `[checkpoint.storage]`
+#### `[checkpoint]` and `[checkpoint.storage]`
 
-Unset, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
+`cipher` names what seals a new checkpoint under its workspace's key. Each checkpoint records the cipher that sealed it, so a restore opens it after the setting changes.
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `cipher` | `aes_256_gcm` | You measure a save and a restore without encryption: `plain` stores bytes as they are, and boot logs `checkpoint_cipher_plain` |
+
+A save uploads at most the ceiling for its kind, counted in new bytes with authentication tags. The daemon refuses a save above it.
+
+It tells the fleet's owner once per streak of refusals, since every later save is refused too while the excess stays.
+The first save that fits again says so.
+
+The numbers are Indy's (Nov 28, 2026).
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `turn_save_ceiling_bytes` | 17,179,869,184 | A turn's workspace grows past 16 GiB of new bytes in one save |
+| `task_base_save_ceiling_bytes` | 17,179,869,184 | A task's retained base grows past 16 GiB |
+| `task_increment_save_ceiling_bytes` | 1,073,741,824 | A task changes more than 1 GiB between saves |
+
+Without `[checkpoint.storage]`, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
 
 | Key | Default | Change it when… |
 |---|---|---|
@@ -387,6 +405,26 @@ Unset, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
 | `disk_mib` | 4,096 | Runs fill their disk, or you want more runs per host |
 | `io_mib_per_second` | 200 | Disk-heavy runs are slow, or one run starves the others |
 | `ready_timeout_seconds` | 10 | New sandboxes fail to start in time on a slow host |
+| `cpu_millicores` | 2,000 | Runs are slow on CPU-bound work (raise), or you want more runs per host's processors (lower); at most 32,000, Firecracker's 32 virtual CPUs |
+| `pids_max` | 512 | `sandbox_pids_limit_hit` shows runs whose forks were refused at the cap (raise), or one run's processes should be held tighter (lower); at most 4,194,304, the kernel's `PID_MAX_LIMIT` |
+| `park_resume_timeout_seconds` | 2 | Parked sandboxes are given up for fresh ones on a slow host (`sandbox_resume_failed`) |
+
+#### `[firecracker]`
+
+Every build parses it, and only the Firecracker engine uses it (`main/src/config/firecracker.rs`).
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `firecracker` | `/usr/local/bin/firecracker` | The host installs the virtual machine monitor elsewhere |
+| `jailer` | `/usr/local/bin/jailer` | The host installs the jailer elsewhere |
+| `kernel` | `/usr/local/lib/agentsfleet/vmlinux` | The host keeps the guest kernel elsewhere |
+| `initrd` | `/usr/local/lib/agentsfleet/guest.cpio` | The host keeps the guest's initial file system elsewhere |
+| `first_jail_id` | 600,100,001 | Another range on the host owns these user and group IDs; one per running microVM follows it |
+| `memory_overcommit` | 4 | Hosts run out of memory under load (lower), or sit idle with runs refused (raise) |
+| `disk_overcommit` | 8 | Hosts run out of disk under load (lower), or refuse runs with disk to spare (raise) |
+| `warm_pool` | 4 | First tool calls wait on a microVM boot (raise), or idle microVMs hold too much of the admission bound (lower) |
+| `monitor_overhead_mib` | 64 | The host runs out of memory with every microVM admitted, because monitors hold more than this beside their guests (raise), or the bound refuses runs with memory to spare (lower) |
+| `write_cache_mib` | 256 | Monitors are killed for memory during heavy disk writes (raise), or the host runs short of memory under write bursts (lower) |
 
 #### `[tools]`
 
@@ -406,13 +444,13 @@ Unset, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
 | `max_file_read_mib` | 8 | File tools refuse or cut files the model needs whole, or one read holds too much memory |
 | `output_edge_kib` | 512 | Command output loses the middle the model needs, or each running command holds too much memory |
 
-#### `[executor]`
+#### `[guest]`
 
-The runner starts each sandbox's executor with these sizes and holds its own end of the link to the same.
+The runner starts each sandbox's guest agent with these sizes and holds its own end of the link to the same.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `max_frame_mib` | 64 | File writes are refused as longer than the executor reads, or a hostile sandbox could make the runner buffer too much |
+| `max_frame_mib` | 64 | File writes are refused as longer than the guest agent reads, or a hostile sandbox could make the runner buffer too much |
 
 #### `[egress]` and `[telemetry]`
 
@@ -431,7 +469,7 @@ The runner starts each sandbox's executor with these sizes and holds its own end
 
 | Binary | Refused | Why |
 |---|---|---|
-| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]` and `[fleets]` daemon sections | a typo must not pass as a default |
+| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]` and `[setup]` daemon sections | a typo must not pass as a default |
 | both | a count, size or timeout of `0` | zero disables the limit it names |
 | both | a default above its ceiling: page sizes, wake queue sizes, `min_connections` above `max_connections` | the default could never be served |
 | both | `small_model_max_tokens` at or above `large_model_min_tokens` | the model classes would overlap |
@@ -452,7 +490,7 @@ The runner starts each sandbox's executor with these sizes and holds its own end
 | runner | `max_shell_processes_per_run` of 8 or fewer | the 8 newest shells are never closed to make room |
 | runner | `max_subagent_depth` over 2; `[daemon] call_timeout_seconds` of 12 or less | nesting depth; a daemon answer needs time |
 | runner | `max_activity_batches_held` under 2 | one batch in flight and one queued |
-| runner | `[executor] max_frame_mib` under 7, or at most four thirds of `[tools] max_file_read_mib` | a full directory listing, and one file read sent as base64, must fit |
+| runner | `[guest] max_frame_mib` under 7, or at most four thirds of `[tools] max_file_read_mib` | a full directory listing, and one file read sent as base64, must fit |
 
 ### Precedence
 
@@ -476,7 +514,6 @@ When nothing names `min_connections`, a quarter of the resolved pool stays open.
 
 ## Limits
 
-- **Four keys have no effect today.** `[turns.checkpoints] retention_days`, `[durable_tasks] terminal_retention_days`, `keep_generations` and `objects_per_delete_call` are read only by checkpoint maintenance, and only the integration tests call `maintain_checkpoints`.
 - **No worker-count key.** A runner's worker count comes from the daemon.
 
 ## Related pages

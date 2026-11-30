@@ -7,9 +7,8 @@
 //! reads only that fleet's rows (ISO-1); none takes `RECOVERY_LANE`, because
 //! none runs a deployment-wide sweep.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without datastores, and `make test-integration-rustd` is the only lane that
-//! executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! datastores, and `make test-integration` is the only lane that executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -91,7 +90,6 @@ async fn admit(fixtures: &Fixtures, turn: IncomingTurn<'_>) -> Admitted {
 /// Every production call site states its `Reply` because the field has no
 /// default; this proves what the ledger does with the answer they all give.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn existing_producers_record_no_reply_destination() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
@@ -120,7 +118,6 @@ async fn existing_producers_record_no_reply_destination() {
 /// A stated destination round-trips whole; half of one is
 /// refused by the check.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn reply_destination_is_both_or_neither() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
@@ -162,7 +159,6 @@ async fn reply_destination_is_both_or_neither() {
 /// resumes, and copies nothing from an event that had none or that the ledger
 /// never minted.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn continuation_inherits_the_resumed_destination() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
@@ -220,7 +216,6 @@ async fn continuation_inherits_the_resumed_destination() {
 /// A retried key naming another thread keeps the first
 /// turn's, and is seen as drift.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn retried_key_with_a_new_destination_keeps_the_first() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;

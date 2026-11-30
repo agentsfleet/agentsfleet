@@ -21,8 +21,8 @@
 //! That is the same false-pass shape `integration_current_user.rs` records at
 //! its foot: an assertion every outcome satisfies proves nothing.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints this without a
-//! datastore; `make test-integration-rustd` is the only lane that runs it.
+//! Named `integration_*` so the unit lane compiles and lints this without a
+//! datastore; `make test-integration` is the only lane that runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -88,7 +88,6 @@ const NO_PRIMARY_WORKSPACE: &str = "UZ-PROVIDER-010";
 /// ARM, and two tenants would let an unrelated difference explain the two
 /// answers.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_endpoint_refusal_reaches_the_client_as_the_guard_classified_it() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -157,7 +156,6 @@ async fn a_compatible_provider_must_carry_one(router: &axum::Router, fixture: &F
 /// workspace yields no row to lock, and the store spends a second read to tell
 /// "no workspace" apart from "no such credential".
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_tenant_without_its_bootstrap_workspace_is_refused_by_name() {
     let fixture = Fixture::create().await;
     fixture.seed_without_workspace().await;

@@ -1,6 +1,5 @@
 //! Owner retention precedes orphan collection; remote deletion keeps durable custody.
 
-mod identities;
 mod owners;
 mod purge;
 
@@ -11,7 +10,14 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use sqlx::PgConnection;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
+
+/// How long a daemon waits between maintenance walks.
+///
+/// It is also how long a claimed purge stays claimed (`purge_claim.sql`): a
+/// remote delete whose reply was lost is due again one period later, so the
+/// next walk retries it and no other daemon's walk races it before then.
+pub const CHECKPOINT_MAINTENANCE_PERIOD: Duration = Duration::from_mins(5);
 
 /// One bounded pass; the daemon supervises cancellation of the owning future.
 pub(in crate::durable_task) async fn maintain(
@@ -25,9 +31,6 @@ pub(in crate::durable_task) async fn maintain(
         .await?;
     result.owners = removed;
     result.deferred = deferred;
-    let (keys, deferred) = identities::retain(tasks, cursor).await?;
-    result.identity_keys = keys;
-    result.deferred += deferred;
     let Some(storage) = tasks.dependencies.storage.as_ref() else {
         return Ok(result);
     };
@@ -90,7 +93,7 @@ async fn erase_orphans(tasks: &DurableTasks, workspace: &Uuid7, ids: &[Uuid7]) -
             .execute(&mut *tx)
             .await
             .map_err(query(
-                "erase wrapped keys while retaining opaque purge custody",
+                "erase object rows while retaining opaque purge custody",
             ))?
             .rows_affected();
     }
@@ -116,6 +119,6 @@ async fn lock(connection: &mut PgConnection, workspace: &Uuid7) -> Result<bool> 
     if parent.is_none() {
         return Ok(false);
     }
-    super::identity::lock_storage(connection, workspace).await?;
+    super::lock_storage(connection, workspace).await?;
     Ok(true)
 }

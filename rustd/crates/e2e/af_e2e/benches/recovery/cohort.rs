@@ -83,7 +83,6 @@ pub(super) async fn hosts(
         req.host_id = format!("burst-{}", mint_id()).into();
         req.assigned_policy.worker_count = (n - start).min(64).try_into()?;
         req.assigned_policy.durable_tasks_enabled = false;
-        req.assigned_policy.sandbox_tier = af_wire::runner::SandboxTier::DevNone;
         req.assigned_policy.network_policy = af_wire::runner::NetworkPolicy::AllowAll;
         req.assigned_policy.registry_allowlist.clear();
         let host = afd_runner::Runners::new(run.booted.database.clone(), Entropy::new())

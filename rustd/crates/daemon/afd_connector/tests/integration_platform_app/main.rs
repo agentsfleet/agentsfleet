@@ -17,8 +17,8 @@
 //! client secret and fail at the vendor, where the operator reads a 401 rather
 //! than the truth. So the bag missing its OAuth pair is a case of its own.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints these without
-//! datastores; `make test-integration-rustd` is the only lane that runs them.
+//! Named `integration_*` so the unit lane compiles and lints these without
+//! datastores; `make test-integration` is the only lane that runs them.
 //!
 //! Split at the file-length cap along the seam the sibling suites use: this
 //! half puts the rows in the database, [`cases`] drives the reader over them.

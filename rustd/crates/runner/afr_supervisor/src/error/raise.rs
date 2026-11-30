@@ -18,6 +18,7 @@ af_core::error_lifts!(Error, ErrorKind:
     tokio::time::error::Elapsed => StreamTimeout,
     std::io::Error => Io,
     af_crypto::error::Error => Crypto,
+    af_chunk_store::Error => ChunkStore,
     af_core::error::Error => Identifier,
     tokio::task::JoinError => Task,
     url::ParseError => Address,
@@ -175,7 +176,7 @@ pub(crate) fn egress_blocked(host: &str) -> Error {
 }
 
 /// Reports a resolved allowlist the sandbox engine would not take.
-pub(crate) fn egress(source: afr_sandbox::Error) -> Error {
+pub(crate) fn egress(source: afr_engine::Error) -> Error {
     ErrorKind::Egress { source }.into()
 }
 

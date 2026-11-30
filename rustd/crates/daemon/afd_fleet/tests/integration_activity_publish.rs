@@ -15,9 +15,9 @@
 //! refuse at the first row read, never get a target, and prove nothing about
 //! the publish. The dead bus is this test's own, so no other suite notices.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -59,7 +59,6 @@ static DELIVERY_STAGES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new((
 
 /// An active run's first marked frame records all three receipt/runtime stages.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_first_chunk_records_active_run_stages() {
     let _stages = DELIVERY_STAGES.lock().await;
     let capture = Capture::install();
@@ -104,7 +103,6 @@ async fn test_first_chunk_records_active_run_stages() {
 /// happened to the frames afterwards is the daemon's problem and is accounted
 /// in its log, not on the runner's wire.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_activity_publish_bus_down() {
     let _stages = DELIVERY_STAGES.lock().await;
     let run = held().await;
@@ -136,7 +134,6 @@ async fn test_activity_publish_bus_down() {
 /// reconnect backfill carries it. A panic or a hang here would turn a telemetry
 /// outage into a run verb that never answers its runner.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_bracket_publish_bus_down_does_not_fail_the_closing() {
     let run = held().await;
     let plane = run.fixtures.plane_with_dead_bus();
@@ -173,7 +170,6 @@ async fn test_bracket_publish_bus_down_does_not_fail_the_closing() {
 /// correlation column or a bind in the wrong slot would all read zero and
 /// pass the bracket suite, which closes a fleet with no gates at all.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_closing_counts_the_fleets_pending_gates() {
     let run = held().await;
     seed_gate(&run, afd_api_wire::approval::status::PENDING).await;

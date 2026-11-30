@@ -14,7 +14,7 @@ use af_core::id::Uuid7;
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_api_wire::fleet::TriggersResponse;
 use afd_fleet::run::Standing;
-use afd_fleet::run::effect::Effect;
+use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::write_fence::WriteFence;
 use afd_http::handler::{Refusal, parse_id, read_strict_body};
 use axum::Json;
@@ -74,11 +74,14 @@ pub(crate) async fn add<D: RunnerPlane>(
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;
     let item_id = effect::item_id(&request.item_id)?;
+    let call = afd_fleet::run::effect::asked(&body, &[]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::TRIGGER_ADD,
+        call: &call,
+        landing: Landing::OncePerTurn,
     };
     let claimed = match effect::claimed(&*services, &run, item, StatusCode::CREATED).await? {
         Ok(claimed) => claimed,

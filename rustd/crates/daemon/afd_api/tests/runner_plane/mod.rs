@@ -253,10 +253,10 @@ mod memory;
 
 mod satellites;
 
-mod schedule_guard;
+mod integration_schedule_guard;
 
 mod durable_task_bounds;
 
-mod durable_task_routes;
+mod integration_durable_task_routes;
 
 mod web;

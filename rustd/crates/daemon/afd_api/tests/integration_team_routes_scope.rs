@@ -21,7 +21,6 @@ use crate::integration_workspace_members::fixture::{Members, owner_scopes};
 /// no-ops, the send is not found and counts no attempt, and John's invite and
 /// Bob's membership stand. An invite already accepted is no different.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_owner_routes_never_reach_another_account() {
     let members = Members::create().await;
     let (john, bob, stranger) = (&members.john, &members.bob, &members.stranger);
@@ -102,7 +101,6 @@ async fn another_account_cannot_revoke_an_accepted_invite(members: &Members) {
 /// Bob is a member of John's account and owns his own: his `/tenants/me`
 /// routes read his own account, never John's invites or roster.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_member_manages_only_own_account() {
     let members = Members::create().await;
     let (john, bob, stranger) = (&members.john, &members.bob, &members.stranger);

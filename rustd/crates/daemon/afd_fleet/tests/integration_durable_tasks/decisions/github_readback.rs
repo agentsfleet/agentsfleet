@@ -12,7 +12,6 @@ use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRefusal};
 use serde_json::{Value, json};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn remote_history_requires_exact_receipt_tree_and_parent_before_confirmation() {
     exercise(history).await;
 }

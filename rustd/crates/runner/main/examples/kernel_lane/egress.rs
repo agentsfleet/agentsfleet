@@ -1,31 +1,26 @@
-//! What a sandbox's network reaches under each egress policy, on a real kernel:
-//! the host's network, nothing, or exactly its allowlist, held by rules the
-//! sandbox cannot touch.
+//! What a guest's tap reaches under its plan, on a real kernel: exactly its
+//! allowlist, held by a host table the guest cannot touch, built and removed
+//! with the sandbox and swept at the next boot when a runner dies.
 
-use afr_sandbox::egress_testing::{
-    DNS_PORT, FAR_GREETING, FAR_LISTED, FAR_PORT, FAR_UNLISTED, Far, leave, objects,
-};
-use afr_sandbox::{Engine, Limits, Network, SandboxRequest, probe};
+use afr_engine::{Engine as _, Limits, Network, Sandbox};
+use afr_firewall::far::{FAR_GREETING, FAR_PORT, FAR_UNLISTED, Far, leave, objects};
 use libtest_mimic::Failed;
 
 use crate::egress_closed::allow_list_closes_dns_the_host_and_inbound;
 use crate::egress_owned::{
     host_cannot_delete_a_live_table, probe_refuses_a_dropping_forward_chain,
 };
-use crate::egress_reallow::{
+use crate::egress_refill::{
     reallow_keeps_an_address_both_sets_hold, reallow_swaps_the_set_in_place,
 };
-use crate::lane::Lane;
-use crate::run::{expect, in_sandbox_each, runtime, said};
-use crate::trials::Body;
+use crate::lane::{Lane, id_of, spec};
+use crate::run::{expect, in_sandbox_each, run, runtime, said, shell, within};
+use crate::trials::{Body, FAR_NAME};
+
+pub(crate) use afr_engine::conformance::{ERRNO, connect};
 
 /// Every egress trial, by the name the lane reports it under.
 pub(crate) const TRIALS: &[(&str, Body)] = &[
-    ("test_kernel_allow_all_and_deny_all", allow_all_and_deny_all),
-    (
-        "test_kernel_allow_list_admits_only_the_set",
-        allow_list_admits_only_the_set,
-    ),
     (
         "test_kernel_allow_list_closes_dns_the_host_and_inbound",
         allow_list_closes_dns_the_host_and_inbound,
@@ -57,20 +52,10 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
     ),
 ];
 
-/// The name the far host is allowlisted under; the sandbox reaches it through
-/// its rendered `/etc/hosts` alone.
-pub(crate) const FAR_NAME: &str = "far.test";
-/// The address every cloud's metadata service answers on, which no allowlist
-/// built from names reaches.
-const METADATA: &str = "169.254.169.254";
 /// A slot no trial's live scope takes: the leftover the sweep must remove.
 const LEFTOVER_SLOT: u8 = 200;
-/// Connects to `$1:$2` and prints what came back, or `errno <n>`.
-const CONNECT: &str = "python3 - \"$@\" <<'EOF'\nimport socket, sys\ntry:\n    \
-     s = socket.create_connection((sys.argv[1], int(sys.argv[2])), 3)\n    \
-     print(s.recv(16).decode() or 'closed')\nexcept OSError as e:\n    print('errno', e.errno)\nEOF";
 /// Sends `nft flush ruleset` as netlink — a batch deleting every table — from
-/// inside the sandbox, and prints the kernel's answer or the socket's errno.
+/// inside the guest, and prints the kernel's answer or the socket's errno.
 const FLUSH: &str = "python3 - <<'EOF'\nimport socket, struct\n\
      def msg(kind, flags, seq, family, res):\n    \
      body = struct.pack('=BBH', family, 0, socket.htons(res))\n    \
@@ -79,92 +64,28 @@ const FLUSH: &str = "python3 - <<'EOF'\nimport socket, struct\n\
      s.sendto(msg(0x10, 1, 1, 0, 10) + msg(0x0a02, 5, 2, 0, 0) + msg(0x11, 1, 3, 0, 10), (0, 0))\n    \
      print('answer', struct.unpack('=i', s.recv(4096)[16:20])[0])\n\
      except OSError as e:\n    print('errno', e.errno)\nEOF";
-/// `ENETUNREACH`, as python prints it.
-const UNREACHABLE: &str = "errno 101";
-/// The word `CONNECT` and `FLUSH` print before a failed socket call's number.
-pub(crate) const ERRNO: &str = "errno";
+/// Where a sweep trial's second boot keeps its state.
+const SWEEP_STATE: &str = "/var/tmp";
 
-/// The command that connects to `host` on `port`.
-pub(crate) fn connect(host: &str, port: u16) -> String {
-    format!("set -- {host} {port}; {CONNECT}")
-}
-
-/// What each of `scripts` printed, trimmed, run in turn in one sandbox for
-/// `run_id` reaching `network`.
-fn said_under(
-    lane: &Lane,
-    run_id: &str,
-    network: Network<'_>,
-    scripts: &[String],
-) -> Result<Vec<String>, Failed> {
-    let request = SandboxRequest::new(run_id, Limits::default()).with_network(network);
-    in_sandbox_each(lane, request, scripts).map(said)
-}
-
-/// `allow_all` shares the host's network, so the far host answers; an
-/// isolated sandbox has no route to it at all.
-fn allow_all_and_deny_all(lane: &Lane) -> Result<(), Failed> {
-    let _far = Far::start()?;
-    let far = connect(&FAR_LISTED.to_string(), FAR_PORT);
-
-    let host = said_under(
-        lane,
-        "egress-host",
-        Network::Host,
-        std::slice::from_ref(&far),
-    )?;
-    let isolated = said_under(lane, "egress-none", Network::Isolated, &[far])?;
-
-    expect(
-        host == [FAR_GREETING],
-        format!("allow_all reaches the far host, got {host:?}"),
-    )?;
-    expect(
-        isolated == [UNREACHABLE],
-        format!("deny_all reaches nothing, got {isolated:?}"),
-    )
-}
-
-/// An allowlisted sandbox reaches the listed address by name, and nothing
-/// else: not the far host's other address, not the metadata address, and not
-/// the resolver port even on the listed address. Its resolver file names no
-/// server.
-fn allow_list_admits_only_the_set(lane: &Lane) -> Result<(), Failed> {
-    let _far = Far::start()?;
-    let allowlist = Far::allowlist(FAR_NAME)?;
-    let scripts = [
-        connect(FAR_NAME, FAR_PORT),
-        connect(&FAR_UNLISTED.to_string(), FAR_PORT),
-        connect(METADATA, 80),
-        connect(&FAR_LISTED.to_string(), DNS_PORT),
-        "grep -c nameserver /etc/resolv.conf || true".to_owned(),
-    ];
-
-    let said = said_under(lane, "egress-list", Network::Allowed(&allowlist), &scripts)?;
-
-    let refused = |answer: &String| answer.starts_with(ERRNO);
-    expect(
-        said.first().is_some_and(|answer| answer == FAR_GREETING)
-            && said
-                .get(1..4)
-                .is_some_and(|answers| answers.iter().all(refused))
-            && said.get(4).is_some_and(|count| count == "0"),
-        format!("only the listed address answers, by name, with no resolver: {said:?}"),
-    )
-}
-
-/// The sandbox cannot widen its own rules: a flush sent from inside reaches
-/// no rule of its scope, which stays on the host, holding as before.
+/// The guest cannot widen its own rules: a flush sent from inside reaches no
+/// rule of its scope, which stays on the host, holding as before.
 fn sandbox_cannot_flush_host_rules(lane: &Lane) -> Result<(), Failed> {
     let _far = Far::start()?;
     let allowlist = Far::allowlist(FAR_NAME)?;
     let scripts = [
         FLUSH.to_owned(),
-        connect(&FAR_UNLISTED.to_string(), FAR_PORT),
+        connect(FAR_UNLISTED, FAR_PORT),
         connect(FAR_NAME, FAR_PORT),
     ];
 
-    let said = said_under(lane, "egress-flush", Network::Allowed(&allowlist), &scripts)?;
+    let outcomes = in_sandbox_each(
+        lane,
+        "egress-flush",
+        Limits::default(),
+        Network::Allowed(&allowlist),
+        &scripts,
+    )?;
+    let said = said(outcomes);
 
     expect(
         said.first().is_some_and(|answer| answer != "answer 0")
@@ -174,25 +95,31 @@ fn sandbox_cannot_flush_host_rules(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// A sandbox's table and link exist while it lives and go with it; a killed
-/// run's leftovers are swept when the next engine starts.
+/// A guest's table and link exist while it lives and go with it; a killed
+/// runner's leftovers are swept when the next runner boots.
 fn release_and_boot_sweep(lane: &Lane) -> Result<(), Failed> {
     let allowlist = Far::allowlist(FAR_NAME)?;
     let before = objects()?;
     let during = runtime().block_on(async {
-        let engine = lane.engine();
-        let request = SandboxRequest::new("egress-release", Limits::default())
-            .with_network(Network::Allowed(&allowlist));
+        let engine = lane.microvms()?;
+        let id = id_of("egress-release");
+        let request = spec(
+            &engine,
+            &id,
+            Limits::default(),
+            Network::Allowed(&allowlist),
+        )?;
         let sandbox = engine.prepare(request).await?;
-        let during = objects()?;
-        sandbox.destroy().await?;
-        Ok::<_, Failed>(during)
+        within(sandbox, async |_sandbox| Ok(objects()?)).await
     })?;
     let after = objects()?;
     leave(LEFTOVER_SLOT)?;
     let left = objects()?;
-    drop(lane.engine());
+    let state = tempfile::tempdir_in(SWEEP_STATE)?;
+    let booted = lane.boot_over(&lane.config.cgroup_root, state.path())??;
     let swept = objects()?;
+    drop(booted.started.engine);
+    booted.started.resources.close()?;
 
     expect(
         during.len() == before.len() + 2,
@@ -203,22 +130,40 @@ fn release_and_boot_sweep(lane: &Lane) -> Result<(), Failed> {
         left.len() == before.len() + 2,
         format!("the leftover is made: {left:?}"),
     )?;
-    expect(swept == before, format!("the sweep removes it: {swept:?}"))
+    expect(
+        swept == before,
+        format!("the boot sweep removes it: {swept:?}"),
+    )
 }
 
-/// The probe builds and removes a scope of its own and reports enforcement,
-/// and leaves nothing in the host's namespace.
-fn probe_reports_enforcement(lane: &Lane) -> Result<(), Failed> {
+/// The probe a boot measures builds and removes a scope of its own, reports
+/// enforcement, and leaves nothing in the host's namespace.
+fn probe_reports_enforcement(_lane: &Lane) -> Result<(), Failed> {
     let before = objects()?;
 
-    let probed = probe(&lane.config.probe_paths());
+    let enforced = afr_firewall::enforceable();
 
     expect(
-        probed.egress,
+        enforced,
         "a host with nf_tables and forwarding enforces egress",
     )?;
     expect(
         objects()? == before,
         "the probe touched nothing of the host's",
     )
+}
+
+/// What each of `scripts` printed in `sandbox`, trimmed, run in turn; the
+/// sandbox is destroyed whatever they printed.
+pub(crate) async fn said_then_destroyed(
+    sandbox: Box<dyn Sandbox>,
+    scripts: &[String],
+) -> Result<Vec<String>, Failed> {
+    let mut said = Vec::with_capacity(scripts.len());
+    for script in scripts {
+        let outcome = run(sandbox.agent(), shell(script)).await;
+        said.push(outcome.map(|outcome| outcome.output.trim().to_owned()));
+    }
+    sandbox.destroy().await?;
+    said.into_iter().collect()
 }

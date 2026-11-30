@@ -177,7 +177,7 @@ impl TenantPlane for ServingPlane {
         &self.tasks
     }
 
-    fn creations(&self) -> &afd_setup::Creations {
+    fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }
 
@@ -279,6 +279,10 @@ impl afd_api_operator::OperatorPlane for ServingPlane {
     fn platform_keys(&self) -> &afd_admin::PlatformKeys {
         &self.admin.platform_keys
     }
+
+    fn checkpoint_keys(&self) -> &afd_fleet::durable_task::storage::CheckpointKeys {
+        self.runs.turn_checkpoints.keys()
+    }
 }
 
 impl afd_api_ingress::services::IngressPlane for ServingPlane {
@@ -295,6 +299,10 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
 
     fn approvals(&self) -> &Self::Approvals {
         &self.activity.approvals
+    }
+
+    fn tasks(&self) -> &dyn afd_fleet::durable_task::DurableTaskLifecycle {
+        &self.tasks
     }
 
     fn schedules(&self) -> &Self::Schedules {

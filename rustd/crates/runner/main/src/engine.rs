@@ -4,24 +4,24 @@ use std::process::ExitCode;
 
 use afr_supervisor::StorageHome;
 
+use crate::config::Settings;
 use crate::host::Host;
 
 /// Engines this runner can ship and enforce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub(crate) enum EngineChoice {
+    /// A Firecracker microVM per run, on a host with a usable KVM device.
     #[default]
-    Bubblewrap,
+    Firecracker,
 }
 
 impl EngineChoice {
     /// Starts the selected backend; a refusal never selects another engine.
-    pub(crate) fn boot(
-        self,
-        home: &StorageHome,
-        tuning: afr_sandbox::EngineTuning,
-    ) -> Result<Host, ExitCode> {
+    pub(crate) fn boot(self, home: &StorageHome, settings: &Settings) -> Result<Host, ExitCode> {
         match self {
-            Self::Bubblewrap => Host::production(home, tuning),
+            Self::Firecracker => {
+                Host::firecracker(home, settings.firecracker.clone(), settings.warm_pool)
+            }
         }
     }
 }

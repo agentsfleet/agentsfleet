@@ -8,7 +8,6 @@ use sqlx::{Acquire as _, PgConnection};
 use super::fixture::{NOW, Scenario, read};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn deferred_owner_checks_allow_clearing_or_deleting_an_intermediate_selection() {
     let first = Scenario::create(None).await;
     let second = Scenario::create(None).await;
@@ -48,7 +47,6 @@ async fn deferred_owner_checks_allow_clearing_or_deleting_an_intermediate_select
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn immediate_checks_refuse_missing_revisions_without_widening_api_privileges() {
     let scenario = Scenario::create(None).await;
     let mut connection = scenario.database.acquire().await.expect("API connection");

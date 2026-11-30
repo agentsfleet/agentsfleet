@@ -124,13 +124,11 @@ test_service_restart_enables_the_unit_before_restarting_it() {
   local calls="$WORK_DIR/calls-$RANDOM" status=0
   (
     export PATH="$STUB_DIR:$PATH" STUB_STATE="$WORK_DIR/state-$RANDOM" STUB_CALLS="$calls"
-    # The unit reads as stopped, so the drain has nothing to stop.
-    export STUB_IS_ACTIVE="1"
     # shellcheck source=./log.sh
     source "$LOG_SH"
     # shellcheck source=./service.sh
     source "$SERVICE_SH"
-    restart_services "$UNIT_UNDER_TEST" 0 >/dev/null 2>&1
+    restart_services "$UNIT_UNDER_TEST" >/dev/null 2>&1
   ) || status=$?
   local enabled restarted
   enabled="$(grep -nx "enable $UNIT_UNDER_TEST" "$calls" 2>/dev/null | cut -d: -f1)"

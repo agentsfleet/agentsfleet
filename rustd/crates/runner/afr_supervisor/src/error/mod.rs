@@ -16,8 +16,8 @@
 //! # Which codes, and why none are new
 //!
 //! A runner failure is read by an operator on the host's journal, never by a
-//! tenant or an API client, so it reuses the registry's existing codes the way
-//! `afd_bench` does (`docs/RUST_ERROR_STANDARD.md`); the `event` field on the
+//! tenant or an API client, so it reuses the registry's existing codes
+//! (`docs/RUST_ERROR_STANDARD.md`); the `event` field on the
 //! log line says which failure it was. A refusal carries the daemon's own code
 //! through, so the log names exactly what the daemon said.
 
@@ -112,6 +112,13 @@ pub(crate) enum ErrorKind {
         source: af_crypto::error::Error,
     },
 
+    /// A checkpoint chunk failed its seal or its read check.
+    #[error("a checkpoint chunk was refused")]
+    ChunkStore {
+        #[source]
+        source: af_chunk_store::Error,
+    },
+
     /// The runner's configuration is missing or unusable.
     #[error("{detail}")]
     Config {
@@ -143,7 +150,7 @@ pub(crate) enum ErrorKind {
         source: reqwest::Error,
     },
 
-    /// A physical checkpoint transfer failed; a PUT still requires native readback.
+    /// A physical checkpoint transfer failed.
     #[error("checkpoint {operation} did not complete")]
     CheckpointTransfer {
         operation: &'static str,
@@ -281,12 +288,23 @@ pub(crate) enum ErrorKind {
     Egress {
         /// The engine's reason.
         #[source]
-        source: afr_sandbox::Error,
+        source: afr_engine::Error,
     },
 }
 
 /// The one alias every signature in this crate spells.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// A supervisor failure crosses the engine seam whole when a volume the
+/// supervisor implements raises it.
+impl afr_engine::EngineFailure for Error {
+    fn seam(&self) -> Option<&afr_engine::Error> {
+        match self.kind() {
+            ErrorKind::Egress { source } => Some(source),
+            _other => None,
+        }
+    }
+}
 
 mod classify;
 

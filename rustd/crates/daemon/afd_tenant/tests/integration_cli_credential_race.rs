@@ -34,7 +34,6 @@ const POLL_ATTEMPTS: usize = 500;
 /// either commits: the index refuses the second, and the mint retries it once,
 /// revoking the first and taking its place.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn two_logins_from_one_machine_at_once_leave_one_live_credential() {
     let fixture = Fixture::create().await;
     fixture.seed_racer().await;

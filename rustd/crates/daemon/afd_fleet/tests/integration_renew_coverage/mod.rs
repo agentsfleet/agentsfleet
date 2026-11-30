@@ -49,7 +49,6 @@ async fn archive_fleet(held: &Held) {
 // as it cannot start one; fails_when=a missing wallet renews as an unlimited
 // one; seam=`renew` over live Postgres, the wallet row deleted mid-run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_run_whose_wallet_row_is_gone_is_not_renewed() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -73,7 +72,6 @@ async fn a_run_whose_wallet_row_is_gone_is_not_renewed() {
 
 /// An archive never cancels a run that still has room: the run in flight renews.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_archived_mid_run_with_room_still_renews() {
     let held = held().await;
     let plane = held.fixtures.plane();

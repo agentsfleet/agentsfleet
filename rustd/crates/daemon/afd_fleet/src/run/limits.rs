@@ -20,6 +20,8 @@ pub struct RunLimits {
     pub tasks: crate::durable_task::policy::DurableTaskTimes,
     /// The tool-window tiers a run's context resolves against.
     pub tool_windows: afd_gate::policy::context::ToolWindows,
+    /// The most new content one save uploads, by kind of save.
+    pub save_ceilings: super::save_ceilings::SaveCeilings,
 }
 
 impl Default for RunLimits {
@@ -31,6 +33,7 @@ impl Default for RunLimits {
             turn_checkpoints: TurnCheckpointLimits::default(),
             tasks: crate::durable_task::policy::DurableTaskTimes::default(),
             tool_windows: afd_gate::policy::context::ToolWindows::default(),
+            save_ceilings: super::save_ceilings::SaveCeilings::default(),
         }
     }
 }

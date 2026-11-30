@@ -66,7 +66,6 @@ async fn unreceipted(fixture: &Decisions<'_>) -> garde::Valid<DecisionReservatio
 // exists; seam=the production reserve verb over live Postgres, the run's assignment
 // moved to a second enabled revision of the same model; no_claim=receipting the call.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_unreceipted_call_blocks_its_subject_under_a_new_profile() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -92,7 +91,6 @@ async fn an_unreceipted_call_blocks_its_subject_under_a_new_profile() {
 // unissued call; seam=the production reserve verb, the run's profile narrowed by one
 // byte under the same revision; no_claim=which profile a receipt is judged under.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_changed_profile_of_one_revision_replays_the_issued_call() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -113,7 +111,6 @@ async fn a_changed_profile_of_one_revision_replays_the_issued_call() {
 // refusing; why_new=the refusal had no case; seam=the production reserve verb
 // over live Postgres, the run's revision replaced; no_claim=catalogue changes.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_revision_the_catalogue_never_enabled_serves_no_decision() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;

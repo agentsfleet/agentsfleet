@@ -10,7 +10,7 @@
 //! What the route refuses in the event itself — its type, its addresses, their
 //! verification — is `identity_signup_events.rs`, which builds the events this
 //! file signs. The provisioning half — the account rows, the replay, the
-//! writeback — needs a live Postgres and lives in `identity_signup_live.rs`.
+//! writeback — needs a live Postgres and lives in `integration_identity_signup_live.rs`.
 //!
 //! # Why the unconfigured case is first
 //!

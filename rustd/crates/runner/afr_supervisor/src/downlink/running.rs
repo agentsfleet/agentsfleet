@@ -4,6 +4,10 @@
 //! durable mark — is remembered beside the token it trips, so the run reports
 //! `stopped` rather than a failure. Every other cancellation (a refused
 //! session, a halt) trips the token alone.
+//!
+//! Credits never pass the engine's admission bound: a host whose memory or
+//! disk admits fewer sandboxes than it has workers offers only as many
+//! credits as it admits.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -13,11 +17,16 @@ use std::{
 
 use af_core::id::Uuid7;
 use af_wire::protocol::{RUNS_MAX, Up};
+use afr_engine::AdmissionBound;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::{Result, error::ErrorKind};
+
+/// The event a capacity the admission bound holds below the worker count is
+/// logged under.
+const EVENT_CAPACITY_BOUNDED: &str = "runner_capacity_bounded";
 
 #[derive(Debug, Default)]
 pub(crate) struct Running {
@@ -49,12 +58,21 @@ impl Default for State {
 }
 
 impl Running {
-    pub(crate) fn capacity(&self, workers: usize) {
+    /// Offers `workers` credits, or fewer: no more than the frame carries,
+    /// and no more than `bound` admits sandboxes. A bound below the worker
+    /// count is logged each time it changes what is offered.
+    pub(crate) fn capacity(&self, workers: usize, bound: Option<AdmissionBound>) {
+        let admitted = bound.map_or(usize::MAX, |bound| {
+            usize::try_from(bound.sandboxes_max).unwrap_or(usize::MAX)
+        });
+        let capacity = workers.min(admitted).min(RUNS_MAX);
         let mut state = self.state.lock();
-        let capacity = workers.min(RUNS_MAX);
         if state.capacity != capacity {
             state.capacity = capacity;
             drop(state);
+            if let Some(bound) = bound.filter(|_| admitted < workers) {
+                bounded(workers, bound);
+            }
             self.changed.notify_one();
         }
     }
@@ -130,6 +148,30 @@ impl Running {
     }
 }
 
+/// Logs the host's bound holding its credits below `worker_count`: the
+/// resource that made it, and what memory and disk each had and admit.
+fn bounded(worker_count: usize, bound: AdmissionBound) {
+    let AdmissionBound {
+        sandboxes_max,
+        memory,
+        disk,
+    } = bound;
+    let bound_by: &str = bound.bound_by().into();
+    let (mem_available_bytes, memory_overcommit) = (memory.available_bytes, memory.overcommit);
+    let (disk_free_bytes, disk_overcommit) = (disk.available_bytes, disk.overcommit);
+    let event = EVENT_CAPACITY_BOUNDED;
+    tracing::info!(
+        worker_count,
+        sandboxes_max,
+        bound_by,
+        mem_available_bytes,
+        memory_overcommit,
+        disk_free_bytes,
+        disk_overcommit,
+        event
+    );
+}
+
 #[derive(Debug)]
 pub(crate) struct RunRegistration {
     running: Arc<Running>,
@@ -154,12 +196,55 @@ mod tests {
         reason = "test target: a fixture that cannot be built is a broken test"
     )]
 
+    use std::num::NonZeroU64;
     use std::sync::Arc;
 
     use af_core::id::Uuid7;
+    use afr_engine::{AdmissionBound, Overcommitted};
 
     use super::Running;
     use crate::test_support::RUN_ID;
+
+    const MIB: u64 = 1024 * 1024;
+    const GIB: u64 = 1024 * MIB;
+
+    /// The credits the next ready frame offers, as the wire carries them.
+    fn credits(running: &Running) -> Option<u64> {
+        let frame = serde_json::to_value(running.ready().unwrap()).unwrap();
+        frame.get("credits").and_then(serde_json::Value::as_u64)
+    }
+
+    #[test]
+    fn test_credits_stop_at_the_overcommitted_memory_bound() {
+        let sandbox = NonZeroU64::new(2 * GIB + 16 * MIB).unwrap();
+        let image = NonZeroU64::new(10 * GIB).unwrap();
+        // 400 GiB free at 8 to 1 admits 320 workspaces of 10 GiB; 40 GiB, 32.
+        let bound = |ratio, disk_free| {
+            AdmissionBound::lesser(
+                Overcommitted::of(28 * GIB, ratio, sandbox),
+                Overcommitted::of(disk_free, 8, image),
+            )
+        };
+        let running = Running::default();
+
+        let overcommitted = bound(4, 400 * GIB);
+        running.capacity(64, Some(overcommitted));
+        assert_eq!(overcommitted.sandboxes_max, 55);
+        assert_eq!(credits(&running), Some(55));
+
+        let exact = bound(1, 400 * GIB);
+        running.capacity(64, Some(exact));
+        assert_eq!(exact.sandboxes_max, 13);
+        assert_eq!(credits(&running), Some(13));
+
+        running.capacity(64, Some(bound(4, 40 * GIB)));
+        assert_eq!(credits(&running), Some(32), "disk admits fewer than memory");
+
+        running.capacity(8, Some(overcommitted));
+        assert_eq!(credits(&running), Some(8), "fewer workers than the bound");
+        running.capacity(64, None);
+        assert_eq!(credits(&running), Some(64), "no bound, the workers");
+    }
 
     #[test]
     fn only_a_daemon_stop_marks_a_run_stopped() {

@@ -131,7 +131,7 @@ fn environment(egress: HttpEgress, sandbox: bool, image_input: bool) -> String {
     let mut block = format!("## Environment\n{network}");
     if sandbox {
         block.push_str("\nThe working directory is ");
-        block.push_str(afr_executor::WORKSPACE_ROOT);
+        block.push_str(af_guest_wire::WORKSPACE_ROOT);
         block.push_str(". Shell commands run through sh -c.");
     }
     if !image_input {

@@ -10,7 +10,6 @@ use af_core::{error_code, test_util::trace::assert_uncoded};
 use afd_turns::Reply as ReplyTo;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_refused_notification_is_logged_and_leaves_one_queued_row() -> Fallible {
     let lane = Lane::seed().await?;
     let run = admit_against(&lane, &over(&lane, afd_bus::test_util::unreachable())).await;
@@ -40,7 +39,6 @@ async fn a_refused_notification_is_logged_and_leaves_one_queued_row() -> Fallibl
 /// A notification the bus lost leaves the accepted turn durable: the replay finds it,
 /// and the next ring names its fleet.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_lost_notification_does_not_lose_acceptance() -> Fallible {
     let lane = Lane::seed().await?;
     let run = admit_against(&lane, &over(&lane, afd_bus::test_util::unreachable())).await;
@@ -56,7 +54,6 @@ async fn a_lost_notification_does_not_lose_acceptance() -> Fallible {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_invalid_fleet_scope_records_nothing_and_sends_no_notification() -> Fallible {
     let lane = Lane::seed().await?;
     let (mut rings, turns) = over_bus(&lane).await?;

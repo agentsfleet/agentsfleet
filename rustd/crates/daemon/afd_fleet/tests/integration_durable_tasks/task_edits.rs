@@ -40,7 +40,6 @@ fn edit(generation: u64, questions: &[&str]) -> DurableTaskStatements {
 // questions, the digest, or the generation; seam=`DurableTasks::edit_statements`
 // over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_question_edit_bumps_the_generation() {
     exercise(async |case| {
         let task = started(case).await;
@@ -81,7 +80,6 @@ async fn a_question_edit_bumps_the_generation() {
 // `DurableTasks::edit_statements` over live Postgres; no_claim=the API key's
 // refusal, which the route answers before this verb.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_stale_question_edit_changes_nothing() {
     exercise(async |case| {
         let task = started(case).await;
@@ -110,7 +108,6 @@ async fn a_stale_question_edit_changes_nothing() {
 // writes nothing; fails_when=the cap is read after the insert, or not at all;
 // seam=`DurableTasks::interpret` under a cap of one over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_start_past_the_unfinished_cap_is_refused() {
     exercise(async |case| {
         let settings = DurableTaskSettings {

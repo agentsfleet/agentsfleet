@@ -1,18 +1,18 @@
-//! A tenant command whose shell forked the process the kernel killed for
-//! memory: the shell lives on and exits with the status it reports the kill
-//! under, and that is still read as out of memory.
+//! A tenant command whose shell forked the process the guest's kernel killed
+//! for memory: the shell lives on and exits with the status it reports the
+//! kill under, and that is still read as out of memory.
 
 use std::fs;
 
-use afr_executor::Ending;
-use afr_sandbox::{Engine as _, Limits, SANDBOX_LEAF, SandboxRequest, TENANT_LEAF};
+use afr_engine::conformance::SMALL_MEMORY;
+use afr_engine::{Engine as _, Limits, Network};
 use libtest_mimic::Failed;
 
-use crate::exhaustion::{MEMORY_EVENTS, NO_OOM_KILLS, SMALL_MEMORY};
-use crate::lane::Lane;
+use crate::exhaustion::{NO_OOM_KILLS, killed_for_memory, monitor_events};
+use crate::lane::{Lane, id_of, spec};
 use crate::run::{expect, run as run_in, runtime, shell};
 
-/// The run the forked child is killed in.
+/// The sandbox the forked child is killed in.
 const RUN: &str = "forkedhog";
 /// A child the shell forks and waits for, allocating and touching far more
 /// than [`SMALL_MEMORY`]; the shell prints the status it saw, then exits
@@ -25,40 +25,31 @@ const FORKED_HOG: &str =
 const SHELL_KILLED: &str = "137";
 
 /// The child is killed for memory and its shell exits 137, which the
-/// executor reads as `out_of_memory` because the tenant leaf counted the
-/// kill; the sandbox leaf counted none.
+/// guest agent reads as `out_of_memory`; the monitor's leaf counted no kill.
 pub(crate) fn forked_oom(lane: &Lane) -> Result<(), Failed> {
     let limits = Limits {
         memory_bytes: SMALL_MEMORY,
         ..Limits::default()
     };
-    let events = |leaf: &str| {
-        let path = lane.config.cgroup_root.join(RUN).join(leaf);
-        fs::read_to_string(path.join(MEMORY_EVENTS)).unwrap_or_default()
-    };
-    let (hog, sandbox_events, tenant_events) = runtime().block_on(async {
-        let request = SandboxRequest::new(RUN, limits);
-        let sandbox = lane.engine().prepare(request).await?;
-        let hog = run_in(sandbox.executor(), shell(FORKED_HOG)).await;
-        let counted = (events(SANDBOX_LEAF), events(TENANT_LEAF));
+    let (hog, events) = runtime().block_on(async {
+        let engine = lane.microvms()?;
+        let id = id_of(RUN);
+        let sandbox = engine
+            .prepare(spec(&engine, &id, limits, Network::Isolated)?)
+            .await?;
+        let hog = run_in(sandbox.agent(), shell(FORKED_HOG)).await;
+        let events = fs::read_to_string(monitor_events(lane, RUN)).unwrap_or_default();
         sandbox.destroy().await?;
-        Ok::<_, Failed>((hog?, counted.0, counted.1))
+        Ok::<_, Failed>((hog?, events))
     })?;
     // The shell says `Killed` first, then the status it exits with.
     expect(
         hog.output.lines().last() == Some(SHELL_KILLED),
         format!("the shell lived to report its child's kill, got {hog:?}"),
     )?;
+    killed_for_memory(hog.ending)?;
     expect(
-        hog.ending == Ending::OutOfMemory,
-        format!("its exit reads as out of memory, got {:?}", hog.ending),
-    )?;
-    expect(
-        !tenant_events.lines().any(|line| line == NO_OOM_KILLS),
-        format!("the tenant leaf counted the kill, got {tenant_events:?}"),
-    )?;
-    expect(
-        sandbox_events.lines().any(|line| line == NO_OOM_KILLS),
-        format!("nothing in the sandbox leaf was killed, got {sandbox_events:?}"),
+        events.lines().any(|line| line == NO_OOM_KILLS),
+        format!("the monitor was not killed, got {events:?}"),
     )
 }

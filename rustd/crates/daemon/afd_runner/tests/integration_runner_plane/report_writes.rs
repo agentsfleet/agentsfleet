@@ -15,11 +15,10 @@ const fn report() -> CapabilityReport<'static> {
     CapabilityReport {
         durable_tasks_v1: false,
         build_id: None,
-        landlock: false,
-        seccomp: false,
-        cgroup_controllers: Vec::new(),
-        bubblewrap: false,
-        egress_enforcement: false,
+        engine: af_wire::runner::SandboxEngine::Firecracker,
+        isolation: af_wire::runner::Isolation::HardwareVm,
+        kvm: af_wire::runner::Kvm::Usable,
+        sandboxes_max: None,
     }
 }
 
@@ -64,7 +63,6 @@ async fn beat_writes(fixture: &Fixture, counter: &afd_db::Db, owner: &Authority)
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_unchanged_report_writes_nothing() {
     let (lane, counter) = counted_database().await;
     let mut fixture = Fixture::from_lane(lane).await;

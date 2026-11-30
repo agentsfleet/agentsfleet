@@ -62,7 +62,6 @@ struct Routers {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn invites_and_members_travel_the_routes_end_to_end() {
     let members = Members::create().await;
     let routers = Routers {
@@ -218,7 +217,6 @@ async fn john_manages_the_account(routers: &Routers, members: &Members, invite: 
 /// is a 401, a session without the admin grant is a 403, and an accept
 /// replayed at the route answers exactly as the first.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_team_routes_refuse_malformed_and_unauthorized_calls() {
     let members = Members::create().await;
     let (john, stranger) = (&members.john, &members.stranger);
@@ -291,7 +289,6 @@ async fn refuses_malformed_calls(johns: &Router, john: &Person, stranger: &Perso
 /// stream in it re-asks its viewer's access; removing them again announces again,
 /// which repairs a notice the first request lost.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn removing_a_member_announces_it_on_the_account() {
     let members = Members::create().await;
     let (bus, _server) = afd_bus::test_util::detached().expect("an in-process bus opens");

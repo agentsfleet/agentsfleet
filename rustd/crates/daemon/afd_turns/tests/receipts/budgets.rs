@@ -14,7 +14,6 @@ use afd_turns::Reply as ReplyTo;
 const OLD_FLEET_CAP: usize = 10_000;
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_fleet_admits_past_ten_thousand_unsettled() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;

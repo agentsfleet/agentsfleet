@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use af_crypto::{envelope::Sealer, secret::Kek};
+use crate::durable_task::storage::CheckpointKeys;
 use af_wire::run::{
     TurnCheckpointAbandon, TurnCheckpointAction, TurnCheckpointAdopt, TurnCheckpointAuthorize,
     TurnCheckpointCommand, TurnCheckpointCommit, TurnCheckpointObjects, TurnCheckpointPageRead,
@@ -13,11 +13,10 @@ use af_wire::run::{
 use super::{TurnCheckpointRefusal, TurnRun, commit, objects, pages, pins, restore, transfer};
 use crate::{Result, run::Runs};
 
-/// Event-owned recovery keeps its master key on the daemon, including API-only saves.
+/// Event-owned recovery seals under each workspace's checkpoint key, API-only saves included.
 #[derive(Clone)]
 pub struct TurnCheckpoints {
-    pub(super) master: Arc<Kek>,
-    pub(super) sealer: Sealer,
+    pub(super) keys: CheckpointKeys,
     pub(super) storage: Option<Arc<crate::durable_task::storage::R2CheckpointStore>>,
 }
 
@@ -28,14 +27,19 @@ impl std::fmt::Debug for TurnCheckpoints {
 }
 
 impl TurnCheckpoints {
-    /// Share the deployment's existing encryption key without exposing it to runners.
+    /// Share the deployment's checkpoint keys and cipher with the file backend.
     #[must_use]
-    pub const fn new(master: Arc<Kek>) -> Self {
+    pub const fn new(keys: CheckpointKeys) -> Self {
         Self {
-            master,
-            sealer: Sealer::new(),
+            keys,
             storage: None,
         }
+    }
+
+    /// The deployment's checkpoint keys, shared with the file backend.
+    #[must_use]
+    pub const fn keys(&self) -> &CheckpointKeys {
+        &self.keys
     }
 
     /// Share the existing private file backend; API-only state does not require it.
@@ -81,11 +85,15 @@ impl TurnCheckpoints {
     ) -> Result<TurnCheckpointResponse> {
         match &request.action {
             TurnCheckpointAction::Begin(begin) => {
-                if matches!(begin.workspace, af_wire::run::TurnWorkspace::Files { .. }) {
-                    self.files()?;
+                // No storage is a setting, not an outage: a retry cannot help.
+                if matches!(begin.workspace, af_wire::run::TurnWorkspace::Files { .. })
+                    && self.storage.is_none()
+                {
+                    return Err(TurnCheckpointRefusal::Unconfigured.into());
                 }
                 Ok(TurnCheckpointResponse::Begun(Box::new(
-                    runs.begin_turn_checkpoint(presented, request).await?,
+                    runs.begin_turn_checkpoint(presented, request, self.keys.cipher())
+                        .await?,
                 )))
             }
             TurnCheckpointAction::Commit(TurnCheckpointCommit {
@@ -93,11 +101,13 @@ impl TurnCheckpoints {
                 root,
                 manifest_root,
                 folds,
+                uploaded,
             }) => {
                 let body = commit::Publication {
                     root,
                     manifest: manifest_root,
                     folds,
+                    uploaded,
                 };
                 commit::publish(self, runs, presented, checkpoint, &body).await
             }

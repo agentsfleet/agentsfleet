@@ -10,7 +10,6 @@ use afd_credential::secrets::Registry;
 use super::{Fixture, NOW};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_self_managed_selection_resolves_from_its_stored_workspace() {
     let fixture = Fixture::create().await;
     let secret = "self-managed-provider";
@@ -55,7 +54,6 @@ async fn a_self_managed_selection_resolves_from_its_stored_workspace() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_platform_reference_resolves_the_platform_default() {
     // The reference every tenant that never chose a provider runs on. The
     // default row names the workspace its key lives in; the tenant's own vault
@@ -95,7 +93,6 @@ async fn the_platform_reference_resolves_the_platform_default() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_undeclared_connector_is_never_injected() {
     // The workspace holds TWO connector handles; the fleet declares one. The
     // run's declared set must carry exactly the one, in both halves — the
@@ -148,7 +145,6 @@ async fn an_undeclared_connector_is_never_injected() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn declared_credentials_batch_static_and_mintable_rows_without_leaking_handles() {
     let fixture = Fixture::create().await;
     fixture.seed("static", br#"{"token":"stored-value"}"#).await;

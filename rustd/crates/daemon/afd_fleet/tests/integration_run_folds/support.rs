@@ -323,8 +323,8 @@ pub(super) async fn link_slack_person(
     .insert(&mut *connection)
     .await?;
     sqlx::query(
-        "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, scopes, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, '{}', now(), now())",
+        "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, now(), now())",
     )
     .bind(afd_db::test_util::mint_id())
     .bind(afd_connector::Provider::Slack.id())

@@ -14,7 +14,6 @@ use crate::run_reads::COLUMN_HELD_UNTIL;
 /// A run past its own deadline is assigned nothing, though its thread still names
 /// it: a holder that stopped renewing must not keep reading.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_run_past_its_deadline_is_assigned_nothing() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -33,7 +32,6 @@ async fn test_a_run_past_its_deadline_is_assigned_nothing() -> Checked {
 /// A thread past its deadline is assigned nothing, though its run row is still
 /// live: the thread is what a later holder displaces.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_thread_past_its_deadline_is_assigned_nothing() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -52,7 +50,6 @@ async fn test_a_thread_past_its_deadline_is_assigned_nothing() -> Checked {
 /// A durable task's run is assigned nothing here: its conversation is assigned by
 /// the task's own input path. The same run is assigned again once it is not one.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_durable_task_run_is_assigned_nothing() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -72,7 +69,6 @@ async fn test_a_durable_task_run_is_assigned_nothing() -> Checked {
 /// first, read together at its next step; nothing is left
 /// for a second assignment.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_assignment_takes_every_pending_message() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -95,7 +91,6 @@ async fn test_an_assignment_takes_every_pending_message() -> Checked {
 /// A message an earlier run already settled is not assigned again; the one
 /// behind it is.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_settled_message_is_not_assigned_again() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -112,7 +107,6 @@ async fn test_a_settled_message_is_not_assigned_again() -> Checked {
 
 /// Privacy cleanup can remove the task reference while retaining its generation.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_retained_durable_task_generation_stops_the_ordinary_fold_prefix() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;

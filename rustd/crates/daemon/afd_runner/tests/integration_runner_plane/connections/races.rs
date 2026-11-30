@@ -11,7 +11,6 @@ use sqlx::Connection as _;
 use super::{Fixture, TestResult, acquire, can_assign, enrol};
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rotation_during_a_host_lock_wait_cannot_authorize_old_credentials() -> TestResult {
     for opening in [false, true] {
         let mut fixture = Fixture::create().await;

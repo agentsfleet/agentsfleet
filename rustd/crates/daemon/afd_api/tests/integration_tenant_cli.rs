@@ -22,7 +22,6 @@ const DASHBOARD_TOKEN: &str = "fixture.header.payload";
 const MACHINE: &str = "live-integration-host";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_terminal_credential_can_be_replaced_and_revoke_itself() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

@@ -17,7 +17,6 @@ use std::sync::atomic::Ordering;
 // why_new=no route stopped a fleet turn before;
 // seam=two production daemons, authenticated HTTP, real Bus and Postgres, raw native runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn stopping_a_running_fleet_turn_ends_its_run() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;
@@ -45,7 +44,6 @@ async fn stopping_a_running_fleet_turn_ends_its_run() -> TestResult {
 // why_new=the archive's lost-cancel test does not prove the Stop door marks the run;
 // seam=the production Stop statement and announce, with only the runner command dropped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_stop_whose_hint_was_lost_ends_at_the_next_renewal() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;
@@ -86,7 +84,6 @@ async fn a_stop_whose_hint_was_lost_ends_at_the_next_renewal() -> TestResult {
 // why_new=no test stopped a turn a run folded in;
 // seam=real intake, the native fold assignment, the HTTP PATCH and the report.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn stopping_one_of_two_served_turns_cancels_both() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;
@@ -120,7 +117,6 @@ async fn stopping_one_of_two_served_turns_cancels_both() -> TestResult {
 // why_new=every field was renamed with no alias kept; seam=the production
 // router through a booted daemon, real Postgres, raw native runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_body_naming_an_unknown_field_is_refused() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;

@@ -9,7 +9,7 @@ pub use checkpoint::CheckpointGuard;
 use super::{
     DurableTaskFuture, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot, DurableTasks,
     continuation::Continuation,
-    github::{BoundPr, status::Snapshot},
+    github::{BoundPr, Reader, status::Snapshot},
 };
 use af_core::id::Uuid7;
 use af_wire::{durable_task::DurableTaskReport, report::ReportRequest};
@@ -36,6 +36,8 @@ pub struct PreparedReport {
     input: DurableTaskReport,
     target: Option<BoundPr>,
     dependency: Option<Snapshot>,
+    /// The credential that read `dependency`, for the read after a wait is armed.
+    reader: Option<Reader>,
     wake: Option<Continuation>,
 }
 
@@ -91,6 +93,38 @@ impl PreparedReport {
             self.tasks
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
+            if snapshot.context.state == af_wire::durable_task::DurableTaskState::Waiting
+                && Some(snapshot.context.generation)
+                    == self.snapshot.context.generation.checked_add(1)
+            {
+                self.recheck(snapshot.context.generation).await;
+            }
+        }
+    }
+
+    /// Reads the head once more after this report armed its wait. A check
+    /// that finished between the report's first read and the arming commit
+    /// was delivered while no wait was armed, so this read stands in for that
+    /// delivery and wakes the task.
+    async fn recheck(&self, generation: u64) {
+        let (Some(github), Some(reader), Some(target)) = (
+            self.tasks.dependencies.github.as_ref(),
+            self.reader.clone(),
+            self.target.as_ref(),
+        ) else {
+            return;
+        };
+        let id = &self.durable_task_id;
+        let woke = match github.resumed_read(reader).status(target).await {
+            Ok(status) if status.checks_finished(target) => {
+                super::waits::on_recheck(&self.tasks, &self.scope, id, target, generation).await
+            }
+            Ok(_) => Ok(false),
+            Err(fault) => Err(fault),
+        };
+        if let Err(fault) = woke {
+            // The next delivery for this head still wakes the task.
+            tracing::warn!(event = "dt_wait_recheck_failed", durable_task_id = id.as_str(), error_code = %fault.code());
         }
     }
 }

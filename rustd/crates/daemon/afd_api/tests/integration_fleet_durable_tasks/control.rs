@@ -17,7 +17,6 @@ use super::fixture::{DurableTasks, SUBJECT};
 use crate::harness::{Fleet, json_body, send, send_with_headers};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn durable_task_controls_enforce_resource_tags_generation_and_terminal_fences() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;
@@ -109,7 +108,7 @@ async fn refusals(
     )
     .await;
     assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
-    assert_eq!(crate::harness::code_of(missing).await, "UZ-SETUP-004");
+    assert_eq!(crate::harness::code_of(missing).await, "UZ-FLEET-003");
     for invalid in ["*", "W/\"weak\"", "\"stale\"", "\"a\", \"b\""] {
         let response = send_with_headers(
             router,

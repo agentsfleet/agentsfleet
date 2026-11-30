@@ -33,9 +33,15 @@ pub(crate) enum Window {
     Lapsed,
 }
 
-/// Fleet delete's first hold (`afd_setup/src/creation/sql/lock.sql`).
+/// Fleet delete's first hold (`afd_fleet_lifecycle/src/creation/sql/lock.sql`).
 pub(crate) const LOCK_FLEET: &str =
     "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $1 FOR UPDATE";
+
+/// Fleet delete's row removal (`afd_fleet_lifecycle/src/sql/delete_fleet.sql`):
+/// every gate goes by its cascade. Spelled here because the lifecycle depends
+/// on this crate, so this crate's suites cannot call its purge.
+pub(crate) const DELETE_FLEET: &str =
+    "DELETE FROM fleet.fleets WHERE id = $1 AND workspace_id = $2 RETURNING id";
 
 /// A queued fleet turn a run is answering, as admission leaves it.
 const QUEUED_TURN: &str = "INSERT INTO thread.turns (id,thread_id,workspace_id,producer,producer_key,\
@@ -128,7 +134,7 @@ impl Lane {
     /// Archives the lane's fleet.
     pub(crate) async fn archive_fleet(&self) {
         sqlx::query("UPDATE fleet.fleets SET status = $1 WHERE id = $2")
-            .bind(afd_fleet_lifecycle::FleetStatus::Archived.as_str())
+            .bind(afd_state::FleetStatus::Archived.as_str())
             .bind(&self.fleet)
             .execute(&mut *self.connection().await)
             .await

@@ -33,7 +33,6 @@ const NOTE: &str = "looks right";
 
 /// One gate, two answers, exactly one decision.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn two_operators_answering_one_gate_resolve_to_one_decision() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -73,7 +72,6 @@ async fn two_operators_answering_one_gate_resolve_to_one_decision() {
 
 /// A second decision on a settled gate never rewrites it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_settled_gate_keeps_its_first_answer() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -111,7 +109,6 @@ async fn a_settled_gate_keeps_its_first_answer() {
 
 /// The fleet filter is an authorization, not a convenience.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_decision_scoped_to_another_fleet_resolves_nothing() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -150,7 +147,6 @@ async fn a_decision_scoped_to_another_fleet_resolves_nothing() {
 
 /// The queue read is scoped to its own workspace.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn one_workspaces_queue_never_shows_anothers_gate() {
     let mine = Lane::isolated().await;
     let theirs = Lane::isolated().await;
@@ -179,7 +175,6 @@ async fn one_workspaces_queue_never_shows_anothers_gate() {
 
 /// A gate id from another workspace reads as absent, not as forbidden.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_gate_id_from_another_workspace_is_indistinguishable_from_absent() {
     let mine = Lane::isolated().await;
     let theirs = Lane::isolated().await;
@@ -213,7 +208,6 @@ async fn a_gate_id_from_another_workspace_is_indistinguishable_from_absent() {
 /// Nothing sweeps a gate: past its deadline it reads `timed_out`, its row
 /// stays `pending`, and the `pending` queue still lists it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_gate_past_its_deadline_reads_timed_out_and_stays_answerable() {
     let lane = Lane::isolated().await;
     let lapsed = lane.seed_gate(Window::Lapsed).await;

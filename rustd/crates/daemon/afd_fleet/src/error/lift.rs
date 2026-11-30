@@ -34,7 +34,7 @@ af_core::error_lifts!(Error, ErrorKind:
     tokio::time::error::Elapsed => DurableTaskReadTimeout,
     af_core::json::Unreadable => DurableTaskDocument,
     afd_turns::Error => TurnWrite,
-    afd_setup::Error => Setup,
+    afd_ingress::Error => Triggers,
     af_context::Error => Context,
     afd_db::Error => Datastore,
     afd_runner::Error => Runner,

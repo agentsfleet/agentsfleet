@@ -29,23 +29,7 @@ pub(crate) async fn serve(
     let mut spawned = 0;
     loop {
         let policy = assignment.borrow_and_update().clone();
-        let workers_wanted = if policy.takes_work(0) {
-            policy.workers
-        } else {
-            0
-        };
-        let wanted = usize::try_from(workers_wanted);
-        let wanted = match wanted {
-            Ok(wanted) => wanted,
-            Err(source) => {
-                let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-                tracing::error!(event = "runner_worker_capacity_refused", error_code, error = %source);
-                lessee.halt.stop();
-                break;
-            }
-        };
-        lessee.holds.resize(wanted);
-        lessee.plane.stream.running.capacity(wanted);
+        let workers_wanted = offer(&lessee, &policy);
         for number in spawned..workers_wanted {
             workers.spawn(
                 Worker {
@@ -65,6 +49,27 @@ pub(crate) async fn serve(
         }
     }
     finish_pool(&lessee, turns, coordinator, &mut workers).await;
+}
+
+/// The workers `policy` wants, offered as credits within the engine's memory
+/// bound. Only an assignment that takes work names the network its runs get,
+/// so only that one tells the engine.
+fn offer(lessee: &Lessee, policy: &Assignment) -> u32 {
+    let workers_wanted = if policy.takes_work(0) {
+        lessee.engine.network_assigned(policy.egress.kind());
+        policy.workers
+    } else {
+        0
+    };
+    // A `u32` always fits a `usize` on the 32- and 64-bit hosts a runner runs on.
+    let wanted = usize::try_from(workers_wanted).unwrap_or(usize::MAX);
+    lessee.parks.resize(wanted);
+    lessee
+        .plane
+        .stream
+        .running
+        .capacity(wanted, lessee.engine.admission_bound());
+    workers_wanted
 }
 
 struct Worker {
@@ -145,7 +150,7 @@ async fn finish_pool(
     coordinator: tokio::task::JoinHandle<()>,
     workers: &mut JoinSet<()>,
 ) {
-    lessee.plane.stream.running.capacity(0);
+    lessee.plane.stream.running.capacity(0, None);
     crate::shutdown::workers(&lessee.halt, workers).await;
     drop(turns);
     if let Err(error) = coordinator.await {

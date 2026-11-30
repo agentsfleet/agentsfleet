@@ -1,5 +1,7 @@
--- A writer's or reader's bounded custody of one checkpoint while it uploads or restores. A pin's
--- deadline renews but never passes its operation's (`operation_expires_at`). A turn pin keys its
+-- A writer's or reader's bounded custody of one checkpoint while it uploads or restores. A
+-- writer's deadline renews but never passes its operation's (`operation_expires_at`). A reader's
+-- operation deadline moves with each renewal: a restore reads its generation for as long as it
+-- renews, and only its run's fence ends that. A turn pin keys its
 -- reader by operation (`operation_id`); a task pin carries the task generations its guard
 -- compares; exactly one of the two shapes. A turn allows one live pin per run and kind, a task
 -- one per checkpoint and kind.
@@ -29,7 +31,5 @@ CREATE UNIQUE INDEX uq_checkpoint_pins_durable_task_live ON runner.checkpoint_pi
     WHERE released_at IS NULL AND durable_task_generation IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoint_pins_operation ON runner.checkpoint_pins
     (checkpoint_id, owner_run_id, kind, operation_id);
-CREATE INDEX idx_checkpoint_pins_expiry ON runner.checkpoint_pins (expires_at, id)
-    WHERE released_at IS NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoint_pins TO api_runtime;

@@ -24,7 +24,6 @@ async fn stored_handle(fixture: &Fixture, name: &str) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn refresh_rotation_persists_only_the_handle_that_was_redeemed() {
     let fixture = Fixture::create().await;
     fixture
@@ -76,7 +75,6 @@ async fn refresh_rotation_persists_only_the_handle_that_was_redeemed() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_credentials_load_independently_and_degrade_bad_rows() {
     let fixture = Fixture::create().await;
     fixture

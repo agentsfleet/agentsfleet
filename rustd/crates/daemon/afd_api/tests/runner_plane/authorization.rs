@@ -41,8 +41,8 @@ async fn an_authorized_enrolment_reports_a_datastore_outage_without_minting_a_to
     let payload = serde_json::json!({
         "host_id": "refused-host",
         "assigned_policy": { "durable_tasks_enabled": true,
-            "sandbox_tier": "dev_none", "network_policy": "allow_all",
-            "registry_allowlist": [], "worker_count": 1, "extra_binds": []
+            "sandbox_tier": "firecracker", "network_policy": "allow_all",
+            "registry_allowlist": [], "worker_count": 1
         },
         "labels": []
     });

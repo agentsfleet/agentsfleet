@@ -34,7 +34,6 @@ use self::support::CronLane;
 use self::vault_bag::{SEALING_KEY, bag, scheduler_over, store, vault_under};
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_row_failed_by_a_missing_bag_syncs_once_the_bag_is_stored() {
     let lane = CronLane::open().await;
     let mut stub = StubScheduler::start();

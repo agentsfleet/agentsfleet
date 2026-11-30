@@ -10,11 +10,11 @@ use guffbolt::agents::Pause;
 
 use super::Ending;
 use super::Harness;
-use crate::engine::{AgentRun, RecoveryWitness, RootRecovery};
+use super::recovery_receipt::Owner;
+use crate::engine::{AgentRun, RootRecovery};
 use crate::error::recovery_invalid;
 use crate::{
-    CommittedRecovery, DurableTaskRecovery, RecoverySave, RecoverySkip, RecoverySnapshot,
-    RecoveryState, Result, TurnSnapshot,
+    DurableTaskRecovery, RecoverySkip, RecoverySnapshot, RecoveryState, Result, TurnSnapshot,
 };
 use guffbolt::DriveState;
 
@@ -140,19 +140,46 @@ impl<'run> Harness<'_, 'run> {
         Ok(root)
     }
 
+    /// A boundary's save, its time told to the sink as save time.
     pub(super) async fn save_boundary(&mut self, driver: &DriveState) -> Option<Ending> {
+        let started = std::time::Instant::now();
+        let ending = self.boundary_save(driver).await;
+        self.spent(started);
+        ending
+    }
+
+    /// Tells the run's capture owner how long the run waited on a save.
+    pub(super) fn spent(&self, started: std::time::Instant) {
+        if let Some(sink) = self.shared.recovery {
+            sink.spent(started.elapsed());
+        }
+    }
+
+    async fn boundary_save(&mut self, driver: &DriveState) -> Option<Ending> {
         let (sink, workspace) = self.boundary(driver)?;
+        match self.save_owner() {
+            Owner::Free => {}
+            Owner::Publishing => {
+                skipped(RecoverySkip::BusyPublication);
+                return None;
+            }
+            Owner::Ended(ending) => return Some(ending),
+        }
         let Some(pause) = self.shared.registry.pause().await else {
             skipped(RecoverySkip::BusyChildren);
             return None;
         };
-        self.save_under(sink, workspace, driver, &pause).await
+        // An ordinary turn's boundary save is optional; a task's keeps retrying.
+        let optional = self.task.is_none();
+        self.save_under(sink, workspace, driver, &pause, optional)
+            .await
     }
 
     /// A checkpoint at the call that asked the person, under the pause the
     /// run's end took, so the answer resumes the run from the asking call. A
     /// refused save already logged why; the run still reports its question.
     pub(super) async fn save_waiting(&mut self, pause: Option<&Pause>) {
+        let started = std::time::Instant::now();
         let driver = self.driver.clone();
         let Some((sink, workspace)) = self.boundary(&driver) else {
             return;
@@ -161,7 +188,10 @@ impl<'run> Harness<'_, 'run> {
             skipped(RecoverySkip::BusyChildren);
             return;
         };
-        let _ending = self.save_under(sink, workspace, &driver, pause).await;
+        let _ending = self
+            .save_under(sink, workspace, &driver, pause, false)
+            .await;
+        self.spent(started);
     }
 
     /// Where a root's checkpoint goes and the workspace it records, when this
@@ -170,14 +200,28 @@ impl<'run> Harness<'_, 'run> {
         &self,
         driver: &DriveState,
     ) -> Option<(&'run dyn crate::RecoveryBoundarySink, Option<TurnWorkspace>)> {
-        if self.depth != 0 || driver.completed_steps() == 0 {
+        if self.depth != 0 || driver.completed_steps() == 0 || self.unconfigured {
             return None;
         }
         let sink = self.shared.recovery?;
         if self.task.is_some() {
             return Some((sink, None));
         }
+        // Only a dead run's replacement reads an ordinary turn's save.
+        if !self.shared.payload.resume_from_checkpoint {
+            return None;
+        }
         match sink.workspace() {
+            // A workspace no call could have changed is the one a
+            // replacement would build again; there is nothing to save.
+            Ok(TurnWorkspace::Files { .. })
+                if !self
+                    .shared
+                    .touched
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                None
+            }
             Ok(workspace) => Some((sink, Some(workspace))),
             Err(reason) => {
                 skipped(reason);
@@ -192,6 +236,7 @@ impl<'run> Harness<'_, 'run> {
         workspace: Option<TurnWorkspace>,
         driver: &DriveState,
         pause: &Pause,
+        optional: bool,
     ) -> Option<Ending> {
         if !self.shared.run.sessions.is_quiescent() {
             skipped(RecoverySkip::BusySessions);
@@ -211,6 +256,7 @@ impl<'run> Harness<'_, 'run> {
                 fencing_token: self.shared.fencing_token,
                 state,
                 file_permit,
+                optional,
             },
             Err(failure) => {
                 tracing::debug!(event = "run_checkpoint_skipped", reason = ?RecoverySkip::Limit, error_code = %failure.code());
@@ -218,42 +264,7 @@ impl<'run> Harness<'_, 'run> {
             }
         };
         let expected = snapshot.witness();
-        self.accept_snapshot(sink.save(snapshot).await, &expected)
-    }
-
-    fn accept_snapshot(
-        &mut self,
-        saved: Result<RecoverySave>,
-        expected: &RecoveryWitness,
-    ) -> Option<Ending> {
-        match saved {
-            Ok(RecoverySave::Skipped(reason)) => skipped(reason),
-            Ok(RecoverySave::Committed(receipt)) if receipt.matches(expected) => {
-                committed(&receipt);
-                if let Some(current) = self
-                    .task
-                    .as_mut()
-                    .and_then(|task| task.inputs.current_durable_task.as_mut())
-                {
-                    current.checkpoint_id = Some(receipt.checkpoint.id().to_owned().into());
-                    current.checkpoint_generation = Some(receipt.checkpoint.generation());
-                }
-                if let CommittedRecovery::Turn(descriptor) = receipt.checkpoint {
-                    self.turn_checkpoint = Some(descriptor);
-                }
-            }
-            Ok(RecoverySave::Committed(_)) => {
-                self.durable_task_report = None;
-                tracing::warn!(event = "run_checkpoint_receipt_mismatch", error_code = %af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE);
-                return Some(Ending::Stopped);
-            }
-            Err(failure) => {
-                self.durable_task_report = None;
-                tracing::warn!(event = "run_checkpoint_cleanup_failed", error_code = %failure.code());
-                return Some(Ending::Stopped);
-            }
-        }
-        None
+        self.accept(sink.save(snapshot).await, expected)
     }
 
     async fn snapshot_state(
@@ -288,22 +299,6 @@ impl<'run> Harness<'_, 'run> {
         )
         .map(RecoveryState::Turn)
     }
-}
-
-fn committed(receipt: &crate::RecoveryReceipt) {
-    let run_id = receipt.run_id.as_str();
-    let turn_id = receipt.turn_id.as_str();
-    let fencing_token = receipt.fencing_token;
-    let checkpoint_id = receipt.checkpoint.id();
-    let generation = receipt.checkpoint.generation();
-    tracing::debug!(
-        event = "respawn_checkpoint_committed",
-        run_id,
-        turn_id,
-        fencing_token,
-        checkpoint_id,
-        generation
-    );
 }
 
 pub(super) fn restored(run: &AgentRun<'_>) {
@@ -350,6 +345,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for Root {
     }
 }
 
-fn skipped(reason: RecoverySkip) {
+pub(super) fn skipped(reason: RecoverySkip) {
     tracing::debug!(event = "run_checkpoint_skipped", reason = ?reason);
 }

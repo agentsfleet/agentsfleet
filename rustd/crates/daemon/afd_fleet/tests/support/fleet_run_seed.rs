@@ -8,10 +8,10 @@
 )]
 
 use af_core::id::Uuid7;
-use af_wire::runner::{HeartbeatRequest, HeldFleets, NetworkPolicy, SandboxTier};
+use af_wire::runner::{HeartbeatRequest, NetworkPolicy, ParkedFleets, SandboxTier};
 use afd_db::test_util::mint_id;
 use afd_fleet::run::{Acquired, Runs};
-use afd_runner::heartbeat::holds::prove;
+use afd_runner::heartbeat::parked::prove;
 
 use crate::requests::{capable, enrolment_tagged, placement_tag};
 use crate::support::Fixtures;
@@ -98,14 +98,14 @@ pub(crate) async fn reports_capable(fixtures: &Fixtures, runner: &Uuid7) {
     let request = HeartbeatRequest {
         capability_report: Some(capable()),
         selftest: None,
-        holds: HeldFleets(Vec::new()),
+        parked: ParkedFleets(Vec::new()),
         closing: false,
         host: af_wire::runner::HostFacts::default(),
     };
-    let held = prove(request.holds.clone());
+    let parked = prove(request.parked.clone());
     fixtures
         .runners()
-        .heartbeat(runner, &request, held.as_ref(), fixtures.enrolled_at())
+        .heartbeat(runner, &request, parked.as_ref(), fixtures.enrolled_at())
         .await
         .expect("the first beat lands");
 }
@@ -126,7 +126,7 @@ pub(crate) async fn seeded_parts<const N: usize>(
     let mut runners = Vec::with_capacity(N);
     for _ in 0..N {
         let request = enrolment_tagged(
-            SandboxTier::LandlockFull,
+            SandboxTier::Firecracker,
             NetworkPolicy::AllowListEgress,
             1,
             &tag,

@@ -1,9 +1,9 @@
 //! Publication advances a capture's head without replacing its verified base.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use af_core::{error_code, etag::sha256_hex};
-use af_crypto::{checkpoint_digest, secret::Kek};
+use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPage, CheckpointPageInput, CheckpointPlan,
     CheckpointPlanInput, DecisionDurableTaskVersion,
@@ -18,10 +18,8 @@ use super::{
     super::fixture::{Case, exercise, id},
     fixture::Decisions,
 };
-use crate::report_seed::FIXTURE_KEK_HEX;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn incremental_capture_retains_its_base_after_publication_and_refuses_incompatible_bases() {
     exercise(capture).await;
 }
@@ -76,7 +74,8 @@ async fn capture(case: &Case) {
     assert_eq!(replay.checkpoint_id, committed.checkpoint_id);
     assert_eq!(replay.manifest_root, committed.manifest_root);
     report_head(case, &task, &committed, &head).await;
-    refusals(&tasks, case, request).await;
+    refusals(&tasks, case, request.clone()).await;
+    delta(&tasks, case, &task, request, &committed).await;
     fixture
         .model
         .finish()
@@ -85,6 +84,11 @@ async fn capture(case: &Case) {
 }
 
 pub(super) fn storage(fixture: &Decisions<'_>) -> DurableTasks {
+    storage_over(fixture, fixture.case.held.runs.clone())
+}
+
+/// [`storage`] over `runs`, for a suite that holds the run store to other limits.
+pub(super) fn storage_over(fixture: &Decisions<'_>, runs: afd_fleet::run::Runs) -> DurableTasks {
     let case = fixture.case;
     let config = valid(CheckpointStorageConfig {
         endpoint: format!("https://{}.r2.cloudflarestorage.com", "0".repeat(32)),
@@ -98,11 +102,10 @@ pub(super) fn storage(fixture: &Decisions<'_>) -> DurableTasks {
     dependencies.storage = Some(R2CheckpointStore::new(
         config,
         case.scope.workspace_id.clone(),
-        fixture.vault.clone(),
-        Arc::new(Kek::from_hex(FIXTURE_KEK_HEX).expect("fixture key")),
+        fixture.keys(),
         client,
     ));
-    DurableTasks::new(case.held.runs.clone(), case.turns.clone(), dependencies)
+    DurableTasks::new(runs, case.turns.clone(), dependencies)
 }
 
 pub(super) fn input(
@@ -117,12 +120,14 @@ pub(super) fn input(
         operation_id: mint_id().into(),
         durable_task: task.clone(),
         mode,
+        parent: None,
         base_id,
         commit_oid: Some(head.to_owned()),
         format_version: 1,
         toolbox_digest: "3".repeat(64),
+        sandbox: None,
         page_count: 1,
-        upload_budget_bytes: 0,
+        new_bytes: 0,
         logical_bytes: 0,
         entry_count: 0,
     }
@@ -166,6 +171,7 @@ pub(super) async fn complete(
         history_digest: checkpoint_digest::history_root([]),
         covered_input_sequence: 0,
         effect_watermark: 0,
+        uploaded: Vec::new(),
     });
     tasks
         .commit_checkpoint(case.run(), &id(&plan.checkpoint_id), &input)
@@ -227,6 +233,18 @@ async fn refusals(tasks: &DurableTasks, case: &Case, request: CheckpointPlanInpu
             error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE
         );
     }
+    // A delta is planned only over the task's current checkpoint.
+    let mut invalid = request.clone();
+    invalid.operation_id = mint_id().into();
+    invalid.parent = Some(mint_id().into());
+    let failure = tasks
+        .plan_checkpoint(case.run(), &valid(invalid))
+        .await
+        .expect_err("a delta over another generation");
+    assert_eq!(
+        failure.code(),
+        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE
+    );
     for commit in [None, Some("0".repeat(40))] {
         let mut invalid = request.clone();
         invalid.operation_id = mint_id().into();
@@ -252,4 +270,31 @@ async fn refusals(tasks: &DurableTasks, case: &Case, request: CheckpointPlanInpu
             .await
             .expect("checkpoint count");
     assert_eq!(count, 2, "refused plans and replay allocate nothing");
+}
+
+/// A delta over the task's checkpoint names it as its parent and its chain,
+/// and commits over it.
+async fn delta(
+    tasks: &DurableTasks,
+    case: &Case,
+    task: &DecisionDurableTaskVersion,
+    mut request: CheckpointPlanInput,
+    parent: &CheckpointPlan,
+) {
+    request.operation_id = mint_id().into();
+    request.parent = Some(parent.checkpoint_id.clone());
+    let plan = tasks
+        .plan_checkpoint(case.run(), &valid(request))
+        .await
+        .expect("a delta over the current checkpoint");
+    assert_eq!(plan.parent.as_ref(), Some(&parent.checkpoint_id));
+    let links: Vec<_> = plan.chain.iter().map(|link| &link.checkpoint_id).collect();
+    assert_eq!(links, [&parent.checkpoint_id]);
+    assert_eq!(
+        plan.chain.first().map(|link| &link.page_ids),
+        Some(&parent.page_ids)
+    );
+    let committed = complete(tasks, case, task, &plan).await;
+    assert_eq!(committed.parent, plan.parent);
+    assert_eq!(committed.chain, plan.chain);
 }

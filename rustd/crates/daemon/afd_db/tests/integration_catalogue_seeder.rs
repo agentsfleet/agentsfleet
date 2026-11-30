@@ -21,7 +21,6 @@ const CATALOGUE_SUITE: &str = "TEST_CATALOGUE_SUITE";
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_catalogue_seeder_uses_registered_schema_and_rolls_back_failures() {
     let suite = ProcessEnv.get(CATALOGUE_SUITE).unwrap_or_else(|| {
         panic!("{CATALOGUE_SUITE} is unset: run through make test-integration-rustd")

@@ -70,8 +70,8 @@ impl ConnectionServices {
             degraded: beat.verdict.is_degraded(),
             degraded_reason: beat.verdict.reason().map(Cow::Borrowed),
             selftest_requested: beat.selftest_requested,
-            release_holds: beat
-                .release_holds
+            release_parked: beat
+                .release_parked
                 .iter()
                 .map(|id| id.as_str().into())
                 .collect(),

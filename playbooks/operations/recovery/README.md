@@ -15,6 +15,8 @@ Use an owner-only backup destination and a new archive path. Store the archive e
 
 A database dump alone cannot recover encrypted workspace secrets.
 
+When `[checkpoint.storage]` names a bucket, a workspace's checkpoint files live there, not in Postgres. The dump holds their records and the workspace's checkpoint key, and the bucket holds the sealed bytes.
+
 ```bash
 (umask 077; set -o noclobber
  af_compose exec -T postgres pg_dump -U agentsfleet_owner -d agentsfleet -Fc > "$AF_BACKUP_FILE")
@@ -147,9 +149,42 @@ Use a fresh fixture installation with its own provider credentials, webhook rout
 ## Upgrade or roll back
 
 1. Record current versions and digests, take a verified backup, and drain the runner before maintenance. Use [runner onboarding](../runner_onboarding/001_playbook.md) for runner replacement.
-2. Restore the backup on the isolated recovery host and migrate with the candidate daemon image. Verify readiness there, and that `agentsfleet fleet list` shows the fleets the backup held. Verify dashboard and CLI sign-in and the [first fleet's reply](../../SELF_HOST.md#5-prove-the-first-fleet) on a fresh fixture installation with the matching candidate runner and signed toolbox.
+2. Restore the backup on the isolated recovery host and migrate with the candidate daemon image.
+   Verify readiness there, that `agentsfleet fleet list` shows the fleets the backup held, and dashboard and CLI sign-in. Then check the [first fleet's reply](../../SELF_HOST.md#5-prove-the-first-fleet) on a fresh fixture installation with the matching candidate runner, signed toolbox and guest set.
 3. After approval for the target installation, deploy the candidate image, dashboard, CLI and runner together. Record migration and verification evidence before admitting new work.
 4. For a startup problem after migration, compare schema history with the prior binary and use the [failed migration guide](../failed_migration/001_playbook.md). For an incompatible schema, recover from the last matching backup into an isolated target before switching ingress. Record any writes that would be lost since that backup before approving a cutover.
+
+## Recover from a lost runner host
+
+A runner holds no datastore credential, so a lost host loses no stored data. Postgres keeps every turn and run.
+
+When a runner stops renewing its run, the lease ends after 38 seconds. The control plane then gives the unfinished turn to another runner and refuses the first runner's reports.
+
+An ordinary turn with no saved checkpoint starts again from its first message. A turn that already saved a checkpoint waits at its fleet's head while `[runner.recovery] resume_from_checkpoint` is `false`, the default in both hosted environments. With the setting `true`, the new runner restores the latest checkpoint, and work after that save can repeat.
+
+[Checkpoints](../../../docs/architecture/checkpoints.md#restore-on-a-replacement-runner) · [Failure recovery model](../../../docs/architecture/runner_fleet.md#failure-recovery-model)
+
+Find the lost runner's `ID` with `agentsfleet platform runners list`. By default its `CONNECTION` reads `offline` after 114 seconds without a heartbeat.
+
+To rebuild the same host, keep its registration, because a host registers once. Prepare it as in [self-hosted enrollment](../../PRIME.md#enroll-a-runner) or [hosted runner onboarding](../runner_onboarding/001_playbook.md), then replace its token.
+
+```bash
+agentsfleet platform runners rotate-token <RUNNER_ID> --token-out <NEW_TOKEN_FILE>
+```
+
+The command prints `Runner token rotated`, the runner's `ID` and the `Token file`. `<NEW_TOKEN_FILE>` is a new path in a private directory, because the command never overwrites a file.
+
+To use a different host, register it as a new runner with the same two guides. Then turn off the lost runner's token.
+
+> **Warning:** A revoked runner can no longer connect, and its token stops working.
+
+```bash
+agentsfleet platform runners revoke <RUNNER_ID>
+```
+
+The command prints `Runner action requested`, the runner's `ID`, `Action` set to `revoke` and its `State`.
+
+Check the replacement before it takes work. The `agentsfleet-runner probe` check must pass on the host. Then `agentsfleet platform runners show <RUNNER_ID>` must read `Connection` `online`, `Engine` `firecracker` and `Health` `Ready`.
 
 ## Rotate credentials by issuer
 
@@ -160,6 +195,7 @@ Use a fresh fixture installation with its own provider credentials, webhook rout
 | Runner token | Drain or stop the intended host. Use `platform runners rotate-token <ID> --token-out <FILE>`, replace its stored service value and verify the heartbeat and self-test. |
 | Clerk webhook secret or backend key | Coordinate the change in the same Clerk project and relevant services. Verify signed webhook delivery, browser sign-in and CLI sign-in. |
 | Database or NATS | Update the issuing service and its consumers together during maintenance. Check migration and API connectivity, then a real turn. |
+| Workspace checkpoint key | Run `agentsfleet platform checkpoint-key rotate <WORKSPACE_ID>`, which needs `platform-key:admin`. It deletes that workspace's saved checkpoints, which cannot be restored, and an interrupted run restarts from its message. |
 | Runner TLS | Install the new trust chain before changing the leaf. Reconnect and verify runner heartbeats over the private endpoint. |
 | Encryption key or device-code pepper | Retain the original encryption key for any archive that depends on it. Use a tested data migration for an encryption-key change. Changing the device-code pepper invalidates outstanding device-code attempts. |
 

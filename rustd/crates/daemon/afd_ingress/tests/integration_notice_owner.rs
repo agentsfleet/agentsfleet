@@ -1,7 +1,7 @@
 //! Binding a channel's notice owner over live Postgres.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` compiles and lints this without
-//! a datastore; `make test-integration-rustd` runs it.
+//! Named `integration_*` so `make test-unit` compiles and lints this without a
+//! datastore; `make test-integration` runs it.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -23,7 +23,6 @@ const PROVIDER: &str = "slack";
 /// already bound there is no fleet to answer: the caller is told the row
 /// could not be read rather than handed an owner that does not exist.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn binding_a_fleet_outside_the_workspace_answers_no_owner() {
     let database = TestDatabase::shared().open(DbRole::Api, &[]).await;
     let (tenant, workspace, stranger) = (mint_id(), mint_id(), mint_id());

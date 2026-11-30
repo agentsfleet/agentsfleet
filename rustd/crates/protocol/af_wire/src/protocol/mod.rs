@@ -12,7 +12,7 @@ pub use up::{Renewal, Up};
 /// Every assignment is a fleet's turn: its payload carries the fleet's name
 /// and unfinished tasks and no installed instructions, and a hello names no
 /// work kinds.
-pub const VERSION: &str = "agentsfleet.runner.v7";
+pub const VERSION: &str = "agentsfleet.runner.v8";
 /// Application version; independent of the negotiated HTTP version.
 pub const VERSION_HEADER: &str = "agentsfleet-runner-protocol";
 /// Which independently flow-controlled request this stream serves.
@@ -31,7 +31,7 @@ pub const MESSAGE_BYTES_MAX: usize = 32 * 1024 * 1024;
 /// person wrote, and its memory pool is sized for frames this large.
 pub const CONTROL_MESSAGE_BYTES_MAX: usize = 2 * 1024 * 1024;
 /// The host worker bound also limits running runs and renewal entries.
-pub const RUNS_MAX: usize = crate::runner::HOLDS_MAX;
+pub const RUNS_MAX: usize = crate::runner::PARKED_MAX;
 /// Pending request identifiers retained by one session.
 pub const PENDING_MAX: usize = 256;
 

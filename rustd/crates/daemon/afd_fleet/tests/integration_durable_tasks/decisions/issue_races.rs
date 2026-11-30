@@ -42,7 +42,7 @@ const TASK_MOVES: [&str; 3] = [
 const RECEIPTED: &str = "UPDATE runner.decision_calls SET status = $2, \
     canonical_receipt_digest = 'late receipt', updated_at = now() WHERE id = $1";
 
-/// Fleet delete's first hold (`afd_setup/src/creation/sql/lock.sql`).
+/// Fleet delete's first hold (`afd_fleet_lifecycle/src/creation/sql/lock.sql`).
 const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $1 FOR UPDATE";
 
 /// A call of the same run holding the usage number after `$1`'s, under its own operation
@@ -81,7 +81,6 @@ pub(super) async fn queues_behind<F: Future + Unpin>(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reservation_that_waited_behind_a_takeover_issues_nothing() {
     for commits in [true, false] {
         exercise(async |case| takeover(case, commits).await).await;
@@ -121,7 +120,6 @@ async fn takeover(case: &Case, commits: bool) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reservation_that_waited_behind_a_task_cancel_issues_nothing() {
     for moved in TASK_MOVES {
         exercise(async |case| task_moved(case, moved).await).await;
@@ -160,7 +158,6 @@ async fn task_moved(case: &Case, moved: &'static str) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_retry_whose_call_was_receipted_in_the_wait_issues_nothing() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -217,7 +214,6 @@ async fn a_retry_whose_call_was_receipted_in_the_wait_issues_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_delete_and_a_decision_reservation_both_finish() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -320,7 +316,6 @@ async fn lost_number(case: &Case) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reservation_that_lost_its_usage_sequence_takes_the_next() {
     exercise(lost_number).await;
 }

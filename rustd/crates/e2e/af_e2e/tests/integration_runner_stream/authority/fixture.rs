@@ -5,7 +5,7 @@ use crate::e2e::{self, Scenario};
 use af_crypto::entropy::Entropy;
 use af_stream::Transport;
 use afd_bus::Handle;
-use afd_setup::Creations;
+use afd_fleet_lifecycle::Creations;
 use afd_turns::Turns;
 use agentsfleetd::{
     serve::{Booted, boot},

@@ -18,7 +18,6 @@ use afd_billing::price::{PriceBook, Tier};
 use fixture::{NOW, Scenario, details, price, read};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn catalogue_cannot_select_a_reviewed_revision_owned_by_another_model() {
     use sqlx::Acquire as _;
     let first = Scenario::create(None).await;
@@ -55,7 +54,6 @@ async fn catalogue_cannot_select_a_reviewed_revision_owned_by_another_model() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn immutable_decision_revisions_keep_protocol_rates_and_atomic_rejections() {
     let scenario = Scenario::create(Some(5)).await;
     let models = &scenario.models;
@@ -183,7 +181,6 @@ async fn deactivate(models: &Models, second: Model) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn decision_only_models_need_no_fabricated_coding_prices() {
     let scenario = Scenario::create(None).await;
     let models = &scenario.models;

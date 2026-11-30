@@ -89,10 +89,10 @@ describe("fleet triggers delete", () => {
 
   test("a trigger the fleet does not have is the daemon's refusal", async () => {
     const result = await run(["fleet", "triggers", "delete", FLEET.id, APP_ID], {
-      [`DELETE ${TRIGGERS}/${APP_ID}`]: () => jsonResponse(404, { error_code: "UZ-AGT-030", detail: "No such trigger", request_id: "req_trig" }),
+      [`DELETE ${TRIGGERS}/${APP_ID}`]: () => jsonResponse(404, { error_code: "UZ-FLEET-005", detail: "No such trigger", request_id: "req_trig" }),
     });
     expect(result.code).toBe(3);
-    expect(result.err).toContain("UZ-AGT-030");
+    expect(result.err).toContain("UZ-FLEET-005");
     expect(result.out).not.toContain("Deleted trigger");
   });
 

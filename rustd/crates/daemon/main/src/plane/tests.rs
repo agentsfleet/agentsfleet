@@ -142,6 +142,10 @@ async fn every_plane_drives_native_durable_tasks_through_the_one_durable_task_ow
         RunnerPlane::tasks(&plane),
         &raw const plane.tasks
     ));
+    assert!(std::ptr::addr_eq(
+        IngressPlane::tasks(&plane),
+        &raw const plane.tasks
+    ));
 }
 
 /// The second half of the service map: the stores the tenant, runner and
@@ -187,6 +191,10 @@ async fn production_plane_maps_every_activity_and_admin_service_to_its_owned_sto
     assert!(same(
         OperatorPlane::platform_keys(&plane),
         &plane.admin.platform_keys
+    ));
+    assert!(same(
+        OperatorPlane::checkpoint_keys(&plane),
+        plane.runs.turn_checkpoints.keys()
     ));
     assert_eq!(TenantPlane::deployment(&plane), DEPLOYMENT);
     assert!(Shared::now(&plane) > jiff::Timestamp::UNIX_EPOCH);

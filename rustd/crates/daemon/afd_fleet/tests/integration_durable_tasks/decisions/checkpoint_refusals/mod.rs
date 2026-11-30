@@ -18,8 +18,10 @@ use super::{
 mod custody;
 mod manifest;
 mod objects;
+mod pin_clock;
 mod plan;
 mod purge;
+mod readers;
 
 /// The case database, for the reads and alterations a scenario makes beside the verbs.
 async fn connection(case: &Case) -> PoolConnection<sqlx::Postgres> {

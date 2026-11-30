@@ -6,7 +6,7 @@
 //!     no  ─► run not found, or the stale-fence refusal: nothing is read
 //!     yes ─► the thread's `thread.compactions` row, validated, and its scope
 //!  ContextSave { run, fencing_token, resource_version, checkpoint }
-//!         ─► `afd_setup::context`'s fenced compare-and-swap on that row
+//!         ─► `afd_turns::context`'s fenced compare-and-swap on that row
 //! ```
 //!
 //! The save proves the fence in its statement. A read changes nothing, so a
@@ -16,7 +16,7 @@
 use af_context::{Checkpoint, CheckpointStore as _};
 use af_core::id::Uuid7;
 use af_wire::context::ContextLoadRequest;
-use afd_setup::context::{Holder, Repository, fleet_identity};
+use afd_turns::context::{Holder, Repository, fleet_identity};
 use jiff::Timestamp;
 
 use crate::error::{Result, query, run_not_found, stale_fence};

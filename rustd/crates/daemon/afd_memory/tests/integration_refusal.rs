@@ -28,7 +28,6 @@ use crate::workspace::delta;
 const AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_000_000, 0);
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_runner_statement_the_database_refuses_answers_the_query_code() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -55,7 +54,6 @@ async fn test_a_runner_statement_the_database_refuses_answers_the_query_code() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_operator_statement_the_database_refuses_answers_its_operation_sentence() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -81,7 +79,6 @@ async fn test_an_operator_statement_the_database_refuses_answers_its_operation_s
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_upsert_whose_identifier_cannot_be_minted_answers_operation_failed() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -174,7 +171,6 @@ async fn roleless_store(lane: &TestDatabase) -> PgStore {
 /// the internal query code, and the operator's names the switch itself rather
 /// than the read it never reached.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_refused_role_switch_answers_by_who_asked() {
     let lane = TestDatabase::shared();
     let store = roleless_store(&lane).await;
@@ -207,7 +203,6 @@ async fn test_a_refused_role_switch_answers_by_who_asked() {
 /// An upsert from a login outside `memory_runtime` is refused at the role
 /// switch, before any entry is written, with the runner plane's query code.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_upsert_whose_role_switch_is_refused_writes_nothing() {
     let lane = TestDatabase::shared();
     let store = roleless_store(&lane).await;
@@ -253,7 +248,6 @@ async fn hold_rows(
 /// the lock bound: the upsert fails whole at the sweep, and keeps the
 /// runner plane's query code rather than claiming the entries landed.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_upsert_whose_sweep_waits_out_the_lock_bound_is_refused() {
     let space = crate::workspace::Workspace::create().await;
     let fleet = space
@@ -304,7 +298,6 @@ async fn test_an_upsert_whose_sweep_waits_out_the_lock_bound_is_refused() {
 /// A forget whose row another transaction holds past the lock bound names
 /// the forget that failed, and the entry stays.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_forget_behind_a_held_entry_answers_its_operation_sentence() {
     let space = crate::workspace::Workspace::create().await;
     let fleet = space
@@ -348,7 +341,6 @@ async fn test_a_forget_behind_a_held_entry_answers_its_operation_sentence() {
 /// window the checkout does not ping: the next operator verb's transaction
 /// cannot open, and the refusal names the verb rather than a lost socket.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_forget_on_a_lost_connection_answers_its_operation_sentence() {
     let lane = TestDatabase::shared();
     let pool = lane

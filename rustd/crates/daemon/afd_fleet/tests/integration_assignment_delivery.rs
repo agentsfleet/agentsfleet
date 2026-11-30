@@ -59,7 +59,6 @@ async fn delivery(fixtures: &Fixtures, event: &Uuid7) -> DeliveryState {
 // write or setup read leaves the assignment statement; why_new=no test counted the
 // assignment path; seam=none; no_claim=the scan's own plan.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn assignment_opens_event_and_stamps_delivery() {
     let (fixtures, owner) = counted().await;
     let Seeded {
@@ -104,7 +103,6 @@ async fn assignment_opens_event_and_stamps_delivery() {
 // fence or opens a row for a fleet archived after the scan; why_new=the assignment
 // now reads the fleet itself; seam=none; no_claim=an archive mid-run.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn assignment_on_archived_fleet_takes_nothing() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -153,7 +151,6 @@ async fn assignment_on_archived_fleet_takes_nothing() {
 // finished event needs a status read after the assignment; why_new=the classification
 // moved into the insert's conflict arm; seam=none; no_claim=a reassignment's billing.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn assignment_redelivery_reports_repeat_in_one_statement() {
     let (fixtures, owner) = counted().await;
     let Seeded {
@@ -207,7 +204,6 @@ async fn assignment_redelivery_reports_repeat_in_one_statement() {
 // why_new=the counters moved into the statement that inserts; seam=none;
 // no_claim=a concurrent insert, which the next frame repairs.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn assignment_counters_include_its_own_event() {
     let fixtures = Fixtures::create().await;
     let Seeded {

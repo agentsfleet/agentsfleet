@@ -23,15 +23,15 @@ fn runner_item() -> Value {
     json!({
         "id": "0195b4ba-8d3a-7f13-8abc-2b3e1e0bb010",
         "host_id": "host-1",
-        "sandbox_tier": "dev_none",
+        "sandbox_tier": "firecracker",
         "status": "cordoned",
         "liveness": "online",
         "labels": [],
         "last_seen_at": RAISED,
         "created_at": RAISED,
         "assigned_policy": { "durable_tasks_enabled": true,
-            "sandbox_tier": "dev_none", "network_policy": "allow_all",
-            "registry_allowlist": [], "worker_count": 1, "extra_binds": []
+            "sandbox_tier": "firecracker", "network_policy": "allow_all",
+            "registry_allowlist": [], "worker_count": 1
         },
         "achievable": null,
         "degraded": false,

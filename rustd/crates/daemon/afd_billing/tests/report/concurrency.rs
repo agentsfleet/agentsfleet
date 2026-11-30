@@ -14,7 +14,6 @@ const DEADLINE: Duration = Duration::from_secs(5);
 const OBSERVATION_INTERVAL: Duration = Duration::from_millis(10);
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn simultaneous_report_clients_overlap_and_return_every_connection() {
     // The table-lock observation must not block unrelated tests' ledger writes.
     let database = TestDatabase::create().await;

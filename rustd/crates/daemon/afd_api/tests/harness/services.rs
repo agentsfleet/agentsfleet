@@ -171,7 +171,7 @@ impl TenantPlane for Fleet {
         &self.tasks
     }
 
-    fn creations(&self) -> &afd_setup::Creations {
+    fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }
 
@@ -283,6 +283,10 @@ impl OperatorPlane for Fleet {
     fn platform_keys(&self) -> &afd_admin::PlatformKeys {
         &self.platform_keys
     }
+
+    fn checkpoint_keys(&self) -> &afd_fleet::durable_task::storage::CheckpointKeys {
+        &self.checkpoint_keys
+    }
 }
 
 impl IngressPlane for Fleet {
@@ -299,6 +303,10 @@ impl IngressPlane for Fleet {
 
     fn approvals(&self) -> &Self::Approvals {
         &self.approvals
+    }
+
+    fn tasks(&self) -> &dyn afd_fleet::durable_task::DurableTaskLifecycle {
+        &self.tasks
     }
 
     fn schedules(&self) -> &Self::Schedules {

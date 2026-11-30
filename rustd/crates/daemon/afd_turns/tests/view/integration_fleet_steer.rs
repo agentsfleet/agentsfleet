@@ -51,7 +51,6 @@ fn steer<'a>(lane: &'a TurnsLane, event: &'a af_core::id::Uuid7) -> FleetSteer<'
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_steer_whose_guard_fails_writes_nothing() {
     let lane = TurnsLane::open().await;
     let event = mint_id();
@@ -69,7 +68,6 @@ async fn a_fleet_steer_whose_guard_fails_writes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_repeated_fleet_steer_is_answered_its_turn_past_a_spent_ceiling() {
     let lane = TurnsLane::open().await;
     let event = mint_id();
@@ -100,7 +98,6 @@ async fn a_repeated_fleet_steer_is_answered_its_turn_past_a_spent_ceiling() {
 /// New words from a fleet past a spent deployment ceiling have no first turn
 /// to answer with, so the capacity refusal stands and nothing is written.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_new_fleet_steer_past_a_spent_ceiling_is_refused_for_capacity() {
     let lane = TurnsLane::open().await;
     let event = mint_id();

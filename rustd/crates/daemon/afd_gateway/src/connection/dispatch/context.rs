@@ -1,5 +1,5 @@
 //! A run's compacted fleet chat context, read and saved on the run's own
-//! connection through `afd_fleet`, whose save is `afd_setup::context`'s
+//! connection through `afd_fleet`, whose save is `afd_turns::context`'s
 //! fenced store.
 //!
 //! The checkpoint crosses the wire as the opaque document `af_wire` carries,

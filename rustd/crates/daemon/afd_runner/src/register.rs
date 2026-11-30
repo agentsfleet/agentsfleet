@@ -10,7 +10,6 @@ use sqlx::{Acquire as _, FromRow as _, Postgres, Transaction};
 
 use crate::edit::DETAIL_TENANT_DECISION_MODEL;
 use crate::error::{Result, host_registered, query, rejected};
-use crate::policy::SandboxConfig;
 use crate::reconcile::{Verdict, reconcile};
 use crate::scope::Owner;
 use crate::spelling::{policy_wire, render_list, tier_wire};
@@ -27,7 +26,6 @@ pub(crate) struct Prepared<'r> {
     verdict: Verdict,
     labels_json: String,
     registry_json: String,
-    sandbox_config_json: String,
     runner_id: Uuid7,
     event_id: Uuid7,
     token: Minted,
@@ -35,8 +33,8 @@ pub(crate) struct Prepared<'r> {
 
 impl<'r> Prepared<'r> {
     /// Validates `request`, clamps its worker count and mints the runner's ids
-    /// and token. The verdict is reconciled against no capability report, so an
-    /// assignment that demands enforcement opens degraded until the first beat.
+    /// and token. The verdict is reconciled against no capability report, so a
+    /// runner opens degraded until its first beat.
     pub(crate) fn of(
         runners: &Runners,
         request: &'r RegisterRequest<'r>,
@@ -52,13 +50,9 @@ impl<'r> Prepared<'r> {
         Ok(Self {
             host_id: &request.host_id,
             decision_model_id: stored.assignment.decision_model_id,
-            verdict: reconcile(&assigned, None),
+            verdict: reconcile(None),
             labels_json: render_list(&stored.labels),
             registry_json: render_list(&assigned.registry_allowlist),
-            sandbox_config_json: SandboxConfig {
-                extra_binds: assigned.extra_binds.clone(),
-            }
-            .render(),
             assigned,
             worker_count,
             runner_id,
@@ -86,7 +80,6 @@ impl<'r> Prepared<'r> {
             .allow_change_from(None)?;
         let row = sql::runner::RegisterRow {
             durable_tasks_enabled: self.assigned.durable_tasks_enabled,
-            sandbox_config_json: &self.sandbox_config_json,
             decision_model_id: self.decision_model_id.as_ref(),
             runner_id: &self.runner_id,
             host_id: self.host_id,

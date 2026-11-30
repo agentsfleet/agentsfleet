@@ -63,7 +63,9 @@ async fn a_committed_boundary_receipt_advances_the_task_checkpoint_it_reports() 
         vec![say("Investigation recorded."), ended(false)],
     ]);
     let engine = super::super::super::tests::engine(vec![], &script);
-    let this_run = assigned_run(&[], 16_384);
+    let mut this_run = assigned_run(&[], 16_384);
+    // A task saves though no ordinary turn of this deployment can resume.
+    this_run.resume_from_checkpoint = false;
     let native = goals([
         evaluation("CONTINUE", Some(1.0), 0.0),
         evaluation("DONE", Some(1.0), 1.0),
@@ -81,8 +83,8 @@ async fn a_committed_boundary_receipt_advances_the_task_checkpoint_it_reports() 
             recovered_durable_task: None,
             recovered_turn: None,
             memory: afr_memory::Seed::default(),
-            executor: &afr_executor::ExecutorSlot::unavailable(
-                afr_executor::Unavailable::NoSandbox,
+            agent: &afr_guest_client::AgentSlot::unavailable(
+                afr_guest_client::Unavailable::NoSandbox,
             ),
             mint: &af_egress::testing::CountingMint::never(),
             verbs: &native,
@@ -133,8 +135,8 @@ async fn recovered_history_without_a_current_native_task_is_refused_before_any_m
             recovered_durable_task: Some(&recovered),
             recovered_turn: None,
             memory: afr_memory::Seed::default(),
-            executor: &afr_executor::ExecutorSlot::unavailable(
-                afr_executor::Unavailable::NoSandbox,
+            agent: &afr_guest_client::AgentSlot::unavailable(
+                afr_guest_client::Unavailable::NoSandbox,
             ),
             mint: &af_egress::testing::CountingMint::never(),
             verbs: &native,

@@ -88,7 +88,6 @@ async fn later_message(case: &Case, producer: Producer, actor: &str) -> Uuid7 {
 // task waiting or stages no continuation; seam=`DurableTasks::interpret` over
 // live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_input_wakes_a_waiting_task() {
     exercise(async |case| {
         let task = started(case).await;
@@ -116,7 +115,6 @@ async fn a_task_input_wakes_a_waiting_task() {
 // the fleet; fails_when=a webhook's turn steers a task, or a finished or
 // foreign task takes an input; seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_input_under_a_machine_turn_is_refused() {
     exercise(async |case| {
         let task = started(case).await;

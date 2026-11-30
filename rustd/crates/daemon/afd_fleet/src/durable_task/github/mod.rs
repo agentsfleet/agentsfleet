@@ -16,6 +16,7 @@ use af_core::clock;
 use af_wire::credentials::MintCredentialRequest;
 use std::borrow::Cow;
 
+pub(in crate::durable_task) use http::Reader;
 pub(super) use publish::Reconciled;
 pub(super) use types::{BoundPr, Workflow};
 
@@ -58,6 +59,11 @@ impl Github {
 
     pub(super) async fn session(&self, run: DurableTaskRun<'_>) -> Result<http::Session<'_>> {
         self.session_with(run, None).await
+    }
+
+    /// A read session from a credential an earlier read kept.
+    pub(super) fn resumed_read(&self, reader: Reader) -> http::Session<'_> {
+        http::Session::resumed(&self.client, reader)
     }
 
     pub(super) async fn read_session(

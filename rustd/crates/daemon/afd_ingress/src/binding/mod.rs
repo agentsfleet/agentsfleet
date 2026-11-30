@@ -25,7 +25,7 @@
 use af_core::id::Uuid7;
 use af_fleet_runtime::config::{Trigger, Webhook, WebhookVerifier, parse_triggers};
 use af_webhook::{Family, Scheme};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use serde_json::{Map, Value, json};
 
 use crate::error::{self, Result};

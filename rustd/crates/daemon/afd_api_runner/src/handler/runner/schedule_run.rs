@@ -28,10 +28,10 @@ use af_wire::schedule_verb::{ScheduleRun, ScheduleRunRequest};
 use af_wire::turn::TurnsResponse;
 use afd_cron::{ACTOR_PREFIX, FireTarget, schedule_actor};
 use afd_fleet::run::Standing;
-use afd_fleet::run::effect::Effect;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_fleet::run::effect::{Effect, Landing};
 use afd_http::handler::schedule::not_found;
 use afd_http::handler::{Refusal, parameter, read_strict_body};
+use afd_state::FleetStatus;
 use afd_turns::view::{Cursor, TurnRow, next_cursor};
 use axum::Json;
 use axum::body::Bytes;
@@ -111,11 +111,14 @@ pub(crate) async fn run<D: RunnerPlane>(
     let now = services.now();
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let item_id = effect::item_id(&request.item_id)?;
+    let call = afd_fleet::run::effect::asked(&body, &[schedule.as_str()]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::SCHEDULE_RUN,
+        call: &call,
+        landing: Landing::OncePerTurn,
     };
     // Before the schedule is read: a `once` schedule retires when it fires,
     // so a retry of the call that fired it must answer from its item.

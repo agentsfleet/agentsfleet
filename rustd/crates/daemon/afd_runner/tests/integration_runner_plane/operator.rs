@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use af_core::clock;
 use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use af_wire::runner::{BindMode, ExtraBind, RunnerLiveness};
+use af_wire::runner::RunnerLiveness;
 use afd_api_wire::admin::{AdminState, RunnerAdminAction, RunnerEventType};
 use afd_runner::sql::NEVER_SEEN;
 use afd_runner::{DETAIL_SELFTEST_REFUSED, KeysetCursor, RunnerEdit};
@@ -26,11 +26,10 @@ const ACTOR: &str = "user_operator";
 /// How many runs still name a runner.
 const COUNT_RUNS: &str = "SELECT count(*) FROM thread.runs WHERE runner_id = $1";
 
-/// A bind the sandbox validator accepts.
-const BIND_PATH: &str = "/srv/models";
+/// The worker ceiling an edit assigns, past the one enrolment stores.
+const EDITED_WORKERS: u32 = 3;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_drain_records_its_status_and_a_self_test_ask() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -72,7 +71,6 @@ async fn test_a_drain_records_its_status_and_a_self_test_ask() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_revoke_is_terminal_until_the_record_retires() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -110,7 +108,6 @@ async fn test_revoke_is_terminal_until_the_record_retires() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_the_operator_reads_derive_liveness_and_page_by_creation() {
     let mut fixture = Fixture::create().await;
     let older = fixture.enrol().await;
@@ -164,17 +161,11 @@ async fn test_the_operator_reads_derive_liveness_and_page_by_creation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
-async fn test_an_edit_stores_its_binds_in_the_sandbox_configuration() {
+async fn test_an_edit_stores_its_policy_and_its_labels_and_records_the_assignment() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
-    let bind = ExtraBind {
-        path: Cow::Borrowed(BIND_PATH),
-        mode: BindMode::ReadOnly,
-        note: Cow::Borrowed("model cache"),
-    };
     let mut policy = enrolment().assigned_policy;
-    policy.extra_binds = vec![bind.clone()];
+    policy.worker_count = EDITED_WORKERS;
     let labels = [Cow::Borrowed("plane"), Cow::Borrowed("edited")];
 
     let edited = fixture
@@ -198,7 +189,7 @@ async fn test_an_edit_stores_its_binds_in_the_sandbox_configuration() {
         .await
         .expect("the edited row reads");
     let decoded = stored.assignment.decode().expect("the assignment decodes");
-    assert_eq!(decoded.extra_binds, vec![bind]);
+    assert_eq!(decoded, policy);
     let history = fixture.history(&runner).await;
     assert_eq!(
         history.first().map(|event| event.event_type),
@@ -217,7 +208,6 @@ async fn test_an_edit_stores_its_binds_in_the_sandbox_configuration() {
 /// The deletion matrix: a revoked runner's record retires even after it ran a
 /// run, and that settled run stays as history naming no runner.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_retiring_a_runner_keeps_its_settled_runs() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -268,7 +258,6 @@ async fn test_retiring_a_runner_keeps_its_settled_runs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_edit_carrying_nothing_is_refused_before_any_write() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -300,7 +289,6 @@ async fn test_an_edit_carrying_nothing_is_refused_before_any_write() {
 /// A rotation answers the new credential once and records it; a revoked
 /// runner's is refused inside the same statement, so it records nothing.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_rotation_lands_for_a_live_runner_and_is_refused_once_revoked() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -353,7 +341,6 @@ async fn test_a_rotation_lands_for_a_live_runner_and_is_refused_once_revoked() {
 // runners register while their owners read; seam=a lock that parks the page
 // between its two reads, on a database of this test's own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_runner_page_and_its_total_read_one_moment_while_runners_register() {
     let lane = TestDatabase::create().await;
     let owner = lane.open(DbRole::Migrator, &[]).await;
@@ -439,7 +426,6 @@ async fn a_runner_page_and_its_total_read_one_moment_while_runners_register() {
 // fails_when=a registration path drops the caller's subject; why_new=Indy
 // chose to record the registrant in this PR; seam=the store on live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_registration_event_names_who_registered_the_runner() {
     let mut fixture = Fixture::create().await;
     let platform = fixture.enrol().await;

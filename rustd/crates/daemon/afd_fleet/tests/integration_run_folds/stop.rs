@@ -32,7 +32,6 @@ async fn wait_for_a_waiter(database: &afd_db::Db, pid: i32) -> Checked {
 /// fold and, through the run, every turn the run serves, then commits. The retry then
 /// finds nothing left to assign, and neither side is chosen as a deadlock victim.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fold_retry_waits_for_a_stop_holding_the_thread() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;

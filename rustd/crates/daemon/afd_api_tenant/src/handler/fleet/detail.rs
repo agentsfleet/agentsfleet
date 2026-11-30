@@ -3,7 +3,7 @@
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::services::TenantPlane;
-use afd_http::handler::setup_refusal;
+use afd_http::handler::fleet_refusal;
 pub(crate) use afd_http::handler::{FleetPath, parse_fleet_id};
 use afd_http::services::FleetSchedules as _;
 use axum::extract::{Path, State};
@@ -49,11 +49,11 @@ pub(crate) async fn purge<D: TenantPlane>(
     let fleet = parse_fleet_id(&fleet_id)?;
     let expected = crate::handler::input::expected(&headers)?.ok_or_else(|| {
         Refusal::coded(
-            af_core::error_code::SETUP_PRECONDITION,
+            af_core::error_code::FLEET_PRECONDITION,
             "Send the current fleet If-Match tag",
         )
     })?;
-    let access = afd_setup::Access {
+    let access = afd_fleet_lifecycle::Access {
         workspace: &owned.workspace,
         subject: person.subject(),
     };
@@ -65,7 +65,7 @@ pub(crate) async fn purge<D: TenantPlane>(
     let mut held = creations
         .hold_delete(access, &fleet, expected)
         .await
-        .map_err(setup_refusal)?;
+        .map_err(fleet_refusal)?;
     let released = services
         .schedules()
         .release_on(held.connection(), &owned.workspace, &fleet, services.now())
@@ -77,13 +77,13 @@ pub(crate) async fn purge<D: TenantPlane>(
         creations
             .keep(held, released.into_announcement())
             .await
-            .map_err(setup_refusal)?;
+            .map_err(fleet_refusal)?;
         return Err(release_refusal(registered));
     }
     // The schedule receipts go with the fleet's history; the workspace's
     // walls hear the fleet set changed instead.
     drop(released);
-    creations.delete(held).await.map_err(setup_refusal)?;
+    creations.delete(held).await.map_err(fleet_refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

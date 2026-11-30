@@ -17,9 +17,9 @@
 //! corpus where every timestamp differs, which is exactly the corpus a fixture
 //! writes by accident. So this one is crafted to collide on purpose.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` still COMPILES and lints it
-//! without a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes it.
+//! Named `integration_*` so `make test-unit` still COMPILES and lints it
+//! without a datastore, and `make test-integration` is the only lane that
+//! executes it.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -48,7 +48,6 @@ fn step(steps: i32) -> Timestamp {
 /// A page boundary lands exactly between two rows, ties
 /// included, and the total does not move while a client walks.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_list_keyset_pagination() {
     let lane = ApiKeyLane::create().await;
 
@@ -144,7 +143,6 @@ async fn test_list_keyset_pagination() {
 /// a listing that fell back to the clock answers in the wrong order rather than
 /// merely in a different one.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_list_keyset_pagination_by_name() {
     let lane = ApiKeyLane::create().await;
 
@@ -184,7 +182,6 @@ async fn test_list_keyset_pagination_by_name() {
 /// conflict, decided by the unique index at the insert, not a datastore
 /// failure.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_duplicate_name_when_index_rejects_insert() {
     let lane = ApiKeyLane::create().await;
     lane.mint_key("alpha", NOW).await;
@@ -207,7 +204,6 @@ async fn should_refuse_duplicate_name_when_index_rejects_insert() {
 /// lateral join's marker row carries the count and a null key, and the null
 /// is read as "no key here" rather than decoded into a malformed one.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_account_with_no_keys_lists_an_empty_page() {
     let lane = ApiKeyLane::create().await;
 
@@ -223,7 +219,6 @@ async fn an_account_with_no_keys_lists_an_empty_page() {
 /// A mint for an account with no row fails on the foreign key, which is the
 /// datastore's failure and not the name collision the unique index reports.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_mint_for_an_account_with_no_row_is_a_statement_failure() {
     let lane = ApiKeyLane::create().await;
     let absent = af_core::id::Uuid7::encode(NOW, [7; af_core::id::ENTROPY_LEN])

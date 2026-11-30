@@ -53,7 +53,6 @@ async fn mailpit_fetch(url: reqwest::Url) -> Value {
 /// One message reaches Mailpit from the bag's address, naming
 /// John and his account and carrying the accept link; the invite reads `sent`.
 #[tokio::test]
-#[ignore = "needs live Postgres and Mailpit: make test-integration-rustd"]
 async fn test_invite_email_carries_accept_link() {
     let members = Members::create().await;
     #[expect(

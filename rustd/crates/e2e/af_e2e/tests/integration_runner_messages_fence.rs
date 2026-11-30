@@ -5,8 +5,8 @@
 //! past the fence would land and be seen: a refusal here is proved by an empty
 //! thread, never by the absence of a thread.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -27,7 +27,6 @@ const RACERS: u32 = 12;
 
 /// A token that is not the run's own posts nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_stale_fence_message_refused() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -46,7 +45,6 @@ async fn test_stale_fence_message_refused() {
 /// The failure mode that matters: a holder a reassignment has superseded
 /// presents its own token, and its line never reaches the thread.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_superseded_holder_of_a_thread_posts_nothing() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -65,7 +63,6 @@ async fn test_superseded_holder_of_a_thread_posts_nothing() {
 
 /// Posts racing: every one lands under its own call's line.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_concurrent_messages_each_take_their_own_line() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;

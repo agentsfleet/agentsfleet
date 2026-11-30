@@ -48,7 +48,6 @@ async fn patch(
 /// changes nothing; with `{cron}` it is 200 and the schedule fires on the new
 /// expression.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_schedule_override_is_refused() {
     let fixture = Fixture::create(SUBJECT_OVERRIDE).await;
     fixture.seed().await;

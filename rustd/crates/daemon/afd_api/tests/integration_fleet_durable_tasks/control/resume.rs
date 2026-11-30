@@ -10,7 +10,6 @@ use super::{concurrent_control, patch, preserved, queued, read_durable_task, res
 use crate::harness::{Fleet, json_body, send_with_headers};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn durable_task_resume_queues_one_continuation_and_refuses_foreign_children() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;
@@ -122,7 +121,6 @@ async fn foreign_control(router: &axum::Router, fixture: &DurableTasks<'_>, tag:
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn durable_task_resume_retains_exhausted_allowance_and_queues_nothing() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;

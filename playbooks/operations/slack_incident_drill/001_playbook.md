@@ -100,7 +100,7 @@ That observation is not a standing grant.
    ```
 
    Record the `fleet_id` as the responder's `<FLEET_ID>`.
-   A `409` naming `UZ-AGT-006` means the name is taken; a `409` naming `UZ-SETUP-008` means the workspace has no usable model.
+   A `409` naming `UZ-AGT-006` means the name is taken; a `409` naming `UZ-FLEET-005` means the workspace has no usable model.
 3. Create the repairer the same way.
 
    ```bash

@@ -31,7 +31,7 @@ describe("creating a fleet from its first message", () => {
     expect(await createFleet(WORKSPACE, {message: "again", operation_id: OPERATION_ID}, signal())).toMatchObject({replayed: true});
   });
   it.each([
-    [response({user_message: "No model is available to this workspace.", error_code: "UZ-SETUP-008"}, 409), {status: 409, code: "UZ-SETUP-008"}],
+    [response({user_message: "No model is available to this workspace.", error_code: "UZ-FLEET-005"}, 409), {status: 409, code: "UZ-FLEET-005"}],
     [response({fleet: {id: "not-an-id"}, accepted: {turn_id: TURN_ID}, replayed: false}, 201), {status: 502}],
   ])("refuses a create the daemon refused or answered without a fleet", async (answer, failure) => {
     stub(answer);

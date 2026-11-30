@@ -116,7 +116,6 @@ fn reported(recorded: &Recorded, invite: &str) -> Vec<(i32, InviteEmailOutcome)>
 /// A connection dropped after the message is retried once,
 /// carrying the same idempotency key.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_send_retry_reuses_idempotency_key() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::DropAfterData, Session::Accept]).await;
@@ -136,7 +135,6 @@ async fn test_send_retry_reuses_idempotency_key() {
 /// With no relay the invite still issues, reads
 /// `unconfigured`, and stays pending.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_unconfigured_email_keeps_invite() {
     let members = Members::create().await;
     let router = owner_fleet(&members, None).await.router();
@@ -156,7 +154,6 @@ async fn test_unconfigured_email_keeps_invite() {
 /// A refused login, a refused recipient either way, and a
 /// relay that never answers each leave a pending invite reading `failed`.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_failed_email_keeps_invite() {
     let members = Members::create().await;
     let script = vec![
@@ -186,7 +183,6 @@ async fn test_failed_email_keeps_invite() {
 /// An invite whose email failed is still a working invite: its invitee sees
 /// it waiting and accepts it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_failed_email_invite_is_still_acceptable() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::RefuseRecipient(550)]).await;
@@ -215,7 +211,6 @@ async fn test_failed_email_invite_is_still_acceptable() {
 /// it — sent with the relay's code, refused with its code, or unconfigured —
 /// on behalf of the owner who sent it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_invite_email_reports_each_outcome() {
     let members = Members::create().await;
     let relay = FakeRelay::start(vec![Session::Accept, Session::RefuseRecipient(550)]).await;

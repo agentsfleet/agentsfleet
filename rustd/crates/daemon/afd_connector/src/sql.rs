@@ -22,8 +22,8 @@ pub const UPSERT_INSTALL: &str = include_str!("sql/upsert_install.sql");
 /// another workspace holds the installation. The row count answers that
 /// without a `RETURNING` clause or a second round trip.
 ///
-/// `$1` id · `$2` provider · `$3` account · `$4` workspace · `$5` scopes, the
-/// binds both install statements share.
+/// `$1` id · `$2` provider · `$3` account · `$4` workspace, the binds both
+/// install statements share.
 pub const CLAIM_INSTALL: &str = include_str!("sql/claim_install.sql");
 
 /// Lets go of every OTHER account this workspace routes for the provider.

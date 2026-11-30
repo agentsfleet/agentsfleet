@@ -7,9 +7,9 @@
 //! assignment missed, which is the distinction the disposition read exists to make
 //! and the reason neither is answered the way a settled run is.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -24,7 +24,6 @@ use crate::rows::{LAPSE, Row};
 
 /// A superseded report commits nothing, by either route.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_superseded_report_commits_nothing() {
     let held = held().await;
     let run_id = &held.issued.run_id;

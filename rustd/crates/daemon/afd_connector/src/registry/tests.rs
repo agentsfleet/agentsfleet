@@ -54,60 +54,6 @@ fn every_oauth_connector_asks_for_at_least_one_scope() {
     }
 }
 
-/// Each connector's declared delimiter is the one its scope list uses.
-///
-/// The drift guard, and the reason the delimiter is a field at all. A
-/// declaration nothing checks is a comment: someone adding a provider can
-/// write comma-joined scopes beside `SCOPE_SPACE` and the request would ask
-/// for one scope named after all of them, which most vendors answer by
-/// granting nothing and reporting success. Here the two cannot disagree —
-/// a list carrying the OTHER delimiter and none of its own fails this.
-#[test]
-fn every_connectors_scope_list_uses_the_delimiter_it_declares() {
-    for provider in Provider::ALL.iter().copied() {
-        let Archetype::Oauth2(flow) = provider.archetype() else {
-            continue;
-        };
-        let other = if flow.scope_delimiter == super::SCOPE_COMMA {
-            super::SCOPE_SPACE
-        } else {
-            super::SCOPE_COMMA
-        };
-
-        assert!(
-            flow.scopes.contains(flow.scope_delimiter),
-            "`{provider}` declares `{}` and its scope list carries none",
-            flow.scope_delimiter,
-        );
-        assert!(
-            !flow.scopes.contains(other),
-            "`{provider}` declares `{}` and its scope list also carries `{other}`",
-            flow.scope_delimiter,
-        );
-    }
-}
-
-/// Three of the four OAuth connectors deviate from the standard.
-///
-/// Pinned as a PRODUCT fact, not an implementation detail: it is the reason
-/// this workspace carries its own authorize-URL and scope parse rather than
-/// the `oauth2` crate, whose delimiter is a hard-coded space in both
-/// directions. A future reader wondering why should find the count here.
-#[test]
-fn only_atlassian_among_the_connectors_follows_the_standard_delimiter() {
-    let deviating = Provider::ALL
-        .iter()
-        .copied()
-        .filter_map(|provider| match provider.archetype() {
-            Archetype::Oauth2(flow) => Some(flow.scope_delimiter),
-            Archetype::AppInstall(_) => None,
-        })
-        .filter(|delimiter| *delimiter != super::SCOPE_SPACE)
-        .count();
-
-    assert_eq!(deviating, 3, "Slack, Zoho and Linear delimit with a comma");
-}
-
 /// Slack's token is long-lived; the other three OAuth connectors refresh.
 ///
 /// Pinned because the flag decides whether the credential broker in

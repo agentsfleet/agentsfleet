@@ -1,9 +1,9 @@
-//! New overlay objects authenticate, restore exactly and retire without erasing a live base.
+//! New overlay objects upload, restore exactly and retire without erasing a live base.
 
 use super::{
     Case, CheckpointMode, CheckpointObject, CheckpointObjectsInput, CheckpointPlaintext,
     CheckpointPlan, DecisionDurableTaskVersion, Decisions, DurableTasks, Server, allocate,
-    configured, confirm, encrypt, exercise, id, input, publish, sha256_hex, upload, valid,
+    configured, encrypt, exercise, id, input, publish, sha256_hex, upload, valid,
 };
 use af_wire::durable_task::CheckpointPlanInput;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
@@ -23,7 +23,6 @@ struct Capture {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn new_incremental_objects_restore_and_collect_without_retiring_the_live_base() {
     exercise(roundtrip).await;
 }
@@ -43,7 +42,7 @@ async fn roundtrip(case: &Case) {
         plan,
         object,
     };
-    verified(case, &tasks, &task, &base, &server).await;
+    uploaded(case, &tasks, &task, &base, &server).await;
     publish(
         case,
         &tasks,
@@ -56,7 +55,7 @@ async fn roundtrip(case: &Case) {
     let delta = incremental(case, &tasks, &task, &base.plan, DELTA).await;
     assert_eq!(delta.plan.mode, CheckpointMode::Incremental);
     assert_eq!(delta.plan.base_id, base.plan.base_id);
-    verified(case, &tasks, &task, &delta, &server).await;
+    uploaded(case, &tasks, &task, &delta, &server).await;
     publish(
         case,
         &tasks,
@@ -68,7 +67,7 @@ async fn roundtrip(case: &Case) {
     .await;
     restore(case, &tasks, &task, &base, &delta, &server).await;
     let orphan = incremental(case, &tasks, &task, &base.plan, ORPHAN).await;
-    verified(case, &tasks, &task, &orphan, &server).await;
+    uploaded(case, &tasks, &task, &orphan, &server).await;
     collect(case, &tasks, &task, &orphan).await;
     restore(case, &tasks, &task, &base, &delta, &server).await;
     assert_eq!(server.objects.lock().expect("remote state").len(), 2);
@@ -84,7 +83,10 @@ async fn incremental(
     bytes: &[u8],
 ) -> Capture {
     let request = CheckpointPlanInput {
-        upload_budget_bytes: (bytes.len() + af_crypto::TAG_LEN) as u64,
+        new_bytes: af_chunk_store::stored_ceiling(
+            bytes.len() as u64,
+            af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+        ),
         logical_bytes: bytes.len() as u64,
         entry_count: 1,
         ..input(
@@ -146,7 +148,7 @@ fn object_input(
     clippy::future_not_send,
     reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
 )]
-async fn verified(
+async fn uploaded(
     case: &Case,
     tasks: &DurableTasks,
     task: &DecisionDurableTaskVersion,
@@ -163,7 +165,4 @@ async fn verified(
         server,
     )
     .await;
-    confirm(case, tasks, task, &saved.plan, &saved.object).await;
-    // A repeated physical verification cannot account the object twice.
-    confirm(case, tasks, task, &saved.plan, &saved.object).await;
 }

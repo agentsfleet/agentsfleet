@@ -47,7 +47,6 @@ impl Bag for Probe {
 const COMPLETE: &str = r#"{"host":"relay.example.test","token":"t-1"}"#;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_stored_bag_reads_as_its_typed_value() {
     let lane = Lane::create().await;
     lane.store("probe", COMPLETE).await;
@@ -64,7 +63,6 @@ async fn a_stored_bag_reads_as_its_typed_value() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn no_workspace_no_row_and_a_refused_name_are_all_absent() {
     let lane = Lane::create().await;
     lane.store("probe", COMPLETE).await;
@@ -86,7 +84,6 @@ async fn no_workspace_no_row_and_a_refused_name_are_all_absent() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_row_its_schema_refuses_is_a_fault_naming_the_field_and_not_an_error() {
     let lane = Lane::create().await;
     lane.store("probe", r#"{"host":"relay.example.test"}"#)
@@ -103,7 +100,6 @@ async fn a_row_its_schema_refuses_is_a_fault_naming_the_field_and_not_an_error()
 
 /// The property a rotation depends on: nothing is read once and kept.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_replaced_bag_is_read_on_the_next_call_with_no_restart() {
     let lane = Lane::create().await;
     lane.store("probe", COMPLETE).await;
@@ -136,7 +132,6 @@ async fn a_replaced_bag_is_read_on_the_next_call_with_no_restart() {
 /// `bag_on` reads on the caller's connection, so it sees a secret that only the
 /// caller's open transaction has written, and a read elsewhere does not.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn bag_on_reads_inside_the_callers_transaction() {
     let lane = Lane::create().await;
     let mut connection = lane.pool.acquire().await.expect("a connection");
@@ -183,7 +178,6 @@ async fn bag_on_reads_inside_the_callers_transaction() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn find_treats_a_refused_name_as_no_row() {
     let lane = Lane::create().await;
     lane.store("probe", COMPLETE).await;
@@ -209,7 +203,6 @@ async fn find_treats_a_refused_name_as_no_row() {
 /// `open_stored` opens an envelope the caller read itself, bound to the
 /// workspace and name it was sealed under, and to nothing else.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn open_stored_opens_only_under_the_name_the_row_was_sealed_under() {
     let lane = Lane::create().await;
     lane.store("probe", COMPLETE).await;

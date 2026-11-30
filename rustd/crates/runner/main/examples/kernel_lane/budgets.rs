@@ -1,16 +1,18 @@
 //! A run's start, measured with the page cache cold and then warm, four
-//! runs at once, for the figures the spec records in its Discovery.
+//! runs at once, for the figures the spec records in its Discovery; and a
+//! warm slot's start beside a cold one.
 
 use std::fmt;
 use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use afr_sandbox::{Engine, KernelMounter, Limits, SandboxRequest, ToolboxHome, Toolboxes};
+use afr_engine::{Engine, Limits, NetworkKind, WarmSlots};
+use afr_image::{KernelMounter, ToolboxHome, Toolboxes};
 use futures_util::future::try_join_all;
 use libtest_mimic::Failed;
 
-use crate::lane::Lane;
+use crate::lane::{Lane, id_of, isolated};
 use crate::run::{self, expect, runtime};
 
 /// Runs started at once in each measured round.
@@ -19,6 +21,11 @@ const AT_ONCE: usize = 4;
 const ROUNDS: usize = 25;
 /// Host stagings timed for each cache state.
 const STAGINGS: usize = 3;
+/// Starts measured each way for the warm-start trial.
+const STARTS: usize = 5;
+/// How long a warm slot is given to refill between two claims, as on a host
+/// between two runs.
+const REFILL: Duration = Duration::from_millis(500);
 /// The percentiles the spec records.
 const PERCENTILES: [usize; 3] = [50, 95, 99];
 /// Where the kernel drops its clean page cache, and what drops all of it.
@@ -47,7 +54,7 @@ impl fmt::Display for Cache {
     }
 }
 
-/// One run's figures: the time to executor-ready, then to its first
+/// One run's figures: the time to agent-ready, then to its first
 /// command's end.
 struct Start {
     ready: Duration,
@@ -60,7 +67,7 @@ struct Start {
 /// the spec records, not a bound this trial asserts.
 pub(crate) fn start_budgets(lane: &Lane) -> Result<(), Failed> {
     runtime().block_on(async {
-        let engine: Arc<dyn Engine> = Arc::new(lane.engine());
+        let engine = lane.microvms()?;
         for cache in [Cache::Cold, Cache::Warm] {
             let staging = host_staging(lane, cache)?;
             let mut ready = Vec::with_capacity(ROUNDS * AT_ONCE);
@@ -69,14 +76,14 @@ pub(crate) fn start_budgets(lane: &Lane) -> Result<(), Failed> {
                 if cache == Cache::Cold {
                     drop_caches()?;
                 }
-                for start in round_of_runs(&*engine, cache, round).await? {
+                for start in round_of_runs(&engine, cache, round).await? {
                     ready.push(start.ready);
                     first.push(start.first_command);
                 }
             }
             println!(
                 "{cache} cache: host staging p50 of {STAGINGS} {staging:?}; {} runs, {AT_ONCE} at \
-                 once: executor-ready p50/p95/p99 {}; first useful command ({FIRST_COMMAND}) \
+                 once: agent-ready p50/p95/p99 {}; first useful command ({FIRST_COMMAND}) \
                  p50/p95/p99 {}",
                 ready.len(),
                 percentiles(&mut ready),
@@ -91,6 +98,7 @@ pub(crate) fn start_budgets(lane: &Lane) -> Result<(), Failed> {
 /// directory of its own: staged (copied, hashed, synced, renamed), then
 /// verified by descriptor (hashed again, attached, mounted).
 fn host_staging(lane: &Lane, cache: Cache) -> Result<Duration, Failed> {
+    let manifest = lane.signer.manifest_beside(lane.image.path())?;
     let mut taken = Vec::with_capacity(STAGINGS);
     for _ in 0..STAGINGS {
         let dir = tempfile::tempdir_in("/tmp")?;
@@ -100,7 +108,7 @@ fn host_staging(lane: &Lane, cache: Cache) -> Result<Duration, Failed> {
             drop_caches()?;
         }
         let started = Instant::now();
-        let verified = toolboxes.verify(&lane.manifest, lane.image.path())?;
+        let verified = toolboxes.verify(&manifest, lane.image.path())?;
         taken.push(started.elapsed());
         expect(
             verified.digest() == lane.image.digest(),
@@ -109,11 +117,7 @@ fn host_staging(lane: &Lane, cache: Cache) -> Result<Duration, Failed> {
         drop(verified);
         toolboxes.close()?;
     }
-    taken.sort_unstable();
-    taken
-        .get(STAGINGS / 2)
-        .copied()
-        .ok_or_else(|| Failed::from("no staging measured"))
+    median(taken).ok_or_else(|| Failed::from("no staging measured"))
 }
 
 /// Drops the kernel's clean page cache, dentries and inodes.
@@ -127,32 +131,68 @@ async fn round_of_runs(
     cache: Cache,
     round: usize,
 ) -> Result<Vec<Start>, Failed> {
-    let ids: Vec<String> = (0..AT_ONCE)
+    let names: Vec<String> = (0..AT_ONCE)
         .map(|number| format!("budget-{cache}-{round}-{number}"))
         .collect();
-    try_join_all(ids.iter().map(|run_id| one_start(engine, run_id))).await
+    try_join_all(names.iter().map(|name| one_start(engine, name))).await
 }
 
-/// One run from request to executor-ready, then its first command's end.
-async fn one_start(engine: &dyn Engine, run_id: &str) -> Result<Start, Failed> {
+/// One run from request to agent-ready, then its first command's end.
+async fn one_start(engine: &dyn Engine, name: &str) -> Result<Start, Failed> {
+    let id = id_of(name);
     let started = Instant::now();
-    let sandbox = engine
-        .prepare(SandboxRequest::new(run_id, Limits::default()))
-        .await?;
+    let sandbox = engine.prepare(isolated(engine, &id)?).await?;
     let ready = started.elapsed();
     let began = Instant::now();
-    let said = run::run(sandbox.executor(), run::shell(FIRST_COMMAND)).await;
+    let said = run::run(sandbox.agent(), run::shell(FIRST_COMMAND)).await;
     let first_command = began.elapsed();
     sandbox.destroy().await?;
     let said = said?;
     expect(
         said.output.contains(GIT_VERSION),
-        format!("{run_id}: git answers, got {:?}", said.output),
+        format!("{name}: git answers, got {:?}", said.output),
     )?;
     Ok(Start {
         ready,
         first_command,
     })
+}
+
+/// A run served from a warm slot is ready sooner than one built cold.
+pub(crate) fn warm_beats_cold(lane: &Lane) -> Result<(), Failed> {
+    runtime().block_on(async {
+        let engine: Arc<dyn Engine> = Arc::new(lane.microvms()?);
+        let cold = starts(&*engine, COLD).await?;
+        let slots = WarmSlots::start(Arc::clone(&engine), 1, Limits::default());
+        slots.network_assigned(NetworkKind::Isolated);
+        let warm = starts(&slots, WARM).await?;
+        slots.shutdown().await;
+        println!("run-accept to agent-ready, p50 of {STARTS}: cold {cold:?}, warm {warm:?}");
+        expect(
+            warm < cold,
+            format!("warm {warm:?} must beat cold {cold:?}"),
+        )
+    })
+}
+
+/// The median time `engine` takes to hand back a ready sandbox.
+async fn starts(engine: &dyn Engine, kind: &str) -> Result<Duration, Failed> {
+    let mut taken = Vec::with_capacity(STARTS);
+    for number in 0..STARTS {
+        tokio::time::sleep(REFILL).await;
+        let id = id_of(&format!("{kind}-{number}"));
+        let started = Instant::now();
+        let sandbox = engine.prepare(isolated(engine, &id)?).await?;
+        taken.push(started.elapsed());
+        sandbox.destroy().await?;
+    }
+    median(taken).ok_or_else(|| Failed::from("no starts measured"))
+}
+
+/// The middle of `taken`, once sorted.
+fn median(mut taken: Vec<Duration>) -> Option<Duration> {
+    taken.sort_unstable();
+    taken.get(taken.len() / 2).copied()
 }
 
 /// `taken` at each of [`PERCENTILES`], in order, as `p50 / p95 / p99`.

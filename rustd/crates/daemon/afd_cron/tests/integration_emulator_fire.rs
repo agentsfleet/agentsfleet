@@ -130,7 +130,6 @@ fn unverified(token: &str) -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's QStash emulator and a route from its container to this host"]
 #[expect(
     clippy::disallowed_methods,
     reason = "the emulator is on loopback; no environment proxy is in play"

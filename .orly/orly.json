@@ -16,13 +16,13 @@
     "verify.unit": [
       [
         "make",
-        "test-unit-all"
+        "test-unit"
       ]
     ],
     "verify.integration": [
       [
         "make",
-        "test-integration-rustd"
+        "test-integration"
       ]
     ],
     "verify.version": [
@@ -34,14 +34,14 @@
     "burst.integration": [
       [
         "make",
-        "test-integration-rustd"
+        "test-integration"
       ]
     ],
     "burst.unit": [
       [
         "make",
         "-k",
-        "test-unit-all"
+        "test-unit"
       ]
     ],
     "burst.acceptance": [
@@ -141,7 +141,7 @@
       [
         "bash",
         "-c",
-        "modprobe erofs && modprobe loop && grep -qw erofs /proc/filesystems && grep -qw securityfs /proc/filesystems && test -e /dev/loop-control && test -b /dev/loop0 && grep -q landlock /sys/kernel/security/lsm && docker run --rm --privileged mirror.gcr.io/library/debian:trixie-slim true"
+        "modprobe erofs && modprobe loop && grep -qw erofs /proc/filesystems && test -e /dev/loop-control && test -b /dev/loop0 && docker run --rm --privileged mirror.gcr.io/library/debian:trixie-slim true"
       ],
       [
         "bash",
@@ -152,6 +152,11 @@
         "bash",
         "-c",
         "cd rustd && rustup toolchain install && cargo --version"
+      ],
+      [
+        "bash",
+        "-c",
+        "command -v cargo-nextest >/dev/null || (cd rustd && cargo install cargo-nextest --locked --version 0.9.152)"
       ],
       [
         "bash",
@@ -209,7 +214,7 @@
       [
         "bash",
         "-c",
-        "cd rustd && cargo test --locked --workspace --exclude afd_bench --all-features --test '*' --no-run"
+        "cd rustd && cargo test --locked --workspace --all-features --test '*' --no-run"
       ]
     ],
     "secrets": {

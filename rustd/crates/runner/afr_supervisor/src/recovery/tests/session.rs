@@ -1,7 +1,9 @@
-//! Native ciphertext readback, rather than a physical response, owns publication.
+//! The daemon's own record of each upload, never a read of the bucket, owns
+//! publication.
 
 use super::*;
-use crate::recovery::{Capture, Restore};
+use crate::recovery::{Capture, Restore, TestHttpsServer};
+use af_wire::durable_task::CheckpointTransfer;
 use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
@@ -24,7 +26,7 @@ fn missing_registration(call: &Call, archive: &mut Archive) -> Answer {
 }
 
 #[tokio::test]
-async fn already_received_ciphertext_is_verified_without_a_second_physical_upload()
+async fn already_received_ciphertext_is_committed_without_a_second_physical_upload()
 -> crate::Result<()> {
     let (plane, mut calls, state) = remote(Archive::empty(), |call, archive| {
         (call.verb == Verb::DurableTaskCheckpointObjectsRegister)
@@ -39,32 +41,94 @@ async fn already_received_ciphertext_is_verified_without_a_second_physical_uploa
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
+        taken: &taken(),
         mode: CheckpointMode::Incremental,
         base: None,
         stop: &CancellationToken::new(),
+        lineage: None,
     }
     .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
     .await?;
     assert!(saved.manifest_root.is_some());
     let requests = drain(&mut calls).await;
-    assert_verified_upload(&requests, &state);
+    assert_uploaded_once(&requests, &state);
     Ok(())
 }
 
+/// A chunk the bucket takes is a PUT the commit reports, so the daemon keeps
+/// the edge to the object only the bucket now holds.
 #[tokio::test]
-async fn upload_response_cannot_replace_registered_ciphertext_or_skip_readback() -> crate::Result<()>
-{
+async fn a_chunk_the_bucket_accepts_is_reported_to_the_commit_as_uploaded()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let bucket = TestHttpsServer::with_headers(
+        http::StatusCode::OK,
+        Vec::new(),
+        false,
+        http::HeaderMap::new(),
+    )
+    .await?;
+    let link = bucket.endpoint().to_owned();
+    let (plane, mut calls, state) = remote(Archive::empty(), move |call, archive| {
+        match call.verb {
+            Verb::DurableTaskCheckpointObjectsRegister => {
+                return Some(missing_registration(call, archive));
+            }
+            Verb::DurableTaskCheckpointUploads => {}
+            _ => return None,
+        }
+        let Answer::Reply(bytes) = archive.respond(call) else {
+            return Some(Answer::Fail(crate::error::config("upload fixture refused")));
+        };
+        let mut page: CheckpointObjectsPage = serde_json::from_slice(&bytes).unwrap();
+        for object in &mut page.items {
+            object.status = CheckpointObjectStatus::Missing;
+            object.transfer = Some(CheckpointTransfer {
+                url: link.clone(),
+                headers: BTreeMap::from([("if-none-match".to_owned(), "*".to_owned())]),
+                expires_at: clock::after(clock::now(), Duration::from_secs(30)),
+            });
+        }
+        Some(json(&page))
+    });
+    let identity = id();
+    let task = task();
+    let saved = Capture {
+        plane: &plane,
+        transfers: &bucket.transfers(),
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        taken: &taken(),
+        mode: CheckpointMode::Incremental,
+        base: None,
+        stop: &CancellationToken::new(),
+        lineage: None,
+    }
+    .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
+    .await?;
+
+    assert!(saved.manifest_root.is_some());
+    let requests = drain(&mut calls).await;
+    let commit: CheckpointCommitInput = body(
+        requests
+            .iter()
+            .find(|call| call.verb == Verb::DurableTaskCheckpointCommit)
+            .unwrap(),
+    );
+    assert_eq!(commit.uploaded.len(), 1, "the one chunk the bucket took");
+    assert!(state.lock().unwrap().plan.manifest_root.is_some());
+    bucket.finish().await
+}
+
+#[tokio::test]
+async fn upload_response_cannot_replace_registered_ciphertext() -> crate::Result<()> {
     for (fault, expected) in [
         ("missing", "checkpoint upload batch is incomplete"),
         ("identity", "checkpoint upload names another object"),
         ("repository", "checkpoint ciphertext authorization differs"),
         ("digest", "checkpoint ciphertext authorization differs"),
         ("length", "checkpoint ciphertext authorization differs"),
-        (
-            "unverified",
-            "checkpoint upload batch was not fully verified",
-        ),
         ("transfer", "checkpoint upload transfer is absent"),
     ] {
         let (plane, mut calls, state) = remote(Archive::empty(), move |call, archive| {
@@ -79,10 +143,11 @@ async fn upload_response_cannot_replace_registered_ciphertext_or_skip_readback()
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
+            taken: &taken(),
             mode: CheckpointMode::Incremental,
             base: None,
             stop: &CancellationToken::new(),
+            lineage: None,
         }
         .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
         .await
@@ -124,14 +189,6 @@ fn upload_reply(call: &Call, archive: &mut Archive, fault: &str) -> Option<Answe
         }
         return Some(json(&page));
     }
-    if call.verb == Verb::DurableTaskCheckpointAuthorizations
-        && matches!(fault, "unverified" | "transfer")
-    {
-        return Some(json(&CheckpointAuthorizations {
-            plan: archive.plan.clone(),
-            objects: vec![],
-        }));
-    }
     None
 }
 
@@ -158,7 +215,6 @@ async fn history_download_requires_exact_object_scope_length_and_read_authority(
         let error = Restore {
             plane: &plane,
             transfers: &crate::recovery::Transfers::new()?,
-            permit: None,
             run: &identity,
             workspace: &identity,
             fence: FENCE,
@@ -169,7 +225,17 @@ async fn history_download_requires_exact_object_scope_length_and_read_authority(
         .run(None)
         .await
         .unwrap_err();
-        config_failure(&error, expected);
+        if fault == "length" {
+            // The chunk store's own check refuses a length no sealed chunk has.
+            let refusal = std::error::Error::source(&error).map(ToString::to_string);
+            assert!(
+                matches!(error.kind(), crate::error::ErrorKind::ChunkStore { .. })
+                    && refusal.is_some_and(|refusal| refusal.contains(expected)),
+                "{error}"
+            );
+        } else {
+            config_failure(&error, expected);
+        }
         let requests = drain(&mut calls).await;
         assert_eq!(
             requests
@@ -183,7 +249,7 @@ async fn history_download_requires_exact_object_scope_length_and_read_authority(
     Ok(())
 }
 
-fn assert_verified_upload(requests: &[Call], state: &Arc<Mutex<Archive>>) {
+fn assert_uploaded_once(requests: &[Call], state: &Arc<Mutex<Archive>>) {
     let upload: CheckpointUploadsInput = body(
         requests
             .iter()
@@ -193,18 +259,24 @@ fn assert_verified_upload(requests: &[Call], state: &Arc<Mutex<Archive>>) {
     assert_eq!(upload.objects.len(), 1);
     assert_eq!(
         upload.objects.first().unwrap().ciphertext_length,
-        15 + af_crypto::TAG_LEN as u64
+        af_chunk_store::stored_ceiling(15, af_wire::durable_task::CheckpointCipher::Aes256Gcm)
     );
     assert_eq!(upload.objects.first().unwrap().ciphertext_sha256.len(), 64);
-    let verified: CheckpointAuthorizationInput = body(
+    assert!(
+        !requests
+            .iter()
+            .any(|call| call.verb == Verb::DurableTaskCheckpointAuthorizations),
+        "nothing is read back"
+    );
+    let commit: CheckpointCommitInput = body(
         requests
             .iter()
-            .find(|call| call.verb == Verb::DurableTaskCheckpointAuthorizations)
+            .find(|call| call.verb == Verb::DurableTaskCheckpointCommit)
             .unwrap(),
     );
-    assert_eq!(
-        verified.object_ids,
-        [upload.objects.first().unwrap().object_id.clone()]
+    assert!(
+        commit.uploaded.is_empty(),
+        "an object the daemon already holds is not PUT, so not reported"
     );
     let object = state
         .lock()
@@ -250,13 +322,15 @@ fn history_reply(call: &Call, archive: &Archive, fault: &str, object_id: &str) -
                 kind: "history".to_owned(),
             },
             status: CheckpointObjectStatus::Reused,
+            cipher: af_wire::durable_task::CheckpointCipher::default(),
             nonce: None,
             data_key: None,
             ciphertext_sha256: Some("b".repeat(64)),
+            // One byte sealed and its form's byte is the shortest object.
             ciphertext_length: if fault == "length" {
-                Some(16)
-            } else {
                 Some(17)
+            } else {
+                Some(18)
             },
             transfer: None,
         }]

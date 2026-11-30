@@ -10,7 +10,6 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_connect_whose_app_was_withdrawn_finishes_as_not_configured() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -37,7 +36,6 @@ async fn a_connect_whose_app_was_withdrawn_finishes_as_not_configured() {
 /// A deployment whose app for a provider is gone cannot start that connect:
 /// no consent URL is composed and no state is remembered.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_connect_started_with_no_app_answers_not_configured() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

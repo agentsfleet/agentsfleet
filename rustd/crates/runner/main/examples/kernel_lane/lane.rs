@@ -1,20 +1,23 @@
 //! What the lane needs before any trial runs, and the engine every trial uses.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::sync::Arc;
 
 use af_core::env::{EnvSource as _, ProcessEnv};
-use afr_sandbox::egress_testing::forwarding_on;
-use afr_sandbox::{
-    BubblewrapBackend, BubblewrapConfig, BubblewrapEngine, CGROUP_ROOT, HostPaths, Manifest,
-    ProbePaths, REQUIRED_CONTROLLERS, Resources, SUBTREE_CONTROL, ToolboxHome, boot, probe,
+use af_core::id::Uuid7;
+use afr_engine::{
+    Booted, EgressPlan, Engine, Generation, HostPaths, HostProbe, Limits, Network, Resources,
+    SandboxSpec,
 };
+use afr_engine_firecracker::{FirecrackerConfig, FirecrackerEngine};
+use afr_firewall::far::forwarding_on;
 use libtest_mimic::Failed;
 
+pub(crate) use self::boot::main;
 use crate::release::Signer;
+
+#[path = "lane_boot.rs"]
+mod boot;
 
 /// The environment variable naming the toolbox image to run against.
 pub(crate) const TOOLBOX_VARIABLE: &str = "AFR_TOOLBOX_IMAGE";
@@ -22,54 +25,41 @@ pub(crate) const TOOLBOX_VARIABLE: &str = "AFR_TOOLBOX_IMAGE";
 /// the `manifest.txt` and `build.sh` the image was built from. It sits under
 /// `scripts/`, outside this crate, so the make lane names it.
 const SOURCE_VARIABLE: &str = "AFR_TOOLBOX_SOURCE";
-/// The delegated cgroup every run's cgroup is made under.
-const LANE_CGROUP: &str = "/sys/fs/cgroup/afr-kernel-lane";
-/// The unprivileged host user and group bubblewrap runs as, as on a host.
-pub(crate) const SANDBOX_IDS: (u32, u32) = afr_sandbox::SANDBOX_HOST_IDS;
-/// The cap on user namespaces; zero means bubblewrap cannot start.
-const MAX_USER_NAMESPACES: &str = "/proc/sys/user/max_user_namespaces";
-/// Ubuntu's `AppArmor` switch that forbids unprivileged user namespaces.
-const APPARMOR_USERNS: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 /// What a host that does not forward IPv4 lacks: an allowlisted sandbox's
 /// traffic is forwarded from its link, so the egress trials need it on.
 const FORWARDING_OFF: &str = "forwarding: net.ipv4.ip_forward is not 1";
 /// Where each run's runs and toolbox mount live; short, for socket paths.
 pub(crate) const STATE_PREFIX: &str = "afr-lane-";
-/// What the sandbox side says, on its error stream, when its command line
-/// names no descriptors it can read.
-pub(crate) const NOT_TOLD: &str = "the sandbox was not told its descriptors";
 /// Where, under the lane's state, each run's directory is made; apart from
 /// the toolbox mount, so no run name can land on it.
 const RUNS_DIR: &str = "runs";
-/// Where, under the lane's state, the toolbox image is staged, kept and
+/// Where, under a boot's state, the toolbox image is staged, kept and
 /// mounted, as a host keeps it.
 const TOOLBOX_DIR: &str = "toolbox";
-/// The lane binary's name where the sandbox binds it from.
-const ENTRY_NAME: &str = "agentsfleet-runner";
-/// Readable and executable by everyone, writable by nobody but root.
-pub(crate) const ENTRY_MODE: u32 = 0o755;
 /// Where the lane's state is made: on a disk, as a host's is. A tmpfs `/tmp`
 /// would make every workspace image memory, so a disk fill would be a
 /// memory fill whatever the loop device caches.
 const STATE_PARENT: &str = "/var/tmp";
 /// The free space under [`STATE_PARENT`] a run needs: the concurrent
-/// exhaustion trial's four 1 GiB disks filled at once, the staged toolbox and
-/// the runner copy, with room to spare. Short of it, that trial's fills end in
-/// the host's I/O errors rather than each sandbox's own `ENOSPC`.
+/// exhaustion trial's four 1 GiB disks filled at once, the staged toolboxes
+/// and their mounts, with room to spare. Short of it, that trial's fills end
+/// in the host's I/O errors rather than each sandbox's own `ENOSPC`.
 pub(crate) const STATE_FREE_BYTES_MIN: u64 = 6 << 30;
+/// A sandbox's workspace image, in its directory on the host.
+pub(crate) const WORKSPACE_IMAGE: &str = "workspace.img";
 /// Bytes in a mebibyte, for the free-space gap's numbers.
 const MIB: u64 = 1 << 20;
-/// The state directory: traversable, but listable and writable by root only.
-const STATE_MODE: u32 = 0o711;
 
 /// Everything a trial builds sandboxes with.
 pub(crate) struct Lane {
-    pub(crate) config: BubblewrapConfig,
+    /// What the Firecracker engine boots from, over the toolbox the lane
+    /// verified as a host boots.
+    pub(crate) config: FirecrackerConfig,
     pub(crate) image: LaneImage,
-    /// The key the lane's releases are signed with, and the manifest of the
-    /// image it runs on.
+    /// The key the lane's releases are signed with.
     pub(crate) signer: Signer,
-    pub(crate) manifest: Manifest,
+    /// What the lane's boot measured of the host, as a heartbeat reports it.
+    pub(crate) probe: HostProbe,
     resources: Box<dyn Resources>,
     state: tempfile::TempDir,
 }
@@ -93,37 +83,88 @@ impl LaneImage {
 }
 
 impl Lane {
-    /// The engine every trial uses.
-    pub(crate) fn engine(&self) -> BubblewrapEngine {
-        BubblewrapEngine::new(self.config.clone(), &probe(&self.config.probe_paths()))
-            .unwrap_or_else(|refused| unreachable!("{refused}"))
+    /// The Firecracker engine every trial and the conformance suite use. A
+    /// new one sweeps what an earlier one left in the lane's state, as a
+    /// restarted runner's does.
+    pub(crate) fn microvms(&self) -> Result<FirecrackerEngine, Failed> {
+        Ok(FirecrackerEngine::new(self.config.clone())?)
     }
 
-    /// Where a run's directory goes.
-    pub(crate) fn run_dir(&self, run_id: &str) -> PathBuf {
-        self.state.path().join(RUNS_DIR).join(run_id)
+    /// Where the sandbox a trial names `name` keeps its directory: its jail,
+    /// its workspace image and its bound namespace.
+    pub(crate) fn run_dir(&self, name: &str) -> PathBuf {
+        self.config.state_dir.join(id_of(name).as_str())
+    }
+
+    /// The cgroup of the sandbox a trial names `name`, its monitor's leaf
+    /// beneath it.
+    pub(crate) fn cgroup_of(&self, name: &str) -> PathBuf {
+        self.config.cgroup_root.join(id_of(name).as_str())
+    }
+
+    /// Boots Firecracker again as a host boots, over the delegated cgroup
+    /// `cgroup_root`, with the lane's image staged and its runs kept under
+    /// `state`: a second boot, as a restarted runner's. The inner result is
+    /// the boot's own verdict.
+    pub(crate) fn boot_over(
+        &self,
+        cgroup_root: &Path,
+        state: &Path,
+    ) -> Result<afr_engine::Result<Booted<FirecrackerEngine>>, Failed> {
+        let paths = HostPaths {
+            cgroup_root: cgroup_root.to_owned(),
+            state_dir: state.join(RUNS_DIR),
+        };
+        boot::firecracker(
+            &self.signer,
+            (self.image.path(), self.image.digest()),
+            &state.join(TOOLBOX_DIR),
+            &paths,
+        )
     }
 }
 
-/// Every prerequisite this host lacks, named; empty when the lane can run.
-pub(crate) fn missing(paths: &ProbePaths, toolbox: Option<&str>, root: bool) -> Vec<String> {
+/// A spec for `id` under `limits`, as `engine` grants them, reaching
+/// `network`.
+pub(crate) fn spec<'a>(
+    engine: &dyn Engine,
+    id: &'a Uuid7,
+    limits: Limits,
+    network: Network<'a>,
+) -> Result<SandboxSpec<'a>, Failed> {
+    Ok(SandboxSpec::granted_by(engine, id, limits)?.with_egress(plan(1, network)))
+}
+
+/// A spec for `id` under the default limits, as `engine` grants them,
+/// reaching nothing: what a pooled slot is built for, so a claim is served
+/// warm.
+pub(crate) fn isolated<'a>(engine: &dyn Engine, id: &'a Uuid7) -> Result<SandboxSpec<'a>, Failed> {
+    spec(engine, id, Limits::default(), Network::Isolated)
+}
+
+/// The sandbox identifier a trial names `name`: the same valid v7 identifier
+/// for the same name, so a trial finds the cgroup and directory it built by
+/// the name it used.
+pub(crate) fn id_of(name: &str) -> Uuid7 {
+    let digest = af_core::etag::sha256_hex(name.as_bytes());
+    Uuid7::parse(&format!("0198f0c2-7a3e-7c1d-9b2e-{}", &digest[..12]))
+        .unwrap_or_else(|refused| unreachable!("{refused}"))
+}
+
+/// Plan `generation` reaching `network`.
+pub(crate) const fn plan(generation: u64, network: Network<'_>) -> EgressPlan<'_> {
+    EgressPlan {
+        generation: Generation(generation),
+        network,
+    }
+}
+
+/// Every prerequisite this host lacks before its engine's own, named; empty
+/// when the lane can run.
+pub(crate) fn missing(toolbox: Option<&str>, root: bool) -> Vec<String> {
     let mut gaps = Vec::new();
     if !root {
         gaps.push("root: mounts and cgroups need it".to_owned());
-    }
-    if let Some(mechanism) = afr_sandbox::BubblewrapRequirements::missing(&probe(paths)) {
-        gaps.push(format!(
-            "{mechanism}: the kernel lacks it or it is not delegated"
-        ));
-    }
-    let namespaces = fs::read_to_string(MAX_USER_NAMESPACES).unwrap_or_default();
-    if namespaces.trim().parse::<u64>().unwrap_or(0) == 0 {
-        gaps.push(format!(
-            "user namespaces: {MAX_USER_NAMESPACES} is zero or unreadable"
-        ));
-    }
-    if fs::read_to_string(APPARMOR_USERNS).is_ok_and(|on| on.trim() == "1") {
-        gaps.push(format!("user namespaces: {APPARMOR_USERNS} is 1"));
     }
     if !forwarding_on() {
         gaps.push(FORWARDING_OFF.to_owned());
@@ -169,152 +210,4 @@ pub(crate) fn short_of_disk(parent: &Path) -> Option<String> {
             STATE_FREE_BYTES_MIN / MIB,
         )
     })
-}
-
-/// Checks every prerequisite, builds the lane, and runs the trials.
-pub(crate) fn main() -> ExitCode {
-    let toolbox = ProcessEnv.get(TOOLBOX_VARIABLE);
-    let root = rustix::process::geteuid().is_root();
-    // The controllers are delegated first, so the probe reads the cgroup the
-    // runs are made under; a host that cannot delegate them is a gap too.
-    let delegated = if root { delegate().ok() } else { None };
-    let paths = ProbePaths {
-        cgroup_root: delegated.unwrap_or_else(|| PathBuf::from(LANE_CGROUP)),
-        ..ProbePaths::default()
-    };
-    let gaps = missing(&paths, toolbox.as_deref(), root);
-    if !gaps.is_empty() {
-        eprintln!("the kernel lane refuses to run, rather than skip; this host lacks:");
-        for gap in &gaps {
-            eprintln!("  - {gap}");
-        }
-        return ExitCode::FAILURE;
-    }
-    let lane = match build(
-        toolbox.as_deref().map_or_else(|| Path::new(""), Path::new),
-        paths,
-    ) {
-        Ok(lane) => lane,
-        Err(reason) => {
-            let reason = reason.message().unwrap_or_default();
-            eprintln!("the kernel lane could not set up: {reason}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut arguments = libtest_mimic::Arguments::from_args();
-    arguments.test_threads = Some(1);
-    let lane = Arc::new(lane);
-    let conclusion = crate::trials::run(&arguments, &lane);
-    // The toolbox is mounted inside the lane's state, which cannot be removed
-    // while it is; a run that leaves nothing behind can run again. Every
-    // trial has ended, so the lane and its toolbox have one owner again.
-    let Some(Lane {
-        config,
-        resources,
-        state,
-        ..
-    }) = Arc::into_inner(lane)
-    else {
-        eprintln!("a trial still holds the lane; its toolbox stays mounted");
-        return ExitCode::FAILURE;
-    };
-    drop(config);
-    let closed = resources.close();
-    drop(state);
-    if let Err(stayed) = closed {
-        eprintln!("the lane's toolbox stayed mounted: {stayed}");
-        return ExitCode::FAILURE;
-    }
-    conclusion.exit_code()
-}
-
-/// Boots the lane the way a host boots: the image staged as a deploy stages
-/// it, its manifest checked against the lane's key, the image verified by
-/// descriptor and the engine built over it, so the lane proves the boot
-/// production runs and not a second spelling of it.
-fn build(image: &Path, paths: ProbePaths) -> Result<Lane, Failed> {
-    let state = tempfile::Builder::new()
-        .prefix(STATE_PREFIX)
-        .tempdir_in(STATE_PARENT)?;
-    let signer = Signer::new()?;
-    let manifest = signer.manifest_beside(image)?;
-    let home = ToolboxHome::open(state.path().join(TOOLBOX_DIR))?;
-    signer.stage(image, manifest.sha256(), &home.incoming())?;
-    let entry = install_entry(state.path())?;
-    let release = signer.release()?;
-    let backend = BubblewrapBackend {
-        entry,
-        release: &release,
-        home: &home,
-        env: &ProcessEnv,
-        tuning: afr_sandbox::EngineTuning::DEFAULT,
-    };
-    let host_paths = HostPaths {
-        cgroup_root: paths.cgroup_root,
-        state_dir: state.path().join(RUNS_DIR),
-    };
-    let booted = boot(backend, &host_paths)?;
-    let image = LaneImage {
-        path: image.to_owned(),
-        digest: booted.started.engine.config().toolbox.digest().to_owned(),
-    };
-    Ok(Lane {
-        config: booted.started.engine.config().clone(),
-        image,
-        signer,
-        manifest,
-        resources: booted.started.resources,
-        state,
-    })
-}
-
-/// Copies this binary where the sandbox can read it, as a runner host keeps
-/// `agentsfleet-runner` under `/usr/local/bin`.
-///
-/// Root inside the sandbox's user namespace holds no capability over a file
-/// whose owner is unmapped there, so the build's own output, under a user's
-/// `0750` home, cannot be bound in.
-fn install_entry(state: &Path) -> std::io::Result<PathBuf> {
-    let entry = state.join(ENTRY_NAME);
-    fs::copy(std::env::current_exe()?, &entry)?;
-    fs::set_permissions(&entry, fs::Permissions::from_mode(ENTRY_MODE))?;
-    // The run directories live beside it, so the directory itself must be
-    // traversable from inside too.
-    fs::set_permissions(state, fs::Permissions::from_mode(STATE_MODE))?;
-    Ok(entry)
-}
-
-/// Makes the lane's own cgroup and delegates the run controllers to it,
-/// from the cgroup v2 root down.
-fn delegate() -> std::io::Result<PathBuf> {
-    let enable = REQUIRED_CONTROLLERS
-        .map(|controller| format!("+{controller}"))
-        .join(" ");
-    fs::write(Path::new(CGROUP_ROOT).join(SUBTREE_CONTROL), &enable)?;
-    let root = PathBuf::from(LANE_CGROUP);
-    if !root.exists() {
-        fs::create_dir(&root)?;
-    }
-    fs::write(root.join(SUBTREE_CONTROL), &enable)?;
-    Ok(root)
-}
-
-/// The sandbox side: take the descriptors and sizes the engine named,
-/// harden, then serve the executor until the lane hangs up.
-pub(crate) fn serve() -> ExitCode {
-    let entry = match afr_sandbox::Entry::parse_from(std::env::args_os().skip(1)) {
-        Ok(entry) => entry,
-        Err(refused) => {
-            // the sandbox side starts no subscriber; stderr is its only report
-            eprintln!("{NOT_TOLD}: {refused}");
-            return ExitCode::FAILURE;
-        }
-    };
-    match afr_sandbox::serve_sandboxed(entry) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("the sandbox stopped: {error}");
-            ExitCode::FAILURE
-        }
-    }
 }

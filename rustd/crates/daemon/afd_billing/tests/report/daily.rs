@@ -8,7 +8,6 @@ const BEFORE_MIDNIGHT: &str = "2026-09-30T23:59:59.999Z";
 const MIDNIGHT: &str = "2026-10-01T00:00:00Z";
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn daily_spend_reconciles_filtered_snapshot() {
     let f = Fixture::shared().await;
     let triage = seed_days(&f).await;
@@ -59,7 +58,6 @@ async fn daily_spend_reconciles_filtered_snapshot() {
 }
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn usage_keeps_deleted_fleet_models() {
     let f = Fixture::shared().await;
     let triage = seed_days(&f).await;

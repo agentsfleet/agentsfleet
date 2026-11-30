@@ -7,9 +7,8 @@ use af_wire::{
     durable_task::CheckpointEntry,
     run::{
         CheckpointOperationId, TurnCheckpointAbandon, TurnCheckpointAction as Action,
-        TurnCheckpointPageRead, TurnCheckpointPinRelease, TurnCheckpointPinRenew,
-        TurnCheckpointRead, TurnCheckpointRef, TurnCheckpointResponse as Response, TurnResume,
-        TurnWorkspace,
+        TurnCheckpointPinRelease, TurnCheckpointPinRenew, TurnCheckpointRead, TurnCheckpointRef,
+        TurnCheckpointResponse as Response, TurnResume, TurnWorkspace,
     },
 };
 use afd_db::test_util::mint_id;
@@ -24,9 +23,10 @@ pub(super) fn code<T>(result: Checked<T>) -> Option<ErrorCode> {
         .map(afd_fleet::Error::code)
 }
 
-fn files_mode() -> TurnWorkspace {
+pub(super) fn files_mode() -> TurnWorkspace {
     TurnWorkspace::Files {
         toolbox_digest: "a".repeat(64),
+        sandbox: super::sandbox(),
     }
 }
 
@@ -72,7 +72,7 @@ pub(super) async fn reader(files: &Files, descriptor: &TurnResume) -> Checked<Tu
     })
 }
 
-async fn release(files: &Files, checkpoint: TurnCheckpointRef) -> Checked {
+pub(super) async fn release(files: &Files, checkpoint: TurnCheckpointRef) -> Checked {
     assert!(matches!(
         files
             .execute(Action::PinRelease(TurnCheckpointPinRelease { checkpoint }))
@@ -87,7 +87,6 @@ async fn release(files: &Files, checkpoint: TurnCheckpointRef) -> Checked {
 // dropped; why_new=both arms had no case; seam=the production PinRenew over
 // live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pin_update_naming_an_unknown_pin_or_a_skipped_version_conflicts() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -137,7 +136,6 @@ async fn a_pin_update_naming_an_unknown_pin_or_a_skipped_version_conflicts() -> 
 // limit; why_new=the exhausted counter had no case; seam=the production
 // PinRenew over live Postgres, the pin's counter at its column's ceiling.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pin_at_its_last_resource_version_cannot_renew() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -168,7 +166,6 @@ async fn a_pin_at_its_last_resource_version_cannot_renew() -> Checked {
 // run and fence; why_new=the foreign-owner refusal had no case; seam=the
 // production reassignment, then PinRenew of the old writer pin.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pin_of_the_replaced_run_is_refused() -> Checked {
     let mut files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -192,7 +189,6 @@ async fn a_pin_of_the_replaced_run_is_refused() -> Checked {
 // its ready check; why_new=the committed-abandon refusal had no case; seam=the
 // production Abandon after the production Commit.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_committed_capture_cannot_be_abandoned() -> Checked {
     let files = Files::new().await?;
     let (pending, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;
@@ -220,7 +216,6 @@ async fn a_committed_capture_cannot_be_abandoned() -> Checked {
 // why_new=reader replay and the reader bound had no case; seam=the production
 // Read and PinRelease over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_read_replays_its_pin_and_a_generation_admits_sixty_four_readers() -> Checked {
     let files = Files::new().await?;
     let (_, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;
@@ -261,92 +256,6 @@ async fn a_read_replays_its_pin_and_a_generation_admits_sixty_four_readers() -> 
     assert_eq!(
         code(reader(&files, &saved).await),
         Some(error_code::RUN_CHECKPOINT_LIMIT)
-    );
-    files.finish().await;
-    Ok(())
-}
-
-// Value: protects=file verbs never run against an API-only capture;
-// fails_when=file custody drops its workspace check; why_new=the API-only
-// refusal had no case; seam=the production PageRead over live Postgres.
-#[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
-async fn file_verbs_refuse_an_api_only_capture() -> Checked {
-    let files = Files::new().await?;
-    let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
-    assert_eq!(
-        code(
-            files
-                .execute(Action::PageRead(TurnCheckpointPageRead {
-                    checkpoint: pending.reference,
-                    page_id: CheckpointOperationId(mint_id().as_str().to_owned()),
-                }))
-                .await
-        ),
-        Some(error_code::RUN_CHECKPOINT_CONFLICT)
-    );
-    files.finish().await;
-    Ok(())
-}
-
-// Value: protects=a committed generation's pages are immutable;
-// fails_when=upload custody drops its ready check; why_new=the committed-write
-// refusal had no case; seam=the production PageWrite after the production
-// Commit, with the writer's own pin.
-#[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
-async fn a_committed_file_capture_takes_no_page_write() -> Checked {
-    let files = Files::new().await?;
-    let (pending, _) = committed(&files, files_mode(), None).await?;
-    let page_id = pending.plan.page_ids.first().ok_or("page")?.clone();
-    assert_eq!(
-        code(pending.write(&files, page_id, 0, Vec::new()).await),
-        Some(error_code::RUN_CHECKPOINT_CONFLICT)
-    );
-    files.finish().await;
-    Ok(())
-}
-
-// Value: protects=a restorer reads pages only of the current head;
-// fails_when=restore custody drops its head check; why_new=the replaced-head
-// refusal had no case; seam=the production PageRead with a reader pin of a
-// generation the next Commit replaced.
-#[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
-async fn a_reader_of_a_replaced_head_reads_none_of_its_pages() -> Checked {
-    let files = Files::new().await?;
-    let (first, saved) = committed(&files, files_mode(), None).await?;
-    let held = reader(&files, &saved).await?;
-    committed(&files, files_mode(), Some(saved.checkpoint_id.clone())).await?;
-    assert_eq!(
-        code(
-            files
-                .execute(Action::PageRead(TurnCheckpointPageRead {
-                    checkpoint: held,
-                    page_id: first.plan.page_ids.first().ok_or("page")?.clone(),
-                }))
-                .await
-        ),
-        Some(error_code::RUN_CHECKPOINT_CONFLICT)
-    );
-    files.finish().await;
-    Ok(())
-}
-
-// Value: protects=a writer that released its pin writes nothing more;
-// fails_when=file custody stops proving the pin live; why_new=the released-pin
-// refusal had no case; seam=the production PageWrite after the production
-// PinRelease.
-#[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
-async fn a_released_writer_writes_no_page() -> Checked {
-    let files = Files::new().await?;
-    let pending = Pending::new(&files, &[Vec::new()]).await?;
-    release(&files, pending.reference.clone()).await?;
-    let page_id = pending.plan.page_ids.first().ok_or("page")?.clone();
-    assert_eq!(
-        code(pending.write(&files, page_id, 0, Vec::new()).await),
-        Some(error_code::RUN_CHECKPOINT_CONFLICT)
     );
     files.finish().await;
     Ok(())

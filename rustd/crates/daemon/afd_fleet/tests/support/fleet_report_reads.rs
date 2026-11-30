@@ -130,33 +130,36 @@ impl Fixtures {
     }
 }
 
-#[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
-async fn model_rate_seeds_keep_distinct_models_and_concurrent_retries() {
-    let fixtures = Fixtures::create_isolated().await;
-    let first = "fixture-priced-first";
-    let second = "fixture-priced-second";
-    tokio::join!(
-        fixtures.seed_model_rate("anthropic", first),
-        fixtures.seed_model_rate("anthropic", first),
-        fixtures.seed_model_rate("anthropic", second),
-    );
-    let mut connection = fixtures.database.acquire().await.expect("fixture read");
-    let rows: Vec<(String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT m.model_name, p.input_nanos_per_mtok, p.cached_input_nanos_per_mtok, \
+mod integration_rate_seeds {
+    use super::*;
+
+    #[tokio::test]
+    async fn model_rate_seeds_keep_distinct_models_and_concurrent_retries() {
+        let fixtures = Fixtures::create_isolated().await;
+        let first = "fixture-priced-first";
+        let second = "fixture-priced-second";
+        tokio::join!(
+            fixtures.seed_model_rate("anthropic", first),
+            fixtures.seed_model_rate("anthropic", first),
+            fixtures.seed_model_rate("anthropic", second),
+        );
+        let mut connection = fixtures.database.acquire().await.expect("fixture read");
+        let rows: Vec<(String, i64, i64, i64)> = sqlx::query_as(
+            "SELECT m.model_name, p.input_nanos_per_mtok, p.cached_input_nanos_per_mtok, \
          p.output_nanos_per_mtok FROM model.platform_models m \
          JOIN model.platform_model_prices p ON p.platform_model_id = m.id \
          WHERE m.provider = $1 ORDER BY m.model_name",
-    )
-    .bind("anthropic")
-    .fetch_all(&mut *connection)
-    .await
-    .expect("priced rows");
-    assert_eq!(
-        rows,
-        vec![
-            (first.into(), 3_000_000_000, 300_000_000, 15_000_000_000),
-            (second.into(), 3_000_000_000, 300_000_000, 15_000_000_000),
-        ]
-    );
+        )
+        .bind("anthropic")
+        .fetch_all(&mut *connection)
+        .await
+        .expect("priced rows");
+        assert_eq!(
+            rows,
+            vec![
+                (first.into(), 3_000_000_000, 300_000_000, 15_000_000_000),
+                (second.into(), 3_000_000_000, 300_000_000, 15_000_000_000),
+            ]
+        );
+    }
 }

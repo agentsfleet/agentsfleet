@@ -4,7 +4,7 @@
 //! `live_run.sql` on the database's clock, so a lapsed or superseded holder
 //! is refused the same way by all four.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -43,7 +43,6 @@ fn record(turn: &str) -> String {
 /// The runner's own live run answers its standing; another token, another
 /// runner and a lapsed run are each refused.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_standing_answers_only_the_live_holder() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -79,7 +78,6 @@ async fn test_standing_answers_only_the_live_holder() {
 /// call's line; a run with nowhere to speak is refused before its text is
 /// read.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_messages_speak_for_the_live_holder() {
     let stage = stage().await;
     let reply = Reply::To {
@@ -136,7 +134,6 @@ async fn test_messages_speak_for_the_live_holder() {
 /// No count caps a run's lines: the ninth and tenth are said like the
 /// first, and a line far past 4,096 bytes is prepared whole.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_run_speaks_past_eight_lines_each_numbered() {
     let stage = stage().await;
     let reply = Reply::To {
@@ -168,7 +165,6 @@ async fn test_a_run_speaks_past_eight_lines_each_numbered() {
 /// A message reads its run unlocked and writes nothing to it, so a report, a
 /// renewal or a tool-call post holding the run row does not hold the line up.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_message_is_said_while_its_run_is_held() {
     let stage = stage().await;
     let reply = Reply::To {
@@ -213,7 +209,6 @@ async fn test_a_message_is_said_while_its_run_is_held() {
 // case sent a new call; seam=RunService::message over live Postgres, the same
 // call said twice.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_repeated_call_number_names_the_same_part() {
     let stage = stage().await;
     let reply = Reply::To {
@@ -246,7 +241,6 @@ async fn a_repeated_call_number_names_the_same_part() {
 /// A record posted under the live fence is kept; the same post under a token
 /// the fleet has moved past is refused.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_tool_call_records_keep_only_under_the_live_fence() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -275,7 +269,6 @@ async fn test_tool_call_records_keep_only_under_the_live_fence() {
 
 /// The write fence holds for the live holder's own token and for no other.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_the_write_fence_holds_only_for_the_live_token() {
     let held = held().await;
     let token = held.fence.as_u64();
@@ -311,7 +304,6 @@ async fn test_the_write_fence_holds_only_for_the_live_token() {
 // or refused silently; why_new=no test stored a connector no connector owns;
 // seam=`RunService::message` over live Postgres, the turn's connector edited.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_retired_connector_owes_a_message_nowhere_and_is_logged() {
     let stage = stage().await;
     let reply = Reply::To {

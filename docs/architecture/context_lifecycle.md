@@ -73,7 +73,7 @@ The instructions ask for the goal, constraints, decisions, completed work, remai
 
 The reply must hold only the expected JSON fields and pass validation.
 A partial reply, a tool call, a malformed summary or missing usage publishes nothing.
-Validation proves shape and source identity, never that every relevant fact survived.
+Validation proves shape and source identity, and a summary can still drop a relevant fact.
 
 ### Measuring tokens
 
@@ -106,7 +106,7 @@ A failed load keeps the run's summaries in memory and saves nothing.
 
 The save is a compare-and-swap on the row's `resource_version`, written only while the run holds the fleet's thread at its fence.
 A superseded run's save is refused with `RUN_STALE_FENCING_TOKEN`, which fails that run; any other failed save is logged.
-The checkpoint store lives in `afd_setup`'s `context` module, and the row is deleted with its thread.
+The checkpoint store lives in `afd_turns`'s `context` module, and the row is deleted with its thread.
 
 ### What a person sees
 

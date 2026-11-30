@@ -62,7 +62,6 @@ async fn refused_second_selection(fixture: &Fixture, entry: &Uuid7) -> sqlx::Err
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_tenant_selection_points_at_model() {
     let fixture = Fixture::create().await;
     fixture
@@ -122,7 +121,6 @@ async fn test_tenant_selection_points_at_model() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn retargeting_the_active_entry_moves_what_the_tenant_runs_on() {
     // The selection is the entry itself, not a copy of its pair, so changing
     // the entry's model changes the next run's model with it.

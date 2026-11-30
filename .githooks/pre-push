@@ -11,10 +11,10 @@
 #
 # Surfaces:
 #   - lint-rustd                   (*.rs, rustd/*)
-#   - test-coverage-cli            (cli/*)
-#   - test-coverage-website        (ui/packages/website/*)
-#   - test-coverage-app            (ui/packages/app/*, design-system/* triggers both)
-#   - test-coverage-design-system  (ui/packages/design-system/*)
+#   - test-unit-cli            (cli/*)
+#   - test-unit-website        (ui/packages/website/*)
+#   - test-unit-app            (ui/packages/app/*, design-system/* triggers both)
+#   - test-unit-design-system  (ui/packages/design-system/*)
 #
 # `lint-rustd` runs HERE rather than at commit time: commit-time checks cost
 # seconds, and the lint and unit rows are pre-push's. Clippy over the whole
@@ -72,7 +72,7 @@ fi
 
 pushed_files="$(git diff --name-only "$upstream_ref"..HEAD 2>/dev/null || true)"
 
-# Gates `lint-rustd` alone. It used to gate `test-unit-rustd` beside it, and
+# Gates `lint-rustd` alone. It used to gate `test-unit-rust` beside it, and
 # that lane moved out by Indy's call: `cargo test --workspace --all-features`
 # cost about seven minutes of every Rust push to re-answer what `orly gate pr`
 # and Continuous Integration (CI) both ask again anyway, while clippy — the
@@ -118,10 +118,10 @@ fi
 # for the answer.
 plan=""
 [ "$needs_rustd"              = 1 ] && plan="$plan lint-rustd"
-[ "$needs_test_cli"           = 1 ] && plan="$plan test-coverage-cli"
-[ "$needs_test_website"       = 1 ] && plan="$plan test-coverage-website"
-[ "$needs_test_app"           = 1 ] && plan="$plan test-coverage-app"
-[ "$needs_test_design_system" = 1 ] && plan="$plan test-coverage-design-system"
+[ "$needs_test_cli"           = 1 ] && plan="$plan test-unit-cli"
+[ "$needs_test_website"       = 1 ] && plan="$plan test-unit-website"
+[ "$needs_test_app"           = 1 ] && plan="$plan test-unit-app"
+[ "$needs_test_design_system" = 1 ] && plan="$plan test-unit-design-system"
 echo "  lanes:$plan"
 
 # --- Test lanes --------------------------------------------------------------
@@ -169,10 +169,10 @@ fi
 
 # Serial among themselves: same order, same isolation as before.
 # The same targets the Continuous Integration jobs run (.github/workflows/test.yml).
-[ "$needs_test_cli"           = 1 ] && run_lane test-coverage-cli            make test-coverage-cli
-[ "$needs_test_website"       = 1 ] && run_lane test-coverage-website        make test-coverage-website
-[ "$needs_test_app"           = 1 ] && run_lane test-coverage-app            make test-coverage-app
-[ "$needs_test_design_system" = 1 ] && run_lane test-coverage-design-system  make test-coverage-design-system
+[ "$needs_test_cli"           = 1 ] && run_lane test-unit-cli            make test-unit-cli
+[ "$needs_test_website"       = 1 ] && run_lane test-unit-website        make test-unit-website
+[ "$needs_test_app"           = 1 ] && run_lane test-unit-app            make test-unit-app
+[ "$needs_test_design_system" = 1 ] && run_lane test-unit-design-system  make test-unit-design-system
 
 if [ -n "$rustd_pid" ]; then
   echo "→ waiting on the Rust lanes (output replays below when they finish)"

@@ -15,7 +15,6 @@ use sqlx::{Acquire as _, Postgres, Transaction};
 
 use crate::admin::stored_state;
 use crate::error::{Result, query, rejected, runner_not_found};
-use crate::policy::SandboxConfig;
 use crate::scope::{Owner, RunnerScope};
 use crate::spelling::{policy_wire, render_list, tier_wire};
 use crate::store::Runners;
@@ -60,7 +59,6 @@ struct Assignment<'a> {
     decision_model_id: Option<Uuid7>,
     stored: AssignedPolicy<'a>,
     registry_json: String,
-    sandbox_config_json: String,
     event_id: Uuid7,
 }
 
@@ -87,10 +85,6 @@ impl Runners {
         Ok(Assignment {
             decision_model_id: validated.decision_model_id,
             registry_json: render_list(&stored.registry_allowlist),
-            sandbox_config_json: SandboxConfig {
-                extra_binds: stored.extra_binds.clone(),
-            }
-            .render(),
             event_id: self.admin_event_id(now)?,
             stored,
         })
@@ -183,7 +177,7 @@ async fn assign(
 ) -> Result<()> {
     let stored = &assignment.stored;
     let capability = policy::capability(capability_json.as_deref());
-    let verdict = reconcile(stored, capability.as_ref());
+    let verdict = reconcile(capability.as_ref());
     sqlx::query(sql::runner_admin::PATCH_RUNNER_ASSIGNED_POLICY)
         .bind(runner)
         .bind(tier_wire(stored.sandbox_tier))
@@ -199,7 +193,6 @@ async fn assign(
         .bind(sql::meta::REGISTRY_ALLOWLIST)
         .bind(sql::meta::WORKER_COUNT)
         .bind(verdict.reason())
-        .bind(&assignment.sandbox_config_json)
         .bind(assignment.decision_model_id.as_ref())
         .bind(sql::meta::DECISION_MODEL_ID)
         .bind(stored.durable_tasks_enabled)

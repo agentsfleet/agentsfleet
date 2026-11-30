@@ -23,11 +23,10 @@ fn healthy() -> Healthy {
         assigned: AssignedPolicy {
             durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
             decision_model_id: None,
-            sandbox_tier: SandboxTier::LandlockFull,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::DenyAllEgress,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         interval_ms: 500,
         granted_until: jiff::Timestamp::constant(9, 0),
@@ -47,7 +46,7 @@ async fn test_each_route_answers_as_its_verb() {
     let beat = HeartbeatRequest {
         capability_report: None,
         selftest: None,
-        holds: af_wire::runner::HeldFleets::default(),
+        parked: af_wire::runner::ParkedFleets::default(),
         closing: false,
         host: af_wire::runner::HostFacts::default(),
     };

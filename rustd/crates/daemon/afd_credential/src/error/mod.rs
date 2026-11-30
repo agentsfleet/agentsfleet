@@ -64,6 +64,9 @@ pub(crate) enum ErrorKind {
     #[error("the fleet declared a credential this workspace does not hold")]
     CredentialMissing,
 
+    #[error("the model list continuation belongs to another walk")]
+    CatalogueCursor,
+
     #[error("a registry entry identifier could not be minted")]
     Entropy {
         #[source]
@@ -124,6 +127,8 @@ impl Error {
                 error_code::AGENTSFLEET_CREDENTIAL_MISSING,
                 DETAIL_CREDENTIAL_MISSING,
             ),
+            // The caller's to correct: restart the list from its first page.
+            ErrorKind::CatalogueCursor => (error_code::MODELS_CURSOR, DETAIL_CATALOGUE_CURSOR),
         }
     }
 
@@ -160,6 +165,7 @@ impl Error {
             | ErrorKind::ProviderEndpoint { .. }
             | ErrorKind::VaultDataInvalid
             | ErrorKind::CredentialMissing
+            | ErrorKind::CatalogueCursor
             | ErrorKind::Entropy { .. }) => false,
         }
     }
@@ -185,7 +191,8 @@ impl Error {
             | ErrorKind::DecisionCredentialInvalid { .. }
             | ErrorKind::ProviderEndpoint { .. }
             | ErrorKind::VaultDataInvalid
-            | ErrorKind::CredentialMissing => false,
+            | ErrorKind::CredentialMissing
+            | ErrorKind::CatalogueCursor => false,
         }
     }
 
@@ -206,6 +213,8 @@ const DETAIL_PROVIDER_UNRESOLVED: &str = "The model provider could not be resolv
 const DETAIL_VAULT_INVALID: &str = "The stored credential is not a readable shape";
 const DETAIL_CREDENTIAL_MISSING: &str =
     "The fleet declared a credential this workspace does not hold";
+/// The problem entry's own title for `UZ-MODELS-005`.
+const DETAIL_CATALOGUE_CURSOR: &str = "Invalid list cursor";
 
 af_core::error_lifts!(Error, ErrorKind:
     afd_db::Error => Datastore,

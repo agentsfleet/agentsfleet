@@ -1,16 +1,11 @@
 //! Exact native presigned transfers carry neither runner tokens nor provider keys.
+//! Each object is sealed and opened under the workspace's key the daemon hands over
+//! with its authorization, by the cipher the daemon recorded for it
+//! (`af_chunk_store`).
 
 use crate::{Result, error};
-use af_core::id::Uuid7;
-use af_crypto::{
-    checkpoint::{CheckpointScope, EncryptedCheckpointObject},
-    secret::SecretBytes,
-};
+use af_chunk_store::MAX_OBJECT_BYTES;
 use af_wire::durable_task::{CheckpointObject, CheckpointTransfer};
-use base64::Engine as _;
-use zeroize::Zeroizing;
-
-const MAX_BYTES: u64 = super::files::CHUNK + af_crypto::TAG_LEN as u64;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Transfers {
@@ -43,7 +38,7 @@ impl Transfers {
                 "checkpoint upload lacks create-only authority",
             ));
         }
-        if crate::byte_count(bytes.len()) > MAX_BYTES {
+        if crate::byte_count(bytes.len()) > MAX_OBJECT_BYTES {
             return Err(error::config("checkpoint upload exceeds its bound"));
         }
         let response = self
@@ -53,20 +48,19 @@ impl Transfers {
             .await
             .map_err(error::checkpoint_transfer("upload"))?;
         if !response.status().is_success() {
-            // An uncertain earlier upload is reconciled by native authorization;
-            // even a precondition failure is not evidence of matching content.
-            return Err(error::config(
-                "checkpoint upload requires native reconciliation",
+            // Only an accepted PUT counts: the bucket checked the body against
+            // its bound checksum. Even a precondition failure is no evidence
+            // of matching content, so the object stays unaccepted, and this
+            // save gives way to the next.
+            return Err(error::capture_unavailable(
+                "checkpoint upload was not accepted",
             ));
         }
         Ok(())
     }
 
     pub(super) async fn download(&self, object: &CheckpointObject) -> Result<Vec<u8>> {
-        let expected = object
-            .ciphertext_length
-            .filter(|length| (17..=MAX_BYTES).contains(length))
-            .ok_or_else(|| error::config("checkpoint ciphertext length is invalid"))?;
+        let expected = af_chunk_store::stored_length(object)?;
         let transfer = object
             .transfer
             .as_ref()
@@ -136,109 +130,6 @@ impl Transfers {
         }
         Ok(request)
     }
-}
-
-pub(super) fn seal(
-    workspace: &Uuid7,
-    object: &mut CheckpointObject,
-    plaintext: Zeroizing<Vec<u8>>,
-) -> Result<Vec<u8>> {
-    if crate::byte_count(plaintext.len()) != object.plaintext.size
-        || af_core::etag::sha256_hex(&plaintext) != object.plaintext.sha256
-    {
-        return Err(error::config(
-            "checkpoint plaintext differs from native registration",
-        ));
-    }
-    let id = Uuid7::parse(&object.object_id)?;
-    let (key, nonce) = material(object)?;
-    let encrypted = EncryptedCheckpointObject::seal(
-        key,
-        &nonce,
-        CheckpointScope {
-            workspace_id: workspace,
-            repository: &object.repository,
-            object_id: &id,
-            format_version: 1,
-        },
-        plaintext,
-    )?;
-    let (mut bytes, tag) = encrypted.into_parts();
-    bytes.extend_from_slice(&tag);
-    Ok(bytes)
-}
-
-pub(super) fn open(
-    workspace: &Uuid7,
-    object: &mut CheckpointObject,
-    mut ciphertext: Vec<u8>,
-) -> Result<SecretBytes> {
-    if object.ciphertext_length != Some(crate::byte_count(ciphertext.len()))
-        || crate::byte_count(ciphertext.len()) > MAX_BYTES
-        || object.ciphertext_sha256.as_deref()
-            != Some(af_core::etag::sha256_hex(&ciphertext).as_str())
-    {
-        return Err(error::config(
-            "checkpoint ciphertext differs from native registration",
-        ));
-    }
-    let tag_at = ciphertext
-        .len()
-        .checked_sub(af_crypto::TAG_LEN)
-        .ok_or_else(|| error::config("checkpoint authentication tag is absent"))?;
-    let tag: [u8; af_crypto::TAG_LEN] = ciphertext
-        .get(tag_at..)
-        .ok_or_else(|| error::config("checkpoint authentication tag is absent"))?
-        .try_into()
-        .map_err(|source| error::boundary("checkpoint authentication tag is invalid", source))?;
-    ciphertext.truncate(tag_at);
-    let id = Uuid7::parse(&object.object_id)?;
-    let (key, nonce) = material(object)?;
-    let plaintext = EncryptedCheckpointObject::from_parts(ciphertext, tag).open(
-        key,
-        &nonce,
-        CheckpointScope {
-            workspace_id: workspace,
-            repository: &object.repository,
-            object_id: &id,
-            format_version: 1,
-        },
-    )?;
-    if crate::byte_count(plaintext.expose().len()) != object.plaintext.size
-        || af_core::etag::sha256_hex(plaintext.expose()) != object.plaintext.sha256
-    {
-        return Err(error::config(
-            "checkpoint plaintext authentication mismatch",
-        ));
-    }
-    Ok(plaintext)
-}
-
-fn material(object: &mut CheckpointObject) -> Result<(SecretBytes, [u8; af_crypto::NONCE_LEN])> {
-    let key = Zeroizing::new(
-        object
-            .data_key
-            .take()
-            .ok_or_else(|| error::config("checkpoint data key is absent"))?,
-    );
-    let key = SecretBytes::new(
-        base64::prelude::BASE64_STANDARD
-            .decode(key.as_bytes())
-            .map_err(|source| error::boundary("checkpoint data key encoding is invalid", source))?,
-    );
-    let nonce = base64::prelude::BASE64_STANDARD
-        .decode(
-            object
-                .nonce
-                .as_deref()
-                .ok_or_else(|| error::config("checkpoint nonce is absent"))?,
-        )
-        .map_err(|source| error::boundary("checkpoint nonce encoding is invalid", source))?;
-    let nonce = nonce
-        .as_slice()
-        .try_into()
-        .map_err(|source| error::boundary("checkpoint nonce length is invalid", source))?;
-    Ok((key, nonce))
 }
 
 #[cfg(test)]

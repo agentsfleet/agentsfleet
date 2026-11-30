@@ -3,7 +3,10 @@
 
 use af_core::error_code;
 use af_crypto::checkpoint_digest;
-use af_wire::durable_task::{CheckpointCommitInput, CheckpointPlan, DecisionDurableTaskVersion};
+use af_wire::durable_task::{
+    CheckpointCipher, CheckpointCommitInput, CheckpointObjectsInput, CheckpointPlaintext,
+    CheckpointPlan, DecisionDurableTaskVersion,
+};
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 
 use super::{
@@ -24,7 +27,6 @@ use super::{
 // refusals had no case; seam=the production task verbs over live Postgres, frozen rows
 // replaced as the runtime role may replace them.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_refuses_pages_out_of_order_or_altered_after_they_were_frozen() {
     exercise(manifest).await;
 }
@@ -111,6 +113,192 @@ async fn manifest(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
+// Value: protects=a delta commits over the entries of the generations it is a
+// delta through, and is refused when it counts entries the tree does not hold,
+// when an ancestor's page was altered at rest, or when it names a base its
+// parent does not overlay; fails_when=the entry count, the ancestor's digest or
+// the parent's base is not proved at commit; why_new=the ancestor pages of a
+// delta had no entries and no alteration in any case; seam=the production task
+// verbs over live Postgres, an API-only task whose parent holds a directory.
+#[tokio::test]
+async fn a_delta_commits_over_its_parents_entries_and_refuses_a_miscount_or_an_altered_ancestor() {
+    exercise(chained).await;
+}
+
+async fn chained(case: &Case) {
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    api_only(case, &task).await;
+    let tasks = storage(&fixture);
+
+    let mut request = incremental(case, &task, 1);
+    request.entry_count = 1;
+    let parent = planned(&tasks, case, request).await;
+    let parent_pages = [write(
+        &tasks,
+        case,
+        &task,
+        &parent,
+        page(0, vec![directory("a")], vec![]),
+    )
+    .await];
+    tasks
+        .commit_checkpoint(
+            case.run(),
+            &id(&parent.checkpoint_id),
+            &commit(case, &task, &parent, &parent_pages),
+        )
+        .await
+        .expect("the parent commits");
+    let over = |entries: u32| {
+        let mut request = incremental(case, &task, 1);
+        request.parent = Some(parent.checkpoint_id.clone());
+        request.entry_count = entries;
+        request
+    };
+
+    let mut named = over(2);
+    named.base_id = Some(afd_db::test_util::mint_id().into());
+    refused(
+        tasks.plan_checkpoint(case.run(), &valid(named)).await,
+        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
+        "a delta names the base its parent overlays, and parent has none",
+    );
+
+    let miscounted = planned(&tasks, case, over(3)).await;
+    let pages = [write(
+        &tasks,
+        case,
+        &task,
+        &miscounted,
+        page(0, vec![directory("b")], vec![]),
+    )
+    .await];
+    refused(
+        tasks
+            .commit_checkpoint(
+                case.run(),
+                &id(&miscounted.checkpoint_id),
+                &commit(case, &task, &miscounted, &pages),
+            )
+            .await,
+        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
+        "a delta counting three entries where its tree holds two",
+    );
+    lapse(case, &miscounted).await;
+
+    let delta = planned(&tasks, case, over(2)).await;
+    let pages = [write(
+        &tasks,
+        case,
+        &task,
+        &delta,
+        page(0, vec![directory("b")], vec![]),
+    )
+    .await];
+    let original = Stored::read(case, Pages::Overlay, &parent_pages[0].0).await;
+    let mut altered = original.clone();
+    altered.body = serde_json::to_vec(&page(0, vec![directory("x")], vec![])).expect("page JSON");
+    altered.replace(case, Pages::Overlay).await;
+    refused(
+        tasks
+            .commit_checkpoint(
+                case.run(),
+                &id(&delta.checkpoint_id),
+                &commit(case, &task, &delta, &pages),
+            )
+            .await,
+        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
+        "an ancestor page whose bytes no longer match its frozen digest",
+    );
+    original.replace(case, Pages::Overlay).await;
+    let saved = tasks
+        .commit_checkpoint(
+            case.run(),
+            &id(&delta.checkpoint_id),
+            &commit(case, &task, &delta, &pages),
+        )
+        .await
+        .expect("the restored ancestor lets the delta commit");
+    assert_eq!(saved.parent.as_ref(), Some(&parent.checkpoint_id));
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+// Value: protects=a commit whose history chunks together hold more than 64 MiB
+// of plaintext is refused as exhausting a limit, and publishes nothing;
+// fails_when=the history total is not bounded at commit, so a manifest names
+// more history than a restore may read; why_new=the history total had no case;
+// seam=the production task verbs over live Postgres, nine verified chunks of
+// the largest size one chunk may have.
+#[tokio::test]
+async fn a_commit_whose_history_chunks_exceed_the_history_ceiling_is_refused() {
+    exercise(history_ceiling).await;
+}
+
+async fn history_ceiling(case: &Case) {
+    // One chunk may hold 8 MiB, so 64 MiB and a byte of history is nine of them.
+    const CHUNK: u64 = 8 * 1024 * 1024;
+    const CHUNKS: u64 = 9;
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    api_only(case, &task).await;
+    let tasks = storage(&fixture);
+    let mut request = incremental(case, &task, 1);
+    request.new_bytes = CHUNKS * af_chunk_store::stored_ceiling(CHUNK, CheckpointCipher::default());
+    let plan = planned(&tasks, case, request).await;
+    let registered = tasks
+        .register_checkpoint_objects(
+            case.run(),
+            &id(&plan.checkpoint_id),
+            &valid(CheckpointObjectsInput {
+                fencing_token: case.run().fencing_token,
+                durable_task: task.clone(),
+                pin_id: plan.pin.id.clone(),
+                objects: (0..CHUNKS)
+                    .map(|number| CheckpointPlaintext {
+                        sha256: af_core::etag::sha256_hex(format!("history {number}").as_bytes()),
+                        size: CHUNK,
+                        kind: "history".into(),
+                    })
+                    .collect(),
+            }),
+        )
+        .await
+        .expect("chunks of that size are registrations no ceiling refuses");
+    let chunks: Vec<String> = registered
+        .items
+        .into_iter()
+        .map(|object| object.object_id)
+        .collect();
+    assert_eq!(chunks.len(), 9);
+    for chunk in &chunks {
+        let accepted = sqlx::query(
+            "UPDATE runner.checkpoint_objects SET verified_at = now(), ciphertext_digest = $2, \
+             ciphertext_length = 1 WHERE id = $1",
+        )
+        .bind(id(chunk))
+        .bind("b".repeat(64))
+        .execute(&mut *super::connection(case).await)
+        .await
+        .expect("the chunk is accepted as an upload leaves it");
+        assert_eq!(accepted.rows_affected(), 1);
+    }
+    let pages = [write(&tasks, case, &task, &plan, page(0, vec![], chunks)).await];
+
+    refused(
+        tasks
+            .commit_checkpoint(
+                case.run(),
+                &id(&plan.checkpoint_id),
+                &commit(case, &task, &plan, &pages),
+            )
+            .await,
+        error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
+        "history chunks totalling 64 MiB and a byte",
+    );
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
 /// A two-page overlay of two directories.
 async fn two_pages(
     tasks: &DurableTasks,
@@ -122,7 +310,7 @@ async fn two_pages(
     planned(tasks, case, request).await
 }
 
-fn commit(
+pub(super) fn commit(
     case: &Case,
     task: &DecisionDurableTaskVersion,
     plan: &CheckpointPlan,
@@ -140,6 +328,7 @@ fn commit(
         history_digest: checkpoint_digest::history_root([]),
         covered_input_sequence: 0,
         effect_watermark: 0,
+        uploaded: Vec::new(),
     })
 }
 

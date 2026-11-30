@@ -5,8 +5,8 @@
 //! Each case seeds a provider of its own, so no other suite's default is in
 //! reach, and removes its own tenant, workspace and catalogue row afterwards.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -147,7 +147,6 @@ impl Scene {
 /// A test that fails while holding the default it created still removes it:
 /// the hold drops while the panic unwinds, before the task's failure is seen.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_default_a_failing_holder_created_is_removed_as_it_unwinds() {
     let scene = Scene::seed().await;
     let (database, seed_provider, workspace) = (
@@ -185,7 +184,6 @@ async fn a_default_a_failing_holder_created_is_removed_as_it_unwinds() {
 /// A default that existed before any hold survives a hold that passes and a
 /// hold that panics: neither created it, so neither may remove it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_default_that_already_existed_survives_a_passing_and_a_failing_hold() {
     let scene = Scene::seed().await;
     scene.preexisting_default().await;

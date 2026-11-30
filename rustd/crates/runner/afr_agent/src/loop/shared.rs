@@ -12,11 +12,12 @@ use std::time::Instant;
 
 use af_core::clock::SystemClock;
 use af_egress::Egress;
+use af_guest_wire::Sizes;
 use af_providers::Provider;
 use af_providers::observe::labels::Provider as ProviderLabel;
 use af_secrets::Scrub;
 use af_wire::policy::ContextBudget;
-use afr_executor::{ExecutorSource, Sizes};
+use afr_guest_client::AgentSource;
 use afr_memory::Loaded;
 use afr_tools::sandbox::checkouts;
 use afr_tools::{Run, RunTools, Selection};
@@ -46,7 +47,7 @@ pub struct RunLimits {
     /// How deep a run's children go, and how many are open at once; the
     /// depth no deeper than [`CAPS`]'s, which a restore checks against.
     pub caps: Caps,
-    /// What every run's executor holds to: the sandbox's executor is started
+    /// What every run's guest agent holds to: the sandbox's guest agent is started
     /// with the same, so the tools word their limits by its figures.
     pub sizes: Sizes,
 }
@@ -100,7 +101,7 @@ pub(crate) struct Shared<'run> {
     /// what it borrowed as it drops, so it cannot sit in a local the run also
     /// borrows for as long as it lasts.
     pub(crate) backed: RunTools<'run>,
-    pub(crate) executor: &'run dyn ExecutorSource,
+    pub(crate) agent: &'run dyn AgentSource,
     pub(crate) scrub: &'run Scrub,
     pub(crate) events: &'run dyn EventSink,
     /// What every call of the run shares.
@@ -122,6 +123,9 @@ pub(crate) struct Shared<'run> {
     /// runs keeps the thread's saved summary readable.
     pub(crate) fixed: String,
     pub(crate) started: Instant,
+    /// Whether any loop of the run has called a tool that runs in the
+    /// sandbox: until one has, the workspace is as the run found it.
+    pub(crate) touched: std::sync::atomic::AtomicBool,
 }
 
 /// What every call of `run` shares, its memory beginning as `memory`. The
@@ -194,7 +198,7 @@ impl<'run> Shared<'run> {
             context: &policy.context,
             selection,
             backed,
-            executor: run.executor,
+            agent: run.agent,
             scrub,
             events: run.events,
             run: state,
@@ -207,6 +211,7 @@ impl<'run> Shared<'run> {
             task_context: prompt.task_context,
             fixed: prompt.fixed,
             started,
+            touched: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }

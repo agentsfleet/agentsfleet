@@ -17,7 +17,6 @@ use crate::harness::{Fleet, code_of, items, json_body, send, send_with_headers};
 use fixture::{DurableTasks, SUBJECT};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn durable_task_reads_preserve_scope_paging_accepted_questions_and_resource_tags() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;

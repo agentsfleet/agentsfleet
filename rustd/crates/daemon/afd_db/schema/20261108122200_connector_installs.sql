@@ -5,7 +5,6 @@ CREATE TABLE connector.installs (
     provider             TEXT   NOT NULL,
     external_account_id  TEXT   NOT NULL,
     workspace_id         UUID   NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
-    scopes               TEXT[] NOT NULL,
     created_at           TIMESTAMPTZ(3) NOT NULL,
     updated_at           TIMESTAMPTZ(3) NOT NULL,
     -- One workspace per outside account at a time; webhooks resolve the workspace by this pair.

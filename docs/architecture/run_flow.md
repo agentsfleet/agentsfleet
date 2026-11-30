@@ -105,8 +105,16 @@ The assignment reads the fleet row and its approved grant, then builds the run's
 The approved read scope becomes a repository binding. The egress rules admit `GET` and `HEAD` under `/repos/agentsfleet/linkwarden/` and nothing else on `api.github.com`.
 
 The runner clones the bound repository into the run's workspace from outside the sandbox, so the token never enters it.
-The system prompt begins with the fleet's identity and the fixed harness facts. Each model request adds guidance for the tools that loop is offered, followed by the run's context, including pinned memory. A child offered fewer tools receives only the guidance for its own tools. The saved summary digest covers the fixed prefix, so changing the tool set preserves the summary. [Capabilities](capabilities.md)
-The runner identifies the first user turn as a webhook delivery, then includes the digest JSON because the digest has no `message` field. The daemon keeps the sender and event type with history so a later model request gives the delivery the same label. A person’s ordinary chat text opens as written.
+
+The system prompt begins with the fleet's identity and the fixed harness facts.
+Each model request adds guidance for the tools that loop is offered, followed by the run's context, including pinned memory.
+A child offered fewer tools receives only the guidance for its own tools.
+
+The saved summary digest covers the fixed prefix, so changing the tool set preserves the summary ([capabilities](capabilities.md)).
+
+The runner identifies the first user turn as a webhook delivery, then includes the digest JSON because the digest has no `message` field.
+The daemon keeps the sender and event type with history so a later model request gives the delivery the same label.
+A person's ordinary chat text opens as written.
 
 The digest already holds `number`, so the model can answer without calling GitHub.
 The answer settles the turn `processed`. A person reads it in the fleet's chat, and the live view shows `turn_complete`.
@@ -123,7 +131,8 @@ The answer settles the turn `processed`. A person reads it in the fleet's chat, 
 The minted token carries the read permissions [connectors](connectors.md#github-app-from-install-to-a-routed-event) lists.
 It carries no `pull_requests` permission, because a read binding asks for none.
 
-Pinned memory and messages are prose. "Post a review" changes what the model tries, never what the policy admits.
+Pinned memory and messages are prose.
+A message that says "Post a review" makes the model try one, and the policy refuses it.
 
 A write grant adds bounded write rules: Git objects, one repair-branch ref and one draft PR (`afd_gate`'s egress write rules). It still admits no review or comment ([network egress](runner_execution.md#network-egress)).
 
@@ -139,12 +148,12 @@ A push to the PR sends a `synchronize` event. Its body differs, so its digest an
 Only a person's message folds into a live run. An event such as `synchronize` never does (`afd_fleet`'s `assign_inputs.sql`).
 
 The next run's assignment prefers the last runner. Another eligible runner takes the turn that has waited longest first.
-A runner holding the fleet's sandbox checks that fleet first, and other runners skip it while the hold lasts ([sandbox holds](runner_fleet.md#capacity-and-sandbox-holds)).
+A runner keeping the fleet's sandbox parked checks that fleet first, and other runners skip it while the park lasts ([parked sandboxes](runner_fleet.md#capacity-and-parked-sandboxes)).
 
 | Carried to the next run | Not carried |
 |---|---|
 | Fleet memory: up to 256 KiB, with every `core` entry first ([memory](memory.md)) | The previous run's answer, for an event-triggered run |
-| The held sandbox, while its hold lasts and its key matches | A sandbox whose hold ended |
+| The parked sandbox, while its park lasts and its key matches | A sandbox whose park ended |
 
 A run started by a chat message also carries the thread's finished turns with their tool calls.
 An event-triggered run like this one carries none.

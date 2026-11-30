@@ -4,7 +4,7 @@
 //! typed function a unit test reads, and the SQL holds no outcome spellings.
 
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use crate::Repeated;
 use crate::admit::Ledger;

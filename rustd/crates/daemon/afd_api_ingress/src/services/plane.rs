@@ -18,6 +18,9 @@ pub trait IngressPlane: Shared {
     /// What a signed delivery is resolved, verified and appended through.
     fn ingress(&self) -> &Self::Ingress;
 
+    /// The durable-task owner a finished check on a waited head wakes.
+    fn tasks(&self) -> &dyn afd_fleet::durable_task::DurableTaskLifecycle;
+
     /// The approval inbox a signed approval decision lands in.
     type Approvals: WorkspaceApprovals;
 

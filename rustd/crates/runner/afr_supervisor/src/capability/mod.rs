@@ -1,18 +1,19 @@
 //! What this host can enforce, as the heartbeat states it.
 //!
-//! The capability report carries the wire's mechanisms — the daemon checks
-//! them against the host's assigned tier and degrades a host that falls short.
-//! A self-test carries those same facts as named checks, plus two the report
-//! has no field for: whether `/dev/kvm` lets a microVM engine run here, and
-//! whether the kernel can mount the toolbox, without which no sandbox builds.
+//! The capability report names the engine and the wall it builds. A
+//! self-test carries the host's mechanisms as named checks: whether the
+//! cgroup controllers are delegated, whether `/dev/kvm` lets a microVM
+//! engine run here, whether its packet filter can hold a guest to its
+//! egress, and whether the kernel can mount the toolbox, without which no
+//! sandbox builds.
 
 use std::borrow::Cow;
 
 use af_core::spelling::to_spelling;
 use af_wire::runner::{
-    CapabilityReport, NetworkPolicy, SandboxTier, SelftestCheck, SelftestReport,
+    CapabilityReport, Kvm, NetworkPolicy, SandboxTier, SelftestCheck, SelftestReport,
 };
-use afr_sandbox::{HostProbe, Kvm, MECHANISM_BUBBLEWRAP, MECHANISM_LANDLOCK, MECHANISM_SECCOMP};
+use afr_engine::{Capabilities, HostProbe, MECHANISM_NFTABLES};
 use serde::Serialize;
 
 const CHECK_CGROUP: &str = "cgroup_controllers";
@@ -20,20 +21,17 @@ const CHECK_KVM: &str = "kvm";
 const CHECK_TOOLBOX: &str = "toolbox_filesystem";
 const CHECK_DIRECT_IO: &str = "workspace_direct_io";
 
-const LANDLOCK_ON: &str = "Landlock is enabled, so file system access can be confined.";
-const LANDLOCK_OFF: &str =
-    "Landlock is not enabled in this kernel; file system access cannot be confined.";
-const SECCOMP_ON: &str = "Seccomp is available, so system calls can be filtered.";
-const SECCOMP_OFF: &str = "Seccomp is not available; system calls cannot be filtered.";
-const BUBBLEWRAP_ON: &str = "The bubblewrap launcher is installed and runs.";
-const BUBBLEWRAP_OFF: &str = "The bubblewrap launcher is missing or does not run.";
-/// Each names every controller in `afr_sandbox::REQUIRED_CONTROLLERS`, which a
+/// Each names every controller in `afr_engine::REQUIRED_CONTROLLERS`, which a
 /// test holds them to.
-const CGROUP_ON: &str = "The cpu, io, memory and pids controllers are delegated to this runner.";
-const CGROUP_OFF: &str = "The cpu, io, memory or pids controller is not delegated to this runner.";
+const CGROUP_ON: &str = "The cpu and memory controllers are delegated to this runner.";
+const CGROUP_OFF: &str = "The cpu or memory controller is not delegated to this runner.";
 const KVM_USABLE: &str = "The KVM device opens, so a microVM engine can run here.";
 const KVM_DENIED: &str = "The KVM device exists but this runner cannot open it.";
-const KVM_ABSENT: &str = "There is no KVM device, so only the bubblewrap engine can run here.";
+const KVM_ABSENT: &str = "There is no KVM device, so no microVM engine can run here.";
+const NFTABLES_ON: &str =
+    "The kernel built and removed an nftables egress table with forwarding on, so egress is held.";
+const NFTABLES_OFF: &str = "The kernel would not build an nftables egress table, or does not \
+     forward IPv4, so no microVM engine starts here.";
 const TOOLBOX_ON: &str = "The kernel can mount the toolbox's EROFS image.";
 const TOOLBOX_OFF: &str = "The kernel cannot mount EROFS, so no sandbox can be built here.";
 const DIRECT_IO_ON: &str =
@@ -41,25 +39,22 @@ const DIRECT_IO_ON: &str =
 const DIRECT_IO_OFF: &str = "The state file system refuses direct I/O, so a workspace disk falls \
      back to buffered and is cached twice.";
 
-/// The capability report a heartbeat carries.
-///
-/// Egress enforcement is what the boot probe measured: a host that built and
-/// removed an egress scope can hold a sandbox to its allowlist, and the
-/// daemon reads an `allow_list_egress` runner degraded on any other.
+/// The capability report a heartbeat carries: the engine, its wall and what
+/// `/dev/kvm` allows. `sandboxes_max` is the engine's admission bound, absent
+/// when it reserves no memory.
 #[must_use]
-pub fn capability_report(probe: &HostProbe) -> CapabilityReport<'_> {
+pub fn capability_report<'a>(
+    probe: &HostProbe,
+    engine: &Capabilities,
+    sandboxes_max: Option<u32>,
+) -> CapabilityReport<'a> {
     CapabilityReport {
         durable_tasks_v1: true,
         build_id: af_core::build::SOURCE_ID.map(Cow::Borrowed),
-        landlock: probe.landlock,
-        seccomp: probe.seccomp,
-        cgroup_controllers: probe
-            .cgroup_controllers
-            .iter()
-            .map(|controller| Cow::Borrowed(controller.as_str()))
-            .collect(),
-        bubblewrap: probe.bubblewrap,
-        egress_enforcement: probe.egress,
+        engine: engine.engine,
+        isolation: engine.isolation,
+        kvm: probe.kvm,
+        sandboxes_max,
     }
 }
 
@@ -89,16 +84,17 @@ pub struct ProbeAnswer<'a> {
     pub checks: Vec<SelftestCheck<'a>>,
 }
 
-/// The probe command's answer for this host.
+/// The probe command's answer for this host. No engine is built to probe,
+/// so no admission bound is stated.
 #[must_use]
-pub fn probe_answer(probe: &HostProbe) -> ProbeAnswer<'_> {
+pub fn probe_answer<'a>(probe: &'a HostProbe, engine: &Capabilities) -> ProbeAnswer<'a> {
     ProbeAnswer {
-        capability_report: capability_report(probe),
+        capability_report: capability_report(probe, engine, None),
         checks: checks(probe),
     }
 }
 
-/// Every fact the probe found, as a named check; direct I/O only when the
+/// Every fact the probe found, as a named check. Direct I/O only when the
 /// probe was given a state directory to try it on.
 fn checks<'a>(probe: &HostProbe) -> Vec<SelftestCheck<'a>> {
     let kvm = match probe.kvm {
@@ -108,22 +104,14 @@ fn checks<'a>(probe: &HostProbe) -> Vec<SelftestCheck<'a>> {
     };
     let mut checks = vec![
         check(
-            MECHANISM_LANDLOCK,
-            verdict(probe.landlock, LANDLOCK_ON, LANDLOCK_OFF),
-        ),
-        check(
-            MECHANISM_SECCOMP,
-            verdict(probe.seccomp, SECCOMP_ON, SECCOMP_OFF),
-        ),
-        check(
-            MECHANISM_BUBBLEWRAP,
-            verdict(probe.bubblewrap, BUBBLEWRAP_ON, BUBBLEWRAP_OFF),
-        ),
-        check(
             CHECK_CGROUP,
             verdict(probe.has_required_controllers(), CGROUP_ON, CGROUP_OFF),
         ),
         check(CHECK_KVM, kvm),
+        check(
+            MECHANISM_NFTABLES,
+            verdict(probe.egress, NFTABLES_ON, NFTABLES_OFF),
+        ),
         check(
             CHECK_TOOLBOX,
             verdict(probe.toolbox_filesystem, TOOLBOX_ON, TOOLBOX_OFF),

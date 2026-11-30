@@ -87,7 +87,6 @@ async fn on_the_victim(seeds: &[String], namespace: &str) -> Fallible<(Handle, P
 }
 
 #[tokio::test]
-#[ignore = "needs live NATS: make test-integration-rustd"]
 async fn node_kill_gaps_viewers_and_resumes() -> TestResult {
     let seeds = seeds()?;
     let ns = namespace();
@@ -141,7 +140,6 @@ const STOP_BEFORE: u32 = 200;
 const READ_LIMIT: Duration = Duration::from_secs(30);
 
 #[tokio::test]
-#[ignore = "needs live NATS: make test-integration-rustd"]
 async fn every_lost_frame_follows_a_gap() -> TestResult {
     let seeds = seeds()?;
     let ns = namespace();

@@ -1,18 +1,23 @@
-//! Sandbox build and freeze own recovery; the model sees only authenticated history.
+//! Sandbox build and quiescence own recovery; the model sees only authenticated history.
 
-use super::{Run, build::Build};
-use crate::{
-    Result, error,
-    recovery::{Capture, Restore},
-    report::Ending,
-};
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CheckpointMode, CheckpointPlan, DurableTaskDisposition, DurableTaskTarget,
 };
 use afr_agent::{DurableTaskRecovery, PreparedDurableTask};
-use afr_sandbox::Sandbox;
+use afr_engine::{Quiesced, Quiescence, Sandbox};
 use zeroize::Zeroizing;
+
+use super::{
+    Run,
+    build::Build,
+    quiesce::{QuiesceSource, release},
+};
+use crate::{
+    Result, error,
+    recovery::{Capture, Lineage, Restore, Taken},
+    report::Ending,
+};
 
 #[derive(Debug)]
 pub(super) struct State {
@@ -20,6 +25,20 @@ pub(super) struct State {
     pub(super) turn: Option<afr_agent::TurnRecovery>,
     pub(super) base: Option<CheckpointPlan>,
     pub(super) base_paths: Vec<String>,
+    /// The tree of the task's last save this run committed, which its final
+    /// checkpoint is a delta on.
+    pub(super) saved: Option<Lineage>,
+}
+
+impl State {
+    /// The state a finished run hands its final capture: `saved`, the tree
+    /// of the task's last save the run committed, when it committed one.
+    pub(super) fn ended_on(mut self, saved: Option<Lineage>) -> Self {
+        if saved.is_some() {
+            self.saved = saved;
+        }
+        self
+    }
 }
 
 pub(super) fn api_toolbox() -> String {
@@ -43,44 +62,22 @@ impl Run<'_> {
             .current_durable_task
             .as_ref()
             .ok_or_else(|| error::config("durable workspace has no native task"))?;
-        let workspace = sandbox
-            .workspace()
-            .ok_or_else(|| error::config("sandbox has no trusted snapshot workspace"))?;
-        let toolbox = sandbox
-            .toolbox_digest()
+        let taken = Taken::in_sandbox(sandbox.environment())
             .ok_or_else(|| error::config("sandbox has no verified recovery toolbox"))?;
         let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
-        let permit = if task.checkpoint_id.is_some()
+        // Held until the workspace is ready: it bounds the restores and
+        // checkouts the host runs at once.
+        let _permit = if task.checkpoint_id.is_some()
             || matches!(task.target, DurableTaskTarget::ExistingPr { .. })
         {
             Some(self.lessee.recovery.file(build.stop).await?)
         } else {
             None
         };
-        sandbox
-            .freeze()
-            .await
-            .map_err(|source| error::boundary("sandbox could not freeze for recovery", source))?;
-        let restored = async {
-            prove_quiescent(sandbox).await?;
-            self.native_workspace(
-                task,
-                (workspace.root.to_owned(), workspace.owner),
-                &scope,
-                toolbox,
-                permit.as_ref(),
-            )
-            .await
-        }
-        .await;
-        // Failure remains a failed build even when thaw also fails; teardown owns
-        // the entire sandbox. No partially restored executor enters the slot.
-        let thawed = sandbox
-            .thaw()
-            .await
-            .map_err(|source| error::boundary("sandbox could not thaw after recovery", source));
-        let state: State = restored?;
-        thawed?;
+        // A failure is a failed build; teardown owns the entire sandbox, so
+        // no partially restored guest agent enters the slot.
+        prove_quiescent(sandbox).await?;
+        let state: State = self.native_workspace(task, sandbox, &scope, &taken).await?;
         if build.recovery.set(state).is_err() {
             return Err(error::config("sandbox recovery was prepared twice"));
         }
@@ -104,11 +101,10 @@ impl Run<'_> {
         }
         let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
         let toolbox = api_toolbox();
-        let permit = self.lessee.recovery.file(&self.interrupt).await?;
+        let _permit = self.lessee.recovery.file(&self.interrupt).await?;
         let restored = Restore {
             plane: &self.lessee.plane,
             transfers: &self.lessee.recovery.transfers,
-            permit: Some(&permit),
             run: &self.ids.run,
             workspace: &scope,
             fence: self.payload.fencing_token,
@@ -125,7 +121,11 @@ impl Run<'_> {
         )))
     }
 
-    pub(super) async fn capture_frozen(
+    /// Saves a finished task's workspace and history as one checkpoint,
+    /// through the quiesce a boundary's save takes: a delta on the task's
+    /// last save when this run committed it and it is the task's current
+    /// checkpoint, the whole workspace otherwise.
+    pub(super) async fn capture_final(
         &self,
         sandbox: &dyn Sandbox,
         state: Option<&State>,
@@ -141,13 +141,14 @@ impl Run<'_> {
             prove_quiescent(sandbox).await?;
             let state =
                 state.ok_or_else(|| error::config("task workspace has no recovery owner"))?;
-            let workspace = sandbox
-                .workspace()
-                .ok_or_else(|| error::config("task workspace is unavailable for capture"))?;
-            let toolbox = sandbox
-                .toolbox_digest()
+            let taken = Taken::in_sandbox(sandbox.environment())
                 .ok_or_else(|| error::config("task toolbox is unavailable for capture"))?;
             let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
+            let lineage = state.saved.as_ref().filter(|lineage| {
+                recovery.task.checkpoint_id.as_deref() == Some(lineage.head().as_str())
+            });
+            let spools = self.lessee.staging.root();
+            let quiesced = quiesce_task(sandbox, spools, lineage.map(Lineage::head)).await?;
             let saved = Capture {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
@@ -155,17 +156,20 @@ impl Run<'_> {
                 workspace: &scope,
                 fence: self.payload.fencing_token,
                 task: &recovery.task,
-                toolbox,
+                taken: &taken,
                 mode: CheckpointMode::Incremental,
                 base: state.base.as_ref(),
                 stop: &self.interrupt,
+                lineage,
             }
             .run(
-                Some(workspace.root.to_owned()),
+                Some(&QuiesceSource(&*quiesced)),
                 recovery.history.clone(),
                 state.base_paths.clone(),
             )
-            .await?;
+            .await;
+            release(quiesced, committed(saved.as_ref().ok()).as_ref()).await;
+            let saved = saved?;
             if let Some(report) = output.task.as_mut() {
                 report.checkpoint_id = Some(saved.checkpoint_id);
             }
@@ -195,7 +199,7 @@ impl Run<'_> {
             }
             let _reservation = self.lessee.recovery.file(&self.interrupt).await?;
             let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
-            let toolbox = api_toolbox();
+            let taken = Taken::without_sandbox(api_toolbox());
             let saved = Capture {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
@@ -203,10 +207,11 @@ impl Run<'_> {
                 workspace: &scope,
                 fence: self.payload.fencing_token,
                 task: &recovery.task,
-                toolbox: &toolbox,
+                taken: &taken,
                 mode: CheckpointMode::Incremental,
                 base: None,
                 stop: &self.interrupt,
+                lineage: None,
             }
             .run(None, recovery.history.clone(), Vec::new())
             .await?;
@@ -243,8 +248,9 @@ pub(super) fn capture_unavailable(ending: &mut Ending) {
     }
 }
 
-/// Only a newly created checkout may be read by Git on the host.
-/// Recovered or tenant-modified repositories never take this path.
+/// Only a newly created checkout, exported into its stage, may be read by
+/// Git on the host. Recovered or tenant-modified repositories never take
+/// this path.
 pub(super) async fn verify_fresh_checkout(
     root: &std::path::Path,
     repository: &str,
@@ -292,16 +298,41 @@ pub(super) fn recovered_history(
 #[path = "tests/recovery/ownership.rs"]
 mod ownership_tests;
 
-/// The owner has confirmed freeze before asking for this separate tenant proof.
-async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
-    if !sandbox
-        .recovery_quiescent()
+/// Refuses a capture or restore while a tenant process remains: only the
+/// supervisor starts processes, and it is busy with this one, so a quiet
+/// sandbox stays quiet until the work is done.
+pub(super) async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
+    match sandbox
+        .quiesce()
         .await
-        .map_err(|source| error::boundary("cannot prove frozen tenant quiescence", source))?
+        .map_err(|source| error::boundary("cannot prove tenant quiescence", source))?
     {
-        return Err(error::config(
+        Quiescence::Quiet => Ok(()),
+        Quiescence::Busy => Err(error::config(
             "a tenant process still owns the recovery workspace",
-        ));
+        )),
     }
-    Ok(())
+}
+
+/// Holds `sandbox`'s workspace for a task save against `parent`, spooled
+/// under `spools`: the change-only quiesce a boundary's save takes, which
+/// walks the whole workspace when no parent is held. The tenant is proved
+/// quiescent before it; a hold that cannot be taken fails the save.
+///
+/// # Errors
+/// The workspace could not be held or read.
+pub(super) async fn quiesce_task<'a>(
+    sandbox: &'a dyn Sandbox,
+    spools: &'a std::path::Path,
+    parent: Option<&Uuid7>,
+) -> Result<Box<dyn Quiesced + 'a>> {
+    afr_engine::quiesce_workspace(sandbox, spools, parent)
+        .await
+        .map_err(|source| error::boundary("the task's workspace could not be held", source))
+}
+
+/// The generation `plan` committed, which a task save's quiesce is released
+/// as; none for a save that failed.
+pub(super) fn committed(plan: Option<&CheckpointPlan>) -> Option<Uuid7> {
+    Uuid7::parse(&plan?.checkpoint_id).ok()
 }

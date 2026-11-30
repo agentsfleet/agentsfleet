@@ -21,6 +21,7 @@ use crate::{
 mod credential;
 mod extract;
 mod failure;
+mod receipt;
 mod reserve;
 mod search;
 pub use self::failure::Failure;
@@ -182,6 +183,13 @@ fn status(failure: &WebFailure) -> Option<u16> {
         WebFailure::Status { status, .. } | WebFailure::Page { status } => Some(*status),
         _ => None,
     }
+}
+
+/// `request` as every run of its turn would ask it: less its fence and call
+/// number, which differ between runs.
+fn asked<T: serde::Serialize>(request: &T) -> Result<String> {
+    let body = serde_json::to_vec(request).map_err(af_core::json::Unreadable::from)?;
+    Ok(crate::run::effect::asked(&body, &[]))
 }
 
 fn remaining(deadline: Instant) -> Result<Duration> {

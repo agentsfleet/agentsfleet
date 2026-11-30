@@ -40,9 +40,7 @@ pub(crate) enum ErrorKind {
 
     /// The fleet exists but its status takes no new work.
     #[error("the fleet is {} and takes no new work", status.as_str())]
-    NotRunnable {
-        status: afd_fleet_lifecycle::FleetStatus,
-    },
+    NotRunnable { status: afd_state::FleetStatus },
     /// The model the fleet would run on cannot take an attached image.
     #[error("the fleet model cannot receive an attached image")]
     ImageModel { model: String },
@@ -203,7 +201,7 @@ impl Error {
 
     /// The status of a fleet that takes no new work, when that is the refusal.
     #[must_use]
-    pub const fn not_runnable(&self) -> Option<afd_fleet_lifecycle::FleetStatus> {
+    pub const fn not_runnable(&self) -> Option<afd_state::FleetStatus> {
         match self.kind() {
             ErrorKind::NotRunnable { status } => Some(*status),
             ErrorKind::FleetAbsent

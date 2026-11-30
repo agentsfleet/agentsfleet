@@ -10,7 +10,7 @@ use reqwest::Url;
 use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
-use super::{Claim, EXTRACT, Failure, RunService, VendorName, remaining};
+use super::{Claim, EXTRACT, Failure, RunService, VendorName, asked, remaining};
 use crate::Result;
 
 impl RunService {
@@ -30,6 +30,8 @@ impl RunService {
             run: &run,
             runner,
             fence: request.fencing_token,
+            call_number: request.call_number,
+            call: asked(&**request)?,
         };
         timeout_at(deadline, self.extract_page(&claim, &request.url, deadline))
             .await
@@ -42,8 +44,11 @@ impl RunService {
         url: &str,
         deadline: Instant,
     ) -> Result<ExtractResponse> {
-        claim.authorize(&self.runs, None, deadline).await?;
+        let live = claim.authorize(&self.runs, None, deadline).await?;
         public_page(url).await?;
+        if let Some(answer) = claim.landed(&self.runs, &live.turn_id, EXTRACT).await? {
+            return Ok(answer);
+        }
         let name = VendorName::Parallel;
         let key = self.web_key(name).await?.ok_or(Failure::Unconfigured)?;
         if let Some(wait) = self.runs.web.wait(name).await {
@@ -52,14 +57,20 @@ impl RunService {
         let clients = self.runs.web.clients().await?;
         let fleet = claim
             .authorize(&self.runs, Some((name, EXTRACT)), deadline)
-            .await?;
+            .await?
+            .fleet_id;
         let budget = remaining(deadline)?;
         let start = Instant::now();
         let result = clients.parallel.extract(&key, url, budget).await;
         self.web_observed(claim, &fleet, name, EXTRACT, start, result.as_ref().err())
             .await;
         match result {
-            Ok(response) => Ok(response),
+            Ok(response) => {
+                claim
+                    .answered(&self.runs, &live.turn_id, (name, EXTRACT), &response)
+                    .await;
+                Ok(response)
+            }
             Err(WebFailure::Transport) => self.extract_outage(claim, None, deadline).await,
             Err(WebFailure::Status {
                 status,

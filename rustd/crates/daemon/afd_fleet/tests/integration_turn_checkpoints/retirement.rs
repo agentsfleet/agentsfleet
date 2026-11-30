@@ -11,14 +11,12 @@ use afd_fleet::durable_task::{CheckpointMaintenanceCursor, DurableTaskLifecycle 
 use sqlx::Connection as _;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn reading_an_uncaptured_assignment_does_not_allocate_recovery_state() -> Checked {
     let files = isolated().await?;
     assert!(
         files
-            .case
-            .runs
-            .turn_resume(files.case.run())
+            .store
+            .resume(&files.case.runs, files.case.run())
             .await?
             .is_none()
     );
@@ -28,7 +26,6 @@ async fn reading_an_uncaptured_assignment_does_not_allocate_recovery_state() -> 
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_api_only_abandon_releases_its_writer_and_keeps_the_previous_head() -> Checked {
     let files = isolated().await?;
     let head = committed(&files).await?;
@@ -55,7 +52,6 @@ async fn an_api_only_abandon_releases_its_writer_and_keeps_the_previous_head() -
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn releasing_a_writer_pin_preserves_both_the_pending_plan_and_the_previous_head() -> Checked {
     let files = isolated().await?;
     let head = committed(&files).await?;
@@ -82,7 +78,6 @@ async fn releasing_a_writer_pin_preserves_both_the_pending_plan_and_the_previous
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn terminal_api_only_retention_erases_private_rows_and_preserves_the_source() -> Checked {
     let files = isolated().await?;
     let head = committed(&files).await?;
@@ -104,7 +99,6 @@ async fn terminal_api_only_retention_erases_private_rows_and_preserves_the_sourc
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn retention_collects_a_second_owner_while_the_first_head_is_locked() -> Checked {
     let first = isolated().await?;
     let fixtures = Fixtures::create_in(first.case.fixtures.shared_lane()).await;
@@ -286,7 +280,6 @@ async fn idle_owners(files: &Files, count: usize) -> Checked<Vec<Uuid7>> {
 // case; seam=the production maintenance pass over 101 recovery heads, only the
 // last in key order settled past retention.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn retention_resumes_after_a_full_page_of_owners() -> Checked {
     let files = isolated().await?;
     let owners = idle_owners(&files, 101).await?;
@@ -368,7 +361,6 @@ async fn vanish_while_waiting(
 // skip arms had no case; seam=the production maintenance pass blocked on a
 // held fleet row lock while the holder deletes the head, then the fleet.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn retention_skips_an_owner_that_went_while_it_waited() -> Checked {
     for fleet in [false, true] {
         let files = isolated().await?;

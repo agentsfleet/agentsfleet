@@ -8,7 +8,7 @@ use crate::{
 use af_core::id::Uuid7;
 use afd_api_wire::fleet::{CreatedFleet, FirstTurn, FirstTurnDisposition, FleetResponse};
 use afd_api_wire::schedule::View;
-use afd_setup::types::SavedFleet;
+use afd_fleet_lifecycle::types::SavedFleet;
 use axum::{
     Json,
     response::{IntoResponse as _, Response},
@@ -38,7 +38,7 @@ pub(super) async fn response<D: TenantPlane>(
 pub(super) async fn created<D: TenantPlane>(
     services: &D,
     workspace: &Uuid7,
-    created: afd_setup::types::CreatedFleet,
+    created: afd_fleet_lifecycle::types::CreatedFleet,
 ) -> Result<Response, Refusal> {
     let saved = &created.fleet;
     let schedules = schedules(services, workspace, &saved.id).await?;

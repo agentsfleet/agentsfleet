@@ -33,7 +33,6 @@ async fn seed_static(fixtures: &Fixtures, owner: &Bound) {
 // reads the grants at assignment, or treats a revoked grant as standing;
 // seam=the production mint verb over live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn runner_mint_follows_the_fleets_approved_grants() {
     let fixtures = Fixtures::create().await;
     let owner = bound(&fixtures).await;
@@ -66,7 +65,6 @@ async fn runner_mint_follows_the_fleets_approved_grants() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn cancellation_committed_before_a_new_mint_withholds_credentials() {
     let fixtures = Fixtures::create().await;
     let owner = bound(&fixtures).await;

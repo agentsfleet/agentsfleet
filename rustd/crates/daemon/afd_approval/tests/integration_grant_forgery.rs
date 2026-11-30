@@ -68,7 +68,6 @@ async fn question_naming_the_service(lane: &Lane) -> Uuid7 {
 /// Approving, denying or answering a question moves no grant, while the
 /// grant's own card stays open.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn answering_a_question_that_names_a_service_moves_no_grant() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;

@@ -30,7 +30,6 @@ const FRESH: &str = "WITH ended AS (UPDATE thread.turns SET settled_at=now() \
 // scans a backlog; why_new=small histories hide unbounded index keys; seam=none;
 // no_claim=full assignment or discovery cost is constant in fleet population.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn prior_run_lookup_probes_the_run_event_index_for_fresh_and_reassigned_heads() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let owner = held.fixtures.open(DbRole::Migrator).await;

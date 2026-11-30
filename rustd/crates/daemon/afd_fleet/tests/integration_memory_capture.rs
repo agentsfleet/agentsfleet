@@ -15,9 +15,9 @@
 //! and the only thing that would notice is a test which asks the store what it
 //! holds afterwards. Every case here does.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -61,7 +61,6 @@ const RECALL_LIMIT: usize = 10;
 /// entry to overwrite, a refused write and a write that silently did nothing
 /// look identical from the store's side.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_memory_capture_fencing() {
     let test_run = held().await;
     let fleet_id = test_run.fleet.clone();
@@ -143,7 +142,6 @@ async fn test_memory_capture_fencing() {
 /// that does not hold the run's token, and `u64::MAX` is the value that once
 /// passed a check written as "not below".
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_memory_capture_refuses_a_token_that_is_not_the_holders() {
     let test_run = held().await;
     let fleet_id = test_run.fleet.clone();
@@ -184,7 +182,6 @@ async fn test_memory_capture_refuses_a_token_that_is_not_the_holders() {
 /// to observe, and every call is made inside the old run's window so each
 /// refusal comes from the fence and none from expiry.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_memory_routes_refuse_a_superseded_active_run() {
     let test_run = held().await;
     let fleet_id = test_run.fleet.clone();
@@ -254,7 +251,6 @@ async fn test_memory_routes_refuse_a_superseded_active_run() {
 /// holds no run at all, so a capture in its name must find nothing rather
 /// than be fenced.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_memory_capture_refuses_a_run_the_runner_does_not_hold() {
     let test_run = held().await;
     let fleet_id = test_run.fleet.clone();

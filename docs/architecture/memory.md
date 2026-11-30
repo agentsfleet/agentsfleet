@@ -12,7 +12,7 @@ executable: false
 
 ## What it is
 
-Fleet memory is what a fleet chose to keep from earlier runs, so it behaves like a teammate who has been here before.
+Fleet memory is what a fleet chose to keep from earlier runs.
 The model writes it on purpose with `memory_store`; nothing is saved behind its back.
 Each entry is a key, its content and a category, stored as one row in `memory.entries` in Postgres.
 
@@ -130,8 +130,7 @@ The command line reads memory with `agentsfleet fleet memory list` and `search`;
 ### Slack threads
 
 Memory belongs to a fleet, never to a Slack thread.
-A mention routed to a fleet through its `mention` trigger runs with that fleet's memory, like any other turn.
-An unconfigured channel never creates a fallback fleet that owns memory ([Slack routing](./slack_mentions.md#how-a-mention-is-routed)).
+A mention runs with its fleet's memory like any other turn, and [Slack mentions](./slack_mentions.md#how-a-mention-is-routed) owns the routing, including the channel with no subscriber.
 
 ## Limits
 
@@ -140,12 +139,6 @@ An unconfigured channel never creates a fallback fleet that owns memory ([Slack 
 - Postgres is the only store; no vendor memory store is built.
 - A runner crash loses at most the memory stored since the last push, five tool calls back.
 - Shared memory lets one fleet plant a fact another trusts; the recorded writer keeps each shared entry traceable.
-
-Habits that make the window work for a fleet:
-
-- Pin standing guidance as `core` only when a person asks.
-- Reuse stable keys: `deploy_target` beats a dated `deploy_target_jun12`.
-- Keep entries small; the budget counts bytes, so one large entry crowds out many small ones.
 
 ## Related
 

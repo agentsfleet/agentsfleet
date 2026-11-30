@@ -3,7 +3,7 @@
 //! Each is a `.sql` file beside this module, schema-qualified (RULE NSQ), and
 //! checked against the rebuilt schema by `afd_db`'s
 //! `test_every_sql_file_prepares`. Every write stamps `updated_at` with the
-//! database's `now()` (`docs/architecture/postgres_schemas.md` rule 4).
+//! database's `now()`, as SQL-STAMP in `.orly/standards/domains/sql.md` requires.
 
 /// Every catalogued model's identity, in stable provider/model order; prices
 /// come from [`SELECT_MODEL_PRICES`]. `$1` optional limit, `$2` optional provider

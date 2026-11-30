@@ -96,8 +96,8 @@ fn a_fleet_failure_inside_a_finished_run_reports_its_class() {
     assert_eq!(report.telemetry.time_to_first_token_ms, 0);
 }
 
-/// Dimension 1.2: a run that asked the person reports `waiting` with its
-/// question, not a failure.
+/// A run that asked the person reports `waiting` with its question, not a
+/// failure.
 #[test]
 fn a_waiting_run_reports_waiting() {
     let run = payload(RUN_ID, FLEET_ID);
@@ -118,7 +118,7 @@ fn a_waiting_run_reports_waiting() {
     assert_eq!(report.failure_reason, None);
     assert_eq!(report.failure_detail, "");
     assert_eq!(report.response_text, "Ship it?");
-    assert!(!ending.processed(), "a waiting run holds no sandbox");
+    assert!(!ending.processed(), "a waiting run parks no sandbox");
 }
 
 #[test]

@@ -13,19 +13,19 @@ For an existing, migrated installation, start at [PRIME.md](./PRIME.md). For age
 
 ## 1. Record the target
 
-This profile places the dashboard, daemon, Postgres and a three-node Core NATS cluster on one Linux server. Run the runner on a separate Debian 13 host with a private route to the server. Clerk provides sign-in and a model provider serves inference.
+This profile places the dashboard, daemon, Postgres and a three-node Core NATS cluster on one Linux server. Run the runner on a separate Debian 13 host with hardware virtualization and a private route to the server. Clerk provides sign-in and a model provider serves inference.
 
 Each deployment stage below has a check to record before proceeding.
 
 | Record | Required input |
 | --- | --- |
-| Software | Checkout revision, immutable daemon image, CLI version, matching runner archive and signed toolbox set |
-| Hosts | Linux server with Docker Compose v2 and Caddy, Debian 13 runner host, host architecture for each artifact |
+| Software | Checkout revision, immutable daemon image, CLI version, matching runner archive, signed toolbox set and guest set (`firecracker`, `jailer`, `vmlinux`, `guest.cpio`, `guest.json`) |
+| Hosts | Linux server with Docker Compose v2 and Caddy, Debian 13 runner host with a usable `/dev/kvm`, host architecture for each artifact |
 | Origins | HTTPS dashboard and API domains, private runner listener IP and DNS name |
 | Owners | Clerk project administrator, model provider administrator, deployment operator, backup destination |
 | Capabilities | Fleet chat, plus any optional capabilities from the [operations index](./operations/README.md#optional-capabilities) |
 
-Use the release workflow outputs for the daemon image provenance, runner archive and signed toolbox. The runner verifies the toolbox against its embedded release public key. Keep the archive and toolbox set from the same release.
+Use the release workflow outputs for the daemon image provenance, runner archive, signed toolbox and guest set. The runner verifies the toolbox against its embedded release public key. Keep the archive, toolbox set and guest set from the same release.
 
 [Release workflow](../.github/workflows/release.yml)
 
@@ -35,7 +35,7 @@ The checkout containing this guide also contains the CLI and dashboard source. U
 
 This profile has one database host. Record the owner and backup storage before admitting real work.
 
-**Evidence** Record the deployment label, four software revisions, daemon digest, release evidence URL, origins, runner host name and enabled capabilities. Store database and provider credentials separately from this record.
+**Evidence** Record the deployment label, four software revisions, daemon digest, release evidence URL, origins, runner host name, its probe result and enabled capabilities. Store database and provider credentials separately from this record.
 
 ## 2. Configure identity, keys and private transport
 

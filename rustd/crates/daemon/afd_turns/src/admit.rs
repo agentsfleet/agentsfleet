@@ -6,7 +6,7 @@ use af_core::id::Uuid7;
 use af_observability::metrics::label::fleet::IncomingTurnOutcome;
 use af_observability::producers::fleet::turn as metrics;
 use afd_db::Precondition;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use sqlx::Connection as _;
 
 use crate::error::{Error, Result, query};

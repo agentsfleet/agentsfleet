@@ -5,7 +5,7 @@
 //! fleet that no longer exists to the renew and report paths. The settled run
 //! stays as the runner's history.
 //!
-//! `#[ignore]`d; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -25,7 +25,7 @@ WITH runner AS (
       (id, host_id, token_hash, sandbox_tier, status, labels, network_policy,
        registry_allowlist, worker_count, run_version, last_seen_at, created_at, updated_at,
        platform_owned)
-    VALUES ($4, $8, $9, 'dev_none', 'active', '[]'::jsonb, 'deny_all_egress',
+    VALUES ($4, $8, $9, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, now(), now(), now(), true)
 ), event AS (
     INSERT INTO thread.turns
@@ -49,7 +49,6 @@ VALUES
 const RUN_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM thread.runs WHERE id = $1)";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;
@@ -69,7 +68,7 @@ async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
         .expect("the runner, event and runs seed");
 
     for run in [&live, &settled] {
-        sqlx::query("INSERT INTO thread.run_web_calls (run_id, vendor, operation, call_count, created_at, updated_at) VALUES ($1, 'parallel', 'search', 1, now(), now())")
+        sqlx::query("INSERT INTO thread.run_web_calls (run_id, call_number, vendor, operation, effect_key, call_count, created_at, updated_at) VALUES ($1, 1, 'parallel', 'search', 'receipt-key', 1, now(), now())")
             .bind(run)
             .execute(&mut *lane.connection().await)
             .await

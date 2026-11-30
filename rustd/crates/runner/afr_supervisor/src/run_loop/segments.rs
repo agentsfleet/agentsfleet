@@ -1,22 +1,22 @@
 //! Where a run's time went, logged on the line that ends it.
 //!
 //! ```text
-//!   memory ─► sandbox ─► model + tools ─► report
+//!   memory ─► sandbox ─► model + tools + saves ─► report
 //!             egress ─► prepare ─► checkout
 //!   └── each once, absent when it never started; wall_ms is the whole run ──┘
 //! ```
 //!
 //! Five segments tile the run: the memory load, the sandbox from sizing
 //! through repository checkout, the model's turns, the tools those
-//! turns called, and the settle from hold-or-destroy to the posted report.
+//! turns called, and the settle from park-or-destroy to the posted report.
 //! What they leave of the wall time is the admission, the turn assignment and
 //! the drain wait. The first token is inside the model's time and is logged
 //! beside them. A segment a run never reached is absent from the line, never zero:
-//! an operator reading `sandbox_ms=0` would take it for a held sandbox.
+//! an operator reading `sandbox_ms=0` would take it for a parked sandbox.
 //!
 //! Three parts split the sandbox segment and tile no more than it: the egress
-//! bind, the prepare that thaws a held sandbox or builds one, and the
-//! checkout. A held sandbox, or a run bound to no repository, checks nothing
+//! bind, the prepare that thaws a parked sandbox or builds one, and the
+//! checkout. A parked sandbox, or a run bound to no repository, checks nothing
 //! out, so that part is absent. The egress bind comes before the turn; the
 //! prepare and the checkout run beside the model's segment, so the segments
 //! tile the wall only when the build ends before the turn needs it. What the
@@ -32,9 +32,10 @@ use std::time::Duration;
 use af_core::clock::saturating_millis;
 use af_core::spelling::to_spelling;
 use af_observability::semconv::{
-    ATTR_RUNNER_CHECKOUT_MS, ATTR_RUNNER_EGRESS_MS, ATTR_RUNNER_FIRST_TOKEN_MS,
-    ATTR_RUNNER_MEMORY_MS, ATTR_RUNNER_MODEL_MS, ATTR_RUNNER_PREPARE_MS, ATTR_RUNNER_REPORT_MS,
-    ATTR_RUNNER_SANDBOX_MS, ATTR_RUNNER_SANDBOX_WAIT_MS, ATTR_RUNNER_TOOLS_MS,
+    ATTR_RUNNER_CHECKOUT_MS, ATTR_RUNNER_CHECKPOINT_MS, ATTR_RUNNER_EGRESS_MS,
+    ATTR_RUNNER_FIRST_TOKEN_MS, ATTR_RUNNER_MEMORY_MS, ATTR_RUNNER_MODEL_MS,
+    ATTR_RUNNER_PREPARE_MS, ATTR_RUNNER_REPORT_MS, ATTR_RUNNER_SANDBOX_MS,
+    ATTR_RUNNER_SANDBOX_WAIT_MS, ATTR_RUNNER_TOOLS_MS,
 };
 use af_wire::report::RunSegments;
 use tokio::time::Instant;
@@ -52,7 +53,7 @@ pub(super) enum Segment {
     Sandbox,
     /// Inside `Sandbox`: the run's egress resolved into what it may reach.
     Egress,
-    /// Inside `Sandbox`: the fleet's held sandbox thawed, or a fresh one built.
+    /// Inside `Sandbox`: the fleet's parked sandbox thawed, or a fresh one built.
     Prepare,
     /// Inside `Sandbox`: the bound repositories checked out.
     Checkout,
@@ -71,6 +72,8 @@ pub(super) struct Segments {
     sandbox_wait: Option<Duration>,
     model: Option<Duration>,
     tools: Option<Duration>,
+    /// The run's waits on its saves, which `model` leaves out.
+    checkpoint: Option<Duration>,
     report: Option<Duration>,
     first_token: Option<Duration>,
 }
@@ -88,6 +91,7 @@ impl Segments {
             (ATTR_RUNNER_SANDBOX_WAIT_MS, self.sandbox_wait),
             (ATTR_RUNNER_MODEL_MS, self.model),
             (ATTR_RUNNER_TOOLS_MS, self.tools),
+            (ATTR_RUNNER_CHECKPOINT_MS, self.checkpoint),
             (ATTR_RUNNER_REPORT_MS, self.report),
             (ATTR_RUNNER_FIRST_TOKEN_MS, self.first_token),
         ];
@@ -115,10 +119,12 @@ impl Timeline {
         }
     }
 
-    /// The run's own timing: the model's time, its tools' and its first token.
+    /// The run's own timing: the model's time, its tools' and its first
+    /// token. What the run waited on its saves is not the model's.
     pub(super) fn ran(&self, timing: RunTiming) {
         let mut segments = self.lock();
-        segments.model = Some(timing.model());
+        let saving = segments.checkpoint.unwrap_or_default();
+        segments.model = Some(timing.model().saturating_sub(saving));
         segments.tools = Some(timing.tools);
         segments.first_token = timing.first_chunk;
     }
@@ -130,10 +136,17 @@ impl Timeline {
         RunSegments {
             memory_ms: segments.memory.map(saturating_millis),
             model_ms: segments.model.map(saturating_millis),
+            checkpoint_ms: segments.checkpoint.map(saturating_millis),
             tools_ms: segments.tools.map(saturating_millis),
             sandbox_wait_ms: segments.sandbox_wait.map(saturating_millis),
             settle_ms: Some(saturating_millis(settle)),
         }
+    }
+
+    /// Adds `spent` to the run's time waiting on its saves.
+    pub(super) fn saving(&self, spent: Duration) {
+        let mut segments = self.lock();
+        segments.checkpoint = Some(segments.checkpoint.unwrap_or_default() + spent);
     }
 
     /// How long the turn's sandbox-side calls waited for the build, when any
@@ -207,6 +220,7 @@ impl Run<'_> {
         let sandbox_wait_ms = segments.sandbox_wait.map(saturating_millis);
         let model_ms = segments.model.map(saturating_millis);
         let tools_ms = segments.tools.map(saturating_millis);
+        let checkpoint_ms = segments.checkpoint.map(saturating_millis);
         let report_ms = segments.report.map(saturating_millis);
         let first_token_ms = segments.first_token.map(saturating_millis);
         // A failure carries its class in the spelling the report carries, so
@@ -231,6 +245,7 @@ impl Run<'_> {
             sandbox_wait_ms,
             model_ms,
             tools_ms,
+            checkpoint_ms,
             report_ms,
             first_token_ms,
             event

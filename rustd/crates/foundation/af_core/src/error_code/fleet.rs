@@ -3,7 +3,7 @@
 //! `UZ-RUN-*` is the runner-to-control-plane wire, where the stock runner
 //! classifies a refusal by BOTH status and code, so several entries here carry
 //! a note about which status is load-bearing. `UZ-AGT-*` is the fleet itself —
-//! its create, its access, its triggers, its lifecycle. `UZ-MEM-*` is its memory,
+//! its create, its access and its triggers; `UZ-FLEET-*` is its lifecycle. `UZ-MEM-*` is its memory,
 //! and `UZ-API-001` is the shed that happens before any of it.
 
 use super::ErrorCode;
@@ -116,6 +116,10 @@ pub const RUN_CHECKPOINT_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-RUN-030
 
 /// A checkpoint exceeds a declared state, manifest, transfer or custody bound.
 pub const RUN_CHECKPOINT_LIMIT: ErrorCode = ErrorCode::declare("UZ-RUN-031");
+
+/// The deployment configures no checkpoint storage, so a workspace save cannot
+/// begin. Not retryable: only an operator setting `[checkpoint.storage]` helps.
+pub const RUN_CHECKPOINT_UNCONFIGURED: ErrorCode = ErrorCode::declare("UZ-RUN-034");
 
 /// A run's assignment would not fit the runner protocol's frame
 /// (`af_wire::protocol::MESSAGE_BYTES_MAX`), so its turn fails at assignment

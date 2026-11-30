@@ -35,10 +35,19 @@ pub const ANALYTICS_FLUSH: &str = "analytics_flush";
 /// It claims rows of `thread.deliveries`; see [`crate::outbound`].
 pub const OUTBOUND_WORKER: &str = crate::outbound::OUTBOUND_WORKER;
 
+/// The task that collects checkpoint generations and objects nothing names,
+/// and deletes them from the bucket; see [`crate::checkpoint_maintenance`].
+pub const CHECKPOINT_MAINTENANCE: &str = crate::checkpoint_maintenance::CHECKPOINT_MAINTENANCE;
+
 /// Every long-lived task a fully booted daemon supervises, in spawn order.
 ///
 /// The accept loop is not here: it is spawned by [`crate::serve::boot`] and is
 /// the server rather than a background task, so it is asserted where it is
 /// created instead of being listed as something boot must go and find.
-pub const BACKGROUND_TASKS: &[&str] =
-    &[BUS_SHUTDOWN, OUTBOUND_WORKER, OTLP_EXPORT, ANALYTICS_FLUSH];
+pub const BACKGROUND_TASKS: &[&str] = &[
+    BUS_SHUTDOWN,
+    OUTBOUND_WORKER,
+    CHECKPOINT_MAINTENANCE,
+    OTLP_EXPORT,
+    ANALYTICS_FLUSH,
+];

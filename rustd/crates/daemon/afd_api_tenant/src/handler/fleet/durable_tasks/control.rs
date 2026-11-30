@@ -82,7 +82,7 @@ pub(crate) async fn change<D: TenantPlane>(
         person.narrow::<SignedInClass>()?;
     }
     let tag = expected(&headers)?
-        .ok_or_else(|| Refusal::coded(af_core::error_code::SETUP_PRECONDITION, REQUIRED))?;
+        .ok_or_else(|| Refusal::coded(af_core::error_code::FLEET_PRECONDITION, REQUIRED))?;
     let saved = match request.into_inner() {
         PatchDurableTaskRequest::Control {
             state,

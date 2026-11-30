@@ -25,6 +25,7 @@ fn fixture() -> crate::Result<(RecoverySnapshot, RecoveryReceipt, String)> {
         turn_id: "019f0000-0000-7000-8000-000000000011".to_owned(),
         fencing_token: 9,
         file_permit: None,
+        optional: false,
         state: RecoveryState::DurableTask(task),
     };
     let valid = RecoveryReceipt {

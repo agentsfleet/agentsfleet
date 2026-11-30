@@ -19,7 +19,6 @@ use crate::report_seed::SLICE;
 /// A chat message held after the fleet answered the one before it carries
 /// that message and answer in its run's `history`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_follow_up_run_carries_the_previous_turn() {
     let chat = Chat::open().await;
     chat.first_turn().await;
@@ -38,7 +37,6 @@ async fn test_follow_up_run_carries_the_previous_turn() {
 /// fleet's thread, then runs after the first's report and reads it as a
 /// finished turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_second_message_waits_for_the_first_and_carries_it() {
     let chat = Chat::open().await;
     let asked = chat
@@ -73,7 +71,6 @@ async fn test_second_message_waits_for_the_first_and_carries_it() {
 /// A webhook held after a finished chat turn carries no history: turns are
 /// for chat runs alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_non_chat_run_carries_no_history_through_the_plane() {
     let chat = Chat::open().await;
     chat.first_turn().await;
@@ -95,7 +92,6 @@ async fn test_non_chat_run_carries_no_history_through_the_plane() {
 /// A thread that will not answer costs a follow-up its turns, never its
 /// run: the plane issues it with no history rather than refusing the poll.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_follow_up_run_is_issued_when_its_thread_will_not_answer() {
     let chat = Chat::open().await;
     chat.first_turn().await;
@@ -120,7 +116,6 @@ async fn test_follow_up_run_is_issued_when_its_thread_will_not_answer() {
 /// A run reads the turns before its own event: a run that finished after
 /// the held event was stamped is no turn of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_run_history_stops_at_its_own_event() {
     let chat = Chat::open().await;
     let asked = chat
@@ -140,7 +135,6 @@ async fn test_run_history_stops_at_its_own_event() {
 /// the daemon's own clock: admitted at T, polled at T + 350 ms, logged 350
 /// plus the time the poll itself took to write the run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_runner_run_issued_logs_queue_wait() {
     const WAITED_MS: i64 = 350;
     const WAITED: Duration = Duration::from_millis(WAITED_MS.unsigned_abs());

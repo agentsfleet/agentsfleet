@@ -56,7 +56,6 @@ async fn write(
 // why_new=those arms had no case; seam=the production PageWrite over live
 // Postgres and the private storage fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_page_freezes_once_with_sorted_full_manifest_entries() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::new(&files, &[Vec::new()]).await?;
@@ -104,7 +103,6 @@ async fn a_page_freezes_once_with_sorted_full_manifest_entries() -> Checked {
 // why_new=the unverified chunk had no case; seam=the production Objects
 // registration with no upload, then PageWrite naming that chunk.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_page_naming_an_unverified_chunk_is_incompatible() -> Checked {
     let files = Files::new().await?;
     let (plan, _) = begin(&files).await?;

@@ -30,7 +30,6 @@ fn interim(fixture: &Fixture, part: u64) -> Interim {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_interim_line_posts_under_its_own_part() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -65,7 +64,6 @@ async fn an_interim_line_posts_under_its_own_part() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_refused_line_is_undelivered_without_a_retry() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -88,7 +86,6 @@ async fn a_refused_line_is_undelivered_without_a_retry() {
 /// A vendor error is retried, and the retry asks the thread for THIS line's
 /// marker before it posts again.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_retried_line_checks_the_thread_for_its_own_part() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -120,7 +117,6 @@ async fn a_retried_line_checks_the_thread_for_its_own_part() {
 /// again with the same call number: the second interjection finds the line by
 /// its part in the thread and posts nothing, so the thread holds it once.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_line_reposted_after_its_record_was_lost_is_not_posted_twice() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -163,7 +159,6 @@ async fn a_line_reposted_after_its_record_was_lost_is_not_posted_twice() {
 /// A line that names the channel reaches the thread as text Slack shows
 /// literally, so a steered fleet cannot page the channel.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_interim_line_naming_the_channel_posts_as_text() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

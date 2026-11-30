@@ -36,7 +36,7 @@ export async function configureCiCheckpoints(request: Request, workspaceId: stri
 }
 
 const recorded = z.array(z.object({
-  workspace_id: z.uuidv7(), identity_id: z.uuidv7(), object_id: z.uuidv7(), bucket_reference: z.string(),
+  workspace_id: z.uuidv7(), object_id: z.uuidv7(), bucket_reference: z.string(),
 }));
 
 /** The throwaway database identifies the exact objects this worker reserved, including pending purges. */
@@ -44,7 +44,7 @@ export function checkpointKeys(rows: unknown, storage: {endpoint: string; bucket
   const reference = createHash("sha256").update(`${storage.endpoint}/${storage.bucket}`).digest("hex");
   return recorded.parse(rows).map((row) => {
     if (row.bucket_reference !== reference) throw new LocalBootstrapError("CI checkpoint cleanup encountered another bucket");
-    return `workspaces/${row.workspace_id}/repositories/${row.identity_id}/objects/${row.object_id}`;
+    return `workspaces/${row.workspace_id}/objects/${row.object_id}`;
   });
 }
 

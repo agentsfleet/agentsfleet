@@ -7,7 +7,6 @@ const OPERATOR: &str = "human:fixture";
 const NOTE: &str = "approved";
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_single_connection_pool_resolves_and_retries_continuations() {
     let lane = Lane::isolated().await;
     let database = afd_db::test_util::TestDatabase::shared();

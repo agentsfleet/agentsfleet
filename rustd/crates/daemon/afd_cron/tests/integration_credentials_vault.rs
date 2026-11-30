@@ -43,7 +43,6 @@ fn keys_bag(current: &str, next: &str) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_replaced_bag_is_the_bearer_and_the_base_of_the_very_next_call() {
     let lane = CronLane::open().await;
     let (mut before, mut after) = (StubScheduler::start(), StubScheduler::start());
@@ -97,7 +96,6 @@ async fn a_replaced_bag_is_the_bearer_and_the_base_of_the_very_next_call() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_fire_is_checked_against_the_keys_the_bag_holds_now() {
     let lane = CronLane::open().await;
     let vault = vault_under(&lane, SEALING_KEY);
@@ -126,7 +124,6 @@ async fn a_fire_is_checked_against_the_keys_the_bag_holds_now() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn an_unusable_bag_stops_the_call_before_any_request_leaves() {
     let lane = CronLane::open().await;
     let mut stub = StubScheduler::start();
@@ -159,7 +156,6 @@ async fn an_unusable_bag_stops_the_call_before_any_request_leaves() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_bag_that_will_not_open_is_a_config_fault_and_not_an_outage() {
     let lane = CronLane::open().await;
     let mut stub = StubScheduler::start();

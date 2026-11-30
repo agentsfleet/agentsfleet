@@ -1,17 +1,16 @@
-//! Capture commits only after every immutable object and ordered page verifies.
+//! Capture commits once every new object's PUT is accepted and every ordered
+//! page is written.
 
-use super::{Session, catalog::Catalog, files::Workspace, transfer::Transfers};
+use super::{Lineage, Session, catalog::Catalog, transfer::Transfers, tree::ChangeSource, uploads};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
 use af_wire::activity::{
     DurableTaskActivityOperation as Operation, DurableTaskActivityPhase as Phase,
 };
 use af_wire::durable_task::{
-    CHECKPOINT_BATCH, CHECKPOINT_FORMAT, CheckpointCommitInput, CheckpointMode,
-    CheckpointObjectStatus, CheckpointPageInput, CheckpointPlan, CheckpointPlanInput,
-    DecisionDurableTaskVersion, DurableTaskContext, DurableTaskTarget,
+    CHECKPOINT_FORMAT, CheckpointCommitInput, CheckpointMode, CheckpointPageInput, CheckpointPlan,
+    CheckpointPlanInput, DecisionDurableTaskVersion, DurableTaskContext, DurableTaskTarget,
 };
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use zeroize::Zeroizing;
 
 #[derive(Debug)]
@@ -22,21 +21,37 @@ pub(crate) struct Capture<'a> {
     pub(crate) workspace: &'a Uuid7,
     pub(crate) fence: u64,
     pub(crate) task: &'a DurableTaskContext<'a>,
-    pub(crate) toolbox: &'a str,
+    /// Where its files are taken: the toolbox, and the sandbox when one ran.
+    pub(crate) taken: &'a super::Taken,
     pub(crate) mode: CheckpointMode,
     pub(crate) base: Option<&'a CheckpointPlan>,
     pub(crate) stop: &'a tokio_util::sync::CancellationToken,
+    /// The tree the task's current checkpoint resolves to, when this run
+    /// committed it: what a quiesce that read only what changed builds on.
+    pub(crate) lineage: Option<&'a Lineage>,
 }
 
 impl Capture<'_> {
-    /// The caller owns a frozen sandbox for this entire future. Cancellation
-    /// leaves an unfinished native plan, never a usable recovery pointer.
+    /// Publishes what `source` yields beside `history`. Cancellation leaves
+    /// an unfinished native plan, never a usable recovery pointer.
     pub(crate) async fn run(
         &self,
-        root: Option<PathBuf>,
+        source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
         base_paths: Vec<String>,
     ) -> Result<CheckpointPlan> {
+        let (plan, _lineage) = self.run_over(source, history, base_paths).await?;
+        Ok(plan)
+    }
+
+    /// As [`Self::run`], with the tree the committed generation resolves to,
+    /// for the next save to build on; none when it reused a base unchanged.
+    pub(crate) async fn run_over(
+        &self,
+        source: Option<&dyn ChangeSource>,
+        history: Zeroizing<Vec<u8>>,
+        base_paths: Vec<String>,
+    ) -> Result<(CheckpointPlan, Option<Lineage>)> {
         let activity = af_crypto::entropy::Entropy::new()
             .uuid7(af_core::clock::now())?
             .to_string();
@@ -51,9 +66,11 @@ impl Capture<'_> {
         )
         .await;
         let mut progress = super::progress::Progress::default();
+        let started = tokio::time::Instant::now();
         let saved = self
-            .capture(&activity, &mut progress, root, history, base_paths)
+            .capture(&activity, &mut progress, source, history, base_paths)
             .await;
+        uploads::logged("durable_task", started, &saved, |(plan, _)| plan.generation);
         let phase = if saved.is_ok() {
             Phase::Saved
         } else {
@@ -76,14 +93,13 @@ impl Capture<'_> {
         &self,
         activity: &str,
         progress: &mut super::progress::Progress,
-        root: Option<PathBuf>,
+        source: Option<&dyn ChangeSource>,
         history: Zeroizing<Vec<u8>>,
         base_paths: Vec<String>,
-    ) -> Result<CheckpointPlan> {
+    ) -> Result<(CheckpointPlan, Option<Lineage>)> {
         if self.stop.is_cancelled() {
             return Err(error::config("checkpoint capture was cancelled"));
         }
-        let stop = self.stop.clone();
         super::activity::emit(
             self.plane,
             self.run,
@@ -94,27 +110,30 @@ impl Capture<'_> {
             None,
         )
         .await;
-        let catalog = tokio::task::spawn_blocking(move || {
-            let root = root
-                .map(|path| Workspace::open(&path).map(Arc::new))
-                .transpose()?;
-            Catalog::build(root.as_ref(), history, base_paths, &stop)
-        })
-        .await??;
+        let catalog = Catalog::read(
+            source,
+            history,
+            (base_paths, self.lineage),
+            af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
+            self.stop,
+        )
+        .await?;
         if self.stop.is_cancelled() {
             return Err(error::config("checkpoint capture was cancelled"));
         }
         let (task, plan) = self.plan(activity, &catalog).await?;
         if plan.mode != self.mode
+            || plan.parent != catalog.parent.as_ref().map(ToString::to_string)
             || plan.format_version != CHECKPOINT_FORMAT
-            || plan.toolbox_digest != self.toolbox
+            || plan.toolbox_digest != self.taken.toolbox
+            || plan.sandbox != self.taken.sandbox
         {
             return Err(error::config(
                 "checkpoint plan differs from capture compatibility",
             ));
         }
         if plan.manifest_root.is_some() && self.mode == CheckpointMode::RetainBase {
-            return Ok(plan);
+            return Ok((plan, None));
         }
         let mut session = Session {
             plane: self.plane,
@@ -128,7 +147,7 @@ impl Capture<'_> {
             transfers: self.transfers.clone(),
             stop: self.stop,
         };
-        let ids = session.capture_chunks(&catalog).await?;
+        let published = uploads::publish(&mut session, &catalog, source).await?;
         session
             .progress(
                 Operation::Capture,
@@ -139,7 +158,11 @@ impl Capture<'_> {
                 ),
             )
             .await;
-        session.commit_catalog(&catalog, &ids, self.task).await
+        let saved = session
+            .commit_catalog(&catalog, &published, self.task)
+            .await?;
+        let lineage = catalog.lineage(Uuid7::parse(&saved.checkpoint_id)?);
+        Ok((saved, Some(lineage)))
     }
 
     async fn plan(
@@ -151,17 +174,7 @@ impl Capture<'_> {
             durable_task_id: self.task.durable_task_id.to_string(),
             generation: self.task.generation,
         };
-        let allowance = match self.mode {
-            CheckpointMode::RetainBase => 16 * 1024 * 1024 * 1024_u64,
-            CheckpointMode::Incremental => 1024 * 1024 * 1024_u64,
-        };
-        let bytes = catalog
-            .chunks
-            .values()
-            .try_fold(0_u64, |sum, chunk| {
-                sum.checked_add(chunk.descriptor.size + crate::byte_count(af_crypto::TAG_LEN))
-            })
-            .ok_or_else(|| error::config("checkpoint upload allowance overflow"))?;
+        let bytes = catalog.upload_bytes();
         let plan = self
             .plane
             .durable_task_checkpoint_plan(
@@ -171,20 +184,22 @@ impl Capture<'_> {
                     operation_id: activity.to_owned(),
                     durable_task: task.clone(),
                     mode: self.mode,
+                    parent: catalog.parent.as_ref().map(ToString::to_string),
                     base_id: self.base.and_then(|base| base.base_id.clone()),
                     commit_oid: match &self.task.target {
                         DurableTaskTarget::ApiOnly => None,
                         DurableTaskTarget::ExistingPr { head, .. } => Some(head.clone()),
                     },
                     format_version: CHECKPOINT_FORMAT,
-                    toolbox_digest: self.toolbox.to_owned(),
+                    toolbox_digest: self.taken.toolbox.clone(),
+                    sandbox: self.taken.sandbox.clone(),
                     page_count: u32::try_from(
                         catalog
                             .pages(None, af_wire::durable_task::CHECKPOINT_PAGE_BYTES)?
                             .len(),
                     )
                     .map_err(|source| error::boundary("checkpoint count overflow", source))?,
-                    upload_budget_bytes: bytes.min(allowance),
+                    new_bytes: bytes,
                     logical_bytes: catalog.logical_bytes,
                     entry_count: catalog.entry_count,
                 },
@@ -195,68 +210,13 @@ impl Capture<'_> {
 }
 
 impl Session<'_> {
-    async fn capture_chunks(&mut self, catalog: &Catalog) -> Result<BTreeMap<String, String>> {
-        let chunks: Vec<_> = catalog.chunks.iter().collect();
-        let mut ids = BTreeMap::new();
-        for batch in chunks.chunks(CHECKPOINT_BATCH) {
-            let objects = self
-                .register(
-                    batch
-                        .iter()
-                        .map(|(_, chunk)| chunk.descriptor.clone())
-                        .collect(),
-                )
-                .await?;
-            for object in &objects {
-                if !matches!(object.status, CheckpointObjectStatus::Busy) {
-                    self.progress.discover(
-                        &object.object_id,
-                        object.plaintext.size + crate::byte_count(af_crypto::TAG_LEN),
-                        matches!(object.status, CheckpointObjectStatus::Reused),
-                    );
-                }
-            }
-            self.progress(
-                Operation::Capture,
-                Phase::Uploading,
-                Some(
-                    u32::try_from(chunks.len())
-                        .map_err(|source| error::boundary("checkpoint count overflow", source))?,
-                ),
-            )
-            .await;
-            let mut pending = Vec::new();
-            let mut pending_bytes = 0_u64;
-            for ((key, chunk), object) in batch.iter().zip(objects) {
-                ids.insert((*key).clone(), object.object_id.clone());
-                if matches!(object.status, CheckpointObjectStatus::Busy) {
-                    return Err(error::capture_unavailable(
-                        "checkpoint chunk has another live writer",
-                    ));
-                }
-                if !matches!(object.status, CheckpointObjectStatus::Reused) {
-                    let bytes = super::uploads::ciphertext_size(&object);
-                    if !pending.is_empty() && pending_bytes + bytes > super::uploads::BATCH_BYTES {
-                        self.upload_batch(std::mem::take(&mut pending)).await?;
-                        pending_bytes = 0;
-                    }
-                    pending.push((object, (**chunk).clone()));
-                    pending_bytes += bytes;
-                }
-            }
-            if !pending.is_empty() {
-                self.upload_batch(pending).await?;
-            }
-        }
-        Ok(ids)
-    }
-
     async fn commit_catalog(
         &mut self,
         catalog: &Catalog,
-        ids: &BTreeMap<String, String>,
+        published: &uploads::Published,
         task: &DurableTaskContext<'_>,
     ) -> Result<CheckpointPlan> {
+        let ids = &published.ids;
         let pages = catalog.pages(Some(ids), af_wire::durable_task::CHECKPOINT_PAGE_BYTES)?;
         if pages.len() != self.plan.page_ids.len() {
             return Err(error::config(
@@ -278,17 +238,20 @@ impl Session<'_> {
             history_digest: catalog.history_root(ids)?,
             covered_input_sequence: task.covered_input_sequence,
             effect_watermark: task.confirmed_effect_watermark,
+            uploaded: published.uploaded.clone(),
         };
         let saved = self
             .plane
             .durable_task_checkpoint_commit(self.run, &checkpoint, &input)
             .await?;
         if saved.checkpoint_id != self.plan.checkpoint_id
+            || saved.parent != self.plan.parent
             || saved.base_id != self.plan.base_id
             || saved.mode != self.plan.mode
             || saved.repository != self.plan.repository
             || saved.format_version != self.plan.format_version
             || saved.toolbox_digest != self.plan.toolbox_digest
+            || saved.sandbox != self.plan.sandbox
             || saved.page_ids != self.plan.page_ids
             || saved.manifest_root.as_deref() != Some(input.manifest_root.as_str())
             || saved.history_digest.as_deref() != Some(input.history_digest.as_str())

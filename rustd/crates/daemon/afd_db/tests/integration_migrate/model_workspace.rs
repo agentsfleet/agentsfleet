@@ -6,7 +6,6 @@ use afd_db::test_util::{TenantSeed, WorkspaceSeed, mint_id};
 use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn deleting_a_credential_workspace_retains_the_model_and_selection() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.expect("workspace fixture connection");

@@ -112,7 +112,6 @@ fn runtime_statements() -> Vec<PathBuf> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_every_sql_file_prepares() {
     let files = runtime_statements();
     assert!(

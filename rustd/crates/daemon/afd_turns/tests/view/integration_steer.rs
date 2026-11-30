@@ -20,7 +20,6 @@ struct Envelope {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_steer_returns_the_queued_identity_and_preserves_its_envelope() {
     let lane = TurnsLane::open().await;
     let accepted = Steer::new(lane.turns())
@@ -58,7 +57,6 @@ async fn test_steer_returns_the_queued_identity_and_preserves_its_envelope() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_two_keyless_sends_of_equal_text_are_two_queued_messages() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());

@@ -24,7 +24,6 @@ const LIMIT: usize = 5;
 const SEARCHED: &str = "deploy";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_shared_memory_reaches_only_granted_fleets() {
     let space = Workspace::create().await;
     let publish = Grants {
@@ -170,7 +169,6 @@ async fn a_page_walk_past_two_tied_writers_skips_neither(view: View<'_>) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither() {
     a_page_walk_past_two_tied_writers_skips_neither(View::Recent).await;
 }
@@ -178,7 +176,6 @@ async fn test_a_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither
 /// The two tied rows sit in one category, so the category walk meets the
 /// same tie the recent walk does.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_category_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither() {
     a_page_walk_past_two_tied_writers_skips_neither(View::Category(PINNED_CATEGORY)).await;
 }
@@ -186,14 +183,12 @@ async fn test_a_category_page_walk_past_two_writers_tied_on_instant_and_key_skip
 /// Both tied rows hold the searched text in their key, so the search walk
 /// meets the tie too.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_search_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither() {
     a_page_walk_past_two_tied_writers_skips_neither(View::Search(SEARCHED)).await;
 }
 
 /// A change naming neither grant writes nothing and answers both as they are.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_access_change_naming_neither_grant_answers_both_as_they_stand() {
     let space = Workspace::create().await;
     let read = Grants {

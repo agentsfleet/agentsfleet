@@ -1,7 +1,7 @@
 //! Migrating a live database: the ledger sqlx writes, and the schema it builds.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::unwrap_used,
@@ -49,7 +49,6 @@ async fn migrated() -> (TestDatabase, afd_db::Db) {
 /// A fresh database ends up with exactly the canonical versions recorded, each
 /// with its checksum, and a second run applies nothing.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_migrate_parity_fresh_db() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;
@@ -87,6 +86,7 @@ async fn test_migrate_parity_fresh_db() {
     database.cleanup().await;
 }
 
+mod checkpoint_keys;
 mod edited;
 mod immutable;
 mod instants;

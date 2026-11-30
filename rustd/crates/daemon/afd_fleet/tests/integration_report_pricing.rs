@@ -21,7 +21,6 @@ use crate::seed::{MODEL, PROVIDER};
 use crate::support::Fixtures;
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn closing_cost_counts_the_reports_own_lines() {
     const LOGGED: i64 = 500;
     let held = held().await;
@@ -82,7 +81,6 @@ async fn closing_cost_counts_the_reports_own_lines() {
 // why_new=the runtime line is priced inside the statement; seam=none;
 // no_claim=the batch and expiry statements, which their own suites price.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn statement_lines_match_rater() {
     let held = held().await;
     let run = reported(&held).await;
@@ -135,7 +133,6 @@ async fn statement_lines_match_rater() {
 // logged against another model; why_new=the statement guards on the facts it
 // was priced at; seam=none; no_claim=a guess that names the right model.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn report_with_wrong_pricing_facts_writes_nothing() {
     let held = held().await;
     let run = reported(&held).await;
@@ -189,14 +186,13 @@ const PRICE_BOOK_READ: &str = "p.input_nanos_per_mtok";
 // book moved into the cache; seam=none; no_claim=a catalogue edit between
 // the two, which the statement's version guard and its reprice answer.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_warm_replica_report_reads_no_price_book() {
     let held = held_in(Fixtures::create_isolated().await).await;
     held.fixtures.seed_model_rate(PROVIDER, MODEL).await;
     let owner = held.fixtures.open(DbRole::Migrator).await;
     statements::install(&owner).await;
     let plane = held.fixtures.plane();
-    let request = crate::integration_held_sandbox::report::processed(&held, None);
+    let request = crate::integration_parked_sandbox::report::processed(&held, None);
     let mut untimed = af_observability::verb_span::VerbClock::untimed();
 
     let cold = Counted::open(&owner).await;

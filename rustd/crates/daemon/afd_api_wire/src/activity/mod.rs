@@ -65,4 +65,57 @@ pub enum FleetActivity<'a> {
         #[serde(flatten)]
         schedule: ScheduleSnapshot<'a>,
     },
+    /// A save was refused for its size. Told once per streak of refusals,
+    /// since every later save is refused too while the excess stays.
+    SaveRefusedForSize {
+        /// Which save it was.
+        scope: SaveScope,
+        /// The unique new bytes the refused save would have uploaded.
+        new_bytes: u64,
+        /// The daemon's ceiling for that scope.
+        ceiling_bytes: u64,
+        /// The durable task a task save belongs to.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        durable_task_id: Option<Cow<'a, str>>,
+        /// When the streak's first save was refused.
+        first_refused_at: Cow<'a, str>,
+    },
+    /// The first save that fits again after a streak of refused ones.
+    SaveResumed {
+        /// Which save it was.
+        scope: SaveScope,
+        /// The durable task a task save belongs to.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        durable_task_id: Option<Cow<'a, str>>,
+    },
 }
+
+/// Which save a size notice speaks of.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SaveScope {
+    /// A turn's save.
+    Turn,
+    /// A task's retained base.
+    TaskBase,
+    /// A task's increment over its base.
+    TaskIncrement,
+}
+
+impl SaveScope {
+    /// The spelling the notice stores, which its history read matches.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Turn => "turn",
+            Self::TaskBase => "task_base",
+            Self::TaskIncrement => "task_increment",
+        }
+    }
+}
+
+/// The notice kinds a save's size can raise, as `FleetActivity` stores them.
+pub const SAVE_REFUSED_FOR_SIZE: &str = "save_refused_for_size";
+/// The notice that ends a streak of refused saves.
+pub const SAVE_RESUMED: &str = "save_resumed";

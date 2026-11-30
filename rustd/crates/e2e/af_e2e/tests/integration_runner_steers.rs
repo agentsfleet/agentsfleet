@@ -5,8 +5,8 @@
 //! and the chain in `integration_runner_steers_chain`, the fence in
 //! `integration_runner_steers_fence`.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -52,7 +52,6 @@ fn expected_body(crew: &Crew, text: &str) -> Value {
 /// row, under the fleet's actor and the person's producer; every caller reads
 /// its event, and a later resend is answered as a repeat.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_admits_once_under_the_fleet_actor() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -105,7 +104,6 @@ async fn fleet_steer_admits_once_under_the_fleet_actor() {
 /// A steer from a Slack thread's event answers in that thread;
 /// one from an event with no thread carries none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_copies_the_sender_reply_destination() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -149,7 +147,6 @@ async fn fleet_steer_copies_the_sender_reply_destination() {
 /// A resend is answered with the first event before the
 /// target's status is read, still one row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_replays_before_status() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -181,7 +178,6 @@ async fn fleet_steer_replays_before_status() {
 /// and at 64 KiB, far past the 8 KiB a steer was once held to; and the next
 /// run reads it as a prior turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_body_reaches_the_target_turn() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -226,7 +222,6 @@ async fn fleet_steer_body_reaches_the_target_turn() {
 /// A value of the sender's stored secret never reaches the
 /// stored body.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_masks_secret_values() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -270,7 +265,6 @@ async fn fleet_steer_masks_secret_values() {
 
 /// Nothing caps how many steers one run sends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_has_no_per_run_limit() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

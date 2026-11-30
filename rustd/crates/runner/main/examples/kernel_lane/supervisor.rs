@@ -1,4 +1,4 @@
-//! Compose the shipping supervisor, agent loop and bubblewrap engine.
+//! Compose the shipping supervisor, agent loop and Firecracker engine.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -7,8 +7,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use af_cgroup::CGROUP_PROCS;
 use af_core::env::MapEnv;
-use afr_sandbox::{BubblewrapEngine, Engine, Sandbox, SandboxRequest, probe};
+use af_egress::testing::upstream::{Reply, Route, Seen, Upstream};
+use afr_cgroup::SANDBOX_LEAF;
+use afr_engine::{Capabilities, Engine, Granted, Limits, Sandbox, SandboxSpec, Sweep, Swept};
+use afr_engine_firecracker::FirecrackerEngine;
 use afr_supervisor::config::{ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME};
 use afr_supervisor::config::{ENV_STREAM_CA, ENV_STREAM_URL};
 use afr_supervisor::test_util::RUN_ID;
@@ -21,23 +25,39 @@ use crate::lane::Lane;
 use crate::run::{expect, runtime};
 use crate::supervisor_model::{Asked, model};
 use crate::supervisor_plane::{GRAFANA, RUNNER_TOKEN, Received, Server};
-use crate::upstream::{Reply, Route, Seen, Upstream};
 
 const DEADLINE: Duration = Duration::from_secs(60);
-const MARKER: &str = "workspace/workspace/running";
+/// How often a started call's microVM is looked for while it boots.
+const MONITOR_POLL: Duration = Duration::from_millis(10);
 
 /// Counts actual preparations without replacing any engine operation.
 #[derive(Debug)]
 struct Counted {
-    engine: BubblewrapEngine,
+    engine: FirecrackerEngine,
     prepared: Arc<AtomicUsize>,
 }
 
 #[async_trait::async_trait]
 impl Engine for Counted {
-    async fn prepare(&self, request: SandboxRequest<'_>) -> afr_sandbox::Result<Box<dyn Sandbox>> {
+    fn capabilities(&self) -> Capabilities {
+        self.engine.capabilities()
+    }
+
+    fn grant(&self, limits: Limits) -> afr_engine::Result<Granted> {
+        self.engine.grant(limits)
+    }
+
+    fn admission_bound(&self) -> Option<afr_engine::AdmissionBound> {
+        self.engine.admission_bound()
+    }
+
+    async fn prepare(&self, spec: SandboxSpec<'_>) -> afr_engine::Result<Box<dyn Sandbox>> {
         self.prepared.fetch_add(1, Ordering::Relaxed);
-        self.engine.prepare(request).await
+        self.engine.prepare(spec).await
+    }
+
+    async fn sweep(&self, scope: Sweep<'_>) -> afr_engine::Result<Swept> {
+        self.engine.sweep(scope).await
     }
 }
 
@@ -157,7 +177,7 @@ async fn drive(
 ) -> Result<Driven, Failed> {
     let prepared = Arc::new(AtomicUsize::new(0));
     let engine = Counted {
-        engine: lane.engine(),
+        engine: lane.microvms()?,
         prepared: Arc::clone(&prepared),
     };
     let (model, asked) = model(&case.calls);
@@ -165,7 +185,11 @@ async fn drive(
     let agent = afr_agent::Loop::new(catalog, model);
     let shutdown = CancellationToken::new();
     let mut runner = start(lane, root, server, engine, agent, shutdown.clone())?;
-    let waited = tokio::time::timeout(DEADLINE, until_done(lane, case, &server.reported)).await;
+    let waited = tokio::time::timeout(
+        DEADLINE,
+        until_done(lane, case, &server.reported, &server.started),
+    )
+    .await;
     shutdown.cancel();
     let joined = tokio::time::timeout(DEADLINE, &mut runner).await;
     if joined.is_err() {
@@ -178,7 +202,7 @@ async fn drive(
     for pid in &reaped {
         expect(
             !Path::new(&format!("/proc/{pid}")).exists(),
-            format!("sandbox child {pid} reaped"),
+            format!("monitor {pid} reaped"),
         )?;
     }
     Ok((asked.asked(), prepared.load(Ordering::Relaxed), reaped))
@@ -202,7 +226,7 @@ fn start(
         (ENV_STORAGE_HOME, storage.as_str()),
     ]);
     let (config, home) = afr_supervisor::boot(&env)?;
-    let probe = probe(&lane.config.probe_paths());
+    let probe = lane.probe.clone();
     let origin = format!("file://{}/", root.join("origins").display());
     Ok(tokio::spawn(async move {
         afr_supervisor::run_fetching_from(
@@ -218,35 +242,44 @@ fn start(
     }))
 }
 
-async fn until_done(lane: &Lane, case: &Case, reported: &Notify) -> Result<Vec<u32>, Failed> {
+/// The run's report, or, for a case that cancels a running call, the
+/// monitor processes of the microVM that call runs in, once it has started.
+async fn until_done(
+    lane: &Lane,
+    case: &Case,
+    reported: &Notify,
+    started: &Notify,
+) -> Result<Vec<u32>, Failed> {
     if !case.cancel_running {
         reported.notified().await;
         return Ok(Vec::new());
     }
-    let marker = lane.run_dir(RUN_ID).join(MARKER);
-    let mut poll = tokio::time::interval(Duration::from_millis(20));
-    while !marker.exists() {
-        poll.tick().await;
-    }
+    started.notified().await;
     let procs = lane
         .config
         .cgroup_root
         .join(RUN_ID)
-        .join("tenant/cgroup.procs");
-    let pids = fs::read_to_string(procs)?
+        .join(SANDBOX_LEAF)
+        .join(CGROUP_PROCS);
+    // The call is started before its microVM is built, so its monitor's
+    // leaf is read once the boot has filled it; the caller's deadline bounds
+    // the wait for a microVM that never comes up.
+    let listed = loop {
+        let listed = fs::read_to_string(&procs).unwrap_or_default();
+        if !listed.trim().is_empty() {
+            break listed;
+        }
+        tokio::time::sleep(MONITOR_POLL).await;
+    };
+    Ok(listed
         .lines()
         .map(str::parse)
-        .collect::<Result<Vec<u32>, _>>()?;
-    expect(
-        !pids.is_empty(),
-        "the marker belongs to a running sandbox process tree",
-    )?;
-    Ok(pids)
+        .collect::<Result<Vec<u32>, _>>()?)
 }
 
 fn removed(lane: &Lane) -> Result<(), Failed> {
     expect(
-        !lane.run_dir(RUN_ID).exists(),
+        !lane.config.state_dir.join(RUN_ID).exists(),
         "run directory removed after supervisor shutdown",
     )?;
     expect(

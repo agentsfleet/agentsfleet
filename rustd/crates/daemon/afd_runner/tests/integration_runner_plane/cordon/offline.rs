@@ -34,7 +34,6 @@ async fn status(fixture: &Fixture, runner: &Uuid7) -> (AdminState, Option<Cordon
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_runner_silent_past_the_offline_window_is_cordoned_once() {
     let mut fixture = Fixture::create().await;
     let owner = connected(&mut fixture).await;
@@ -94,7 +93,6 @@ async fn a_runner_silent_past_the_offline_window_is_cordoned_once() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_runner_that_beat_again_is_left_alone() {
     let mut fixture = Fixture::create().await;
     let owner = connected(&mut fixture).await;
@@ -131,7 +129,6 @@ async fn a_runner_that_beat_again_is_left_alone() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_runner_that_never_beat_has_no_offline_instant() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -156,7 +153,6 @@ async fn a_runner_that_never_beat_has_no_offline_instant() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_silent_draining_runner_finishes_its_drain_without_a_cordon() {
     let mut fixture = Fixture::create().await;
     let owner = connected(&mut fixture).await;

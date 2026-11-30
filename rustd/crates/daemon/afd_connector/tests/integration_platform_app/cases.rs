@@ -5,7 +5,6 @@ use super::*;
 use std::collections::BTreeSet;
 
 #[tokio::test]
-#[ignore = "needs a live Postgres: make test-integration-rustd"]
 async fn a_configured_app_answers_the_bag_it_was_sealed_with() {
     // Two providers with different values through one reader. A single bag
     // cannot tell a vault lookup from a hardcoded answer: both assertions
@@ -35,7 +34,6 @@ async fn a_configured_app_answers_the_bag_it_was_sealed_with() {
 }
 
 #[tokio::test]
-#[ignore = "needs a live Postgres: make test-integration-rustd"]
 async fn the_signing_secret_is_read_from_the_same_bag_and_only_when_present() {
     // The pair is the claim. Slack registers all three at once, Jira registers
     // two — so an implementation that answered the OAuth secret, or answered
@@ -64,7 +62,6 @@ async fn the_signing_secret_is_read_from_the_same_bag_and_only_when_present() {
 }
 
 #[tokio::test]
-#[ignore = "needs a live Postgres: make test-integration-rustd"]
 async fn a_provider_with_no_bag_is_unconfigured_for_both_readers() {
     // The common case, and the one that must never raise: a deployment that
     // connected nothing is not an incident. Both readers go through the same
@@ -92,7 +89,6 @@ async fn a_provider_with_no_bag_is_unconfigured_for_both_readers() {
 }
 
 #[tokio::test]
-#[ignore = "needs a live Postgres: make test-integration-rustd"]
 async fn a_bag_without_its_oauth_pair_is_not_a_configured_app() {
     // The dangerous direction. A half-saved bag answering `Some` would start a
     // connect with an empty client secret and fail at the vendor, where the
@@ -125,7 +121,6 @@ async fn a_bag_without_its_oauth_pair_is_not_a_configured_app() {
 }
 
 #[tokio::test]
-#[ignore = "needs a live Postgres: make test-integration-rustd"]
 async fn provisioned_names_the_providers_holding_a_bag_and_no_others() {
     // Set equality, not containment: an implementation that answered
     // `Provider::ALL` passes any "contains Slack" assertion while telling an

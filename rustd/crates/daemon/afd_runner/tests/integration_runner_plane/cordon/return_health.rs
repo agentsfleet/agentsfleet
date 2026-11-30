@@ -12,18 +12,16 @@ use std::time::Duration;
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn malformed_capability_cannot_complete_a_healthy_return() -> Checked {
     let (fixture, owner) = ready().await;
     let request = HeartbeatRequest {
         capability_report: Some(CapabilityReport {
             durable_tasks_v1: true,
             build_id: Some("invalid".into()),
-            landlock: true,
-            seccomp: true,
-            cgroup_controllers: Vec::new(),
-            bubblewrap: true,
-            egress_enforcement: true,
+            engine: af_wire::runner::SandboxEngine::Firecracker,
+            isolation: af_wire::runner::Isolation::HardwareVm,
+            kvm: af_wire::runner::Kvm::Usable,
+            sandboxes_max: None,
         }),
         ..afd_runner::NO_REPORT
     };
@@ -41,12 +39,11 @@ async fn malformed_capability_cannot_complete_a_healthy_return() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_degraded_capability_resets_the_healthy_return() -> Checked {
     let (fixture, owner) = ready().await;
-    sqlx::query("UPDATE runner.runners SET sandbox_tier=$2 WHERE id=$1")
+    // A Firecracker host whose report is gone reads degraded: it has proved nothing.
+    sqlx::query("UPDATE runner.runners SET capability_report=NULL WHERE id=$1")
         .bind(owner.runner())
-        .bind("landlock_full")
         .execute(&mut *fixture.owner.acquire().await?)
         .await?;
     let Decision::Allowed(reply) = fixture
@@ -71,19 +68,16 @@ enum Change {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn assignment_changed_after_policy_read_resets_healthy_return() -> Checked {
     racing(Change::Assignment).await
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn supersession_after_policy_read_cannot_advance_or_lift_healthy_return() -> Checked {
     racing(Change::Connection).await
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rotation_after_policy_read_cannot_advance_or_lift_healthy_return() -> Checked {
     racing(Change::Credential).await
 }

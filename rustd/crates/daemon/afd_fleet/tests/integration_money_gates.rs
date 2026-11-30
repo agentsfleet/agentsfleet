@@ -13,8 +13,8 @@
 //! only ceiling a run has: a payer with nothing, or with no wallet at all, is
 //! refused.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -85,7 +85,6 @@ pub(crate) fn biller(fixtures: &Fixtures) -> LedgerBiller {
 /// matters is the CLASS — `Retry` here would leave the delivery leasable and
 /// every poll would re-read the same missing row forever.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_workspace_naming_no_tenant_ends_the_event() {
     let fixtures = Fixtures::create().await;
     let accounts = Accounts::new(fixtures.database.clone());
@@ -114,7 +113,6 @@ async fn a_workspace_naming_no_tenant_ends_the_event() {
 
 /// A funded payer's run is started, billed to the tenant its workspace names.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_funded_fleet_is_started_and_billed() {
     let fixtures = Fixtures::create().await;
     let accounts = Accounts::new(fixtures.database.clone());
@@ -151,7 +149,6 @@ async fn a_funded_fleet_is_started_and_billed() {
 /// The start check moves no money: the gates read, and the run's usage is charged
 /// as its lines are logged once the run runs.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_started_run_is_charged_nothing_at_the_start_check() {
     let fixtures = Fixtures::create().await;
     let accounts = Accounts::new(fixtures.database.clone());
@@ -216,7 +213,6 @@ fn refused_for_balance(decided: &StartCheck) -> bool {
 // charged, and the fleet stays active; fails_when=the balance gate admits a
 // floor the balance cannot cover; seam=`money_gates` over live Postgres.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_run_with_no_balance_is_refused() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, tenant) = unique_ids();
@@ -259,7 +255,6 @@ async fn a_run_with_no_balance_is_refused() {
 // unlimited one; seam=`money_gates` over live Postgres, the same run started
 // once the wallet exists.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_payer_with_no_wallet_row_is_refused() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, tenant) = unique_ids();

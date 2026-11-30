@@ -6,7 +6,7 @@ use af_wire::durable_task::DurableTaskState;
 use afd_api_wire::grant::{grant_type, status};
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::test_util::{FleetSeed, GrantSeed, TestDatabase, mint_id};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use axum::Router;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -137,7 +137,6 @@ async fn access(router: &Router, fixture: &DurableTasks<'_>) -> Vec<(String, Opt
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn secret_access_projection_matches_execution_policy() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;

@@ -12,7 +12,6 @@ use crate::report_seed::held;
 /// the text the model would read had they started the run; the send reads as
 /// one that folds.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_live_run_is_assigned_a_persons_messages_oldest_first() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -36,7 +35,6 @@ async fn test_a_live_run_is_assigned_a_persons_messages_oldest_first() -> Checke
 /// question's answer or a machine's steer runs as a run of its own, and a
 /// person's steer behind it waits, and reads as waiting.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_message_no_person_sent_stops_the_fold() -> Checked {
     let machine = afd_turns::view::ACTOR_MACHINE;
     for (producer, actor) in [
@@ -75,7 +73,6 @@ async fn test_a_message_no_person_sent_stops_the_fold() -> Checked {
 /// An assignment never replaces a stamp a later fence wrote: the message stays
 /// with the run that assigned it last.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_assignment_never_replaces_a_later_fences_stamp() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -89,7 +86,6 @@ async fn test_an_assignment_never_replaces_a_later_fences_stamp() -> Checked {
 
 /// Only the runner holding the run, under its current fence, is assigned any.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_another_runner_or_a_superseded_fence_is_assigned_nothing() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -112,7 +108,6 @@ async fn test_another_runner_or_a_superseded_fence_is_assigned_nothing() -> Chec
 /// An assignment whose answer was lost reads the same messages again, and the
 /// cursor moves past what the run read.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_repeated_assignment_answers_the_same_messages() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -127,7 +122,6 @@ async fn test_a_repeated_assignment_answers_the_same_messages() -> Checked {
 
 /// An internal setup event is no turn, so it cannot own folds.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_internal_setup_event_is_not_a_turn_head() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -161,7 +155,6 @@ async fn test_an_internal_setup_event_is_not_a_turn_head() -> Checked {
 /// A message far past the 8 KiB a person's steer was once held to folds into
 /// the live run whole: 64 KiB admitted, the same 64 KiB assigned.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_fleet_message_over_8_kib_reaches_the_run() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;

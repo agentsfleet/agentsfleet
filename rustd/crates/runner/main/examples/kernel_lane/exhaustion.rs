@@ -1,85 +1,78 @@
-//! The trials of a sandbox under exhaustion: full disks, runaway processes
-//! and memory, and what is left of the sandbox afterwards.
+//! The trials of a guest under exhaustion: full disks, runaway memory and a
+//! fork bomb, what the monitor's cgroup counts of them, and what is left
+//! afterwards.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt as _;
+use std::path::PathBuf;
+use std::time::Duration;
 
-use afr_executor::Ending;
-use afr_sandbox::{Engine as _, Limits, RunCgroup, SANDBOX_LEAF, SandboxRequest, TENANT_LEAF};
+use af_cgroup::MEMORY_EVENTS;
+use af_guest_wire::Ending;
+use afr_cgroup::{RunCgroup, SANDBOX_LEAF};
+use afr_engine::conformance::{ENOSPC, SMALL_DISK, SMALL_MEMORY};
+use afr_engine::{Engine as _, Limits, Network};
+use afr_guest_client::GuestAgent;
 use libtest_mimic::Failed;
 
-use crate::lane::Lane;
+use crate::lane::{Lane, id_of, isolated, spec};
 use crate::run::{expect, in_sandbox, in_sandbox_each, run as run_in, runtime, shell};
-use crate::trials::{ENOSPC, SMALL_DISK, TENANT_CGROUP, TWO_OUTCOMES};
 
-/// Memory a runaway trial exceeds.
-pub(crate) const SMALL_MEMORY: u64 = 256 * 1024 * 1024;
-/// Processes a fork-bomb trial exceeds.
-const FEW_PIDS: u32 = 64;
 /// A process that allocates, and touches, far more than [`SMALL_MEMORY`].
 // pin test: literal is the contract
-const HOG: &str = "exec python3 -c 'b = bytearray(2 * 1024 ** 3); print(len(b))'";
+pub(crate) const HOG: &str = "exec python3 -c 'b = bytearray(2 * 1024 ** 3); print(len(b))'";
 /// What a command that should run after an exhaustion prints.
 pub(crate) const OK: &str = "ok";
-/// A cgroup's count of what its memory limit did.
-pub(crate) const MEMORY_EVENTS: &str = "memory.events";
 /// The count of processes the kernel killed for memory, none yet.
 pub(crate) const NO_OOM_KILLS: &str = "oom_kill 0";
-
-/// Where the kernel publishes a block device by number, and the file of a
-/// loop device's that says whether it bypasses the host's page cache.
-const SYS_DEV_BLOCK: &str = "/sys/dev/block";
-const LOOP_DIO: &str = "loop/dio";
-/// What that file holds when direct I/O is on.
-const DIO_ON: &str = "1";
-/// Where a run's workspace disk is mounted, under its directory.
-const DISK_MOUNT: &str = "workspace";
 /// Twice the default memory limit, written to `/workspace`, past its disk.
 // pin test: literal is the contract
 const FILL_PAST_THE_DISK: &str = "dd if=/dev/zero of=/workspace/fill bs=1M count=4096 2>&1";
+/// Why a trial that ran two scripts and got another count fails.
+const TWO_OUTCOMES: &str = "two outcomes";
+/// The process cap the fork bomb meets: far below the default, so the
+/// bomb's processes fit the guest's memory many times over.
+const FORK_PIDS: u32 = 64;
+/// Where the fork bomb writes how many children it forked and the `errno`
+/// that stopped it, relative to the workspace.
+const FORKS: &str = "forks";
+/// The `errno` a fork refused at `pids.max` reads: `EAGAIN`.
+const EAGAIN: &str = "11";
+/// A fork bomb in a session of its own, so the shell's exit does not end it:
+/// after two seconds, which the shell needs to see it lead that session and
+/// exit, it forks children that sleep 30 seconds until a fork is refused,
+/// then writes how many it forked and the refusal's `errno` to [`FORKS`].
+/// The children hold the tenant leaf full while the trial lists the
+/// workspace. It stops at four times [`FORK_PIDS`], so a leaf with no cap
+/// fails the trial rather than the guest.
+// pin test: literal is the contract
+const FORK_BOMB: &str = "setsid python3 -c 'import os, time
+time.sleep(2)
+forked, errno = 0, 0
+while forked < 256:
+    try:
+        child = os.fork()
+    except OSError as refused:
+        errno = refused.errno
+        break
+    if child == 0:
+        time.sleep(30)
+        os._exit(0)
+    forked += 1
+open(\"/workspace/forks\", \"w\").write(str(forked) + \" \" + str(errno))
+' >/dev/null 2>&1 </dev/null & pid=$!; tries=0; \
+     until [ \"$(cut -d' ' -f6 /proc/$pid/stat 2>/dev/null)\" = \"$pid\" ] || [ \"$tries\" -ge 100 ]; \
+     do sleep 0.01; tries=$((tries + 1)); done; echo started";
+/// What [`FORK_BOMB`] prints once the bomb leads its own session.
+const STARTED: &str = "started";
+/// How often the trial lists the workspace while the bomb runs.
+const LIST_EVERY: Duration = Duration::from_millis(100);
+/// How many listings it waits through: 20 seconds, inside the children's 30.
+const LIST_TRIES: usize = 200;
 
-/// More forks than any lane's process limit allows.
-const FORK_ATTEMPTS: u32 = 1000;
-/// How long each forked child sleeps: past the trial, so every child it got
-/// is still alive when the kernel refuses the next.
-const CHILD_SLEEP_SECS: u32 = 60;
-
-/// A fork bomb that counts how many children it got before the kernel refused.
-fn fork_bomb() -> String {
-    format!(
-        "import os, time\nmade = 0\nfor _ in range({FORK_ATTEMPTS}):\n    try:\n        \
-         if os.fork() == 0:\n            time.sleep({CHILD_SLEEP_SECS})\n            os._exit(0)\n        \
-         made += 1\n    except OSError:\n        break\nprint(made)\n"
-    )
-}
-
-/// Filling `/tmp` ends in `ENOSPC`, the disk's answer, and the sandbox is
-/// still there to run the next command: a tmpfs would have taken the
-/// run's memory and its first process with it.
-pub(crate) fn full_tmp_answers_enospc(lane: &Lane) -> Result<(), Failed> {
-    let limits = Limits {
-        disk_bytes: SMALL_DISK,
-        ..Limits::default()
-    };
-    let outcomes = in_sandbox_each(
-        lane,
-        SandboxRequest::new("tmpfill", limits),
-        &[
-            "dd if=/dev/zero of=/tmp/fill bs=1M count=80 2>&1",
-            "echo ok",
-        ],
-    )?;
-    let [filled, after] = outcomes.as_slice() else {
-        return Err(Failed::from(TWO_OUTCOMES));
-    };
-    expect(
-        filled.output.contains(ENOSPC),
-        format!("ENOSPC on /tmp, got {:?}", filled.output),
-    )?;
-    expect(
-        after.output.trim() == "ok" && after.ending == Ending::Exited(0),
-        format!("a command runs after the fill, got {after:?}"),
-    )
+/// The `memory.events` of the leaf sandbox `name`'s monitor runs in: what the
+/// host's kernel killed of the microVM itself.
+pub(crate) fn monitor_events(lane: &Lane, name: &str) -> PathBuf {
+    lane.cgroup_of(name).join(SANDBOX_LEAF).join(MEMORY_EVENTS)
 }
 
 /// `/workspace` and `/tmp` draw on one disk: what the workspace took,
@@ -91,7 +84,9 @@ pub(crate) fn workspace_and_tmp_share_the_disk(lane: &Lane) -> Result<(), Failed
     };
     let outcomes = in_sandbox_each(
         lane,
-        SandboxRequest::new("shared", limits),
+        "shared",
+        limits,
+        Network::Isolated,
         &[
             "dd if=/dev/zero of=/workspace/fill bs=1M count=40 2>&1; ls -a /workspace",
             "dd if=/dev/zero of=/tmp/fill bs=1M count=40 2>&1",
@@ -117,178 +112,163 @@ pub(crate) fn workspace_and_tmp_share_the_disk(lane: &Lane) -> Result<(), Failed
     )
 }
 
+/// A hog past its guest's memory is killed for memory, and the engine goes
+/// on to build another sandbox.
 pub(crate) fn runaway(lane: &Lane) -> Result<(), Failed> {
     let limits = Limits {
-        pids: FEW_PIDS,
         memory_bytes: SMALL_MEMORY,
         ..Limits::default()
     };
-    let bomb = in_sandbox(
-        lane,
-        "forkbomb",
-        limits,
-        &format!("python3 -c '{}'", fork_bomb()),
-    )?;
-    let made: u32 = bomb
-        .output
-        .trim()
-        .parse()
-        .map_err(|_unparsed| format!("fork count, got {:?}", bomb.output))?;
-    expect(
-        made < FEW_PIDS,
-        format!("pids.max stops the bomb, it made {made}"),
-    )?;
     let hog = in_sandbox(lane, "hog", limits, HOG)?;
     killed_for_memory(hog.ending)?;
-    // The supervisor's own process is this one, and it is still here to build
-    // another sandbox.
     in_sandbox(lane, "after", Limits::default(), "true").map(drop)
 }
 
-/// A tenant process allocating past the tenant leaf's limit is killed and
-/// reads `out_of_memory`; nothing in the sandbox leaf is killed, and the same
-/// executor runs the next command.
+/// A tenant process allocating past its guest's memory is killed and reads
+/// `out_of_memory`; the monitor's leaf counts no kill, and the same guest agent
+/// runs the next command.
 pub(crate) fn oom_kills_only_the_tenant(lane: &Lane) -> Result<(), Failed> {
-    let run_id = "oomsplit";
+    let name = "oomsplit";
     let limits = Limits {
         memory_bytes: SMALL_MEMORY,
         ..Limits::default()
     };
-    let sandbox_events = lane
-        .config
-        .cgroup_root
-        .join(run_id)
-        .join(SANDBOX_LEAF)
-        .join(MEMORY_EVENTS);
     let (hog, after, events) = runtime().block_on(async {
-        let sandbox = lane
-            .engine()
-            .prepare(SandboxRequest::new(run_id, limits))
+        let engine = lane.microvms()?;
+        let id = id_of(name);
+        let sandbox = engine
+            .prepare(spec(&engine, &id, limits, Network::Isolated)?)
             .await?;
-        let hog = run_in(sandbox.executor(), shell(HOG)).await;
-        let after = run_in(sandbox.executor(), shell(&format!("echo {OK}"))).await;
-        let events = fs::read_to_string(&sandbox_events).unwrap_or_default();
+        let hog = run_in(sandbox.agent(), shell(HOG)).await;
+        let after = run_in(sandbox.agent(), shell(&format!("echo {OK}"))).await;
+        let events = fs::read_to_string(monitor_events(lane, name)).unwrap_or_default();
         sandbox.destroy().await?;
         Ok::<_, Failed>((hog?, after?, events))
     })?;
     killed_for_memory(hog.ending)?;
     expect(
         after.output.trim() == OK && after.ending == Ending::Exited(0),
-        format!("the executor runs a command afterwards, got {after:?}"),
+        format!("the guest agent runs a command afterwards, got {after:?}"),
     )?;
     expect(
         events.lines().any(|line| line == NO_OOM_KILLS),
-        format!("nothing in the sandbox leaf was killed, got {events:?}"),
+        format!("the monitor was not killed, got {events:?}"),
     )
 }
 
-/// A tenant process holds only its three standard streams, so no cgroup
-/// descriptor reaches it, and it runs in the tenant leaf.
-pub(crate) fn tenant_holds_no_cgroup_descriptor(lane: &Lane) -> Result<(), Failed> {
-    let said = in_sandbox(
-        lane,
-        "tenantfds",
-        Limits::default(),
-        "ls /proc/$$/fd; cat /proc/$$/cgroup",
-    )?
-    .output;
-    let held: Vec<&str> = said
-        .lines()
-        .take_while(|line| !line.starts_with("0::"))
-        .collect();
+/// A fork bomb inside the microVM stops at the run's process cap, the
+/// tenant leaf's `pids.max`, with `EAGAIN`; while its children hold the leaf
+/// full, the guest agent, outside the leaf, still lists the workspace, reads
+/// what the bomb wrote and counts the refusals from the leaf's `pids.events`.
+pub(crate) fn fork_bomb_stops_at_the_process_cap(lane: &Lane) -> Result<(), Failed> {
+    let name = "forkbomb";
+    let limits = Limits {
+        pids: FORK_PIDS,
+        ..Limits::default()
+    };
+    let (started, listed, forks, refused) = runtime().block_on(async {
+        let engine = lane.microvms()?;
+        let id = id_of(name);
+        let sandbox = engine
+            .prepare(spec(&engine, &id, limits, Network::Isolated)?)
+            .await?;
+        let bombed = async {
+            let started = run_in(sandbox.agent(), shell(FORK_BOMB)).await?;
+            let listed = listed_while_full(sandbox.agent()).await?;
+            let forks = sandbox.agent().read_file(FORKS, 64).await?;
+            let refused = sandbox.agent().pids_refused().await?;
+            Ok::<_, Failed>((started, listed, forks, refused))
+        }
+        .await;
+        sandbox.destroy().await?;
+        bombed
+    })?;
+    expect(
+        started.output.trim() == STARTED,
+        format!("the bomb leads its own session, got {started:?}"),
+    )?;
+    expect(
+        listed,
+        "the guest agent listed the workspace with the leaf full",
+    )?;
+    let said = String::from_utf8_lossy(&forks.data).into_owned();
+    let (forked, errno) = said.split_once(' ').unwrap_or_default();
+    expect(
+        errno == EAGAIN && forked.parse::<u32>().is_ok_and(|forked| forked < FORK_PIDS),
+        format!("the bomb stops below {FORK_PIDS} with EAGAIN, got {said:?}"),
+    )?;
+    expect(
+        refused > 0,
+        format!("the leaf counts the refused forks, got {refused}"),
+    )
+}
+
+/// Lists the workspace through `agent` until the fork bomb's [`FORKS`]
+/// appears in it, each listing an answer the guest agent gave while the bomb
+/// ran: whether it appeared within [`LIST_TRIES`] listings.
+async fn listed_while_full(agent: &dyn GuestAgent) -> Result<bool, Failed> {
+    for _try in 0..LIST_TRIES {
+        let listing = agent.list_dir(".").await?;
+        if listing.entries.iter().any(|entry| entry.name == FORKS) {
+            return Ok(true);
+        }
+        tokio::time::sleep(LIST_EVERY).await;
+    }
+    Ok(false)
+}
+
+/// A tenant process holds only its three standard streams.
+pub(crate) fn tenant_holds_no_stray_descriptor(lane: &Lane) -> Result<(), Failed> {
+    let said = in_sandbox(lane, "tenantfds", Limits::default(), "ls /proc/$$/fd")?.output;
+    let held: Vec<&str> = said.lines().collect();
     expect(
         held == ["0", "1", "2"],
         format!("only the standard streams, got {held:?}"),
-    )?;
-    expect(
-        said.lines().any(|line| line == TENANT_CGROUP),
-        format!("the shell runs in the tenant leaf, got {said:?}"),
     )
 }
 
-/// A runner that died after splitting a run's cgroup leaves both leaves;
-/// the next engine's boot sweep removes them, then the run's cgroup.
-pub(crate) fn sweep_removes_both_leaves(lane: &Lane) -> Result<(), Failed> {
-    let run_id = "leftover";
-    let cgroup = lane.config.cgroup_root.join(run_id);
-    // What a runner killed here leaves: a split cgroup and the run's
+/// A runner that died after making a sandbox's cgroup and directory leaves
+/// both; the next engine's sweep removes them.
+pub(crate) fn sweep_removes_a_leftover(lane: &Lane) -> Result<(), Failed> {
+    let name = "leftover";
+    let cgroup = lane.cgroup_of(name);
+    // What a runner killed here leaves: a monitor's cgroup and the sandbox's
     // directory, with no sandbox to destroy either.
     drop(RunCgroup::create(
         &lane.config.cgroup_root,
-        run_id,
+        id_of(name).as_str(),
         &Limits::default(),
+        lane.config.tuning.write_cache_bytes,
     )?);
-    fs::create_dir_all(lane.run_dir(run_id))?;
+    fs::create_dir_all(lane.run_dir(name))?;
     expect(
-        cgroup.join(SANDBOX_LEAF).is_dir() && cgroup.join(TENANT_LEAF).is_dir(),
-        "the split made both leaves",
+        cgroup.join(SANDBOX_LEAF).is_dir(),
+        "the leftover cgroup is made",
     )?;
 
-    drop(lane.engine());
+    drop(lane.microvms()?);
 
     expect(
         !cgroup.exists(),
         format!("the sweep removed {}", cgroup.display()),
     )?;
     expect(
-        !lane.run_dir(run_id).exists(),
-        "the sweep removed the run's directory",
-    )
-}
-
-/// The workspace disk's loop device reads and writes its image past the
-/// host's page cache.
-pub(crate) fn workspace_disk_uses_direct_io(lane: &Lane) -> Result<(), Failed> {
-    let run_id = "directio";
-    let dio = runtime().block_on(async {
-        let sandbox = lane
-            .engine()
-            .prepare(SandboxRequest::new(run_id, Limits::default()))
-            .await?;
-        // Read while the sandbox holds the device: destroy detaches it.
-        let dio = loop_dio(&lane.run_dir(run_id).join(DISK_MOUNT));
-        sandbox.destroy().await?;
-        Ok::<_, Failed>(dio?)
-    })?;
-    expect(
-        dio.trim() == DIO_ON,
-        format!("the loop device reports direct I/O, got {dio:?}"),
-    )
-}
-
-/// What the loop device mounted at `mounted` says of direct I/O: `1` on.
-fn loop_dio(mounted: &std::path::Path) -> std::io::Result<String> {
-    let device = fs::metadata(mounted)?.dev();
-    let number = format!(
-        "{}:{}",
-        rustix::fs::major(device),
-        rustix::fs::minor(device)
-    );
-    fs::read_to_string(
-        std::path::Path::new(SYS_DEV_BLOCK)
-            .join(number)
-            .join(LOOP_DIO),
+        !lane.run_dir(name).exists(),
+        "the sweep removed the sandbox's directory",
     )
 }
 
 /// Writing twice the memory limit to `/workspace` ends at the disk's limit,
-/// not in the out-of-memory killer: the image is cached once, in the
-/// sandbox, rather than again on the host.
+/// not in the out-of-memory killer: the guest's page cache writes back to
+/// its drive, and the host never kills the monitor for the image's pages.
 pub(crate) fn disk_fill_under_memory_limit_ends_in_enospc(lane: &Lane) -> Result<(), Failed> {
-    let run_id = "diskfill";
-    let tenant_events = lane
-        .config
-        .cgroup_root
-        .join(run_id)
-        .join(TENANT_LEAF)
-        .join(MEMORY_EVENTS);
+    let name = "diskfill";
     let (filled, events) = runtime().block_on(async {
-        let sandbox = lane
-            .engine()
-            .prepare(SandboxRequest::new(run_id, Limits::default()))
-            .await?;
-        let filled = run_in(sandbox.executor(), shell(FILL_PAST_THE_DISK)).await;
-        let events = fs::read_to_string(&tenant_events).unwrap_or_default();
+        let engine = lane.microvms()?;
+        let id = id_of(name);
+        let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
+        let filled = run_in(sandbox.agent(), shell(FILL_PAST_THE_DISK)).await;
+        let events = fs::read_to_string(monitor_events(lane, name)).unwrap_or_default();
         sandbox.destroy().await?;
         Ok::<_, Failed>((filled?, events))
     })?;
@@ -303,7 +283,7 @@ pub(crate) fn disk_fill_under_memory_limit_ends_in_enospc(lane: &Lane) -> Result
 }
 
 /// The hog's ending is the kernel's out-of-memory kill, and nothing else.
-fn killed_for_memory(ending: Ending) -> Result<(), Failed> {
+pub(crate) fn killed_for_memory(ending: Ending) -> Result<(), Failed> {
     expect(
         ending == Ending::OutOfMemory,
         format!("the hog is killed for memory, got {ending:?}"),

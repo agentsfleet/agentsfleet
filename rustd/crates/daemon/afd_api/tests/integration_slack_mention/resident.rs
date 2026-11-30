@@ -12,7 +12,6 @@ async fn stored(fixture: &Fixture) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn unconfigured_mentions_do_not_create_fleets_or_turns_or_notices() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -52,7 +51,6 @@ async fn unconfigured_mentions_do_not_create_fleets_or_turns_or_notices() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn concurrent_notices_choose_one_existing_owner_without_changing_fleets() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -106,7 +104,6 @@ async fn concurrent_outcome(fixture: &Fixture, first: &str, before: Value) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_bound_carrier_remains_owner_when_subscribers_change() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -150,7 +147,6 @@ async fn a_bound_carrier_remains_owner_when_subscribers_change() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn deleting_a_carrier_allows_the_next_notice_to_bind_a_current_subscriber() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

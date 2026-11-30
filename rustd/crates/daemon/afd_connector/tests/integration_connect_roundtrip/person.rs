@@ -5,7 +5,6 @@ use af_core::id::Uuid7;
 use afd_db::test_util::UserSeed;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn slack_person_authority_is_scoped_revocable_and_does_not_follow_a_reinstall() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;

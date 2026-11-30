@@ -17,7 +17,6 @@ use super::{
 // foreign caller being the case's spare runner; no_claim=the run's own receipt,
 // which the financial suites cover.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_decision_needs_the_runs_fence_and_its_own_runner() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;

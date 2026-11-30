@@ -101,9 +101,13 @@ pub struct RunPayload<'a> {
     /// A resumed run reconciles them before it acts again. Empty for a turn's first run.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub finished_calls: Vec<EarlierCall<'a>>,
-    /// True when the runner can reuse its latest held sandbox for a new turn. Reassigned
+    /// True when the runner can reuse its latest parked sandbox for a new turn. Reassigned
     /// turns and expired or outdated sandboxes require a fresh sandbox.
-    pub resume_hold: bool,
+    pub resume_park: bool,
+    /// Whether the deployment resumes a dead run of an ordinary turn from its
+    /// checkpoint. False, nothing reads an ordinary turn's save, so the
+    /// runner takes none; a durable task saves either way.
+    pub resume_from_checkpoint: bool,
     /// Reviewed runner decision selection frozen at issue; no provider key.
     /// Absent on hosts without an enabled reviewed selection.
     pub decision: Option<Box<crate::decision::DecisionAssignment>>,

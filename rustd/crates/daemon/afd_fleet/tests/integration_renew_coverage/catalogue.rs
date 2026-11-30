@@ -1,6 +1,6 @@
 //! Rate catalogue outages preserve unpriced token observations.
 
-use crate::integration_held_sandbox::report::processed;
+use crate::integration_parked_sandbox::report::processed;
 use crate::report_seed::{self, Held, held_in};
 use crate::seed::{MODEL, PROVIDER};
 use crate::support::Fixtures;
@@ -21,7 +21,6 @@ use jiff::Timestamp;
 /// A private database, because taking the catalogue offline breaks the rate
 /// read for every test sharing it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_renewal_during_a_catalogue_fault_logs_its_tokens_unpriced() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let plane = held.fixtures.plane();
@@ -57,7 +56,6 @@ async fn a_renewal_during_a_catalogue_fault_logs_its_tokens_unpriced() {
 /// The report's request line carries every token it reported, counted as
 /// unpriced: visible rather than lost.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_report_during_a_catalogue_fault_logs_the_tokens_it_leaves_uncharged() {
     let held = held_in(Fixtures::create_isolated().await).await;
     // A priced model, so the refusal below is the fault and not a missing rate.

@@ -1,8 +1,8 @@
 //! A running fleet reads which fleets its workspace holds, and what
 //! one of them did, through the run it runs.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -86,7 +86,6 @@ async fn assert_waiting_message_is_queued(crew: &Crew, run: &str, fence: u64) {
 /// its status, and none from another; one fleet's
 /// events include a message still waiting for a runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleets_read_lists_workspace_fleets_for_a_live_run() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -115,7 +114,6 @@ async fn fleets_read_lists_workspace_fleets_for_a_live_run() {
 /// A fleet of another workspace reads as one that does not
 /// exist, and a path segment that is not an id is a bad request.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleets_read_refuses_a_fleet_from_another_workspace() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -147,7 +145,6 @@ async fn fleets_read_refuses_a_fleet_from_another_workspace() {
 /// A settled run, another runner's run, and a holder a
 /// reassignment superseded read nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleets_read_refuses_a_run_the_runner_does_not_hold() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

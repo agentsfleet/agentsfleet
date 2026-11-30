@@ -56,7 +56,6 @@ async fn refusal_code(fixtures: &Fixtures, owner: &Bound) -> ErrorCode {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires a live Postgres and NATS; run through `make test-integration-rustd`"]
 async fn test_the_standing_grant_alone_carries_a_write_mint_to_the_vault() {
     // No card was ever raised. Before M202 this refused as unapproved; now the
     // approved grant is the whole answer and the mint walks to the vault.
@@ -74,7 +73,6 @@ async fn test_the_standing_grant_alone_carries_a_write_mint_to_the_vault() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires a live Postgres and NATS; run through `make test-integration-rustd`"]
 async fn test_a_write_mint_without_a_standing_grant_is_refused() {
     // The negative that keeps the case above honest. Remove the grant and the
     // mint refuses — so that case passes because the grant authorised it, not

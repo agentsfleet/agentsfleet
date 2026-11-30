@@ -69,7 +69,6 @@ const ROUTED_ACCOUNT: &str = "T0STATUSFIXTURE";
 const STATE_REFERENCED: &str = "referenced";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_workspace_reads_lists_and_lets_go_of_what_its_vault_actually_holds() {
     // One test rather than seven, because every step past the first depends on
     // the state the one before it left: a disconnect only means something

@@ -34,13 +34,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 /// limit is 1,024. About 300 of those are spoken for before any stream — up
 /// to 256 admitted requests (`afd_http` `admission/mod.rs:62`), 20 per
 /// Postgres pool (`afd_db` `config.rs:52-60`), one NATS connection and the
-/// runtime's own — which leaves room for 256 and not for the next rung.
-///
-/// The stream path holds up well past that. `make bench-stream PROFILE=rig` on
-/// NATS (`docs/architecture/scaling.md` §"Current measurements") burst
-/// 4,096 streams at a p95 of 12.4 ms with no frame undelivered, so a host with
-/// a raised descriptor limit can set the knob far higher. That lane refuses a
-/// default above the highest rung it measured inside its bounds.
+/// runtime's own — which leaves room for 256 and not for 1,024. A host with a
+/// raised descriptor limit can set the knob higher.
 pub const MAX_STREAMS_DEFAULT: usize = 256;
 
 /// The instance's concurrent-stream budget.

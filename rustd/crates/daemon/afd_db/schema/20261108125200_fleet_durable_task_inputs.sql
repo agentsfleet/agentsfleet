@@ -1,8 +1,8 @@
 -- Accepted input meaning, kept apart from pending queue delivery. `sequence` is per-task order,
 -- allocated under the task row's lock. The meaning is written once, so its UPDATE is refused. An
 -- input also keeps its one apply receipt, NULL together until the run that applied it writes it
--- and then written once: the retry key and request digest and the run and fence that wrote it.
--- Read by `afd_fleet/src/durable_task/input_receipt/sql/replay.sql`.
+-- and then written once: the retry key and request digest. Read by
+-- `afd_fleet/src/durable_task/input_receipt/sql/replay.sql`.
 CREATE TABLE fleet.durable_task_inputs (
     id                  UUID PRIMARY KEY,
     durable_task_id             UUID NOT NULL,
@@ -13,8 +13,6 @@ CREATE TABLE fleet.durable_task_inputs (
     accepted_text       TEXT NOT NULL,
     interpretation      TEXT NOT NULL,
     operation_id        UUID,
-    run_id              UUID,
-    fencing_token       BIGINT,
     request_digest      TEXT,
     created_at          TIMESTAMPTZ(3) NOT NULL,
     updated_at          TIMESTAMPTZ(3) NOT NULL,
@@ -25,7 +23,7 @@ CREATE TABLE fleet.durable_task_inputs (
     CONSTRAINT uq_durable_task_inputs_durable_task_item UNIQUE (durable_task_id, durable_task_item_id),
     CONSTRAINT uq_durable_task_inputs_durable_task_sequence UNIQUE (durable_task_id, sequence),
     CONSTRAINT ck_durable_task_inputs_receipt_all_or_none CHECK (
-        num_nulls(operation_id, run_id, fencing_token, request_digest) IN (0, 4))
+        num_nulls(operation_id, request_digest) IN (0, 2))
 );
 
 CREATE INDEX idx_durable_task_inputs_item_scope ON fleet.durable_task_inputs (durable_task_item_id, fleet_id, workspace_id);
@@ -46,10 +44,10 @@ CREATE TRIGGER trg_durable_task_inputs_refuse_update
     FOR EACH ROW EXECUTE FUNCTION fleet.durable_task_inputs_refuse_update();
 
 CREATE TRIGGER trg_durable_task_inputs_refuse_receipt
-    BEFORE UPDATE OF operation_id, run_id, fencing_token, request_digest ON fleet.durable_task_inputs
+    BEFORE UPDATE OF operation_id, request_digest ON fleet.durable_task_inputs
     FOR EACH ROW WHEN (OLD.request_digest IS NOT NULL)
     EXECUTE FUNCTION fleet.durable_task_inputs_refuse_update();
 
 GRANT SELECT, INSERT, DELETE ON fleet.durable_task_inputs TO api_runtime;
-GRANT UPDATE (operation_id, run_id, fencing_token, request_digest, updated_at)
+GRANT UPDATE (operation_id, request_digest, updated_at)
     ON fleet.durable_task_inputs TO api_runtime;

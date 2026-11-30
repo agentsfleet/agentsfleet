@@ -10,9 +10,9 @@
 //! self-termination ceiling. A datastore blip would walk a healthy fleet's
 //! runners to shutdown, one reject at a time.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
 #![expect(
     clippy::expect_used,
     clippy::panic,
@@ -27,7 +27,6 @@ use crate::support::{Fixtures, digest_of, identifier, per_run};
 
 /// A tenant api-key resolves to the person who minted it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_tenant_api_key_resolves_to_its_minter() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.tenant(&identifier(1)).await;
@@ -70,7 +69,6 @@ async fn test_a_tenant_api_key_resolves_to_its_minter() {
 /// never existed, and the difference is what lets it answer `UZ-APIKEY-004` —
 /// "this is dead, stop" — instead of a bare 401 the holder retries forever.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_revoked_key_resolves_and_says_it_is_revoked() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.tenant(&identifier(2)).await;
@@ -100,7 +98,6 @@ async fn test_a_revoked_key_resolves_and_says_it_is_revoked() {
 
 /// A command-line credential joins through to the person's provider subject.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_cli_credential_resolves_through_its_user() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.tenant(&identifier(3)).await;
@@ -130,7 +127,6 @@ async fn test_a_cli_credential_resolves_through_its_user() {
 
 /// Revocation is the nullness of the timestamp, not its value.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_revoked_cli_credential_resolves_as_revoked() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.tenant(&identifier(5)).await;
@@ -163,7 +159,6 @@ async fn test_a_revoked_cli_credential_resolves_as_revoked() {
 
 /// A digest nothing matches is `Ok(None)`, in all three stores.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_unmatched_digest_is_none_not_an_error() {
     let fixtures = Fixtures::create().await;
     let directory = Credentials::new(fixtures.database().clone());
@@ -189,7 +184,6 @@ async fn test_an_unmatched_digest_is_none_not_an_error() {
 
 /// A session token is verified, never looked up.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_session_token_is_not_looked_up() {
     let fixtures = Fixtures::create().await;
 

@@ -29,8 +29,8 @@
 //! "the same thing it did last time" would ratify a regression the moment one
 //! landed.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -217,7 +217,6 @@ async fn the_fleet_is_still_discoverable_for_its_remaining_work(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_cluster_preserves_application_outcomes() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

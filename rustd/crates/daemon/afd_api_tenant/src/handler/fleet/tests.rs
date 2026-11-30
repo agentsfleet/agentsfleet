@@ -11,7 +11,7 @@
 )]
 
 use super::*;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 fn fleet_id() -> Uuid7 {
     Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0bb010")

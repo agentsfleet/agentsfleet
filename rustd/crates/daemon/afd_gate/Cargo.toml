@@ -47,8 +47,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 afd_db = { workspace = true, features = ["test-util"] }
 # The two-part credential declaration the policy suite assembles from.
 afd_credential = { workspace = true, features = ["test-util"] }
-# The fleet status the fixtures seed, spelled where the lifecycle declares it.
-afd_fleet_lifecycle.workspace = true
+# The fleet status the fixtures seed, spelled where it is declared.
+afd_state.workspace = true
 # The provider key and posture a resolved provider fixture carries.
 af_crypto.workspace = true
 afd_billing.workspace = true

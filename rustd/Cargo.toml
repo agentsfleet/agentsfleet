@@ -9,13 +9,17 @@
 #   protocol/    the types both binaries speak
 #   harness/     the model, secret and egress seams the agent harness drives
 #   runner/      `agentsfleet-runner` (`runner/main`) and the crates only it links
+#   guest/       `agentsfleet-guest` (the `afg_entry` binary), the in-VM agent,
+#                and the crates only it links
 #   daemon/      `agentsfleetd` (`daemon/main`) and the crates only it links
 #   e2e/         test-only crates that may depend on every layer; nothing
 #                depends on them
 #
 # A crate depends on its own layer or a lower one, `runner/` and `daemon/`
 # never on each other, and nothing on `e2e/`, in every dependency table: normal,
-# build and dev. `af_e2e`'s `tests/layers.rs` enforces it. The agent harness,
+# build and dev. `guest/` depends only on `foundation/` and `protocol/` (Indy,
+# Nov 27, 2026); `daemon/` never on `guest/`, and `runner/` only in a dev table.
+# `af_e2e`'s `tests/layers.rs` enforces it. The agent harness,
 # `guffbolt/`, and its provider side, `guffbolt-ai/`, sit beside `crates/`
 # rather than in a layer: each is publishable on its own and depends on no
 # `crates/` crate, so any layer may depend on either. guffbolt depends on
@@ -33,13 +37,16 @@
 resolver = "3"
 members = [
     # foundation: no product knowledge
+    "crates/foundation/af_cgroup",
     "crates/foundation/af_config",
     "crates/foundation/af_core",
     "crates/foundation/af_crypto",
     "crates/foundation/af_validate",
     # protocol: the types both binaries speak
+    "crates/protocol/af_chunk_store",
     "crates/protocol/af_context",
     "crates/protocol/af_fleet_runtime",
+    "crates/protocol/af_guest_wire",
     "crates/protocol/af_observability",
     "crates/protocol/af_otlp",
     "crates/protocol/af_stream",
@@ -51,14 +58,23 @@ members = [
     "crates/harness/af_secrets",
     # runner: `agentsfleet-runner` and the crates only it links
     "crates/runner/afr_agent",
-    "crates/runner/afr_executor",
+    "crates/runner/afr_cgroup",
+    "crates/runner/afr_engine",
+    "crates/runner/afr_engine_firecracker",
+    "crates/runner/afr_firewall",
+    "crates/runner/afr_guest_client",
+    "crates/runner/afr_image",
     "crates/runner/afr_memory",
-    "crates/runner/afr_sandbox",
     "crates/runner/afr_supervisor",
     "crates/runner/afr_telemetry",
     "crates/runner/afr_tools",
     # `agentsfleet_runner`, the runner binary; nothing depends on it.
     "crates/runner/main",
+    # guest: `agentsfleet-guest`, the in-VM agent, and the crates only it links
+    "crates/guest/afg_agent",
+    # The in-VM agent binary `agentsfleet-guest`, beside its library and the
+    # inner environment tenant processes run in.
+    "crates/guest/afg_entry",
     # daemon: `agentsfleetd` and the crates only it links
     "crates/daemon/afd_admin",
     "crates/daemon/afd_api",
@@ -69,8 +85,6 @@ members = [
     "crates/daemon/afd_api_wire",
     "crates/daemon/afd_approval",
     "crates/daemon/afd_auth",
-    # `afd_bench`, the measurement lanes; nothing depends on it.
-    "crates/daemon/afd_bench",
     "crates/daemon/afd_billing",
     "crates/daemon/afd_bus",
     "crates/daemon/afd_connector",
@@ -89,7 +103,6 @@ members = [
     "crates/daemon/afd_memory",
     "crates/daemon/afd_outbound",
     "crates/daemon/afd_runner",
-    "crates/daemon/afd_setup",
     "crates/daemon/afd_sse",
     "crates/daemon/afd_state",
     "crates/daemon/afd_tenant",
@@ -129,13 +142,15 @@ categories = ["network-programming"]
 # Intra-workspace members resolve through the workspace, never by direct sibling
 # path (M-CRATES-IN-WORKSPACE). By layer, as `members` is; each line says what
 # the crate holds. The two binaries' crates are named only where a crate needs
-# them; `afd_bench` and `af_e2e` have no entry: nothing depends on them.
+# them; `af_e2e` has no entry: nothing depends on it.
 
 # --- foundation: no product knowledge
 # Layered TOML loading into the caller's validated settings type.
 af_config = { path = "crates/foundation/af_config" }
 # No-I/O primitives: ids, error codes and the error shell, limits, money, paging, clock.
 af_core = { path = "crates/foundation/af_core" }
+# The cgroup v2 file names and the freezer the runner and the in-VM agent share.
+af_cgroup = { path = "crates/foundation/af_cgroup" }
 # Envelope encryption, message authentication, entropy and secret types.
 af_crypto = { path = "crates/foundation/af_crypto" }
 # Bounds on untrusted input garde lacks: custom rules, a route-ceilinged `?limit`,
@@ -143,12 +158,17 @@ af_crypto = { path = "crates/foundation/af_crypto" }
 af_validate = { path = "crates/foundation/af_validate" }
 
 # --- protocol: the types both binaries speak
+# Checkpoint storage both binaries share: what a save reads out of a
+# workspace, and how a chunk is sealed and checked.
+af_chunk_store = { path = "crates/protocol/af_chunk_store" }
 # Model-window planning, compaction and checkpoints, over a store trait its
 # embedders implement; it holds no store.
 af_context = { path = "crates/protocol/af_context" }
 # The fleet Definition: configuration parsed once into the typed policy every
 # gate reads, and the setup proposal rules.
 af_fleet_runtime = { path = "crates/protocol/af_fleet_runtime" }
+# What the runner and the in-VM agent both speak, and nothing else of either.
+af_guest_wire = { path = "crates/protocol/af_guest_wire" }
 # The telemetry vocabulary, metric families and export machinery.
 af_observability = { path = "crates/protocol/af_observability" }
 # The OTLP transport both binaries build their pipelines through: the knobs,
@@ -175,12 +195,21 @@ af_secrets = { path = "crates/harness/af_secrets" }
 # --- runner: `agentsfleet-runner` and the crates only it links
 # The agent engine: one run's turn over guffbolt.
 afr_agent = { path = "crates/runner/afr_agent" }
-# The in-sandbox process and file executor and its socket protocol.
-afr_executor = { path = "crates/runner/afr_executor" }
+# The host's client for the in-VM agent: the seam the agent loop calls, the
+# redialling link, and the slot a run's agent is reached through.
+afr_guest_client = { path = "crates/runner/afr_guest_client" }
 # One run's memory, loaded and pushed through agentsfleetd.
 afr_memory = { path = "crates/runner/afr_memory" }
-# The sandbox engines: the interface every engine meets, and bubblewrap.
-afr_sandbox = { path = "crates/runner/afr_sandbox" }
+# The seam every sandbox engine meets: traits, facts, admission, warm slots.
+afr_engine = { path = "crates/runner/afr_engine" }
+# Building blocks an engine composes: a run's cgroup and its leaves; the
+# host's egress tables and links; and the toolbox and workspace images.
+afr_cgroup = { path = "crates/runner/afr_cgroup" }
+afr_firewall = { path = "crates/runner/afr_firewall" }
+afr_image = { path = "crates/runner/afr_image" }
+# The engine, which only the runner binary and the e2e crate name: our
+# Firecracker microVM engine.
+afr_engine_firecracker = { path = "crates/runner/afr_engine_firecracker" }
 # The trusted runner half: pool, renew, report, recovery, verbs, downlink.
 afr_supervisor = { path = "crates/runner/afr_supervisor" }
 # The runner's telemetry: the credential-free endpoint, the span budget and
@@ -189,6 +218,13 @@ afr_supervisor = { path = "crates/runner/afr_supervisor" }
 afr_telemetry = { path = "crates/runner/afr_telemetry" }
 # The tool catalog and the handlers adapting guffbolt's tools.
 afr_tools = { path = "crates/runner/afr_tools" }
+
+# --- guest: `agentsfleet-guest`, the in-VM agent, and the crates only it links
+# The agent: one host connection, its processes and its file calls.
+afg_agent = { path = "crates/guest/afg_agent" }
+# The agent as a microVM's first process: its admission, mounts, listener and
+# inner environment, and the `agentsfleet-guest` binary.
+afg_entry = { path = "crates/guest/afg_entry" }
 
 # --- daemon: `agentsfleetd` and the crates only it links
 # The priced-model catalogue and platform-default metadata.
@@ -282,7 +318,6 @@ afd_outbound = { path = "crates/daemon/afd_outbound" }
 afd_runner = { path = "crates/daemon/afd_runner" }
 # A fleet's create, read, change and delete, the workspace's model choices, and
 # a fleet chat's context checkpoint store.
-afd_setup = { path = "crates/daemon/afd_setup" }
 # One SSE connection's frames and the fan-in behind a workspace stream. Its own
 # crate rather than a module in `afd_api`: the frame shapes, the sequence
 # discipline and the concurrent-stream ceiling are decided with no router in
@@ -337,6 +372,9 @@ toml = { version = "1.2.2", default-features = false, features = ["parse", "serd
 serde_path_to_error = { version = "0.1.20", default-features = false }
 # Tagged answer enums retain numeric JSON map keys through Serde's buffered data.
 serde_with = { version = "3.25.0", default-features = false, features = ["std"] }
+# An enum's log spelling derived from the same snake_case serde writes, in
+# place of a hand-written match per enum.
+strum = { version = "0.28.0", default-features = false, features = ["derive"] }
 # The metric census is a tab-separated contract, and this is the crate that
 # reads one: delimiter, `#` comment lines, header-to-field mapping, unequal-row
 # detection and serde-typed deserialization are all its job rather than ours,
@@ -391,26 +429,24 @@ const_format = { version = "0.2.37", default-features = false }
 # container log, where escape sequences and terminal-width reflow are noise.
 clap = { version = "4.6.9", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
 
-# RustCrypto. Pure Rust with no C linkage, the workspace's posture, and the
-# AES-256-GCM construction every stored vault row was sealed with.
+# RustCrypto's AES-256-GCM, for the recovery bench alone: it measures the
+# pure-Rust implementation beside the AWS-LC one `af_crypto` seals with.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
-hmac = { version = "0.13.0", default-features = false }
-sha2 = { version = "0.11.1", default-features = false }
 # Lower-case hex, for the credential digests and minted token bodies every
 # stored class is built from. Already in the lock via sqlx; taken directly
 # because a hand-written `write!("{:02x}")` loop is a place for a leading zero
 # to go missing, and this workspace prefers a crate to a re-derivation.
 hex = { version = "0.4.3", default-features = false, features = ["std"] }
 
-# Constant-time comparison. RULE CTM: a byte-by-byte `==` over a secret leaks how
-# much of a guess was right through how long it took to reject.
-subtle = { version = "2.6.1", default-features = false }
 # No `derive`: `zeroize_derive` is the only crate in this graph still on syn 2,
 # and a duplicate syn fails `clippy::multiple_crate_versions`. Three hand-written
 # `Drop` impls are cheaper than a second proc-macro inside a crypto crate anyway.
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
-# The only system call this workspace's crypto makes.
-getrandom = { version = "0.4.3", default-features = false }
+# The checkpoint chunk compressor: pure Rust, so the native code stays
+# aws-lc-sys and boring-sys. Block format only: a chunk is sealed whole, and its
+# plaintext size rides the registration. `safe-decode` and `checked-decode`
+# because a `plain` deployment's chunk reaches the decoder unauthenticated.
+lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 
 # Version-7 identifier construction. ALREADY in the lock at this version via
 # moka, so this is a feature flag on a compiled crate rather than a new
@@ -420,7 +456,9 @@ getrandom = { version = "0.4.3", default-features = false }
 # Only `Builder::from_unix_timestamp_millis` is used: it takes the 48-bit
 # millisecond field and ten caller-supplied entropy bytes and sets the version
 # and variant nibbles. The entropy is still drawn by `af_crypto`, so the "one
-# system call" claim holds — nothing here asks uuid for randomness.
+# system call" claim holds — nothing here asks uuid for randomness. The builder
+# needs no feature: `v7` adds only `Uuid::now_v7`, which draws its own, so it is
+# off.
 #
 # The PARSE side stays hand-written in `af_core::id`, and that is not
 # duplication: `Uuid::parse_str` is case-INSENSITIVE and normalises, while this
@@ -434,7 +472,7 @@ url = { version = "2.5.9", default-features = false }
 # Return completed SQL sessions to the pool; detach cancelled task transactions.
 scopeguard = "1.2.0"
 
-uuid = { version = "1.29.3", default-features = false, features = ["v7", "std"] }
+uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 
 # Civil-calendar arithmetic, for the monthly budget window.
 #
@@ -507,7 +545,11 @@ object_store = { version = "0.14.2", default-features = false, features = ["aws"
 aws-sigv4 = "=1.6.6"
 aws-credential-types = "=1.3.1"
 
-# The ONE cryptographic backend this workspace links.
+# The ONE cryptographic backend this workspace links. `af_crypto` seals,
+# authenticates, digests, compares in constant time, verifies signatures and
+# draws random bytes through it, and every first-party crate above it calls
+# `af_crypto`. Two call AWS-LC directly: `af_core`, which `af_crypto` depends
+# on, and `guffbolt-ai`, which is published on its own.
 #
 # Was `ring`, chosen because a JWKS publishes raw big-endian `n` and `e` and
 # `ring::signature::RsaPublicKeyComponents` accepts exactly that, where rustls's
@@ -531,8 +573,8 @@ aws-credential-types = "=1.3.1"
 # signature (which takes `untrusted::Input`) — the verifier this workspace
 # actually calls, `RsaPublicKeyComponents::verify`, is ungated and already takes
 # `&[u8]`, so the feature bought nothing but a dependency. `ring-io` is needed by
-# ONE signing test and is declared on that crate's dev-dependency instead, where
-# it says who needs it.
+# ONE signer, the RS256 key a token-verifier suite publishes as a key set, and
+# is declared by `af_crypto`'s `test-util` feature, where it says who needs it.
 #
 # Both are aws-lc-rs DEFAULTS, so `default-features = false` is what makes the
 # question askable at all. Enabling them because a build failed — rather than
@@ -601,7 +643,7 @@ regex = { version = "1.13.2", default-features = false, features = ["std", "perf
 # The glob `find` and `grep` match a path against: ripgrep's matcher, not a
 # hand-written glob-to-regex translation.
 globset = { version = "0.4.20", default-features = false }
-# `find` and `grep` walk where the files are, the executor's disk or the
+# `find` and `grep` walk where the files are, the guest agent's disk or the
 # host's: ripgrep's walker, which skips what `.gitignore` names, and its line
 # searcher over its regex matcher, rather than a hand-written walk and scan.
 ignore = { version = "0.4.34", default-features = false }
@@ -667,25 +709,6 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 # existing call sites (`hub.rs`, `jwks/cache.rs`) depend on a stated feature
 # rather than on unification holding.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "macros"] }
-# Latency percentiles for the measurement lanes, and only for them.
-#
-# The lanes report a p95 and a p99 over every operation they issued, which is a
-# quantity nothing else in this workspace computes: the operator metrics are
-# counters, and the three `INVOKE_AGENT_*` instruments are OpenTelemetry
-# histograms whose buckets the collector owns. HdrHistogram is what latency
-# tooling standardised on for this — recording is constant-time into log-linear
-# buckets, so a run holding a million samples costs the same memory as one
-# holding a thousand and cannot be the reason a lane runs out of it.
-#
-# `default-features = false` drops `serialization` (the V2 wire codec, which
-# pulls flate2) and `sync`: a lane writes its OWN result shape as JSON, and each
-# lane records on one task. What is left is the recorder and the quantile query.
-#
-# The alternative considered was sorting a Vec of samples and indexing it, which
-# is exact rather than accurate-to-3-significant-figures. Rejected on Indy's
-# call: arithmetic we own is still arithmetic we maintain, and 0.1% on a p95
-# changes no decision this lane exists to inform.
-hdrhistogram = { version = "7.6.0", default-features = false }
 # The HTTP shell. axum is the router that matches paths and extracts
 # parameters for us — matching logic that is not ours to keep correct.
 #
@@ -992,19 +1015,15 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 # type (`af_core::json::strict_object_from_slice`).
 serde_ignored = { version = "0.1.14", default-features = false }
 # The runner's kernel surface, Linux only: safe system calls for process
-# groups, signals, `no_new_privs` and mounts; Landlock rulesets; a seccomp
-# program compiled to classic BPF in Rust, the library Firecracker ships.
+# groups, signals, namespaces and mounts.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "mount", "process", "thread"] }
-landlock = { version = "0.4.8", default-features = false }
-seccompiler = { version = "0.5.0", default-features = false }
-# The JSON-RPC 2.0 envelope the executor protocol rides — request, response,
+# The JSON-RPC 2.0 envelope the guest agent's link rides — request, response,
 # notification and error object — rather than a hand-written copy of the spec.
 jsonrpsee-types = { version = "0.26.2", default-features = false }
 # Scratch directories and atomically persisted files: the report spool and
 # every test that needs a real filesystem.
 tempfile = { version = "3.27.0", default-features = false }
-# The system-call numbers the sandbox's seccomp program refuses; rustix exposes
-# the calls, not their numbers.
+# The kernel's own numbers and the system calls rustix has no wrapper for.
 # tokio-quiche 0.23.0 and quiche 0.30.1 still cap this below 0.2.190; retain the published
 # transport. parking_lot 0.13 waits on the same cap: its parking_lot_core 0.10 needs 0.2.191.
 # gix 0.91 waits on it too: its gix-hashtable 0.19 takes parking_lot 0.13.
@@ -1022,17 +1041,28 @@ netlink-packet-netfilter = { version = "0.4.0", default-features = false }
 # binary cannot run it by accident; this gives it libtest's reporting and
 # filters anyway.
 libtest-mimic = { version = "0.8.2", default-features = false }
-# `std::io` adapters for the RustCrypto hashers, which dropped their own
-# `io::Write` in 0.11: the toolbox image is streamed through SHA-256 with
-# `io::copy` rather than a hand-written read loop.
-digest-io = { version = "0.1.0", default-features = false }
+# Random sequences of file changes, shrunk to the shortest that fails: a
+# save's walk of what was touched is proved to answer what its walk of every
+# entry does. `std` alone: no forked runner, no timeout thread.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # `/proc/<pid>/status`, parsed: the thread count and capability sets a sandbox
 # checks before it serves, without a hand-written field reader.
 procfs-core = { version = "0.18.0", default-features = false }
-# The executor's file calls: a directory handle that refuses any path leaving
+# The guest agent's file calls: a directory handle that refuses any path leaving
 # it, through `..` or a symbolic link, on every platform — capability-based
 # confinement from the Bytecode Alliance rather than a hand-written resolver.
 cap-std = { version = "4.0.3", default-features = false }
+# The guest agent's spool for a tree crossing in chunks: an anonymous file opened
+# through the workspace's own handle, on the workspace disk rather than a
+# tmpfs that would hold a whole repository in memory.
+cap-tempfile = { version = "4.0.3", default-features = false }
+# A tree crosses the guest agent's link as a tar stream: the reader and writer
+# every Rust archiver uses, rather than a hand-written header parser.
+tar = { version = "0.4.46", default-features = false }
+# A Firecracker guest's agent listens on vsock, the device its host dials
+# through the monitor's Unix socket; the async listener over the kernel's
+# `AF_VSOCK`, rather than hand-written socket calls.
+tokio-vsock = { version = "0.7.3", default-features = false }
 
 # The provider side of the agent harness: the types one model call reads and
 # writes, and the `Model` trait a provider implements. Its default build is

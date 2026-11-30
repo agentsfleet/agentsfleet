@@ -10,7 +10,7 @@
 //! defect this guards against: a deadline compared with a clock read before
 //! the wait.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -123,7 +123,6 @@ async fn hold_past_deadline(
 
 /// The write fence, proved on its own transaction behind the held lock.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_write_fence_refuses_a_run_lapsed_in_the_wait() {
     let held = held().await;
     let run = &held.issued.run_id;
@@ -163,7 +162,6 @@ async fn test_write_fence_refuses_a_run_lapsed_in_the_wait() {
 
 /// The tool-call records, posted behind the held lock.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_tool_call_records_refuse_a_run_lapsed_in_the_wait() {
     let held = held().await;
     let run = &held.issued.run_id;
@@ -199,7 +197,6 @@ async fn test_tool_call_records_refuse_a_run_lapsed_in_the_wait() {
 /// Two writers of one run still take turns: a tool-call post, which locks the run
 /// itself, waits for a renewal holding it and gives up at the login's lock bound.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_tool_record_post_still_waits_on_a_renewal() {
     let held = held().await;
     let run = &held.issued.run_id;

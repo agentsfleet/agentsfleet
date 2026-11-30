@@ -33,7 +33,6 @@ test-util = [
   "afd_turns/test-util",
   # The pointed admission a mixed-kind run suite places its own queued turn
   # with, beside a runtime run on the same host.
-  "afd_setup/test-util",
 ]
 
 # Each dependency is added by the module that uses it, for the reason
@@ -47,6 +46,8 @@ af_egress.workspace = true
 af_providers.workspace = true
 # Shared boundary validation for private checkpoint storage configuration.
 af_validate.workspace = true
+# The delta chain a commit resolves, the same overlay the runner's restore applies.
+af_chunk_store.workspace = true
 afd_vault.workspace = true
 # Native publication owns guarded HTTP, bounded workflow parsing and Git blobs.
 reqwest.workspace = true
@@ -64,8 +65,8 @@ af_context.workspace = true
 # A turn checkpoint's root holds the loop's `DriveState`, read through its
 # own type so the answers and steps proved here follow guffbolt's fields.
 guffbolt.workspace = true
-# The shared poll admits private setup through its production-domain owner.
-afd_setup.workspace = true
+# A fleet's trigger rows, which its run adds, lists and removes.
+afd_ingress.workspace = true
 # The thread a chat run reads its turns from is a trait object, so a read
 # that fails is tested with a failing implementation.
 async-trait.workspace = true
@@ -154,6 +155,8 @@ garde.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+# A person's change to a fleet, which a gated run's suite makes mid-run.
+afd_fleet_lifecycle.workspace = true
 # Scripted HTTP vendors observe the committed reservation before replying.
 axum = { workspace = true, features = ["json"] }
 # Parse SDK batch-delete XML and verify the local GitHub App exchange signature.

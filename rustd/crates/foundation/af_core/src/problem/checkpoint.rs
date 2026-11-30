@@ -34,3 +34,11 @@ pub(super) const LIMIT: Problem = Problem {
     hint: "The recovery point exceeds a declared limit. Reduce the working set before saving another checkpoint.",
     user_message: None,
 };
+
+pub(super) const UNCONFIGURED: Problem = Problem {
+    code: error_code::RUN_CHECKPOINT_UNCONFIGURED,
+    status: 409,
+    title: "Run checkpoint storage not configured",
+    hint: "This deployment configures no checkpoint storage, so a workspace cannot be saved. Set [checkpoint.storage] on the daemon; retrying changes nothing.",
+    user_message: None,
+};

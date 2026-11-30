@@ -44,21 +44,24 @@ pub(super) async fn room(owner: &mut TurnRunGuard<'_>, head: Option<&Uuid7>) -> 
     if pending.is_some() {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    let ready: i64 = sqlx::query_scalar(include_str!("sql/ready_count.sql"))
+    let mut ready: i64 = sqlx::query_scalar(include_str!("sql/ready_count.sql"))
         .bind(&owner.current.turn_id)
+        .bind(head)
         .fetch_one(&mut *owner.tx)
         .await
         .map_err(query("count retained ready turn generations"))?;
-    if ready >= super::READY_GENERATIONS {
+    // A chain a full manifest superseded is retired a generation at a time.
+    while ready >= super::READY_GENERATIONS {
         let retired: Option<Uuid7> = sqlx::query_scalar(include_str!("sql/retire_ready.sql"))
             .bind(&owner.current.turn_id)
             .bind(head)
             .fetch_optional(&mut *owner.tx)
             .await
             .map_err(query("retire an unpinned non-head turn generation"))?;
-        if retired.is_none() || ready > super::READY_GENERATIONS {
+        if retired.is_none() {
             return Err(TurnCheckpointRefusal::Limit.into());
         }
+        ready -= 1;
     }
     owner.fresh().await?;
     Ok(())
@@ -68,8 +71,8 @@ pub(super) async fn create(
     runs: &Runs,
     owner: &mut TurnRunGuard<'_>,
     input: &TurnCheckpointBegin,
-    operation: &Uuid7,
-    digest: &str,
+    (operation, digest): (&Uuid7, &str),
+    cipher: af_wire::durable_task::CheckpointCipher,
 ) -> Result<Uuid7> {
     let expected = input.expected_head.as_ref().map(guard::id).transpose()?;
     let (_head, generation): (Option<Uuid7>, i64) =
@@ -86,7 +89,8 @@ pub(super) async fn create(
     let pages = std::iter::repeat_with(|| runs.entropy().uuid7(now))
         .take(usize::try_from(input.page_count).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    insert(owner, input, &id, generation, expected.as_ref(), &pages).await?;
+    let head = (generation, expected.as_ref());
+    insert(owner, input, &id, head, &pages, cipher.into()).await?;
     sqlx::query(super::RECEIPT_INSERT)
         .bind(super::receipt_scope(
             &owner.current.workspace_id,
@@ -111,14 +115,18 @@ async fn insert(
     owner: &mut TurnRunGuard<'_>,
     input: &TurnCheckpointBegin,
     id: &Uuid7,
-    generation: i64,
-    expected: Option<&Uuid7>,
+    (generation, expected): (i64, Option<&Uuid7>),
     pages: &[Uuid7],
+    cipher: &'static str,
 ) -> Result<()> {
-    let toolbox = match &input.workspace {
-        TurnWorkspace::ApiOnly => None,
-        TurnWorkspace::Files { toolbox_digest } => Some(toolbox_digest),
+    let (toolbox, sandbox) = match &input.workspace {
+        TurnWorkspace::ApiOnly => (None, None),
+        TurnWorkspace::Files {
+            toolbox_digest,
+            sandbox,
+        } => (Some(toolbox_digest), Some(sandbox)),
     };
+    let (engine, guest_agent) = crate::durable_task::checkpoint::sandbox::columns(sandbox);
     sqlx::query(include_str!("sql/plan_insert.sql"))
         .bind(id)
         .bind(&owner.current.turn_id)
@@ -134,14 +142,15 @@ async fn insert(
         )
         .bind(toolbox)
         .bind(pages)
-        .bind(
-            i64::try_from(input.upload_budget_bytes)
-                .map_err(|_overflow| TurnCheckpointRefusal::Limit)?,
-        )
+        .bind(i64::try_from(input.new_bytes).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .bind(i64::try_from(input.logical_bytes).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .bind(i32::try_from(input.entry_count).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .bind(&input.history_digest)
         .bind(owner.limits.transfer_seconds())
+        .bind(cipher)
+        .bind(input.parent.as_ref().map(guard::id).transpose()?)
+        .bind(engine)
+        .bind(guest_agent)
         .execute(&mut *owner.tx)
         .await
         .map_err(query("persist complete turn capture plan"))?;

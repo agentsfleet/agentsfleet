@@ -1,8 +1,8 @@
 //! A fleet's steer to a busy fleet waits for its own run, and a
 //! chain of fleets steering each other has no limit.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -80,7 +80,6 @@ async fn folded_by(scene: &Scenario, live: &Assigned) -> (Value, Vec<(String, i6
 /// same conversation is folded into that run, and a fleet's steer is not: it
 /// is held as its own event once the run reports.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_runs_as_its_own_run_on_a_busy_target() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -170,7 +169,6 @@ async fn pass_it_on(
 /// A. Every steer is admitted, and each event reads the line naming its
 /// sender.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_chain_has_no_limit_and_the_receiver_answers() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

@@ -10,7 +10,7 @@ mod render;
 pub(crate) mod triggers;
 
 use crate::auth::{Owned, PersonIdentity};
-use afd_setup::Access;
+use afd_fleet_lifecycle::Access;
 
 fn access<'a>(owned: &'a Owned, person: &'a PersonIdentity) -> Access<'a> {
     Access {

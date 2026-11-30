@@ -21,6 +21,8 @@ impl Archive {
         let plan = CheckpointPlan {
             checkpoint_id: id.clone(),
             generation: u64::try_from(self.plans.len())? + 1,
+            parent: None,
+            chain: Vec::new(),
             base_id: if input.mode == CheckpointMode::RetainBase {
                 Some(id.clone())
             } else {
@@ -35,6 +37,7 @@ impl Archive {
             .to_owned(),
             format_version: input.format_version,
             toolbox_digest: input.toolbox_digest,
+            sandbox: input.sandbox,
             page_ids: pages,
             base_page_ids: base.map_or_else(Vec::new, |base| base.page_ids.clone()),
             base_manifest_root: base.and_then(|base| base.manifest_root.clone()),

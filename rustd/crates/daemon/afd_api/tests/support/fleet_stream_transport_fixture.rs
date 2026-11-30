@@ -246,7 +246,7 @@ pub(super) fn completion(turn_id: &str) -> Value {
             cost_nanos: None,
         }),
         final_reply: None,
-        fleet_status: afd_fleet_lifecycle::FleetStatus::Active.as_str().into(),
+        fleet_status: afd_state::FleetStatus::Active.as_str().into(),
         pending_approvals: 0,
         counters: Some(FleetCounters {
             events_processed: 3,

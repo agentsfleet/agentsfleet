@@ -9,7 +9,6 @@ const ROWS: usize = 4096;
 const LIST: &str = afd_admin::test_util::MODEL_PAGE_QUERY;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn first_and_deep_pages_seek_the_identity_index_under_generic_plans() {
     super::isolated::run(async |lane| {
         let original = lane.file_model().await;

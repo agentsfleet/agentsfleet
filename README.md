@@ -21,6 +21,8 @@
 
 **[agentsfleet](https://agentsfleet.net)** is an open-source runtime for agents that do recurring jobs. Each fleet has a model, tools, pinned memory, triggers, schedules, and the access a person approved for it. Events or messages wake the fleet; runners investigate with its permitted tools and save the results.
 
+Each run's tools run inside their own [Firecracker microVM](docs/architecture/runner_execution.md#sandbox-engines) (a minimal virtual machine), started by the runner and served by `agentsfleet-guest`.
+
 - **Controlled access** — tools and network rules determine which actions a fleet can perform.
 - **Durable results** — event history records requests, outcomes, and reports; live activity shows work in progress.
 - **Model choice** — use the platform model or an account model configured with your own provider key.
@@ -56,7 +58,7 @@ See the [CLI install guide](https://docs.agentsfleet.net/cli/install) for instal
 
 | Directory | What |
 |---|---|
-| `rustd/` | Rust workspace in five layer folders under `crates/`: `foundation/` and `protocol/` (shared `af_*` crates), `harness/` (the shared model, secret and egress crates), `runner/` (the `agentsfleet-runner` execution daemon, `afr_*` crates) and `daemon/` (the `agentsfleetd` control plane, `afd_*` crates); beside them, `guffbolt/`, the standalone agent harness. |
+| `rustd/` | Rust workspace in layer folders under `crates/`: `foundation/` and `protocol/` (shared `af_*` crates), `harness/` (the shared model, secret and egress crates), `runner/` (the `agentsfleet-runner` execution daemon, `afr_*` crates), `guest/` (`agentsfleet-guest`, the agent inside each microVM, `afg_*` crates), `daemon/` (the `agentsfleetd` control plane, `afd_*` crates) and `e2e/` (test-only); beside them, `guffbolt/`, the standalone agent harness. |
 | `ui/packages/app/` | Dashboard — Next.js, Clerk auth |
 | `ui/packages/website/` | Marketing site — [agentsfleet.net](https://agentsfleet.net) |
 | `ui/packages/design-system/` | Shared UI components |
@@ -112,8 +114,8 @@ for startup, status, ownership and teardown.
 
 ```bash
 make lint-all
-make test-unit-all
-make test-integration-rustd   # needs Docker: live Postgres + NATS
+make test-unit
+make test-integration   # needs Docker: live Postgres + NATS
 make acceptance              # Linux + privileged Docker; a PR labelled "acceptance" runs it in CI
 ```
 

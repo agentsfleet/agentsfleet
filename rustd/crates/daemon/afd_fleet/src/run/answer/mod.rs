@@ -48,6 +48,8 @@ pub(super) struct Context<'a> {
     pub(super) finished_calls: Vec<af_wire::run::EarlierCall<'static>>,
     pub(super) expires_at: jiff::Timestamp,
     pub(super) unfinished_tasks: Vec<af_wire::durable_task::DurableTaskInputCandidate>,
+    /// Whether this replica resumes a dead run's ordinary turn from its save.
+    pub(super) resume_from_checkpoint: bool,
 }
 
 /// Assemble the issued payload while its policy still borrows the admitted work.
@@ -77,7 +79,8 @@ pub(super) fn payload<'a>(
         policy,
         history: context.history,
         finished_calls: context.finished_calls,
-        resume_hold: acquired.resume_hold,
+        resume_park: acquired.resume_park,
+        resume_from_checkpoint: context.resume_from_checkpoint,
         decision: context.decision,
         durable_task: context.task,
         unfinished_tasks: context.unfinished_tasks,

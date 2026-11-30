@@ -26,7 +26,6 @@ const SEED_DELIVERIES: &str = "INSERT INTO thread.deliveries (id, fleet_id, work
           FROM fleet.fleets) f ON f.lane = n % (SELECT count(*) FROM fleet.fleets)";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn claim_reads_the_open_lane_index() {
     let ledger = Ledger::create().await;
     for _ in 0..LANES {

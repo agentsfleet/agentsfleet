@@ -14,7 +14,9 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
 use crate::error::{self, Result};
-use crate::{FleetStatus, Fleets, sql};
+use afd_state::FleetStatus;
+
+use crate::{Fleets, sql};
 
 /// The context a failed page walk reports under.
 const CONTEXT_PAGE: &str = "list workspace fleets";

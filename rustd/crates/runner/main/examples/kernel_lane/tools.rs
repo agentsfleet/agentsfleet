@@ -1,17 +1,17 @@
-//! The sandbox-side tools in a real sandbox: each trial calls the tool a
+//! The sandbox-side tools in a real microVM: each trial calls the tool a
 //! run's model calls, built as the runner builds a run's tools, over the
-//! executor bubblewrap serves.
+//! guest's agent.
 
-use afr_executor::{Executor, ExecutorSlot};
-use afr_sandbox::{Engine, Limits, SandboxRequest};
+use afr_engine::Engine as _;
+use afr_guest_client::{AgentSlot, GuestAgent};
 use afr_tools::catalog::SHELL;
 use afr_tools::{Backends, Run, ToolContext, ToolErrorCode};
 use guffbolt::{CallRef, ToolOutput};
 use libtest_mimic::Failed;
 use serde_json::{Value, json};
 
-use crate::lane::Lane;
-use crate::run::{REACH_OUT, UNREACHABLE, expect, runtime};
+use crate::lane::{Lane, id_of, isolated};
+use crate::run::{REACH_OUT, UNREACHABLE, expect, runtime, within};
 
 /// A command that prints and then fails.
 const EXIT_THREE: &str = "echo hi; exit 3";
@@ -28,9 +28,6 @@ const SLEEPERS_LEFT: &str = "for _ in 1 2 3 4 5 6 7 8 9 10; do \
      [ \"$n\" = 0 ] && break; sleep 0.2; done; echo \"$n\"";
 /// What that count reads when the whole group is gone.
 const NONE_LEFT: &str = "0";
-/// Prints the status of a process the shell started, capabilities included.
-const OWN_STATUS: &str = "cat /proc/self/status";
-
 /// `outputs` as exactly `N` answers.
 pub(crate) fn answers<const N: usize>(outputs: &[ToolOutput]) -> Result<&[ToolOutput; N], Failed> {
     outputs
@@ -44,16 +41,16 @@ pub(crate) fn shell(command: &str, timeout_ms: Option<u64>) -> Value {
 }
 
 /// Calls `name` with `arguments` at step `step`, the tool built as a run
-/// builds it over the sandbox `executor` serves, and lent the call the way
+/// builds it over the sandbox `agent` serves, and lent the call the way
 /// the router lends a sandbox-side one.
 pub(crate) async fn called(
-    executor: &dyn Executor,
+    agent: &dyn GuestAgent,
     run: &Run<'_>,
     step: u64,
     name: &str,
     arguments: &Value,
 ) -> Result<ToolOutput, Failed> {
-    let slot = ExecutorSlot::ready(executor);
+    let slot = AgentSlot::ready(agent);
     let backends = Backends::new(run, &slot, None);
     let tools = backends.tools(&[name])?;
     let tool = tools.tool(name).ok_or("the run builds it")?;
@@ -63,7 +60,7 @@ pub(crate) async fn called(
         call_id: format!("call-{step}"),
     };
     let context = ToolContext {
-        executor: Some(executor),
+        agent: Some(agent),
         run,
         call_ref: &call_ref,
     };
@@ -78,17 +75,20 @@ pub(crate) fn shell_calls(
     calls: &[Value],
 ) -> Result<Vec<ToolOutput>, Failed> {
     runtime().block_on(async {
-        let engine = lane.engine();
-        let request = SandboxRequest::new(run_id, Limits::default());
+        let engine = lane.microvms()?;
+        let id = id_of(run_id);
+        let request = isolated(&engine, &id)?;
         let sandbox = engine.prepare(request).await?;
-        let run = Run::default();
-        let mut outputs = Vec::with_capacity(calls.len());
-        for (step, arguments) in (1_u64..).zip(calls) {
-            let executor = sandbox.executor();
-            outputs.push(called(executor, &run, step, SHELL.name(), arguments).await?);
-        }
-        sandbox.destroy().await?;
-        Ok(outputs)
+        within(sandbox, async |sandbox| {
+            let run = Run::default();
+            let mut outputs = Vec::with_capacity(calls.len());
+            for (step, arguments) in (1_u64..).zip(calls) {
+                let agent = sandbox.agent();
+                outputs.push(called(agent, &run, step, SHELL.name(), arguments).await?);
+            }
+            Ok(outputs)
+        })
+        .await
     })
 }
 
@@ -125,12 +125,11 @@ pub(crate) fn shell_timeout(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// A process `shell` starts holds no capability and cannot leave loopback.
+/// A process `shell` starts cannot leave loopback.
 pub(crate) fn shell_inherits_sandbox(lane: &Lane) -> Result<(), Failed> {
-    let calls = [shell(OWN_STATUS, None), shell(REACH_OUT, None)];
+    let calls = [shell(REACH_OUT, None)];
     let outputs = shell_calls(lane, "shell-confined", &calls)?;
-    let [status, reach] = answers(&outputs)?;
-    afr_sandbox::capabilities_dropped(&status.text)?;
+    let [reach] = answers(&outputs)?;
     expect(
         reach.text.contains(UNREACHABLE),
         format!("no route out, got {:?}", reach.text),
@@ -143,7 +142,7 @@ python3 -I - <<'PY'
 import json, os, shutil, subprocess, tempfile
 from pathlib import Path
 
-assert os.statvfs('/').f_flag & os.ST_RDONLY
+assert os.statvfs('/usr').f_flag & os.ST_RDONLY
 ENV = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
 ENV.update(GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0',
            GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',

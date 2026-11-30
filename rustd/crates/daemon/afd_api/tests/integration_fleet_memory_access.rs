@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use self::harness::{Fleet, json_body, send};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_memory_access_route_needs_fleet_write() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

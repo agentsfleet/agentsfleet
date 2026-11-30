@@ -1,14 +1,14 @@
 //! The sandbox's kernel lane: every proof that needs a real Linux kernel,
-//! root, bubblewrap and the toolbox image.
+//! root, a usable KVM device and the toolbox image. It prints what may differ
+//! on Firecracker, holds it to `afr_engine`'s conformance suite, then runs the
+//! engine's own trials — boot, confinement, exhaustion, egress, the tools and
+//! the supervisor on a real microVM — and the toolbox's, each reported under
+//! its kind.
 //!
 //! `make test-runner-kernel` runs it; `cargo test` only builds it, so it never
 //! runs by accident and never rots. It refuses to start — exit 1, every missing
 //! prerequisite named — rather than skip: a lane that skips silently is a lane
 //! that passed without proving anything.
-//!
-//! The same binary is the sandbox's entry: started as `kernel_lane sandbox`
-//! inside bubblewrap, it hardens itself and serves the executor, exactly as
-//! `agentsfleet-runner sandbox` does.
 #![expect(
     clippy::print_stderr,
     reason = "the kernel lane is an operator-run example; its refusals are terminal output"
@@ -36,7 +36,7 @@ mod egress_closed;
 #[cfg(target_os = "linux")]
 mod egress_owned;
 #[cfg(target_os = "linux")]
-mod egress_reallow;
+mod egress_refill;
 #[cfg(target_os = "linux")]
 mod exhaustion;
 #[cfg(target_os = "linux")]
@@ -46,23 +46,29 @@ mod files;
 #[cfg(target_os = "linux")]
 mod filesystems;
 #[cfg(target_os = "linux")]
+mod firecracker;
+#[cfg(target_os = "linux")]
+mod firecracker_walls;
+#[cfg(target_os = "linux")]
 mod forked_kill;
 #[cfg(target_os = "linux")]
 mod git;
 #[cfg(target_os = "linux")]
-mod hold;
-#[cfg(target_os = "linux")]
-mod kill;
-#[cfg(target_os = "linux")]
 mod lane;
 #[cfg(target_os = "linux")]
-mod link;
+mod microvm_pool;
+#[cfg(target_os = "linux")]
+mod quiesce_mapping;
+#[cfg(target_os = "linux")]
+mod quiesce_pause;
+#[cfg(target_os = "linux")]
+mod quiesce_tracked;
 #[cfg(target_os = "linux")]
 mod release;
 #[cfg(target_os = "linux")]
 mod run;
 #[cfg(target_os = "linux")]
-mod shared_memory;
+mod snapshot_keys;
 #[cfg(target_os = "linux")]
 mod supervisor;
 #[cfg(target_os = "linux")]
@@ -78,46 +84,44 @@ mod supervisor_trials;
 #[cfg(target_os = "linux")]
 mod toolbox;
 #[cfg(target_os = "linux")]
-mod toolbox_size;
+mod toolbox_trials;
 #[cfg(target_os = "linux")]
 mod tools;
 #[cfg(target_os = "linux")]
 mod trials;
 #[cfg(target_os = "linux")]
 mod verify;
-#[cfg(target_os = "linux")]
-use af_egress::testing::upstream;
 
 use std::process::ExitCode;
 
-/// The sub-command that hardens and serves inside the sandbox.
-const SANDBOX: &str = afr_sandbox::bubblewrap::SANDBOX_SUBCOMMAND;
-
+#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    let sub = std::env::args().nth(1);
-    if sub.as_deref() == Some(SANDBOX) {
-        return serve();
-    }
-    lane()
-}
-
-#[cfg(target_os = "linux")]
-fn serve() -> ExitCode {
-    lane::serve()
-}
-
-#[cfg(target_os = "linux")]
-fn lane() -> ExitCode {
+    install_logs();
     lane::main()
 }
 
-#[cfg(not(target_os = "linux"))]
-fn serve() -> ExitCode {
-    lane()
+/// Writes every record to stderr through the runner's own filter, at the
+/// level `AGENTSFLEET_LOG_LEVEL` names and info when unset, so a failing
+/// trial's output carries what its engine logged: each microVM's console
+/// line (`sandbox_console`) among it.
+#[cfg(target_os = "linux")]
+fn install_logs() {
+    use tracing_subscriber::Layer as _;
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::util::SubscriberInitExt as _;
+
+    let level = af_core::env::log_level(
+        &af_core::env::ProcessEnv,
+        tracing::level_filters::LevelFilter::INFO,
+    );
+    let records = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_filter(af_providers::settings::log_filter(level));
+    tracing_subscriber::registry().with(records).init();
 }
 
 #[cfg(not(target_os = "linux"))]
-fn lane() -> ExitCode {
+fn main() -> ExitCode {
     eprintln!(
         "the sandbox's kernel lane needs Linux; run `make test-runner-kernel` on a Linux host"
     );

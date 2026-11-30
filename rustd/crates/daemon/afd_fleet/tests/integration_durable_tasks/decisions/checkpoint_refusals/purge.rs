@@ -28,7 +28,6 @@ const EVENT_DEFERRED: &str = "dt_storage_purge_deferred";
 // live Postgres and real SDK deletes to the private HTTPS fixture, purge custody seeded
 // in its real table.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_foreign_bucket_purge_waits_and_a_deleted_workspaces_purge_still_completes() {
     exercise(purges).await;
 }
@@ -49,7 +48,7 @@ async fn purges(case: &Case) {
         None,
         &"0".repeat(40),
     );
-    request.upload_budget_bytes = 64;
+    request.new_bytes = 64;
     let plan = planned(&tasks, case, request).await;
     tasks
         .register_checkpoint_objects(
@@ -112,11 +111,10 @@ async fn purges(case: &Case) {
 /// Seeds one due purge, as an object's deletion records it.
 async fn seed(case: &Case, object: &Uuid7, workspace: &Uuid7, bucket: &str) {
     sqlx::query(
-        "INSERT INTO runner.checkpoint_purges (checkpoint_object_id, workspace_id, checkpoint_identity_key_id, bucket_reference, next_attempt_at, created_at, updated_at) VALUES ($1, $2, $3, $4, now() - interval '1 minute', now(), now())",
+        "INSERT INTO runner.checkpoint_purges (checkpoint_object_id, workspace_id, bucket_reference, next_attempt_at, created_at, updated_at) VALUES ($1, $2, $3, now() - interval '1 minute', now(), now())",
     )
     .bind(object)
     .bind(workspace)
-    .bind(mint_id())
     .bind(bucket)
     .execute(&mut *connection(case).await)
     .await

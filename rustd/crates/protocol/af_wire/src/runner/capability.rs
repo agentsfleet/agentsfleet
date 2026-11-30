@@ -5,21 +5,14 @@ use std::borrow::Cow;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-use af_validate::TEXT_MAX_CHARS;
+use super::{Isolation, Kvm, SandboxEngine};
 
 /// What this host can actually enforce.
 //
-// Probed at startup and refreshed per beat. Each field is one enforcement
-// mechanism a degraded reason can name.
-///
-// The flags stay separate booleans rather than collapsing into a bitset or an
-// enum: each names a distinct mechanism a degraded reason quotes back to an
-// operator, and the shape is the peer's, not this crate's to choose.
+// Probed at startup and refreshed per beat. The engine fields say what builds
+// the sandboxes and the wall it puts around them, and the daemon asks a host
+// for no mechanism by name.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "wire shape fixed by the peer; each flag is a separately reported mechanism"
-)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CapabilityReport<'a> {
@@ -31,24 +24,22 @@ pub struct CapabilityReport<'a> {
     #[serde(borrow, default)]
     #[garde(inner(length(bytes, min = 64, max = 64)))]
     pub build_id: Option<Cow<'a, str>>,
-    /// Filesystem isolation is available.
+    /// The engine that builds this runner's sandboxes.
     #[garde(skip)]
-    pub landlock: bool,
-    /// System-call filtering is available.
+    pub engine: SandboxEngine,
+    /// The wall that engine puts between a sandbox's code and the host.
     #[garde(skip)]
-    pub seccomp: bool,
-    /// Controllers present in the delegated cgroup's subtree control.
-    // Past the text ceiling, or empty, the whole report reads as "nothing
-    // reported this beat".
-    #[serde(borrow)]
-    #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS)))]
-    pub cgroup_controllers: Vec<Cow<'a, str>>,
-    /// The sandbox launcher is available.
+    pub isolation: Isolation,
+    /// What the host's virtualization device offers.
     #[garde(skip)]
-    pub bubblewrap: bool,
-    /// Whether the operating system can restrict outgoing network access to allowed hosts.
-    #[garde(skip)]
-    pub egress_enforcement: bool,
+    pub kvm: Kvm,
+    /// How many sandboxes the host's memory holds at once; absent where the
+    /// engine reserves no memory per sandbox.
+    // At least one; at most the Postgres `INTEGER` a count is stored in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 2_147_483_647_u32))]
+    #[garde(inner(range(min = 1, max = i32::MAX.unsigned_abs())))]
+    pub sandboxes_max: Option<u32>,
 }
 
 /// What the host offers its runs, as one beat read it. A fact the host could

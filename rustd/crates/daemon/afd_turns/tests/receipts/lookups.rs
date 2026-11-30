@@ -10,7 +10,6 @@ use super::{Fallible, lane::Lane, queue::over_lane};
 /// The run path's two lookups key on the fleet and the row id: another
 /// fleet's id answers nothing, and a second delivery stamps nothing.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn destination_lookup_is_scoped_to_the_turn_and_fleet() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -46,7 +45,6 @@ async fn destination_lookup_is_scoped_to_the_turn_and_fleet() -> Fallible {
 /// A continuation that inherits names the earlier event by its id, and the
 /// row it writes copies that event's destination in the same statement.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_inherited_destination_is_copied_from_the_named_row() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;

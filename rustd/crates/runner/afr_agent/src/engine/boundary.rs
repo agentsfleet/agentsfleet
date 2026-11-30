@@ -31,6 +31,10 @@ pub struct RecoverySnapshot {
     pub state: RecoveryState,
     /// Admission transferred to the supervisor along with the private state.
     pub file_permit: Option<FileRecoveryPermit>,
+    /// A boundary save the run can do without: each daemon call is sent
+    /// once, and the next boundary is its retry. False for a save the run's
+    /// end waits on (its question's) and for a task's, which keep their retries.
+    pub optional: bool,
 }
 
 /// The committed identity retains the publication family's compatibility facts.
@@ -69,18 +73,24 @@ pub enum RecoverySkip {
     BusyChildren,
     /// A process session is open or reserved.
     BusySessions,
-    /// An executor file job outlived its caller or has not finished.
-    BusyExecutor,
+    /// A guest agent file job outlived its caller or has not finished.
+    BusyAgent,
     /// A frozen tenant process remains.
     BusyProcesses,
     /// Other checkpoint or restore work is using the runner's file capacity.
     BusyStorage,
+    /// The run's previous save is still publishing: one publication runs
+    /// per owner, and this boundary never paused.
+    BusyPublication,
     /// The matching workspace is not ready.
     WorkspaceBuilding,
     /// No capture owner or storage is available.
     Unavailable,
     /// Private state or files exceed a declared bound.
     Limit,
+    /// The deployment configures no checkpoint storage, so no later boundary
+    /// of the run can save its workspace either.
+    Unconfigured,
 }
 
 /// Only a committed receipt may advance the root's recovery generation.
@@ -88,8 +98,53 @@ pub enum RecoverySkip {
 pub enum RecoverySave {
     /// Native publication and cleanup both completed.
     Committed(Box<RecoveryReceipt>),
+    /// The run resumed at the quiesce; the save publishes on, and its receipt
+    /// follows.
+    Publishing(Publication),
     /// No new generation was acknowledged.
     Skipped(RecoverySkip),
+}
+
+/// What a save that resumed its run sends once its publication ends: a
+/// committed receipt, a skip, or the failure that ended it.
+pub type Published = Result<RecoverySave>;
+
+/// A save publishing after its run resumed. The run reads the receipt at its
+/// next boundary or its end, never sooner, so no model call waits on it.
+#[derive(Debug)]
+pub struct Publication {
+    receipt: tokio::sync::oneshot::Receiver<Published>,
+}
+
+impl Publication {
+    /// A publication, and the sender its owner delivers the receipt through.
+    #[must_use]
+    pub fn channel() -> (tokio::sync::oneshot::Sender<Published>, Self) {
+        let (send, receipt) = tokio::sync::oneshot::channel();
+        (send, Self { receipt })
+    }
+
+    /// The receipt once publication has ended, or `None` while it runs.
+    pub(crate) fn try_settled(&mut self) -> Option<Published> {
+        match self.receipt.try_recv() {
+            Ok(published) => Some(published),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => Some(Err(lost())),
+        }
+    }
+
+    /// The receipt, waiting for publication to end.
+    ///
+    /// # Errors
+    /// The publication failed, or its owner went before it answered.
+    pub async fn settled(self) -> Published {
+        self.receipt.await.unwrap_or_else(|_closed| Err(lost()))
+    }
+}
+
+/// The owner went before it said how its publication ended.
+fn lost() -> crate::Error {
+    crate::error::recovery_invalid("the checkpoint publication ended without a receipt")
 }
 
 /// Owned by the supervisor outside the lifetime of the agent future.
@@ -116,6 +171,10 @@ pub trait RecoveryBoundarySink: Send + Sync + std::fmt::Debug {
     /// # Errors
     /// Cleanup could not permit continuation; ordinary unavailable captures return a skip.
     async fn save(&self, snapshot: RecoverySnapshot) -> Result<RecoverySave>;
+
+    /// Told how long the run just waited on a save, so the run's summary
+    /// counts that time apart from the model's.
+    fn spent(&self, _saving: std::time::Duration) {}
 }
 
 /// Correlation witness retained while the capture owner owns the private bytes.
