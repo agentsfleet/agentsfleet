@@ -109,7 +109,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/foundation/af_core/tests/{error_code.rs,problem/statuses.rs}` | EDIT | the new code's registry and status rows |
 | `rustd/crates/foundation/af_core/src/error_code/**` | EDIT | the cordon or drain refusal code, its `REGISTRY` row and `problem/` entry |
 | `cli/src/commands/platform/runners.ts`, `cli/src/commands/platform/runner-vocabulary.ts`, `cli/src/program/tree/platform-runners.command.ts` | EDIT | `uncordon` and `undrain` commands |
-| `cli/src/commands/fleet/steer.ts`, `cli/src/commands/fleet/steer-turns.ts` | EDIT | the queued notice when no runner can take the turn |
+| `cli/src/commands/fleet/steer.ts`, `cli/test/fleet-steer-fold.integration.test.ts` | EDIT | the wait for a reply names its turn |
 | `docs/architecture/runner_fleet.md` | EDIT | the new actions and the waiting refused runner |
 | `playbooks/operations/runner_onboarding/001_playbook.md` | EDIT | a test runner runs on-demand, not spot |
 | `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
@@ -193,12 +193,12 @@ The daemon tells a paused host from a stopped one. The connection and heartbeat 
 - **Dimension 7.2** — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation is refused as `Revoked` (`UZ-RUN-009`), and after deletion the credential is unknown.
 - **Dimension 7.3** — DONE — the gateway tells the runner to retry only when paused → Test `a_paused_runner_retries_and_a_revoked_one_stops` (unit): `Paused` is retryable with reason `paused`; `Revoked` is not.
 
-### §8 — `fleet steer` says when no runner can take the turn
+### §8 — `fleet steer` says what it is waiting for
 
-After the message is accepted, the CLI waits for the reply as today; when no eligible runner is online it prints that the message is queued and no runner can take it yet, and exits 0 with the turn id, instead of waiting silently. **Implementation default:** the daemon's message response carries whether an eligible runner is online, because the CLI cannot see runners without `runner:read`.
+After the daemon accepts a message, the CLI waits for the reply under a progress label naming the turn ("Waiting for a runner to answer turn …"), shown on a terminal in text mode and cleared before the reply prints (`cli/src/commands/fleet/steer.ts`). JSON output and scripts are unchanged. **Implementation default:** no daemon field reporting runner eligibility, because computing it outside the scheduler would duplicate its placement rules (status, liveness window, labels, ownership) and could disagree with them; the person sees what the turn waits for, and the turn runs when a runner can take it.
 
-- **Dimension 8.1** — no runner online gives a queued notice → Test `steer_reports_a_queued_turn_when_no_runner_is_online` (unit): a response with no eligible runner prints the queued notice and exits 0.
-- **Dimension 8.2** — the turn runs when a runner returns → Test `a_queued_turn_runs_when_a_runner_returns` (integration): a message accepted with no runner online is processed once a runner connects.
+- **Dimension 8.1** — DONE — the wait names its turn → Test `steer_reports_a_queued_turn_when_no_runner_is_online` (unit): a started send waits under exactly one progress label, `Waiting for a runner to answer turn <TURN_ID>` (`cli/test/fleet-steer-fold.integration.test.ts`).
+- **Dimension 8.2** — DONE — a turn queued while no runner can take it runs when one returns → Test `manual: Nov 30 runner outage` (manual): with runner A cordoned and runner B reclaimed, `stubborn-mule`'s messages accepted at 16:39:15, 16:43:36 and 16:44:28 UTC each answered HTTP 200 and stayed `received`; all three ran on A and read `processed` once A was restored at 16:52 UTC (`agentsfleet fleet turns 01a22d32-74c0-7983-848c-5611cabbf823`).
 
 ## Interfaces
 
@@ -210,7 +210,7 @@ The GitHub grant scope, as a fleet requests it and a grant stores it:
 
 The durable-task target `ExistingPr` keeps `repository`, `repository_id`, `number`, `branch`, `base`, `head`, `tree` and `url`, and loses `workflows`. The model-facing `task_start` target `{kind: "existing_pr", repository, number}` is unchanged.
 
-`PATCH /v1/admin/runners/{runner_id}` accepts `{"action": "uncordon"}` and `{"action": "undrain"}`. The CLI adds `agentsfleet platform runners uncordon <RUNNER_ID>` and `agentsfleet platform runners undrain <RUNNER_ID>`.
+`PATCH /v1/admin/runners/{runner_id}` accepts `{"action": "uncordon"}` and `{"action": "undrain"}`. A cordoned, draining or drained runner's connection is refused with `UZ-RUN-035` (retryable); a revoked one keeps `UZ-RUN-009`. A durable task's saved check is `{id, name, app, status, conclusion}`, one check run from any app. The CLI adds `agentsfleet platform runners uncordon <RUNNER_ID>` and `agentsfleet platform runners undrain <RUNNER_ID>`.
 
 ## Failure Modes
 
@@ -223,7 +223,7 @@ The durable-task target `ExistingPr` keeps `repository`, `repository_id`, `numbe
 | Installation lacks workflows write | failure | the App or installation was not updated | the write mint fails naming the permission; no push | `write_reach_is_asked_for_where_the_installation_lacks_it` |
 | Runner cordoned by an operator | failure | `cordon` while the runner holds a token | runner stays up, takes no runs, resumes on `uncordon` | `a_cordoned_runner_waits_and_resumes_on_uncordon` |
 | Uncordon on a revoked runner | failure | operator runs `uncordon` after `revoke` | no change, no history row | `uncordon_leaves_a_revoked_or_active_runner_unchanged` |
-| No runner online for a message | capacity | every eligible runner offline or cordoned | CLI prints the queued notice; the turn runs when a runner returns | `steer_reports_a_queued_turn_when_no_runner_is_online` |
+| No runner online for a message | capacity | every eligible runner offline or cordoned | the CLI shows it waits for a runner to answer the named turn; the turn runs when a runner returns | `steer_reports_a_queued_turn_when_no_runner_is_online` |
 | Fleet's push runs a secret-bearing workflow | security | the repository's own workflows load secrets on pull request pushes | accepted by the owner, no daemon response; recorded in the architecture page | `a_repository_with_any_workflows_binds_an_open_pull_request` |
 
 ## Invariants
