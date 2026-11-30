@@ -4,7 +4,7 @@
 )]
 
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::symlink;
@@ -12,10 +12,13 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Command;
 
+use rustix::fs::{Gid, Uid};
+use rustix::io::Errno;
 use rustix::process::{PidfdFlags, getpid, pidfd_open};
 
-use super::{clear, end, enter, init, single_threaded, written};
+use super::{FilesAs, clear, end, enter, init, single_threaded, written};
 use crate::confine::error::ErrorKind;
+use crate::forked::in_child;
 
 /// Makes a System V segment, semaphore set and queue, and a POSIX queue
 /// named `$1` where the queue file system is mounted.
@@ -171,4 +174,164 @@ fn a_failed_fork_is_reported_by_the_fork_and_a_child_by_its_process() {
     }
     let child = init::born(4_242, refused()).unwrap();
     assert_eq!(child.as_raw_pid(), 4_242);
+}
+
+/// A descriptor that is no process descriptor cannot be signalled, and the
+/// kernel's refusal is what `end` answers with: it never waits on a process
+/// it could not end.
+#[test]
+fn a_descriptor_that_names_no_process_is_refused_and_never_waited_on() {
+    let not_a_process = fs::File::open("/").unwrap();
+
+    let refused = end(&OwnedFd::from(not_a_process)).unwrap_err();
+
+    assert_eq!(refused.raw_os_error(), Some(libc::EBADF));
+}
+
+/// An init's mount and IPC namespaces are made in the process that makes
+/// them, apart from the ones it left, and the queue file system it finds is
+/// covered by one of its own. Making them needs privilege, and without it the
+/// kernel's refusal is what comes back.
+#[test]
+fn an_inits_namespaces_are_its_own_and_refused_without_privilege() {
+    let root = rustix::process::geteuid().is_root();
+    let link = |name: &str| fs::read_link(format!("/proc/self/ns/{name}")).unwrap();
+    let (mount, ipc) = (link("mnt"), link("ipc"));
+
+    let answered = in_child(|| match init::isolate() {
+        Ok(()) => root && link("mnt") != mount && link("ipc") != ipc,
+        Err(refused) => !root && refused == Errno::PERM,
+    });
+
+    assert!(answered);
+}
+
+/// A file identity the process may not take does not change, so the build
+/// that asked for it is refused; user 0 may take any.
+#[test]
+fn a_file_identity_that_did_not_change_refuses_the_build_unless_user_zero_took_it() {
+    let nobody = (Uid::from_raw(65_534), Gid::from_raw(65_534));
+
+    let taken = FilesAs::user(nobody);
+
+    match taken {
+        Ok(()) => assert!(rustix::process::geteuid().is_root()),
+        Err(refused) => {
+            assert!(!rustix::process::geteuid().is_root());
+            assert_eq!(
+                refused.kind().to_string(),
+                "the inner environment cannot be used: the guest agent's file identity did not change"
+            );
+        }
+    }
+}
+
+/// A path is mounted where a file system is rooted there: the root of the
+/// tree is, a directory inside one is not, and a path that is not there is
+/// none; a path the kernel refuses to look up is refused, not taken for
+/// unmounted.
+#[test]
+fn a_path_is_mounted_where_a_file_system_is_rooted_and_a_lookup_that_fails_is_told() {
+    let scratch = tempfile::tempdir().unwrap();
+    let inside = std::ffi::CString::new(scratch.path().as_os_str().as_bytes()).unwrap();
+    let too_long = std::ffi::CString::new(format!("/{}", "x".repeat(5_000))).unwrap();
+
+    assert_eq!(init::mounted(c"/"), Ok(true));
+    assert_eq!(init::mounted(&inside), Ok(false));
+    assert_eq!(init::mounted(c"/no/such/mount"), Ok(false));
+    assert_eq!(init::mounted(&too_long), Err(Errno::NAMETOOLONG));
+}
+
+/// An init says its namespaces stand with one byte, and says nothing of
+/// namespaces that did not: the guest agent reads the one byte, or the end of
+/// the pipe, as its answer.
+#[test]
+fn an_init_says_it_is_ready_only_when_its_namespaces_stand() {
+    let (mut heard, said) = io::pipe().unwrap();
+
+    init::announce(Err(Errno::PERM), &said);
+    init::announce(Ok(()), &said);
+    drop(said);
+
+    let mut bytes = Vec::new();
+    heard.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, [1]);
+}
+
+/// An init closes every descriptor it inherited, standard ones included.
+#[test]
+fn an_init_closes_every_descriptor_it_inherited() {
+    let closed = in_child(|| {
+        let mut ends = [0; 2];
+        // SAFETY: the array holds the two descriptors the call writes.
+        let made = unsafe { libc::pipe(ends.as_mut_ptr()) };
+        init::close_descriptors();
+        // SAFETY: asks about descriptors, and touches no memory.
+        let pipe_end = unsafe { libc::fcntl(ends[0], libc::F_GETFD) };
+        // SAFETY: as above.
+        let standard_input = unsafe { libc::fcntl(0, libc::F_GETFD) };
+        made == 0 && pipe_end == -1 && standard_input == -1
+    });
+
+    assert!(closed);
+}
+
+/// An init reaps every child that has ended and waits for the next to end:
+/// one that ended before the wait is reaped, and its `SIGCHLD`, blocked until
+/// then, wakes the wait.
+#[test]
+fn an_init_reaps_a_child_that_ended_and_is_woken_by_its_signal() {
+    let reaped = in_child(|| {
+        let children = init::block_child_signals();
+        // SAFETY: the child makes system calls only, then ends at once.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            // SAFETY: `_exit` ends the child at once, as a forked one must.
+            unsafe { libc::_exit(0) };
+        }
+        let ended = rustix::process::Pid::from_raw(child).unwrap();
+        rustix::process::waitid(
+            rustix::process::WaitId::Pid(ended),
+            rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
+        )
+        .unwrap();
+
+        init::reap_ready(&children);
+
+        let mut status = 0;
+        // SAFETY: `status` is a live integer the call writes for its duration.
+        let again = unsafe { libc::waitpid(child, &raw mut status, libc::WNOHANG) };
+        again == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD)
+    });
+
+    assert!(reaped);
+}
+
+/// On a host that mounts no queue file system an init mounts none of its own:
+/// the namespaces stand, and nothing is mounted at the queue's path after.
+#[test]
+fn an_init_on_a_host_with_no_queue_file_system_mounts_none() {
+    let root = rustix::process::geteuid().is_root();
+
+    let answered = in_child(|| {
+        // SAFETY: the child has one thread, so it shares its file-system
+        // state with no other.
+        let own = unsafe { rustix::thread::unshare_unsafe(rustix::thread::UnshareFlags::NEWNS) };
+        if own.is_err() {
+            return !root && own == Err(Errno::PERM);
+        }
+        let private = rustix::mount::mount_change(
+            c"/",
+            rustix::mount::MountPropagationFlags::REC
+                | rustix::mount::MountPropagationFlags::PRIVATE,
+        );
+        // Not a mount point here is the same answer as one that is gone.
+        let _gone = rustix::mount::unmount(init::MQUEUE, rustix::mount::UnmountFlags::DETACH);
+        private.is_ok()
+            && root
+            && init::isolate().is_ok()
+            && init::mounted(init::MQUEUE) == Ok(false)
+    });
+
+    assert!(answered);
 }

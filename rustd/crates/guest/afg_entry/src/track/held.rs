@@ -14,10 +14,8 @@
 //! whatever the tenant's own mounts call it.
 
 use std::collections::BTreeSet;
-use std::ffi::CString;
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
@@ -31,7 +29,7 @@ const PROC: &str = "/proc";
 
 /// A `/proc` link to each file on `device` that a process listed in `leaf`,
 /// a cgroup's `cgroup.procs`, holds open or mapped shared: one per inode.
-pub(super) fn held(leaf: &Path, device: u64) -> Result<Vec<CString>> {
+pub(super) fn held(leaf: &Path, device: u64) -> Result<Vec<PathBuf>> {
     let mut inodes = BTreeSet::new();
     let mut links = Vec::new();
     for process in fs::read_to_string(leaf)?.lines() {
@@ -43,9 +41,7 @@ pub(super) fn held(leaf: &Path, device: u64) -> Result<Vec<CString>> {
             .chain(open(&task, device)?);
         for (inode, link) in found {
             if inodes.insert(inode) {
-                links.push(
-                    CString::new(link.into_os_string().into_vec()).map_err(io::Error::other)?,
-                );
+                links.push(link);
             }
         }
     }

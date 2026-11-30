@@ -63,3 +63,26 @@ impl Error {
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::{Error, raise};
+
+    /// Each way an inner environment fails is logged under the registry's
+    /// internal failure.
+    #[test]
+    fn every_failure_of_an_inner_environment_is_logged_under_the_internal_failure_code() {
+        let failures: [Error; 3] = [
+            std::io::Error::from(std::io::ErrorKind::NotFound).into(),
+            rustix::io::Errno::PERM.into(),
+            raise::unusable("a second thread exists"),
+        ];
+
+        let codes: Vec<_> = failures
+            .iter()
+            .map(|failure| failure.code().as_str())
+            .collect();
+
+        assert_eq!(codes, ["UZ-INTERNAL-003"; 3]);
+    }
+}

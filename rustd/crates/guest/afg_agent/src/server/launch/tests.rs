@@ -201,3 +201,33 @@ async fn a_forking_thread_that_cannot_be_put_back_stops_the_agent() {
 
     let _never = launch(&plan, &unplaced(), queued);
 }
+
+/// A spawn names a program, and a search path is given when its caller names
+/// none: the one it names is kept.
+#[test]
+fn a_spawn_names_a_program_and_keeps_the_search_path_its_caller_gave() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = Workspace::open(root.path()).unwrap();
+    let spawn = |argv: &[&str], env: &[(&str, &str)]| SpawnParams {
+        argv: Cow::Owned(argv.iter().map(|arg| (*arg).to_owned()).collect()),
+        cwd: None,
+        env: Cow::Owned(
+            env.iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        ),
+        pty: false,
+        timeout_ms: None,
+    };
+
+    let nothing = Plan::new(spawn(&[], &[]), &workspace).err().unwrap();
+    let bare = Plan::new(spawn(&["true"], &[]), &workspace).unwrap();
+    let own = Plan::new(spawn(&["true"], &[("PATH", "/custom/bin")]), &workspace).unwrap();
+
+    assert_eq!(nothing.wire_message(), "argv must name a program");
+    assert_eq!(
+        bare.env.get("PATH").map(String::as_str),
+        Some("/usr/local/bin:/usr/bin:/bin")
+    );
+    assert_eq!(own.env.get("PATH").map(String::as_str), Some("/custom/bin"));
+}

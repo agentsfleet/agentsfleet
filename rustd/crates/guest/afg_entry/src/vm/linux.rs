@@ -145,43 +145,75 @@ pub(crate) fn serve_vm(entry: GuestEntry) -> Result<()> {
     Err(io::Error::last_os_error().into())
 }
 
-/// Mounts every file system the guest serves from.
-fn mount_all(entry: GuestEntry) -> Result<()> {
+/// One file system the guest mounts at boot.
+#[derive(Debug, PartialEq, Eq)]
+struct Mount {
+    source: &'static str,
+    target: &'static str,
+    kind: &'static str,
+    flags: MountFlags,
+    /// The options the kernel's `mount` takes beside the flags.
+    data: Option<String>,
+}
+
+/// Every file system the guest serves from, in the order they are mounted:
+/// `/dev` before the `devpts` and `tmpfs` it holds, and the cgroup tree under
+/// `/sys`.
+fn mounts(shared_memory_bytes: u64) -> [Mount; 8] {
     let quiet = MountFlags::NOSUID | MountFlags::NODEV;
-    for (source, target, kind, flags, data) in [
-        ("proc", "/proc", "proc", quiet | MountFlags::NOEXEC, None),
-        ("sysfs", "/sys", "sysfs", quiet | MountFlags::NOEXEC, None),
-        (
+    let of = |source, target, kind, flags, data| Mount {
+        source,
+        target,
+        kind,
+        flags,
+        data,
+    };
+    [
+        of("proc", "/proc", "proc", quiet | MountFlags::NOEXEC, None),
+        of("sysfs", "/sys", "sysfs", quiet | MountFlags::NOEXEC, None),
+        of(
             "cgroup2",
             CGROUP_ROOT,
             "cgroup2",
             quiet | MountFlags::NOEXEC,
             None,
         ),
-        ("devtmpfs", "/dev", "devtmpfs", MountFlags::NOSUID, None),
-        (
+        of("devtmpfs", "/dev", "devtmpfs", MountFlags::NOSUID, None),
+        of(
             "devpts",
             "/dev/pts",
             "devpts",
             quiet | MountFlags::NOEXEC,
             None,
         ),
-        (
+        of(
             TOOLBOX_DRIVE,
             TOOLBOX,
             "erofs",
             MountFlags::RDONLY | MountFlags::NODEV,
             None,
         ),
-        (WORKSPACE_DRIVE, DISK, "ext4", quiet, None),
-        (
+        of(WORKSPACE_DRIVE, DISK, "ext4", quiet, None),
+        of(
             "tmpfs",
             DEV_SHM,
             "tmpfs",
             quiet,
-            Some(format!("size={},mode=1777", entry.shared_memory_bytes)),
+            Some(format!("size={shared_memory_bytes},mode=1777")),
         ),
-    ] {
+    ]
+}
+
+/// Mounts every file system the guest serves from.
+fn mount_all(entry: GuestEntry) -> Result<()> {
+    for Mount {
+        source,
+        target,
+        kind,
+        flags,
+        data,
+    } in mounts(entry.shared_memory_bytes)
+    {
         fs::create_dir_all(target)?;
         let data = data
             .map(CString::new)
@@ -212,21 +244,26 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
         fs::create_dir_all(target)?;
         mount_bind(&on_disk, target).map_err(io::Error::from)?;
     }
-    names()
+    bind_names(
+        Path::new(NAMES_DRIVE),
+        NAMED.map(|(written, bound)| (Path::new(written), Path::new(bound))),
+    )
 }
 
 /// Binds the names drive's hosts and resolver files over the toolbox's, when
 /// the plan attached one: a hosts file, a NUL, a resolver file, then padding.
-fn names() -> Result<()> {
-    if !Path::new(NAMES_DRIVE).exists() {
+/// Each is written to the first path of its pair and bound over the second,
+/// where one exists.
+fn bind_names(drive: &Path, named: [(&Path, &Path); 2]) -> Result<()> {
+    if !drive.exists() {
         return Ok(());
     }
-    let drive = fs::read(NAMES_DRIVE)?;
+    let drive = fs::read(drive)?;
     let text = String::from_utf8_lossy(&drive);
     let mut files = text.trim_end_matches('\0').splitn(2, '\0');
-    for (written, bound) in NAMED {
+    for (written, bound) in named {
         fs::write(written, files.next().unwrap_or_default())?;
-        if Path::new(bound).exists() {
+        if bound.exists() {
             mount_bind(written, bound).map_err(io::Error::from)?;
         }
     }

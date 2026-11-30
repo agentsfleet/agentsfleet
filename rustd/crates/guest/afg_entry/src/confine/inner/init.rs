@@ -83,18 +83,28 @@ pub(super) fn born(child: libc::pid_t, forked: io::Error) -> io::Result<Pid> {
 /// The init itself: its namespaces, the word on `ready`, then reaping.
 fn run(ready: &io::PipeWriter) -> ! {
     let built = isolate();
-    if built.is_ok() {
-        let _unheard = rustix::io::write(ready, &READY);
-    }
-    // SAFETY: closes every descriptor, standard ones included, so no pipe,
-    // socket or terminal of the guest agent's stays open in a process that
-    // reads and writes none; nothing here uses one again.
-    unsafe { libc::syscall(libc::SYS_close_range, 0, u32::MAX, 0) };
+    announce(built, ready);
+    close_descriptors();
     if built.is_err() {
         // SAFETY: `_exit` ends the child at once, as a forked one must.
         unsafe { libc::_exit(1) };
     }
     reap()
+}
+
+/// Says on `ready` that the namespaces stand, when they do.
+pub(super) fn announce(built: rustix::io::Result<()>, ready: &io::PipeWriter) {
+    if built.is_ok() {
+        let _unheard = rustix::io::write(ready, &READY);
+    }
+}
+
+/// Closes every descriptor, standard ones included, so no pipe, socket or
+/// terminal of the guest agent's stays open in a process that reads and
+/// writes none; nothing here uses one again.
+pub(super) fn close_descriptors() {
+    // SAFETY: the call takes three integers and touches no memory of ours.
+    unsafe { libc::syscall(libc::SYS_close_range, 0, u32::MAX, 0) };
 }
 
 /// An IPC namespace of its own, holding no object yet, and a mount namespace
@@ -104,7 +114,7 @@ fn run(ready: &io::PipeWriter) -> ! {
 /// system shows the IPC namespace of whoever mounted it, so one already at
 /// [`MQUEUE`] would show, and take, the guest agent's queues: a new one covers
 /// it.
-fn isolate() -> rustix::io::Result<()> {
+pub(super) fn isolate() -> rustix::io::Result<()> {
     // SAFETY: this process has one thread, so it shares its file-system
     // state with no other.
     unsafe { rustix::thread::unshare_unsafe(UnshareFlags::NEWNS | UnshareFlags::NEWIPC) }?;
@@ -121,7 +131,7 @@ fn isolate() -> rustix::io::Result<()> {
 }
 
 /// Whether a file system is mounted at `path`: none is where nothing is.
-fn mounted(path: &CStr) -> rustix::io::Result<bool> {
+pub(super) fn mounted(path: &CStr) -> rustix::io::Result<bool> {
     match statx(CWD, path, AtFlags::empty(), StatxFlags::empty()) {
         Ok(found) => Ok(found.stx_attributes.contains(StatxAttributes::MOUNT_ROOT)),
         Err(rustix::io::Errno::NOENT) => Ok(false),
@@ -130,9 +140,17 @@ fn mounted(path: &CStr) -> rustix::io::Result<bool> {
 }
 
 /// Reaps every child the kernel hands the namespace's init, forever.
-/// `SIGCHLD` is blocked, so one that arrives between a reap and the wait
-/// stays pending and wakes it.
 fn reap() -> ! {
+    let children = block_child_signals();
+    loop {
+        reap_ready(&children);
+    }
+}
+
+/// Blocks `SIGCHLD` and answers the set holding it, which [`reap_ready`]
+/// waits on: a signal that arrives between a reap and the wait stays
+/// pending and wakes it.
+pub(super) fn block_child_signals() -> libc::sigset_t {
     // SAFETY: a signal set is plain integers, so all-zero bytes are one.
     let mut children: libc::sigset_t = unsafe { std::mem::zeroed() };
     // SAFETY: the set lives on this stack for the call, which fills it.
@@ -142,9 +160,12 @@ fn reap() -> ! {
     // SAFETY: the set lives on this stack for the call; a null old mask asks
     // for no copy of it.
     unsafe { libc::sigprocmask(libc::SIG_BLOCK, &raw const children, std::ptr::null_mut()) };
-    loop {
-        while let Ok(Some(_reaped)) = rustix::process::waitpid(None, WaitOptions::NOHANG) {}
-        // SAFETY: as above; a null record asks for no details of the signal.
-        unsafe { libc::sigwaitinfo(&raw const children, std::ptr::null_mut()) };
-    }
+    children
+}
+
+/// Reaps every child that has ended, then waits for the next to end.
+pub(super) fn reap_ready(children: &libc::sigset_t) {
+    while let Ok(Some(_reaped)) = rustix::process::waitpid(None, WaitOptions::NOHANG) {}
+    // SAFETY: as above; a null record asks for no details of the signal.
+    unsafe { libc::sigwaitinfo(children, std::ptr::null_mut()) };
 }

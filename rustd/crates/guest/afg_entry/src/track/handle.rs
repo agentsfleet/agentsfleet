@@ -1,9 +1,11 @@
 //! File handles: the kernel's own name for an inode, which an event carries
 //! in place of a path and which opens the inode wherever its names are now.
 
-use std::ffi::CStr;
+use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
+use std::os::unix::ffi::OsStrExt as _;
+use std::path::Path;
 
 use crate::error::Result;
 
@@ -40,7 +42,8 @@ impl Handle {
     /// The handle of the file `link` names, a link followed: what a
     /// `/proc` link to a process's open or mapped file leads to. None when
     /// the link is gone, as one of a process that ended is.
-    pub(super) fn of(link: &CStr) -> Result<Option<Self>> {
+    pub(super) fn of(link: &Path) -> Result<Option<Self>> {
+        let link = CString::new(link.as_os_str().as_bytes()).map_err(io::Error::from)?;
         let mut raw = Raw {
             bytes: libc::MAX_HANDLE_SZ.cast_unsigned(),
             kind: 0,
@@ -67,12 +70,13 @@ impl Handle {
                 Err(failure.into())
             };
         }
+        // The kernel never answers more bytes than the buffer it was given.
         let length = usize::try_from(raw.bytes).unwrap_or(usize::MAX);
-        let opaque = raw.opaque.get(..length);
-        opaque
-            .and_then(|opaque| Self::new(raw.kind, opaque))
-            .map(Some)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData).into())
+        let opaque = raw.opaque.iter().take(length).copied().collect();
+        Ok(Some(Self {
+            kind: raw.kind,
+            opaque,
+        }))
     }
 
     /// Opens what the handle names, as a path alone, through the mount

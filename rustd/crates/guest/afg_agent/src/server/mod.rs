@@ -292,4 +292,6 @@ mod host_tests;
 #[cfg(test)]
 mod quiesce_tests;
 #[cfg(test)]
+mod refusal_tests;
+#[cfg(test)]
 mod tests;

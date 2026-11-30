@@ -133,3 +133,19 @@ fn processes_stay_where_the_agent_runs_without_a_leaf() {
         Ending::Signaled(SIGKILL)
     );
 }
+
+/// A process writes itself into the leaf between fork and exec with one
+/// write of the number zero, which the kernel reads as the process that
+/// makes it.
+#[test]
+fn a_process_writes_itself_into_the_leaf_with_one_write_of_zero() {
+    let leaf = Leaf::new();
+    let tenant = leaf.tenant();
+
+    tenant.enter().unwrap();
+
+    assert_eq!(
+        fs::read_to_string(leaf.path().join("cgroup.procs")).unwrap(),
+        "0"
+    );
+}

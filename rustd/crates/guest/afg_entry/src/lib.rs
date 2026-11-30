@@ -23,6 +23,8 @@ pub mod confine;
 pub mod error;
 
 mod admit;
+#[cfg(all(test, target_os = "linux"))]
+mod forked;
 #[cfg(target_os = "linux")]
 pub mod track;
 mod vm;

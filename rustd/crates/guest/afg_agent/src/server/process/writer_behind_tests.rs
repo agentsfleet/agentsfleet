@@ -13,6 +13,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::tests::{PATIENCE, QUEUED, YES, started_within};
+use super::{Forwarded, forward_unless};
+use af_guest_wire::{Chunk, Stream};
 
 /// A deadline on a driver whose writer is behind lands at once: the process
 /// is killed and its ending is `timed_out`, while the writer still has not
@@ -105,4 +107,21 @@ async fn a_stop_lands_while_the_writer_is_behind() {
             .unwrap(),
         7
     );
+}
+
+/// A writer that is gone takes no line, and none is held for a drain no one
+/// reads: the chunk offered to it is spent as sent.
+#[tokio::test]
+async fn a_chunk_offered_to_a_writer_that_is_gone_is_spent_not_held() {
+    let (lines, writer) = mpsc::channel::<Bytes>(1);
+    drop(writer);
+    let chunk = Chunk {
+        stream: Stream::Stdout,
+        data: Bytes::from_static(b"unread"),
+    };
+    let deadline = std::pin::pin!(std::future::pending::<()>());
+
+    let forwarded = forward_unless(&lines, 3, chunk, &CancellationToken::new(), deadline).await;
+
+    assert!(matches!(forwarded, Forwarded::Sent));
 }

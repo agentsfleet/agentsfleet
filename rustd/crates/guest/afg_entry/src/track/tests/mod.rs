@@ -21,6 +21,7 @@ use af_guest_wire::tree::{Touched, Tracked, Tracker as _, Whole};
 use super::Watch;
 
 mod changes;
+mod failures;
 mod held;
 
 /// Longer than the coarse clock file times come from takes to tick, so a
@@ -30,7 +31,7 @@ pub(super) const PAST_A_TICK: Duration = Duration::from_millis(20);
 /// One watched workspace at a time: a watch hears its whole file system,
 /// which these tests share, so one test's changes would reach another's
 /// watch and one's flood would overflow them all.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// A workspace on a scratch directory's file system, watched; none when the
 /// kernel refuses the watch, which it must exactly when not user 0.

@@ -84,3 +84,38 @@ impl Error {
 pub(crate) fn not_init(why: String) -> Error {
     ErrorKind::NotInit { why }.into()
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "a test asserts by panicking; the manifest's restriction set is for the agent"
+    )]
+
+    use std::path::Path;
+
+    use super::{Error, not_init};
+
+    /// Each way the agent fails is logged under the registry's internal
+    /// failure, the guest agent's own failures through their source.
+    #[test]
+    fn every_failure_of_the_agent_is_logged_under_the_internal_failure_code() {
+        let failures: [Error; 5] = [
+            not_init("it is process 7".to_owned()),
+            std::io::Error::from(std::io::ErrorKind::NotFound).into(),
+            af_cgroup::Freezer::opened(Path::new("/no/such/cgroup"))
+                .err()
+                .unwrap()
+                .into(),
+            crate::confine::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound)).into(),
+            af_guest_wire::error::no_tenant_leaf().into(),
+        ];
+
+        let codes: Vec<_> = failures
+            .iter()
+            .map(|failure| failure.code().as_str())
+            .collect();
+
+        assert_eq!(codes, ["UZ-INTERNAL-003"; 5]);
+    }
+}

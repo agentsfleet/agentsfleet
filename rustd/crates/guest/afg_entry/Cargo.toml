@@ -18,6 +18,13 @@ workspace = true
 name = "agentsfleet-guest"
 path = "src/main.rs"
 
+# One process with one thread and no harness: the inner environment is built
+# only by a process with a single thread, which it then changes for good.
+[[test]]
+name = "inner_environment"
+path = "tests/inner_environment.rs"
+harness = false
+
 [dependencies]
 af_core.workspace = true
 # The tenant leaf's kernel files and the freezer a save's quiesce pause uses.
@@ -62,6 +69,8 @@ tempfile.workspace = true
 tokio-vsock.workspace = true
 
 [dev-dependencies]
+# The log capture a test reads an event's fields back through.
+af_core = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

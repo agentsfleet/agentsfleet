@@ -141,3 +141,30 @@ fn lead(terminal: &OwnedFd) -> io::Result<()> {
     rustix::process::ioctl_tiocsctty(terminal)?;
     Ok(())
 }
+
+// The guest is a Linux microVM, and the session and terminal calls this proves
+// are the Linux kernel's.
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "a test asserts by panicking; the manifest's restriction set is for the agent"
+    )]
+
+    use super::{lead, open_terminal};
+    use crate::forked::in_child;
+
+    /// A process that leads a new session takes the terminal as its
+    /// controlling one, and one that already leads a session cannot lead
+    /// another.
+    #[test]
+    fn a_process_leads_a_session_its_terminal_controls_and_only_one() {
+        let (_near, far) = open_terminal().unwrap();
+
+        let led = in_child(|| lead(&far).is_ok());
+        let twice = in_child(|| lead(&far).is_ok() && lead(&far).is_err());
+
+        assert!(led);
+        assert!(twice, "a session's leader cannot lead another");
+    }
+}

@@ -12,6 +12,8 @@ mod files;
 mod inner;
 #[path = "input.rs"]
 mod input;
+#[path = "leaf.rs"]
+mod leaf;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "link.rs"]

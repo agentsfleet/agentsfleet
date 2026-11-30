@@ -29,7 +29,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd as _, AsRawFd as _, FromRawFd as _, OwnedFd};
-use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use af_guest_wire::tree::{Tracked, Tracker, Whole};
@@ -91,9 +90,7 @@ impl Watch {
     pub fn over(disk: &Path, workspace: &Path, leaf: Option<&Path>) -> Result<Self> {
         let disk = File::open(disk)?;
         let found = std::fs::metadata(workspace)?;
-        let link =
-            std::ffi::CString::new(workspace.as_os_str().as_bytes()).map_err(io::Error::other)?;
-        let opened = Handle::of(&link)?
+        let opened = Handle::of(workspace)?
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?
             .open(disk.as_fd())?
             .map(File::from)
@@ -201,4 +198,4 @@ impl Tracker for Watch {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

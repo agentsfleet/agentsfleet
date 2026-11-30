@@ -17,6 +17,8 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
+#[cfg(all(test, target_os = "linux"))]
+mod forked;
 mod server;
 
 pub use self::server::{Entry, InnerEnvironment, Server, Tenant, guest};

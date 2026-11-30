@@ -25,7 +25,7 @@ use af_guest_wire::tree::{Tracked, Tracker};
 
 use super::host_tests::Host;
 use super::launch::{Inside, Leaf};
-use super::{bind, guest, write_lines};
+use super::{bind, guest, streamed, write_lines};
 use af_guest_wire::{Ending, Sizes};
 
 /// Longer than a writer takes to give up on a dead socket.
@@ -227,4 +227,18 @@ async fn a_guests_agent_serves_with_the_parts_its_guest_hands_in() {
     assert!(spawned.pointer("/result/process_id").is_some(), "{spawned}");
     let placed = fs::read_to_string(leaf.path().join("cgroup.procs")).unwrap();
     assert_eq!(placed, "0", "the process wrote itself into the leaf");
+}
+
+/// A listener and a stream each say which link they hold, so a log of either
+/// names it.
+#[tokio::test]
+async fn a_server_says_whether_it_holds_a_socket_or_a_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+
+    let bound = format!("{:?}", bind(&dir.path().join("agent.sock")).unwrap());
+    let streamed = format!("{:?}", streamed(ours));
+
+    assert!(bound.contains("link: Bound("), "{bound}");
+    assert!(streamed.contains("link: Streamed"), "{streamed}");
 }

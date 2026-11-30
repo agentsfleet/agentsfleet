@@ -6,8 +6,8 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
-use std::fs;
-use std::os::unix::fs::symlink;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::process::Command;
 
 use super::super::tests::fixture;
@@ -192,4 +192,75 @@ fn a_search_whose_connection_ended_stops_at_its_next_entry() {
         ]
     );
     assert_eq!(closed, [vec![], vec![]]);
+}
+
+/// A search whose pattern asks for context answers the lines around each
+/// match with it, cuts each line to the characters asked, and ends at the
+/// context of the match that reached the limit: a match inside that context
+/// is answered and is the last, and context before a later match is not.
+#[test]
+fn context_surrounds_each_match_and_the_limit_ends_at_the_last_matchs_context() {
+    let (scratch, workspace) = fixture();
+    let root = scratch.path().join("workspace");
+    fs::write(
+        root.join("window.txt"),
+        b"before\nneedle one\nneedle two\nafter\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("gap.txt"),
+        b"needle one\nx\nfiller\nfiller two\nneedle two\n",
+    )
+    .unwrap();
+    let asking = |path: &str| Search {
+        path: path.to_owned(),
+        pattern: Some(Pattern {
+            text: "needle".to_owned(),
+            literal: true,
+            ignore_case: false,
+            context: 1,
+            line_chars: Some(8),
+        }),
+        limit: 1,
+        ..looking_for("needle")
+    };
+
+    let window = workspace.search(&asking("window.txt"), 64 * 1024).unwrap();
+    let gap = workspace.search(&asking("gap.txt"), 64 * 1024).unwrap();
+
+    assert_eq!(
+        window.hits,
+        [
+            line("window.txt", 1, "before"),
+            line("window.txt", 2, "needle o"),
+            line("window.txt", 3, "needle t"),
+        ]
+    );
+    assert!(window.limited);
+    assert_eq!(
+        gap.hits,
+        [line("gap.txt", 1, "needle o"), line("gap.txt", 2, "x")]
+    );
+    assert!(gap.limited);
+}
+
+/// A file the agent may not read is passed over, and the files beside it
+/// still answer: the search fails for none of them. User 0 may read it.
+#[test]
+fn a_file_the_agent_may_not_read_is_passed_over_and_the_files_beside_it_answer() {
+    let (scratch, workspace) = fixture();
+    let root = scratch.path().join("workspace");
+    fs::write(root.join("a-locked"), b"a needle\n").unwrap();
+    fs::set_permissions(root.join("a-locked"), Permissions::from_mode(0o000)).unwrap();
+    fs::write(root.join("b-open"), b"a needle\n").unwrap();
+
+    let found = workspace.search(&looking_for("needle"), 64 * 1024).unwrap();
+
+    let open = line("b-open", 1, "a needle");
+    if rustix::process::geteuid().is_root() {
+        assert_eq!(found.hits, [line("a-locked", 1, "a needle"), open]);
+    } else {
+        assert_eq!(found.hits, [open]);
+    }
+    assert!(!found.limited);
 }

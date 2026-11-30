@@ -56,3 +56,8 @@ af_core = { workspace = true, features = ["test-util"] }
 base64.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "process", "rt", "rt-multi-thread", "sync", "time", "macros", "test-util"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The fork a test runs a process's session and terminal calls in, which end
+# in an exec whose coverage counters are never written.
+libc.workspace = true
