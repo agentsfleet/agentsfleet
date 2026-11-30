@@ -62,6 +62,8 @@ test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-
 # The kernel lane under coverage, so the Linux-only lines it reaches count, then
 # the suites that start a runner (test-integration-kvm), which need the same
 # host; test-coverage-merge grades its report with the shards'.
+# The guest crates' own tests run last, as root: the fanotify tracker, the
+# namespaces and the mounts need it, so the unprivileged shards never measure them.
 test-coverage-kernel:  ## Measure the kernel lane under coverage into rustd/lcov-kernel.info for test-coverage-merge
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
 	@set -e; cd $(RUSTD_DIR); \
@@ -69,5 +71,6 @@ test-coverage-kernel:  ## Measure the kernel lane under coverage into rustd/lcov
 	  cargo llvm-cov clean --locked --workspace; \
 	  cd ..; $(MAKE) --no-print-directory test-kernel; \
 	  $(MAKE) --no-print-directory test-integration-kvm; \
+	  $(call _rust_lane,rustd-coverage-guest.log,[rustd] guest crates as root,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p afg_agent -p afg_entry --all-features --no-fail-fast); \
 	  $(call _lcov_report,lcov-kernel.info,lcov-kernel.rev)
 	@echo "✓ [rustd] kernel lane measured: $(RUSTD_DIR)/lcov-kernel.info"

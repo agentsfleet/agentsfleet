@@ -52,7 +52,7 @@ EXIT_UNUSABLE = 2
 ROLLUP_ROWS = 12
 CRATES_SEGMENT = "/crates/"
 # Every crate sits one folder below `crates/`, in its layer (`rustd/Cargo.toml`).
-LAYER_ORDER = ("foundation", "protocol", "harness", "runner", "daemon", "e2e")
+LAYER_ORDER = ("foundation", "protocol", "harness", "runner", "guest", "daemon", "e2e")
 LAYERS = frozenset(LAYER_ORDER)
 # The folder a layer's binary sits in.
 BINARY = "main"
