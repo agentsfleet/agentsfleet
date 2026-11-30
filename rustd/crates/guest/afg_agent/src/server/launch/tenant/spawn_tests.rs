@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use super::freeze_tests::{Recorded, tenant as recorded_tenant};
+use super::freeze_tests::Leaf;
 use super::{Inherit, Placement, SIGKILL};
 use crate::server::files::Workspace;
-use crate::server::launch::{Plan, launcher};
+use crate::server::launch::{Plan, launch};
 use af_guest_wire::Ending;
 use af_guest_wire::error::{Result, tenant_unavailable};
 use af_guest_wire::protocol::SpawnParams;
@@ -74,10 +74,10 @@ fn marking(root: &Path, terminal: bool) -> (Plan, Workspace) {
 
 #[test]
 fn a_process_writes_itself_into_the_leaf_before_it_runs() {
-    let (leaf, tenant) = recorded_tenant(Recorded::shared());
+    let leaf = Leaf::new();
     let root = tempfile::tempdir().unwrap();
     let (plan, _workspace) = marking(root.path(), false);
-    let placement: Arc<dyn Placement> = Arc::new(tenant);
+    let placement: Arc<dyn Placement> = Arc::new(leaf.tenant());
 
     let spawned = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -85,7 +85,7 @@ fn a_process_writes_itself_into_the_leaf_before_it_runs() {
         .unwrap()
         .block_on(async {
             let (_input, queued) = mpsc::channel(1);
-            let spawned = launcher(false).launch(&plan, &placement, queued).unwrap();
+            let spawned = launch(&plan, &placement, queued).unwrap();
             spawned.exit.await
         });
 
@@ -113,9 +113,7 @@ fn test_failed_tenant_move_refuses_the_spawn() {
 
         let refused = runtime.block_on(async {
             let (_input, queued) = mpsc::channel(1);
-            launcher(terminal)
-                .launch(&plan, &placement, queued)
-                .map(drop)
+            launch(&plan, &placement, queued).map(drop)
         });
 
         assert!(refused.is_err(), "{placement:?} on terminal={terminal}");

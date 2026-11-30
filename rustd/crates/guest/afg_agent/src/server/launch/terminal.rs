@@ -1,33 +1,31 @@
 //! The pseudo-terminal launcher: one terminal carrying input and merged output.
 //!
-//! The terminal is opened through `rustix::pty` and its process started by the
-//! standard library on the terminal's far end, so it takes the same placement
-//! hook a process on pipes does. Its last act before exec is to lead a new
-//! session the terminal controls, which also makes it its group's leader.
+//! The terminal is opened through `rustix::pty` and its process started on
+//! the terminal's far end, so it takes the same placement hook a process on
+//! pipes does. Its last act before exec is to lead a new session the terminal
+//! controls, which also makes it its group's leader. The near end is read and
+//! written without blocking, by the tasks a process on pipes is read and
+//! written by.
 
-use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt as _;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::pty::OpenptFlags;
 use rustix::termios::Winsize;
+use tokio::net::unix::pipe;
+use tokio::process::Child;
 use tokio::sync::mpsc;
+use tokio_util::task::AbortOnDropHandle;
 
-use super::{Launcher, OUTPUT_BACKLOG, Placement, Plan, Spawned, ending_of, leader, tenant};
-use af_guest_wire::Chunk;
+use super::{OUTPUT_BACKLOG, Placement, Plan, Spawned, ending_of, feed, leader, pump, tenant};
 use af_guest_wire::Stream;
 use af_guest_wire::error::Result;
-use af_guest_wire::protocol::READ_CHUNK_BYTES;
 
-/// The name a terminal's reader thread carries in a stack dump.
-const READER_THREAD: &str = "agent-terminal-reader";
-/// The name a terminal's writer thread carries in a stack dump.
-const WRITER_THREAD: &str = "agent-terminal-writer";
 /// The pseudo-terminal's geometry.
 const TERMINAL_SIZE: Winsize = Winsize {
     ws_row: 40,
@@ -45,58 +43,45 @@ const END_FLAGS: OpenptFlags = OpenptFlags::RDWR
 #[cfg(not(target_os = "linux"))]
 const END_FLAGS: OpenptFlags = OpenptFlags::RDWR.union(OpenptFlags::NOCTTY);
 
-/// One pseudo-terminal carrying input and merged output.
-pub(super) struct Terminal;
-
-impl Launcher for Terminal {
-    fn launch(
-        &self,
-        plan: &Plan,
-        placement: &Arc<dyn Placement>,
-        input: mpsc::Receiver<Bytes>,
-    ) -> Result<Spawned> {
-        let (near, far) = open_terminal()?;
-        let mut child = start(plan, placement, far)?;
-        let pid = leader(Some(child.id()))?;
-        let reader = File::from(near.try_clone()?);
-        let writer = File::from(near);
-        let (sender, output) = mpsc::channel(OUTPUT_BACKLOG);
-        // Threads of their own rather than the runtime's blocking pool: a
-        // descendant that left the session can keep the terminal open, and a
-        // read or a write on it waiting, long after the process has been
-        // reported ended — and a runtime waits for its pool when it stops.
-        std::thread::Builder::new()
-            .name(READER_THREAD.to_owned())
-            .spawn(move || read_terminal(reader, &sender))?;
-        std::thread::Builder::new()
-            .name(WRITER_THREAD.to_owned())
-            .spawn(move || write_terminal(writer, input))?;
-        let exit = Box::pin(async move {
-            // Dropped before the wait ends — its task aborted, its runtime
-            // stopping — the leader's group goes with it, as a pipe leader's
-            // does through `kill_on_drop`.
-            let unwaited = KillOnDrop(Some(pid));
-            let waited = tokio::task::spawn_blocking(move || child.wait()).await;
-            unwaited.disarm();
-            ending_of(waited.unwrap_or_else(|stopped| Err(io::Error::other(stopped))))
-        });
-        Ok(Spawned {
-            pid,
-            exit,
-            output,
-            tasks: Vec::new(),
-        })
-    }
+/// Starts `plan` on one pseudo-terminal carrying its input and merged output.
+/// The process is the runtime's from its start: dropped before its end is
+/// waited for, its leader is killed and reaped, as a pipe leader is.
+pub(super) fn launch(
+    plan: &Plan,
+    placement: &Arc<dyn Placement>,
+    input: mpsc::Receiver<Bytes>,
+) -> Result<Spawned> {
+    let (near, far) = open_terminal()?;
+    let mut child = start(plan, placement, far)?;
+    let pid = leader(child.id())?;
+    let reader = pipe::Receiver::from_owned_fd_unchecked(near.try_clone()?)?;
+    let writer = pipe::Sender::from_owned_fd_unchecked(near)?;
+    let (sender, output) = mpsc::channel(OUTPUT_BACKLOG);
+    // Stopped with the process: a descendant that left the session can keep
+    // the terminal open long after the leader has been reported ended.
+    let tasks = vec![
+        AbortOnDropHandle::new(tokio::spawn(pump(reader, Stream::Terminal, sender))),
+        AbortOnDropHandle::new(tokio::spawn(feed(writer, input))),
+    ];
+    let exit = Box::pin(async move { ending_of(child.wait().await) });
+    Ok(Spawned {
+        pid,
+        exit,
+        output,
+        tasks,
+    })
 }
 
 /// A new terminal: the near end the guest agent reads and writes, and the far
-/// end a process runs on.
+/// end a process runs on. Only the near end never blocks: the far end is an
+/// open of its own, so a process reads and writes it as it would any terminal.
 fn open_terminal() -> io::Result<(OwnedFd, OwnedFd)> {
     let near = rustix::pty::openpt(END_FLAGS)?;
     rustix::pty::grantpt(&near)?;
     rustix::pty::unlockpt(&near)?;
     let far = far_end(&near)?;
     rustix::termios::tcsetwinsize(&far, TERMINAL_SIZE)?;
+    fcntl_setfl(&near, fcntl_getfl(&near)? | OFlags::NONBLOCK)?;
     Ok((near, far))
 }
 
@@ -110,7 +95,7 @@ fn far_end(near: &OwnedFd) -> io::Result<OwnedFd> {
 /// The far end of the terminal whose near end is `near`, opened by its name.
 #[cfg(not(target_os = "linux"))]
 fn far_end(near: &OwnedFd) -> io::Result<OwnedFd> {
-    use rustix::fs::{Mode, OFlags};
+    use rustix::fs::Mode;
     use rustix::io::FdFlags;
 
     rustix::io::fcntl_setfd(near, FdFlags::CLOEXEC)?;
@@ -141,7 +126,10 @@ fn start(plan: &Plan, placement: &Arc<dyn Placement>, far: OwnedFd) -> Result<Ch
     // are single system calls, the second on a descriptor opened before the
     // fork, and nothing is allocated.
     unsafe { command.pre_exec(move || lead(&controlling)) };
-    let spawned = command.spawn();
+    let mut command = tokio::process::Command::from(command);
+    // A session dropped without stopping its processes still ends their
+    // leaders; a stop reaches the rest of the group.
+    let spawned = command.kill_on_drop(true).spawn();
     drop(readied);
     Ok(spawned?)
 }
@@ -152,56 +140,4 @@ fn lead(terminal: &OwnedFd) -> io::Result<()> {
     rustix::process::setsid()?;
     rustix::process::ioctl_tiocsctty(terminal)?;
     Ok(())
-}
-
-/// Kills a group when dropped while armed: the leader of a terminal whose wait
-/// was abandoned.
-pub(super) struct KillOnDrop(pub(super) Option<Pid>);
-
-impl KillOnDrop {
-    /// The wait finished; the leader is reaped and its number may be reused.
-    pub(super) fn disarm(mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            // A group already gone has nothing left to kill.
-            let _gone = kill_process_group(pid, Signal::KILL);
-        }
-    }
-}
-
-/// Reads the terminal until it closes or no one takes its output.
-pub(super) fn read_terminal(mut reader: impl io::Read, sender: &mpsc::Sender<Chunk>) {
-    let mut buffer = vec![0; READ_CHUNK_BYTES];
-    while let Ok(read @ 1..) = reader.read(&mut buffer) {
-        let data = Bytes::copy_from_slice(buffer.get(..read).unwrap_or_default());
-        if sender
-            .blocking_send(Chunk {
-                stream: Stream::Terminal,
-                data,
-            })
-            .is_err()
-        {
-            break;
-        }
-    }
-}
-
-/// Writes queued input to the terminal, in order, on a thread of its own —
-/// the write blocks while the terminal is full — until the queue closes or a
-/// write fails; then the queue closes, and later writes are refused.
-pub(super) fn write_terminal(mut writer: impl io::Write, mut queued: mpsc::Receiver<Bytes>) {
-    while let Some(data) = queued.blocking_recv() {
-        if writer
-            .write_all(&data)
-            .and_then(|()| writer.flush())
-            .is_err()
-        {
-            break;
-        }
-    }
 }

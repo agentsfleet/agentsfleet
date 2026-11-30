@@ -22,8 +22,13 @@ pub(super) struct Host {
 impl Host {
     /// Connects to the agent bound at `socket`.
     pub(super) async fn connect(socket: &Path) -> Self {
+        Self::over(UnixStream::connect(socket).await.unwrap())
+    }
+
+    /// The host's end of `link`, whose far end an agent serves.
+    pub(super) fn over(link: UnixStream) -> Self {
         Self {
-            link: BufReader::new(UnixStream::connect(socket).await.unwrap()),
+            link: BufReader::new(link),
             calls: 0,
         }
     }

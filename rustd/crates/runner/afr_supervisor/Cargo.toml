@@ -106,7 +106,7 @@ futures-util.workspace = true
 [dev-dependencies]
 # The real agent, served in-process on a scratch socket: a dev-dependency
 # only, which the layer rule allows; the shipped runner links no guest crate.
-afg_agent.workspace = true
+afg_agent = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
 af_stream = { workspace = true, features = ["test-util"] }
 # Verified local HTTPS object storage boundary for recovery transfer tests.

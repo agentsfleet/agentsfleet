@@ -40,7 +40,7 @@ pub trait InnerEnvironment: Send + Sync + fmt::Debug {
     /// a thread left readied starts no thread of its own process.
     ///
     /// # Errors
-    /// The thread could not be put back.
+    /// The thread could not be put back; the guest agent stops then.
     fn leave(&self) -> io::Result<()>;
 
     /// Ends every process inside, empties the workspace and builds the
@@ -70,12 +70,21 @@ const EVENT_NOT_LEFT: &str = "inner_environment_not_left";
 pub(super) struct Readied<'a>(Option<&'a dyn InnerEnvironment>);
 
 impl Drop for Readied<'_> {
+    /// A thread that could not be put back is the runtime's one thread, and
+    /// the kernel refuses it every thread of its own process from then on:
+    /// the next call for the blocking pool would fail inside the runtime. The
+    /// guest agent stops here instead, naming why, and its guest ends with it.
+    #[expect(
+        clippy::panic,
+        reason = "the guest agent cannot run on: the release profile aborts, and the guest powers off"
+    )]
     fn drop(&mut self) {
         if let Some(inner) = self.0
             && let Err(error) = inner.leave()
         {
             let (reason, event) = (error.to_string(), EVENT_NOT_LEFT);
             tracing::error!(reason, event);
+            panic!("the forking thread could not leave the inner environment: {error}");
         }
     }
 }

@@ -76,7 +76,7 @@ test-util = []
 [dev-dependencies]
 # The real agent, served in-process on a scratch socket: a dev-dependency
 # only, which the layer rule allows; the shipped runner links no guest crate.
-afg_agent.workspace = true
+afg_agent = { workspace = true, features = ["test-util"] }
 # Real encoded images: the image tool decodes every file it reads.
 image.workspace = true
 aho-corasick.workspace = true

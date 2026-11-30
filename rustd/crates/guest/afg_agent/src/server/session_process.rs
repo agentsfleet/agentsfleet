@@ -1,46 +1,20 @@
 //! The process calls: one started, its input queued, and its end begun.
 
-use std::sync::Arc;
-
 use bytes::Bytes;
 use jsonrpsee_types::Id;
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
-use super::{EVENT_INPUT_CLOSED, Running, Session, Thawing};
-use crate::server::launch::{Hold, Plan};
+use super::{EVENT_INPUT_CLOSED, Running, Session};
+use crate::server::launch::Plan;
 use crate::server::process::ProcessRun;
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::{SpawnParams, SpawnResult};
 
 impl Session {
     /// Starts a process: its answer is queued before its first output can be.
-    /// A leaf whose thaw is owed is thawed first, off the runtime's threads:
-    /// a process placed in it would stop before it execs.
+    /// A leaf held for a freeze refuses it, until a thaw succeeds.
     pub(super) fn spawn(&mut self, id: Id<'static>, params: Result<SpawnParams<'static>>) {
-        if self.placement.hold() == Hold::Owed {
-            let placement = Arc::clone(&self.placement);
-            self.thawing
-                .spawn_blocking(move || (id, params, placement.thaw()));
-            return;
-        }
-        self.start(id, params);
-    }
-
-    /// Starts the spawn a thaw went before, or answers why the thaw failed.
-    /// A panic aborts the process in the release profile, and PID 1 then
-    /// powers the VM off, so only a build that unwinds reaches the `Err`,
-    /// where the thaw answers nothing, as any call that panicked does.
-    pub(super) fn thawed(&mut self, joined: std::result::Result<Thawing, JoinError>) {
-        match joined {
-            Ok((id, params, Ok(()))) => self.start(id, params),
-            Ok((id, _params, Err(failure))) => self.answer::<SpawnResult>(id, Err(failure)),
-            Err(_panicked) => {}
-        }
-    }
-
-    fn start(&mut self, id: Id<'static>, params: Result<SpawnParams<'static>>) {
         let started = params
             .and_then(|spawn| Plan::new(spawn, &self.workspace))
             .map(|plan| plan.inside(self.inner.clone()))

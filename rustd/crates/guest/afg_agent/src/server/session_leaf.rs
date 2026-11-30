@@ -20,7 +20,7 @@ use std::sync::Arc;
 use jsonrpsee_types::Id;
 
 use super::Session;
-use crate::server::launch::{Hold, Placement};
+use crate::server::launch::Placement;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{Leaf, LeafParams, RecoveryParams, RecoveryProof};
 
@@ -38,7 +38,7 @@ impl Session {
                 RecoveryProof::FileJobs => self.placement.idle()?,
                 RecoveryProof::Calls => true,
             };
-            Ok(self.calls.is_empty() && self.thawing.is_empty() && leaf_idle)
+            Ok(self.calls.is_empty() && leaf_idle)
         });
         self.answer(id, idle);
     }
@@ -84,11 +84,11 @@ impl Session {
         }
     }
 
-    /// Thaws a leaf the connection left frozen, off the runtime's threads: a
-    /// host that ended mid-pause wants nothing held, and the next session's
-    /// spawns would join it. A thaw that fails is owed to the next spawn.
+    /// Thaws a leaf the connection left held, off the runtime's threads: a
+    /// host that ended mid-pause wants nothing held. A thaw that fails leaves
+    /// it held, and the next connection's spawns refused until one succeeds.
     pub(super) async fn release_leaf(&self) {
-        if self.placement.hold() == Hold::Thawed {
+        if !self.placement.held() {
             return;
         }
         let placement = Arc::clone(&self.placement);

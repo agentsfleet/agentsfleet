@@ -9,9 +9,15 @@
 //! a pipe opened for reading waits for a writer that may never come, and a
 //! device is not the workspace's to hand out. Checking after the open, on the
 //! handle, leaves no window to swap the file in between.
+//!
+//! One handle serves one connection. A search, a pack and an unpack each
+//! read it closed at every entry, so one still on the blocking pool when its
+//! connection ends stops there instead of holding the next connection up.
 
 use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, File, OpenOptions};
@@ -22,12 +28,15 @@ use af_guest_wire::protocol::ReadResult;
 use af_guest_wire::tree::{CURRENT_DIRECTORY, Parents, confined, regular};
 use af_guest_wire::{DirEntry, EntryKind, Listing};
 
-/// The workspace: its path, for working directories, and a handle that cannot
-/// see past it, for everything else.
+/// The workspace as one connection reaches it: its path, for working
+/// directories, and a handle that cannot see past it, for everything else.
 #[derive(Debug)]
 pub(super) struct Workspace {
     root: PathBuf,
     dir: Dir,
+    /// Set once the connection has ended; shared with the thread packing an
+    /// export.
+    closed: Arc<AtomicBool>,
 }
 
 impl Workspace {
@@ -36,7 +45,15 @@ impl Workspace {
         Ok(Self {
             root: root.to_owned(),
             dir: Dir::open_ambient_dir(root, ambient_authority())?,
+            closed: Arc::default(),
         })
+    }
+
+    /// Ends every search, pack and unpack still running over this handle at
+    /// its next entry: the connection that asked has ended, and nothing reads
+    /// what they answer.
+    pub(super) fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
     }
 
     /// The host path of a directory inside the workspace, for a process to
@@ -153,6 +170,15 @@ impl Workspace {
             relative
         })
     }
+}
+
+/// Refuses once `closed` is set: what a pack's writer and an unpack's reader
+/// answer for a connection that has ended, which ends either at its next entry.
+fn still_open(closed: &AtomicBool) -> io::Result<()> {
+    if closed.load(Ordering::SeqCst) {
+        return Err(io::ErrorKind::ConnectionAborted.into());
+    }
+    Ok(())
 }
 
 /// One listed entry, as the caller sees it.

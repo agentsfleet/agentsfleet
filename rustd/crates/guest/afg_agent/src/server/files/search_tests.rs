@@ -165,3 +165,31 @@ fn a_walk_answers_regular_files_and_no_other_entry() {
         ]
     );
 }
+
+/// A search whose connection has ended reads no further: its walk stops at
+/// the next entry, and so does its read of the files it kept, here the one
+/// file it was asked by name and never walked for.
+#[test]
+fn a_search_whose_connection_ended_stops_at_its_next_entry() {
+    let (scratch, workspace) = fixture();
+    fs::write(scratch.path().join("workspace/a.txt"), b"a needle\n").unwrap();
+    let below = looking_for("needle");
+    let alone = Search {
+        path: "a.txt".to_owned(),
+        ..looking_for("needle")
+    };
+    let found = |search: &Search| workspace.search(search, 64 * 1024).unwrap().hits;
+
+    let open = [found(&below), found(&alone)];
+    workspace.close();
+    let closed = [found(&below), found(&alone)];
+
+    assert_eq!(
+        open,
+        [
+            vec![line("a.txt", 1, "a needle")],
+            vec![line("a.txt", 1, "a needle")]
+        ]
+    );
+    assert_eq!(closed, [vec![], vec![]]);
+}

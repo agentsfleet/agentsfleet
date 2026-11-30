@@ -96,7 +96,7 @@ tracing-subscriber.workspace = true
 tempfile.workspace = true
 # A real guest agent served on a scratch socket, and the client a run
 # reaches it through: dev-dependencies only, which the layer rule allows.
-afg_agent.workspace = true
+afg_agent = { workspace = true, features = ["test-util"] }
 afr_guest_client.workspace = true
 # `MapEnv`, so the log-level fallback is tested without the process environment.
 af_core = { workspace = true, features = ["test-util"] }

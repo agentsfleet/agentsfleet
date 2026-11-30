@@ -20,6 +20,7 @@ use std::time::Duration;
 use backon::{BlockingRetryable as _, ConstantBuilder};
 
 use crate::error::{Result, cgroup, cgroup_unreadable, cgroup_unsettled};
+use crate::events::event_count;
 
 /// Writing `1` stops every process in the cgroup and its descendants; `0`
 /// lets them run on.
@@ -28,10 +29,12 @@ const CGROUP_FREEZE: &str = "cgroup.freeze";
 const CGROUP_EVENTS: &str = "cgroup.events";
 /// The `cgroup.events` key that reports the freeze.
 const FROZEN_KEY: &str = "frozen";
-/// What `cgroup.freeze` is written, and `frozen` reads, when stopped.
+/// What `cgroup.freeze` is written when stopped.
 const FROZEN: &str = "1";
-/// What `cgroup.freeze` is written, and `frozen` reads, when running.
+/// What `cgroup.freeze` is written when running.
 const THAWED: &str = "0";
+/// What `frozen` counts once every process is stopped.
+const ALL_STOPPED: u64 = 1;
 /// The stopped state's name, for a refusal that says it was never reached.
 const FROZEN_STATE: &str = "frozen";
 /// The running state's name, likewise.
@@ -42,9 +45,6 @@ const SETTLE_POLL: Duration = Duration::from_millis(5);
 /// worth, since a freeze waits only for every task to reach a stop point.
 /// Kept: a task stuck in the kernel would otherwise block the freeze, and the worker, forever.
 const SETTLE_TRIES: usize = 200;
-/// Room for the whole of `cgroup.events`, two short lines: `populated` and
-/// `frozen`.
-const EVENTS_MAX_BYTES: usize = 256;
 
 /// Freezes and thaws one cgroup through its two files, held open.
 #[derive(Debug)]
@@ -102,10 +102,9 @@ impl Freezer {
     /// # Errors
     /// `cgroup.events` cannot be read.
     pub fn is_frozen(&self) -> Result<bool> {
-        let events = self.events().map_err(cgroup_unreadable(CGROUP_EVENTS))?;
-        Ok(events
-            .lines()
-            .any(|line| line.split_once(' ') == Some((FROZEN_KEY, FROZEN))))
+        let frozen =
+            event_count(&self.events, FROZEN_KEY).map_err(cgroup_unreadable(CGROUP_EVENTS))?;
+        Ok(frozen == Some(ALL_STOPPED))
     }
 
     /// Writes `wanted`'s value to `cgroup.freeze`, then waits for `frozen` to
@@ -135,14 +134,6 @@ impl Freezer {
     /// Writes `value` to `cgroup.freeze`, through the held file.
     fn request(&self, value: &str) -> io::Result<()> {
         self.freeze.write_all_at(value.as_bytes(), 0)
-    }
-
-    /// `cgroup.events`, whole, read from its start through the held file:
-    /// the kernel renders it afresh on each read there.
-    fn events(&self) -> io::Result<String> {
-        let mut buffer = [0; EVENTS_MAX_BYTES];
-        let read = self.events.read_at(&mut buffer, 0)?;
-        Ok(String::from_utf8_lossy(buffer.get(..read).unwrap_or_default()).into_owned())
     }
 }
 

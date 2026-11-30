@@ -33,14 +33,14 @@ const READY: [u8; 1] = [1];
 pub(super) const MQUEUE: &CStr = c"/dev/mqueue";
 
 /// Starts an init and answers its process descriptor once its namespaces
-/// stand. The calling thread's next children are born where they were
-/// before, whatever the start answers.
+/// stand. `ours` is the guest agent's own process descriptor: the calling
+/// thread's next children are born in its process namespace again, whatever
+/// the start answers.
 ///
 /// # Errors
 /// A namespace or the fork was refused, or the init ended before it was
 /// ready; it is reaped then.
-pub(super) fn start() -> Result<OwnedFd> {
-    let ours = rustix::process::pidfd_open(rustix::process::getpid(), PidfdFlags::empty())?;
+pub(super) fn start(ours: &OwnedFd) -> Result<OwnedFd> {
     // Back to our own namespace first: only from there may a thread make a
     // new one.
     rustix::thread::move_into_thread_name_spaces(ours.as_fd(), ThreadNameSpaceType::PROCESS_ID)?;

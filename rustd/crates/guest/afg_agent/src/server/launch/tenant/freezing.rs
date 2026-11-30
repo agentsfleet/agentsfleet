@@ -2,20 +2,19 @@
 //! them.
 //!
 //! ```text
-//!   Thawed ─freeze─► Frozen ─thaw, or its connection's end─► Thawed
-//!                    Frozen ─that thaw fails─► Owed
-//!   Thawed ─freeze that fails, and its thaw too─► Owed
-//!   Owed ─the next spawn's thaw, before it is placed─► Thawed
+//!   thawed ─a freeze is asked─► held ─a thaw succeeds─► thawed
+//!                               held ─a thaw fails─► held
+//!   a freeze that fails is thawed where it ran, and holds what that thaw left
 //! ```
+//!
+//! A held leaf places no process. The host asks for the thaw again when one
+//! fails, and a connection that ends thaws what it left held.
 
-use std::fmt;
 use std::io;
-use std::sync::PoisonError;
-
-use af_core::error_code;
+use std::sync::atomic::Ordering;
 
 use super::Tenant;
-use af_guest_wire::error::{self, Result};
+use af_guest_wire::error::{self, Error, Result};
 
 /// A failed freeze could not be thawed either.
 const EVENT_UNTHAWED: &str = "agent_tenant_unthawed";
@@ -23,87 +22,35 @@ const EVENT_UNTHAWED: &str = "agent_tenant_unthawed";
 const FROZEN: &str = "frozen";
 pub(super) const THAWED: &str = "thawed";
 
-/// Whether the leaf may hold a tenant process stopped, and why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Hold {
-    /// Every process runs.
-    Thawed,
-    /// A quiesce pause asked for the freeze and has not thawed it.
-    Frozen,
-    /// A thaw failed: nobody wants the leaf held, and the next spawn thaws
-    /// it first.
-    Owed,
-}
-
-/// The cgroup freezer over the tenant leaf, handed in by the guest that made it.
-///
-/// It stops every process in the leaf where it stands and lets them run on;
-/// both block until the kernel reports the leaf settled.
-pub trait LeafFreezer: Send + Sync + fmt::Debug {
-    /// Returns once every process in the leaf is stopped.
-    ///
-    /// # Errors
-    /// The kernel refused the request, or the leaf did not settle.
-    fn freeze(&self) -> io::Result<()>;
-
-    /// Returns once no process in the leaf is stopped.
-    ///
-    /// # Errors
-    /// As [`LeafFreezer::freeze`].
-    fn thaw(&self) -> io::Result<()>;
-}
-
 impl Tenant {
-    /// What the leaf may hold now. Nothing panics while the lock is held, so
-    /// a poisoned one still holds a whole value.
-    pub(super) fn hold_now(&self) -> Hold {
-        *self.hold.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Holds the leaf for a freeze about to be asked.
-    pub(super) fn hold_frozen(&self) {
-        self.held(Hold::Frozen);
-    }
-
     /// Freezes the leaf, held from before the request: a freeze that half
     /// settled may hold some of it. One that fails is thawed before it is
-    /// answered; a thaw that fails too leaves the thaw owed.
+    /// answered; a thaw that fails too leaves the leaf held.
     pub(super) fn freeze_leaf(&self) -> Result<()> {
         // Held again here: a thaw may have run since the freeze was asked.
-        self.held(Hold::Frozen);
+        self.held.store(true, Ordering::SeqCst);
         self.freezer.freeze().map_err(|failure| {
-            match self.freezer.thaw() {
-                Ok(()) => self.held(Hold::Thawed),
-                Err(stuck) => {
-                    self.held(Hold::Owed);
-                    unthawed(&stuck);
-                }
+            if let Err(stuck) = self.thaw_leaf() {
+                unthawed(&stuck);
             }
-            error::tenant_unfrozen(FROZEN)(failure)
+            error::tenant_unfrozen(FROZEN)(io::Error::other(failure))
         })
     }
 
-    /// Thaws the leaf; held as owed until a thaw succeeds.
+    /// Thaws the leaf, which stays held until a thaw succeeds.
     pub(super) fn thaw_leaf(&self) -> Result<()> {
-        let thawed = self.freezer.thaw();
-        self.held(if thawed.is_ok() {
-            Hold::Thawed
-        } else {
-            Hold::Owed
-        });
-        thawed.map_err(error::tenant_unfrozen(THAWED))
-    }
-
-    fn held(&self, hold: Hold) {
-        *self.hold.lock().unwrap_or_else(PoisonError::into_inner) = hold;
+        self.freezer
+            .thaw()
+            .map_err(|stuck| error::tenant_unfrozen(THAWED)(io::Error::other(stuck)))?;
+        self.held.store(false, Ordering::SeqCst);
+        Ok(())
     }
 }
 
 /// Logs a thaw that failed after a failed freeze: the leaf may still hold
 /// some tenant processes, and the next thaw is what frees them.
-fn unthawed(failure: &io::Error) {
-    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    let reason = failure.to_string();
+fn unthawed(failure: &Error) {
+    let (error_code, reason) = (failure.code().as_str(), failure.wire_message());
     let event = EVENT_UNTHAWED;
     tracing::warn!(error_code, reason, event);
 }

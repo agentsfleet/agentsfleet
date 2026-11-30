@@ -1,6 +1,6 @@
-//! The tenant leaf's freeze and thaw: through the freezer the guest handed
-//! in, a failed freeze thawed before it is answered, and refused outright
-//! where there is no leaf.
+//! The tenant leaf's freeze and thaw: through the leaf's own freezer, a failed
+//! freeze thawed before it is answered, the leaf held until a thaw succeeds,
+//! and refused outright where there is no leaf.
 
 #![expect(
     clippy::unwrap_used,
@@ -8,129 +8,119 @@
 )]
 
 use std::fs::{self, File, OpenOptions};
-use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::Path;
 
-use super::{Hold, Inherit, LeafFreezer, Placement, Tenant};
+use af_cgroup::Freezer;
 
-/// A freezer standing in for the guest's: it records each request in order
-/// and fails the freezes it is told to.
-#[derive(Debug, Default)]
-pub(crate) struct Recorded {
-    asked: Mutex<Vec<&'static str>>,
-    refuses_freeze: bool,
-    /// How many thaws, from the first, fail.
-    refused_thaws: AtomicUsize,
-}
+use super::{Inherit, Placement, Tenant};
 
-impl Recorded {
-    /// One that freezes and thaws, shared as a tenant holds it.
-    pub(crate) fn shared() -> Arc<Self> {
-        Arc::new(Self::default())
-    }
+/// What a kernel publishes for a leaf whose every process is stopped.
+const SETTLED_FROZEN: &str = "populated 1\nfrozen 1\n";
+/// What it publishes for one whose processes run.
+const SETTLED_THAWED: &str = "populated 1\nfrozen 0\n";
 
-    /// One whose every freeze fails, as a leaf that never settles does.
-    pub(crate) fn refusing() -> Arc<Self> {
-        Arc::new(Self {
-            refuses_freeze: true,
-            ..Self::default()
-        })
-    }
+/// A stand-in leaf: the five files a kernel publishes for one, as plain
+/// files. Nothing settles it but [`Leaf::settle`], so a freeze or a thaw
+/// asked while it reports the other state fails once the freezer stops
+/// waiting, a second later.
+pub(crate) struct Leaf(tempfile::TempDir);
 
-    /// One whose first `thaws` thaws fail, as a leaf that is slow to settle.
-    pub(crate) fn failing_thaws(thaws: usize) -> Arc<Self> {
-        Arc::new(Self {
-            refused_thaws: AtomicUsize::new(thaws),
-            ..Self::default()
-        })
-    }
-
-    /// Each request it was asked, in order.
-    pub(crate) fn asked(&self) -> Vec<&'static str> {
-        self.asked
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    fn ask(&self, request: &'static str) {
-        self.asked
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(request);
-    }
-}
-
-impl LeafFreezer for Recorded {
-    fn freeze(&self) -> io::Result<()> {
-        self.ask("freeze");
-        if self.refuses_freeze {
-            return Err(io::Error::from(io::ErrorKind::TimedOut));
+impl Leaf {
+    /// A leaf holding no process, counting no kill and no refused fork, and
+    /// reporting itself thawed.
+    pub(crate) fn new() -> Self {
+        let leaf = Self(tempfile::tempdir().unwrap());
+        for (file, rendered) in [
+            ("cgroup.procs", ""),
+            ("memory.events", "oom_kill 0\n"),
+            ("pids.events", "max 0\n"),
+            ("cgroup.freeze", ""),
+            ("cgroup.events", SETTLED_THAWED),
+        ] {
+            fs::write(leaf.path().join(file), rendered).unwrap();
         }
-        Ok(())
+        leaf
     }
 
-    fn thaw(&self) -> io::Result<()> {
-        self.ask("thaw");
-        let refused = self
-            .refused_thaws
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            });
-        match refused {
-            Ok(_left) => Err(io::Error::from(io::ErrorKind::TimedOut)),
-            Err(_none_left) => Ok(()),
-        }
+    /// Where its files are.
+    pub(crate) fn path(&self) -> &Path {
+        self.0.path()
     }
-}
 
-/// A tenant over plain files standing in for the leaf's, frozen by
-/// `freezer`; its `cgroup.procs` is in the directory answered beside it.
-pub(crate) fn tenant(freezer: Arc<Recorded>) -> (tempfile::TempDir, Tenant) {
-    let dir = tempfile::tempdir().unwrap();
-    let procs = dir.path().join("cgroup.procs");
-    let events = dir.path().join("memory.events");
-    let pids_events = dir.path().join("pids.events");
-    fs::write(&procs, "").unwrap();
-    fs::write(&events, "oom_kill 0\n").unwrap();
-    fs::write(&pids_events, "max 0\n").unwrap();
-    let procs = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&procs)
-        .unwrap();
-    let tenant = Tenant::new(
-        procs.into(),
-        File::open(&events).unwrap().into(),
-        File::open(&pids_events).unwrap().into(),
-        freezer,
-    )
-    .unwrap();
-    (dir, tenant)
+    /// A tenant over its files, as the guest opens one.
+    pub(crate) fn tenant(&self) -> Tenant {
+        let procs = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.path().join("cgroup.procs"))
+            .unwrap();
+        Tenant::new(
+            procs.into(),
+            File::open(self.path().join("memory.events"))
+                .unwrap()
+                .into(),
+            File::open(self.path().join("pids.events")).unwrap().into(),
+            Freezer::opened(self.path()).unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// Has the leaf report itself frozen, or thawed, as a kernel does once
+    /// every process in it has stopped, or runs on.
+    pub(crate) fn settle(&self, frozen: bool) {
+        let rendered = if frozen {
+            SETTLED_FROZEN
+        } else {
+            SETTLED_THAWED
+        };
+        fs::write(self.path().join("cgroup.events"), rendered).unwrap();
+    }
+
+    /// What its freezer was asked last: `1` to freeze, `0` to thaw, nothing
+    /// yet.
+    pub(crate) fn asked(&self) -> String {
+        fs::read_to_string(self.path().join("cgroup.freeze")).unwrap()
+    }
+
+    /// A leaf whose state cannot be read, so every freeze and every thaw
+    /// fails at once: a directory where its events file goes opens, and
+    /// refuses every read.
+    fn unreadable() -> Self {
+        let leaf = Self::new();
+        fs::remove_file(leaf.path().join("cgroup.events")).unwrap();
+        fs::create_dir(leaf.path().join("cgroup.events")).unwrap();
+        leaf
+    }
 }
 
 #[test]
-fn a_tenant_freezes_and_thaws_its_leaf_through_the_freezer_it_was_given() {
-    let freezer = Recorded::shared();
-    let (_dir, tenant) = tenant(Arc::clone(&freezer));
+fn a_tenant_freezes_and_thaws_its_leaf_through_the_leafs_freezer() {
+    let leaf = Leaf::new();
+    let tenant = leaf.tenant();
+    let before = leaf.asked();
 
+    leaf.settle(true);
     tenant.freeze().unwrap();
+    let frozen = (leaf.asked(), tenant.held());
+    leaf.settle(false);
     tenant.thaw().unwrap();
 
-    assert_eq!(freezer.asked(), ["freeze", "thaw"]);
+    assert_eq!(before, "");
+    assert_eq!(frozen, ("1".to_owned(), true));
+    assert_eq!((leaf.asked(), tenant.held()), ("0".to_owned(), false));
 }
 
 /// A freeze that did not settle may hold part of the leaf, so it is thawed
 /// before the refusal goes back: a failed pause holds no tenant process.
 #[test]
 fn a_failed_freeze_is_thawed_before_it_is_refused() {
-    let freezer = Recorded::refusing();
-    let (_dir, tenant) = tenant(Arc::clone(&freezer));
+    let leaf = Leaf::new();
+    let tenant = leaf.tenant();
 
     let refused = tenant.freeze().unwrap_err();
 
-    assert_eq!(freezer.asked(), ["freeze", "thaw"]);
+    assert_eq!(leaf.asked(), "0", "the thaw was asked after the freeze");
+    assert!(!tenant.held(), "the thaw settled, so nothing is held");
     assert!(!refused.is_no_tenant_leaf());
     assert!(
         refused
@@ -139,34 +129,30 @@ fn a_failed_freeze_is_thawed_before_it_is_refused() {
         "{}",
         refused.wire_message()
     );
+    tenant.check().unwrap();
 }
 
-/// A frozen leaf, and one whose thaw failed, refuse to place a process,
-/// which would stop before it execs; the thaw is owed until one succeeds,
-/// and a failed freeze whose thaw failed too owes it as well.
+/// A frozen leaf, and one whose thaw failed, refuse to place a process, which
+/// would stop before it execs: the leaf is held until a thaw succeeds.
 #[test]
 fn a_leaf_is_held_until_a_thaw_succeeds_and_places_nothing_meanwhile() {
-    let stuck = Arc::new(Recorded {
-        refuses_freeze: true,
-        refused_thaws: AtomicUsize::new(1),
-        ..Recorded::default()
-    });
-    let (_stuck_dir, stuck_tenant) = tenant(stuck);
-    let (_dir, tenant) = tenant(Recorded::failing_thaws(1));
-    let mut seen = vec![tenant.hold()];
+    let leaf = Leaf::new();
+    let tenant = leaf.tenant();
+    let mut held = vec![tenant.held()];
 
+    leaf.settle(true);
     tenant.freeze().unwrap();
-    seen.push(tenant.hold());
+    held.push(tenant.held());
     let frozen_check = tenant.check().unwrap_err();
-    tenant.thaw().unwrap_err();
-    seen.push(tenant.hold());
-    let owed_check = tenant.check().unwrap_err();
+    let unthawed = tenant.thaw().unwrap_err();
+    held.push(tenant.held());
+    let unthawed_check = tenant.check().unwrap_err();
+    leaf.settle(false);
     tenant.thaw().unwrap();
-    seen.push(tenant.hold());
-    stuck_tenant.freeze().unwrap_err();
+    held.push(tenant.held());
 
-    assert_eq!(seen, [Hold::Thawed, Hold::Frozen, Hold::Owed, Hold::Thawed]);
-    for refused in [&frozen_check, &owed_check] {
+    assert_eq!(held, [false, true, true, false]);
+    for refused in [&frozen_check, &unthawed, &unthawed_check] {
         assert!(
             refused
                 .wire_message()
@@ -176,17 +162,52 @@ fn a_leaf_is_held_until_a_thaw_succeeds_and_places_nothing_meanwhile() {
         );
     }
     tenant.check().unwrap();
-    assert_eq!(stuck_tenant.hold(), Hold::Owed);
-    assert_eq!(Inherit.hold(), Hold::Thawed);
 }
 
-/// With no leaf there is nothing to freeze, and the refusal says so, apart
-/// from a freeze that failed.
+/// A freeze that fails, whose thaw fails too, leaves the leaf held: some of
+/// it may be stopped still, and the next thaw is what frees it.
 #[test]
-fn an_agent_with_no_leaf_refuses_to_freeze_or_thaw() {
+fn a_failed_freeze_whose_thaw_fails_too_leaves_the_leaf_held() {
+    let leaf = Leaf::unreadable();
+    let tenant = leaf.tenant();
+
+    let refused = tenant.freeze().unwrap_err();
+
+    assert!(
+        refused
+            .wire_message()
+            .starts_with("the tenant leaf could not be frozen"),
+        "{}",
+        refused.wire_message()
+    );
+    assert_eq!(leaf.asked(), "0", "the thaw was asked all the same");
+    assert!(tenant.held());
+    tenant.check().unwrap_err();
+}
+
+/// A leaf is held from when its freeze is asked, before the freeze runs, so a
+/// spawn that arrives between the two is placed nowhere.
+#[test]
+fn a_leaf_held_for_a_freeze_places_nothing_before_the_freeze_runs() {
+    let leaf = Leaf::new();
+    let tenant = leaf.tenant();
+
+    tenant.hold_for_freeze();
+
+    assert!(tenant.held());
+    assert_eq!(leaf.asked(), "", "nothing was asked of the freezer yet");
+    tenant.check().unwrap_err();
+}
+
+/// With no leaf there is nothing to freeze or to hold, and the refusal says
+/// so, apart from a freeze that failed.
+#[test]
+fn an_agent_with_no_leaf_refuses_to_freeze_or_thaw_and_holds_nothing() {
+    Inherit.hold_for_freeze();
     let frozen = Inherit.freeze().unwrap_err();
     let thawed = Inherit.thaw().unwrap_err();
 
     assert!(frozen.is_no_tenant_leaf());
     assert!(thawed.is_no_tenant_leaf());
+    assert!(!Inherit.held());
 }

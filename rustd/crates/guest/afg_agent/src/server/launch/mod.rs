@@ -1,10 +1,10 @@
 //! Starting a process: on pipes, or on a pseudo-terminal.
 //!
-//! The two differ only in how a process is started, written to and read; once
-//! started, both are a [`Spawned`] — a group leader's pid, an exit, an output
-//! channel and the tasks feeding it — and the same task drives either. Each
-//! launcher takes the queue of writes for its process and drains it into the
-//! process's input itself, in order. Both place the process through the
+//! The two differ only in how a process is started; once started, both are a
+//! [`Spawned`] — a group leader's pid, an exit, an output channel and the
+//! tasks feeding it — and the same task drives either. Each takes the queue
+//! of writes for its process and drains it into the process's input itself,
+//! in order. Both place the process through the
 //! session's [`Placement`] before it execs, so a sandbox's tenant processes
 //! never share the guest agent's cgroup, and then enter the plan's inner
 //! environment when the guest agent builds one.
@@ -21,8 +21,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use rustix::process::Pid;
-use tokio::io::{AsyncRead, AsyncWriteExt as _};
-use tokio::process::ChildStdin;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::mpsc;
 use tokio_util::io::ReaderStream;
 use tokio_util::task::AbortOnDropHandle;
@@ -106,11 +105,6 @@ impl Plan {
         inner::enter(command, self.inner.as_deref(), &self.cwd)
     }
 
-    /// Whether it runs on a pseudo-terminal.
-    pub(super) const fn on_terminal(&self) -> bool {
-        self.terminal
-    }
-
     /// When it is killed, if ever.
     pub(super) const fn time_limit(&self) -> Option<Duration> {
         self.timeout
@@ -131,88 +125,84 @@ pub(super) struct Spawned {
     pub(super) tasks: Vec<AbortOnDropHandle<()>>,
 }
 
-/// Starts processes one way.
-pub(super) trait Launcher: Send + Sync {
-    /// Starts `plan` as the leader of a new process group, placed by
-    /// `placement` before it execs, writing what arrives on `input` to it
-    /// until the queue closes or a write fails.
-    fn launch(
-        &self,
-        plan: &Plan,
-        placement: &Arc<dyn Placement>,
-        input: mpsc::Receiver<Bytes>,
-    ) -> Result<Spawned>;
-}
-
 mod inner;
 mod tenant;
 mod terminal;
 
 pub use self::inner::{Entry, InnerEnvironment};
+#[cfg(any(test, feature = "test-util"))]
+pub(crate) use self::tenant::Inherit;
+pub(crate) use self::tenant::Placement;
+pub use self::tenant::Tenant;
 #[cfg(test)]
-pub(crate) use self::tenant::freeze_tests::{Recorded, tenant as recorded_tenant};
-pub(crate) use self::tenant::{Hold, Inherit, Placement};
-pub use self::tenant::{LeafFreezer, Tenant};
-use self::terminal::Terminal;
+pub(crate) use self::tenant::freeze_tests::Leaf;
+#[cfg(test)]
+pub(crate) use self::tests::Inside;
 
-/// The launcher for `terminal`.
-pub(super) fn launcher(terminal: bool) -> &'static dyn Launcher {
-    if terminal { &Terminal } else { &Pipes }
-}
-
-/// Standard input, output and error as three pipes.
-struct Pipes;
-
-impl Launcher for Pipes {
-    fn launch(
-        &self,
-        plan: &Plan,
-        placement: &Arc<dyn Placement>,
-        input: mpsc::Receiver<Bytes>,
-    ) -> Result<Spawned> {
-        let mut command = tokio::process::Command::new(&plan.program);
-        command
-            .args(&plan.arguments)
-            .env_clear()
-            .envs(&plan.env)
-            .current_dir(&plan.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            // A session dropped without stopping its processes still ends
-            // their leaders; a stop reaches the rest of the group.
-            .kill_on_drop(true);
-        tenant::place(command.as_std_mut(), placement)?;
-        let readied = plan.enter(command.as_std_mut())?;
-        let spawned = command.spawn();
-        drop(readied);
-        let mut child = spawned?;
-        let pid = leader(child.id())?;
-        let (sender, output) = mpsc::channel(OUTPUT_BACKLOG);
-        let (stdin, stdout, stderr) =
-            (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let (stdin, stdout, stderr) = stdin
-            .zip(stdout)
-            .zip(stderr)
-            .map(|((i, o), e)| (i, o, e))
-            .ok_or_else(error::launch_incomplete)?;
-        let tasks = vec![
-            AbortOnDropHandle::new(tokio::spawn(pump(stdout, Stream::Stdout, sender.clone()))),
-            AbortOnDropHandle::new(tokio::spawn(pump(stderr, Stream::Stderr, sender))),
-            AbortOnDropHandle::new(tokio::spawn(feed(stdin, input))),
-        ];
-        let exit = Box::pin(async move { ending_of(child.wait().await) });
-        Ok(Spawned {
-            pid,
-            exit,
-            output,
-            tasks,
-        })
+/// Starts `plan` as the leader of a new process group, on a pseudo-terminal
+/// when it asks for one and on pipes otherwise, placed by `placement` before
+/// it execs, writing what arrives on `input` to it until the queue closes or
+/// a write fails.
+pub(super) fn launch(
+    plan: &Plan,
+    placement: &Arc<dyn Placement>,
+    input: mpsc::Receiver<Bytes>,
+) -> Result<Spawned> {
+    if plan.terminal {
+        terminal::launch(plan, placement, input)
+    } else {
+        on_pipes(plan, placement, input)
     }
 }
 
-/// Forwards one pipe's output until it closes or its reader is gone.
+/// Starts `plan` with its standard input, output and error as three pipes.
+fn on_pipes(
+    plan: &Plan,
+    placement: &Arc<dyn Placement>,
+    input: mpsc::Receiver<Bytes>,
+) -> Result<Spawned> {
+    let mut command = tokio::process::Command::new(&plan.program);
+    command
+        .args(&plan.arguments)
+        .env_clear()
+        .envs(&plan.env)
+        .current_dir(&plan.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        // A session dropped without stopping its processes still ends
+        // their leaders; a stop reaches the rest of the group.
+        .kill_on_drop(true);
+    tenant::place(command.as_std_mut(), placement)?;
+    let readied = plan.enter(command.as_std_mut())?;
+    let spawned = command.spawn();
+    drop(readied);
+    let mut child = spawned?;
+    let pid = leader(child.id())?;
+    let (sender, output) = mpsc::channel(OUTPUT_BACKLOG);
+    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let (stdin, stdout, stderr) = stdin
+        .zip(stdout)
+        .zip(stderr)
+        .map(|((i, o), e)| (i, o, e))
+        .ok_or_else(error::launch_incomplete)?;
+    let tasks = vec![
+        AbortOnDropHandle::new(tokio::spawn(pump(stdout, Stream::Stdout, sender.clone()))),
+        AbortOnDropHandle::new(tokio::spawn(pump(stderr, Stream::Stderr, sender))),
+        AbortOnDropHandle::new(tokio::spawn(feed(stdin, input))),
+    ];
+    let exit = Box::pin(async move { ending_of(child.wait().await) });
+    Ok(Spawned {
+        pid,
+        exit,
+        output,
+        tasks,
+    })
+}
+
+/// Forwards one pipe's output, or a terminal's, until it closes or its reader
+/// is gone.
 async fn pump(reader: impl AsyncRead + Unpin, stream: Stream, sender: mpsc::Sender<Chunk>) {
     let mut chunks = ReaderStream::with_capacity(reader, READ_CHUNK_BYTES);
     while let Some(Ok(data)) = chunks.next().await {
@@ -222,10 +212,10 @@ async fn pump(reader: impl AsyncRead + Unpin, stream: Stream, sender: mpsc::Send
     }
 }
 
-/// Writes queued input to a process's standard input, in order, until the
-/// queue closes or a write fails; then the queue closes, and later writes are
-/// refused.
-async fn feed(mut stdin: ChildStdin, mut queued: mpsc::Receiver<Bytes>) {
+/// Writes queued input to a process's standard input, or its terminal, in
+/// order, until the queue closes or a write fails; then the queue closes, and
+/// later writes are refused.
+async fn feed(mut stdin: impl AsyncWrite + Unpin, mut queued: mpsc::Receiver<Bytes>) {
     while let Some(data) = queued.recv().await {
         if stdin.write_all(&data).await.is_err() || stdin.flush().await.is_err() {
             break;

@@ -1341,6 +1341,7 @@ dependencies = [
 name = "afg_agent"
 version = "0.90.0"
 dependencies = [
+ "af_cgroup",
  "af_core",
  "af_guest_wire",
  "base64 0.23.1",
@@ -1370,7 +1371,6 @@ dependencies = [
  "af_core",
  "af_guest_wire",
  "afg_agent",
- "async-trait",
  "cap-std",
  "clap",
  "libc",

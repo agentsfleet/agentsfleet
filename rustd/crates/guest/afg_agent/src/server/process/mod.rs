@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::launch::{Exit, OUTPUT_BACKLOG, Placement, Plan, Spawned, launcher};
+use super::launch::{Exit, OUTPUT_BACKLOG, Placement, Plan, Spawned, launch};
 use af_guest_wire::Chunk;
 use af_guest_wire::Ending;
 use af_guest_wire::error::Result;
@@ -65,7 +65,7 @@ impl ProcessRun {
         placement: &Arc<dyn Placement>,
     ) -> Result<(Self, mpsc::Sender<Bytes>)> {
         let (input, queued) = mpsc::channel(INPUT_BACKLOG);
-        let spawned = launcher(plan.on_terminal()).launch(plan, placement, queued)?;
+        let spawned = launch(plan, placement, queued)?;
         let run = Self {
             spawned,
             timeout: plan.time_limit(),

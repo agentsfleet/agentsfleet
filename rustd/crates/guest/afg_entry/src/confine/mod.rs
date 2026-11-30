@@ -17,4 +17,6 @@ mod inner;
 
 pub use self::error::{Error, Result};
 #[cfg(target_os = "linux")]
-pub use self::inner::{DEV_SHM, Namespaced, files_as_root};
+pub(crate) use self::inner::FilesAs;
+#[cfg(target_os = "linux")]
+pub use self::inner::{DEV_SHM, Namespaced};

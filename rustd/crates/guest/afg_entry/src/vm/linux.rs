@@ -47,13 +47,13 @@ use af_cgroup::{
     TENANT_LEAF,
 };
 use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
-use afg_agent::{InnerEnvironment, LeafFreezer, Tenant};
+use afg_agent::{InnerEnvironment, Tenant};
 use rustix::fs::{Gid, Uid};
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
-use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
+use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener};
 
 use super::tracker::tracker;
-use super::{PeerConnections, host_connection, loopback, run};
+use super::{host_connection, loopback, run};
 use crate::confine::{DEV_SHM, Namespaced};
 use crate::error::Result;
 
@@ -267,28 +267,13 @@ fn tenant(leaf: &Path) -> Result<Tenant> {
         .open(leaf.join(CGROUP_PROCS))?;
     let events = fs::File::open(leaf.join(MEMORY_EVENTS))?;
     let pids_events = fs::File::open(leaf.join(PIDS_EVENTS))?;
-    let freezer = LeafCgroup(Freezer::opened(leaf)?);
+    let freezer = Freezer::opened(leaf)?;
     Ok(Tenant::new(
         procs.into(),
         events.into(),
         pids_events.into(),
-        Arc::new(freezer),
+        freezer,
     )?)
-}
-
-/// The tenant leaf's own cgroup freezer, its files opened as user 0: the
-/// guest agent freezes it for a save's quiesce pause from outside the leaf.
-#[derive(Debug)]
-struct LeafCgroup(Freezer);
-
-impl LeafFreezer for LeafCgroup {
-    fn freeze(&self) -> io::Result<()> {
-        self.0.freeze().map_err(io::Error::other)
-    }
-
-    fn thaw(&self) -> io::Result<()> {
-        self.0.thaw().map_err(io::Error::other)
-    }
 }
 
 /// The guest agent: outside the inner environment it builds before any thread
@@ -311,34 +296,23 @@ fn agent(entry: GuestEntry) -> Result<()> {
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let mut listener = Listener(VsockListener::bind(VsockAddr::new(
-            VMADDR_CID_ANY,
-            AGENT_PORT,
-        ))?);
-        while let Ok(stream) = host_connection(&mut listener).await {
-            afg_agent::streamed(stream)
-                .with_sizes(entry.sizes())
-                .with_inner(Arc::clone(&inner))
-                .with_tenant(Arc::clone(&tenant))
-                .with_tracker(Arc::clone(&tracker))
+        let listener = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, AGENT_PORT))?;
+        let mut accept = async || {
+            let (stream, peer) = listener.accept().await?;
+            Ok((stream, peer.cid()))
+        };
+        while let Ok(stream) = host_connection(&mut accept).await {
+            let (tenant, inner, tracker) = (
+                Arc::clone(&tenant),
+                Arc::clone(&inner),
+                Arc::clone(&tracker),
+            );
+            afg_agent::guest(stream, tenant, inner, tracker, entry.sizes())
                 .serve(workspace)
                 .await?;
         }
         Ok(())
     })
-}
-
-/// The guest's vsock listener, each connection with its peer's identifier.
-struct Listener(VsockListener);
-
-#[async_trait::async_trait]
-impl PeerConnections for Listener {
-    type Stream = VsockStream;
-
-    async fn accept(&mut self) -> io::Result<(VsockStream, u32)> {
-        let (stream, peer) = self.0.accept().await?;
-        Ok((stream, peer.cid()))
-    }
 }
 
 #[cfg(test)]

@@ -49,7 +49,8 @@ mod names;
 mod oom;
 
 use self::enter::Entering;
-use self::files::{FilesAs, clear};
+pub(crate) use self::files::FilesAs;
+use self::files::clear;
 
 /// Where POSIX shared memory lives: a private `tmpfs` per sandbox, which
 /// Python's `multiprocessing` and Chromium need. Its pages are the guest's
@@ -111,16 +112,16 @@ impl Namespaced {
         let user = (Uid::from_raw(user.0), Gid::from_raw(user.1));
         rustix::thread::set_thread_groups(&[])?;
         FilesAs::user(user)?;
-        let built = Self {
+        let ours = rustix::process::pidfd_open(rustix::process::getpid(), PidfdFlags::empty())?;
+        let init = Mutex::new(Some(init::start(&ours)?));
+        Ok(Self {
             user,
             workspace: workspace.to_owned(),
             hosts: hosts.to_owned(),
             staging: staging.to_owned(),
-            init: Mutex::new(None),
-            ours: rustix::process::pidfd_open(rustix::process::getpid(), PidfdFlags::empty())?,
-        };
-        *built.held() = Some(init::start()?);
-        Ok(built)
+            init,
+            ours,
+        })
     }
 
     fn held(&self) -> MutexGuard<'_, Option<OwnedFd>> {
@@ -168,7 +169,7 @@ impl InnerEnvironment for Namespaced {
         // Nothing the old environment wrote outlives it: what a restore
         // imports lands beside no file of the run before.
         FilesAs::root(self.user, || clear(written(&self.workspace)))?;
-        let fresh = init::start().map_err(io::Error::other)?;
+        let fresh = init::start(&self.ours).map_err(io::Error::other)?;
         *self.held() = Some(fresh);
         Ok(())
     }
@@ -178,19 +179,6 @@ impl InnerEnvironment for Namespaced {
             names::replace(&self.staging, &self.hosts, file)
         })
     }
-}
-
-/// Runs `step` with the calling thread acting on files as user 0, then as
-/// `user` again, a user and group identifier, once it returns.
-///
-/// A panic in `step` aborts the process in the release profile, and PID 1 then
-/// powers the VM off; a build that unwinds restores the identity first.
-///
-/// A guest agent built over a [`Namespaced`] environment acts on files as the
-/// guest user, and the kernel drops user 0's file capabilities while it
-/// does; opening a file by its handle needs one of them.
-pub fn files_as_root<T>(user: (u32, u32), step: impl FnOnce() -> T) -> T {
-    FilesAs::root((Uid::from_raw(user.0), Gid::from_raw(user.1)), step)
 }
 
 /// Refuses unless exactly one thread exists, read from `/proc/<pid>/status`

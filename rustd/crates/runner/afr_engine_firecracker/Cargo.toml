@@ -70,7 +70,7 @@ rustix.workspace = true
 af_core = { workspace = true, features = ["test-util"] }
 # A guest agent served over a socket pair, as a booted guest serves vsock: a
 # dev-dependency only, which the layer rule allows.
-afg_agent.workspace = true
+afg_agent = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
 

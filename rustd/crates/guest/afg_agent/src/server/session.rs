@@ -24,7 +24,7 @@ use af_guest_wire::protocol::{
     CountParams, Counted, DELIMITER, KillParams, METHOD_COUNT, METHOD_DELETE_FILE, METHOD_FREEZE,
     METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR, METHOD_READ_FILE, METHOD_RECOVERY_IDLE,
     METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_SYNC, METHOD_THAW, METHOD_WRITE,
-    METHOD_WRITE_FILE, PathParams, ReadParams, SpawnParams, WriteFileParams, WriteParams,
+    METHOD_WRITE_FILE, PathParams, ReadParams, WriteFileParams, WriteParams,
 };
 use af_guest_wire::tree::{Quiesces, Tracker};
 
@@ -60,9 +60,6 @@ impl Running {
 /// transfer it finished, if any.
 type Served = (Bytes, Option<u64>);
 
-/// A spawn waiting on the thaw its leaf was owed, and how the thaw went.
-type Thawing = (Id<'static>, Result<SpawnParams<'static>>, Result<()>);
-
 /// The state one connection owns.
 pub(super) struct Session {
     workspace: Arc<Workspace>,
@@ -78,8 +75,6 @@ pub(super) struct Session {
     /// Calls on the blocking pool; each ends with its answer for the session
     /// to queue, and a transfer it finished for the session to forget.
     calls: JoinSet<Served>,
-    /// Spawns waiting on a thaw, on the blocking pool.
-    thawing: JoinSet<Thawing>,
     next_process: u64,
     /// Trees crossing in chunks, by the number the client names them by.
     transfers: HashMap<u64, Transfer>,
@@ -115,7 +110,6 @@ impl Session {
             processes: HashMap::new(),
             running: JoinSet::new(),
             calls: JoinSet::new(),
-            thawing: JoinSet::new(),
             next_process: 0,
             transfers: HashMap::new(),
             next_transfer: 0,
@@ -125,7 +119,8 @@ impl Session {
         }
     }
 
-    /// Serves calls until the connection closes, then ends every process.
+    /// Serves calls until the connection closes, then ends every call and
+    /// every process.
     ///
     /// A line past the frame cap is answered, then ends the connection: the
     /// codec stops at the error, and a peer that sent one is not speaking the
@@ -154,17 +149,21 @@ impl Session {
                 Some(served) = self.calls.join_next(), if !self.calls.is_empty() => {
                     self.reaped(served);
                 }
-                Some(thawed) = self.thawing.join_next(), if !self.thawing.is_empty() => {
-                    self.thawed(thawed);
-                }
             }
         }
+        // A call on the blocking pool cannot be aborted, and the guest serves
+        // its next connection only once this one's calls have ended: a
+        // search, a pack or an unpack stops at its next entry from here.
+        self.workspace.close();
+        // Every call has ended once this returns, a freeze among them, so
+        // none freezes the leaf behind the thaw below.
+        self.calls.shutdown().await;
+        // Thawed before any process is told to stop: one held stopped
+        // answers no TERM, and each would be waited out to its KILL.
+        self.release_leaf().await;
         // Dropping every hold is what tells each process to stop.
         self.processes.clear();
         while self.running.join_next().await.is_some() {}
-        self.calls.shutdown().await;
-        self.thawing.shutdown().await;
-        self.release_leaf().await;
     }
 
     /// Decodes one line and routes it.
@@ -190,7 +189,7 @@ impl Session {
             METHOD_FREEZE => self.freeze(id, params(request)),
             METHOD_THAW => self.on_leaf(id, params(request), |leaf| leaf.thaw()),
             METHOD_SYNC => self.sync(id),
-            METHOD_SPAWN => self.spawn(id, params::<SpawnParams<'static>>(request)),
+            METHOD_SPAWN => self.spawn(id, params(request)),
             METHOD_WRITE => {
                 let written = params::<WriteParams>(request)
                     .and_then(|write| self.write(write.process_id, write.data));
@@ -304,6 +303,9 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+#[path = "end_tests.rs"]
+mod end_tests;
 #[path = "session_leaf.rs"]
 mod leaf;
 #[path = "session_process.rs"]

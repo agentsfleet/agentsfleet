@@ -14,7 +14,14 @@ categories.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The agent a suite serves in-process: a socket it binds, processes that stay
+# where it runs, and each of the guest's parts handed in alone.
+test-util = []
+
 [dependencies]
+# The tenant leaf's freezer and the counts its events files render.
+af_cgroup.workspace = true
 # The object-only gate every message from the host decodes through.
 af_core.workspace = true
 # The messages, framing and refusals the host speaks: the only thing this

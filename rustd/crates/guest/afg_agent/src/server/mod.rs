@@ -8,10 +8,12 @@
 //! order they were said, and a process that writes faster than the supervisor
 //! reads waits on its own full pipe. Nothing here is shared behind a lock: a
 //! process is reached through its input queue and its stop token, and the
-//! workspace handle is read-only.
+//! workspace handle is read-only but for the flag its connection's end sets.
 //!
-//! Taking the link is split from serving. [`bind`] needs no runtime and no
-//! workspace, so a caller takes its link before any request is read.
+//! A guest hands in everything its agent serves with ([`guest`]). A suite
+//! serves one in-process instead, behind the `test-util` feature: it binds a
+//! socket, which needs no runtime and no workspace, so it holds its link
+//! before any request is read, and hands in only the parts it tests.
 //!
 //! The guest has no thaw timer: the host owns the VM, and a frozen leaf thaws
 //! on `env/thaw` or when the connection ends.
@@ -26,12 +28,15 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
+#[cfg(any(test, feature = "test-util"))]
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 
 use self::files::Workspace;
-pub use self::launch::{Entry, InnerEnvironment, LeafFreezer, Tenant};
-use self::launch::{Inherit, Placement};
+#[cfg(any(test, feature = "test-util"))]
+use self::launch::Inherit;
+use self::launch::Placement;
+pub use self::launch::{Entry, InnerEnvironment, Tenant};
 use self::session::Session;
 use af_guest_wire::AgentStream;
 use af_guest_wire::Sizes;
@@ -53,28 +58,20 @@ const EVENT_SERVE_FAILED: &str = "agent_serve_failed";
 /// Where a guest agent's one supervisor connection comes from.
 enum Link {
     /// A bound socket: the connection is the first one accepted.
+    #[cfg(any(test, feature = "test-util"))]
     Bound(std::os::unix::net::UnixListener),
-    /// Any other byte stream the supervisor is already on the far end of: a
-    /// virtual machine's vsock connection.
+    /// A byte stream the supervisor is already on the far end of: a virtual
+    /// machine's vsock connection.
     Streamed(Box<dyn AgentStream>),
 }
 
 impl std::fmt::Debug for Link {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            #[cfg(any(test, feature = "test-util"))]
             Self::Bound(socket) => f.debug_tuple("Bound").field(socket).finish(),
             Self::Streamed(_) => f.write_str("Streamed"),
         }
-    }
-}
-
-impl Link {
-    /// The supervisor's connection, waited for where the socket is bound.
-    async fn connection(self) -> Result<Box<dyn AgentStream>> {
-        Ok(match self {
-            Self::Bound(socket) => Box::new(UnixListener::from_std(socket)?.accept().await?.0),
-            Self::Streamed(stream) => stream,
-        })
     }
 }
 
@@ -82,18 +79,44 @@ impl Link {
 #[derive(Debug)]
 pub struct Server {
     link: Link,
-    /// Where every process it starts is placed: where the guest agent runs,
-    /// unless [`Server::with_tenant`] names a leaf.
+    /// Where every process it starts is placed: a guest's tenant leaf, and
+    /// where a suite's agent runs.
     placement: Arc<dyn Placement>,
-    /// The environment every process it starts runs in: none, unless
-    /// [`Server::with_inner`] names one.
+    /// The environment every process it starts runs in: a guest's, and none
+    /// in a suite's agent that names none.
     inner: Option<Arc<dyn InnerEnvironment>>,
-    /// The read clamp and the frame cap: the defaults, unless
-    /// [`Server::with_sizes`] names its starter's.
+    /// The read clamp and the frame cap its starter chose.
     sizes: Sizes,
-    /// What records the workspace's changes between a save's walks: none,
-    /// unless [`Server::with_tracker`] names one.
+    /// What records the workspace's changes between a save's walks: a
+    /// guest's, and none in a suite's agent that names none, whose saves
+    /// read every entry.
     tracker: Option<Arc<dyn Tracker>>,
+}
+
+/// A microVM's guest agent on `stream`, the host's vsock connection.
+///
+/// Every process it starts is placed in `tenant`'s leaf and runs inside
+/// `inner`, which it renews when the host asks while it stays outside, as the
+/// guest's root service; a save's walk reads only what `tracker` says was
+/// touched since the last committed one; and every read and line is held to
+/// `sizes`, which the runner that started the guest chose and connects its
+/// client with. The three are shared, so each connection a guest serves in
+/// turn places into one leaf, enters one environment and drains one record.
+#[must_use]
+pub fn guest(
+    stream: impl AgentStream + 'static,
+    tenant: Arc<Tenant>,
+    inner: Arc<dyn InnerEnvironment>,
+    tracker: Arc<dyn Tracker>,
+    sizes: Sizes,
+) -> Server {
+    Server {
+        link: Link::Streamed(Box::new(stream)),
+        placement: tenant,
+        inner: Some(inner),
+        sizes,
+        tracker: Some(tracker),
+    }
 }
 
 /// Claims `socket` for the guest agent, which serves the first connection.
@@ -103,20 +126,23 @@ pub struct Server {
 ///
 /// # Errors
 /// When `socket` exists already or cannot be created.
+#[cfg(any(test, feature = "test-util"))]
 pub fn bind(socket: &Path) -> Result<Server> {
     let socket = std::os::unix::net::UnixListener::bind(socket)?;
     socket.set_nonblocking(true)?;
     Ok(Server::over(Link::Bound(socket)))
 }
 
-/// Takes `stream`, a connection the supervisor already holds the far end of:
-/// a virtual machine's guest agent serves the host's vsock connection this way,
-/// the same lines over it.
+/// Takes `stream`, a connection the supervisor already holds the far end of,
+/// for a guest agent with no leaf, no inner environment, no tracker and the
+/// default sizes, until a `with_` names one.
+#[cfg(any(test, feature = "test-util"))]
 #[must_use]
 pub fn streamed(stream: impl AgentStream + 'static) -> Server {
     Server::over(Link::Streamed(Box::new(stream)))
 }
 
+#[cfg(any(test, feature = "test-util"))]
 impl Server {
     /// A guest agent on `link` whose processes run where it does.
     fn over(link: Link) -> Self {
@@ -171,7 +197,9 @@ impl Server {
         self.sizes = sizes;
         self
     }
+}
 
+impl Server {
     /// Serves one supervisor connection, confining file calls and working
     /// directories to `root`, until the connection closes.
     ///
@@ -204,15 +232,22 @@ impl Server {
 ///
 /// # Errors
 /// As [`bind`] and [`Server::serve`].
+#[cfg(any(test, feature = "test-util"))]
 pub async fn serve(socket: &Path, root: &Path) -> Result<()> {
     bind(socket)?.serve(root).await
 }
 
-/// Takes `server`'s one connection and serves it over `root` to its end.
+/// Takes `server`'s one connection, waited for where its socket is bound,
+/// and serves it over `root` to its end.
 async fn accept(server: Server, root: &Path) -> Result<()> {
     let workspace = Arc::new(Workspace::open(root)?);
-    let stream = server.link.connection().await?;
-    let (read, write) = tokio::io::split(stream);
+    let (read, write) = tokio::io::split(match server.link {
+        #[cfg(any(test, feature = "test-util"))]
+        Link::Bound(socket) => {
+            Box::new(UnixListener::from_std(socket)?.accept().await?.0) as Box<dyn AgentStream>
+        }
+        Link::Streamed(stream) => stream,
+    });
     let (answers, answered) = mpsc::unbounded_channel();
     let (output, said) = mpsc::channel(OUTPUT_LINES_IN_FLIGHT);
     let writer = tokio::spawn(write_lines(write, answered, said));

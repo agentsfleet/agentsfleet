@@ -12,6 +12,8 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Command;
 
+use rustix::process::{PidfdFlags, getpid, pidfd_open};
+
 use super::{clear, end, enter, init, single_threaded, written};
 use crate::confine::error::ErrorKind;
 
@@ -44,7 +46,8 @@ fn inside(init: &OwnedFd, script: &str, name: &str) -> String {
 #[test]
 fn a_renewal_leaves_no_ipc_object_a_tenant_made() {
     let root = rustix::process::geteuid().is_root();
-    let started = init::start();
+    let ours = pidfd_open(getpid(), PidfdFlags::empty()).unwrap();
+    let started = init::start(&ours);
     assert_eq!(
         started.is_ok(),
         root,
@@ -58,7 +61,7 @@ fn a_renewal_leaves_no_ipc_object_a_tenant_made() {
     let made = inside(&old, HELD, &name);
     let leaked = outside.exists();
     end(&old).unwrap();
-    let fresh = init::start().unwrap();
+    let fresh = init::start(&ours).unwrap();
     let left = inside(&fresh, HELD, &name);
     end(&fresh).unwrap();
 

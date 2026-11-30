@@ -1,7 +1,6 @@
 //! A tar stream checked whole, then unpacked under a directory handle.
 
-use std::fs::File;
-use std::io::{self, Read, Seek as _, SeekFrom, Write as _};
+use std::io::{self, Read, Seek, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 use cap_std::fs::{Dir, OpenOptions, Permissions, PermissionsExt as _};
@@ -28,17 +27,19 @@ enum Planned {
 /// Checks every entry of the tar stream in `spool`, read from its start,
 /// then unpacks it under `at` inside `dir`, made when absent; what it wrote.
 ///
+/// The stream is read twice, so `spool` is one that seeks: a file, or a
+/// reader over one that may refuse to read on.
+///
 /// # Errors
 /// An entry whose name or link target leaves `at`'s directory, a device or
-/// a pipe, a stream that is not tar, or a write that failed. A refusal found
-/// by the check writes nothing.
-pub fn unpack(dir: &Dir, at: &Path, spool: &File) -> Result<Imported> {
-    let imported = checked(at, spool)?;
-    let mut rewind = spool;
-    rewind.seek(SeekFrom::Start(0))?;
+/// a pipe, a stream that is not tar, or a read or a write that failed. A
+/// refusal found by the check writes nothing.
+pub fn unpack(dir: &Dir, at: &Path, mut spool: impl Read + Seek) -> Result<Imported> {
+    let imported = checked(at, &mut spool)?;
+    spool.seek(SeekFrom::Start(0))?;
     dir.create_dir_all(at).map_err(confined)?;
     let mut directories = Vec::new();
-    for entry in Archive::new(spool).entries()? {
+    for entry in Archive::new(&mut spool).entries()? {
         let entry = entry?;
         let plan = planned(at, &entry)?;
         let path = at.join(normalized(&entry.path()?)?);
@@ -70,7 +71,7 @@ pub fn unpack(dir: &Dir, at: &Path, spool: &File) -> Result<Imported> {
 }
 
 /// Writes one file's content and gives it `mode`.
-fn unpack_file(dir: &Dir, path: &Path, mode: u32, mut entry: Entry<'_, &File>) -> Result<()> {
+fn unpack_file(dir: &Dir, path: &Path, mode: u32, mut entry: Entry<'_, impl Read>) -> Result<()> {
     clear(dir, path)?;
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -121,9 +122,8 @@ fn clear(dir: &Dir, path: &Path) -> Result<()> {
 
 /// Every entry of the stream in `spool` checked, read from its start, and
 /// what unpacking it writes.
-fn checked(at: &Path, spool: &File) -> Result<Imported> {
-    let mut rewind = spool;
-    rewind.seek(SeekFrom::Start(0))?;
+fn checked(at: &Path, mut spool: impl Read + Seek) -> Result<Imported> {
+    spool.seek(SeekFrom::Start(0))?;
     let mut imported = Imported::default();
     for entry in Archive::new(spool).entries()? {
         let entry = entry?;
@@ -146,7 +146,7 @@ fn checked(at: &Path, spool: &File) -> Result<Imported> {
 /// absolute target or one that resolves, from the link's own directory,
 /// above the directory, and a hard link naming anything but another entry of
 /// the stream. A device or a pipe is refused as no regular file.
-fn planned(at: &Path, entry: &Entry<'_, &File>) -> Result<Planned> {
+fn planned(at: &Path, entry: &Entry<'_, impl Read>) -> Result<Planned> {
     let kind = entry.header().entry_type();
     if kind.is_pax_global_extensions() {
         return Ok(Planned::Skipped);

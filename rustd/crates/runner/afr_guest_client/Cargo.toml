@@ -39,7 +39,7 @@ tracing.workspace = true
 [dev-dependencies]
 # The suite serves the real agent on a scratch socket: a dev-dependency only,
 # which the layer rule allows; the runner as shipped links no guest crate.
-afg_agent.workspace = true
+afg_agent = { workspace = true, features = ["test-util"] }
 # The digest a tree that crossed both ways is compared by.
 af_crypto.workspace = true
 # The log capture a test reads a process's end back through.

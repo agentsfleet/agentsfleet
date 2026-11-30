@@ -31,26 +31,9 @@ pub(crate) use self::linux::serve_vm;
 )]
 const EVENT_PEER_REFUSED: &str = "agent_peer_refused";
 
-/// A listener the guest agent accepts connections on, each with the
-/// context identifier of its peer.
-#[async_trait::async_trait]
-#[cfg_attr(
-    not(any(target_os = "linux", test)),
-    expect(dead_code, reason = "only a Linux guest listens on vsock")
-)]
-pub(crate) trait PeerConnections: Send {
-    /// What one accepted connection is.
-    type Stream: Send;
-
-    /// The next connection and its peer's context identifier.
-    ///
-    /// # Errors
-    /// The listener failed.
-    async fn accept(&mut self) -> io::Result<(Self::Stream, u32)>;
-}
-
-/// The next connection from the host on `listener`; every connection from
-/// any other peer is dropped unread and logged.
+/// The next connection from the host that `accept` answers, each with the
+/// context identifier of its peer; every connection from any other peer is
+/// dropped unread and logged.
 ///
 /// # Errors
 /// The listener failed.
@@ -58,9 +41,11 @@ pub(crate) trait PeerConnections: Send {
     not(any(target_os = "linux", test)),
     expect(dead_code, reason = "only a Linux guest listens on vsock")
 )]
-pub(crate) async fn host_connection<A: PeerConnections>(listener: &mut A) -> io::Result<A::Stream> {
+pub(crate) async fn host_connection<S>(
+    mut accept: impl AsyncFnMut() -> io::Result<(S, u32)>,
+) -> io::Result<S> {
     loop {
-        let (stream, peer) = listener.accept().await?;
+        let (stream, peer) = accept().await?;
         if peer == HOST_CID {
             return Ok(stream);
         }
@@ -82,21 +67,14 @@ mod tests {
 
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 
-    use super::{HOST_CID, PeerConnections, host_connection};
+    use super::{HOST_CID, host_connection};
 
     /// A listener answering the connections it was given, in order, each
-    /// with the peer identifier it was given.
-    struct Fake(VecDeque<(DuplexStream, u32)>);
-
-    #[async_trait::async_trait]
-    impl PeerConnections for Fake {
-        type Stream = DuplexStream;
-
-        async fn accept(&mut self) -> io::Result<(DuplexStream, u32)> {
-            self.0
-                .pop_front()
-                .ok_or_else(|| io::ErrorKind::ConnectionAborted.into())
-        }
+    /// with the peer identifier it was given, then failing.
+    fn next(listener: &mut VecDeque<(DuplexStream, u32)>) -> io::Result<(DuplexStream, u32)> {
+        listener
+            .pop_front()
+            .ok_or_else(|| io::ErrorKind::ConnectionAborted.into())
     }
 
     #[tokio::test]
@@ -104,13 +82,9 @@ mod tests {
         let (guest_a, mut guest_peer) = tokio::io::duplex(64);
         let (loopback, mut loopback_peer) = tokio::io::duplex(64);
         let (host, mut host_peer) = tokio::io::duplex(64);
-        let mut listener = Fake(VecDeque::from([
-            (guest_a, 3),
-            (loopback, 1),
-            (host, HOST_CID),
-        ]));
+        let mut listener = VecDeque::from([(guest_a, 3), (loopback, 1), (host, HOST_CID)]);
 
-        let mut served = host_connection(&mut listener).await.unwrap();
+        let mut served = host_connection(async || next(&mut listener)).await.unwrap();
 
         for refused in [&mut guest_peer, &mut loopback_peer] {
             let mut read = Vec::new();
@@ -121,7 +95,8 @@ mod tests {
         let mut heard = [0; 4];
         served.read_exact(&mut heard).await.unwrap();
         assert_eq!(&heard, b"list");
-        let none = host_connection(&mut Fake(VecDeque::from([(served, 3)])))
+        let mut only_a_guest = VecDeque::from([(served, 3)]);
+        let none = host_connection(async || next(&mut only_a_guest))
             .await
             .unwrap_err();
         assert_eq!(none.kind(), io::ErrorKind::ConnectionAborted);

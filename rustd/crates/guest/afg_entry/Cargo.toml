@@ -27,8 +27,6 @@ af_guest_wire.workspace = true
 # The agent every microVM serves, and the seam its inner environment is handed
 # through.
 afg_agent.workspace = true
-# The listener seam a test drives without a vsock device.
-async-trait.workspace = true
 # The flags the guest kernel's command line hands `init`.
 clap.workspace = true
 thiserror.workspace = true

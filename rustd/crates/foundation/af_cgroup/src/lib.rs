@@ -12,9 +12,11 @@
 
 pub mod error;
 
+mod events;
 mod freezer;
 
 pub use self::error::{Error, Result};
+pub use self::events::event_count;
 pub use self::freezer::Freezer;
 
 /// Where cgroup v2 is mounted.

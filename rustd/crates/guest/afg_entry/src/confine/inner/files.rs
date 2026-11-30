@@ -19,7 +19,7 @@ use crate::confine::error::{Result, unusable};
 const DETAIL_UNCHANGED: &str = "the guest agent's file identity did not change";
 
 /// The calling thread's file identity, set for a scope.
-pub(super) struct FilesAs {
+pub(crate) struct FilesAs {
     /// The identity put back when the scope ends.
     back: (Uid, Gid),
 }
@@ -42,7 +42,11 @@ impl FilesAs {
     /// returns. A panic in `step` aborts the process in the release profile,
     /// and PID 1 then powers the VM off, so no thread runs on as user 0; a
     /// build that unwinds restores the identity as the scope drops.
-    pub(super) fn root<T>(user: (Uid, Gid), step: impl FnOnce() -> T) -> T {
+    ///
+    /// The kernel drops user 0's file capabilities while the guest agent acts
+    /// on files as the guest user, and opening a file by its handle, as the
+    /// tracker's drain does, needs one of them.
+    pub(crate) fn root<T>(user: (Uid, Gid), step: impl FnOnce() -> T) -> T {
         let _back = Self::scoped((Uid::ROOT, Gid::ROOT), user);
         step()
     }

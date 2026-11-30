@@ -34,7 +34,7 @@ struct Cli {
 fn main() -> ExitCode {
     log_to_console();
     let cli = Cli::parse();
-    match afg_entry::run(cli.entry, &afg_entry::Booted) {
+    match afg_entry::run(cli.entry) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             let event = EVENT_GUEST_FAILED;

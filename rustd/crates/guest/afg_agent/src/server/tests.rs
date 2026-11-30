@@ -3,8 +3,11 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
 )]
 
-use std::fs::{self, File, OpenOptions};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fs;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -13,18 +16,22 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
-use af_guest_wire::protocol::{CountParams, Counted, METHOD_COUNT};
+use af_guest_wire::protocol::{
+    CountParams, Counted, HostsParams, METHOD_COUNT, METHOD_HOSTS, METHOD_QUIESCE_WALK,
+    METHOD_READ_FILE, METHOD_RENEW, METHOD_SPAWN, QuiesceWalkParams, ReadParams, RenewParams,
+    RenewedWorkspace, SpawnParams,
+};
+use af_guest_wire::tree::{Tracked, Tracker};
 
 use super::host_tests::Host;
-use super::launch::Recorded;
-use super::{Tenant, bind, write_lines};
-use af_guest_wire::Ending;
+use super::launch::{Inside, Leaf};
+use super::{bind, guest, write_lines};
+use af_guest_wire::{Ending, Sizes};
 
 /// Longer than a writer takes to give up on a dead socket.
 const PATIENCE: Duration = Duration::from_secs(5);
-/// The leaf's `memory.events`, before and after the kernel kills a process
-/// in it for memory.
-const NO_KILLS: &str = "oom 0\noom_kill 0\n";
+/// The leaf's `memory.events` after the kernel kills a process in it for
+/// memory.
 const ONE_KILL: &str = "oom 1\noom_kill 1\n";
 
 /// What the writer puts on the socket for what was queued, once both queues
@@ -88,31 +95,12 @@ async fn a_writer_whose_socket_closed_stops_though_its_queues_stay_open() {
 #[test]
 fn a_listener_with_a_tenant_places_its_processes_in_the_leaf() {
     let dir = tempfile::tempdir().unwrap();
-    let (procs, events, pids_events) = (
-        dir.path().join("cgroup.procs"),
-        dir.path().join("memory.events"),
-        dir.path().join("pids.events"),
-    );
-    fs::write(&procs, "").unwrap();
-    fs::write(&events, NO_KILLS).unwrap();
-    fs::write(&pids_events, "max 0\n").unwrap();
-    let tenant = Tenant::new(
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&procs)
-            .unwrap()
-            .into(),
-        File::open(&events).unwrap().into(),
-        File::open(&pids_events).unwrap().into(),
-        Recorded::shared(),
-    )
-    .unwrap();
+    let leaf = Leaf::new();
     let bare = bind(&dir.path().join("bare.sock")).unwrap();
     let tenanted = bind(&dir.path().join("tenant.sock"))
         .unwrap()
-        .with_tenant(Arc::new(tenant));
-    fs::write(&events, ONE_KILL).unwrap();
+        .with_tenant(Arc::new(leaf.tenant()));
+    fs::write(leaf.path().join("memory.events"), ONE_KILL).unwrap();
     let killed = Ending::Signaled(Signal::KILL.as_raw());
 
     assert_eq!(tenanted.placement.judge(killed), Ending::OutOfMemory);
@@ -125,26 +113,9 @@ fn a_listener_with_a_tenant_places_its_processes_in_the_leaf() {
 #[tokio::test]
 async fn the_host_reads_the_forks_the_leaf_refused_at_its_process_cap() {
     let dir = tempfile::tempdir().unwrap();
-    let (procs, events, pids_events) = (
-        dir.path().join("cgroup.procs"),
-        dir.path().join("memory.events"),
-        dir.path().join("pids.events"),
-    );
-    fs::write(&procs, "").unwrap();
-    fs::write(&events, NO_KILLS).unwrap();
-    fs::write(&pids_events, "max 0\nmax.imposed 0\n").unwrap();
-    let tenant = Tenant::new(
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&procs)
-            .unwrap()
-            .into(),
-        File::open(&events).unwrap().into(),
-        File::open(&pids_events).unwrap().into(),
-        Recorded::shared(),
-    )
-    .unwrap();
+    let leaf = Leaf::new();
+    let tenant = leaf.tenant();
+    let pids_events = leaf.path().join("pids.events");
     let root = dir.path().join("w");
     fs::create_dir(&root).unwrap();
     let mut refused = Vec::new();
@@ -173,4 +144,87 @@ async fn the_host_reads_the_forks_the_leaf_refused_at_its_process_cap() {
     }
 
     assert_eq!(refused, [Some(3), Some(0)]);
+}
+
+/// A tracker that counts its drains and says nothing was touched.
+#[derive(Debug, Default)]
+struct Drained(AtomicUsize);
+
+impl Tracker for Drained {
+    fn touched(&self) -> Tracked {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Tracked::Touched(Vec::new())
+    }
+}
+
+/// A microVM's guest agent serves with what its guest hands in: a read is
+/// clamped to its sizes, a save's walk drains its tracker, a renewal and a
+/// hosts file reach its inner environment, and a process is placed in its
+/// leaf.
+#[tokio::test]
+async fn a_guests_agent_serves_with_the_parts_its_guest_hands_in() {
+    let leaf = Leaf::new();
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("ten"), b"0123456789").unwrap();
+    let tracker = Arc::new(Drained::default());
+    let sizes = Sizes {
+        max_read_bytes: 4,
+        ..Sizes::DEFAULT
+    };
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let server = guest(
+        theirs,
+        Arc::new(leaf.tenant()),
+        Arc::new(Inside { stuck: false }),
+        Arc::clone(&tracker) as Arc<dyn Tracker>,
+        sizes,
+    );
+    let workspace = root.path().to_owned();
+    let serving = tokio::spawn(async move { server.serve(&workspace).await });
+    let mut host = Host::over(ours);
+    let whole = ReadParams {
+        path: Cow::Borrowed("ten"),
+        max_bytes: 10,
+    };
+    let emptied = RenewParams {
+        workspace: RenewedWorkspace::Emptied,
+    };
+    let hosts_file = HostsParams {
+        file: Cow::Borrowed("127.0.0.1 localhost\n"),
+    };
+    let run = SpawnParams {
+        argv: Cow::Owned(vec!["true".to_owned()]),
+        cwd: None,
+        env: Cow::Owned(BTreeMap::new()),
+        pty: false,
+        timeout_ms: None,
+    };
+
+    let read = host.ask(METHOD_READ_FILE, &whole).await;
+    let walked = host
+        .ask(METHOD_QUIESCE_WALK, &QuiesceWalkParams { parent: None })
+        .await;
+    let renewed = host.ask(METHOD_RENEW, &emptied).await;
+    let replaced = host.ask(METHOD_HOSTS, &hosts_file).await;
+    let spawned = host.ask(METHOD_SPAWN, &run).await;
+    drop(host);
+    tokio::time::timeout(PATIENCE, serving)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        read.pointer("/result/truncated"),
+        Some(&serde_json::Value::Bool(true)),
+        "{read}"
+    );
+    assert!(walked.get("result").is_some(), "{walked}");
+    assert_eq!(tracker.0.load(Ordering::SeqCst), 1);
+    for answered in [&renewed, &replaced] {
+        assert_eq!(answered.get("result"), Some(&serde_json::Value::Null));
+    }
+    assert!(spawned.pointer("/result/process_id").is_some(), "{spawned}");
+    let placed = fs::read_to_string(leaf.path().join("cgroup.procs")).unwrap();
+    assert_eq!(placed, "0", "the process wrote itself into the leaf");
 }

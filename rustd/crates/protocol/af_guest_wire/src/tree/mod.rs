@@ -45,7 +45,7 @@ mod walk;
 
 pub use self::pack::{SecondNames, pack};
 pub use self::quiesces::{QuiesceWalk, Quiesces};
-pub use self::track::{Touched, Tracked, Tracker, Whole};
+pub use self::track::{Touched, Tracked, Tracker, Untracked, Whole};
 pub use self::unpack::unpack;
 
 /// A directory named relative to itself.

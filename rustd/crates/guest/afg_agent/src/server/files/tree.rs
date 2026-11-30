@@ -10,12 +10,13 @@ use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cap_tempfile::TempFile;
 
-use super::Workspace;
+use super::{Workspace, still_open};
 use af_guest_wire::Imported;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::transfer_chunk_bytes;
@@ -41,6 +42,10 @@ impl Workspace {
     /// Checks every entry of the stream in `spool`, then unpacks it under
     /// `at`, made when absent.
     pub(in crate::server) fn import(&self, at: &Path, spool: &File) -> Result<Imported> {
+        let spool = WhileOpen {
+            spool,
+            closed: &self.closed,
+        };
         tree::unpack(&self.dir, at, spool)
     }
 
@@ -111,6 +116,7 @@ impl Workspace {
         sender: SyncSender<Result<Vec<u8>>>,
     ) -> Result<()> {
         let dir = self.dir.try_clone()?;
+        let closed = Arc::clone(&self.closed);
         std::thread::Builder::new()
             .name(EXPORT_THREAD.to_owned())
             .spawn(move || {
@@ -118,6 +124,7 @@ impl Workspace {
                     sender,
                     chunk_bytes,
                     buffer: Vec::with_capacity(chunk_bytes),
+                    closed,
                 };
                 let borrowed = inside.iter().map(PathBuf::as_path).collect::<Vec<_>>();
                 let packed = tree::pack(&dir, &borrowed, names, &mut writer)
@@ -134,16 +141,40 @@ impl Workspace {
 /// The name of the thread that packs one export.
 const EXPORT_THREAD: &str = "agent-export";
 
+/// An import's spool, read only while its connection is open: an unpack reads
+/// each entry's header through it, so it stops at the first one read after.
+struct WhileOpen<'a> {
+    spool: &'a File,
+    closed: &'a AtomicBool,
+}
+
+impl io::Read for WhileOpen<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        still_open(self.closed)?;
+        self.spool.read(buf)
+    }
+}
+
+impl io::Seek for WhileOpen<'_> {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.spool.seek(pos)
+    }
+}
+
 /// A writer that hands a tar stream on in chunks of at most `chunk_bytes`,
-/// waiting while its reader has not taken the last one.
+/// waiting while its reader has not taken the last one, and refusing once its
+/// connection has ended: a pack writes each entry's header through it, so it
+/// stops at the first one written after.
 struct Chunks {
     sender: SyncSender<Result<Vec<u8>>>,
     chunk_bytes: usize,
     buffer: Vec<u8>,
+    closed: Arc<AtomicBool>,
 }
 
 impl io::Write for Chunks {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        still_open(&self.closed)?;
         let room = self.chunk_bytes.saturating_sub(self.buffer.len());
         let taken = buf.len().min(room.max(1));
         self.buffer
@@ -164,3 +195,7 @@ impl io::Write for Chunks {
             .map_err(|_gone| io::Error::from(io::ErrorKind::BrokenPipe))
     }
 }
+
+#[cfg(test)]
+#[path = "tree_tests.rs"]
+mod tests;

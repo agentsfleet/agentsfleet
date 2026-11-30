@@ -7,15 +7,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::fd::OwnedFd;
 
+use af_cgroup::Freezer;
 use af_core::test_util::trace::Capture;
 use rustix::io::FdFlags;
 use tracing::Level;
 
-use super::freeze_tests::Recorded;
-use super::{
-    EVENT_EVENTS_UNREAD, Inherit, OOM_KILL, PIDS_REFUSED, Placement, SHELL_KILLED_EXIT, SIGKILL,
-    Tenant, event_count,
-};
+use super::{EVENT_EVENTS_UNREAD, Inherit, Placement, SHELL_KILLED_EXIT, SIGKILL, Tenant};
 use af_guest_wire::Ending;
 use af_guest_wire::error::Result;
 
@@ -24,13 +21,14 @@ fn events(kills: u64) -> String {
     format!("low 0\nhigh 0\nmax 4\noom 2\noom_kill {kills}\noom_group_kill 0\n")
 }
 
-/// `pids.events` as a kernel renders it, with `refused` forks refused.
+/// `pids.events` as a kernel renders it, with `refused` forks refused at the
+/// leaf's own cap and nine at an ancestor's.
 fn pids_events(refused: u64) -> String {
-    format!("max {refused}\nmax.imposed 0\n")
+    format!("max.imposed 9\nmax {refused}\n")
 }
 
-/// A stand-in leaf: `cgroup.procs`, `memory.events` and `pids.events` as
-/// plain files.
+/// A stand-in leaf: `cgroup.procs`, `memory.events`, `pids.events` and its
+/// freezer's two files as plain files.
 struct Leaf {
     dir: tempfile::TempDir,
 }
@@ -45,6 +43,8 @@ impl Leaf {
         fs::write(dir.path().join(Self::PROCS), "").unwrap();
         fs::write(dir.path().join(Self::EVENTS), events(kills)).unwrap();
         fs::write(dir.path().join(Self::PIDS_EVENTS), pids_events(0)).unwrap();
+        fs::write(dir.path().join("cgroup.freeze"), "").unwrap();
+        fs::write(dir.path().join("cgroup.events"), "frozen 0\n").unwrap();
         Self { dir }
     }
 
@@ -81,26 +81,18 @@ impl Leaf {
         fs::write(self.dir.path().join(Self::EVENTS), events(kills)).unwrap();
     }
 
+    fn freezer(&self) -> Freezer {
+        Freezer::opened(self.dir.path()).unwrap()
+    }
+
     /// A tenant over this leaf's files, its `cgroup.procs` opened as `procs`.
     fn over(&self, procs: OwnedFd) -> Result<Tenant> {
-        Tenant::new(procs, self.events(), self.pids_events(), Recorded::shared())
+        Tenant::new(procs, self.events(), self.pids_events(), self.freezer())
     }
 
     fn tenant(&self) -> Tenant {
         self.over(self.procs()).unwrap()
     }
-}
-
-#[test]
-fn the_oom_kill_count_is_read_from_its_own_line() {
-    assert_eq!(event_count(events(3).as_bytes(), OOM_KILL), Some(3));
-    assert_eq!(
-        event_count(b"oom_group_kill 7\n", OOM_KILL),
-        None,
-        "a group kill is another line"
-    );
-    assert_eq!(event_count(b"oom_kill many\n", OOM_KILL), None);
-    assert_eq!(event_count(&[0xff, 0xfe], OOM_KILL), None);
 }
 
 /// The forks refused at the leaf's `pids.max` are its `pids.events` `max`
@@ -114,13 +106,8 @@ fn the_forks_refused_at_the_process_cap_are_the_leafs_max_count() {
 
     leaf.refuse(5);
 
-    assert_eq!(none, 0);
+    assert_eq!(none, 0, "an ancestor's refusals are another line");
     assert_eq!(tenant.pids_refused().unwrap(), 5);
-    assert_eq!(
-        event_count(b"max.imposed 3\nmax 0\n", PIDS_REFUSED),
-        Some(0),
-        "an ancestor's refusals are another line"
-    );
     assert_eq!(Inherit.pids_refused().unwrap(), 0);
 }
 

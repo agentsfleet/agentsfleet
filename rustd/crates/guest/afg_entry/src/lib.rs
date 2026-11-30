@@ -29,18 +29,18 @@ mod vm;
 
 use af_guest_wire::GuestEntry;
 
-pub use self::admit::{Booted, Machine, admit};
+pub use self::admit::admit;
 pub use self::error::{Error, Result};
 
-/// Proves `machine` is a microVM's first process, then mounts the guest and
+/// Proves this process is a microVM's first, then mounts the guest and
 /// serves the host until the agent ends, and powers the guest off.
 ///
 /// # Errors
 /// The process is not one the agent runs as, a file system would not mount,
 /// or the agent could not start; the kernel then ends the guest, since its
 /// `init` returned.
-pub fn run(entry: GuestEntry, machine: &impl Machine) -> Result<()> {
-    admit(machine)?;
+pub fn run(entry: GuestEntry) -> Result<()> {
+    admit(std::process::id(), admit::offers_vsock())?;
     serve(entry)
 }
 

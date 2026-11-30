@@ -7,7 +7,8 @@
 //! workspace through the directory handle, and each file is opened through
 //! it, so a link swapped in after the walk is refused like any other. The
 //! only bound is the frame: an answer that would not fit one is cut and says
-//! so.
+//! so. A search whose connection has ended stops at its next entry, with
+//! whatever it found: nothing reads it.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContex
 use ignore::WalkBuilder;
 use jsonrpsee_types::{Id, Response, ResponsePayload};
 
-use super::{Parents, Workspace, confined};
+use super::{Parents, Workspace, confined, still_open};
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::line;
 use af_guest_wire::{Found, Hit, Pattern, Search};
@@ -82,6 +83,7 @@ impl Workspace {
             })
             .build();
         Ok(walk
+            .take_while(|_entry| still_open(&self.closed).is_ok())
             .filter_map(core::result::Result::ok)
             .filter(|entry| entry.metadata().is_ok_and(|metadata| metadata.is_file()))
             .filter_map(|entry| {
@@ -103,6 +105,9 @@ impl Workspace {
     ) -> Found {
         let mut found = Found::default();
         for (shown, path) in files {
+            if still_open(&self.closed).is_err() {
+                break;
+            }
             let mut read = OpenOptions::new();
             read.read(true);
             let Ok(file) = self.regular_at(&path, &mut read, Parents::Keep) else {

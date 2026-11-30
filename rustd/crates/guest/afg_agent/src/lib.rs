@@ -7,16 +7,18 @@
 //! untrusted. It links nothing of the runner's: a host crate reaches it only
 //! in a test.
 //!
-//! [`bind`] claims a socket path, and [`streamed`] takes a connected byte
-//! stream, a virtual machine's vsock connection; [`Server::serve`] serves that
-//! one connection, owning every process it starts. Taking the link is split
-//! from serving, so a caller holds it before any request is read.
+//! [`guest`] takes a virtual machine's vsock connection with the guest's
+//! tenant leaf, inner environment and tracker; [`Server::serve`] serves that
+//! one connection, owning every process it starts. With the `test-util`
+//! feature, `bind` claims a socket path and `streamed` takes any connected
+//! stream, for an agent with none of the guest's parts until a `with_` names
+//! one.
 
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
 mod server;
 
-pub use self::server::{
-    Entry, InnerEnvironment, LeafFreezer, Server, Tenant, bind, serve, streamed,
-};
+pub use self::server::{Entry, InnerEnvironment, Server, Tenant, guest};
+#[cfg(any(test, feature = "test-util"))]
+pub use self::server::{bind, serve, streamed};

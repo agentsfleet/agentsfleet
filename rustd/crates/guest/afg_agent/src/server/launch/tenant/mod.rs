@@ -14,22 +14,23 @@
 //! same way. The leaf's `pids.events` counts each fork refused at its process
 //! cap, which the host reads once a run ends.
 //!
-//! The leaf is also what a save's quiesce pause freezes: the guest hands in a
-//! [`LeafFreezer`] over it with the three descriptors, and the guest agent,
+//! The leaf is also what a save's quiesce pause freezes: the guest hands in
+//! the leaf's freezer with the three descriptors, and the guest agent,
 //! outside the leaf, freezes every tenant process — a detached one too, as
 //! the leaf holds whatever a placed process forks — while it keeps answering.
 //! A process placed in a frozen leaf stops before it execs, and the spawn
 //! waiting on it would hold the guest agent's one runtime thread, so no spawn
-//! is placed from when a freeze is asked until the leaf is thawed ([`Hold`]).
+//! is placed from when a freeze is asked until a thaw succeeds.
 
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt as _;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use af_cgroup::{Freezer, event_count};
 use af_core::error_code;
 use rustix::fs::OFlags;
 use rustix::io::{Errno, FdFlags};
@@ -43,9 +44,6 @@ const SELF: &[u8] = b"0";
 const OOM_KILL: &str = "oom_kill";
 /// The `pids.events` key counting forks refused at the leaf's `pids.max`.
 const PIDS_REFUSED: &str = "max";
-/// Room for the whole of `memory.events`, six short lines, and of
-/// `pids.events`, two.
-const EVENTS_MAX_BYTES: usize = 256;
 /// A `memory.events` read failed, so a kill reads as the ending reported.
 const EVENT_EVENTS_UNREAD: &str = "agent_memory_events_unread";
 /// Where the processes a session starts are placed.
@@ -74,21 +72,23 @@ pub(crate) trait Placement: Send + Sync + fmt::Debug {
     /// The count could not be read.
     fn pids_refused(&self) -> io::Result<u64>;
 
-    /// Whether a process placed here now could stop before it execs.
-    fn hold(&self) -> Hold {
-        Hold::Thawed
+    /// Whether a process placed here now could stop before it execs: a
+    /// freeze was asked, and no thaw has succeeded since. A placement with
+    /// no leaf holds nothing.
+    fn held(&self) -> bool {
+        false
     }
 
     /// Holds this placement for a freeze about to be asked, so nothing is
     /// placed from now on. It runs where spawns are checked, before the
     /// freeze goes to a thread it may wait for: a spawn that arrived in
     /// between would pass its check and be placed in a leaf that then
-    /// freezes under it. A placement with no leaf holds nothing.
+    /// freezes under it.
     fn hold_for_freeze(&self) {}
 
     /// Stops every process placed here, and every one they forked; a freeze
-    /// that fails is thawed before it is answered, so it holds nothing. A
-    /// placement with no leaf freezes nothing and says so.
+    /// that fails is thawed before it is answered. A placement with no leaf
+    /// freezes nothing and says so, apart from a freeze that failed.
     ///
     /// # Errors
     /// Nothing here can be frozen, or the freeze failed.
@@ -105,10 +105,13 @@ pub(crate) trait Placement: Send + Sync + fmt::Debug {
     }
 }
 
-/// Processes stay where the guest agent runs: an engine with no tenant leaf.
+/// Processes stay where the guest agent runs: a suite's agent, which has no
+/// tenant leaf.
+#[cfg(any(test, feature = "test-util"))]
 #[derive(Debug)]
 pub(crate) struct Inherit;
 
+#[cfg(any(test, feature = "test-util"))]
 impl Placement for Inherit {
     fn check(&self) -> Result<()> {
         Ok(())
@@ -142,11 +145,12 @@ pub struct Tenant {
     pids_events: File,
     /// The leaf's `oom_kill` count when last read; it only rises.
     seen: AtomicU64,
-    /// The freezer over the leaf.
-    freezer: Arc<dyn LeafFreezer>,
-    /// Set before a freeze is asked, so a freeze that half settled counts,
-    /// and thawed only once a thaw succeeds.
-    hold: Mutex<Hold>,
+    /// The leaf's own cgroup freezer.
+    freezer: Freezer,
+    /// Whether the leaf may hold a process stopped: set before a freeze is
+    /// asked, so one that half settled counts, and cleared only once a thaw
+    /// succeeds.
+    held: AtomicBool,
 }
 
 impl Tenant {
@@ -164,7 +168,7 @@ impl Tenant {
         procs: OwnedFd,
         events: OwnedFd,
         pids_events: OwnedFd,
-        freezer: Arc<dyn LeafFreezer>,
+        freezer: Freezer,
     ) -> Result<Self> {
         let (procs, events, pids_events) = (
             File::from(procs),
@@ -186,7 +190,7 @@ impl Tenant {
             pids_events,
             seen: AtomicU64::new(seen),
             freezer,
-            hold: Mutex::new(Hold::Thawed),
+            held: AtomicBool::new(false),
         })
     }
 }
@@ -195,7 +199,7 @@ impl Placement for Tenant {
     /// Refuses while the leaf may hold a process stopped: one placed now
     /// would stop before it execs.
     fn check(&self) -> Result<()> {
-        if self.hold() != Hold::Thawed {
+        if self.held() {
             let held = io::Error::from(io::ErrorKind::ResourceBusy);
             return Err(error::tenant_unfrozen(freezing::THAWED)(held));
         }
@@ -233,12 +237,12 @@ impl Placement for Tenant {
         count(&self.pids_events, PIDS_REFUSED)
     }
 
-    fn hold(&self) -> Hold {
-        self.hold_now()
+    fn held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
     }
 
     fn hold_for_freeze(&self) {
-        self.hold_frozen();
+        self.held.store(true, Ordering::SeqCst);
     }
 
     fn freeze(&self) -> Result<()> {
@@ -295,28 +299,13 @@ fn writable(fd: impl std::os::fd::AsFd) -> io::Result<()> {
         .ok_or_else(|| io::Error::from(Errno::BADF))
 }
 
-/// The leaf's `key` count, read whole from the start of the events file
-/// `events`.
+/// The leaf's `key` count in the events file `events`: a file without one is
+/// not the leaf's.
 fn count(events: &File, key: &str) -> io::Result<u64> {
-    let mut buffer = [0; EVENTS_MAX_BYTES];
-    let read = events.read_at(&mut buffer, 0)?;
-    event_count(buffer.get(..read).unwrap_or_default(), key)
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
-}
-
-/// The `key` count in an events file's rendering, as `memory.events` and
-/// `pids.events` render theirs: one `key count` line each.
-fn event_count(events: &[u8], key: &str) -> Option<u64> {
-    std::str::from_utf8(events)
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix(key)?.strip_prefix(' ')?.parse().ok())
+    event_count(events, key)?.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
 }
 
 mod freezing;
-
-pub(crate) use self::freezing::Hold;
-pub use self::freezing::LeafFreezer;
 
 #[cfg(test)]
 pub(super) mod freeze_tests;

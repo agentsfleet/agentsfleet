@@ -88,9 +88,9 @@ impl Whole {
     }
 }
 
-/// The tracker of a workspace nothing tracks.
+/// The tracker of a workspace nothing tracks: every walk reads every entry.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Untracked;
+pub struct Untracked;
 
 impl Tracker for Untracked {
     fn touched(&self) -> Tracked {
