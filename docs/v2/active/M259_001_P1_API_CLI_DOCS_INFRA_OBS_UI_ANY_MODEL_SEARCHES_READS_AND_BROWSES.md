@@ -617,12 +617,26 @@ Same spelling, other meaning, kept: `afd_http/src/openapi/mod.rs` ("Hosted sched
 
   The candidate held 233 packages, 1,055 inventory entries and 5,324,800 raw inventory bytes. Its release manifest had 1,281,200 bytes. The revised bounds are 2,051 entries, 6 MiB of raw inventory and 2 MiB of release JSON.
 
-  A repeat build, scan and Firecracker renderer smoke remain open for this candidate. The dev runner SSH route still timed out. [Toolbox builder](../../../scripts/toolbox/build.sh) · [Candidate action](../../../.github/actions/build-toolbox/action.yml)
-- **Sandbox candidate.** The pinned `chromium-sandbox` package lists `chrome-sandbox` as root-owned, mode `4755`. A booted guest still needs to prove effective renderer isolation with the helper and the existing kernel pin.
+  A repeat build matched the image digest. Grype reported 123 fixable Critical matches across the three Chromium packages, including a fix in `156.0.8078.114-1~deb13u1`. [Toolbox builder](../../../scripts/toolbox/build.sh) · [Candidate action](../../../.github/actions/build-toolbox/action.yml)
+- **Patched toolbox.** The Debian security snapshot `20261127T221451Z` updates only Chromium Common, Headless Shell and Sandbox to `156.0.8078.114-1~deb13u1`. The image measured 399,237,120 bytes with SHA-256 `9ca0b51134a5f7e71641aed2b2df12683bc1b72061553202c87cf018ab634793`. [Snapshot packages](https://snapshot.debian.org/package/chromium/156.0.8078.114-1%7Edeb13u1/)
+
+  Two builds produced byte-identical images and 1,281,252-byte manifests. Both passed `fsck.erofs` and the toolbox tool smoke. The audited inventory held 233 packages, 1,055 entries and 5,324,800 bytes.
+
+  Grype 0.120.1 returned `No vulnerabilities found` with a fresh database and `--only-fixed --fail-on critical`.
+- **Packaged renderer sandbox.** The patched image rendered the smoke page on Firecracker 1.18.0 with kernel 6.18.65 and `CONFIG_USER_NS` unset. The launch used the root-owned `chrome-sandbox` at mode `4755` and required sandboxing. The guest used a 2 GiB memory grant.
+
+  `SystemInfo.getProcessInfo` identified renderer 48. Its process status held UID 1000, `NSpid: 48 4`, zero effective capabilities, `NoNewPrivs: 1`, `Seccomp: 2` and one filter. The smoke exited 0 and the test engine removed the disposable guest.
+
+  A second Chromium run clicked the fixture link by accessibility node ID and read the new title. It captured a 5,777-byte PNG. The tenant cgroup used 512,716,800 bytes with one fixture page and 621,084,672 bytes with ten.
+- **Network policy replay.** On the patched image, `allow_all` reached both public fixture addresses over TCP and UDP, `deny_all_egress` reached neither, and `allow_list_egress` reached only the listed address. All three blocked the private and metadata fixtures.
+
+  Chromium's request interceptor admitted the listed GET and the allowed JSON POST. The origin received zero refused form posts and zero refused JSON bodies. The allowlist blocked the unlisted WebSocket and the unlisted request after the DevTools session dropped.
+
+  The unrestricted trial used a literal fixture address because its guest had zero nameservers. The allowlist resolved the listed name through its names drive. These trials prove address-level enforcement for the engine.
 - **Browser loading check.** The deployed toolbox's ELF loader listed 73 shared-library mappings for `chromium-headless-shell` and two for `chrome-sandbox`. Every mapping came from the unpacked toolbox or browser packages. This checked loader resolution on the cloud host with Chromium still unstarted.
-- **Runner access on resume.** Cloud Tailscale reported `Running` and `routing_ready: true`. The CONNECT proxy returned HTTP 503 with `connection timeout` for the confirmed runner address and its full Tailscale name. The workspace still has no `/dev/kvm`.
+- **Runner access on resume.** SSH reached `zombie-dev-worker-ant` through Tailscale. The host reported KVM API 12 and the systemd service stayed active at PID 813641 with 127 recorded restarts. The installed runner and guest were 0.90.0 and the guest files matched `guest.json`.
 - **Source ledger, Dimension 5.3.** Five tests passed at `6abed4a7` with `cargo test --locked -p afr_agent --lib ledger::source_tests::`. They cover signed redirect and title redaction, matching live and saved sources, and whole-link omission at the frame limit. [Ledger tests](../../../rustd/crates/runner/afr_agent/src/ledger/source_tests.rs)
 
   All seven `integration_tool_trace` cases passed on PostgreSQL and NATS. The redirected-fetch fixture posted safe URLs, then read the same sources from the saved turn and item APIs. Browser click sources still need an end-to-end reload check. [Integration tests](../../../rustd/crates/e2e/af_e2e/tests/integration_tool_trace.rs)
-- **Browser acceptance pending.** The packaged helper still needs a successful renderer sandbox trial on Firecracker. Dimension 6.1 stays open until Indy reviews the record. The browser reference and screenshot offer checks belong to §7.
+- **Browser acceptance pending.** Dimension 6.1 requires Indy's review of the renderer configuration. The application still uses the browser refusal in `SandboxEnv`. The BrowserSource, reference actions, screenshot offer and `prime-nosy-magpie` journey remain open.
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
