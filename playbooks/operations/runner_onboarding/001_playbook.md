@@ -85,27 +85,68 @@ Indy creates external state, the agent prepares the host, and the deployment pip
 
 ## Verify it works
 
+Use `https://api-dev.agentsfleet.net` as `<API_BASE>` for development or `https://api.agentsfleet.net` for production.
+
 - The item holds a real `runner-token`, not a placeholder.
 - The runner deployment and verification jobs are green.
 - The host gate confirms `cpu` and `memory` delegation.
-- `agentsfleet platform runners list` shows the runner `online`.
-- `agentsfleet platform runners show <RUNNER_ID>` shows the engine `firecracker` and the isolation tier `firecracker`.
+- `agentsfleet --api <API_BASE> platform runners list` shows the new host `online`. Save its `ID` as `<RUNNER_ID>`.
+- `agentsfleet --api <API_BASE> platform runners show <RUNNER_ID>` shows the engine `firecracker` and the isolation tier `firecracker`.
   In `--json` they are `achievable.engine` and `assigned_policy.sandbox_tier`.
 
   The health `Ready` proves only that the runner is not degraded. It does not prove that a microVM boots, and a runner that has never booted one still reads `Ready`.
-- The self-test proves the tier. The agent requests it, then reads the report:
+- The self-test grades the host probe saved at runner startup. Each request uses that saved probe and boots zero microVMs.
 
-  ```bash
-  agentsfleet platform runners self-test <RUNNER_ID>
-  agentsfleet platform runners show <RUNNER_ID>
-  ```
+  Use a platform operator account with `runner:read` and `runner:write`.
+  Request the check with `agentsfleet --api <API_BASE> platform runners self-test <RUNNER_ID>`.
+  Read the report with `agentsfleet --api <API_BASE> platform runners show <RUNNER_ID>`.
 
-  `Self-test` reads `Pending` until the runner reports, then `Passed`.
-  `Not reported`, `Stale (previous assignment)` and `Failed` each mean the tier is not proven; rerun the request after the cause is repaired.
+  `Pending` means a request is waiting for a report. `Not reported` means the runner has sent no report.
+  `Stale (previous assignment)` means the report has no completion time or its tier or network policy differs from the assigned values.
 
-  With `--json`, the report is `selftest`, where `all_ok` is `true` and `sandbox_tier` equals the assigned tier.
-  It carries exactly five checks, each with `ok: true`.
-  They are `cgroup_controllers`, `kvm`, `nftables`, `toolbox_filesystem` and `workspace_direct_io`.
+  `Passed` means all checks in the matching report passed at startup. `Failed` means at least one check failed.
+  After repairing a host check, restart the runner before requesting another self-test.
+
+  With `--json`, save the request's `selftest_requested_at`.
+  In `show --json`, wait for `selftest_requested_at` to clear and for `selftest_completed_at` to reach or pass the saved time.
+
+  A passing `selftest` report has `all_ok: true` and `ok: true` in each entry of `checks`.
+  Its `sandbox_tier` and `network_policy` match the assigned values.
+
+  The runner checks `cgroup_controllers`, `kvm`, `nftables`, `toolbox_filesystem` and `workspace_direct_io`.
 
   In a terminal, `show` prints each check as a `✓` or `✕` line with its detail.
   A `✕ kvm` or a missing guest file is repaired as the [development deploy playbook](../../deploy/dev/001_playbook.md#common-problems) describes.
+
+- A successful sandbox run proves the runner booted a microVM. A fleet can reply even when its sandbox build fails, so check the shell tool's actual output.
+
+  Use a workspace with a working model in the deployment you just verified.
+  Find its `ID` with `agentsfleet --api <API_BASE> workspace list`.
+  Select it with `agentsfleet --api <API_BASE> workspace use <WORKSPACE_ID>`.
+
+  1. Start a fresh fleet.
+
+     ```bash
+     agentsfleet --api <API_BASE> fleet create --json 'Use the shell tool to run "echo runner-boot-ok".'
+     ```
+
+     ```json
+     {"fleet_id": "<varies>", "turn_id": "<varies>"}
+     ```
+
+     Use `fleet_id` as `<FLEET_ID>` and save `turn_id` for the run lookup.
+  2. Open the new fleet's chat and wait for its first reply to finish.
+     Check that the shell tool shows **Succeeded** and that its output reads `runner-boot-ok`.
+  3. Look up the run on the new runner.
+
+     ```bash
+     agentsfleet --api <API_BASE> platform runners runs <RUNNER_ID> --fleet <FLEET_ID> --json
+     ```
+
+     ```json
+     {"items": [{"turn_id": "<varies>", "kind": "fresh", "outcome": "succeeded"}]}
+     ```
+
+     Find the saved `turn_id` in `items` and check its `kind` and `outcome` against the example.
+
+  Fleet creation leaves runner selection to the scheduler. Mark the new runner proven only after a fresh run on that runner succeeds with the expected shell output.
