@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Nov 30, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, no repository the organisation owns can bind an existing-PR task today, so a fleet cannot fix a failing pull request anywhere
 
@@ -102,7 +102,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `playbooks/operations/runner_onboarding/001_playbook.md` | EDIT | a test runner runs on-demand, not spot |
 | `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
 | `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | the App also declares Workflows read and write and the Check run event |
-| `docs/v2/pending/M261_001_P1_API_CLI_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec; moves to `active/` then `done/` |
+| `docs/v2/active/M261_001_P1_API_CLI_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec; moves to `done/` at close |
 | `~/Projects/docs` changelog entry | EDIT | the public durable-task target shape changes; committed on the docs repository's own branch after merge |
 
 ## Applicable Rules
