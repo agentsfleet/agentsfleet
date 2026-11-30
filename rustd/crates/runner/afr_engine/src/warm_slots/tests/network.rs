@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use super::fakes::{Counting, Plans, isolated, settle};
 use crate::engine::{Engine, Limits, SandboxSpec, fresh_sandbox_id};
@@ -142,5 +143,40 @@ async fn test_a_new_kind_retires_the_ready_slots_and_builds_for_itself() {
         "the first slot, the one replacing it, and the claimed one's replacement"
     );
     warm.destroy().await.unwrap();
+    slots.shutdown().await;
+}
+
+/// A slot still starting when the kind changes is built for the old kind and
+/// reaches the ready list after it changed: a claim of the new kind retires
+/// it unused rather than hand it out, and the run starts cold.
+#[tokio::test(start_paused = true)]
+async fn test_a_slot_built_for_an_earlier_kind_is_retired_when_a_claim_meets_it() {
+    let inner = Arc::new(Counting {
+        delay: Duration::from_secs(1),
+        ..Counting::default()
+    });
+    let capture = af_core::test_util::trace::Capture::install();
+    let slots = WarmSlots::start(Arc::clone(&inner) as Arc<dyn Engine>, 1, Limits::default());
+    slots.network_assigned(NetworkKind::Isolated);
+    settle().await;
+    slots.network_assigned(NetworkKind::Host);
+    settle().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    let run = fresh_sandbox_id();
+    let cold = slots
+        .prepare(asking(&slots, &run, Network::Host, 1))
+        .await
+        .unwrap();
+    settle().await;
+
+    assert_eq!(cold.id(), &run, "cold: the old kind's slot is no one's");
+    assert_eq!(starts(&capture), ["cold"]);
+    assert_eq!(
+        inner.destroyed.load(Ordering::SeqCst),
+        1,
+        "the slot of the old kind is retired unused"
+    );
+    cold.destroy().await.unwrap();
     slots.shutdown().await;
 }

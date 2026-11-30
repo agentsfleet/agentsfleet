@@ -20,13 +20,13 @@ use afr_telemetry::labels::SandboxPark;
 use super::super::EVENT_COMPLETED;
 use super::revive_tests::parks_counted;
 use super::tests::{
-    NEXT_RUN_ID, healthy, parking_rig, parks_nothing, released, releases, resumed, settled,
+    Counted, NEXT_RUN_ID, healthy, parking_rig, parks_nothing, released, releases, resumed, settled,
 };
 use crate::client::{Call, Verb};
-use crate::parks::Release;
+use crate::parks::{Parks, Release};
 use crate::test_support::{
-    Answer, Behaviour, FIXTURE_BRANCH, FLEET_ID, FakeEngine, GRANTED_UNTIL, OUTCOME, PROCESSED,
-    Parking, RUN_ID, Rig, json, payload, reported, repository,
+    Answer, Behaviour, FIXTURE_BRANCH, FLEET_ID, FakeAgent, FakeEngine, GRANTED_UNTIL, OUTCOME,
+    PROCESSED, Parking, RUN_ID, Rig, daemon, json, payload, reported, repository,
 };
 
 /// What the engine counts for a sandbox destroyed rather than parked, as
@@ -253,4 +253,28 @@ async fn test_a_sandbox_no_longer_running_is_destroyed_not_parked() {
     assert_eq!(report[OUTCOME], PROCESSED);
     parks_nothing(&report);
     assert_eq!(counted.read(), DESTROYED_UNPARKED);
+}
+
+/// A keeper that stops with the park in hand answers the run nothing: the run
+/// reports its end with no park, and the report is not held for one.
+#[tokio::test]
+async fn test_a_park_the_keeper_never_answered_leaves_the_report_without_one() {
+    let engine = FakeEngine::default();
+    let counted = Counted::of(&engine);
+    let mut rig = Rig::with_parks(
+        daemon(healthy),
+        engine,
+        FakeAgent::new(Behaviour::Answer),
+        Parks::unanswering(),
+    );
+
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+
+    let report = reported(&rig.calls());
+    assert_eq!(report[OUTCOME], PROCESSED, "{report}");
+    assert!(report.get("parked_until").is_none(), "{report}");
+    assert_eq!(counted.read(), (1, 1, 0, 0), "parked once, never resumed");
+    // The keeper stops once the last handle to it is gone.
+    drop(rig);
+    tokio::task::yield_now().await;
 }

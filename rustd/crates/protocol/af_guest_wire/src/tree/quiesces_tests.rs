@@ -82,6 +82,30 @@ fn a_removed_list_past_the_frame_makes_the_walk_whole() {
     assert_eq!(walked.removed, Vec::<String>::new());
 }
 
+/// A removed name that is not text has no place in the answer's list, so the
+/// walk reads the whole workspace instead. Linux alone keeps such a name: the
+/// file system of a Mac refuses to create it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_removed_name_that_is_not_text_makes_the_walk_whole() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let (root, dir) = workspace();
+    let odd = root.path().join(OsStr::from_bytes(b"caf\xe9"));
+    fs::write(&odd, b"x").unwrap();
+    fs::write(root.path().join("kept"), b"k").unwrap();
+    let mut quiesces = committed(&dir, "g1");
+    fs::remove_file(&odd).unwrap();
+
+    let walked = quiesces.walk(&dir, Some("g1"), MAX_FRAME_BYTES).unwrap();
+
+    assert!(!walked.delta);
+    assert_eq!(walked.roots, [PathBuf::from(".")]);
+    assert_eq!(walked.removed, Vec::<String>::new());
+    assert_eq!(walked.changed_bytes, 1, "the whole workspace's bytes");
+}
+
 #[test]
 fn a_release_without_a_generation_keeps_the_committed_snapshot() {
     let (root, dir) = workspace();

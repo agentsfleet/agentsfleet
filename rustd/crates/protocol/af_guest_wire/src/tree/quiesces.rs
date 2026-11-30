@@ -164,10 +164,14 @@ impl Quiesces {
     /// The bytes of every regular file the workspace holds, as `kept` has
     /// it: what an export of everything carries.
     fn file_bytes(&self, kept: &Kept) -> u64 {
-        match (kept, &self.committed) {
-            (Kept::Whole(snapshot), _) => snapshot.file_bytes(),
-            (Kept::Patch { patch, .. }, Some((_, before))) => patch.file_bytes(before),
-            (Kept::Patch { .. }, None) => 0,
+        match kept {
+            Kept::Whole(snapshot) => snapshot.file_bytes(),
+            // A patch is read against the committed snapshot, which this
+            // walk found in place and nothing has replaced since.
+            Kept::Patch { patch, .. } => self
+                .committed
+                .as_ref()
+                .map_or(0, |(_, before)| patch.file_bytes(before)),
         }
     }
 

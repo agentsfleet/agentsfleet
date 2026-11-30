@@ -22,8 +22,6 @@ pub const ENOSPC: &str = "No space left on device";
 pub const SMALL_DISK: u64 = 64 * 1024 * 1024;
 /// Memory a limit trial runs under.
 pub const SMALL_MEMORY: u64 = 256 * 1024 * 1024;
-/// Why a trial that ran two commands and got another count fails.
-pub(super) const TWO_OUTCOMES: &str = "two outcomes";
 
 /// Starts `sleep 600` in a session of its own, so only the sandbox's own
 /// mechanism can end it, keeps its identifier in the workspace's
@@ -148,20 +146,18 @@ pub(super) async fn within<T>(
     Ok(found)
 }
 
-/// What each of `scripts` printed, run in turn in one fresh sandbox under
-/// `limits`: what a command does after another exhausted something is only
-/// seen on the same sandbox.
-pub(super) async fn in_sandbox_each(
+/// What `first` and then `second` printed, run in turn in one fresh sandbox
+/// under `limits`: what a command does after another exhausted something is
+/// only seen on the same sandbox.
+pub(super) async fn in_sandbox_pair(
     engine: &dyn Engine,
     limits: Limits,
-    scripts: &[&str],
-) -> Result<Vec<Outcome>, Failed> {
+    [first, second]: [&str; 2],
+) -> Result<(Outcome, Outcome), Failed> {
     within(build(engine, limits).await?, async |sandbox| {
-        let mut outcomes = Vec::with_capacity(scripts.len());
-        for script in scripts {
-            outcomes.push(run(sandbox.agent(), shell(script)).await?);
-        }
-        Ok(outcomes)
+        let first = run(sandbox.agent(), shell(first)).await?;
+        let second = run(sandbox.agent(), shell(second)).await?;
+        Ok((first, second))
     })
     .await
 }

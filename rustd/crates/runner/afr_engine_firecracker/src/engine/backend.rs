@@ -63,11 +63,7 @@ impl Backend for FirecrackerBackend<'_> {
         // here, before it removes the first one's links or hands out its
         // jail users.
         afr_firewall::own_host()?;
-        if let Err(error) = afr_firewall::sweep() {
-            let Logged { error_code, reason } = error.logged();
-            let event = EVENT_SWEEP_FAILED;
-            tracing::warn!(error_code, reason, event);
-        }
+        sweep_noted(afr_firewall::sweep());
         let engine = FirecrackerEngine::new(FirecrackerConfig {
             tuning: self.tuning,
             toolbox,
@@ -79,6 +75,17 @@ impl Backend for FirecrackerBackend<'_> {
             engine,
             resources: Box::new(resources),
         })
+    }
+}
+
+/// Logs what the host's egress sweep could not do, when `swept` says it
+/// could not: the leftovers of a runner that died stay for the next boot's
+/// sweep, and this host boots all the same.
+fn sweep_noted(swept: Result<(), afr_firewall::Error>) {
+    if let Err(error) = swept {
+        let Logged { error_code, reason } = error.logged();
+        let event = EVENT_SWEEP_FAILED;
+        tracing::warn!(error_code, reason, event);
     }
 }
 
@@ -121,10 +128,11 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
     )]
 
+    use af_core::test_util::trace::Capture;
     use af_wire::runner::Kvm;
     use afr_engine::{HostProbe, REQUIRED_CONTROLLERS};
 
-    use super::admitted;
+    use super::{admitted, sweep_noted};
 
     /// A host with everything a microVM needs.
     fn host() -> HostProbe {
@@ -184,5 +192,28 @@ mod tests {
             let refused = admitted(&delegating(&controllers)).unwrap_err();
             assert_eq!(refused.missing_mechanism(), Some(missing));
         }
+    }
+
+    /// A host whose egress sweep failed still boots, and the failure is told
+    /// in the journal with its code and reason; a sweep that succeeded says
+    /// nothing.
+    #[test]
+    fn test_a_failed_egress_sweep_is_logged_and_a_clean_one_is_silent() {
+        let capture = Capture::install();
+
+        sweep_noted(Ok(()));
+        let silent = capture.events().len();
+        sweep_noted(Err(std::io::Error::from(
+            std::io::ErrorKind::PermissionDenied,
+        )
+        .into()));
+
+        assert_eq!(silent, 0);
+        let told = capture.only("egress_sweep_failed");
+        assert_eq!(told.field("error_code"), Some("UZ-INTERNAL-003"));
+        assert_eq!(
+            told.field("reason"),
+            Some("an input/output call failed: permission denied")
+        );
     }
 }

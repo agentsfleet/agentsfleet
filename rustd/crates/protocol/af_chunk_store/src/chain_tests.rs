@@ -1,6 +1,6 @@
 use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
 
-use super::Resolved;
+use super::{MAX_ENTRIES, Resolved};
 
 fn file(path: &str, size: u64) -> CheckpointEntry {
     CheckpointEntry::File(CheckpointFile {
@@ -73,5 +73,34 @@ fn a_path_that_changed_kind_resolves_to_its_new_kind() -> crate::Result<()> {
         vec![file("a", 3), remove("a/x")],
     ])?;
     assert_eq!(tree, resolved(&[vec![file("a", 3)]])?);
+    Ok(())
+}
+
+#[test]
+fn a_tree_one_entry_past_the_bound_is_refused_and_one_at_it_is_not()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut tree = Resolved::default();
+    for number in 0..MAX_ENTRIES {
+        tree.apply(directory(&number.to_string()))?;
+    }
+    assert_eq!(tree.entries().len(), MAX_ENTRIES);
+
+    // Replacing a path at the bound grows nothing.
+    tree.apply(file("0", 1))?;
+    let failure = tree
+        .apply(directory("past the bound"))
+        .err()
+        .ok_or("an entry past the bound was accepted")?;
+
+    assert!(
+        failure
+            .to_string()
+            .contains("checkpoint overlay exceeds entry bound"),
+        "{failure}"
+    );
+    assert_eq!(
+        failure.code(),
+        af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
+    );
     Ok(())
 }

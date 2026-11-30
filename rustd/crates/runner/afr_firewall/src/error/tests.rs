@@ -18,10 +18,12 @@ fn test_each_netlink_step_keeps_its_sentence() {
         (Step::ConfigurePeer, "the sandbox side of its veth pair"),
         (Step::RemoveRules, "removing the egress table"),
         (Step::RefillRules, "refilling the egress set"),
+        (Step::ReadRules, "reading back the egress set"),
         (Step::RemoveLink, "removing the veth pair"),
         (Step::ListChains, "listing the host's forward chains"),
         (Step::ListTables, "listing egress tables"),
         (Step::ListLinks, "listing egress links"),
+        (Step::Tap, "the guest's tap in its namespace"),
     ];
 
     for (step, sentence) in sentences {
@@ -36,6 +38,25 @@ fn test_each_netlink_step_keeps_its_sentence() {
         None,
         "a refusal the kernel never made names no step"
     );
+}
+
+/// A refusal in the seam's words crosses it as itself, so a caller of the
+/// seam reads which one it was; a failure the kernel or the file system made
+/// is an internal one, whose code is the registry's and which refuses
+/// nothing.
+#[test]
+fn test_a_refusal_crosses_the_seam_as_itself_and_an_io_failure_does_not() {
+    use af_core::error_code::INTERNAL_OPERATION_FAILED;
+
+    let refused: afr_engine::Error = egress_refused(EgressRefusal::NoSlot).into();
+    let failed = super::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    let code = failed.code();
+    let crossed: afr_engine::Error = failed.into();
+
+    assert_eq!(refused.egress_refusal(), Some(&EgressRefusal::NoSlot));
+    assert_eq!(code, INTERNAL_OPERATION_FAILED);
+    assert_eq!(crossed.egress_refusal(), None);
+    assert_eq!(crossed.detail(), "an input/output call failed");
 }
 
 /// The far host's step, which only the kernel lane raises, reads as its own

@@ -1,9 +1,10 @@
-//! The trait's file calls refuse by default, every one the same way.
+//! The trait's calls refuse by default, each file call the same way and each
+//! environment call as what it lacks.
 
 use bytes::Bytes;
 
 use super::{GuestAgent, Process, ProcessId, Search, Spawn};
-use af_guest_wire::error::{Result, file_calls_unsupported};
+use af_guest_wire::error::{Result, file_calls_unsupported, no_inner_environment, no_tenant_leaf};
 
 /// A guest agent that serves processes and inherits every file call.
 #[derive(Debug)]
@@ -45,6 +46,11 @@ async fn an_agent_that_serves_no_files_refuses_every_file_call_alike() {
             .await
             .err(),
         agent.recovery_idle().await.err(),
+        agent.calls_idle().await.err(),
+        agent.import(PATH, &mut tokio::io::empty()).await.err(),
+        agent.export(&[PATH], &mut tokio::io::sink()).await.err(),
+        agent.quiesce_walk(None, &mut tokio::io::sink()).await.err(),
+        agent.quiesce_release(1, None).await.err(),
     ];
 
     let expected = file_calls_unsupported();
@@ -56,6 +62,35 @@ async fn an_agent_that_serves_no_files_refuses_every_file_call_alike() {
             "every inherited file call refuses as unsupported"
         );
     }
+}
+
+/// A stand-in with no tenant leaf and no inner environment refuses to freeze,
+/// thaw or renew, saying which it lacks, and has refused no fork.
+#[tokio::test]
+async fn an_agent_without_a_tenant_leaf_or_inner_environment_refuses_to_freeze_thaw_or_renew() {
+    let agent = ProcessesOnly;
+    let leaf = no_tenant_leaf();
+    let environment = no_inner_environment();
+
+    let frozen = agent.freeze_tenant().await.err();
+    let thawed = agent.thaw_tenant().await.err();
+    let renewed = agent.renew().await.err();
+
+    for refused in [frozen, thawed] {
+        let refused = refused.map(|failure| (failure.wire_message(), failure.rpc_code()));
+        assert_eq!(
+            refused,
+            Some((leaf.wire_message(), leaf.rpc_code())),
+            "a tenant call without a leaf names the missing leaf"
+        );
+    }
+    assert_eq!(
+        renewed.map(|failure| (failure.wire_message(), failure.rpc_code())),
+        Some((environment.wire_message(), environment.rpc_code()))
+    );
+    assert!(leaf.is_no_tenant_leaf());
+    assert_ne!(leaf.wire_message(), environment.wire_message());
+    assert_eq!(agent.pids_refused().await.ok(), Some(0));
 }
 
 /// A stand-in that names no sizes holds the ones an unconfigured link holds.

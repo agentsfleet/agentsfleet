@@ -12,14 +12,17 @@ use bytes::Bytes;
 use libtest_mimic::Failed;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
+pub(super) use self::flaw::Flaw;
 use self::sandbox::FakeSandbox;
 use super::super::{Checkout, FarHost, files, network, run, secrets, walls};
 use crate::engine::{
-    Capabilities, Engine, Environment, Generation, Granted, Limits, ParkMode, ResourceFacts, Root,
-    Sandbox, SandboxSpec, SnapshotRef, Sweep, Swept,
+    Cap, Capabilities, Engine, Environment, Generation, Granted, Limits, ParkMode, ResourceFacts,
+    Root, Sandbox, SandboxSpec, SnapshotRef, Sweep, Swept,
 };
-use crate::error::Result;
+use crate::error::{Result, unsupported};
 
+#[path = "fake_flaw.rs"]
+mod flaw;
 #[path = "fake_quiesce.rs"]
 mod quiesce;
 #[path = "fake_sandbox.rs"]
@@ -39,29 +42,6 @@ const PARKS: &[ParkMode] = &[ParkMode::Pause, ParkMode::Stop];
 /// What a full disk answers a writer, and the status `dd` then ends with.
 const FULL: &str = "dd: error writing: No space left on device\n";
 const FAILED: i32 = 1;
-
-/// The one way a fake departs from a faithful engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Flaw {
-    /// None: it answers as a faithful engine.
-    Faithful,
-    /// It declares `Pause` and answers `Unsupported` for it.
-    PauseUnsupported,
-    /// The metadata address answers an allowlisted sandbox.
-    MetadataAnswers,
-    /// A restore leaves the old environment's process running.
-    RestoreKeepsAProcess,
-    /// A restore brings a saved file back one byte off.
-    RestoreChangesAByte,
-    /// A restore takes a snapshot from another environment.
-    RestoreCrossesEnvironments,
-    /// A restore brings back the plan the snapshot was taken under.
-    RestoreBringsBackThePlan,
-    /// It declares snapshots, and its sandbox offers none.
-    SnapshotsNotOffered,
-    /// Its sandbox offers snapshots it does not declare.
-    SnapshotsNotDeclared,
-}
 
 /// The fake engine: its root, whether it offers snapshots, and its flaw.
 #[derive(Debug)]
@@ -112,14 +92,30 @@ impl Engine for Fake {
         Capabilities {
             engine: ENGINE,
             isolation: Isolation::HardwareVm,
-            parks: PARKS,
+            parks: match self.flaw {
+                Flaw::ParksWhatItDoesNotDeclare => &[ParkMode::Pause],
+                _declared => PARKS,
+            },
             snapshots: self.snapshots,
-            resources: ResourceFacts::ENFORCED,
+            resources: match self.flaw {
+                Flaw::NothingEnforced => ResourceFacts {
+                    memory: Cap::Absent,
+                    ..ResourceFacts::ENFORCED
+                },
+                _enforced => ResourceFacts::ENFORCED,
+            },
         }
     }
 
     fn grant(&self, limits: Limits) -> Result<Granted> {
-        self.capabilities().grant(limits)
+        match self.flaw {
+            Flaw::GrantsLess => self.capabilities().grant(Limits {
+                pids: limits.pids.saturating_sub(1),
+                ..limits
+            }),
+            Flaw::RefusesWhatItStates => Err(unsupported(ENGINE, "limit disk")),
+            _stated => self.capabilities().grant(limits),
+        }
     }
 
     fn admission_bound(&self) -> Option<crate::AdmissionBound> {
@@ -200,6 +196,7 @@ impl FakeGuest {
                 ],
                 3,
             ),
+            run::START_BACKGROUND if self.flaw == Flaw::BackgroundWontStart => (out(""), 0),
             run::START_BACKGROUND => {
                 state.running = true;
                 (out(run::STARTED), 0)

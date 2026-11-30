@@ -43,6 +43,10 @@ pub(super) struct FakeGuest {
 #[async_trait::async_trait]
 impl GuestAgent for FakeGuest {
     async fn recovery_idle(&self) -> af_guest_wire::Result<bool> {
+        assert!(
+            self.parking != Parking::AgentPanics,
+            "the fake guest agent panics when asked whether it is idle"
+        );
         if self.parking == Parking::AgentUnproved {
             return Err(std::io::Error::other(AGENT_GONE).into());
         }
@@ -61,6 +65,15 @@ impl GuestAgent for FakeGuest {
 
     async fn thaw_tenant(&self) -> af_guest_wire::Result<()> {
         self.leaf(THAW)
+    }
+
+    /// The forks it refused: none, unless its sandbox's parking leaves it
+    /// unable to say.
+    async fn pids_refused(&self) -> af_guest_wire::Result<u64> {
+        if self.parking == Parking::AgentUnproved {
+            return Err(std::io::Error::other(AGENT_GONE).into());
+        }
+        Ok(0)
     }
 
     async fn spawn(&self, _spawn: &Spawn) -> af_guest_wire::Result<Process> {
@@ -167,6 +180,10 @@ impl GuestAgent for FakeGuest {
         quiesce: u64,
         generation: Option<&str>,
     ) -> af_guest_wire::Result<()> {
+        assert!(
+            self.parking != Parking::ReleasePanics,
+            "the fake guest agent panics when a quiesce is released"
+        );
         self.quiesces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

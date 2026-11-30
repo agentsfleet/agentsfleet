@@ -7,7 +7,8 @@ use af_core::id::Uuid7;
 use af_crypto::checkpoint::CheckpointScope;
 use af_crypto::secret::SecretBytes;
 use af_wire::durable_task::{
-    CheckpointCipher, CheckpointObject, CheckpointObjectStatus, CheckpointPlaintext,
+    CHECKPOINT_OBJECT_BYTES, CheckpointCipher, CheckpointObject, CheckpointObjectStatus,
+    CheckpointPlaintext,
 };
 use base64::Engine as _;
 use zeroize::Zeroizing;
@@ -124,6 +125,43 @@ fn plaintext_and_transport_descriptors_cannot_be_substituted() -> Checked {
         open(&workspace, &mut wrong_plaintext, bytes),
         "a changed digest",
     )?;
+    Ok(())
+}
+
+#[test]
+fn a_registration_naming_more_plaintext_than_a_chunk_holds_never_opens() -> Checked {
+    let workspace = Uuid7::parse(ID)?;
+    let bytes = seal(&workspace, &mut object(), Zeroizing::new(CONTENT.to_vec()))?;
+    let mut oversized = registered(&bytes);
+    oversized.plaintext.size = CHECKPOINT_OBJECT_BYTES + 1;
+
+    let failure = refused(
+        open(&workspace, &mut oversized, bytes.clone()),
+        "a plaintext past the chunk size",
+    )?;
+
+    assert!(
+        failure
+            .to_string()
+            .contains("plaintext size exceeds a chunk"),
+        "{failure}"
+    );
+    assert_eq!(
+        failure.code(),
+        af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
+    );
+    let mut exact = registered(&bytes);
+    exact.plaintext.size = CHECKPOINT_OBJECT_BYTES;
+    let failure = refused(
+        open(&workspace, &mut exact, bytes),
+        "a plaintext of a chunk that was not the one sealed",
+    )?;
+    assert!(
+        !failure
+            .to_string()
+            .contains("plaintext size exceeds a chunk"),
+        "a full chunk's size passes the bound: {failure}"
+    );
     Ok(())
 }
 

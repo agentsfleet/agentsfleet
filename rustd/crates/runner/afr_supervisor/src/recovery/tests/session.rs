@@ -2,7 +2,8 @@
 //! publication.
 
 use super::*;
-use crate::recovery::{Capture, Restore};
+use crate::recovery::{Capture, Restore, TestHttpsServer};
+use af_wire::durable_task::CheckpointTransfer;
 use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
@@ -52,6 +53,72 @@ async fn already_received_ciphertext_is_committed_without_a_second_physical_uplo
     let requests = drain(&mut calls).await;
     assert_uploaded_once(&requests, &state);
     Ok(())
+}
+
+/// A chunk the bucket takes is a PUT the commit reports, so the daemon keeps
+/// the edge to the object only the bucket now holds.
+#[tokio::test]
+async fn a_chunk_the_bucket_accepts_is_reported_to_the_commit_as_uploaded()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let bucket = TestHttpsServer::with_headers(
+        http::StatusCode::OK,
+        Vec::new(),
+        false,
+        http::HeaderMap::new(),
+    )
+    .await?;
+    let link = bucket.endpoint().to_owned();
+    let (plane, mut calls, state) = remote(Archive::empty(), move |call, archive| {
+        match call.verb {
+            Verb::DurableTaskCheckpointObjectsRegister => {
+                return Some(missing_registration(call, archive));
+            }
+            Verb::DurableTaskCheckpointUploads => {}
+            _ => return None,
+        }
+        let Answer::Reply(bytes) = archive.respond(call) else {
+            return Some(Answer::Fail(crate::error::config("upload fixture refused")));
+        };
+        let mut page: CheckpointObjectsPage = serde_json::from_slice(&bytes).unwrap();
+        for object in &mut page.items {
+            object.status = CheckpointObjectStatus::Missing;
+            object.transfer = Some(CheckpointTransfer {
+                url: link.clone(),
+                headers: BTreeMap::from([("if-none-match".to_owned(), "*".to_owned())]),
+                expires_at: clock::after(clock::now(), Duration::from_secs(30)),
+            });
+        }
+        Some(json(&page))
+    });
+    let identity = id();
+    let task = task();
+    let saved = Capture {
+        plane: &plane,
+        transfers: &bucket.transfers(),
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        taken: &taken(),
+        mode: CheckpointMode::Incremental,
+        base: None,
+        stop: &CancellationToken::new(),
+        lineage: None,
+    }
+    .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
+    .await?;
+
+    assert!(saved.manifest_root.is_some());
+    let requests = drain(&mut calls).await;
+    let commit: CheckpointCommitInput = body(
+        requests
+            .iter()
+            .find(|call| call.verb == Verb::DurableTaskCheckpointCommit)
+            .unwrap(),
+    );
+    assert_eq!(commit.uploaded.len(), 1, "the one chunk the bucket took");
+    assert!(state.lock().unwrap().plan.manifest_root.is_some());
+    bucket.finish().await
 }
 
 #[tokio::test]

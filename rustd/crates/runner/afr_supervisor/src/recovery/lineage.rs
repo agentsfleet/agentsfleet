@@ -124,7 +124,7 @@ impl Catalog {
         let chunks = view
             .descriptors
             .iter()
-            .map(|(key, descriptor)| (key.clone(), Chunk::file(descriptor.clone())))
+            .map(|(key, descriptor)| (key.clone(), Chunk::of(descriptor.clone())))
             .collect();
         let full = Self::of_files(view.entries.clone(), view.file_chunks.clone(), chunks).finish(
             history.clone(),
@@ -132,7 +132,7 @@ impl Catalog {
             ceiling,
         )?;
         let full_pages = full.pages(None, ceiling)?.len();
-        self.add_history(history)?;
+        self.add_history(history);
         let delta_pages = self.pages(None, ceiling)?.len();
         let chain_pages = lineage.delta_pages + delta_pages;
         let mut chosen = if chain_pages > full_pages {
@@ -143,7 +143,7 @@ impl Catalog {
             self
         };
         chosen.view = view;
-        chosen.count()?;
+        chosen.count();
         Ok(chosen)
     }
 

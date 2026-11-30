@@ -124,11 +124,10 @@ pub fn open(
             "checkpoint ciphertext differs from native registration",
         ));
     }
-    if object.plaintext.size > CHECKPOINT_OBJECT_BYTES {
-        return Err(refused("checkpoint plaintext size exceeds a chunk"));
-    }
     let size = usize::try_from(object.plaintext.size)
-        .map_err(|_overflow| refused("checkpoint plaintext size exceeds a chunk"))?;
+        .ok()
+        .filter(|size| byte_count(*size) <= CHECKPOINT_OBJECT_BYTES)
+        .ok_or_else(|| refused("checkpoint plaintext size exceeds a chunk"))?;
     let form = Form::of(
         ciphertext
             .pop()

@@ -218,15 +218,8 @@ impl Wire for FakeWire {
             let buffer = NetlinkBuffer::new(frame);
             let (message_type, flags) = (buffer.message_type(), buffer.flags());
             let sequence = buffer.sequence_number();
-            let header = frame
-                .get(..header_len)
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "a netlink frame shorter than its header",
-                    )
-                })?
-                .to_vec();
+            // `frames` yields only whole headers, so the split is inside the frame.
+            let header = frame.split_at(header_len).0.to_vec();
             // A batch's ends are `nf_tables` framing; on a route socket the
             // same numbers are a new link and a deleted one.
             if self.protocol == Protocol::Netfilter && BATCH.contains(&message_type) {
@@ -305,4 +298,28 @@ fn chains(dropping: &[(NetfilterProtoFamily, String, String)]) -> Vec<u8> {
             encode(NetlinkMessage::from(listed))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::{Fake, FakeWire, Protocol};
+    use crate::egress::netlink::Wire as _;
+
+    /// A wire that was sent nothing has nothing to read, and says so at once:
+    /// a conversation that waits for a reply no request earned fails its
+    /// test instead of hanging it.
+    #[test]
+    fn test_a_fake_wire_with_nothing_to_read_answers_would_block() {
+        let mut wire = FakeWire {
+            protocol: Protocol::Route,
+            kernel: Fake::default(),
+            replies: VecDeque::new(),
+        };
+
+        let empty = wire.recv().unwrap_err();
+
+        assert_eq!(empty.kind(), std::io::ErrorKind::WouldBlock);
+    }
 }

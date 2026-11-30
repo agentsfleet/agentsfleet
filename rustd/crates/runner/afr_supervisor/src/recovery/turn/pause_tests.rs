@@ -55,6 +55,45 @@ async fn a_save_resumes_before_it_registers_or_uploads() -> Checked {
     server.finish().await
 }
 
+/// A pin about to lapse is renewed as the save works, and every renewal is a
+/// daemon call, so none runs while the run waits under the pause.
+#[tokio::test]
+async fn a_pin_about_to_lapse_is_renewed_only_after_the_resume() -> Checked {
+    let Encrypted { objects, payloads } = encrypted()?;
+    let mut server = Server::simultaneous(payloads).await?;
+    let (root, staged) = (workspace()?, tempfile::tempdir()?);
+    let (sandbox, steps) = sandbox(root.path()).await?;
+    let (log, stop) = (Log::default(), CancellationToken::new());
+    let staging = Staging::new(staged.path().to_owned());
+    let volume = Recording::over(sandbox.as_ref(), &staging, steps, &log);
+    let remote = Arc::new(Mutex::new(
+        Remote::new(objects, &server.url, None)?.lapsing(),
+    ));
+    let (plane, _calls) = recorded_plane(remote, log.clone());
+    let (run, transfers) = (Uuid7::parse(ID)?, server.transfers());
+    let mut native = NativeTurn::new(&plane, &run, 1, &transfers);
+
+    save(&mut native, sandbox.as_ref(), &volume, &stop).await??;
+
+    let steps = log.steps();
+    let resumed = steps
+        .iter()
+        .position(|step| *step == "resume")
+        .ok_or("the save never resumed")?;
+    let renewals: Vec<_> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| **step == "renew")
+        .map(|(at, _)| at)
+        .collect();
+    assert!(!renewals.is_empty(), "{steps:?}");
+    assert!(renewals.iter().all(|at| *at > resumed), "{steps:?}");
+    for _ in 0..4 {
+        assert_eq!(server.seen.try_recv()?.method, http::Method::PUT);
+    }
+    server.finish().await
+}
+
 #[tokio::test]
 async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> Checked {
     let Encrypted { objects, payloads } = encrypted()?;

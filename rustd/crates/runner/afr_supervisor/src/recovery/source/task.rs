@@ -141,9 +141,8 @@ impl Session<'_> {
                 .await?;
             garde::Validate::validate(&page)?;
             let encoded = serde_json::to_vec(&page).map_err(error::encode)?;
-            *bytes = bytes
-                .checked_add(encoded.len())
-                .ok_or_else(|| error::config("checkpoint manifest size overflow"))?;
+            // A total that saturates is past the bound below, which refuses it.
+            *bytes = bytes.saturating_add(encoded.len());
             if usize::try_from(page.page_number).unwrap_or(usize::MAX) != position
                 || encoded.len() > CHECKPOINT_PAGE_BYTES
                 || *bytes > 64 * CHECKPOINT_PAGE_BYTES

@@ -12,11 +12,12 @@ use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, PoisonError};
+use std::time::Duration;
 
 use crate::engine::parts::Parts;
 use af_cgroup::CGROUP_PROCS;
 use afr_cgroup::RunCgroup;
-use afr_engine::{Allowlist, Limits, RESOLV_CONF, Result, until_in_force};
+use afr_engine::{Allowlist, Generation, Limits, RESOLV_CONF, Result, until_in_force};
 use afr_firewall::{
     Destinations, GUEST_ADDRESS, GUEST_PREFIX_LEN, GuestNamespace, HostScope, TAP, TAP_ADDRESS,
 };
@@ -64,7 +65,16 @@ pub(crate) async fn boot(shared: &Arc<Shared>, kept: Kept, reservation: Reservat
     };
     let generation = kept.plan.generation;
     let vm = Vm::new(Arc::clone(shared), kept, client, parts);
-    let within = shared.config.tuning.ready_timeout;
+    settled(vm, generation, shared.config.tuning.ready_timeout).await
+}
+
+/// `vm` once its plan reads back in force as `generation` within `within`;
+/// a plan that never does ends the monitor and releases what the boot made,
+/// and the sandbox's directory and image stay for the caller.
+///
+/// # Errors
+/// The plan did not read back in force.
+pub(super) async fn settled(vm: Vm, generation: Generation, within: Duration) -> Result<Vm> {
     match until_in_force(&vm, generation, within).await {
         Ok(()) => Ok(vm),
         Err(error) => {
@@ -214,24 +224,29 @@ fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let hook = move || {
-        rustix::io::write(&join, SELF)
-            .map(drop)
-            .map_err(io::Error::from)
-    };
+    let hook = move || join_cgroup(&join);
     // SAFETY: the hook runs in the child between fork and exec, where only
     // async-signal-safe calls are sound. It makes one `write` system call on
     // a file opened before the fork and owned by the hook, and allocates
     // nothing, so the jailer, and the monitor it execs, is born in the leaf.
     unsafe { command.pre_exec(hook) };
     let mut child = command.spawn()?;
-    if let Some(stdout) = child.stdout.take() {
+    // Both streams were piped above, so each is there to take.
+    child.stdout.take().into_iter().for_each(|stdout| {
         tokio::spawn(console::relay(sandbox_id.to_owned(), STDOUT, stdout));
-    }
-    if let Some(stderr) = child.stderr.take() {
+    });
+    child.stderr.take().into_iter().for_each(|stderr| {
         tokio::spawn(console::relay(sandbox_id.to_owned(), STDERR, stderr));
-    }
+    });
     Ok(child)
+}
+
+/// Moves the calling process into the cgroup whose `cgroup.procs` is `procs`,
+/// by writing the placeholder for itself, which the kernel reads as the writer.
+fn join_cgroup(procs: &fs::File) -> io::Result<()> {
+    rustix::io::write(procs, SELF)
+        .map(drop)
+        .map_err(io::Error::from)
 }
 
 /// The guest's agent, once it lists its workspace, dialled through the
@@ -264,3 +279,7 @@ async fn ready(
         )),
     }
 }
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod tests;

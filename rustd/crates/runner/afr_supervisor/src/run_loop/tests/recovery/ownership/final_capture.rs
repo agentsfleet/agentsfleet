@@ -8,7 +8,7 @@ use crate::run_loop::tests::recovery::{CHECKPOINT, archive::Refusal, server::Ser
 use af_wire::durable_task::{DecisionDurableTaskVersion, DurableTaskReport};
 
 /// What a run hands back with history to save and a waiting task.
-fn ending(fixture: &Fixture) -> Result<Ending> {
+pub(super) fn ending(fixture: &Fixture) -> Result<Ending> {
     let task = fixture
         .prepared
         .inputs
@@ -37,7 +37,7 @@ fn ending(fixture: &Fixture) -> Result<Ending> {
     })
 }
 
-fn report(ending: &Ending) -> Result<&afr_agent::RunOutput> {
+pub(super) fn report(ending: &Ending) -> Result<&afr_agent::RunOutput> {
     let Ending::Ran { output, .. } = ending else {
         return Err(error::config("the run no longer ran"));
     };
@@ -46,7 +46,7 @@ fn report(ending: &Ending) -> Result<&afr_agent::RunOutput> {
 
 /// A checkpoint server refusing nothing, its plane handed to `fixture`'s
 /// lessee.
-async fn serving(fixture: &mut Fixture) -> Result<Server> {
+pub(super) async fn serving(fixture: &mut Fixture) -> Result<Server> {
     let mut server = Server::start(Refusal::None).await;
     let plane = server
         .plane
@@ -58,7 +58,7 @@ async fn serving(fixture: &mut Fixture) -> Result<Server> {
     Ok(server)
 }
 
-const fn owner() -> State {
+pub(super) const fn owner() -> State {
     State {
         history: None,
         turn: None,

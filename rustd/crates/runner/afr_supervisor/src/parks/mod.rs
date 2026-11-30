@@ -196,6 +196,22 @@ impl Parks {
         }
     }
 
+    /// A registry whose keeper stops with each request in hand and answers
+    /// none, as one that stopped between taking a park and answering it does.
+    #[cfg(test)]
+    pub(crate) fn unanswering() -> Self {
+        let (requests, mut received) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(request) = received.recv().await {
+                drop(request);
+            }
+        });
+        Self {
+            requests,
+            saturated: Arc::default(),
+        }
+    }
+
     /// Ends every park and parks nothing more, for a runner that takes no new
     /// run: no run could take one. A later park hands its sandbox back to
     /// its run, which kills it and releases it, and the next list asked for

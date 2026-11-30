@@ -196,3 +196,27 @@ async fn a_manifest_that_reorders_orphans_or_removes_a_path_restores_nothing() -
     }
     Ok(())
 }
+
+/// Files that together name more bytes than any count holds are refused with
+/// the manifest, before a directory or file lands.
+#[tokio::test]
+async fn a_manifest_naming_more_file_bytes_than_can_be_counted_restores_nothing() -> Checked {
+    let unbounded = |path: &str| {
+        CheckpointEntry::File(CheckpointFile {
+            path: path.to_owned(),
+            executable: false,
+            size: u64::MAX,
+            objects: Vec::new(),
+        })
+    };
+    let pages = vec![numbered(0, vec![unbounded("first"), unbounded("second")])];
+
+    let restored = restore_pages(pages, None).await?;
+
+    assert_eq!(
+        test_support::detail(&restored.result),
+        Some("turn expanded size overflow")
+    );
+    assert_eq!(std::fs::read_dir(restored.lander.workspace())?.count(), 0);
+    Ok(())
+}

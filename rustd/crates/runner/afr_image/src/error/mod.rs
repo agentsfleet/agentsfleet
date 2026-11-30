@@ -163,3 +163,6 @@ impl From<Error> for afr_engine::Error {
         Self::engine(error)
     }
 }
+
+#[cfg(test)]
+mod tests;

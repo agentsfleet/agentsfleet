@@ -46,3 +46,7 @@ pub enum ChunkKey {
         index: u64,
     },
 }
+
+#[cfg(test)]
+#[path = "change_tests.rs"]
+mod tests;

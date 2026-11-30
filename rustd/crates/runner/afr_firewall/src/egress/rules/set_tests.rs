@@ -5,10 +5,12 @@
 
 use std::net::Ipv4Addr;
 
-use netlink_packet_netfilter::NetfilterMessageInner;
 use netlink_packet_netfilter::nftables::{
     DataAttribute, ListAttribute, NfTablesMessage, SetElementAttribute, SetElementList,
-    SetElementMessage,
+    SetElementMessage, TableAttribute, TableMessage,
+};
+use netlink_packet_netfilter::{
+    NetfilterHeader, NetfilterMessage, NetfilterMessageInner, NetfilterProtoFamily,
 };
 
 use super::{refill, refilled};
@@ -142,4 +144,42 @@ fn test_a_set_dump_reads_back_its_addresses() {
     };
 
     assert_eq!(keys(answered), addresses);
+}
+
+/// A dump's answer is read for the IPv4 keys it holds and nothing else: a
+/// message that is no element list, a list entry that is no element, an
+/// element holding no key, and a key that is not four bytes each add none.
+#[test]
+fn test_a_set_dump_reads_only_the_ipv4_keys_it_holds() {
+    use super::keys;
+
+    let header = || NetfilterHeader::new(NetfilterProtoFamily::Inet, 0, 0);
+    let table = NetfilterMessage::new(
+        header(),
+        NfTablesMessage::NewTable(TableMessage {
+            attributes: vec![TableAttribute::Name("afegress3".to_owned())],
+        }),
+    );
+    let held = Ipv4Addr::new(10, 0, 0, 9);
+    let listed = NetfilterMessage::new(
+        header(),
+        NfTablesMessage::NewSetElement(SetElementMessage {
+            attributes: vec![
+                SetElementList::Table("afegress3".to_owned()),
+                SetElementList::Elements(vec![
+                    ListAttribute::Unspec,
+                    ListAttribute::Element(vec![SetElementAttribute::Timeout(0)]),
+                    ListAttribute::Element(vec![SetElementAttribute::Key(DataAttribute::Value(
+                        vec![1, 2, 3],
+                    ))]),
+                    ListAttribute::Element(vec![SetElementAttribute::Key(DataAttribute::Value(
+                        held.octets().to_vec(),
+                    ))]),
+                ]),
+            ],
+        }),
+    );
+
+    assert_eq!(keys(table), Vec::<Ipv4Addr>::new());
+    assert_eq!(keys(listed), [held]);
 }

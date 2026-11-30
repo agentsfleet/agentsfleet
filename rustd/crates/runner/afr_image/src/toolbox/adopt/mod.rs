@@ -56,6 +56,12 @@ fn mismatch(root: &Path, image: (u64, u64)) -> Result<Option<String>> {
     let canonical = fs::canonicalize(root)?;
     let mounts = MountInfos::from_buf_read(BufReader::new(File::open(MOUNTINFO)?))
         .map_err(io::Error::other)?;
+    judged(&mounts, &canonical, image)
+}
+
+/// Why the mount `mounts` lists at `canonical` is not the verified image, if
+/// it is not.
+fn judged(mounts: &MountInfos, canonical: &Path, image: (u64, u64)) -> Result<Option<String>> {
     // The last mount at a point is the one a path there resolves to.
     let Some(mount) = mounts
         .0
@@ -78,7 +84,7 @@ fn mismatch(root: &Path, image: (u64, u64)) -> Result<Option<String>> {
     if mounts
         .0
         .iter()
-        .any(|other| other.mount_point != canonical && other.mount_point.starts_with(&canonical))
+        .any(|other| other.mount_point != canonical && other.mount_point.starts_with(canonical))
     {
         return Ok(Some("a mount stacked beneath it".to_owned()));
     }
@@ -88,7 +94,7 @@ fn mismatch(root: &Path, image: (u64, u64)) -> Result<Option<String>> {
     {
         return Ok(Some(format!("mounted without {missing}")));
     }
-    let device = rustix::fs::stat(&canonical)?.st_dev;
+    let device = rustix::fs::stat(canonical)?.st_dev;
     let (major, minor) = (rustix::fs::major(device), rustix::fs::minor(device));
     if major != LOOP_MAJOR {
         return Ok(Some(format!(

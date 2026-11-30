@@ -7,7 +7,7 @@ use afr_agent::{
 };
 use std::time::Duration;
 
-fn snapshot(fixture: &Fixture) -> Result<RecoverySnapshot> {
+pub(super) fn snapshot(fixture: &Fixture) -> Result<RecoverySnapshot> {
     Ok(RecoverySnapshot {
         run_id: fixture.run.run_id.to_string(),
         turn_id: fixture.run.event.turn_id.to_string(),

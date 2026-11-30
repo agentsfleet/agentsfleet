@@ -14,7 +14,7 @@ use crate::engine::{
     EgressEnforcer, EgressPlan, Environment, Generation, Granted, Killed, ParkMode, Parked,
     Quiescence, Sandbox, SandboxState, SnapshotFormat, SnapshotRef, Snapshots, enforce,
 };
-use crate::error::{Result, unsupported};
+use crate::error::{Result, refused, unsupported};
 
 /// How long a fake's plan takes to read back: it holds whatever it is given.
 const READ_BACK: Duration = Duration::from_millis(10);
@@ -78,6 +78,9 @@ impl Sandbox for FakeSandbox {
     }
 
     async fn kill(&self) -> Killed {
+        if self.agent.flaw == Flaw::KillUnproven {
+            return Killed::Unsettled(refused("kill"));
+        }
         self.agent.state().running = false;
         Killed::Settled
     }

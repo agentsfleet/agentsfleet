@@ -136,6 +136,25 @@ fn test_a_refused_leaf_fails_the_cgroup_with_the_kernels_reason() {
     assert_eq!(cause, Some(std::io::ErrorKind::AlreadyExists));
 }
 
+/// A cgroup whose limits are refused is not kept: the refusal comes back
+/// naming its control file, and what was made is removed or, where the
+/// directory will not go, logged for the sweep.
+#[test]
+fn test_a_cgroup_whose_limit_is_refused_hands_the_refusal_back() {
+    let root = tempfile::tempdir().unwrap();
+    let capture = af_core::test_util::trace::Capture::install();
+    let (made, dir) = plain(root.path(), "run-14");
+    fs::create_dir(dir.join("cpu.max")).unwrap();
+
+    let refused = made.configured(&LIMITS, WRITE_CACHE_BYTES).unwrap_err();
+
+    assert!(refused.to_string().contains("cpu.max"), "{refused}");
+    assert_eq!(
+        capture.only("sandbox_cgroup_left").field("event"),
+        Some("sandbox_cgroup_left")
+    );
+}
+
 #[test]
 fn test_swap_is_zeroed_where_the_kernel_accounts_it() {
     let root = tempfile::tempdir().unwrap();

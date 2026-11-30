@@ -161,9 +161,9 @@ impl<W: Wire> Scope<W> {
                 let Logged { error_code, reason } = error.logged();
                 let event = EVENT_LEFT;
                 tracing::warn!(slot = slot.index(), error_code, reason, event);
-                if let Some(claim) = claim {
-                    claim.abandon();
-                }
+                // Held here since the build, and taken once: the drop that
+                // follows finds none.
+                claim.into_iter().for_each(Claim::abandon);
                 Err(error)
             }
         }

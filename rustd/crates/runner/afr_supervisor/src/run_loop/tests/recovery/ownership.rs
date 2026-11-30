@@ -178,6 +178,9 @@ mod turn_tests;
 #[path = "ownership/final_capture.rs"]
 mod final_capture_tests;
 
+#[path = "ownership/files.rs"]
+mod files_tests;
+
 #[path = "ownership/prepare.rs"]
 mod prepare_tests;
 

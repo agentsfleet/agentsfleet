@@ -86,6 +86,13 @@ impl Remote {
         })
     }
 
+    /// This owner, its pins lasting only half a minute, so a save under them
+    /// renews at each step.
+    pub(super) const fn lapsing(mut self) -> Self {
+        self.custody.0 = Duration::from_secs(30);
+        self
+    }
+
     /// Extends the held pin by a minute, as the owner does for a live capture.
     fn renew(&mut self, presented: u64) -> Result<Response> {
         let held = self

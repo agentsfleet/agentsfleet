@@ -127,9 +127,7 @@ impl GuestNamespace {
                 ])
                 .map_err(netlink(Step::Tap))?;
             fs::write(IP_FORWARD, ON)?;
-            if Path::new(TAP_IPV6_OFF).exists() {
-                fs::write(TAP_IPV6_OFF, ON)?;
-            }
+            disable_ipv6(Path::new(TAP_IPV6_OFF))?;
             let network = Ipv4Addr::from(
                 u32::from(TAP_ADDRESS) & (u32::MAX << (32 - u32::from(GUEST_PREFIX_LEN))),
             );
@@ -170,6 +168,16 @@ pub fn remove_namespace(path: &Path) -> Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
         _removed => Ok(()),
     }
+}
+
+/// Turns the tap's IPv6 off through `switch`, where the kernel has IPv6 to
+/// turn off: a kernel without it has no such file, and there is nothing to
+/// switch.
+fn disable_ipv6(switch: &Path) -> io::Result<()> {
+    if switch.exists() {
+        fs::write(switch, ON)?;
+    }
+    Ok(())
 }
 
 /// Makes [`TAP`] in the calling thread's namespace, persistent and owned by
@@ -217,3 +225,7 @@ fn ioctl_result(answered: libc::c_int) -> io::Result<()> {
         Err(io::Error::last_os_error())
     }
 }
+
+#[cfg(test)]
+#[path = "guest_tests.rs"]
+mod tests;

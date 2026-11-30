@@ -1,6 +1,11 @@
 //! What the pause tests drive a save through: the workspace's own volume
 //! with each step recorded, and a native owner that records each command.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test fixture: a command or a lock that cannot be read is a broken test"
+)]
+
 use super::super::capture_tests::{Checked, Remote, snapshot};
 use super::super::scope;
 use crate::recovery::NativeTurn;
@@ -133,10 +138,7 @@ pub(super) fn recorded_plane(
 ) -> (crate::client::ControlPlane, test_support::Calls) {
     test_support::plane(move |call| {
         let result = (|| {
-            let body = call
-                .body
-                .as_ref()
-                .ok_or_else(|| error::config("missing command"))?;
+            let body = call.body.as_ref().unwrap();
             let request: TurnCheckpointCommand =
                 serde_json::from_slice(body).map_err(error::encode)?;
             log.push(match &request.action {
@@ -149,10 +151,7 @@ pub(super) fn recorded_plane(
                 Action::Abandon(_) => "abandon",
                 _other => "other",
             });
-            remote
-                .lock()
-                .map_err(|_poisoned| error::config("the fixture owner panicked"))?
-                .respond(request)
+            remote.lock().unwrap().respond(request)
         })();
         match result {
             Ok(response) => test_support::json(&response),
@@ -182,17 +181,11 @@ pub(super) fn owner(remote: &Mutex<Remote>) -> Checked<std::sync::MutexGuard<'_,
 
 /// The quiesce files the staging directory at `root` holds.
 pub(super) fn quiesce_files(root: &std::path::Path) -> Checked<usize> {
-    let mut found = 0;
-    for entry in std::fs::read_dir(root)? {
-        if entry?
-            .path()
-            .extension()
-            .is_some_and(|ext| ext == "quiesce")
-        {
-            found += 1;
-        }
-    }
-    Ok(found)
+    let entries = std::fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()?;
+    Ok(entries
+        .iter()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "quiesce"))
+        .count())
 }
 
 /// Quiesces `volume` over `sandbox` against `parent`, or fails the test.

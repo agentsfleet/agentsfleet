@@ -4,20 +4,25 @@
 )]
 
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use af_core::env::{LOG_LEVEL_VAR, MapEnv};
 use af_wire::runner::Kvm;
 use afr_engine::{HostProbe, REQUIRED_CONTROLLERS};
+use afr_supervisor::config::{ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME, ENV_STREAM_URL};
 use clap::Parser as _;
+use tokio::signal::unix::{SignalKind, signal};
 use tracing::Level;
 use tracing_subscriber::Registry;
 use tracing_subscriber::layer::{Context, Layer};
 
 use super::engine::EngineChoice;
+use super::host::Host;
+use super::idle::Idle;
 use super::probe::answer;
-use super::{Cli, Command, RunArgs, log_filter};
+use super::{Cli, Command, RunArgs, log_filter, serve_host};
 
 /// A microVM's first process is `agentsfleet-guest`, never this binary: the
 /// runner has no `guest` entry, so clap refuses the word and the guest
@@ -271,4 +276,61 @@ fn a_probe_answer_that_cannot_be_written_fails() {
         ),
         std::process::ExitCode::FAILURE
     );
+}
+
+/// Sends SIGINT to this process, through `kill(1)`: this test crate writes no
+/// unsafe code and declares no `libc`.
+fn interrupt_self() {
+    let sent = std::process::Command::new("kill")
+        .args(["-INT", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success(), "SIGINT was delivered to this process");
+}
+
+/// A host serves until the process is asked to stop: its daemon unreachable,
+/// it still announces its engine, pools sandboxes, and on the interrupt
+/// drains, lets go of its engine and pool, and ends in success.
+///
+/// The interrupt is re-sent until the host returns, since one sent before the
+/// host listens is lost; a guard registered first replaces the default
+/// disposition, which would terminate this process, and tokio never removes
+/// a handler once installed.
+#[test]
+fn a_host_serves_until_the_process_is_interrupted_and_then_ends_in_success() {
+    let storage = tempfile::tempdir().unwrap();
+    let storage_home = storage.path().to_str().unwrap();
+    let token = format!("{}test", af_wire::paths::RUNNER_TOKEN_PREFIX);
+    let env = MapEnv::from_pairs([
+        (ENV_API_URL, "http://127.0.0.1:9/"),
+        (ENV_STREAM_URL, "https://localhost:9"),
+        (ENV_RUNNER_TOKEN, token.as_str()),
+        (ENV_STORAGE_HOME, storage_home),
+    ]);
+    let (config, home) = afr_supervisor::boot(&env).unwrap();
+    let settings = crate::config::read(&MapEnv::from_pairs([])).unwrap();
+    let host = Host {
+        engine: Box::new(Idle(None)),
+        probe: host(true),
+        resources: None,
+        warm_pool: 1,
+    };
+    let listening = tokio::runtime::Runtime::new().unwrap();
+    let _guard = listening.block_on(async { signal(SignalKind::interrupt()).unwrap() });
+    let served = Arc::new(AtomicBool::new(false));
+    let interrupting = {
+        let served = Arc::clone(&served);
+        std::thread::spawn(move || {
+            while !served.load(Ordering::SeqCst) {
+                interrupt_self();
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        })
+    };
+
+    let ended = serve_host(host, &config, home, &settings);
+    served.store(true, Ordering::SeqCst);
+    interrupting.join().unwrap();
+
+    assert_eq!(ended, Ok(std::process::ExitCode::SUCCESS));
 }

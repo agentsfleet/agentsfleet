@@ -34,6 +34,17 @@ fn test_each_egress_refusal_keeps_its_sentence() {
             EgressRefusal::NoScope,
             "the sandbox was built to no allowlist, so it has no addresses to replace",
         ),
+        (
+            EgressRefusal::Stale {
+                asked: 3,
+                in_force: 4,
+            },
+            "egress plan 3 is older than plan 4, which is in force",
+        ),
+        (
+            EgressRefusal::NotInForce { asked: 5 },
+            "egress plan 5 never read back in force",
+        ),
     ];
 
     for (refusal, sentence) in sentences {
@@ -61,6 +72,14 @@ fn test_each_egress_refusal_is_logged_under_its_own_name() {
         (EgressRefusal::NoSlot, "no_slot"),
         (EgressRefusal::HeldElsewhere, "held_elsewhere"),
         (EgressRefusal::NoScope, "no_scope"),
+        (
+            EgressRefusal::Stale {
+                asked: 3,
+                in_force: 4,
+            },
+            "stale_plan",
+        ),
+        (EgressRefusal::NotInForce { asked: 5 }, "plan_not_in_force"),
     ];
 
     for (refusal, name) in names {
@@ -109,6 +128,11 @@ fn test_an_engine_failure_keeps_the_seam_refusal_it_carries() {
     assert_eq!(own.detail(), "the launcher went away");
     assert_eq!(own.told(), "the launcher went away");
     assert!(own.to_string().starts_with("[UZ-"), "{own}");
+    // A debug print of the failure is the engine's own, whatever wraps it.
+    assert!(
+        format!("{own:?}").contains("Launcher { carried: None }"),
+        "{own:?}"
+    );
 }
 
 /// A chunk store's failure crosses the seam under its own code, and a

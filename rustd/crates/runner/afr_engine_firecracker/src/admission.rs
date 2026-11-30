@@ -149,4 +149,31 @@ mod tests {
         built.push(admission.admit().unwrap());
         admission.admit().unwrap_err();
     }
+
+    /// The fields `/proc/meminfo` always states, every kernel's.
+    #[cfg(target_os = "linux")]
+    const STATED: &str = "MemTotal: 16 kB\nMemFree: 8 kB\nBuffers: 1 kB\nCached: 1 kB\n\
+         SwapCached: 0 kB\nActive: 1 kB\nInactive: 1 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n\
+         Dirty: 0 kB\nWriteback: 0 kB\nMapped: 1 kB\nSlab: 1 kB\nCommitted_AS: 1 kB\n\
+         VmallocTotal: 1 kB\nVmallocUsed: 1 kB\nVmallocChunk: 0 kB\n";
+
+    /// A kernel that states no `MemAvailable` leaves the host's memory unknown,
+    /// which no bound is made from: the reading is refused, saying so, and a
+    /// kernel that states it is read in bytes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_a_meminfo_with_no_available_memory_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let without = dir.path().join("without");
+        let with = dir.path().join("with");
+        std::fs::write(&without, STATED).unwrap();
+        std::fs::write(&with, format!("{STATED}MemAvailable: 8 kB\n")).unwrap();
+
+        let refused = super::mem_available(&without).unwrap_err();
+        let read = super::mem_available(&with).unwrap();
+
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(refused.to_string(), "/proc/meminfo states no MemAvailable");
+        assert_eq!(read, 8 * 1024);
+    }
 }

@@ -29,9 +29,7 @@ pub(crate) async fn serve(
     let mut spawned = 0;
     loop {
         let policy = assignment.borrow_and_update().clone();
-        let Some(workers_wanted) = offer(&lessee, &policy) else {
-            break;
-        };
+        let workers_wanted = offer(&lessee, &policy);
         for number in spawned..workers_wanted {
             workers.spawn(
                 Worker {
@@ -55,31 +53,23 @@ pub(crate) async fn serve(
 
 /// The workers `policy` wants, offered as credits within the engine's memory
 /// bound. Only an assignment that takes work names the network its runs get,
-/// so only that one tells the engine. None, the runner halted, when the count
-/// does not fit.
-fn offer(lessee: &Lessee, policy: &Assignment) -> Option<u32> {
+/// so only that one tells the engine.
+fn offer(lessee: &Lessee, policy: &Assignment) -> u32 {
     let workers_wanted = if policy.takes_work(0) {
         lessee.engine.network_assigned(policy.egress.kind());
         policy.workers
     } else {
         0
     };
-    let wanted = match usize::try_from(workers_wanted) {
-        Ok(wanted) => wanted,
-        Err(source) => {
-            let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-            tracing::error!(event = "runner_worker_capacity_refused", error_code, error = %source);
-            lessee.halt.stop();
-            return None;
-        }
-    };
+    // A `u32` always fits a `usize` on the 32- and 64-bit hosts a runner runs on.
+    let wanted = usize::try_from(workers_wanted).unwrap_or(usize::MAX);
     lessee.parks.resize(wanted);
     lessee
         .plane
         .stream
         .running
         .capacity(wanted, lessee.engine.admission_bound());
-    Some(workers_wanted)
+    workers_wanted
 }
 
 struct Worker {

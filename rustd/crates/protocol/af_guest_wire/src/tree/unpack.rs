@@ -109,9 +109,11 @@ fn copy_keeping_holes(from: &mut impl Read, file: &mut cap_std::fs::File) -> io:
 /// Removes a link or file already at `path`, so what lands replaces it
 /// rather than writing through it.
 fn clear(dir: &Dir, path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        dir.create_dir_all(parent).map_err(confined)?;
-    }
+    // Never empty: an entry's name under the unpack's root, so it has a
+    // parent to make.
+    path.parent()
+        .map_or(Ok(()), |parent| dir.create_dir_all(parent))
+        .map_err(confined)?;
     match dir.symlink_metadata(path) {
         Ok(found) if !found.is_dir() => dir.remove_file(path).map_err(confined),
         Ok(_directory) => Ok(()),
@@ -206,3 +208,7 @@ fn resolves_inside(from: Option<&Path>, target: &Path) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+#[path = "unpack_tests.rs"]
+mod tests;

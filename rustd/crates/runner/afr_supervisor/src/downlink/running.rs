@@ -200,7 +200,6 @@ mod tests {
     use std::sync::Arc;
 
     use af_core::id::Uuid7;
-    use af_wire::protocol::Up;
     use afr_engine::{AdmissionBound, Overcommitted};
 
     use super::Running;
@@ -209,11 +208,10 @@ mod tests {
     const MIB: u64 = 1024 * 1024;
     const GIB: u64 = 1024 * MIB;
 
-    fn credits(running: &Running) -> Option<usize> {
-        match running.ready().unwrap() {
-            Up::Ready { credits, .. } => Some(credits),
-            _other => None,
-        }
+    /// The credits the next ready frame offers, as the wire carries them.
+    fn credits(running: &Running) -> Option<u64> {
+        let frame = serde_json::to_value(running.ready().unwrap()).unwrap();
+        frame.get("credits").and_then(serde_json::Value::as_u64)
     }
 
     #[test]

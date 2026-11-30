@@ -59,6 +59,24 @@ async fn test_a_park_after_shutdown_hands_the_sandbox_back() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// A park queued behind the shutdown is never read: the keeper stops with it
+/// in the channel, and its sandbox goes with it, so the run is told so rather
+/// than left waiting.
+#[tokio::test]
+async fn test_a_park_queued_behind_the_shutdown_is_answered_gone() {
+    let engine = FakeEngine::default();
+    let (parks, _clock) = parks(2);
+
+    let (_stopped, parked) = tokio::join!(parks.shutdown(), park(&parks, &engine, FLEET_A));
+
+    assert!(matches!(parked, Stowed::Gone), "{parked:?}");
+    assert_eq!(
+        engine.destroyed.load(Ordering::SeqCst),
+        0,
+        "the keeper destroyed nothing it never read"
+    );
+}
+
 #[tokio::test]
 async fn test_a_second_shutdown_returns_at_once() {
     let engine = FakeEngine::default();

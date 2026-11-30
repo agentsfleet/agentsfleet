@@ -142,4 +142,20 @@ mod tests {
             "a sandbox with no directory has nothing to sweep"
         );
     }
+
+    /// A state directory that is not there holds no sandbox: the sweep
+    /// removes and leaves nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_a_state_directory_that_is_absent_has_nothing_to_sweep() {
+        let root = tempfile::tempdir().unwrap();
+
+        let swept = super::sweep(
+            Sweep::Leftovers,
+            &root.path().join("absent"),
+            &root.path().join("cgroup"),
+        );
+
+        assert_eq!(swept, afr_engine::Swept::default());
+    }
 }

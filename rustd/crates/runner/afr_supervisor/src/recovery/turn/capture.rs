@@ -53,12 +53,8 @@ impl NativeTurn<'_> {
         let begin = intent(&snapshot, catalog.as_ref())?;
         let plan = self.command(begin.clone()).await?;
         plan.validate()?;
-        let next = catalog
-            .as_ref()
-            .map(|catalog| {
-                Ok::<_, crate::Error>(catalog.lineage(Uuid7::parse(&plan.checkpoint_id.0)?))
-            })
-            .transpose()?;
+        let committed = Uuid7::parse(&plan.checkpoint_id.0)?;
+        let next = catalog.as_ref().map(|catalog| catalog.lineage(committed));
         let reference = TurnCheckpointRef {
             checkpoint_id: plan.checkpoint_id.clone(),
             pin_id: CheckpointOperationId(plan.pin.id.clone()),
@@ -248,7 +244,7 @@ fn intent(snapshot: &TurnSnapshot, catalog: Option<&Catalog>) -> Result<TurnChec
         history_digest: af_core::etag::sha256_hex(&snapshot.history),
         page_count: u32::try_from(count)
             .map_err(|source| error::boundary("turn page count overflow", source))?,
-        new_bytes: catalog.map_or(Ok(0), Catalog::upload_bytes)?,
+        new_bytes: catalog.map_or(0, Catalog::upload_bytes),
         logical_bytes: catalog.map_or(0, |catalog| catalog.logical_bytes),
         entry_count: catalog.map_or(0, |catalog| catalog.entry_count),
     })

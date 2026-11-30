@@ -5,6 +5,8 @@ mod admission;
 mod capture;
 mod catalog;
 #[cfg(test)]
+mod catalog_read_tests;
+#[cfg(test)]
 mod catalog_tests;
 mod files;
 #[cfg(test)]
@@ -31,6 +33,8 @@ mod transfer;
 mod tree;
 mod turn;
 mod uploads;
+#[cfg(test)]
+mod uploads_tests;
 
 pub(crate) use admission::RecoveryResources;
 pub(super) use capture::Capture;

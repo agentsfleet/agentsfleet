@@ -6,9 +6,9 @@ use jsonrpsee_types::error::{
 };
 
 use super::{
-    Error, connection_lost, input_backlog_full, input_closed, invalid_params, launch_incomplete,
-    not_a_file, not_found, path_refused, refused, tenant_unavailable, unknown_process,
-    unresponsive,
+    Error, connection_lost, inner_unavailable, input_backlog_full, input_closed, invalid_params,
+    launch_incomplete, not_a_file, not_found, path_refused, refused, tenant_unavailable,
+    unknown_process, unresponsive,
 };
 use crate::protocol::{FILE_NOT_FOUND_CODE, PATH_REFUSED_CODE, UNKNOWN_PROCESS_CODE};
 
@@ -170,4 +170,29 @@ fn a_tenant_leaf_that_cannot_be_entered_keeps_the_kernels_reason_as_its_cause() 
         failure.wire_message(),
         "the tenant leaf cannot be entered: descriptor lost"
     );
+}
+
+/// An inner environment that could not be entered or built again is the
+/// guest agent's failure, whatever the operating system's reason: even a
+/// refusal that would be the caller's elsewhere is not the caller's here.
+#[test]
+fn an_inner_environment_that_would_not_build_names_its_cause_and_is_the_agents_failure() {
+    for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::Other] {
+        let failure = inner_unavailable(io::Error::from(kind));
+
+        assert_eq!(failure.rpc_code(), INTERNAL_ERROR_CODE, "{kind:?}");
+        assert_eq!(
+            failure.wire_message(),
+            format!(
+                "the inner environment is unavailable: {}",
+                io::Error::from(kind)
+            )
+        );
+        assert!(
+            failure
+                .source()
+                .is_some_and(|cause| cause.to_string() != failure.to_string()),
+            "{kind:?}"
+        );
+    }
 }

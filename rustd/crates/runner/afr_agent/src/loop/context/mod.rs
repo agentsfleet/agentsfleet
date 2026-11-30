@@ -194,9 +194,8 @@ mod tests {
     /// them, so both are pinned: the SHA-256 of the measured identity's JSON
     /// and of the fixed prompt text, lowercase hex.
     #[test]
-    fn the_checkpoint_digests_are_pinned_to_the_byte() {
-        let digests = super::digests("model-a", None, 128_000, "fixed prompt")
-            .unwrap_or_else(|_| unreachable!("a tuple serializes"));
+    fn the_checkpoint_digests_are_pinned_to_the_byte() -> af_context::Result<()> {
+        let digests = super::digests("model-a", None, 128_000, "fixed prompt")?;
         // pin test: literal is the contract
         assert_eq!(
             digests,
@@ -205,5 +204,6 @@ mod tests {
                 "e2760cba06354f227757ddb1ab77a2ce872fa40982a9ef49fffc461107a845e4".to_owned()
             )
         );
+        Ok(())
     }
 }

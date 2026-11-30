@@ -60,6 +60,9 @@ fn rewrite(root: &Path) -> Checked<u64> {
 async fn a_save_reads_and_registers_only_the_changed_files() -> Checked {
     let (root, staged) = (tempfile::tempdir()?, tempfile::tempdir()?);
     files(root.path(), 1_000, 32)?;
+    // A directory and a link no rewrite touches: the delta's tree keeps both.
+    fs::create_dir(root.path().join("docs"))?;
+    std::os::unix::fs::symlink("file-0000", root.path().join("first"))?;
     let (sandbox, _quiesces) = sandbox(root.path()).await?;
     let staging = Staging::new(staged.path().to_owned());
     let volume = GuestVolume::new(sandbox.as_ref(), staging.root());

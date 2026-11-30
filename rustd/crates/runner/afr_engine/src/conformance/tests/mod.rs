@@ -1,12 +1,16 @@
 //! The suite judged over fakes: a faithful engine passes every trial, on any
 //! root, and each false claim fails the one trial that holds it, by name.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use af_chunk_store::MemoryStore;
+use afr_guest_client::{Events, Feed, GuestAgent, Process, ProcessId, Spawn};
+use bytes::Bytes;
+use libtest_mimic::Failed;
 
 use self::fake::{FAR, Fake, Flaw, Landed, toolbox};
-use super::{Context, TRIALS};
+use super::{Context, TRIALS, run_within, shell};
 use crate::engine::Root;
 
 mod fake;
@@ -19,6 +23,9 @@ const NO_PROCESS: &str = "test_no_process_survives_a_restore";
 const QUIESCED: &str = "test_a_publication_saves_the_workspace_as_quiesced";
 const CROSSES: &str = "test_a_snapshot_never_crosses_environments";
 const OLDER_PLAN: &str = "test_a_restore_never_brings_back_an_older_plan";
+const GRANT: &str = "test_a_sandbox_enforces_what_its_engine_granted";
+const KILL: &str = "test_a_kill_leaves_no_tenant_process";
+const STOPPED: &str = "test_a_stopped_sandbox_resumes_on_its_disk_alone";
 
 /// Every trial `fake` fails, by name, with why. Every trial runs to a
 /// verdict: a trial passes or fails, and has no third outcome.
@@ -133,4 +140,142 @@ async fn test_a_restore_never_brings_back_an_older_plan() {
             .all(|(_name, why)| why.contains("plan 4")),
         "{rolled_back:?}"
     );
+}
+
+/// Why `failed` says `name` failed.
+fn why<'a>(failed: &'a [(&'static str, String)], name: &str) -> &'a str {
+    failed
+        .iter()
+        .find(|(failing, _why)| *failing == name)
+        .map_or("", |(_name, why)| why.as_str())
+}
+
+/// An engine with no memory cap that refuses the grant as its capabilities
+/// say it must passes the grant trial; one granting less than it was asked,
+/// or refusing what its capabilities say it grants, fails that trial, by
+/// name, saying which.
+#[tokio::test]
+async fn test_the_grant_trial_holds_an_engine_to_the_grant_it_states() {
+    let stated = failures(&Fake::flawed(Flaw::NothingEnforced)).await;
+    assert!(!names(&stated).contains(&GRANT), "{stated:?}");
+
+    let less = failures(&Fake::flawed(Flaw::GrantsLess)).await;
+    assert_eq!(names(&less), [GRANT], "{less:?}");
+    assert!(
+        why(&less, GRANT).starts_with("the grant is the ask"),
+        "{less:?}"
+    );
+
+    let refusing = failures(&Fake::flawed(Flaw::RefusesWhatItStates)).await;
+    assert!(names(&refusing).contains(&GRANT), "{refusing:?}");
+    assert!(
+        why(&refusing, GRANT).starts_with("a refusal is the one its capabilities state (None)"),
+        "{refusing:?}"
+    );
+}
+
+/// A kill that cannot prove the process tree empty fails the kill trial
+/// alone; an engine whose background process never starts fails each trial
+/// that needs one; one that parks in a mode it does not declare fails the
+/// trial for that mode.
+#[tokio::test]
+async fn test_the_lifecycle_trials_hold_an_engine_to_what_it_declares() {
+    let unproven = failures(&Fake::flawed(Flaw::KillUnproven)).await;
+    assert_eq!(names(&unproven), [KILL], "{unproven:?}");
+    assert!(
+        why(&unproven, KILL).starts_with("the kill proves the tree empty"),
+        "{unproven:?}"
+    );
+
+    let silent = failures(&Fake::flawed(Flaw::BackgroundWontStart)).await;
+    assert_eq!(names(&silent), [KILL, PAUSED, STOPPED], "{silent:?}");
+
+    let undeclared = failures(&Fake::flawed(Flaw::ParksWhatItDoesNotDeclare)).await;
+    assert_eq!(names(&undeclared), [STOPPED], "{undeclared:?}");
+    assert!(
+        why(&undeclared, STOPPED).ends_with("which it does not declare"),
+        "{undeclared:?}"
+    );
+}
+
+/// A trial is named as itself in a debug print, and the context it runs under
+/// as the far host it dials alone.
+#[test]
+fn test_a_trial_and_its_context_debug_as_what_they_name() {
+    let store = Arc::new(MemoryStore::default());
+    let context = Context {
+        far: FAR,
+        checkout: &Landed,
+        store: &store,
+    };
+
+    assert_eq!(
+        TRIALS.first().map(|trial| format!("{trial:?}")).as_deref(),
+        Some(GRANT)
+    );
+    assert_eq!(
+        format!("{context:?}"),
+        "Context { far: FarHost { name: \"far.test\", listed: 10.70.0.2, \
+         unlisted: 10.70.0.3, port: 8443, greeting: \"far\" }, .. }"
+    );
+}
+
+/// A guest agent whose one process never says it ended, or ends without
+/// having said how.
+#[derive(Debug)]
+struct Unfinished {
+    hangs: bool,
+    held: Mutex<Vec<Feed>>,
+}
+
+#[async_trait::async_trait]
+impl GuestAgent for Unfinished {
+    async fn spawn(&self, _spawn: &Spawn) -> af_guest_wire::Result<Process> {
+        let (feed, events) = Events::channel();
+        if self.hangs {
+            self.held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(feed);
+        }
+        Ok(Process {
+            id: ProcessId::new(1),
+            events,
+        })
+    }
+
+    async fn write(&self, _process: ProcessId, _data: Bytes) -> af_guest_wire::Result<()> {
+        Ok(())
+    }
+
+    async fn kill(&self, _process: ProcessId) -> af_guest_wire::Result<()> {
+        Ok(())
+    }
+}
+
+/// A command still running at its deadline is called hung, and one whose
+/// process vanished without an ending is told so: each is a trial's failure
+/// with its own sentence.
+#[tokio::test(start_paused = true)]
+async fn test_a_command_that_hangs_or_ends_unsaid_fails_with_its_own_sentence() {
+    let sentences = [
+        (true, "the command hung"),
+        (false, "the process ended without saying how"),
+    ];
+    for (hangs, sentence) in sentences {
+        let agent = Unfinished {
+            hangs,
+            held: Mutex::default(),
+        };
+
+        let failure = run_within(&agent, shell("sleep 600"), Duration::from_secs(5))
+            .await
+            .err();
+
+        assert_eq!(
+            failure.as_ref().and_then(Failed::message),
+            Some(sentence),
+            "hangs: {hangs}"
+        );
+    }
 }

@@ -7,6 +7,7 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
+use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -14,21 +15,25 @@ use std::time::Duration;
 use af_cgroup::Freezer;
 use af_guest_wire::Sizes;
 use afg_agent::{Entry, InnerEnvironment, Tenant};
-use afr_engine::{Allowlist, Limits};
+use afr_engine::{Allowlist, Generation, Limits, ParkMode, Parked as _};
 use afr_guest_client::Client;
+use rustix::process::Pid;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixStream;
 
-use super::{resolve, sync_deadline, synced};
+use super::{Stopped, Vm, ended, resolve, sync_deadline, synced};
 use crate::config::{
     Binaries, DISK_OVERCOMMIT, FIRST_JAIL_ID, FirecrackerTuning, MEMORY_OVERCOMMIT,
     MONITOR_OVERHEAD_BYTES, WRITE_CACHE_BYTES,
 };
+use crate::engine::build::settled;
+use crate::engine::parts::Parts;
+use crate::engine::prepare_tests::{ID, engine, kept};
 
 /// A guest's inner environment holding the hosts file it was given last.
 #[derive(Debug, Default)]
-struct Guest {
-    hosts: Mutex<String>,
+pub(super) struct Guest {
+    pub(super) hosts: Mutex<String>,
 }
 
 impl InnerEnvironment for Guest {
@@ -57,7 +62,7 @@ fn on_runtime(end: std::os::unix::net::UnixStream) -> UnixStream {
 }
 
 /// A client of a guest agent serving `root`, inside `guest`.
-fn serving(root: &Path, guest: &Arc<Guest>) -> Client {
+pub(super) fn serving(root: &Path, guest: &Arc<Guest>) -> Client {
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let server = afg_agent::streamed(on_runtime(theirs))
         .with_inner(Arc::clone(guest) as Arc<dyn InnerEnvironment>);
@@ -225,5 +230,108 @@ fn the_sync_deadline_is_the_guests_memory_over_the_drive_rate_and_a_round_trip()
         sync_deadline(&granted, &unthrottled),
         Duration::from_secs((2 << 30) + 4),
         "a rate of zero divides as one byte a second"
+    );
+}
+
+/// A process still running is killed, and the call returns once it has
+/// ended: by the kill, not by running out its sixty seconds.
+#[tokio::test]
+async fn ending_a_running_process_kills_it_and_returns_once_it_has_ended() {
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+
+    ended(pid).await.unwrap();
+
+    assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
+}
+
+/// A process already gone needs no ending: no process holds the greatest
+/// number a process identifier can be written as.
+#[tokio::test]
+async fn ending_a_process_that_is_already_gone_succeeds() {
+    ended(Pid::from_raw(i32::MAX).unwrap()).await.unwrap();
+}
+
+/// A number that names a thread is no process the kernel gives a descriptor
+/// for: that refusal is the error, and is never read as the process being gone.
+#[tokio::test]
+async fn ending_a_thread_fails_with_the_kernels_refusal() {
+    let (named, tid) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::spawn(move || {
+        named.send(rustix::thread::gettid()).unwrap();
+        held.recv()
+    });
+
+    let refused = ended(tid.recv().unwrap()).await.unwrap_err();
+
+    release.send(()).unwrap();
+    thread.join().unwrap().unwrap();
+    // Older kernels refuse it as an invalid argument, newer ones as no such file.
+    assert!(
+        matches!(refused.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)),
+        "{refused}"
+    );
+}
+
+/// A stopped sandbox is the one it was, parked by stopping, and destroying
+/// it removes its directory and the disk in it.
+#[tokio::test]
+async fn a_stopped_sandbox_names_itself_and_its_mode_and_destroys_its_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(root.path(), "/usr/bin/true");
+    let kept = kept(&engine, ID);
+    let dir = kept.layout.dir().to_owned();
+    fs::create_dir(&dir).unwrap();
+    fs::write(kept.layout.image(), b"a disk").unwrap();
+    let stopped = Box::new(Stopped {
+        shared: Arc::clone(&engine.shared),
+        kept,
+    });
+
+    assert_eq!(stopped.id().as_str(), ID);
+    assert_eq!(stopped.mode(), ParkMode::Stop);
+    stopped.destroy().await.unwrap();
+
+    assert!(!dir.exists());
+}
+
+/// A boot whose plan reads back in force is the microVM; one whose plan never
+/// does ends the monitor, releases what the boot made, and says which plan
+/// was not in force.
+#[tokio::test]
+async fn a_boot_is_settled_once_its_plan_reads_back_in_force_and_released_when_it_never_does() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(root.path(), "/usr/bin/true");
+    let guest = Arc::new(Guest::default());
+    let booted = |plan: &Path| {
+        Vm::new(
+            Arc::clone(&engine.shared),
+            kept(&engine, ID),
+            serving(plan, &guest),
+            Parts::default(),
+        )
+    };
+
+    let held = settled(
+        booted(root.path()),
+        Generation(0),
+        Duration::from_millis(50),
+    )
+    .await;
+    let never = settled(
+        booted(root.path()),
+        Generation(7),
+        Duration::from_millis(50),
+    )
+    .await;
+
+    held.unwrap();
+    assert_eq!(
+        never.err().unwrap().detail(),
+        "the run's egress was refused: egress plan 7 never read back in force"
     );
 }

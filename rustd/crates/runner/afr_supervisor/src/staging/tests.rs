@@ -12,6 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_core::test_util::trace::Capture;
 use af_guest_wire::Sizes;
 use afr_guest_client::Client;
 use afr_tools::sandbox::Checkout;
@@ -19,7 +20,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::Staging;
-use crate::test_support::{self, FIXTURE_BRANCH, git, repository};
+use crate::error::ErrorKind;
+use crate::test_support::{self, FIXTURE_BRANCH, FakeEngine, git, repository};
 use crate::workspace_clone::{Mirrors, Request};
 
 const OWNER: &str = "acme";
@@ -244,4 +246,85 @@ async fn test_an_export_past_the_granted_disk_is_refused_and_leaves_nothing() {
         0,
         "no spool and no stage outlives its step"
     );
+}
+
+/// A stage the host cannot pack is refused as a tree the workspace would not
+/// take, and the guest agent is never sent it.
+#[tokio::test]
+async fn a_stage_that_cannot_be_packed_is_refused_as_a_tree_the_workspace_would_not_take() {
+    let root = tempfile::tempdir().unwrap();
+    let staging = Staging::sweep(&root.path().join("staging")).unwrap();
+    let sandbox = FakeEngine::default().sandbox().await.unwrap();
+    let staged = staging.stage(sandbox.id()).unwrap();
+
+    let refused = staged.import(sandbox.agent(), "absent").await;
+
+    assert_eq!(
+        test_support::detail(&refused),
+        Some("the workspace refused a staged tree")
+    );
+}
+
+/// A guest agent that cannot serve its workspace fails the export, and the
+/// failure says the workspace would not export, not that the export was too
+/// large.
+#[tokio::test]
+async fn an_export_the_guest_agent_cannot_serve_is_refused_as_not_exporting() {
+    let root = tempfile::tempdir().unwrap();
+    let staging = Staging::sweep(&root.path().join("staging")).unwrap();
+    let sandbox = FakeEngine::default().sandbox().await.unwrap();
+    let staged = staging.stage(sandbox.id()).unwrap();
+
+    let refused = staged.export(sandbox.agent(), DISK).await;
+
+    assert_eq!(
+        test_support::detail(&refused),
+        Some("the workspace would not export into its stage")
+    );
+}
+
+/// A staging root the runner can neither clear nor make is refused with the
+/// file system's reason, and the leftover that stopped the clearing is logged.
+#[test]
+fn a_staging_root_under_a_file_is_refused_and_the_leftover_logged() {
+    let capture = Capture::install();
+    let blocker = tempfile::NamedTempFile::new().unwrap();
+
+    let refused = Staging::sweep(&blocker.path().join("staging")).unwrap_err();
+
+    assert!(
+        matches!(refused.kind(), ErrorKind::Io { .. }),
+        "{refused:?}"
+    );
+    let left = capture.only("staging_sweep_left");
+    assert!(
+        left.field("reason")
+            .is_some_and(|reason| reason.contains("Not a directory")),
+        "{left:?}"
+    );
+}
+
+/// An export carrying a link that would leave the stage is refused as the
+/// workspace not exporting: nothing it names is written outside the stage.
+#[tokio::test]
+async fn an_export_with_a_link_out_of_the_stage_is_refused_as_not_exporting() {
+    let root = tempfile::tempdir().unwrap();
+    let staging = Staging::sweep(&root.path().join("staging")).unwrap();
+    let workspace = root.path().join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    std::os::unix::fs::symlink("../../outside", workspace.join("escape")).unwrap();
+    let engine = FakeEngine {
+        workspace: Some(workspace),
+        ..FakeEngine::default()
+    };
+    let sandbox = engine.sandbox().await.unwrap();
+    let staged = staging.stage(sandbox.id()).unwrap();
+
+    let refused = staged.export(sandbox.agent(), DISK).await;
+
+    assert_eq!(
+        test_support::detail(&refused),
+        Some("the workspace would not export into its stage")
+    );
+    assert!(!staged.path().join("escape").exists());
 }

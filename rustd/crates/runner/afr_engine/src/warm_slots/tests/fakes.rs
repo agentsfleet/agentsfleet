@@ -26,6 +26,12 @@ const CAPABILITIES: Capabilities = Capabilities {
     resources: ResourceFacts::ENFORCED,
 };
 
+/// What the counting engine's sweep finds.
+pub(super) const SWEPT: Swept = Swept {
+    destroyed: 2,
+    left: 1,
+};
+
 /// A guest agent nothing calls; a warm slot is only handed out, never driven.
 #[derive(Debug)]
 pub(super) struct Idle;
@@ -129,6 +135,8 @@ pub(super) struct Counting {
     pub(super) panics: bool,
     /// Whether each sandbox it starts refuses its teardown.
     pub(super) leaks: bool,
+    /// How many grants of limits to refuse before one succeeds.
+    pub(super) grant_refusals: AtomicU64,
     /// The admission bound it reports, if any.
     pub(super) bound: Option<crate::AdmissionBound>,
     /// The kind of network each start was built for, in order.
@@ -156,6 +164,14 @@ impl Engine for Counting {
     }
 
     fn grant(&self, limits: Limits) -> Result<Granted> {
+        let refused = self
+            .grant_refusals
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            });
+        if refused.is_ok() {
+            return Err(crate::error::refused("limits"));
+        }
         let cpu_millis = self.cpu_step.map_or(limits.cpu_millis, |step| {
             limits.cpu_millis.div_ceil(step) * step
         });
@@ -170,7 +186,7 @@ impl Engine for Counting {
     }
 
     async fn sweep(&self, _scope: Sweep<'_>) -> Result<Swept> {
-        unreachable!("warm slots never sweep")
+        Ok(SWEPT)
     }
 
     async fn prepare(&self, spec: SandboxSpec<'_>) -> Result<Box<dyn Sandbox>> {

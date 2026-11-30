@@ -32,10 +32,7 @@ impl Lander {
             toolbox: Some(toolbox.to_owned()),
             ..FakeEngine::default()
         };
-        let sandbox = engine
-            .sandbox()
-            .await
-            .unwrap_or_else(|failure| panic!("the fake sandbox would not build: {failure}"));
+        let sandbox = engine.sandbox().await.unwrap();
         Self {
             workspace,
             spools,
@@ -72,6 +69,5 @@ pub(crate) const fn recorded() -> CheckpointSandbox {
 
 /// A fresh directory, removed when dropped.
 fn directory() -> tempfile::TempDir {
-    tempfile::tempdir()
-        .unwrap_or_else(|failure| panic!("a fixture directory would not make: {failure}"))
+    tempfile::tempdir().unwrap()
 }

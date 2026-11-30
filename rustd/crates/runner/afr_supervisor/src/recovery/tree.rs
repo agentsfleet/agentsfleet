@@ -81,11 +81,12 @@ async fn next(
     if let Some(change) = receive.recv().await {
         return Some((Ok(change), Some((receive, walk))));
     }
-    match walk.await {
-        Ok(Ok(())) => None,
-        Ok(Err(failure)) => Some((Err(failure), None)),
-        Err(panicked) => Some((Err(panicked.into()), None)),
-    }
+    // A walk that panicked ends the stream with that, as one that failed does.
+    walk.await
+        .map_err(crate::Error::from)
+        .and_then(|walked| walked)
+        .err()
+        .map(|failure| (Err(failure), None))
 }
 
 /// Hands `emit` every entry of `workspace` in path order, each file's chunks
@@ -149,7 +150,10 @@ fn chunks(
     let Entry::File { identity, .. } = entry else {
         return Ok(true);
     };
-    for (index, offset) in (0..files::size(entry)).step_by(chunk_step()?).enumerate() {
+    for (index, offset) in (0..files::size(entry))
+        .step_by(files::chunk_bytes())
+        .enumerate()
+    {
         if stop.is_cancelled() {
             return Err(error::config("checkpoint hashing cancelled"));
         }
@@ -165,9 +169,6 @@ fn chunks(
     Ok(true)
 }
 
-/// One chunk's span, as the step a walk over a file's offsets takes.
 #[cfg(test)]
-fn chunk_step() -> Result<usize> {
-    usize::try_from(files::CHUNK)
-        .map_err(|source| error::boundary("checkpoint chunk size overflow", source))
-}
+#[path = "tree_tests.rs"]
+mod tests;

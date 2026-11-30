@@ -122,11 +122,10 @@ impl<W: io::Write> Packing<W> {
         } else {
             path
         };
-        let mut names = dir
-            .read_dir(listed)
-            .map_err(confined)?
-            .map(|entry| entry.map(|entry| entry.file_name()))
-            .collect::<io::Result<Vec<_>>>()?;
+        let mut names = Vec::new();
+        for entry in dir.read_dir(listed).map_err(confined)? {
+            names.push(entry?.file_name());
+        }
         names.sort();
         for name in names {
             self.entry(dir, &path.join(name))?;
@@ -151,3 +150,7 @@ fn holes_are_holes(file: &mut File, found: &std::fs::Metadata) -> io::Result<boo
     file.rewind()?;
     Ok(matches!(data, Err(Errno::NXIO)))
 }
+
+#[cfg(test)]
+#[path = "pack_tests.rs"]
+mod tests;

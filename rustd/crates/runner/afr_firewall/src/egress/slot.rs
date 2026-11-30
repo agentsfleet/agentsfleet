@@ -169,9 +169,12 @@ impl Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        if let Some((word, mask)) = self.slot.bit(self.slots) {
-            word.fetch_and(!mask, Ordering::AcqRel);
-        }
+        self.slot
+            .bit(self.slots)
+            .into_iter()
+            .for_each(|(word, mask)| {
+                word.fetch_and(!mask, Ordering::AcqRel);
+            });
     }
 }
 

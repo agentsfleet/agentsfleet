@@ -2,16 +2,19 @@
 //! is frozen for the quiesce alone, the thaw runs whether or not the quiesce was
 //! taken, and a call in flight skips the save before anything is frozen.
 
-use super::{Quiescing, quiesce_sandbox, release};
+use super::{QuiesceSource, Quiescing, quiesce_sandbox, release};
+use crate::recovery::ChangeSource as _;
 use crate::staging::Staging;
 use crate::test_support::{FakeEngine, Parking};
 use af_chunk_store::Change;
 use af_core::id::Uuid7;
+use af_core::test_util::trace::Capture;
 use afr_agent::RecoverySkip;
 use afr_engine::{
     GuestQuiesce, GuestVolume, Paused, PausedWork, Quiesced, Resumed, Sandbox, WorkspaceVolume,
     quiesce,
 };
+use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
 use tokio::sync::mpsc;
 
@@ -217,4 +220,64 @@ async fn a_tenant_no_leaf_can_freeze_skips_the_save_unquiesced() -> Checked {
     );
     assert_eq!((saved.held, saved.left), (0, 0));
     Ok(())
+}
+
+/// A quiesce the host can no longer read and the guest agent will not
+/// release.
+struct Spoiled;
+
+#[async_trait::async_trait]
+impl Quiesced for Spoiled {
+    fn changes(&self) -> BoxStream<'_, afr_engine::Result<Change>> {
+        futures_util::stream::once(std::future::ready(Err(std::io::Error::other(
+            "the spool is gone",
+        )
+        .into())))
+        .boxed()
+    }
+
+    fn parent(&self) -> Option<&Uuid7> {
+        None
+    }
+
+    fn paused_work(&self) -> PausedWork {
+        PausedWork::default()
+    }
+
+    async fn release(self: Box<Self>, _committed: Option<&Uuid7>) -> afr_engine::Result<()> {
+        Err(std::io::Error::other("the quiesce would not release").into())
+    }
+}
+
+#[tokio::test]
+async fn a_quiesce_whose_changes_cannot_be_read_fails_the_save_that_reads_it() -> Checked {
+    let mut read = QuiesceSource(&Spoiled).changes();
+
+    let failure = read
+        .next()
+        .await
+        .ok_or("the quiesce yielded nothing")?
+        .err()
+        .ok_or("a spoiled quiesce was read")?;
+
+    assert!(
+        matches!(failure.kind(), crate::error::ErrorKind::Boundary { detail, .. }
+            if *detail == "a quiesce's changes could not be read"),
+        "{failure:?}"
+    );
+    assert!(read.next().await.is_none(), "one failure ends the read");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_quiesce_that_will_not_release_is_logged_and_the_save_still_answers() {
+    let capture = Capture::install();
+
+    release(Box::new(Spoiled), None).await;
+
+    let logged = capture.only("checkpoint_quiesce_release_failed");
+    assert_eq!(
+        logged.field("error_code"),
+        Some(af_core::error_code::INTERNAL_OPERATION_FAILED.as_str())
+    );
 }

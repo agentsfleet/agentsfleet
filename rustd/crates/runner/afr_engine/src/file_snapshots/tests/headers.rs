@@ -101,3 +101,20 @@ fn a_forged_record_after_a_sparse_files_extension_blocks_is_found() {
     assert_eq!(refusal(&bytes).as_deref(), Some(LONG));
     assert_eq!(refusal(&clean), None);
 }
+
+/// A spool that will not read fails the check with the system's refusal,
+/// which no end of stream is: an early end is left for tar to refuse.
+#[test]
+fn a_spool_that_will_not_read_fails_the_check_with_the_systems_refusal() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut unreadable = std::fs::File::open(directory.path()).unwrap();
+
+    let refused = check(&mut unreadable).unwrap_err();
+
+    let cause = refused
+        .source()
+        .and_then(|cause| cause.downcast_ref::<io::Error>())
+        .unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::IsADirectory);
+    assert!(check(&mut spool(b"")).is_ok(), "an empty stream ends early");
+}

@@ -336,3 +336,7 @@ fn unreadable(failure: &serde_json::Error) {
         tracing::warn!(message, event, error_code, line, column);
     };
 }
+
+#[cfg(test)]
+#[path = "link_tests.rs"]
+mod tests;

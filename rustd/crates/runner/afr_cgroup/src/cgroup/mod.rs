@@ -87,10 +87,19 @@ impl RunCgroup {
             dir: root.join(name),
         };
         fs::create_dir(&made.dir)?;
-        made.limit(limits, write_cache_bytes)
-            .and_then(|()| made.make_leaf())
-            .map_err(|error| made.undo(error))?;
-        Ok(made)
+        made.configured(limits, write_cache_bytes)
+    }
+
+    /// Writes the limits and makes the leaf of a cgroup whose directory is
+    /// made; what was made is removed again when either is refused.
+    fn configured(self, limits: &Limits, write_cache_bytes: u64) -> Result<Self> {
+        match self
+            .limit(limits, write_cache_bytes)
+            .and_then(|()| self.make_leaf())
+        {
+            Ok(()) => Ok(self),
+            Err(error) => Err(self.undo(error)),
+        }
     }
 
     /// Adopts a cgroup a previous run of this host left behind, to remove it.

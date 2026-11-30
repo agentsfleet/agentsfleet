@@ -2,6 +2,7 @@
 //! the form is bound by the tag.
 
 use af_core::id::Uuid7;
+use af_crypto::secret::SecretBytes;
 use af_wire::durable_task::{
     CheckpointCipher, CheckpointObject, CheckpointObjectStatus, CheckpointPlaintext,
 };
@@ -160,5 +161,35 @@ fn an_unknown_or_absent_form_is_refused() -> Checked {
         empty.code(),
         af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
     );
+    Ok(())
+}
+
+/// A block that decodes to fewer bytes than the registration's size, or to more
+/// than it, never reaches the plaintext check: the size bounds what is
+/// allocated and what is written.
+#[test]
+fn a_block_unlike_its_registered_size_is_refused() -> Checked {
+    let text = compressible();
+    let block = || SecretBytes::new(lz4_flex::block::compress(&text));
+
+    let short = super::decompress(Form::Lz4, block(), text.len() + 1)
+        .err()
+        .ok_or("a block short of its size decompressed")?;
+    let long = super::decompress(Form::Lz4, block(), text.len() - 1)
+        .err()
+        .ok_or("a block past its size decompressed")?;
+    let exact = super::decompress(Form::Lz4, block(), text.len())?;
+
+    assert!(short.to_string().contains("short of its size"), "{short}");
+    assert_eq!(
+        long.code(),
+        af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
+    );
+    assert!(
+        std::error::Error::source(&long)
+            .is_some_and(<dyn std::error::Error>::is::<lz4_flex::block::DecompressError>),
+        "{long}"
+    );
+    assert_eq!(exact.expose(), text.as_slice());
     Ok(())
 }

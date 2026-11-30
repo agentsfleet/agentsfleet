@@ -19,7 +19,9 @@ use crate::egress::Bound;
 
 mod agent;
 mod lifecycle;
+mod policy;
 use agent::FakeGuest;
+pub(crate) use policy::{Builds, Kill, Parking, Sweeps};
 
 /// What the fake engine states: every cap enforced, parking by pause.
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
@@ -29,66 +31,6 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     snapshots: false,
     resources: ResourceFacts::ENFORCED,
 };
-
-/// What a fake sandbox does when it is parked and when it is resumed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Parking {
-    /// Parks and resumes.
-    #[default]
-    Works,
-    /// Refuses the park, as a host without the cgroup freezer would; the
-    /// engine destroys the sandbox.
-    RefusesPark,
-    /// Parks, then refuses the resume; the engine destroys the sandbox.
-    RefusesResume,
-    /// Parks and resumes, but its guest agent never answers again, as one that
-    /// died while parked would.
-    ResumesSilent,
-    /// Parks and resumes, but its guest agent fails every listing after.
-    ResumesBroken,
-    /// Parks, then refuses the addresses its next run's hosts resolved
-    /// to, as a kernel refusing the swap would.
-    RefusesReallow,
-    /// A detached tenant process prevents a live workspace snapshot.
-    BusyTenant,
-    /// An abandoned file worker has not finished its agent-side work.
-    BusyAgent,
-    /// Its guest agent cannot answer whether file work is idle.
-    AgentUnproved,
-    /// It cannot answer whether a tenant process is still running.
-    QuiescenceUnproved,
-    /// Its processes ended after the run's calls, so it no longer reports
-    /// running once they were served.
-    Dead,
-    /// The host ended it once it was built, as an overcommitted host's
-    /// kernel ends a microVM's monitor: it reports ended before the run's
-    /// first call.
-    Lost,
-    /// Its engine offers no park mode, so a finished run's sandbox is killed.
-    Unoffered,
-}
-
-/// How the fake engine's every build ends.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Builds {
-    /// It builds.
-    #[default]
-    Ready,
-    /// It refuses, knowing it built nothing.
-    Refused,
-    /// It cannot tell what it built.
-    Ambiguous,
-}
-
-/// How a fake sandbox's kill ends.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Kill {
-    /// The tree empties.
-    #[default]
-    Settles,
-    /// It cannot prove the tree empty, as one stuck in the kernel.
-    Unsettles,
-}
 
 /// An engine whose sandboxes count their teardowns.
 #[derive(Debug, Default)]
@@ -102,6 +44,8 @@ pub(crate) struct FakeEngine {
     /// doomed run runs; set once the token to cancel exists.
     pub(crate) halt_before_panic: Arc<std::sync::OnceLock<tokio_util::sync::CancellationToken>>,
     pub(crate) fail_teardown: bool,
+    /// How its sweeps end.
+    pub(crate) sweep: Sweeps,
     /// How its sandboxes' kills end.
     pub(crate) kill: Kill,
     /// Where each sandbox reports its kill and its destroy, in order, for a
@@ -194,6 +138,9 @@ impl Engine for FakeEngine {
             };
             // A test that dropped its receiver is not watching sweeps.
             drop(swept.send(named));
+        }
+        if self.sweep == Sweeps::Refused {
+            return Err(std::io::Error::other(NO_SWEEP).into());
         }
         Ok(Swept::default())
     }
@@ -333,6 +280,8 @@ pub(crate) const STILL_RUNNING: &str = "a process is stuck in the kernel";
 pub(crate) const NO_PARK: &str = "cgroup.freeze refused";
 /// What a sandbox that cannot tell whether a tenant process runs says.
 const NO_QUIESCENCE: &str = "cgroup.events unreadable";
+/// What a refused sweep says.
+pub(crate) const NO_SWEEP: &str = "the engine's state would not read";
 /// What a refused swap of a parked sandbox's addresses says.
 pub(crate) const NO_REFILL: &str = "the egress set refused its new addresses";
 /// What a broken guest agent says once its sandbox is resumed.

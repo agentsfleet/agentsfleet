@@ -78,32 +78,34 @@ impl Parts {
         }
         let cgroup = self.cgroup.take();
         let removed = tokio::task::spawn_blocking(move || cgroup.map(RunCgroup::remove)).await;
-        if let Ok(Some(Err(error))) = removed {
-            logged(kept, &error.into());
+        if let Ok(Some(removal)) = removed {
+            released(kept, removal);
         }
-        if let Some(scope) = self.scope.take()
-            && let Err(error) = scope.remove()
-        {
-            logged(kept, &error.into());
+        if let Some(scope) = self.scope.take() {
+            released(kept, scope.remove());
         }
-        if let Some(namespace) = self.namespace.take()
-            && let Err(error) = namespace.remove()
-        {
-            logged(kept, &error.into());
+        if let Some(namespace) = self.namespace.take() {
+            released(kept, namespace.remove());
         }
-        if let Err(error) = kept.layout.clear_jail() {
-            logged(kept, &error.into());
-        }
+        released(kept, kept.layout.clear_jail());
         self.lock = None;
         self.jail = None;
         self.reservation = None;
     }
 }
 
-/// Logs a piece of `kept`'s boot that a release could not remove.
-fn logged(kept: &Kept, error: &afr_engine::Error) {
-    let sandbox_id = kept.id.as_str();
-    let Logged { error_code, reason } = error.logged();
-    let event = EVENT_RELEASE_FAILED;
-    tracing::warn!(sandbox_id, error_code, reason, event);
+/// Logs a piece of `kept`'s boot that a release could not remove, when
+/// `removal` says so.
+fn released<E: Into<afr_engine::Error>>(kept: &Kept, removal: Result<(), E>) {
+    if let Err(error) = removal {
+        let sandbox_id = kept.id.as_str();
+        let error: afr_engine::Error = error.into();
+        let Logged { error_code, reason } = error.logged();
+        let event = EVENT_RELEASE_FAILED;
+        tracing::warn!(sandbox_id, error_code, reason, event);
+    }
 }
+
+#[cfg(test)]
+#[path = "parts_tests.rs"]
+mod tests;

@@ -69,7 +69,7 @@ impl<'a> BoundaryOwner<'a, '_> {
 
     async fn quiesce_ready(&self, mut snapshot: RecoverySnapshot) -> Result<Quiescence<'a>> {
         let reservation = snapshot.file_permit.take();
-        let sandbox: &'a dyn Sandbox = match self.workspace {
+        let (sandbox, recovery): (&'a dyn Sandbox, _) = match self.workspace {
             Workspace::ApiOnly => {
                 if matches!(&snapshot.state, RecoveryState::DurableTask(task)
                     if !matches!(task.task.target, DurableTaskTarget::ApiOnly))
@@ -85,12 +85,13 @@ impl<'a> BoundaryOwner<'a, '_> {
                     optional: snapshot.optional,
                 })));
             }
-            Workspace::Building { cell, .. } => match cell.get() {
-                Some(sandbox) => sandbox.as_ref(),
+            Workspace::Building { cell, recovery } => match cell.get() {
+                Some(sandbox) => (sandbox.as_ref(), recovery),
                 None => return Ok(skipped(RecoverySkip::WorkspaceBuilding)),
             },
         };
-        let Workspace::Building { recovery, .. } = self.workspace else {
+        // A sandbox whose root is not our toolbox is one no checkpoint records.
+        let Some(taken) = Taken::in_sandbox(sandbox.environment()) else {
             return Ok(skipped(RecoverySkip::Unavailable));
         };
         let parent = self.parent(&snapshot.state)?;
@@ -100,11 +101,6 @@ impl<'a> BoundaryOwner<'a, '_> {
         let quiesce = match quiescing {
             Quiescing::Skipped(reason) => return Ok(skipped(reason)),
             Quiescing::Quiesced(quiesce) => quiesce,
-        };
-        // The quiesce skipped a sandbox whose root is not our toolbox.
-        let Some(taken) = Taken::in_sandbox(sandbox.environment()) else {
-            release(quiesce, None).await;
-            return Ok(skipped(RecoverySkip::Unavailable));
         };
         Ok(Quiescence::Publish(Box::new(Publish {
             _reservation: reservation,
@@ -271,10 +267,7 @@ impl<'a> BoundaryOwner<'a, '_> {
         .await;
         match captured {
             Ok((plan, lineage)) => {
-                // A save that only reused its base leaves the tree as it was.
-                if lineage.is_some() {
-                    self.lineage = lineage;
-                }
+                self.lineage = lineage;
                 Ok(RecoverySave::Committed(Box::new(RecoveryReceipt {
                     run_id: self.run.ids.run.to_string(),
                     turn_id: self.run.payload.event.turn_id.to_string(),

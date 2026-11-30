@@ -120,13 +120,12 @@ impl Run<'_> {
         let repository = request.checkout.repository;
         let event = EVENT_CHECKOUT_STARTED;
         tracing::info!(run_id, repository, event);
-        let landed = match self.lessee.staging.stage(sandbox.id()) {
-            Ok(staged) => {
-                let mirrors = &self.lessee.mirrors;
-                mirrors.land(request, &staged, sandbox.agent(), stop).await
-            }
-            Err(failure) => Err(failure),
-        };
+        let landed = async {
+            let staged = self.lessee.staging.stage(sandbox.id())?;
+            let mirrors = &self.lessee.mirrors;
+            mirrors.land(request, &staged, sandbox.agent(), stop).await
+        }
+        .await;
         match landed {
             Ok(fetched) => {
                 let fetched = fetched.as_str();

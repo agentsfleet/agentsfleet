@@ -174,7 +174,7 @@ impl Capture<'_> {
             durable_task_id: self.task.durable_task_id.to_string(),
             generation: self.task.generation,
         };
-        let bytes = catalog.upload_bytes()?;
+        let bytes = catalog.upload_bytes();
         let plan = self
             .plane
             .durable_task_checkpoint_plan(

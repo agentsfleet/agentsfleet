@@ -8,10 +8,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use self::fakes::{Counting, isolated, isolated_with, settle};
-use crate::engine::{AdmissionBound, Engine, Limits, Overcommitted, SandboxSpec, fresh_sandbox_id};
+use self::fakes::{Counting, SWEPT, isolated, isolated_with, settle};
+use crate::engine::{
+    AdmissionBound, Engine, Limits, Overcommitted, SandboxSpec, Sweep, fresh_sandbox_id,
+};
 
 mod fakes;
+mod granting;
 mod network;
 
 #[tokio::test]
@@ -104,6 +107,21 @@ async fn a_run_asking_a_part_core_is_served_from_a_slot_of_its_rounded_grant() {
     assert_eq!(granted_millis, 2_000, "the engine rounds the grant up");
     assert_ne!(warm.id(), &run, "warm: the slot's own identifier");
     warm.destroy().await.unwrap();
+    slots.shutdown().await;
+}
+
+/// A pool is the engine it wraps for what a host asks beside a build: what
+/// it states, and what a sweep of it finds.
+#[tokio::test]
+async fn a_pool_states_what_its_engine_states_and_sweeps_through_it() {
+    let inner = Arc::new(Counting::default());
+    let slots = isolated(&inner, 0);
+
+    let stated = slots.capabilities();
+    let swept = slots.sweep(Sweep::Leftovers).await.unwrap();
+
+    assert_eq!(stated, inner.capabilities());
+    assert_eq!(swept, SWEPT);
     slots.shutdown().await;
 }
 

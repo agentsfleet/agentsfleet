@@ -1,4 +1,9 @@
 use super::*;
+use af_wire::durable_task::CheckpointLink;
+
+/// A chain link's generation, and the page that holds its delta.
+const LINK: &str = "019f0000-0000-7000-8000-000000000004";
+const LINK_PAGE: &str = "019f0000-0000-7000-8000-000000000005";
 
 #[tokio::test]
 async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() -> crate::Result<()> {
@@ -109,5 +114,72 @@ fn assert_restored_files(workspace: &std::path::Path) -> crate::Result<()> {
         .permissions()
         .mode();
     assert_eq!(mode & 0o111, 0o111, "an executable lands executable");
+    Ok(())
+}
+
+/// The retained base, then each chain link, then the plan's own pages lay a
+/// tree over one another in that order: a link's removal reaches what the
+/// base holds, and the plan's own pages see what the link added.
+#[tokio::test]
+async fn restore_lays_each_chain_link_over_the_base_before_the_plans_own_pages() -> crate::Result<()>
+{
+    let mut archive = overlay_archive();
+    let link = page(vec![
+        CheckpointEntry::Remove {
+            path: "repo/kept".to_owned(),
+        },
+        empty_file("repo/linked"),
+    ]);
+    archive.plan.chain = vec![CheckpointLink {
+        checkpoint_id: LINK.to_owned(),
+        page_ids: vec![LINK_PAGE.to_owned()],
+        manifest_root: root(LINK_PAGE, &link),
+    }];
+    archive.pages.insert(LINK_PAGE.to_owned(), link);
+    let (plane, mut calls, _) = remote(archive, |_, _| None);
+    let lander = Lander::on(&toolbox()).await;
+    let identity = id();
+    let task = task();
+
+    let restored = Restore {
+        plane: &plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        toolbox: &toolbox(),
+        stop: &CancellationToken::new(),
+    }
+    .run(Some(lander.landing()))
+    .await?;
+
+    assert!(
+        !lander.workspace().join("repo/kept").exists(),
+        "the link removed it"
+    );
+    assert!(
+        lander.workspace().join("repo/linked").exists(),
+        "the link added it"
+    );
+    assert!(
+        lander.workspace().join("repo/new").exists(),
+        "the plan's own page added it"
+    );
+    assert!(!lander.workspace().join("deleted").exists());
+    assert_eq!(
+        restored.base_paths,
+        ["deleted", "deleted/old", "repo", "repo/kept"],
+        "the paths of the base, not of the chain"
+    );
+    let requests = drain(&mut calls).await;
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|call| call.verb == Verb::DurableTaskCheckpointPage)
+            .count(),
+        3,
+        "the base, the link and the plan's own page"
+    );
     Ok(())
 }

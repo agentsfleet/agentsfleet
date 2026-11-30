@@ -89,7 +89,7 @@ pub(super) async fn publish(
 ) -> Result<Published> {
     let (ids, mut missing) = register(publisher, catalog).await?;
     let mut pending = Pending::default();
-    for (key, bytes) in catalog.history()? {
+    for (key, bytes) in catalog.history() {
         if let Some(object) = missing.remove(key) {
             pending.push(publisher, object, bytes).await?;
         }

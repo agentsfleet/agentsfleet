@@ -16,6 +16,7 @@
 //! Every file in a jail is its user's alone, so a monitor cannot open another
 //! jail's image, socket or chroot.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, Write as _};
@@ -51,7 +52,8 @@ const SECTOR_BYTES: usize = 512;
 #[derive(Debug)]
 pub(crate) struct JailIds {
     first: u32,
-    held: Mutex<Vec<bool>>,
+    /// The offsets from `first` that a running microVM holds.
+    held: Mutex<BTreeSet<u32>>,
 }
 
 impl JailIds {
@@ -59,26 +61,20 @@ impl JailIds {
     pub(crate) fn new(first: u32) -> Arc<Self> {
         Arc::new(Self {
             first,
-            held: Mutex::new(vec![
-                false;
-                usize::try_from(MAX_WORKERS).unwrap_or(usize::MAX)
-            ]),
+            held: Mutex::new(BTreeSet::new()),
         })
     }
 
     /// The lowest id no running microVM holds, held until dropped.
     pub(crate) fn claim(self: &Arc<Self>) -> Result<JailId> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        let free = held.iter().position(|taken| !taken);
-        let (Some(index), Ok(offset)) = (free, u32::try_from(free.unwrap_or_default())) else {
-            return Err(jails_held(MAX_WORKERS));
-        };
-        if let Some(taken) = held.get_mut(index) {
-            *taken = true;
-        }
+        let offset = (0..MAX_WORKERS)
+            .find(|offset| !held.contains(offset))
+            .ok_or_else(|| jails_held(MAX_WORKERS))?;
+        held.insert(offset);
         Ok(JailId {
             ids: Arc::clone(self),
-            index,
+            offset,
             id: self.first.saturating_add(offset),
         })
     }
@@ -88,7 +84,7 @@ impl JailIds {
 #[derive(Debug)]
 pub(crate) struct JailId {
     ids: Arc<JailIds>,
-    index: usize,
+    offset: u32,
     id: u32,
 }
 
@@ -102,9 +98,7 @@ impl JailId {
 impl Drop for JailId {
     fn drop(&mut self) {
         let mut held = self.ids.held.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(taken) = held.get_mut(self.index) {
-            *taken = false;
-        }
+        held.remove(&self.offset);
     }
 }
 
@@ -259,4 +253,40 @@ pub(crate) fn jailer_arguments(
         CONFIG.into(),
         "--no-api".into(),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
+    )]
+
+    use af_core::limits::MAX_WORKERS;
+
+    use super::JailIds;
+
+    /// The first jail user the range starts at.
+    const FIRST: u32 = 100_000;
+
+    /// Each running microVM holds one jail user, the lowest free one; with
+    /// every user held the next claim is refused naming how many there are,
+    /// and a user freed by its microVM ending is the next one handed out.
+    #[test]
+    fn test_the_lowest_free_jail_user_is_handed_out_until_every_one_is_held() {
+        let ids = JailIds::new(FIRST);
+
+        let mut held: Vec<_> = (0..MAX_WORKERS).map(|_| ids.claim().unwrap()).collect();
+        let refused = ids.claim().unwrap_err();
+        drop(held.remove(5));
+        let again = ids.claim().unwrap();
+
+        assert_eq!(held.first().unwrap().owner(), (100_000, 100_000));
+        assert_eq!(held.last().unwrap().owner(), (100_063, 100_063));
+        assert_eq!(
+            refused.detail(),
+            "every one of the 64 jail users of this host is held by a microVM"
+        );
+        assert_eq!(again.owner(), (100_005, 100_005));
+    }
 }

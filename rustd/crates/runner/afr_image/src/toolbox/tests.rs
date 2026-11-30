@@ -18,6 +18,27 @@ fn an_adopted_root_is_used_as_given() {
     assert_eq!(toolbox.digest(), "abc");
 }
 
+/// A root on an ordinary file system is no loop device, so it has no drive to
+/// hand a guest: asked for its device, it is refused naming where it is
+/// mounted from.
+#[cfg(target_os = "linux")]
+#[test]
+#[expect(clippy::unwrap_used, reason = "test setup and assertions")]
+fn a_root_that_is_no_loop_device_is_refused_when_its_device_is_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let toolbox = Toolbox::at(dir.path().to_owned(), "abc".to_owned());
+
+    let refused = toolbox.device().unwrap_err();
+
+    let cause = std::error::Error::source(&refused).map(ToString::to_string);
+    let cause = cause.unwrap();
+    assert!(
+        cause.starts_with(&*dir.path().display().to_string()),
+        "{cause}"
+    );
+    assert!(cause.ends_with(", which is no loop device"), "{cause}");
+}
+
 /// Verification reads the image through one descriptor and refuses before any
 /// loop device or mount is needed, so these run unprivileged.
 #[cfg(target_os = "linux")]

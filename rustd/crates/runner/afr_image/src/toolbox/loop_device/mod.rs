@@ -264,24 +264,27 @@ fn configure_free(control: &File, config: &LoopConfig) -> Result<Attached, Attem
     let node = PathBuf::from(format!("{LOOP_NODE_PREFIX}{number}"));
     let device = waiting_out(NODE_PATIENCE, || OpenOptions::new().read(true).open(&node))
         .map_err(Attempt::Failed)?;
-    waiting_out(SETTLE_PATIENCE, || {
-        // SAFETY: `config` is a `struct loop_config` laid out as the kernel
-        // declares it (asserted above), alive for the call and only read.
-        let configured =
-            unsafe { libc::ioctl(device.as_raw_fd(), LOOP_CONFIGURE, &raw const *config) };
-        if configured == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
-    })
-    .map_err(Attempt::configure)?;
+    waiting_out(SETTLE_PATIENCE, || configure_device(&device, config))
+        .map_err(Attempt::configure)?;
     let flags = status(&device).map_err(Attempt::Failed)?.flags;
     Ok(Attached {
         node,
         caching: caching(flags),
         _device: device,
     })
+}
+
+/// Attaches the image `config` names to `device`, which the kernel refuses
+/// for a descriptor that is no loop device.
+fn configure_device(device: &File, config: &LoopConfig) -> io::Result<()> {
+    // SAFETY: `config` is a `struct loop_config` laid out as the kernel
+    // declares it (asserted above), alive for the call and only read.
+    let configured = unsafe { libc::ioctl(device.as_raw_fd(), LOOP_CONFIGURE, &raw const *config) };
+    if configured == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// What the loop device at `node` is attached to.

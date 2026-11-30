@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use super::{
     ATTACH_RETRIES, Attempt, LO_FLAGS_DIRECT_IO, LO_FLAGS_READ_ONLY, LoopConfig, LoopInfo64,
-    NODE_PATIENCE, Patience, SETTLE_PATIENCE, caching, configure_free, node_in, status, until_free,
-    waiting_out,
+    NODE_PATIENCE, Patience, SETTLE_PATIENCE, caching, configure_device, configure_free, node_in,
+    status, until_free, waiting_out,
 };
 use crate::host::BLOCK_BYTES;
 use crate::workspace_disk::Caching;
@@ -177,6 +177,24 @@ fn should_fail_on_a_descriptor_that_is_no_loop_device() {
 
     assert!(matches!(refused, Err(Attempt::Failed(_))));
     status(&null).unwrap_err();
+}
+
+/// A device the kernel will not configure answers with the kernel's own
+/// reason, which is what tells a descriptor that is no loop device from one
+/// that is taken.
+#[test]
+fn should_answer_the_kernels_reason_for_a_device_it_will_not_configure() {
+    let null = File::open("/dev/null").unwrap();
+    let config = LoopConfig {
+        fd: 0,
+        block_size: BLOCK_BYTES,
+        info: LoopInfo64::ZERO,
+        reserved: [0; 8],
+    };
+
+    let refused = configure_device(&null, &config).unwrap_err();
+
+    assert_eq!(refused.raw_os_error(), Some(libc::ENOTTY));
 }
 
 /// A device is named by its `uevent`'s `DEVNAME`; one that lists no name, or

@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 use super::super::EVENT_COMPLETED;
 use super::super::build::EVENT_BUILD_FAILED;
 use super::*;
-use crate::test_support::{Builds, FIXTURE_BRANCH, GRANTED_UNTIL, repository};
+use crate::test_support::{Builds, FIXTURE_BRANCH, GRANTED_UNTIL, Sweeps, repository};
 
 /// How long the stalled engine takes to prepare.
 const PREPARE_TAKES: Duration = Duration::from_millis(500);
@@ -187,6 +187,36 @@ async fn test_an_ambiguous_prepare_is_swept_never_retried() {
     assert_eq!(sweep.as_ref().map(Uuid7::as_str), Some(RUN_ID));
     assert!(sweeps.try_recv().is_err(), "swept once");
     assert!(capture.only("sandbox_swept").field("destroyed").is_some());
+}
+
+/// A sweep the engine refuses is told, with the engine's reason, and the run
+/// goes on without a sandbox as it does when the sweep works.
+#[tokio::test(start_paused = true)]
+async fn test_a_sweep_the_engine_refuses_is_logged_and_the_run_goes_on() {
+    let capture = Capture::install();
+    let engine = FakeEngine {
+        build: Builds::Ambiguous,
+        sweep: Sweeps::Refused,
+        ..stalled()
+    };
+    let mut rig = rig(healthy, engine, Behaviour::Answer);
+
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+
+    assert_eq!(rig.lent(), [Some(Unavailable::Prepare)]);
+    let failed = capture.only("sandbox_sweep_failed");
+    assert_eq!(failed.field("engine"), Some("firecracker"));
+    assert!(
+        failed
+            .field("reason")
+            .is_some_and(|reason| reason.contains(crate::test_support::NO_SWEEP)),
+        "{failed:?}"
+    );
+    assert!(
+        failed
+            .field("error_code")
+            .is_some_and(|code| !code.is_empty())
+    );
 }
 
 /// A renewal refused while the checkout waits on its token stops the build at

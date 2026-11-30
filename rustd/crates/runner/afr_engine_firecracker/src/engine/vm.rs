@@ -191,8 +191,12 @@ impl Sandbox for Vm {
     /// Ends the monitor and waits until it has: nothing of the guest runs
     /// after it, so nothing writes to its disk.
     async fn kill(&self) -> Killed {
-        let held = self.parts.monitor_pid().map(i32::try_from);
-        let Some(Ok(pid)) = held.map(|pid| pid.map(Pid::from_raw)) else {
+        let held = self
+            .parts
+            .monitor_pid()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(Pid::from_raw);
+        let Some(pid) = held else {
             return Killed::Settled;
         };
         self.killed.store(true, Ordering::Release);
@@ -217,25 +221,27 @@ impl Sandbox for Vm {
 /// has ended. The process is held by a descriptor from the first step, so
 /// the signal and the wait are for it and never for a later process given
 /// its number.
-async fn ended(pid: Option<Pid>) -> io::Result<()> {
-    let Some(pid) = pid else {
+async fn ended(pid: Pid) -> io::Result<()> {
+    let Some(held) = unless_gone(rustix::process::pidfd_open(pid, PidfdFlags::NONBLOCK))? else {
         return Ok(());
     };
-    let held = match rustix::process::pidfd_open(pid, PidfdFlags::NONBLOCK) {
-        Ok(held) => held,
-        Err(Errno::SRCH) => return Ok(()),
-        Err(refused) => return Err(refused.into()),
-    };
-    match rustix::process::pidfd_send_signal(&held, Signal::KILL) {
-        Ok(()) | Err(Errno::SRCH) => {}
-        Err(refused) => return Err(refused.into()),
-    }
+    unless_gone(rustix::process::pidfd_send_signal(&held, Signal::KILL))?;
     // A process descriptor reads ready once its process has ended.
     // SAFETY: `held` owns its open descriptor, which moves into the
     // registration and stays open and the same until that is dropped.
     let ending = unsafe { AsyncFd::register_with_interest(held, Interest::READABLE) }?;
     ending.readable().await?.retain_ready();
     Ok(())
+}
+
+/// What `result` holds, or none when the process it was asked of has ended
+/// already, which is what an ending wants; any other refusal is the error.
+fn unless_gone<T>(result: rustix::io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(held) => Ok(Some(held)),
+        Err(Errno::SRCH) => Ok(None),
+        Err(refused) => Err(refused.into()),
+    }
 }
 
 #[async_trait::async_trait]

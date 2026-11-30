@@ -129,3 +129,55 @@ async fn a_tree_one_byte_past_the_room_is_refused_before_any_read() {
     assert_eq!(reads, 0, "nothing was read for the refused tree");
     assert!(fits.is_ok(), "{fits:?}");
 }
+
+/// The tree `saved` made, its `run` file claiming `size` bytes while naming
+/// `objects` objects, with `directories` directories after it.
+async fn claiming(store: &MemoryStore, size: u64, objects: usize, directories: usize) -> Resolved {
+    let mut entries = saved(store).await;
+    for entry in entries.values_mut() {
+        if let CheckpointEntry::File(file) = entry {
+            file.size = size;
+            let object = file.objects.first().cloned().unwrap();
+            file.objects = vec![object; objects];
+        }
+    }
+    for number in 0..directories {
+        let path = format!("s{number}");
+        entries.insert(path.clone(), CheckpointEntry::Directory { path });
+    }
+    Resolved::from(entries)
+}
+
+/// A file whose objects hold more than the size it claims is refused, whether
+/// the first object overruns it or a later one comes after it is whole; the
+/// writer's refusal is the failure, and the sender stops once it is gone,
+/// with no failure of its own.
+#[tokio::test]
+async fn a_file_whose_objects_overrun_its_size_is_refused_by_the_writer_alone() {
+    let store = MemoryStore::default();
+    let spools = tempfile::tempdir().unwrap();
+    let cases = [
+        ("an object bigger than the size left", 4, 1, 0),
+        ("an object with no size left for it", 0, 1, 4),
+        ("objects past a size already met", 0, 6, 0),
+    ];
+
+    for (case, size, objects, directories) in cases {
+        let tree = claiming(&store, size, objects, directories).await;
+
+        let refused = pack(&tree, &store, spools.path(), u64::MAX)
+            .await
+            .unwrap_err();
+
+        let cause = refused
+            .source()
+            .and_then(|cause| cause.downcast_ref::<io::Error>())
+            .unwrap();
+        assert_eq!(cause.kind(), io::ErrorKind::InvalidData, "{case}");
+        assert_eq!(
+            cause.to_string(),
+            "a file's bytes do not add up to its size",
+            "{case}"
+        );
+    }
+}

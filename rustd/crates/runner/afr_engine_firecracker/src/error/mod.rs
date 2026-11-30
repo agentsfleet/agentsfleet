@@ -197,3 +197,6 @@ pub(crate) fn not_ready(waited: Duration) -> impl Fn(af_guest_wire::Error) -> af
 pub(crate) fn unrendered(source: serde_json::Error) -> afr_engine::Error {
     Error::from(ErrorKind::Render { source }).into()
 }
+
+#[cfg(test)]
+mod tests;

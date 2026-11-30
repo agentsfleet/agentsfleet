@@ -45,8 +45,8 @@ pub(crate) use self::landing::{Lander, recorded};
 pub(crate) use self::resolver::{Stalled, assigned};
 pub(crate) use self::rig::{Rig, daemon, position, reported};
 pub(crate) use self::sandbox::{
-    AGENT_GONE, Builds, CAPABILITIES, DESTROY, FakeEngine, KILL, Kill, NO_PARK, NO_REFILL, Parking,
-    STILL_RUNNING,
+    AGENT_GONE, Builds, CAPABILITIES, DESTROY, FakeEngine, KILL, Kill, NO_PARK, NO_REFILL,
+    NO_SWEEP, Parking, STILL_RUNNING, Sweeps,
 };
 pub(crate) use af_egress::testing::FakeResolver;
 

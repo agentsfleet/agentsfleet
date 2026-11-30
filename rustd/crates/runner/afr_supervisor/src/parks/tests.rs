@@ -119,6 +119,8 @@ async fn test_a_parked_sandbox_is_taken_by_its_fleets_next_run() {
 
     assert_eq!(until, Some(after(START, DAY)));
     assert_eq!(taken.parked, Duration::from_secs(30));
+    assert_eq!(taken.sandbox.id(), &id(RUN), "the sandbox that was parked");
+    assert_eq!(taken.sandbox.mode(), ParkMode::Pause, "parked as it was");
     assert!(
         fleets(&parks).await.is_empty(),
         "a taken park is no longer parked"

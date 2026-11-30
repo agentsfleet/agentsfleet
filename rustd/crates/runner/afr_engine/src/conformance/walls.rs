@@ -10,7 +10,7 @@ use af_guest_wire::Ending;
 use libtest_mimic::Failed;
 
 use super::Context;
-use super::run::{ENOSPC, SMALL_DISK, SMALL_MEMORY, TWO_OUTCOMES, expect, in_sandbox_each};
+use super::run::{ENOSPC, SMALL_DISK, SMALL_MEMORY, expect, in_sandbox_pair};
 use crate::engine::{Engine, Limits};
 
 /// Writes past [`SMALL_DISK`] to `/tmp`.
@@ -39,10 +39,7 @@ pub(super) async fn full_tmp_answers_enospc(
         disk_bytes: SMALL_DISK,
         ..Limits::DEFAULT
     };
-    let outcomes = in_sandbox_each(engine, limits, &[FILL_TMP, ECHO_OK]).await?;
-    let [filled, after] = outcomes.as_slice() else {
-        return Err(Failed::from(TWO_OUTCOMES));
-    };
+    let (filled, after) = in_sandbox_pair(engine, limits, [FILL_TMP, ECHO_OK]).await?;
     expect(
         filled.output.contains(ENOSPC),
         format!("ENOSPC on /tmp, got {:?}", filled.output),
@@ -63,11 +60,8 @@ pub(super) async fn full_shared_memory_spares_the_tenant(
         memory_bytes: SMALL_MEMORY,
         ..Limits::DEFAULT
     };
-    let outcomes =
-        in_sandbox_each(engine, limits, &[FILL_SHARED_MEMORY, ALLOCATE_BESIDE_IT]).await?;
-    let [filled, after] = outcomes.as_slice() else {
-        return Err(Failed::from(TWO_OUTCOMES));
-    };
+    let (filled, after) =
+        in_sandbox_pair(engine, limits, [FILL_SHARED_MEMORY, ALLOCATE_BESIDE_IT]).await?;
     expect(
         filled.output.contains(ENOSPC),
         format!("ENOSPC on /dev/shm, got {:?}", filled.output),

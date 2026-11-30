@@ -158,3 +158,7 @@ impl Client {
         let _forgotten = self.order(METHOD_TRANSFER_DROP, &forget).await;
     }
 }
+
+#[cfg(test)]
+#[path = "tree_tests.rs"]
+mod tests;

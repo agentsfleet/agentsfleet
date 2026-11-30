@@ -1,7 +1,17 @@
 //! Which loop device is the verified image: its file's device and inode, read
 //! only, from the top, all of it.
+#![expect(
+    clippy::unwrap_used,
+    reason = "test module: a failed precondition should fail the test loudly"
+)]
 
-use super::backing_mismatch;
+use std::io::Cursor;
+use std::path::Path;
+
+use procfs_core::FromBufRead as _;
+use procfs_core::process::MountInfos;
+
+use super::{backing_mismatch, judged};
 use crate::toolbox::loop_device::{Backing, LO_FLAGS_DIRECT_IO, LO_FLAGS_READ_ONLY};
 
 /// The verified image's device and inode.
@@ -70,4 +80,38 @@ fn test_direct_io_toolbox_is_adopted() {
     };
 
     assert_eq!(backing_mismatch(&direct, IMAGE), None);
+}
+
+/// What the kernel lists, from the lines a test writes.
+fn listing(lines: &str) -> MountInfos {
+    MountInfos::from_buf_read(Cursor::new(lines)).unwrap()
+}
+
+/// A directory the kernel lists no mount at is not the verified image,
+/// whatever its name says.
+#[test]
+fn test_a_directory_with_no_mount_is_not_the_verified_image() {
+    let elsewhere = listing("36 35 0:40 / /somewhere/else ro,nosuid,nodev - erofs /dev/loop9 ro\n");
+
+    let found = judged(&elsewhere, Path::new("/not/mounted"), IMAGE).unwrap();
+
+    assert_eq!(found.as_deref(), Some("the kernel lists no mount there"));
+}
+
+/// An erofs mount of a whole file system, read-only and with nothing mounted
+/// beneath it, that is not on a loop device is not the verified image: the
+/// device it is on is named.
+#[test]
+fn test_a_mount_that_is_not_on_a_loop_device_is_not_the_verified_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let canonical = std::fs::canonicalize(dir.path()).unwrap();
+    let mounted = listing(&format!(
+        "36 35 0:40 / {} ro,nosuid,nodev - erofs /dev/sda1 ro\n",
+        canonical.display()
+    ));
+
+    let found = judged(&mounted, &canonical, IMAGE).unwrap().unwrap();
+
+    assert!(found.starts_with("on device "), "{found}");
+    assert!(found.ends_with(", not a loop device"), "{found}");
 }

@@ -19,6 +19,11 @@ use std::{
 
 pub(super) const CHUNK: u64 = 8 * 1024 * 1024;
 
+/// [`CHUNK`] as a length: it fits a `usize` on every host a runner runs on.
+pub(super) fn chunk_bytes() -> usize {
+    usize::try_from(CHUNK).unwrap_or(usize::MAX)
+}
+
 /// Metadata pinned while the sandbox is frozen, verified again on the opened file.
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]

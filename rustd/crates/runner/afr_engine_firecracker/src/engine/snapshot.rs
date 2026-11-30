@@ -74,3 +74,7 @@ impl Vm {
         until_in_force(self, plan.generation, within).await
     }
 }
+
+#[cfg(test)]
+#[path = "snapshot_tests.rs"]
+mod tests;

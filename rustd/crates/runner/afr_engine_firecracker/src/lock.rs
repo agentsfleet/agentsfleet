@@ -37,6 +37,22 @@ const STATE_LOCK_FILE: &str = "engine.lock";
 #[derive(Debug)]
 struct Held(File);
 
+impl Held {
+    /// `file` as `attempt` left it: locked, or refused as `held` says when
+    /// another holder has it, or the file system's own error.
+    fn judged(
+        attempt: Result<(), TryLockError>,
+        file: File,
+        held: impl FnOnce() -> afr_engine::Error,
+    ) -> Result<Self> {
+        match attempt {
+            Ok(()) => Ok(Self(file)),
+            Err(TryLockError::WouldBlock) => Err(held()),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+}
+
 impl Drop for Held {
     fn drop(&mut self) {
         // The close that follows releases it whatever this answers.
@@ -67,11 +83,8 @@ impl StateLock {
             .truncate(false)
             .write(true)
             .open(&lock)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self { _file: Held(file) }),
-            Err(TryLockError::WouldBlock) => Err(state_held(lock)),
-            Err(TryLockError::Error(error)) => Err(error.into()),
-        }
+        let held = Held::judged(file.try_lock(), file, || state_held(lock))?;
+        Ok(Self { _file: held })
     }
 }
 
@@ -91,14 +104,11 @@ impl ImageLock {
     /// cannot be opened.
     pub fn take(image: &Path) -> Result<Self> {
         let file = File::options().read(true).write(true).open(image)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self {
-                _file: Held(file),
-                image: image.to_owned(),
-            }),
-            Err(TryLockError::WouldBlock) => Err(image_held(image.to_owned())),
-            Err(TryLockError::Error(error)) => Err(error.into()),
-        }
+        let held = Held::judged(file.try_lock(), file, || image_held(image.to_owned()))?;
+        Ok(Self {
+            _file: held,
+            image: image.to_owned(),
+        })
     }
 
     /// The image it holds.
@@ -115,57 +125,71 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
     )]
 
-    use std::fs;
-    use std::io::{self, PipeWriter, Read as _, Write as _};
-    use std::os::unix::process::CommandExt as _;
-    use std::process::{Child, Command};
-    use std::thread::{self, JoinHandle};
+    use std::fs::{self, File, TryLockError};
+    use std::io;
+    use std::process::{Command, Stdio};
 
-    use super::ImageLock;
+    use super::{Held, ImageLock};
+    use crate::error::image_held;
 
-    /// A program that exits at once.
-    const EXITS: &str = "/usr/bin/true";
-
-    /// A child stopped between its fork and its exec, where it has every
-    /// descriptor its parent had open at the fork. A byte written to the pipe
-    /// lets it exec, and the handle then joins to the started child.
-    fn forked_before_exec() -> (PipeWriter, JoinHandle<io::Result<Child>>) {
-        let (mut reached, at_fork) = io::pipe().unwrap();
-        let (wait, go) = io::pipe().unwrap();
-        let mut command = Command::new(EXITS);
-        let stop = move || {
-            (&at_fork).write_all(&[0])?;
-            (&wait).read_exact(&mut [0])
-        };
-        // SAFETY: the hook runs in the child between fork and exec, where only
-        // async-signal-safe calls are sound. It makes one `write` and one
-        // `read` on pipes opened before the fork, and allocates nothing.
-        unsafe { command.pre_exec(stop) };
-        // A spawn returns once its child execs, so this one waits on a thread
-        // of its own.
-        let spawning = thread::spawn(move || command.spawn());
-        reached.read_exact(&mut [0]).unwrap();
-        (go, spawning)
-    }
-
-    /// A process forked while a lock is held has the lock's descriptor until
-    /// it execs. The lock is free all the same once its owner drops it, so
-    /// the next take passes while such a child still stands before its exec.
+    /// A process the runner starts while a lock is held has the lock's open
+    /// file until it ends, as a forked one has it until its exec. The lock is
+    /// free all the same once its owner drops it, so the next take passes
+    /// while such a child still runs.
     #[test]
-    fn test_a_dropped_lock_is_free_while_a_forked_child_still_has_its_descriptor() {
+    #[expect(
+        clippy::used_underscore_binding,
+        reason = "the child is given the lock's own open file, which only the lock holds"
+    )]
+    fn test_a_dropped_lock_is_free_while_a_child_still_has_its_descriptor() {
         let dir = tempfile::tempdir().unwrap();
         let image = dir.path().join("workspace.img");
         fs::write(&image, b"").unwrap();
         let held = ImageLock::take(&image).unwrap();
-        let (mut go, spawning) = forked_before_exec();
+        let shared = held._file.0.try_clone().unwrap();
+        let mut child = Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::from(shared))
+            .spawn()
+            .unwrap();
 
         drop(held);
         let retaken = ImageLock::take(&image).map_err(|refused| refused.detail());
 
-        go.write_all(&[0]).unwrap();
-        let exited = spawning.join().unwrap().unwrap().wait().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
         assert_eq!(retaken.as_ref().map(ImageLock::image), Ok(image.as_path()));
-        assert!(exited.success(), "the child ran on to its exec: {exited}");
+    }
+
+    /// A lock another holder has is the refusal that names the image; one the
+    /// file system will not take at all answers with its own error instead.
+    #[test]
+    fn test_a_busy_lock_is_the_refusal_and_an_unlockable_file_is_its_own_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("workspace.img");
+        let (busy, unlockable) = (File::create(&image).unwrap(), File::create(&image).unwrap());
+        let held = || image_held(image.clone());
+
+        let refused = Held::judged(Err(TryLockError::WouldBlock), busy, held).unwrap_err();
+        let failed = Held::judged(
+            Err(TryLockError::Error(io::Error::from(
+                io::ErrorKind::Unsupported,
+            ))),
+            unlockable,
+            held,
+        )
+        .unwrap_err();
+
+        assert!(
+            refused.detail().contains("is locked by a running microVM"),
+            "{}",
+            refused.detail()
+        );
+        assert_eq!(failed.detail(), "an input/output call failed");
+        let cause = std::error::Error::source(&failed)
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .map(io::Error::kind);
+        assert_eq!(cause, Some(io::ErrorKind::Unsupported));
     }
 
     #[test]

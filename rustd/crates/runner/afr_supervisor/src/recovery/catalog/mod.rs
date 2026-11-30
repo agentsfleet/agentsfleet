@@ -30,21 +30,17 @@ pub(super) type HistoryChunk<'a> = (&'a str, Zeroizing<Vec<u8>>);
 
 pub(super) const PLACEHOLDER: &str = "00000000-0000-7000-8000-000000000000";
 
-/// One distinct chunk: what is registered for it, and where history's bytes
-/// sit when it is history. A file chunk's bytes are read again from the quiesce.
+/// One distinct chunk, and what is registered for it. A file chunk's bytes are
+/// read again from the quiesce; history's are held in the catalog.
 #[derive(Clone)]
 pub(super) struct Chunk {
     pub(super) descriptor: CheckpointPlaintext,
-    pub(super) history: Option<(usize, usize)>,
 }
 
 impl Chunk {
-    /// A file chunk, its bytes read from the quiesce.
-    pub(super) const fn file(descriptor: CheckpointPlaintext) -> Self {
-        Self {
-            descriptor,
-            history: None,
-        }
+    /// The chunk `descriptor` registers.
+    pub(super) const fn of(descriptor: CheckpointPlaintext) -> Self {
+        Self { descriptor }
     }
 }
 
@@ -63,7 +59,8 @@ pub(super) struct Catalog {
     /// What the save's pages list: the whole tree, or a delta.
     pub(super) entries: BTreeMap<String, CheckpointEntry>,
     pub(super) file_chunks: BTreeMap<String, Vec<String>>,
-    pub(super) history_chunks: Vec<String>,
+    /// Each chunk history splits into, in order: its key and what it registers.
+    pub(super) history_chunks: Vec<(String, CheckpointPlaintext)>,
     pub(super) history: Arc<Zeroizing<Vec<u8>>>,
     /// The file whose chunks the changes are on, and its size.
     open_file: Option<(String, u64)>,
@@ -83,19 +80,15 @@ impl Catalog {
     /// The most the save's unique new chunks upload: each uncompressed, under
     /// the encrypting cipher, with its form's byte. The daemon charges each
     /// registration that much before it knows how well the chunk compresses.
-    ///
-    /// # Errors
-    /// A total past `u64`, which no ceiling admits.
-    pub(super) fn upload_bytes(&self) -> Result<u64> {
-        self.chunks
-            .values()
-            .try_fold(0_u64, |sum, chunk| {
-                sum.checked_add(af_chunk_store::stored_ceiling(
-                    chunk.descriptor.size,
-                    af_wire::durable_task::CheckpointCipher::Aes256Gcm,
-                ))
-            })
-            .ok_or_else(|| error::config("checkpoint upload size overflow"))
+    /// Every chunk is held in memory, so the total never reaches `u64`; one
+    /// that did would saturate, which no ceiling admits.
+    pub(super) fn upload_bytes(&self) -> u64 {
+        self.chunks.values().fold(0_u64, |sum, chunk| {
+            sum.saturating_add(af_chunk_store::stored_ceiling(
+                chunk.descriptor.size,
+                af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+            ))
+        })
     }
 
     /// A catalog of the whole tree `entries` lists, each file's chunks
@@ -222,10 +215,9 @@ impl Catalog {
         }
         let key = key(&descriptor);
         keys.push(key.clone());
-        self.chunks.entry(key).or_insert(Chunk {
-            descriptor,
-            history: None,
-        });
+        self.chunks
+            .entry(key)
+            .or_insert_with(|| Chunk::of(descriptor));
         Ok(())
     }
 
@@ -252,50 +244,44 @@ impl Catalog {
     ) -> Result<Self> {
         self.close_file()?;
         self.view = View::of(&self);
-        self.count()?;
+        self.count();
         for path in base_paths {
             if !self.entries.contains_key(&path) {
                 self.entries
                     .insert(path.clone(), CheckpointEntry::Remove { path });
             }
         }
-        self.add_history(history)?;
+        self.add_history(history);
         // Validate the complete page layout before allocating any native plan.
         self.pages(None, ceiling)?;
         Ok(self)
     }
 
-    /// Takes the resolved tree's bytes and entries from the view.
-    pub(super) fn count(&mut self) -> Result<()> {
+    /// Takes the resolved tree's bytes and entries from the view. Both are
+    /// bounded by what the save holds in memory, so neither passes its type;
+    /// one that did would saturate, a size the daemon's limits refuse.
+    pub(super) fn count(&mut self) {
         self.logical_bytes = self
             .view
             .entries
             .values()
-            .try_fold(0_u64, |sum, entry| match entry {
-                CheckpointEntry::File(file) => sum.checked_add(file.size),
-                _ => Some(sum),
-            })
-            .ok_or_else(|| error::capture_limit("checkpoint size overflow"))?;
-        self.entry_count = u32::try_from(self.view.entries.len())
-            .map_err(|_overflow| error::capture_limit("checkpoint entry count overflow"))?;
-        Ok(())
+            .fold(0_u64, |sum, entry| match entry {
+                CheckpointEntry::File(file) => sum.saturating_add(file.size),
+                _ => sum,
+            });
+        self.entry_count = u32::try_from(self.view.entries.len()).unwrap_or(u32::MAX);
     }
 
-    pub(super) fn add_history(&mut self, history: Zeroizing<Vec<u8>>) -> Result<()> {
+    pub(super) fn add_history(&mut self, history: Zeroizing<Vec<u8>>) {
         self.history = Arc::new(history);
-        let chunk_bytes = usize::try_from(files::CHUNK)
-            .map_err(|source| error::boundary("checkpoint chunk size overflow", source))?;
-        for (index, chunk) in self.history.chunks(chunk_bytes).enumerate() {
-            let start = index * chunk_bytes;
+        for chunk in self.history.chunks(files::chunk_bytes()) {
             let descriptor = descriptor(chunk, "history");
             let key = key(&descriptor);
-            self.chunks.entry(key.clone()).or_insert(Chunk {
-                descriptor,
-                history: Some((start, start + chunk.len())),
-            });
-            self.history_chunks.push(key);
+            self.chunks
+                .entry(key.clone())
+                .or_insert_with(|| Chunk::of(descriptor.clone()));
+            self.history_chunks.push((key, descriptor));
         }
-        Ok(())
     }
 
     /// The distinct chunk the `index`th chunk of `path` is.

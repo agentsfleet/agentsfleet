@@ -26,7 +26,7 @@ const INITRD: &[u8] = b"an initial file system";
 const INITRD_SHA256: &str = "171dbd505f3d85a7e919a45c702a2619a181e1254ce183a5785223e47535230a";
 
 /// The engine's tuning as a runner's file sets it by default.
-fn tuning() -> FirecrackerTuning {
+pub(super) fn tuning() -> FirecrackerTuning {
     FirecrackerTuning {
         binaries: Binaries::default(),
         first_jail_id: FIRST_JAIL_ID,

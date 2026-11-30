@@ -19,6 +19,9 @@
 mod config;
 mod engine;
 mod host;
+#[cfg(test)]
+#[path = "idle_tests.rs"]
+mod idle;
 mod probe;
 
 use std::process::ExitCode;
@@ -159,16 +162,30 @@ fn supervise(args: RunArgs, settings: &config::Settings) -> Result<ExitCode, Exi
     let config = config
         .with_runtime(settings.supervisor)
         .with_tuning(settings.tuning);
+    let host = args.engine.boot(&home, settings)?;
+    serve_host(host, &config, home, settings)
+}
+
+/// Serves runs on `host` until the process is asked to stop or the daemon
+/// says stop, then lets go of the engine before the host's resources.
+///
+/// # Errors
+/// The failure, already logged under `run_failed`, as the exit status.
+fn serve_host(
+    host: host::Host,
+    config: &afr_supervisor::Config,
+    home: StorageHome,
+    settings: &config::Settings,
+) -> Result<ExitCode, ExitCode> {
+    host.announce();
     // `resources` outlives the runtime and the engine it is moved into: every
     // sandbox is gone before its toolbox is unmounted.
-    let host = args.engine.boot(&home, settings)?;
-    host.announce();
     let _resources = host.resources;
     let (engine, probe, warm_pool) = (host.engine, host.probe, host.warm_pool);
     let agent = host::agent(settings)?;
     let runtime = tokio::runtime::Runtime::new().map_err(|error| host::io_failed(&error))?;
     runtime
-        .block_on(serve(&config, home, engine, agent, probe, warm_pool))
+        .block_on(serve(config, home, engine, agent, probe, warm_pool))
         .map(|()| ExitCode::SUCCESS)
         .or_exit()
 }

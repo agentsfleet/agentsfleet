@@ -235,3 +235,29 @@ fn answer_datagrams(port: u16) -> io::Result<()> {
 fn remove_link(name: &str) -> io::Result<()> {
     link::remove(&mut Host.route()?, name)
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
+    )]
+
+    use std::io;
+
+    use super::leave;
+    use crate::egress::slot::SLOTS;
+
+    /// A slot past the host's last is refused before the kernel is asked
+    /// for anything, naming what it is not.
+    #[test]
+    fn test_a_slot_the_host_does_not_have_cannot_be_left_behind() {
+        let refused = leave(SLOTS).unwrap_err();
+
+        let cause = std::error::Error::source(&refused)
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .unwrap();
+        assert_eq!(cause.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(cause.to_string(), "no such slot");
+    }
+}

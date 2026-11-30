@@ -1,7 +1,7 @@
 //! What a catalog publishes: its ordered pages, with each chunk's object in
 //! place, and its history's chunks and root.
 
-use super::{Catalog, HistoryChunk, PLACEHOLDER};
+use super::{Catalog, HistoryChunk, PLACEHOLDER, files};
 use crate::{Result, error};
 use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
 use std::collections::BTreeMap;
@@ -9,22 +9,11 @@ use zeroize::Zeroizing;
 
 impl Catalog {
     /// The history chunks, by key, with their bytes.
-    pub(in crate::recovery) fn history(&self) -> Result<Vec<HistoryChunk<'_>>> {
+    pub(in crate::recovery) fn history(&self) -> impl Iterator<Item = HistoryChunk<'_>> {
         self.history_chunks
             .iter()
-            .map(|key| {
-                let (start, end) = self
-                    .chunks
-                    .get(key)
-                    .and_then(|chunk| chunk.history)
-                    .ok_or_else(|| error::config("checkpoint history source is absent"))?;
-                let bytes = self
-                    .history
-                    .get(start..end)
-                    .ok_or_else(|| error::config("checkpoint history chunk range is invalid"))?;
-                Ok((key.as_str(), Zeroizing::new(bytes.to_vec())))
-            })
-            .collect()
+            .zip(self.history.chunks(files::chunk_bytes()))
+            .map(|((key, _descriptor), bytes)| (key.as_str(), Zeroizing::new(bytes.to_vec())))
     }
 
     pub(in crate::recovery) fn history_root(
@@ -32,19 +21,11 @@ impl Catalog {
         ids: &BTreeMap<String, String>,
     ) -> Result<String> {
         let mut history = Vec::new();
-        for key in &self.history_chunks {
+        for (key, descriptor) in &self.history_chunks {
             let id = ids
                 .get(key)
                 .ok_or_else(|| error::config("checkpoint history registration is incomplete"))?;
-            let chunk = self
-                .chunks
-                .get(key)
-                .ok_or_else(|| error::config("checkpoint history source is absent"))?;
-            history.push((
-                id.as_str(),
-                chunk.descriptor.sha256.as_str(),
-                chunk.descriptor.size,
-            ));
+            history.push((id.as_str(), descriptor.sha256.as_str(), descriptor.size));
         }
         Ok(af_crypto::checkpoint_digest::history_root(history))
     }
@@ -61,7 +42,7 @@ impl Catalog {
         let history = self
             .history_chunks
             .iter()
-            .map(|key| {
+            .map(|(key, _descriptor)| {
                 ids.map_or_else(
                     || Ok(PLACEHOLDER.to_owned()),
                     |ids| {

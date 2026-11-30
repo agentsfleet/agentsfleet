@@ -54,9 +54,6 @@ pub(crate) async fn quiesce_sandbox<'a>(
         .quiesce()
         .await
         .map_err(|source| error::boundary("cannot prove live capture tenant quiescence", source))?;
-    if sandbox.environment().root.toolbox().is_none() {
-        return Ok(Quiescing::Skipped(RecoverySkip::Unavailable));
-    }
     let paused = tokio::time::Instant::now();
     match quiesce.await {
         Ok(quiesce) => {
