@@ -140,13 +140,13 @@ mod tests {
     /// A versioned tag is the same strong tag over the identity's text and the
     /// version's eight big-endian bytes, so a cached one keeps matching.
     #[test]
-    fn the_versioned_tag_is_pinned_to_the_byte() {
-        let id = crate::id::Uuid7::parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")
-            .unwrap_or_else(|_| unreachable!("a canonical identifier"));
+    fn the_versioned_tag_is_pinned_to_the_byte() -> crate::error::Result<()> {
+        let id = crate::id::Uuid7::parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")?;
         // pin test: literal is the contract
         assert_eq!(
             super::versioned(&id, 7),
             "\"4c8ff9ced8c4d97dcb900140fed25e51004d076b0638e7526a703e916b313cc1\""
         );
+        Ok(())
     }
 }

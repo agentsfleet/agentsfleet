@@ -188,15 +188,13 @@ async fn history(connection: &mut PgConnection, plan: &Plan, ids: &[Uuid7]) -> R
     if bytes > 64 * 1024 * 1024 {
         return Err(DurableTaskRefusal::LimitExhausted.into());
     }
-    let chunks = rows
-        .iter()
-        .map(|row| {
-            Ok((
-                row.id.as_str(),
-                row.plaintext_digest.as_str(),
-                counter(row.plaintext_size, "checkpoint history plaintext size")?,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    // `plaintext_size` is `CHECK (plaintext_size > 0)`, so it is its own magnitude.
+    let chunks = rows.iter().map(|row| {
+        (
+            row.id.as_str(),
+            row.plaintext_digest.as_str(),
+            row.plaintext_size.unsigned_abs(),
+        )
+    });
     Ok(af_crypto::checkpoint_digest::history_root(chunks))
 }

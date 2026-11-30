@@ -13,6 +13,10 @@ use std::sync::Arc;
 const RESPONSES_INFERENCE: &str =
     r#"{"api":"responses","base_url":"https://models.example.com/v1","max_output_tokens":8192}"#;
 
+/// The model routes through chat completions, which carry no image.
+const CHAT_INFERENCE: &str =
+    r#"{"api":"chat","base_url":"https://models.example.com/v1","max_output_tokens":8192}"#;
+
 /// The vault entry the workspace's models read their key from.
 const MODEL_SECRET: &str = "fleet-model";
 
@@ -55,6 +59,20 @@ pub(super) async fn people(f: &Fixture) {
         .expect("seed the membership");
 }
 
+/// A person of an account of their own, who belongs to nobody else's.
+pub(super) async fn stranger(f: &Fixture, tenant: &Uuid7, person: &Uuid7) {
+    let mut connection = f.connection().await;
+    TenantSeed::new(tenant)
+        .name("fleet-stranger")
+        .insert(&mut *connection)
+        .await
+        .expect("seed the stranger's account");
+    UserSeed::new(person, tenant, person.as_str(), person.as_str())
+        .insert(&mut *connection)
+        .await
+        .expect("seed the stranger");
+}
+
 pub(super) async fn credential(f: &Fixture) {
     let kek = Kek::from_hex("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
         .expect("fixture encryption key");
@@ -76,11 +94,20 @@ pub(super) async fn credential(f: &Fixture) {
 
 /// A priced catalogue model, registered for the owner as `entry`.
 pub(super) async fn model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
+    model_over(f, catalogue, entry, RESPONSES_INFERENCE).await;
+}
+
+/// As [`model`], routed through chat completions.
+pub(super) async fn chat_model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
+    model_over(f, catalogue, entry, CHAT_INFERENCE).await;
+}
+
+async fn model_over(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7, inference: &str) {
     let model = format!("workspace-model-{catalogue}");
     ModelSeed::new(catalogue, "openai", &model, 128_000)
         .rates(NANOS_PER_USD, NANOS_PER_USD / 10, 2 * NANOS_PER_USD)
         .verified_at(now())
-        .inference(RESPONSES_INFERENCE)
+        .inference(inference)
         .insert(&mut *f.connection().await)
         .await
         .expect("seed a priced model");

@@ -133,6 +133,26 @@ impl Fixture {
         json_body(created).await
     }
 
+    /// A second registered model whose chat completions carry no image, by
+    /// its reference and the name it answers to.
+    pub(super) async fn chat_model(&mut self) -> (Uuid7, String) {
+        let (catalogue, entry) = (mint(), mint());
+        seed::chat_model(self, &catalogue, &entry).await;
+        self.cleanup
+            .record("DELETE FROM model.platform_models WHERE id=$1", &catalogue);
+        (entry, format!("workspace-model-{catalogue}"))
+    }
+
+    /// A second registered model that lists but routes nowhere, by its
+    /// reference.
+    pub(super) async fn unroutable_model(&mut self) -> Uuid7 {
+        let (catalogue, entry) = (mint(), mint());
+        seed::unroutable_model(self, &catalogue, &entry).await;
+        self.cleanup
+            .record("DELETE FROM model.platform_models WHERE id=$1", &catalogue);
+        entry
+    }
+
     pub(super) async fn cleanup(mut self) {
         self.cleanup
             .finish()

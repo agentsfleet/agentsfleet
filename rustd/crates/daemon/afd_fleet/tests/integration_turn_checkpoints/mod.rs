@@ -12,6 +12,7 @@ mod expiry;
 mod files;
 mod folded;
 mod garbage;
+mod key_faults;
 mod key_fixture;
 mod lifecycle;
 mod manifest;

@@ -101,11 +101,9 @@ pub(crate) async fn rotate(
         .await
         .map_err(query("commit a rotated checkpoint key"))?;
     transaction::recycle(connection);
-    tracing::info!(
-        event = "checkpoint_key_rotated",
-        workspace_id = %workspace,
-        generations = retired.generations,
-        objects = retired.objects
-    );
+    let event = "checkpoint_key_rotated";
+    let workspace_id = workspace.as_str();
+    let (generations, objects) = (retired.generations, retired.objects);
+    tracing::info!(event, workspace_id, generations, objects);
     Ok(Some(retired))
 }

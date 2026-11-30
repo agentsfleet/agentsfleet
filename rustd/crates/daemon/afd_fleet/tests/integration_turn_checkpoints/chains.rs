@@ -289,3 +289,79 @@ async fn a_chain_a_full_manifest_superseded_is_retired_newest_first() -> Checked
     files.finish().await;
     Ok(())
 }
+
+/// Statements run as the lane owner on `files`' private database.
+async fn as_owner(files: &Files, statements: &[&'static str]) -> Checked {
+    let owner = files
+        .case
+        .fixtures
+        .shared_lane()
+        .open(afd_db::config::DbRole::Migrator, &[])
+        .await;
+    let mut connection = owner.acquire().await?;
+    for statement in statements {
+        sqlx::query(*statement).execute(&mut *connection).await?;
+    }
+    drop(connection);
+    owner.close().await;
+    Ok(())
+}
+
+// Value: protects=a purge the database refuses is deferred and said so, keeps
+// the generation, and is taken up again once the database allows it; fails_when=
+// a refused delete counts as removed, aborts the pass for the turns behind it,
+// or is never retried; why_new=the refused-delete arm of a turn purge had no
+// case; seam=`maintain_checkpoints` over a database of its own whose checkpoint
+// table rejects every delete until the case lifts that.
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn a_purge_the_database_refuses_is_deferred_and_taken_up_once_it_allows_it() -> Checked {
+    let files = isolated().await?;
+    let (_full, head) = chain(&files).await?;
+    let abandoned = allocate(&files, Some(&head), Some(&head), 2).await?;
+    let plan = Uuid7::parse(&abandoned.reference.checkpoint_id.0)?;
+    files
+        .execute(Action::Abandon(TurnCheckpointAbandon {
+            checkpoint: abandoned.reference,
+        }))
+        .await?;
+    let mut connection = files.case.fixtures.database.acquire().await?;
+    sqlx::query(
+        "UPDATE thread.turns SET settled_at=clock_timestamp()-interval '8 days' WHERE id=$1",
+    )
+    .bind(&files.case.acquired.turn_id)
+    .execute(&mut *connection)
+    .await?;
+    drop(connection);
+    as_owner(
+        &files,
+        &[
+            "CREATE FUNCTION runner.refuse_delete() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN RAISE EXCEPTION 'delete refused' USING ERRCODE = 'P0001'; END $$",
+            "CREATE TRIGGER refuse_delete BEFORE DELETE ON runner.checkpoints \
+             FOR EACH ROW EXECUTE FUNCTION runner.refuse_delete()",
+        ],
+    )
+    .await?;
+    let tasks = files.case.tasks();
+    let mut cursor = CheckpointMaintenanceCursor::default();
+
+    let refused = tasks.maintain_checkpoints(&mut cursor).await?;
+
+    assert_eq!(refused.deferred, 1, "the turn is deferred, not failed");
+    assert!(rows(&files).await?.contains(&plan), "nothing was removed");
+    as_owner(
+        &files,
+        &["DROP TRIGGER refuse_delete ON runner.checkpoints"],
+    )
+    .await?;
+    let retried = tasks.maintain_checkpoints(&mut cursor).await?;
+    assert_eq!(retried.deferred, 0);
+    assert!(
+        !rows(&files).await?.contains(&plan),
+        "the abandoned plan is purged"
+    );
+    drop(tasks);
+    files.finish().await;
+    Ok(())
+}

@@ -17,8 +17,10 @@ use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 use serde_json::Value;
 use std::sync::Arc;
 
+mod authority;
 mod recheck;
 mod support;
+mod wake;
 use support::{Observation, checkpoint_row, completion, continuing, counts, decision, observe};
 
 #[tokio::test]

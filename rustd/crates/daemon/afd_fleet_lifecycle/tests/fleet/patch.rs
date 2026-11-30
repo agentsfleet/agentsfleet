@@ -93,6 +93,96 @@ async fn an_empty_patch_is_refused() {
     f.cleanup().await;
 }
 
+// Value: protects=a patch is taken only against the tag the fleet holds now,
+// and a refusal says what the tag is; fails_when=a stale or missing tag is
+// taken as the current one, or the stale refusal drops the fresh tag;
+// seam=`Creations::patch` over live Postgres.
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn a_patch_is_refused_unless_it_names_the_current_tag() {
+    let f = Fixture::create().await;
+    let fleet = created(&f).await;
+    let rename = || {
+        valid(PatchFleetRequest {
+            name: Some("renamed-by-a-stale-tag".to_owned()),
+            ..patch()
+        })
+    };
+
+    let untagged = f
+        .creations
+        .patch(f.access(), &fleet.id, None, &rename())
+        .await
+        .expect_err("a patch that names no tag is refused");
+    let stale = f
+        .creations
+        .patch(
+            f.access(),
+            &fleet.id,
+            Some("\"not-the-fleets-tag\""),
+            &rename(),
+        )
+        .await
+        .expect_err("a tag the fleet does not hold is refused");
+
+    assert_eq!(untagged.code(), error_code::FLEET_PRECONDITION);
+    assert_eq!(untagged.etag(), None);
+    assert_eq!(stale.code(), error_code::FLEET_STALE);
+    assert_eq!(stale.etag(), Some(fleet.etag.as_str()));
+    let read = f
+        .creations
+        .read(f.access(), &fleet.id)
+        .await
+        .expect("the fleet reads");
+    assert_eq!((read.name, read.etag), (fleet.name, fleet.etag));
+    f.cleanup().await;
+}
+
+// Value: protects=a write the database refuses for a reason other than a taken
+// name is answered as a datastore failure and changes nothing; fails_when=the
+// refusal is mistaken for a name clash or swallowed; seam=`Creations::patch`
+// over a database of its own whose fleet table rejects one rename.
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn a_rename_the_database_refuses_for_another_reason_changes_nothing() {
+    let f = Fixture::isolated().await;
+    let fleet = created(&f).await;
+    let owner = f.owner_db().await;
+    let mut connection = owner.acquire().await.expect("the lane owner's connection");
+    for statement in [
+        "CREATE FUNCTION fleet.refuse_rename() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'rename refused' USING ERRCODE = 'P0001'; END $$",
+        "CREATE TRIGGER refuse_rename BEFORE UPDATE OF name ON fleet.fleets \
+         FOR EACH ROW EXECUTE FUNCTION fleet.refuse_rename()",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut *connection)
+            .await
+            .expect("the injected refusal installs");
+    }
+    drop(connection);
+    let rename = PatchFleetRequest {
+        name: Some("renamed-into-a-refusal".to_owned()),
+        ..patch()
+    };
+
+    let refused = f
+        .creations
+        .patch(f.access(), &fleet.id, Some(&fleet.etag), &valid(rename))
+        .await
+        .expect_err("the database refuses the rename");
+
+    assert_eq!(refused.code(), error_code::INTERNAL_DB_QUERY);
+    let read = f
+        .creations
+        .read(f.access(), &fleet.id)
+        .await
+        .expect("the fleet reads");
+    assert_eq!((read.name, read.etag), (fleet.name, fleet.etag));
+    owner.close().await;
+    f.cleanup().await;
+}
+
 // Value: protects=an archived fleet takes no further change, and a rename onto
 // a name another fleet holds is refused; fails_when=either patch writes the
 // row; seam=`Creations::patch` over live Postgres.

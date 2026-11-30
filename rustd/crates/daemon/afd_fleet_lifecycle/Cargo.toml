@@ -73,6 +73,8 @@ afd_db = { workspace = true, features = ["test-util"] }
 afd_bus = { workspace = true, features = ["test-util"] }
 afd_approval = { workspace = true, features = ["test-util"] }
 afd_turns = { workspace = true, features = ["test-util"] }
+# One refusal of each kind the trigger store raises, for the error answers.
+afd_ingress = { workspace = true, features = ["test-util"] }
 # A credential refusal's vault cause, built from the vault's own name parser.
 afd_vault.workspace = true
 

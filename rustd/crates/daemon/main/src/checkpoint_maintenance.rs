@@ -70,13 +70,104 @@ const fn collected(pass: &CheckpointMaintenance) -> bool {
 
 fn logged(pass: &CheckpointMaintenance) {
     if collected(pass) || pass.deferred > 0 {
-        tracing::info!(
-            event = "checkpoint_maintenance_pass",
-            owners = pass.owners,
-            bases = pass.bases,
-            objects = pass.objects,
-            purged = pass.purged,
-            deferred = pass.deferred
+        let event = "checkpoint_maintenance_pass";
+        let CheckpointMaintenance {
+            owners,
+            bases,
+            objects,
+            purged,
+            deferred,
+        } = *pass;
+        tracing::info!(event, owners, bases, objects, purged, deferred);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use af_core::test_util::trace::Capture;
+    use afd_fleet::durable_task::CheckpointMaintenance;
+
+    use super::{collected, logged};
+
+    const EVENT: &str = "checkpoint_maintenance_pass";
+
+    #[test]
+    fn a_pass_collected_something_when_any_count_but_the_deferred_one_is_above_zero() {
+        assert!(!collected(&CheckpointMaintenance::default()));
+        assert!(!collected(&CheckpointMaintenance {
+            deferred: 9,
+            ..CheckpointMaintenance::default()
+        }));
+        for pass in [
+            CheckpointMaintenance {
+                owners: 1,
+                ..CheckpointMaintenance::default()
+            },
+            CheckpointMaintenance {
+                bases: 1,
+                ..CheckpointMaintenance::default()
+            },
+            CheckpointMaintenance {
+                objects: 1,
+                ..CheckpointMaintenance::default()
+            },
+            CheckpointMaintenance {
+                purged: 1,
+                ..CheckpointMaintenance::default()
+            },
+        ] {
+            assert!(collected(&pass), "{pass:?}");
+        }
+    }
+
+    #[test]
+    fn a_pass_that_removed_or_deferred_something_logs_each_count_and_an_idle_pass_logs_nothing() {
+        let capture = Capture::install();
+
+        logged(&CheckpointMaintenance::default());
+        assert!(capture.events().is_empty(), "an idle pass says nothing");
+
+        logged(&CheckpointMaintenance {
+            owners: 1,
+            bases: 2,
+            objects: 3,
+            purged: 4,
+            deferred: 5,
+        });
+        logged(&CheckpointMaintenance {
+            deferred: 7,
+            ..CheckpointMaintenance::default()
+        });
+
+        let events = capture.events();
+        assert_eq!(events.len(), 2);
+        let counts: Vec<[Option<&str>; 6]> = events
+            .iter()
+            .map(|event| {
+                ["event", "owners", "bases", "objects", "purged", "deferred"]
+                    .map(|field| event.field(field))
+            })
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                [
+                    Some(EVENT),
+                    Some("1"),
+                    Some("2"),
+                    Some("3"),
+                    Some("4"),
+                    Some("5")
+                ],
+                [
+                    Some(EVENT),
+                    Some("0"),
+                    Some("0"),
+                    Some("0"),
+                    Some("0"),
+                    Some("7")
+                ],
+            ]
         );
     }
 }

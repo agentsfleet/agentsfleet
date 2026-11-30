@@ -33,9 +33,6 @@ pub(super) async fn issue(
     mut batch: Batch,
     purpose: CheckpointTransferPurpose,
 ) -> Result<Vec<CheckpointObject>> {
-    if batch.objects.is_empty() {
-        return Ok(Vec::new());
-    }
     let Held::Usable(key) = storage.keys().held(&batch.workspace).await? else {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     };

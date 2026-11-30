@@ -90,10 +90,8 @@ impl Object {
             nonce: Some(BASE64_STANDARD.encode(nonce)),
             data_key: None,
             ciphertext_sha256: self.ciphertext_digest,
-            ciphertext_length: self
-                .ciphertext_length
-                .map(|length| counter(length, "object ciphertext_length"))
-                .transpose()?,
+            // `ck_checkpoint_objects_ciphertext_length` keeps it above zero.
+            ciphertext_length: self.ciphertext_length.map(i64::unsigned_abs),
             transfer: None,
         })
     }

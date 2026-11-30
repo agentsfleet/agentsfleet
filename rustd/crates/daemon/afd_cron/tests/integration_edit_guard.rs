@@ -14,9 +14,9 @@
 #[path = "support/cron_lane.rs"]
 mod support;
 
-use af_core::error_code::INVALID_REQUEST;
+use af_core::error_code::{FLEET_PRECONDITION, FLEET_STALE, INVALID_REQUEST};
 use afd_api_wire::schedule::Patch;
-use afd_cron::error::detail::{DELETING, INVALID_PATCH, SYNC_HELD};
+use afd_cron::error::detail::{DELETING, INVALID_PATCH, SYNC_HELD, TAG_REQUIRED, TAG_STALE};
 use afd_cron::{Change, DesiredStatus, EditRequest, NewSchedule, Schedule, Source};
 use jiff::tz::TimeZone;
 
@@ -157,6 +157,62 @@ async fn an_edit_that_names_no_field_is_refused() {
         .await
         .expect("the schedule's own field is taken");
     assert_eq!(edited.cron, "0 4 * * *");
+}
+
+/// Edits `schedule` to `cron` as `expected` names its tag, which is none when `None`.
+async fn edit_tagged(
+    lane: &CronLane,
+    schedule: &Schedule,
+    expected: Option<&str>,
+) -> afd_cron::Result<Schedule> {
+    let (workspace, fleet) = (lane.workspace_id(), lane.fleet_id());
+    let patch: Patch =
+        serde_json::from_value(serde_json::json!({ "cron": "0 4 * * *" })).expect("a wire body");
+    lane.store
+        .edit(
+            EditRequest {
+                workspace: &workspace,
+                fleet: &fleet,
+                schedule: &schedule.schedule_id,
+                expected,
+                patch: &patch,
+            },
+            &CronLane::token(),
+        )
+        .await
+}
+
+#[tokio::test]
+#[ignore = "needs the lane's Postgres and NATS"]
+async fn an_edit_without_a_tag_is_refused_as_a_missing_precondition() {
+    let lane = CronLane::open().await;
+    let settled = lane.settled("key-edit-untagged", "0 3 * * *").await;
+
+    let refused = edit_tagged(&lane, &settled, None)
+        .await
+        .expect_err("an edit that names no tag must not be taken");
+
+    assert_eq!(
+        (refused.code(), refused.detail()),
+        (FLEET_PRECONDITION, TAG_REQUIRED)
+    );
+    assert_eq!(refused.etag(), None);
+    assert_eq!(reread(&lane, &settled).await.cron, "0 3 * * *");
+}
+
+#[tokio::test]
+#[ignore = "needs the lane's Postgres and NATS"]
+async fn an_edit_with_a_stale_tag_is_refused_with_the_tag_the_row_holds_now() {
+    let lane = CronLane::open().await;
+    let settled = lane.settled("key-edit-stale", "0 3 * * *").await;
+
+    let refused = edit_tagged(&lane, &settled, Some("\"not-the-schedules-tag\""))
+        .await
+        .expect_err("a tag the row does not hold must not be taken");
+
+    assert_eq!((refused.code(), refused.detail()), (FLEET_STALE, TAG_STALE));
+    assert_eq!(refused.etag(), Some(settled.etag().as_str()));
+    assert_eq!(reread(&lane, &settled).await.cron, "0 3 * * *");
 }
 
 #[tokio::test]

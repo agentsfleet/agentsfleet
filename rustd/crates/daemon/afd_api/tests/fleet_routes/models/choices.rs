@@ -67,3 +67,31 @@ async fn missing_credential_metadata_removes_the_choice_without_fallback() {
     );
     f.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "needs live Postgres: make test-integration-rustd"]
+async fn a_model_that_routes_nowhere_is_listed_but_never_for_a_runtime_choice() {
+    let mut f = Fixture::create().await;
+    let unroutable = f.unroutable_model().await;
+    let reference = json!(unroutable);
+
+    let all = list(&f, "").await;
+    let runtime = list(&f, "?purpose=runtime").await;
+
+    let listed = all["items"]
+        .as_array()
+        .expect("a bounded page")
+        .iter()
+        .find(|item| item["ref"] == reference)
+        .expect("every registered model is listed");
+    assert_eq!(listed["eligibility"], json!({"runtime": false}));
+    assert!(
+        !runtime["items"]
+            .as_array()
+            .expect("a bounded page")
+            .iter()
+            .any(|item| item["ref"] == reference),
+        "a runtime choice is never offered a model that routes nowhere"
+    );
+    f.cleanup().await;
+}

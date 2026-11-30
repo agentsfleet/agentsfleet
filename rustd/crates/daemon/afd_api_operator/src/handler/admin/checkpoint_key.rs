@@ -5,15 +5,14 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_wire::durable_task::CheckpointKeyRotation;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
 
 use crate::OperatorPlane;
-use crate::auth::PersonIdentity;
-use crate::handler::{parse_id, refuse, reject};
+use crate::auth::{PersonIdentity, WorkspaceContext};
+use crate::handler::{refuse, reject};
 
 const EVENT_FAILED: &str = "admin_checkpoint_key_rotate_failed";
-const DETAIL_WORKSPACE_ID: &str = "workspace_id must be a canonical UUIDv7";
 
 /// Writes a new checkpoint key for the workspace and retires every checkpoint
 /// the old key sealed, in one transaction.
@@ -45,23 +44,17 @@ const DETAIL_WORKSPACE_ID: &str = "workspace_id must be a canonical UUIDv7";
 pub(crate) async fn rotate<D: OperatorPlane>(
     State(services): State<Arc<D>>,
     identity: PersonIdentity,
-    Path(raw): Path<String>,
+    // The ownership layer parsed the path's workspace before this ran, so the
+    // identifier here is the one it authorized.
+    WorkspaceContext(owned): WorkspaceContext,
 ) -> Response {
-    let workspace = match parse_id(&raw, DETAIL_WORKSPACE_ID) {
-        Ok(workspace) => workspace,
-        Err(refused) => return refused.into_response(),
-    };
+    let workspace = owned.workspace;
     match services.checkpoint_keys().rotate(&workspace).await {
         Ok(Some(retired)) => {
+            let event = "admin_checkpoint_key_rotated";
             let (actor_id, workspace_id) = (identity.subject(), workspace.as_str());
             let (generations, objects) = (retired.generations, retired.objects);
-            tracing::info!(
-                event = "admin_checkpoint_key_rotated",
-                actor_id,
-                workspace_id,
-                generations,
-                objects
-            );
+            tracing::info!(event, actor_id, workspace_id, generations, objects);
             Json(CheckpointKeyRotation {
                 retired_generations: retired.generations,
                 retired_objects: retired.objects,

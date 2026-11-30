@@ -2,6 +2,7 @@
 
 use super::{fixture::Fixture, mint};
 use af_core::clock;
+use af_core::id::Uuid7;
 use af_core::money::NANOS_PER_USD;
 use afd_api_tenant::services::TenantPlane as _;
 use afd_auth::Scope;
@@ -24,6 +25,10 @@ const CONTEXT_CAP_TOKENS: i32 = 128_000;
 /// stand-in base URL, with the output limit the model-choice cases assert on.
 const MODEL_INFERENCE: &str =
     r#"{"api":"responses","base_url":"https://models.example.com/v1","max_output_tokens":8192}"#;
+
+/// The chat model's saved inference settings: chat completions, which carry no image.
+const CHAT_INFERENCE: &str =
+    r#"{"api":"chat","base_url":"https://models.example.com/v1","max_output_tokens":8192}"#;
 
 pub(super) async fn account(f: &Fixture, digest: &str) {
     sign_up(
@@ -48,7 +53,7 @@ pub(super) async fn account(f: &Fixture, digest: &str) {
 
 /// A second person with an account of their own and a membership in the
 /// owner's, as an accepted invite leaves them.
-pub(super) async fn member(f: &Fixture, tenant: &af_core::id::Uuid7) {
+pub(super) async fn member(f: &Fixture, tenant: &Uuid7) {
     let workspace = mint();
     sign_up(
         &f.db,
@@ -115,4 +120,56 @@ pub(super) async fn model(f: &Fixture) {
         )
         .await
         .expect("seal real credential using the router's own vault");
+}
+
+/// A second model of the owner's, routed through chat completions, registered
+/// as `entry` over its own catalogue row.
+pub(super) async fn chat_model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
+    extra_model(f, (catalogue, entry), CHAT_INFERENCE, CONTEXT_CAP_TOKENS).await;
+}
+
+/// A second model of the owner's whose window is smaller than its settings'
+/// output limit, so it lists but routes nowhere.
+pub(super) async fn unroutable_model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
+    extra_model(
+        f,
+        (catalogue, entry),
+        MODEL_INFERENCE,
+        SMALLER_THAN_OUTPUT_TOKENS,
+    )
+    .await;
+}
+
+/// A window under the fixture settings' 8192 output tokens.
+const SMALLER_THAN_OUTPUT_TOKENS: i32 = 4_096;
+
+async fn extra_model(
+    f: &Fixture,
+    (catalogue, entry): (&Uuid7, &Uuid7),
+    inference: &str,
+    context: i32,
+) {
+    let mut connection = f.db.acquire().await.expect("model connection");
+    let model = format!("workspace-model-{catalogue}");
+    ModelSeed::new(catalogue, "openai", &model, context)
+        .rates(
+            INPUT_NANOS_PER_MTOK,
+            CACHED_INPUT_NANOS_PER_MTOK,
+            OUTPUT_NANOS_PER_MTOK,
+        )
+        .inference(inference)
+        .insert(&mut *connection)
+        .await
+        .expect("seed isolated extra model");
+    sqlx::query(
+        "INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_ref,workspace_id,selected,created_at,updated_at) \
+        VALUES ($1,$2,$3,'fleet-model',$4,false,now(),now())",
+    )
+    .bind(entry)
+    .bind(&f.tenant)
+    .bind(&model)
+    .bind(&f.workspace)
+    .execute(&mut *connection)
+    .await
+    .expect("register owner's extra model");
 }

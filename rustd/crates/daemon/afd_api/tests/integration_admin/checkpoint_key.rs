@@ -66,6 +66,45 @@ async fn an_operator_rotates_a_workspaces_checkpoint_key() {
     }
 }
 
+// Value: protects=a workspace that is gone by the time the rotation locks it is
+// answered as one the caller cannot reach, and writes no key; fails_when=the
+// rotation reports success for a workspace nobody holds, or the refusal names
+// the deletion; why_new=the deleted-after-the-check arm had no case, since the
+// live ownership check answers first; seam=the operator router over live
+// Postgres, whose ownership stub authorizes a workspace the database lacks.
+#[tokio::test]
+#[ignore = "needs live Postgres: make test-integration-rustd"]
+async fn a_workspace_gone_after_the_ownership_check_is_answered_as_unreachable() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let ghost = mint_id();
+    let operator = Fleet::live(
+        fixture.database.clone(),
+        SUBJECT,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_owned_workspace(ghost.clone())
+    .router();
+
+    let refused = send(
+        &operator,
+        Method::POST,
+        &rotate_path(&ghost),
+        Some(fixture.token.as_str()),
+        "",
+    )
+    .await;
+
+    let status = refused.status();
+    let refused = json_body(refused).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(
+        refused.get("error_code").and_then(Value::as_str),
+        Some("UZ-AUTH-001")
+    );
+    fixture.cleanup().await;
+}
+
 async fn exercise(fixture: &Fixture) {
     fixture.seed().await;
     let operator = Fleet::live(

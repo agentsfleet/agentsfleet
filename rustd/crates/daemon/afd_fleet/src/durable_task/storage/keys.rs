@@ -118,10 +118,8 @@ impl CheckpointKeys {
     #[must_use]
     pub fn new(database: afd_db::Db, vault: Vault, cipher: CheckpointCipher) -> Self {
         if cipher == CheckpointCipher::Plain {
-            tracing::warn!(
-                event = EVENT_PLAIN,
-                "checkpoints are stored without encryption"
-            );
+            let event = EVENT_PLAIN;
+            tracing::warn!(event, "checkpoints are stored without encryption");
         }
         Self {
             database,

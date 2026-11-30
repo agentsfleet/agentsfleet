@@ -128,6 +128,26 @@ impl Fixture {
         .expect("the fleet's turns")
     }
 
+    /// A person of an account of their own, who is no member of this
+    /// fixture's workspace, by the subject they sign in as.
+    pub(super) async fn stranger(&mut self) -> Uuid7 {
+        let (tenant, person) = (mint(), mint());
+        seed::stranger(self, &tenant, &person).await;
+        self.cleanup
+            .record("DELETE FROM identity.tenants WHERE id=$1", &tenant);
+        person
+    }
+
+    /// A second owner model whose chat completions carry no image, by its
+    /// reference.
+    pub(super) async fn chat_model(&mut self) -> Uuid7 {
+        let (catalogue, entry) = (mint(), mint());
+        seed::chat_model(self, &catalogue, &entry).await;
+        self.cleanup
+            .record("DELETE FROM model.platform_models WHERE id=$1", &catalogue);
+        entry
+    }
+
     fn arm_cleanup(&mut self) {
         self.cleanup.record_text(
             "DELETE FROM thread.replay_receipts WHERE scope LIKE $1",

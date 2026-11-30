@@ -54,3 +54,33 @@ async fn retrying_an_image_first_message_preserves_the_turn_and_refuses_differen
     assert_eq!(f.counts().await, (1, 1, 1));
     f.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn an_image_first_message_on_a_chat_model_is_refused_and_writes_nothing() {
+    let mut f = Fixture::create().await;
+    let chat = f.chat_model().await;
+    let named: String =
+        sqlx::query_scalar("SELECT model_name FROM model.tenant_models WHERE id=$1")
+            .bind(&chat)
+            .fetch_one(&mut *f.connection().await)
+            .await
+            .expect("the registered chat model");
+    let mut request = f.request(&mint());
+    request.model_ref = Some(chat.to_string());
+    request.images.push(MessageImage {
+        media_type: "image/png".to_owned(),
+        data: RED_PIXEL.to_owned(),
+    });
+
+    let refused = f
+        .creations
+        .create(f.access(), &valid(request), now())
+        .await
+        .expect_err("a chat model cannot receive the image");
+
+    assert_eq!(refused.code(), error_code::MESSAGE_IMAGE_UNSUPPORTED);
+    assert_eq!(refused.image_model(), Some(named.as_str()));
+    assert_eq!(f.counts().await, (0, 0, 0));
+    f.cleanup().await;
+}

@@ -202,3 +202,25 @@ async fn contained_link_chains_remain_publishable() -> Checked {
     files.finish().await;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn paths_that_descend_across_pages_never_replace_the_ready_head() -> Checked {
+    let files = Files::new().await?;
+    let pages = vec![vec![link("b", ".")], vec![link("a", ".")]];
+    let pending = Pending::new(&files, &pages).await?;
+    let mut digests = Vec::new();
+    for (number, (id, entries)) in pending.plan.page_ids.iter().zip(pages).enumerate() {
+        digests.push(
+            pending
+                .write(&files, id.clone(), u32::try_from(number)?, entries)
+                .await?,
+        );
+    }
+
+    incompatible(pending.commit(&files, &digests).await)?;
+
+    no_head(&files).await?;
+    files.finish().await;
+    Ok(())
+}

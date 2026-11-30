@@ -1,7 +1,7 @@
 //! Error projections preserve actionable meaning without exposing private context.
 #![expect(clippy::expect_used, reason = "fixture refusals fail the proof loudly")]
 
-use super::{Error, ErrorKind};
+use super::{Error, ErrorKind, detail};
 use af_core::error_code;
 use af_core::id::Uuid7;
 use std::error::Error as _;
@@ -30,6 +30,18 @@ fn lifecycle_errors_expose_only_bounded_codes_and_recovery_states() {
             ErrorKind::Model,
             error_code::FLEET_MODEL,
             Some("unavailable"),
+        ),
+        (
+            ErrorKind::Precondition,
+            error_code::FLEET_PRECONDITION,
+            None,
+        ),
+        (
+            ErrorKind::ImageModel {
+                model: "chat-only".to_owned(),
+            },
+            error_code::MESSAGE_IMAGE_UNSUPPORTED,
+            None,
         ),
     ] {
         let error = Error::from(kind);
@@ -92,4 +104,40 @@ fn credential_refusals_preserve_the_vault_code_and_original_cause() {
             .expect("credential cause")
             .is::<afd_credential::Error>()
     );
+}
+
+#[test]
+fn an_archived_fleet_answers_its_own_sentence_and_names_its_state() {
+    let error = Error::from(ErrorKind::Archived);
+    assert_eq!(
+        (error.code(), error.detail()),
+        (error_code::AGENTSFLEET_ARCHIVED, detail::ARCHIVED)
+    );
+    assert_eq!(error.current_state(), Some("archived"));
+    assert_eq!(error.etag(), None);
+    assert!(!error.is_datastore_unavailable());
+}
+
+#[test]
+fn only_a_refused_image_names_the_model_that_cannot_receive_it() {
+    let refused = Error::from(ErrorKind::ImageModel {
+        model: "chat-only".to_owned(),
+    });
+    assert_eq!(refused.image_model(), Some("chat-only"));
+    assert_eq!(Error::from(ErrorKind::Model).image_model(), None);
+    assert_eq!(Error::from(ErrorKind::Archived).image_model(), None);
+}
+
+#[test]
+fn a_trigger_refusal_keeps_the_code_and_sentence_its_own_crate_chose() {
+    let samples = afd_ingress::error::one_of_each_kind();
+    assert!(!samples.is_empty(), "the trigger store declares its kinds");
+    for (label, source) in samples {
+        let (code, sentence) = (source.code(), source.detail());
+        let error = Error::from(source);
+        assert_eq!(error.code(), code, "{label}");
+        assert_eq!(error.detail(), sentence, "{label}");
+        assert!(error.source().is_some(), "{label}");
+        assert_eq!(error.current_state(), None, "{label}");
+    }
 }

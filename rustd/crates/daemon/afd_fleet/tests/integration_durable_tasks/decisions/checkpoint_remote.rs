@@ -21,6 +21,7 @@ use super::{
 mod config;
 mod encryption;
 mod incremental;
+mod keys;
 mod reuse;
 mod signature;
 pub(super) use config::configured;

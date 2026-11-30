@@ -7,7 +7,7 @@ use super::fixture::Running;
 
 impl Running {
     /// The fencing token the fixture's run was issued at.
-    async fn fence(&self) -> u64 {
+    pub(super) async fn fence(&self) -> u64 {
         let fence: i64 = sqlx::query_scalar("SELECT fencing_token FROM thread.runs WHERE id = $1")
             .bind(&self.run)
             .fetch_one(

@@ -96,6 +96,61 @@ fn test_a_refused_write_hashes_only_what_reached_the_writer() {
     assert_eq!(digest, sha256(&TWO_BLOCK_MESSAGE[..12]));
 }
 
+/// Counts the flushes it is asked for, and refuses them when `refuses`.
+#[derive(Default)]
+struct Flushes {
+    asked: usize,
+    refuses: bool,
+}
+
+impl Write for Flushes {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.asked += 1;
+        if self.refuses {
+            return Err(io::Error::other("flush refused"));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn test_a_flush_reaches_the_inner_writer_and_hashes_nothing() {
+    let mut writer = Sha256Writer::new(Flushes::default());
+    writer.write_all(b"abc").unwrap();
+    writer.flush().unwrap();
+    writer.flush().unwrap();
+    let (digest, inner) = writer.finish();
+    assert_eq!(inner.asked, 2);
+    assert_eq!(hex::encode(digest), ABC);
+}
+
+#[test]
+fn test_a_refused_flush_is_the_inner_writers_error() {
+    let mut writer = Sha256Writer::new(Flushes {
+        asked: 0,
+        refuses: true,
+    });
+    let refused = writer.flush().unwrap_err();
+    assert_eq!(refused.to_string(), "flush refused");
+    assert_eq!(writer.finish().1.asked, 1);
+}
+
+#[test]
+fn test_a_hash_is_debug_printed_by_name_and_never_by_its_state() {
+    let mut hash = Sha256::new();
+    hash.update(b"abc");
+    assert_eq!(format!("{hash:?}"), "Sha256");
+    let writer = Sha256Writer::new(io::sink());
+    assert_eq!(
+        format!("{writer:?}"),
+        "Sha256Writer { inner: Sink, hash: Sha256 }"
+    );
+}
+
 #[test]
 fn test_constant_time_equality_answers_equality() {
     assert!(constant_time::eq(b"digest", b"digest"));

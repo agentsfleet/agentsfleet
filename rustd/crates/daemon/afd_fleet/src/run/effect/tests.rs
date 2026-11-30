@@ -53,3 +53,19 @@ fn a_replacement_runs_call_keys_as_the_dead_runs_and_no_other_does() {
     );
     assert_ne!(dead, member, "a path member is part of the call");
 }
+
+// Value: protects=a call whose body is not a JSON object is keyed by what it
+// says, so no fence is dropped from it and nothing is invented for it;
+// fails_when=the per-run fields are looked up in a body that has none, or an
+// unreadable body keys as an object; why_new=only object bodies had a case;
+// seam=the request body as the handler reads it.
+#[test]
+fn a_body_that_is_not_an_object_asks_exactly_what_it_says() {
+    assert_eq!(asked(br#"[1,"two"]"#, &[]), r#"[1,"two"]"#);
+    assert_eq!(asked(b"7", &["member"]), "7\nmember");
+    assert_eq!(
+        asked(b"not json", &[]),
+        "null",
+        "an unreadable body is null"
+    );
+}

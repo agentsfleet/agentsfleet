@@ -138,13 +138,10 @@ async fn wake(
     let version = row::counter(woken.resource_version, "resource version")?;
     tasks.publish_changed(scope, id, version).await;
     continuation.confirm(tasks).await;
-    tracing::info!(
-        event = "dt_transition",
-        durable_task_id = id.as_str(),
-        generation = woken.generation,
-        state = DurableTaskState::Ready.as_str(),
-        reason = "check_result"
-    );
+    let (event, reason) = ("dt_transition", "check_result");
+    let (durable_task_id, generation) = (id.as_str(), woken.generation);
+    let state = DurableTaskState::Ready.as_str();
+    tracing::info!(event, durable_task_id, generation, state, reason);
     Ok(true)
 }
 
@@ -174,7 +171,8 @@ async fn transition(
         return Ok(None);
     }
     if !locked.can_resume {
-        tracing::info!(event = "dt_check_wake_exhausted", durable_task_id = %id);
+        let (event, durable_task_id) = ("dt_check_wake_exhausted", id.as_str());
+        tracing::info!(event, durable_task_id);
         return Ok(None);
     }
     sqlx::query_as(include_str!("sql/wake.sql"))

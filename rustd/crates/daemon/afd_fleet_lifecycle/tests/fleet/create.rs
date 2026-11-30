@@ -108,6 +108,101 @@ async fn a_repeated_create_answers_the_same_fleet() {
     f.cleanup().await;
 }
 
+/// The receipt a create files for its operation, as the table stores it.
+#[derive(sqlx::FromRow)]
+struct Receipt {
+    scope: String,
+    operation_id: Uuid7,
+    request_digest: String,
+    resource_id: Uuid7,
+}
+
+// Value: protects=a create that loses the race to file its operation's receipt
+// answers the winner's fleet and its turn and writes nothing of its own;
+// fails_when=the loser writes a second fleet, or is answered an error;
+// seam=`Creations::create` over live Postgres, the winner's receipt filed by a
+// sibling transaction that commits only while the loser waits on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn a_create_that_loses_the_receipt_race_answers_the_winners_fleet() {
+    let f = Fixture::create().await;
+    let request = Arc::new(valid(f.request(&mint())));
+    let winner = f
+        .creations
+        .create(f.access(), &request, super::fixture::now())
+        .await
+        .expect("the winner's create");
+    let filed: Receipt = sqlx::query_as(
+        "DELETE FROM thread.replay_receipts WHERE scope LIKE $1 \
+         RETURNING scope, operation_id, request_digest, resource_id",
+    )
+    .bind(format!("{}:%", f.workspace))
+    .fetch_one(&mut *f.connection().await)
+    .await
+    .expect("the winner filed one receipt");
+
+    let mut connection = f.connection().await;
+    let mut sibling = sqlx::Connection::begin(&mut *connection)
+        .await
+        .expect("the sibling's transaction");
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *sibling)
+        .await
+        .expect("the sibling's backend");
+    sqlx::query(
+        "INSERT INTO thread.replay_receipts (scope, operation_id, request_digest, resource_id, created_at) \
+         VALUES ($1, $2, $3, $4, now())",
+    )
+    .bind(&filed.scope)
+    .bind(&filed.operation_id)
+    .bind(&filed.request_digest)
+    .bind(&filed.resource_id)
+    .execute(&mut *sibling)
+    .await
+    .expect("the receipt is filed, uncommitted");
+    let loser = tokio::spawn({
+        let (creations, request) = (f.creations.clone(), Arc::clone(&request));
+        let (workspace, subject) = (f.workspace.clone(), f.owner.to_string());
+        async move {
+            let access = afd_fleet_lifecycle::Access {
+                workspace: &workspace,
+                subject: &subject,
+            };
+            creations
+                .create(access, &request, super::fixture::now())
+                .await
+        }
+    });
+    let mut waited = false;
+    for _ in 0..400 {
+        waited = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(pid)
+        .fetch_one(&mut *f.connection().await)
+        .await
+        .expect("the activity view");
+        if waited {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(waited, "the loser never waited on the held receipt");
+    sibling.commit().await.expect("the receipt is committed");
+    drop(connection);
+
+    let answered = loser
+        .await
+        .expect("the loser's task")
+        .expect("the loser is answered the winner's fleet");
+
+    assert!(answered.replayed);
+    assert_eq!(answered.fleet.id, winner.fleet.id);
+    assert_eq!(answered.turn_id, winner.turn_id);
+    assert_eq!(f.counts().await, (1, 1, 1));
+    f.cleanup().await;
+}
+
 // Value: protects=an operation names one request: the same key with other
 // text is refused and writes nothing; fails_when=the replay digest drops the
 // message; seam=`Creations::create` over live Postgres.
@@ -284,5 +379,62 @@ async fn a_derived_name_another_fleet_holds_is_derived_once_more() {
     assert_eq!(created.fleet.name, derived(now, second));
     assert_eq!(refused.code(), error_code::AGENTSFLEET_NAME_EXISTS);
     assert_eq!(f.counts().await, (2, 2, 2));
+    f.cleanup().await;
+}
+
+// Value: protects=a person outside the workspace's account, who belongs to
+// nobody else's fleets either, is refused every verb as one who cannot reach
+// the workspace, and writes nothing; fails_when=a stranger's create, read or
+// patch is taken because a user row exists for them; why_new=the membership
+// refusal of a person of another account had no case; seam=`Creations::{create,
+// read, patch}` over live Postgres.
+#[tokio::test]
+#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn a_person_outside_the_workspaces_account_is_refused_every_verb() {
+    let mut f = Fixture::create().await;
+    let stranger = f.stranger().await;
+    let outsider = afd_fleet_lifecycle::Access {
+        workspace: &f.workspace,
+        subject: stranger.as_str(),
+    };
+    let owned = f
+        .creations
+        .create(
+            f.access(),
+            &valid(f.request(&mint())),
+            super::fixture::now(),
+        )
+        .await
+        .expect("the owner's fleet")
+        .fleet;
+
+    let created = f
+        .creations
+        .create(outsider, &valid(f.request(&mint())), super::fixture::now())
+        .await
+        .expect_err("a stranger cannot make a fleet here");
+    let read = f
+        .creations
+        .read(outsider, &owned.id)
+        .await
+        .expect_err("a stranger cannot read the owner's fleet");
+    let patched = f
+        .creations
+        .patch(
+            outsider,
+            &owned.id,
+            Some(&owned.etag),
+            &valid(afd_api_wire::fleet::PatchFleetRequest {
+                name: Some("renamed-by-a-stranger".to_owned()),
+                ..super::fixture::patch()
+            }),
+        )
+        .await
+        .expect_err("a stranger cannot change the owner's fleet");
+
+    for refused in [created, read, patched] {
+        assert_eq!(refused.code(), error_code::AUTH_FORBIDDEN);
+    }
+    assert_eq!(f.counts().await, (1, 1, 1));
     f.cleanup().await;
 }

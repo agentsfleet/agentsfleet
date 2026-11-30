@@ -252,10 +252,10 @@ const REFUSED: &[(&str, &str)] = &[
 fn each_unsafe_value_refuses_startup_naming_its_key() -> Checked {
     for &(text, key) in REFUSED {
         let (file, environment) = (written(text)?, MapEnv::default());
-        let refused = configured(&file, &environment)
-            .err()
-            .ok_or_else(|| format!("{text:?} was accepted"))?;
-        let details = std::iter::successors(Some(&*refused), |cause| cause.source())
+        let outcome = configured(&file, &environment);
+        assert!(outcome.is_err(), "{text:?} was accepted");
+        let first = outcome.as_ref().err().map(|refused| &**refused);
+        let details = std::iter::successors(first, |cause| cause.source())
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n");
