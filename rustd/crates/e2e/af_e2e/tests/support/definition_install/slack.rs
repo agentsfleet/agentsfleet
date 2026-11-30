@@ -135,7 +135,6 @@ async fn seed(scene: &Scenario, admin: &Uuid7, team: &str) {
         .await
         .expect("the app workspace seeds");
     InstallSeed::new(Provider::Slack.id(), team, &scene.workspace)
-        .scopes(&["app_mentions:read"])
         .at(scene.seeded_at)
         .insert(&mut *connection)
         .await

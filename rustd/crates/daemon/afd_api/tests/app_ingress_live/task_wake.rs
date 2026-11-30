@@ -115,7 +115,6 @@ async fn waiting_on(fixture: &Fixture, head: &str) -> Uuid7 {
         .bind(&item)
         .bind(target.to_string())
         .bind(DurableTaskState::Waiting.as_str())
-        .bind(mint_id())
         .bind(head)
         .execute(&mut *transaction)
         .await
@@ -152,11 +151,10 @@ async fn wait_again(fixture: &Fixture, task: &Uuid7) {
     let mut connection = fixture.database.acquire().await.expect("re-arm connection");
     sqlx::query(
         "UPDATE fleet.durable_tasks SET status = $2, wait_sequence = wait_sequence + 1, \
-         wait_owner_run_id = $3, wait_cancelled_at = NULL WHERE id = $1",
+         wait_cancelled_at = NULL WHERE id = $1",
     )
     .bind(task)
     .bind(DurableTaskState::Waiting.as_str())
-    .bind(mint_id())
     .execute(&mut *connection)
     .await
     .expect("the wait re-arms");

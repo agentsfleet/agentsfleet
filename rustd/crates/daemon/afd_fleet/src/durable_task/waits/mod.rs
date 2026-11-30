@@ -14,13 +14,11 @@ pub(in crate::durable_task) use wake::{on_check, on_recheck};
 pub(in crate::durable_task) async fn arm(
     connection: &mut PgConnection,
     task: &Uuid7,
-    run: &Uuid7,
     target: &BoundPr,
     dependency: &Snapshot,
 ) -> Result<()> {
     let generation: i64 = sqlx::query_scalar(include_str!("sql/arm.sql"))
         .bind(task)
-        .bind(run)
         .bind(&target.head)
         .bind(Json(&dependency.checks))
         .fetch_one(connection)

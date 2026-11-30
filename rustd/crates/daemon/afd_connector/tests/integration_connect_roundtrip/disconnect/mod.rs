@@ -94,7 +94,6 @@ pub(super) fn grant(account: &str) -> Grant {
         handle,
         install: Some(Install {
             external_account_id: account.to_owned(),
-            scopes: Vec::new(),
             claim: InstallClaim::Repoint,
         }),
     }

@@ -80,8 +80,8 @@ async fn seed_install(fixtures: &Fixtures, workspace: &Uuid7, installation: &str
         .expect("a pooled connection");
     sqlx::query(
         "INSERT INTO connector.installs
-           (id, provider, external_account_id, workspace_id, scopes, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, '{}', now(), now())",
+           (id, provider, external_account_id, workspace_id, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, now(), now())",
     )
     .bind(mint_id())
     .bind(CONNECTOR_GITHUB)

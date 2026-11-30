@@ -112,15 +112,14 @@ impl<'a> GrantSeed<'a> {
     }
 }
 
-/// One outside account's install, mapped to a workspace. No scopes, and
-/// stamped by the database's `now()`, unless the suite says so.
+/// One outside account's install, mapped to a workspace, stamped by the
+/// database's `now()` unless the suite says so.
 #[derive(Debug, Clone, Copy)]
 #[must_use = "a seed writes nothing until `insert` runs"]
 pub struct InstallSeed<'a> {
     provider: &'a str,
     external_account_id: &'a str,
     workspace_id: &'a Uuid7,
-    scopes: &'a [&'a str],
     created_at: Option<Timestamp>,
 }
 
@@ -135,15 +134,8 @@ impl<'a> InstallSeed<'a> {
             provider,
             external_account_id,
             workspace_id,
-            scopes: &[],
             created_at: None,
         }
-    }
-
-    /// The scopes the install was granted.
-    pub const fn scopes(mut self, scopes: &'a [&'a str]) -> Self {
-        self.scopes = scopes;
-        self
     }
 
     /// Stamps both `created_at` and `updated_at` with `instant`.
@@ -164,7 +156,6 @@ impl<'a> InstallSeed<'a> {
             .bind(self.provider)
             .bind(self.external_account_id)
             .bind(self.workspace_id)
-            .bind(self.scopes)
             .bind(self.created_at.map(Timestamp::to_sqlx))
             .execute(executor)
             .await

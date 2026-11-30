@@ -5,11 +5,11 @@ INSERT INTO fleet.durable_tasks
    effect_cursor, confirmed_effect_watermark, max_model_nanos, used_model_nanos,
    max_running_nanos, used_running_nanos, max_runs, used_runs, max_publications,
    used_publications, max_decision_calls, used_decision_calls, expires_at,
-   created_at, updated_at, wait_sequence, wait_owner_run_id, wait_expected_head,
+   created_at, updated_at, wait_sequence, wait_expected_head,
    wait_checks, wait_updated_at)
 SELECT $1, f.id, f.workspace_id, f.tenant_id, $3,
        'Fix the failing pull request', 'Make the pull request checks pass.', '[]'::jsonb,
        repeat('b', 64), $4::jsonb, $5, 1, 1, 0, 0, 0, 0, 0,
        5000000000, 0, 7200000000000, 0, 12, 1, 8, 1, 128, 1, now() + interval '7 days',
-       now(), now(), 1, $6, $7, '[]'::jsonb, now()
+       now(), now(), 1, $6, '[]'::jsonb, now()
 FROM fleet.fleets f WHERE f.id = $2

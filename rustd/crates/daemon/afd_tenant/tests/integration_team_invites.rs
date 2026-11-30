@@ -91,9 +91,9 @@ async fn should_treat_invite_as_closed_everywhere_once_past_expiry() {
         .await
         .expect("a fresh invite supersedes the closed one");
     assert_eq!(
-        fixture.stamps(&invite).await,
-        ("expired".to_owned(), true),
-        "the fresh invite retired the lapsed one as expired"
+        fixture.resolution(&invite).await,
+        (true, None),
+        "the fresh invite retired the lapsed one, accepted by nobody"
     );
     fixture.cleanup().await;
 }
@@ -122,7 +122,7 @@ async fn should_list_only_open_invites_when_revoked_or_accepted() {
         .revoke_invitation(&tenant, &invite)
         .await
         .expect("the revoke lands");
-    assert_eq!(fixture.stamps(&invite).await, ("revoked".to_owned(), true));
+    assert_eq!(fixture.resolution(&invite).await, (true, None));
     let waiting = fixture.waiting_for(&fixture.carol.email).await;
     assert!(
         !waiting.iter().any(|row| row.id == invite),
@@ -168,8 +168,8 @@ async fn should_refuse_revoking_an_invite_its_invitee_joined_through() {
     assert_eq!(refused.code(), error_code::INVITE_CONFLICT);
     assert_eq!(refused.invite_conflict(), Some(InviteConflict::Member));
     assert_eq!(
-        fixture.stamps(&invite).await,
-        ("accepted".to_owned(), true),
+        fixture.resolution(&invite).await,
+        (true, Some(fixture.carol.user.clone())),
         "the refused revoke changed nothing"
     );
     assert_eq!(fixture.memberships_in_johns(&fixture.carol).await, 1);
@@ -210,7 +210,10 @@ async fn should_answer_quietly_when_another_account_revokes_an_accepted_invite()
         .revoke_invitation(&stranger, &invite)
         .await
         .expect("a revoke of nothing of yours is quiet, accepted or not");
-    assert_eq!(fixture.stamps(&invite).await, ("accepted".to_owned(), true));
+    assert_eq!(
+        fixture.resolution(&invite).await,
+        (true, Some(fixture.carol.user.clone()))
+    );
     assert_eq!(fixture.memberships_in_johns(&fixture.carol).await, 1);
     fixture.cleanup().await;
 }
@@ -236,8 +239,8 @@ async fn should_roll_back_the_join_when_a_workspace_row_cannot_be_read() {
     assert_eq!(refused.code(), error_code::INTERNAL_DB_QUERY);
     assert_eq!(fixture.memberships_in_johns(&fixture.carol).await, 0);
     assert_eq!(
-        fixture.stamps(&invite).await,
-        ("pending".to_owned(), false),
+        fixture.resolution(&invite).await,
+        (false, None),
         "still open"
     );
 

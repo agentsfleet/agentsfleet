@@ -51,14 +51,14 @@ async fn accept_against_revoke(fixture: &Fixture, round: usize) {
         fixture.team.revoke_invitation(&tenant, &invite),
     );
     let joined = fixture.memberships_in_johns(&fixture.carol).await;
-    let (status, resolved) = fixture.stamps(&invite).await;
+    let (closed, joined_as) = fixture.resolution(&invite).await;
     assert!(
-        resolved && (status == "accepted" || status == "revoked"),
-        "round {round}: an invite resolves once, accepted or revoked: {status}"
+        closed,
+        "round {round}: an invite resolves once, accepted or revoked"
     );
     assert_eq!(
-        joined == 1,
-        status == "accepted",
+        joined_as,
+        (joined == 1).then(|| fixture.carol.user.clone()),
         "round {round}: a membership only from an accepted invite"
     );
     let revoke_refused = revoked.err().map(|refusal| refusal.invite_conflict());

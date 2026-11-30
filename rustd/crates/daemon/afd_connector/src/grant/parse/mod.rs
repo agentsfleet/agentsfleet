@@ -73,8 +73,6 @@ pub struct Install {
     /// The provider's own id for the account — Slack's `team.id`, GitHub's
     /// installation id.
     pub external_account_id: String,
-    /// What the install actually granted, which may be less than was asked.
-    pub scopes: Vec<String>,
     /// What landing this row does to one another workspace already holds.
     pub claim: InstallClaim,
 }
@@ -112,15 +110,10 @@ pub struct Grant {
 
 /// Slack's `oauth.v2.access` answer, as a handle and an install row.
 ///
-/// `delimiter` is the provider's, taken from [`crate::registry::Oauth2Flow`]
-/// rather than spelled here. The answer's delimiter is a SECOND fact beside the
-/// request's, and hard-coding it is the mistake this crate exists partly to
-/// avoid — see that field's own note.
-///
 /// `None` for `{"ok":false}` and for any answer missing a field the handle
 /// cannot be built without — see the module note on why 200 is not enough.
 #[must_use]
-pub fn slack(body: &Value, delimiter: char) -> Option<Grant> {
+pub fn slack(body: &Value) -> Option<Grant> {
     if body.get(WIRE_OK)?.as_bool() != Some(true) {
         return None;
     }
@@ -154,14 +147,6 @@ pub fn slack(body: &Value, delimiter: char) -> Option<Grant> {
         handle,
         install: Some(Install {
             external_account_id: team_id.to_owned(),
-            // Split here rather than stored as the vendor's comma-joined
-            // string: the column is a `text[]`, and a reader splitting it back
-            // out would be the second place the delimiter is known.
-            scopes: scope
-                .split(delimiter)
-                .filter(|granted| !granted.is_empty())
-                .map(Into::into)
-                .collect(),
             claim: InstallClaim::Repoint,
         }),
     })

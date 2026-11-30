@@ -31,7 +31,5 @@ CREATE UNIQUE INDEX uq_checkpoint_pins_durable_task_live ON runner.checkpoint_pi
     WHERE released_at IS NULL AND durable_task_generation IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoint_pins_operation ON runner.checkpoint_pins
     (checkpoint_id, owner_run_id, kind, operation_id);
-CREATE INDEX idx_checkpoint_pins_expiry ON runner.checkpoint_pins (expires_at, id)
-    WHERE released_at IS NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoint_pins TO api_runtime;

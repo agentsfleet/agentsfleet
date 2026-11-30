@@ -30,12 +30,12 @@ const PENDING_INDEX: &str = "uq_invites_tenant_id_email_pending";
 /// How long a hand-inserted invite stays open.
 const OPEN_FOR: Duration = Duration::from_secs(3_600);
 
-/// `(status, resolved_at, accepted_by_user_id)` as stored, the stamp as text
-/// for exactness.
-async fn resolution(fixture: &Fixture, invite: &Uuid7) -> (String, Option<String>, Option<Uuid7>) {
+/// `(resolved_at, accepted_by_user_id)` as stored, the stamp as text for
+/// exactness.
+async fn resolution(fixture: &Fixture, invite: &Uuid7) -> (Option<String>, Option<Uuid7>) {
     let mut connection = fixture.database.acquire().await.expect("a connection");
     sqlx::query_as(
-        "SELECT status, resolved_at::text, accepted_by_user_id
+        "SELECT resolved_at::text, accepted_by_user_id
            FROM identity.invites WHERE id = $1",
     )
     .bind(invite)
@@ -54,7 +54,6 @@ async fn insert_pending(fixture: &Fixture, address: &str) -> Result<Uuid7, sqlx:
         .bind(&fixture.john.tenant)
         .bind(email.as_str())
         .bind("member")
-        .bind("pending")
         .bind(&fixture.john.user)
         .bind(OPEN_FOR)
         .execute(&mut *connection)
@@ -78,9 +77,8 @@ async fn test_resolution_happens_once_for_an_accepted_invite() {
         .await
         .expect("Carol joins");
     let first = resolution(&fixture, &invite).await;
-    assert_eq!(first.0, "accepted");
-    assert!(first.1.is_some(), "an accept stamps resolved_at");
-    assert_eq!(first.2.as_ref(), Some(&fixture.carol.user));
+    assert!(first.0.is_some(), "an accept stamps resolved_at");
+    assert_eq!(first.1.as_ref(), Some(&fixture.carol.user));
 
     let again = fixture
         .team
@@ -93,7 +91,6 @@ async fn test_resolution_happens_once_for_an_accepted_invite() {
     let accepted = sqlx::query(MARK_ACCEPTED)
         .bind(&invite)
         .bind(&fixture.bob.user)
-        .bind("accepted")
         .execute(&mut *connection)
         .await
         .expect("the guarded accept runs");
@@ -105,7 +102,6 @@ async fn test_resolution_happens_once_for_an_accepted_invite() {
     let revoked = sqlx::query(REVOKE_INVITE)
         .bind(&fixture.john.tenant)
         .bind(&invite)
-        .bind("revoked")
         .execute(&mut *connection)
         .await
         .expect("the guarded revoke runs");
@@ -160,6 +156,6 @@ async fn a_second_pending_invite_for_one_address_is_refused_by_the_index() {
     assert_eq!(third.code(), error_code::INVITE_CONFLICT);
     assert_eq!(third.invite_conflict(), Some(InviteConflict::Invited));
     let pending = resolution(&fixture, &second).await;
-    assert_eq!(pending, ("pending".to_owned(), None, None));
+    assert_eq!(pending, (None, None));
     fixture.cleanup().await;
 }

@@ -215,7 +215,7 @@ These tables hold tenant, workspace, fleet and run ids with no foreign key.
 - **Fleet purge.** Goes: thread, turns, items, gates, deliveries, schedules, triggers, grants, channels, memory, active runs, task rows and checkpoints.
   Stays: usage lines, settled runs, retry receipts, decision and effect receipts, and repository bases.
   Unreferenced objects enter storage collection; remote purges stay tracked.
-- **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and identity keys.
+- **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
   Stays: usage lines, task and effect receipts, retry receipts, checkpoint purges.
 - **Tenant (account erasure).** Goes: workspaces as above, users, wallet, tenant models, invites, API keys, and runners with their history.
   Stays: usage lines and daily rows; runs, naming no runner.

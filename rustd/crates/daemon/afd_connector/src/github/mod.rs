@@ -201,7 +201,6 @@ pub fn grant(installation: &Installation, connected_at: Timestamp) -> Grant {
         handle,
         install: Some(Install {
             external_account_id: installation.id.clone(),
-            scopes: Vec::new(),
             claim: InstallClaim::Exclusive,
         }),
     }

@@ -95,7 +95,6 @@ CREATE INDEX idx_checkpoints_fleet_id ON runner.checkpoints (fleet_id);
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_turn_id_generation_ready ON runner.checkpoints (turn_id, generation) WHERE ready_at IS NOT NULL;
-CREATE INDEX idx_checkpoints_expires_at_id_unready ON runner.checkpoints (expires_at, id) WHERE ready_at IS NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoints TO api_runtime;
 

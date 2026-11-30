@@ -181,9 +181,9 @@ describe("hosted task checkpoints", () => {
   });
 
   test("cleanup names exact objects from this job and refuses malformed IDs and different buckets", () => {
-    const row = {workspace_id: Bun.randomUUIDv7(), identity_id: Bun.randomUUIDv7(), object_id: Bun.randomUUIDv7(),
+    const row = {workspace_id: Bun.randomUUIDv7(), object_id: Bun.randomUUIDv7(),
       bucket_reference: createHash("sha256").update(`${storage.endpoint}/${storage.bucket}`).digest("hex")};
-    expect(checkpointKeys([row], storage)).toEqual([`workspaces/${row.workspace_id}/repositories/${row.identity_id}/objects/${row.object_id}`]);
+    expect(checkpointKeys([row], storage)).toEqual([`workspaces/${row.workspace_id}/objects/${row.object_id}`]);
     expect(checkpointKeys([], storage)).toEqual([]);
     expect(() => checkpointKeys([{...row, object_id: "../"}], storage)).toThrow();
     expect(() => checkpointKeys([row, {...row, bucket_reference: "another"}], storage)).toThrow(/another bucket/);

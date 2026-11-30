@@ -65,10 +65,10 @@ async fn seed(database: &Db, prefix: &str) {
                   'plan-' || g, now() FROM n \
          ) \
          INSERT INTO identity.invites \
-           (id, tenant_id, email, role, status, invited_by_user_id, expires_at, \
+           (id, tenant_id, email, role, invited_by_user_id, expires_at, \
             email_attempt_count, created_at, updated_at) \
          SELECT (stem || '000000000005')::uuid, (stem || '000000000001')::uuid, \
-                'guest-' || $1 || '-' || g || '@plan.test', $3, 'pending', \
+                'guest-' || $1 || '-' || g || '@plan.test', $3, \
                 (stem || '000000000002')::uuid, now() + interval '1 day', 0, now(), now() \
          FROM n",
     )

@@ -4,10 +4,10 @@
 //! `email` is lowercased before it is bound, so every comparison here is plain
 //! equality and the partial indexes in `afd_db/schema/20261108120600_identity_invites.sql`
 //! serve it. An invite is pending while `resolved_at` is NULL; the statement
-//! that resolves it stamps `resolved_at` and binds which way it went into
-//! `status`, and each is guarded on `resolved_at IS NULL`, so an invite
-//! resolves once. Each statement adds its own expiry comparison, since a
-//! revoke reaches an expired invite and a list does not.
+//! that resolves it stamps `resolved_at`, and each is guarded on
+//! `resolved_at IS NULL`, so an invite resolves once. Each statement adds its
+//! own expiry comparison, since a revoke reaches an expired invite and a list
+//! does not.
 
 /// Whether an address already belongs to the account: a member, or a user
 /// whose own account it is.
@@ -33,7 +33,7 @@ pub const LOCK_PENDING_FOR_EMAIL: &str = include_str!("invite/lock_pending_for_e
 /// Retires an expired pending invite for the address, so a new one can be
 /// issued under the one-pending-invite index.
 ///
-/// `$1` tenant · `$2` address · `$3` the expired status's spelling. Expired
+/// `$1` tenant · `$2` address. Expired
 /// but unresolved invites stay pending as far as that index can tell, since its
 /// predicate cannot read the clock; this is what lets them go. It runs after
 /// [`LOCK_PENDING_FOR_EMAIL`] in the same transaction, so the rows are already
@@ -42,9 +42,8 @@ pub const RETIRE_EXPIRED_PENDING: &str = include_str!("invite/retire_expired_pen
 
 /// One invite, answering the deadline and the creation stamp it wrote.
 ///
-/// `$1` id · `$2` tenant · `$3` address · `$4` role · `$5` the pending status's
-/// spelling · `$6` inviter · `$7` how long it stays acceptable, an exact
-/// interval. `uq_invites_tenant_id_email_pending` refuses a second pending
+/// `$1` id · `$2` tenant · `$3` address · `$4` role · `$5` inviter · `$6` how
+/// long it stays acceptable, an exact interval. `uq_invites_tenant_id_email_pending` refuses a second pending
 /// invite for the same address.
 pub const INSERT_INVITE: &str = include_str!("invite/insert_invite.sql");
 
@@ -56,7 +55,7 @@ pub const SELECT_TENANT_PENDING: &str = include_str!("invite/select_tenant_pendi
 
 /// Revokes one pending invite.
 ///
-/// `$1` tenant · `$2` invite · `$3` the revoked status's spelling. Scoped by
+/// `$1` tenant · `$2` invite. Scoped by
 /// tenant in the statement, so an owner cannot revoke another account's invite
 /// by guessing its id. No row means it was already resolved or never this
 /// account's; [`SELECT_JOINED_THROUGH_INVITE`] tells the accepted one apart.
@@ -101,7 +100,7 @@ pub const SELECT_MEMBERSHIP_EXISTS: &str = include_str!("invite/select_membershi
 
 /// Stamps an invite accepted, once.
 ///
-/// `$1` invite · `$2` user · `$3` the accepted status's spelling.
+/// `$1` invite · `$2` user.
 pub const MARK_ACCEPTED: &str = include_str!("invite/mark_accepted.sql");
 
 /// The workspaces an account holds, oldest first: what an accept opened.
