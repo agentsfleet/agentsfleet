@@ -54,12 +54,12 @@ fi
 query_result="$(
   obs_get_query \
     "/api/datasources/proxy/uid/$OBS_PROMETHEUS_UID/api/v1/query" \
-    "agentsfleet_api_in_flight_requests"
+    "agentsfleet_worker_running"
 )"
 if ! jq -e \
   '.status == "success" and (.data.result | length > 0)' \
   <<<"$query_result" >/dev/null; then
-  echo "ERROR: Prometheus does not scrape agentsfleet_api_in_flight_requests" >&2
+  echo "ERROR: Prometheus does not scrape agentsfleet_worker_running" >&2
   exit 1
 fi
 
