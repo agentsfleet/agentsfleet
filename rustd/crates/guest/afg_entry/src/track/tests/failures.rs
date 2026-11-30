@@ -43,7 +43,7 @@ fn a_queue_that_cannot_be_read_loses_the_record_and_says_why() {
 
 /// A link that leads nowhere names no handle; a file system that cannot name
 /// its files by handle is refused with its reason; and a handle is opened by
-/// user 0 alone, or found stale once its file is gone.
+/// user 0 alone, or found gone once its file is: stale, or nameless.
 #[test]
 fn a_handle_is_none_for_a_link_that_leads_nowhere_and_refused_where_a_file_system_cannot_name_files()
  {
@@ -62,9 +62,13 @@ fn a_handle_is_none_for_a_link_that_leads_nowhere_and_refused_where_a_file_syste
     if rustix::process::geteuid().is_root() {
         assert!(opened.unwrap().is_some(), "a file that is there is opened");
         fs::remove_file(&file).unwrap();
+        // The kernel answers ESTALE only once the inode has left its cache;
+        // until then it opens an inode with no name left, which `resolve`
+        // reads as gone too.
+        let gone = handle.open(disk.as_fd()).unwrap();
         assert!(
-            handle.open(disk.as_fd()).unwrap().is_none(),
-            "one that is gone is stale"
+            gone.is_none_or(|opened| File::from(opened).metadata().unwrap().nlink() == 0),
+            "one that is gone is stale, or an inode with no name left"
         );
     } else {
         assert_eq!(

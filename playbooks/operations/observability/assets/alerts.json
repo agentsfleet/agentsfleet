@@ -6,7 +6,7 @@
     "for": "0s",
     "noDataState": "Alerting",
     "execErrState": "Alerting",
-    "expr": "absent_over_time(agentsfleet_api_in_flight_requests[3m])",
+    "expr": "absent_over_time(agentsfleet_worker_running[3m])",
     "summary": "The daemon's OTLP metrics exporter has stopped delivering runtime series; this store-side absence check is deliberately independent of the exporter it watches.",
     "panelId": 1,
     "dashboardSuffix": "-api-db"

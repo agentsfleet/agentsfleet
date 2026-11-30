@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
-product_version: 0.75.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -32,7 +32,8 @@ Start no new deployment here.
    ```
 
    The three commands end with `PASS: IP allowlisting apply completed for dev`, `PASS: observability apply completed for dev` and `PASS: observability verify completed for dev`.
-   It needs no Human dashboard confirmation; PlanetScale is the only provider, and its API reports its own restrictions.
+   The allowlist apply needs no Human dashboard confirmation, because PlanetScale's API reports its own restrictions.
+   The observability apply is a separate provider write to Grafana, gated by `ALLOW_OBSERVABILITY_WRITES=1`.
 3. Complete every live-acceptance section the provider registration playbooks left open.
 
 ## Verify it works

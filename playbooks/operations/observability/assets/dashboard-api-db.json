@@ -225,14 +225,14 @@
       },
       "targets": [
         {
-          "expr": "sum(agentsfleet_api_in_flight_requests)",
+          "expr": "max(agentsfleet_worker_running)",
           "legendFormat": "in flight",
           "refId": "A"
         }
       ],
-      "title": "Active requests",
+      "title": "Daemon reporting",
       "type": "stat",
-      "description": "Requests currently held by the daemon."
+      "description": "1 while the daemon process is alive and its metrics exporter delivers; the exporter-dead alert watches this series."
     },
     {
       "id": 113,
