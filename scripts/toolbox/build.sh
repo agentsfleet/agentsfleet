@@ -134,7 +134,7 @@ capture_inventory() {
     "$audit/all-packages.json" >"$root/var/lib/dpkg/packages.json"
   tar -C "$root/var/lib/dpkg" --exclude=info/format --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
     --owner=0 --group=0 --numeric-owner -cf "$audit/metadata.tar" status info packages.json
-  [ "$(stat -c %s "$audit/metadata.tar")" -le 4194304 ]
+  [ "$(stat -c %s "$audit/metadata.tar")" -le 6291456 ]
   gzip -n -9 "$audit/metadata.tar"
   file_sha256 "$audit/metadata.tar.gz" >"$root/etc/toolbox-inventory.sha256"
   chmod 0644 "$root/etc/toolbox-inventory.sha256"
@@ -239,7 +239,7 @@ write_release() {
     '{arch:$arch,length:$length,sha256:$sha256,erofs_features:($features|split(" ")|map(select(length>0))),
       runner_versions:($versions|split(",")),packages:$packages[0],package_metadata:$metadata,
       vendored:$vendored[0],snapshot:$snapshot,archives:($archives|split("\n")|map(select(length>0))),builder:$builder[0]}' >"$work/release.json"
-  [ "$(stat -c %s "$work/release.json")" -le 1048576 ]
+  [ "$(stat -c %s "$work/release.json")" -le 2097152 ]
 }
 
 main() (

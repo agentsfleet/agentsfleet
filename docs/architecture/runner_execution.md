@@ -417,13 +417,13 @@ A turn that moves to another runner restores its files from a [checkpoint](check
 
 ### Toolbox
 
-The toolbox is a minimal Debian root file system with git, Python 3, ripgrep, jq, curl, uv and Bun. [The manifest](../../scripts/toolbox/manifest.txt) names every package. Each Debian package is the newest its pinned snapshot serves, and the toolbox holds no C compiler.
+The toolbox is a Debian root file system with git, Python 3, ripgrep, jq, curl, uv, Bun and Chromium Headless Shell. Each Debian package is the newest its pinned snapshot serves. [Toolbox manifest](../../scripts/toolbox/manifest.txt)
 
-Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, no Perl and no Go.
+Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, Perl, Go or C compiler.
 
 `make toolbox-image` builds it with mmdebstrap from the manifest's pinned Debian snapshots. It ships as a read-only Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds of one release record are byte-identical. The amd64 build refuses an image above 159,999,999 bytes, under 160 MB (Indy, Nov 27, 2026). The kernel lane's `test_toolbox_image_fits_its_size_cap` holds it to the same number.
+Two builds of one release record must be byte-identical. The amd64 build refuses an image above 425,000,000 bytes, the Chromium toolbox budget Indy approved on Nov 30, 2026. The kernel lane's `test_toolbox_image_fits_its_size_cap` checks the same limit.
 
 The Continuous Integration (CI) host scans the image with Syft and Grype, and a fixable Critical finding blocks signing. The tool cosign then signs the release manifest, and the runner checks that signature offline.
 

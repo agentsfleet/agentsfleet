@@ -18,7 +18,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Status:** IN_PROGRESS
 
-**Progress:** 26 of 30 dimensions complete. The image message, model refusal, API bounds, dashboard and command-line paths passed. The hosted Messages model identified the attached image's colour. Dimensions 3.4 and 5.2–5.4 await M259_001's Firecracker spike on merged M258. [Implementation PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [Hosted image evidence](https://github.com/agentsfleet/agentsfleet/actions/runs/46129180070/artifacts/15257104912)
+**Progress:** 26 of 30 dimensions complete. The image message, model refusal, API bounds, dashboard and command-line paths passed. The hosted Messages model identified the attached image's colour. [Implementation PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [Hosted image evidence](https://github.com/agentsfleet/agentsfleet/actions/runs/46129180070/artifacts/15257104912)
+
+Dimensions 3.4 and 5.2–5.4 await browser capability wiring after the merged guest trials. [M259_001 Discovery](M259_001_P1_API_CLI_DOCS_INFRA_OBS_UI_ANY_MODEL_SEARCHES_READS_AND_BROWSES.md#discovery-consult-log)
 
 **Priority:** P1, every run is told about tools it may not hold, and a webhook body reads as the person's own message
 
