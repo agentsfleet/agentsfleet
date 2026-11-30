@@ -84,7 +84,6 @@ async fn the_assignment_and_the_read_name_one_key(endpoint: Option<&str>) {
 // keeps; why_new=the cache trusts two statements to agree; seam=none;
 // no_claim=a key replaced between the assignment and the read.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_assignment_witnesses_are_the_platform_reads() {
     the_assignment_and_the_read_name_one_key(None).await;
 }
@@ -94,7 +93,6 @@ async fn the_assignment_witnesses_are_the_platform_reads() {
 // endpoint is part of what a cached resolution answers for; seam=none;
 // no_claim=an endpoint the route would refuse.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_assignment_witnesses_are_the_platform_reads_with_a_pinned_endpoint() {
     the_assignment_and_the_read_name_one_key(Some(SAVED_BASE_URL)).await;
 }

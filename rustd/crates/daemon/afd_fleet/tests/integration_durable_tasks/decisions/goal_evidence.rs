@@ -131,7 +131,6 @@ fn muddled(result: &mut DecisionResult) {
 // reserve, receipt and report-preparation verbs over live Postgres;
 // no_claim=settlement after a prepared report.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_completion_is_prepared_by_its_statements_alone() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -176,7 +175,6 @@ async fn a_completion_is_prepared_by_its_statements_alone() {
 // seam=the production reserve, receipt and report-preparation verbs over live
 // Postgres; no_claim=the continuation turn the settlement queues.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_continuation_the_goal_decision_supports_is_prepared() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -205,7 +203,6 @@ async fn a_continuation_the_goal_decision_supports_is_prepared() {
 // decision's next action; seam=the production reserve, receipt and
 // report-preparation verbs over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_wait_the_goal_decision_does_not_name_is_ambiguous() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;

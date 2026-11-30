@@ -186,7 +186,6 @@ fn limited(fixture: &Decisions<'_>, task_base: u64, task_increment: u64) -> Dura
 // declared plan to registration; seam=the production plan, registration and
 // commit over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_save_over_either_ceiling_is_refused_and_told_once_then_resumed() {
     exercise(ceilings).await;
 }
@@ -248,7 +247,6 @@ async fn ceilings(case: &Case) {
 // declares its whole catalog, and was refused and left the task Blocked;
 // seam=the production plan and registration over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_save_naming_a_large_unchanged_workspace_is_not_refused() {
     exercise(unchanged).await;
 }

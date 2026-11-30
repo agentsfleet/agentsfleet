@@ -11,8 +11,8 @@
 #[path = "support/turns_lane.rs"]
 mod support;
 
-// No datastore: a source scan over the workspace, so it carries no `#[ignore]`
-// and runs in the unit lane (`docs/architecture/testing.md`, filename rule).
+// A module named `integration_*` needs a datastore and runs in the integration
+// lane; the rest run in the unit lane (`docs/architecture/testing.md`, name rule).
 #[path = "counters_refused.rs"]
 mod counters_refused;
 
@@ -27,6 +27,7 @@ mod integration_fleet_steer;
 #[path = "integration_intake_cost.rs"]
 mod integration_intake_cost;
 mod integration_list_plans;
+mod integration_queued;
 #[path = "integration_steer.rs"]
 mod integration_steer;
 #[path = "integration_steer_disposition.rs"]
@@ -41,7 +42,6 @@ mod integration_steer_replay;
 mod integration_steer_retry;
 #[path = "integration_turn_history.rs"]
 mod integration_turn_history;
-mod queued;
 
 #[path = "error_surface.rs"]
 mod error_surface;

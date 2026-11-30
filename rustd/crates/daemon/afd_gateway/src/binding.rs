@@ -210,87 +210,95 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    #[ignore = "needs live datastores: make test-integration-rustd"]
-    async fn a_bound_connection_attaches_only_its_own_secondary_kinds() -> TestResult {
-        let lane = afd_db::test_util::TestDatabase::shared();
-        let database = lane.open(afd_db::config::DbRole::Api, &[]).await;
-        let owner = lane.open(afd_db::config::DbRole::Migrator, &[]).await;
-        let runners =
-            afd_runner::Runners::new(database.clone(), af_crypto::entropy::Entropy::new());
-        let enrolled = runners
-            .register(&registration(), "fixture:platform-operator", clock::now())
-            .await?;
-        let runner = enrolled.runner_id.clone();
-        let authority = crate::connection::opening::allowed(
-            runners
-                .acquire_connection(&runner, enrolled.token.digest().clone(), None, clock::now())
-                .await?,
-        )?;
-        let connection = authority.connection().as_str().to_owned();
-        let principal = afd_auth::principal::Runner::new(runner.clone(), false);
-        let (attachments, _attached) = tokio::sync::mpsc::channel(3);
-        let context = context(&CancellationToken::new());
-        context.bind(Binding {
-            runner: principal.clone(),
-            authority: authority.clone(),
-            attachments: attachments.clone(),
-        })?;
-        assert_eq!(
-            format!("{context:?}"),
-            "ConnectionContext { transport: H2, bound: true, .. }"
-        );
-        let rebound = context
-            .bind(Binding {
+    mod integration_binding {
+        use super::*;
+
+        #[tokio::test]
+        async fn a_bound_connection_attaches_only_its_own_secondary_kinds() -> TestResult {
+            let lane = afd_db::test_util::TestDatabase::shared();
+            let database = lane.open(afd_db::config::DbRole::Api, &[]).await;
+            let owner = lane.open(afd_db::config::DbRole::Migrator, &[]).await;
+            let runners =
+                afd_runner::Runners::new(database.clone(), af_crypto::entropy::Entropy::new());
+            let enrolled = runners
+                .register(&registration(), "fixture:platform-operator", clock::now())
+                .await?;
+            let runner = enrolled.runner_id.clone();
+            let authority = crate::connection::opening::allowed(
+                runners
+                    .acquire_connection(
+                        &runner,
+                        enrolled.token.digest().clone(),
+                        None,
+                        clock::now(),
+                    )
+                    .await?,
+            )?;
+            let connection = authority.connection().as_str().to_owned();
+            let principal = afd_auth::principal::Runner::new(runner.clone(), false);
+            let (attachments, _attached) = tokio::sync::mpsc::channel(3);
+            let context = context(&CancellationToken::new());
+            context.bind(Binding {
                 runner: principal.clone(),
-                authority,
-                attachments,
-            })
-            .err();
-        assert!(
-            rebound
-                .as_ref()
-                .is_some_and(|error| matches!(error.kind(), ErrorKind::Binding)),
-            "{rebound:?}"
-        );
-        let credentials = context.credentials(&secondary("work", &connection)?);
-        assert!(
-            matches!(&credentials, Ok(ConnectionCredentials::Bound { runner: bound, kind })
+                authority: authority.clone(),
+                attachments: attachments.clone(),
+            })?;
+            assert_eq!(
+                format!("{context:?}"),
+                "ConnectionContext { transport: H2, bound: true, .. }"
+            );
+            let rebound = context
+                .bind(Binding {
+                    runner: principal.clone(),
+                    authority,
+                    attachments,
+                })
+                .err();
+            assert!(
+                rebound
+                    .as_ref()
+                    .is_some_and(|error| matches!(error.kind(), ErrorKind::Binding)),
+                "{rebound:?}"
+            );
+            let credentials = context.credentials(&secondary("work", &connection)?);
+            assert!(
+                matches!(&credentials, Ok(ConnectionCredentials::Bound { runner: bound, kind })
                 if *bound == principal
                     && kind.kind() == StreamKind::Work
                     && kind.session().as_str() == connection),
-            "a bound secondary kind was refused"
-        );
-        let forbidden = (403, error_code::AUTH_FORBIDDEN.as_str().into());
-        let foreign = Uuid7::parse("019f0000-0000-7000-8000-00000000f00d")?;
-        assert_eq!(
-            problem(
-                context
-                    .credentials(&secondary("reports", foreign.as_str())?)
-                    .err()
-            )
-            .await?,
-            forbidden,
-            "another connection's identifier"
-        );
-        let mut control = secondary("control", &connection)?;
-        control.insert(
-            http::header::AUTHORIZATION,
-            HeaderValue::from_static("Bearer agt_r_fixture"),
-        );
-        assert_eq!(
-            problem(context.credentials(&control).err()).await?,
-            forbidden,
-            "a second control on a bound connection"
-        );
-        sqlx::query("DELETE FROM runner.runners WHERE id = $1")
-            .bind(&runner)
-            .execute(&mut *owner.acquire().await?)
-            .await?;
-        database.close().await;
-        owner.close().await;
-        lane.cleanup().await;
-        Ok(())
+                "a bound secondary kind was refused"
+            );
+            let forbidden = (403, error_code::AUTH_FORBIDDEN.as_str().into());
+            let foreign = Uuid7::parse("019f0000-0000-7000-8000-00000000f00d")?;
+            assert_eq!(
+                problem(
+                    context
+                        .credentials(&secondary("reports", foreign.as_str())?)
+                        .err()
+                )
+                .await?,
+                forbidden,
+                "another connection's identifier"
+            );
+            let mut control = secondary("control", &connection)?;
+            control.insert(
+                http::header::AUTHORIZATION,
+                HeaderValue::from_static("Bearer agt_r_fixture"),
+            );
+            assert_eq!(
+                problem(context.credentials(&control).err()).await?,
+                forbidden,
+                "a second control on a bound connection"
+            );
+            sqlx::query("DELETE FROM runner.runners WHERE id = $1")
+                .bind(&runner)
+                .execute(&mut *owner.acquire().await?)
+                .await?;
+            database.close().await;
+            owner.close().await;
+            lane.cleanup().await;
+            Ok(())
+        }
     }
 
     fn registration() -> af_wire::runner::RegisterRequest<'static> {

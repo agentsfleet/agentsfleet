@@ -67,7 +67,6 @@ FROM (VALUES
 ";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn runner_run_history_pages_filters_and_scopes_cursors() {
     let fixtures = Fixtures::create().await;
     fixtures.seed().await;

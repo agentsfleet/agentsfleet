@@ -26,7 +26,6 @@ const RESTORE_DELIVERY: &str = "DROP TRIGGER refuse_delivery ON thread.turns; \
 // an open row or counted event behind; why_new=success misses SQL faults;
 // seam=none; no_claim=every failure ordinal.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_failed_delivery_stamp_rolls_back_the_whole_assignment_then_assigns_once() {
     let fixtures = Fixtures::create_isolated().await;
     let (fleet, workspace, _, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -84,7 +83,6 @@ async fn a_failed_delivery_stamp_rolls_back_the_whole_assignment_then_assigns_on
 // blocks the event foreign key; why_new=serial delivery misses producer locks;
 // seam=none; no_claim=every possible deadlock cycle.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn first_delivery_finishes_while_a_producer_holds_the_fleet_budget_lock() {
     let fixtures = Fixtures::create_isolated().await;
     let (fleet, workspace, _, [runner]) = seeded_parts::<1>(&fixtures).await;

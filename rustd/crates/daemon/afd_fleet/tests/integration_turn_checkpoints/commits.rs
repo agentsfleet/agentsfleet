@@ -28,7 +28,6 @@ fn other_manifest() -> String {
 // why_new=the changed replay had no case; seam=the production Commit replayed
 // over live Postgres with another manifest digest.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_committed_generation_replays_only_its_own_manifest() -> Checked {
     let files = Files::new().await?;
     let (pending, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;
@@ -59,7 +58,6 @@ async fn a_committed_generation_replays_only_its_own_manifest() -> Checked {
 // why_new=the non-empty manifest had no case; seam=the production Commit over
 // live Postgres, then the correct Commit of the same capture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_api_only_capture_commits_only_the_empty_manifest() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -91,7 +89,6 @@ async fn an_api_only_capture_commits_only_the_empty_manifest() -> Checked {
 // mismatched file manifest had no case; seam=the production Commit of a written
 // one-page capture with another manifest digest.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_file_manifest_must_digest_its_pages() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::new(&files, &[Vec::new()]).await?;
@@ -121,7 +118,6 @@ async fn a_file_manifest_must_digest_its_pages() -> Checked {
 // why_new=the swapped root had no case; seam=the production Commit with a valid
 // root whose history differs from the one begun.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_must_carry_the_root_its_capture_began_with() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -157,7 +153,6 @@ async fn a_commit_must_carry_the_root_its_capture_began_with() -> Checked {
 // requiring writer custody; why_new=a reader-pin commit had no case; seam=the
 // production Commit naming a reader pin the production Read granted.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reader_pin_cannot_commit() -> Checked {
     let files = Files::new().await?;
     let (pending, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;
@@ -185,7 +180,6 @@ async fn a_reader_pin_cannot_commit() -> Checked {
 // oversized root had no case; seam=the production Begin and Commit of a root at
 // the root's own byte bound, leaving no room for the read envelope.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_root_too_large_to_read_back_is_a_limit() -> Checked {
     let files = Files::new().await?;
     let base_root = root(&files.case, TurnWorkspace::ApiOnly);
@@ -244,7 +238,6 @@ async fn a_root_too_large_to_read_back_is_a_limit() -> Checked {
 // had no case; seam=the production Read and Adopt after the next generation
 // replaced the one first read.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn only_the_current_head_is_read_or_adopted() -> Checked {
     let files = Files::new().await?;
     let (_, first) = committed(&files, TurnWorkspace::ApiOnly, None).await?;

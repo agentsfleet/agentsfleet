@@ -7,7 +7,7 @@
 //! EARLIER. Read by the clock, the load would take the superseded token,
 //! find it below the live sequence, and refuse the runner that holds the fleet.
 //!
-//! Marked `#[ignore]` so only `make test-integration-rustd` runs it.
+//! Named `integration_*` so only `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -37,7 +37,6 @@ FROM thread.runs WHERE id = $1 \
 RETURNING fencing_token";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_load_trusts_the_higher_token_over_the_clock() {
     let run = held().await;
     let fleet_id = run.fleet.clone();

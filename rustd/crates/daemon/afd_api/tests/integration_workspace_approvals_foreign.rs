@@ -18,7 +18,6 @@ const OWNER_SUBJECT: &str = "user_live_approval_owner";
 const FOREIGN_SUBJECT: &str = "user_live_approval_foreign";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_member_of_another_workspace_cannot_answer_a_gate() {
     let owner = Fixture::create_as(OWNER_SUBJECT).await;
     owner.seed().await;

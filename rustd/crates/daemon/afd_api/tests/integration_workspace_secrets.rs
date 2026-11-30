@@ -25,7 +25,6 @@ const SECRET: &str = "anthropic-live";
 const KEY_SUBJECT: &str = "user_live_checkpoint_key";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn secrets_and_onboarding_round_trip_through_http() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -79,7 +78,6 @@ async fn refused_as_reserved(router: &axum::Router, method: Method, uri: &str, t
 // it: a create before the row exists plants nothing, and a create, replace or
 // delete after it leaves the stored bytes as they were.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_checkpoint_secret_is_listed_and_refuses_a_tenant_write() {
     let fixture = Fixture::signed_in_as(KEY_SUBJECT, "checkpoint-key-live@example.test").await;
     fixture.seed().await;

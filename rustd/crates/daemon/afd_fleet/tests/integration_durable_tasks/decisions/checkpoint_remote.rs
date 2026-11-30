@@ -28,7 +28,6 @@ pub(super) use config::configured;
 use encryption::encrypt;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn checkpoint_real_sdk_binds_create_only_ciphertext_and_restore_custody() {
     exercise(roundtrip).await;
 }

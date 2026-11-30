@@ -16,7 +16,7 @@
 //! answers `503` — and that refusal is precisely the evidence the request
 //! REACHED the store. Ordering, cursor arithmetic, the `LIKE` predicate, a
 //! rendered row and the `404` an absent event earns all need a statement that
-//! ran, and live in the `#[ignore]`d lane `make test-integration-rustd` runs.
+//! ran, and live in the integration lane `make test-integration` runs.
 //!
 //! An EMPTY path segment is absent for another reason: it reaches no handler —
 //! axum answers a bare 404 for a trailing one — so the empty-`turn_id` guard

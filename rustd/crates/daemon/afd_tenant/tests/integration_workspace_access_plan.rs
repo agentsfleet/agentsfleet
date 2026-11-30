@@ -212,7 +212,6 @@ impl Seeded {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_access_check_plans_as_index_probes() {
     let seeded = Seeded::open().await;
     let probe = Probe {
@@ -227,7 +226,6 @@ async fn test_access_check_plans_as_index_probes() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_team_reads_plan_as_index_probes() {
     let seeded = Seeded::open().await;
     let owner = format!("'{ROLE_OWNER}'");

@@ -64,7 +64,6 @@ async fn insert_pending(fixture: &Fixture, address: &str) -> Result<Uuid7, sqlx:
 /// An accepted invite keeps its first resolution: another accept is refused,
 /// and the guarded accept and revoke statements touch no row.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_resolution_happens_once_for_an_accepted_invite() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -123,7 +122,6 @@ async fn test_resolution_happens_once_for_an_accepted_invite() {
 /// A second pending invite for one address is refused by the partial unique
 /// index; once the first resolves, the index admits a new one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_second_pending_invite_for_one_address_is_refused_by_the_index() {
     let fixture = Fixture::create().await;
     let first = fixture

@@ -14,7 +14,6 @@ use crate::{seed, support::Fixtures};
 // as a fault, or every refused issue logs again; seam=the issue's profile read
 // over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_unreadable_decision_profile_refuses_the_issue_without_a_fault() {
     let fixtures = Fixtures::create_isolated().await;
     let model = DecisionModelFixture::create(&fixtures.database)

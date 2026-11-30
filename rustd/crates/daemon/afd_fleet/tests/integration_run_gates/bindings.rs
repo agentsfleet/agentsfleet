@@ -36,7 +36,6 @@ use afd_fleet::run::AssignRequest;
 use afd_gate::policy::repair;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_write_binding_it_cannot_enforce_ends_the_event() {
     // The egress build cannot lock its rules to two repositories, so it refuses
     // the binding outright. The event must END: the config cannot be enforced,
@@ -84,7 +83,6 @@ async fn test_a_write_binding_it_cannot_enforce_ends_the_event() {
 /// binding as above, entered through the assignment's own selection so the clock is the
 /// one the gateway passes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_refused_delivery_marks_the_issue_stage_and_none_after_it() {
     crate::support::install_subscriber();
     let fixtures = Fixtures::create().await;
@@ -129,7 +127,6 @@ async fn test_a_refused_delivery_marks_the_issue_stage_and_none_after_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_approved_write_binding_locks_its_egress_to_that_gates_branch() {
     // The mirror of the refusal above, and the half that makes the pair a test
     // rather than a coincidence: the branch is derived from the EVENT's
@@ -173,7 +170,6 @@ async fn test_an_approved_write_binding_locks_its_egress_to_that_gates_branch() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_read_binding_is_delivered_without_asking_for_an_approval() {
     // A read reach needs no branch, so it must be delivered with no approval
     // seeded at all — the same fixture the first case refuses, differing in

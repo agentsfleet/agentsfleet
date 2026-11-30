@@ -27,7 +27,6 @@ const LAPSED: Duration = Duration::from_millis(1);
 /// to the account that issued it, so John's invite stays listed and Carol can
 /// still accept it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_leave_invite_pending_when_another_account_revokes_it() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -63,7 +62,6 @@ async fn should_leave_invite_pending_when_another_account_revokes_it() {
 /// (`expired_revoked_and_someone_elses_are_one_answer`): a live clock cannot
 /// be stopped on it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_treat_invite_as_closed_everywhere_once_past_expiry() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -101,7 +99,6 @@ async fn should_treat_invite_as_closed_everywhere_once_past_expiry() {
 /// The invitee's waiting list matches their address in any case and drops an
 /// invite once it is revoked; the owner's list drops it once it is accepted.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_list_only_open_invites_when_revoked_or_accepted() {
     let fixture = Fixture::create().await;
     let tenant = fixture.john.tenant.clone();
@@ -146,7 +143,6 @@ async fn should_list_only_open_invites_when_revoked_or_accepted() {
 /// member rather than that she was kept out, and the invite stays accepted.
 /// Once she has left, revoking the spent invite is quiet again.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_revoking_an_invite_its_invitee_joined_through() {
     let fixture = Fixture::create().await;
     let tenant = fixture.john.tenant.clone();
@@ -191,7 +187,6 @@ async fn should_refuse_revoking_an_invite_its_invitee_joined_through() {
 /// nothing: its revoke answers as a revoke of nothing does, and John's invite
 /// and Carol's membership are untouched.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_answer_quietly_when_another_account_revokes_an_accepted_invite() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -222,7 +217,6 @@ async fn should_answer_quietly_when_another_account_revokes_an_accepted_invite()
 /// commits: Carol is not left a member whose every accept answers 500, the
 /// invite stays open, and once the row is gone the same accept lands.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_roll_back_the_join_when_a_workspace_row_cannot_be_read() {
     let fixture = Fixture::create().await;
     let invite = fixture

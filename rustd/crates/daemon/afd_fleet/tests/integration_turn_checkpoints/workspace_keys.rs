@@ -24,7 +24,6 @@ const FIRST_SAVES: usize = 100;
 // workspace's frame carries this key; seam=TurnCheckpoints::execute over live
 // Postgres and the S3 fixture, the run reassigned to a second runner.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_restore_on_another_runner_opens_chunks_under_the_workspace_key() -> Checked {
     let mut files = Files::new().await?;
     let workspace = files.case.acquired.workspace_id.clone();
@@ -106,7 +105,6 @@ async fn first_saves(
 // seals under bytes it minted itself; seam=the save path's key read
 // (`CheckpointKeys::save_key`) over live Postgres, released from a barrier.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn concurrent_first_saves_create_one_checkpoint_secret() -> Checked {
     let case = Case::new().await?;
     let other = Case::new().await?;
@@ -201,7 +199,6 @@ async fn deleted_from_the_vault(files: &mut Files, capture: &Capture) -> Checked
 // seal; seam=CheckpointKeys::rotate and TurnCheckpoints::resume over live
 // Postgres and the S3 fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_rotated_or_lost_key_starts_the_run_from_its_message() -> Checked {
     let mut files = Files::new().await?;
     let workspace = files.case.acquired.workspace_id.clone();
@@ -241,7 +238,6 @@ async fn a_rotated_or_lost_key_starts_the_run_from_its_message() -> Checked {
 // deployment stops saying so at boot; seam=two `[checkpoint] cipher` settings
 // over one bucket, vault and schema.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_checkpoint_opens_under_the_cipher_that_sealed_it() -> Checked {
     let case = Case::new().await?;
     let capture = Capture::install();

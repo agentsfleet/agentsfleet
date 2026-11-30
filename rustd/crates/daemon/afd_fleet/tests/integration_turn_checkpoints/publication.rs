@@ -153,7 +153,6 @@ async fn release_and_refuse_replayed_read(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn api_only_publication_is_sealed_atomic_replayable_and_readable_without_file_storage()
 -> Checked {
     let case = Case::new().await?;

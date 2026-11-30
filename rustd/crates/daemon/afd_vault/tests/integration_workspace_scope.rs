@@ -29,7 +29,6 @@ const THEIRS: &str = r#"{"provider":"openai","api_key":"sk-theirs"}"#;
 const REPLACED: &str = r#"{"provider":"anthropic","api_key":"sk-rotated"}"#;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn the_vault_never_reads_another_workspaces_key() {
     let lane = Lane::create().await;
     let neighbour = lane.another_workspace().await;

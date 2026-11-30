@@ -156,6 +156,11 @@
       [
         "bash",
         "-c",
+        "command -v cargo-nextest >/dev/null || (cd rustd && cargo install cargo-nextest --locked --version 0.9.152)"
+      ],
+      [
+        "bash",
+        "-c",
         "want=\"$(jq -r .packageManager package.json)\"; want=\"${want#bun@}\"; [ \"$(bun --version 2>/dev/null)\" = \"$want\" ] || curl -fsSL https://bun.sh/install | bash -s \"bun-v$want\""
       ]
     ],

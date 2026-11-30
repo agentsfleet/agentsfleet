@@ -128,7 +128,7 @@ path = "tests/e2e_suite.rs"
 # A binary of its own: it owns the global tracer, and its verb spans leave
 # through the installed exporter.
 [[test]]
-name = "verb_span_export"
+name = "integration_verb_span_export"
 path = "tests/integration_verb_span_export.rs"
 
 # The layer rule, read from the manifests: no datastore, no subprocess, so it

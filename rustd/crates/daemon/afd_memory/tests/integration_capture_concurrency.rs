@@ -7,7 +7,6 @@ use sqlx::Connection as _;
 use std::time::Duration;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn concurrent_captures_serialize_one_fleet_and_leave_other_fleets_available() {
     let space = Workspace::create().await;
     let fleet = space.fleet("Code review", Grants::default()).await;

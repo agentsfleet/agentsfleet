@@ -23,7 +23,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replay_of_a_saved_call_answers_existing_when_funding_would_refuse() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -92,7 +91,6 @@ async fn overcharged(fixture: &Decisions<'_>) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reservation_issues_while_a_reader_holds_the_thread() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -124,7 +122,6 @@ async fn a_reservation_issues_while_a_reader_holds_the_thread() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_renewal_completes_during_a_reservation_storm() {
     exercise(async |case: &Case| {
         let mut fixture = Decisions::create(case).await;
@@ -172,7 +169,6 @@ async fn a_renewal_completes_during_a_reservation_storm() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_decision_reservation_runs_at_most_eighteen_statements() {
     exercise(async |case: &Case| {
         let owner = case.held.fixtures.open_with(DbRole::Migrator, &[]).await;

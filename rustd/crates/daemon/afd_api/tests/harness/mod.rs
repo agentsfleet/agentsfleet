@@ -32,9 +32,9 @@
 //! record what their suites assert on. Each carries test LOGIC no real store
 //! over a dead datastore could stand in for.
 //!
-//! A test that needs rows is an integration test, `#[ignore]`d and run by
-//! `make test-integration-rustd`. This harness is for everything BEFORE the
-//! first row is read.
+//! A test that needs rows is an integration test, named `integration_*` and run
+//! by `make test-integration`. This harness is for everything BEFORE the first
+//! row is read.
 #![allow(
     dead_code,
     unused_imports,

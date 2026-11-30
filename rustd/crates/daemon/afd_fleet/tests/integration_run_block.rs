@@ -7,9 +7,9 @@
 //! would run work a gate already denied, under a label nobody would go back
 //! and re-read.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -72,7 +72,6 @@ async fn received(fixtures: &Fixtures) -> afd_fleet::run::Acquired {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_refusal_ends_the_event_and_names_what_refused_it() {
     let fixtures = Fixtures::create().await;
     let acquired = received(&fixtures).await;
@@ -109,7 +108,6 @@ async fn test_a_refusal_ends_the_event_and_names_what_refused_it() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_terminal_row_is_never_reopened_by_a_second_refusal() {
     // The guard, and the reason it exists. A refused delivery whose
     // acknowledgement was lost comes back; without the `status = 'received'`
@@ -139,7 +137,6 @@ async fn test_a_terminal_row_is_never_reopened_by_a_second_refusal() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_refusal_with_no_instruction_stores_null_rather_than_empty() {
     // The row shape a consumer tests with `IS NULL`. An empty string would
     // pass every `IS NOT NULL` check and render as a blank instruction in the

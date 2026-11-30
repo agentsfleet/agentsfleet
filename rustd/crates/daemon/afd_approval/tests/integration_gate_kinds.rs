@@ -2,7 +2,7 @@
 //! denial, a Stop of a turn, and a fleet delete. A question and an access card each
 //! hang from the turn whose run waits on them.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -33,7 +33,6 @@ async fn deny(lane: &Lane, action: &af_core::id::Uuid7) -> Resolved {
 
 /// A denied question is closed and continues nothing: no answer reaches the run.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_denied_question_continues_nothing() {
     let lane = Lane::isolated().await;
     let question = lane.seed_question(Window::Open).await;
@@ -56,7 +55,6 @@ async fn a_denied_question_continues_nothing() {
 /// A Stop closes the question its turn asked and continues nothing; an access card
 /// another turn waits on stays pending.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_stop_closes_its_turns_question_and_leaves_another_turns_card_pending() {
     let lane = Lane::isolated().await;
     let asking = lane.queued_turn().await;
@@ -89,7 +87,6 @@ async fn a_stop_closes_its_turns_question_and_leaves_another_turns_card_pending(
 /// A fleet delete takes its access cards and questions with it, and a later answer
 /// finds no gate.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_fleet_delete_takes_its_cards_and_questions_with_it() {
     let lane = Lane::isolated().await;
     let card = lane.seed_gate(Window::Open).await;

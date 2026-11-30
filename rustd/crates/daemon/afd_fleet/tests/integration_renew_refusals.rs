@@ -1,7 +1,7 @@
 //! The refusals of a host's renewal frame: each refused run is answered on
 //! its own, and the log says why. Companion to `integration_renew_batch.rs`.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -19,7 +19,6 @@ use crate::rows::Row;
 // statement now; seam=none; no_claim=a malformed id, which the gateway refuses
 // before the batch.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn host_batch_answers_foreign_run_lost_alone() {
     let held = held().await;
     let sibling = held.hold_another().await;
@@ -46,7 +45,6 @@ async fn host_batch_answers_foreign_run_lost_alone() {
 // checked once per payer every third tick; seam=none; no_claim=the cadence
 // itself, which `funds_due`'s unit test proves.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_short_payer_stops_on_a_checking_tick_alone() {
     let held = held().await;
     let funded = held.hold_another().await;
@@ -79,7 +77,6 @@ async fn a_short_payer_stops_on_a_checking_tick_alone() {
 // anyway; why_new=the mark is read in the batch; seam=none; no_claim=the
 // mark's delivery, which its own suites prove.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn host_batch_refuses_cancel_marked_run() {
     let held = held().await;
     let sibling = held.hold_another().await;

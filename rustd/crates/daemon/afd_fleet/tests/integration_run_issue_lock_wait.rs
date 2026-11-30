@@ -7,7 +7,7 @@
 //! row and writes nothing, so Postgres does not re-check the insert's predicate
 //! after the wait and hide the clock read this guards.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -39,7 +39,6 @@ const CURSOR_STARTS_AFTER: &str = "SELECT last_metered_at >= date_trunc('millise
 FROM thread.runs WHERE id = $1";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_wait_for_the_thread_lock_is_not_billed_as_runtime() {
     let fixtures = Fixtures::create().await;
     let Seeded {

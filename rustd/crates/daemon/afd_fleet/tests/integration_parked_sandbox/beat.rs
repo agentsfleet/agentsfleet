@@ -29,7 +29,6 @@ async fn beats(fixtures: &Fixtures, runner: &Uuid7, request: &HeartbeatRequest<'
 /// Another runner's beat listing nothing clears that runner's own park and
 /// leaves this one's standing.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_beat_clears_only_its_own_runners_parks() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper, other]) = seeded_parts::<2>(&fixtures).await;
@@ -55,7 +54,6 @@ async fn test_a_beat_clears_only_its_own_runners_parks() {
 /// of the list still reconciles: a parked fleet it leaves out is cleared, and
 /// the dropped entry is not answered back.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_park_that_is_no_identifier_is_dropped_alone() {
     let fixtures = Fixtures::create().await;
     let (kept, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;
@@ -80,7 +78,6 @@ async fn test_a_park_that_is_no_identifier_is_dropped_alone() {
 /// park. A standing park blocks the fleet for every other runner, while a
 /// park cleared by mistake costs only a cold start.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_out_of_bounds_parks_list_parks_nothing() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
@@ -112,7 +109,6 @@ async fn test_an_out_of_bounds_parks_list_parks_nothing() {
 /// thread was written inside the last interval, so that beat leaves it alone;
 /// the next beat clears it if the list still leaves it out.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_park_reported_inside_the_beat_interval_survives_that_beat() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;
@@ -143,7 +139,6 @@ async fn test_a_park_reported_inside_the_beat_interval_survives_that_beat() {
 /// inside the interval, rather than leave the fleet bound to a stopping
 /// runner until it reads offline.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_closing_beat_clears_a_park_reported_inside_the_interval() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;

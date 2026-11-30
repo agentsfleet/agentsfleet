@@ -92,7 +92,6 @@ async fn runs_at(runs: &Runs, seeded: &Seeded<1>, now: Timestamp) -> Acquired {
 /// The keeper's fresh event resumes its live park, and counts as the
 /// keeper's assignment.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_the_keepers_assignment_counts_as_the_keepers() {
     let capture = Capture::install();
     let fixtures = Fixtures::create().await;
@@ -112,7 +111,6 @@ async fn test_the_keepers_assignment_counts_as_the_keepers() {
 /// Bounded for the module note's reason: the reassignments move the keeper
 /// series by fewer than their own number.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_the_keepers_reassignments_on_a_live_park_count_nothing() {
     let capture = Capture::install();
     let fixtures = Fixtures::create().await;
@@ -143,7 +141,6 @@ async fn test_the_keepers_reassignments_on_a_live_park_count_nothing() {
 /// The lapse is the keeper's: it fell silent while its park stood. A park
 /// past its own deadline is no park, and an assignment over it counts nothing.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_another_runners_assignment_after_a_lapse_counts_as_other_after_lapse() {
     let capture = Capture::install();
     let fixtures = Fixtures::create().await;
@@ -168,7 +165,6 @@ async fn test_another_runners_assignment_after_a_lapse_counts_as_other_after_lap
 /// rather than exact, for the reason the module note gives: the assignments made
 /// here move the counter by fewer than their own number.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_assignments_on_an_unparked_fleet_count_nothing() {
     let capture = Capture::install();
     let fixtures = Fixtures::create().await;

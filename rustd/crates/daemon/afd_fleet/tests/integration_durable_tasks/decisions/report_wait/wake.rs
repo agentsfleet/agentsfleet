@@ -48,7 +48,6 @@ impl Armed {
 // `DurableTaskLifecycle::wake_on_check` over live Postgres, a task armed by the
 // production report, a sibling transaction holding its row.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_delivered_check_wakes_a_waiting_task_unless_it_moved_or_spent_its_allowance() {
     exercise(async |case| Box::pin(waking(case)).await).await;
 }

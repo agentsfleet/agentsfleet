@@ -34,7 +34,6 @@ const WHOLE_ROW: &str = "SELECT to_jsonb(r)::text FROM runner.runners r WHERE r.
 const EVENT_COUNT: &str = "SELECT count(*)::text FROM runner.history WHERE runner_id = $1";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn operator_edits_labels_through_the_runner_patch() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

@@ -165,7 +165,6 @@ async fn wait_again(fixture: &Fixture, task: &Uuid7) {
 // fails_when=nothing wakes a waiting task when its checks finish;
 // seam=the signed App ingress over live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_failing_check_on_the_waited_head_wakes_the_task() {
     for event in [EVENT_WORKFLOW_RUN, EVENT_CHECK_RUN] {
         let fixture = Fixture::create().await;
@@ -192,7 +191,6 @@ async fn a_failing_check_on_the_waited_head_wakes_the_task() {
 // fails_when=any finished check in the repository wakes every waiting task;
 // seam=the signed App ingress over live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_check_on_another_head_wakes_nothing() {
     let fixture = Fixture::create().await;
     fixture.seed(Mapped::ToWorkspace).await;
@@ -218,7 +216,6 @@ async fn a_check_on_another_head_wakes_nothing() {
 // fails_when=a replay queues a second attempt; seam=the signed App ingress
 // over live Postgres, keyed by the delivery's replay key.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_replayed_check_delivery_wakes_the_task_once() {
     let fixture = Fixture::create().await;
     fixture.seed(Mapped::ToWorkspace).await;

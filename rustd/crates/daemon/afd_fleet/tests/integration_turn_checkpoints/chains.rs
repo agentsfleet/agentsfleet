@@ -140,7 +140,6 @@ fn id(resume: &TurnResume) -> Checked<Uuid7> {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_delta_names_only_the_head_and_commits_its_resolved_totals() -> Checked {
     let files = Files::new().await?;
     let (full, head) = chain(&files).await?;
@@ -161,7 +160,6 @@ async fn a_delta_names_only_the_head_and_commits_its_resolved_totals() -> Checke
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_restore_reads_the_chain_full_manifest_first() -> Checked {
     let files = Files::new().await?;
     let (full, middle) = chain(&files).await?;
@@ -210,7 +208,6 @@ async fn a_restore_reads_the_chain_full_manifest_first() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_ancestor_of_a_ready_delta_is_never_purged() -> Checked {
     let files = isolated().await?;
     let (full, head) = chain(&files).await?;
@@ -268,7 +265,6 @@ async fn an_ancestor_of_a_ready_delta_is_never_purged() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_chain_a_full_manifest_superseded_is_retired_newest_first() -> Checked {
     let files = Files::new().await?;
     let (full, middle) = chain(&files).await?;
@@ -314,7 +310,6 @@ async fn as_owner(files: &Files, statements: &[&'static str]) -> Checked {
 // case; seam=`maintain_checkpoints` over a database of its own whose checkpoint
 // table rejects every delete until the case lifts that.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_purge_the_database_refuses_is_deferred_and_taken_up_once_it_allows_it() -> Checked {
     let files = isolated().await?;
     let (_full, head) = chain(&files).await?;

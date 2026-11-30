@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-11-30
 product_version: 0.90.0
 executable: false
 ---
@@ -21,7 +21,7 @@ The repository makes four claims, and each is one `make` target.
 | integration | `make test-integration` | Postgres and NATS | `test-integration-rustd.yml`, which runs it as coverage shards |
 | version | `make check-version` | no | `lint.yml` |
 
-A package-scoped runner, such as `cargo test -p af_wire` or `bun run test` inside a package, proves that package and nothing more.
+A package-scoped runner, such as `cargo nextest run -p af_wire` or `bun run test` inside a package, proves that package and nothing more.
 It never satisfies a repository claim (TEST-LANE in the tests standard).
 
 ## Why it exists
@@ -51,8 +51,24 @@ Splitting lanes by what they need keeps the unit claim fast and free of Docker, 
 | `test-unit-rust-daemon-libs` | the `foundation/` and `protocol/` layers and the daemon libraries |
 
 `make test-integration` brings up Postgres and three NATS nodes (`ant`, `bee` and `elk`) with Docker compose, and resets the schemas per run (`make/test-infra.mk`).
-Every Rust test that needs a datastore is `#[ignore]`d, so only this lane runs it, bare or with `RUSTD_COVERAGE=1`.
+Every Rust test that needs a datastore is named `integration_*`, so only this lane runs it, bare or with `RUSTD_COVERAGE=1`.
 `KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
+
+The Rust lanes run through `cargo nextest`, installed with `mise use -g cargo:cargo-nextest@<version>` at the `CARGO_NEXTEST_VERSION` the `Makefile` pins.
+Each lane is a profile in `rustd/.config/nextest.toml` that selects tests by name.
+No test carries an `#[ignore]` for the datastore or host it needs.
+
+Nextest runs no doctests, so each unit shard also runs `cargo test --doc` over its packages.
+
+| Profile | Selects | Run by |
+|---|---|---|
+| `unit` | every test not named `integration_*` | `test-unit-rust-*`, and the guest crates' run as root |
+| `integration` | the `integration_*` tests that need neither the cluster alone nor a KVM host | `make test-integration` |
+| `exclusive` | `integration_bus_exclusive`, which stops a NATS node; one test at a time | `make test-integration`, as a second invocation |
+| `kvm` | the suites that start a runner in a microVM | `make test-integration-kvm` |
+| `drills` | `recovery_process`, which runs the runner as a process of its own; one drill at a time | `make test-integration-kvm`, as a second invocation |
+
+The coverage shards do not run nextest: see [Coverage](#coverage).
 
 `lint-rustd` runs the `scripts/rustd_coverage_test.py` self-test, `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo shear`.
 It ends with a standalone `cargo publish --dry-run` of `guffbolt-ai` and `guffbolt` (`make/quality.mk`).
@@ -68,16 +84,20 @@ The lane's host setup, a Firecracker spike and a host that already runs a runner
 Rust lanes `cd` into `rustd/` so Cargo reads `rust-toolchain.toml`; from the repository root it would use whatever compiler the shell has.
 The pre-push hook runs `lint-rustd` when a pushed path matches `*.rs` or `rustd/*` (`.githooks/pre-push`).
 
-### Test tiers by filename
+### Test tiers by name
 
-| File shape | Needs a live datastore | Lane | `#[ignore]` |
-|---|---|---|---|
-| `integration_<subject>.rs` | yes: Postgres, NATS or a booted daemon | `make test-integration` | on every test in the file |
-| `<subject>.rs` | no | `make test-unit-rust` | on nothing |
-| `*_suite.rs` | none of its own | the lane of what it declares | declares `#[path]` modules only |
+| Name | Needs a live datastore | Lane |
+|---|---|---|
+| a test binary `integration_<subject>`, or a module `integration_<subject>` | yes: Postgres, NATS or a booted daemon | `make test-integration` |
+| any other | no | `make test-unit-rust` |
+| `*_suite.rs` | none of its own | the lane of each module it declares |
 
-`#[ignore]` alone decides the lane; the filename lets a directory listing show which tests need a database.
-A live test missing its `#[ignore]` runs in the unit lane and fails as soon as Docker is closed.
+The test's name decides the lane, and a test carries no `#[ignore]` for a datastore or a host.
+A test is in the integration lane when its binary name or any segment of its path starts with `integration_`.
+A live test not named that way runs in the unit lane and fails as soon as Docker is closed.
+
+A suite file that mixes both tiers declares its live modules as `integration_<subject>`.
+A `src/` test that needs a datastore sits in a `mod integration_<subject>`.
 
 In a crate with `autotests = false`, a new `tests/*.rs` must be declared in that crate's `*_suite.rs`.
 An undeclared file compiles into no binary and fails nothing, and nothing but review catches it.
@@ -102,6 +122,13 @@ A concurrent sibling's rows give correct answers to the wrong question, so isola
 
 ISO-3 costs wall time, so prefer a private database or scoped labels where a test can use one.
 
+Nextest runs every test as a process of its own, so an in-process mutex or holder count orders nothing between tests.
+A test that boots a daemon, or seeds the platform default that every provider read takes as "the newest active default", runs alone.
+So does a hundred-caller race on one row, since the API role's two-second lock timeout lets other tests' load decide it.
+
+`rustd/.config/nextest.toml` lists those tests in one override with `threads-required = "num-test-threads"`, and a new test of that kind joins it.
+A counter that makes an identifier unique also restarts in every process, so the identifier carries the process id or a random part.
+
 ### Coverage
 
 | Language | Paths | Floor | Graded by |
@@ -110,11 +137,15 @@ ISO-3 costs wall time, so prefer a private database or scoped labels where a tes
 | TypeScript | `app`, `website`, `cli` | 100 percent, project and patch | Codecov, threshold 0 |
 
 The Rust lane measures the unit and live-datastore tiers together, in seven shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon`, `e2e` and `guffbolt`.
-`e2e` skips, by test name, the `af_e2e` suites that start a runner.
+`e2e` skips, by test name, the `af_e2e` suites that start a runner, because the kernel job runs them.
 
 A runner builds each sandbox as a Firecracker microVM, so those suites run in CI's kernel job (`make test-integration-kvm`, under `make test-coverage-kernel`). That job's host has root, `/dev/kvm`, the toolbox image and the guest kernel and initramfs.
 
-Each shard resets its lane, runs with `--include-ignored` and writes `rustd/lcov-<shard>.info`; CI runs them in parallel as `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`.
+Each shard resets its lane, runs its crates' tests under `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`.
+The shards run under libtest, not nextest: a process per test would write a coverage profile for every test.
+CI runs them in parallel as `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`.
+
+The `daemon` shard then runs `integration_bus_exclusive` alone, one test at a time.
 `make test-coverage-merge` merges the shards and the kernel lane's report, then grades the floor once over the union.
 
 A missing report, or one measured at another commit, fails the merge.

@@ -27,7 +27,6 @@ const OPERATOR: &str = "fixture:platform-operator";
 const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_operator_rotates_runner_token_once() {
     let fixtures = Fixtures::create().await;
     fixtures.seed_operator().await;

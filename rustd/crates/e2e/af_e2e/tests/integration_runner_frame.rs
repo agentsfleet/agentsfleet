@@ -8,8 +8,8 @@
 //! have sent it, under its own code, instead of handing a runner a frame the
 //! encoder refuses and letting the run lapse and be reassigned.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -62,7 +62,6 @@ async fn ended(crew: &Crew, turn: &Uuid7) -> Option<Failure> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_run_too_large_for_its_frame_fails_with_its_code() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

@@ -107,13 +107,12 @@ mod tests {
 
 #[cfg(all(test, feature = "test-util"))]
 #[expect(clippy::expect_used, reason = "real catalogue fixture")]
-mod sampling_tests {
+mod integration_sampling {
     use super::*;
     use afd_db::config::DbRole;
     use afd_db::test_util::{ModelSeed, TestDatabase, mint_id};
 
     #[tokio::test]
-    #[ignore = "needs live Postgres: make test-integration-rustd"]
     async fn snapshots_read_the_catalogue_and_clear_on_database_failure() {
         let lane = TestDatabase::shared();
         let db = lane.open(DbRole::Api, &[]).await;

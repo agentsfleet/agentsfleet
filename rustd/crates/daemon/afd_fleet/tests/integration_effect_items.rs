@@ -4,7 +4,7 @@
 //! that answer back and acts on nothing. A superseded holder is refused before any item is read, and a run
 //! that takes a dead run's turn over reads what that run finished.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -114,7 +114,6 @@ async fn items_of(held: &Held, run: &Uuid7) -> i64 {
 /// The same item sent twice, the second while the first is in flight and
 /// once more after it landed, posts once, and every answer is the first's.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_retried_message_for_one_item_posts_once() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -138,7 +137,6 @@ async fn a_retried_message_for_one_item_posts_once() {
 /// Two calls of one run are two items, and each posts, though they ask alike:
 /// a new call is a new write.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn two_calls_in_one_run_post_two_messages() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -160,7 +158,6 @@ async fn two_calls_in_one_run_post_two_messages() {
 /// run (`expire_prior_run.sql`), so it is no live run of its runner's:
 /// `UZ-RUN-006`.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_effect_from_a_superseded_fence_is_refused() {
     let held = held().await;
     held.fixtures
@@ -191,7 +188,6 @@ async fn an_effect_from_a_superseded_fence_is_refused() {
 /// Run 1 posts and dies; run 2, issued for the same turn, carries that post
 /// among the calls its recovery note lists.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_resumed_run_note_lists_the_dead_runs_posts() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -248,7 +244,6 @@ async fn a_resumed_run_note_lists_the_dead_runs_posts() {
 /// then dies before it reports. A third run still lists run 1's post: only
 /// settlement drops a dead run's items, so no takeover forgets an effect.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_second_takeover_still_lists_the_first_dead_runs_posts() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -308,7 +303,6 @@ async fn a_second_takeover_still_lists_the_first_dead_runs_posts() {
 /// item insert for that run: the insert's foreign-key check takes the run
 /// `FOR KEY SHARE`, which the renewal's `FOR NO KEY UPDATE` lets through.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_effect_item_insert_does_not_wait_on_a_renewal() {
     let held = held().await;
     let plane = held.fixtures.plane();

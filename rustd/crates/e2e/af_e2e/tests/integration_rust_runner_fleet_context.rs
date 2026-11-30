@@ -8,9 +8,9 @@
 //! reply. Each turn runs on a runner of its own, as `definition_run` runs one
 //! event.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite. The runner builds
-//! its sandboxes in Firecracker microVMs, so it runs on a KVM host: the CI
-//! kernel job (`make test-integration-kvm`).
+//! Named `integration_*` like the rest of the live-service suite. The runner
+//! builds its sandboxes in Firecracker microVMs, so it runs on a KVM host: the
+//! CI kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -138,7 +138,6 @@ async fn connection(scene: &Scenario) -> sqlx::pool::PoolConnection<sqlx::Postgr
 /// Note 12, after earlier notes compacted: its first request holds the saved
 /// summary, and none of the turns the summary replaced.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn the_next_fleet_turn_loads_the_saved_summary() {
     let mut supervisor = Supervisor::new();
     let scene = scenario_with(&mut supervisor, None, &[]).await;

@@ -128,7 +128,6 @@ async fn renew_while(
 // why_new=the fleet renewal's not-found arm had no case; seam=RunService::renew
 // over live Postgres, naming a run nobody issued.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_renewal_naming_no_run_of_this_runner_is_not_found() {
     let held = funded().await;
     let before = deadline(&held).await;
@@ -149,7 +148,6 @@ async fn a_renewal_naming_no_run_of_this_runner_is_not_found() {
 // pre-lock cancelled arm had no service-level case; seam=RunService::renew over
 // live Postgres, the run's cancel mark set.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_marked_runs_renewal_is_cancelled_and_its_request_lines_are_logged() {
     let held = funded().await;
     let run = &held.issued.run_id;
@@ -176,7 +174,6 @@ async fn a_marked_runs_renewal_is_cancelled_and_its_request_lines_are_logged() {
 // lost or extends; why_new=the service's cancelled verdict had no case;
 // seam=RunService::renew over live Postgres, the run row held while the mark is set.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_stop_committed_while_the_renewal_waits_is_answered_cancelled() {
     let held = funded().await;
     let before = deadline(&held).await;
@@ -206,7 +203,6 @@ async fn a_stop_committed_while_the_renewal_waits_is_answered_cancelled() {
 // no_claim=the reported request lines, which a fleet run's refusal prices from the
 // run row this removal took.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_run_removed_while_its_renewal_waits_is_lost() {
     let held = funded().await;
 
@@ -228,7 +224,6 @@ async fn a_run_removed_while_its_renewal_waits_is_lost() {
 // seam=RunService::renew over live Postgres, the post's two statements open
 // until a renewal queues behind it or every renewal answered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_known_request_is_billed_once_under_a_concurrent_tool_post() {
     let held = funded().await;
     held.fixtures.seed_model_rate(PROVIDER, MODEL).await;
@@ -299,7 +294,6 @@ async fn a_known_request_is_billed_once_under_a_concurrent_tool_post() {
 // Postgres, a run naming a task whose row is gone, a pass's two locks held by
 // hand.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_runs_known_request_and_a_metering_pass_both_commit() {
     let held = funded().await;
     let run = &held.issued.run_id;

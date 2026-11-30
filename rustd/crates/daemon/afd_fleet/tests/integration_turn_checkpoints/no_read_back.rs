@@ -27,7 +27,6 @@ const OBJECTS: &str = "/checkpoint-test/workspaces/";
 // replacement had no case; seam=the production turn verbs over live Postgres
 // and real SDK requests to the private HTTPS fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_publication_reads_no_object_back() -> Checked {
     let files = Files::new().await?;
     let since = files
@@ -79,7 +78,6 @@ async fn a_publication_reads_no_object_back() -> Checked {
 // hand-back of an unverified object had no case; seam=the production turn
 // verbs over live Postgres and the private HTTPS fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_abandoned_publication_gives_its_content_back_at_once() -> Checked {
     let files = Files::new().await?;
     let (saved, _) = save(&files, &[b"base state"], None).await?;

@@ -23,7 +23,6 @@ use crate::lane::Lane;
 /// Approve: the grant is approved with the scope asked for, and exactly one
 /// answer turn tells the waiting run `approved`; a retried resolve lands none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_approved_card_lands_one_answer_turn() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;
@@ -84,7 +83,6 @@ async fn an_approved_card_lands_one_answer_turn() {
 /// Deny: the grant is revoked, and the answer turn tells the waiting run
 /// `denied`, so it resumes knowing it holds nothing.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_denied_card_lands_a_denied_answer_and_revokes_the_grant() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;
@@ -116,7 +114,6 @@ async fn a_denied_card_lands_a_denied_answer_and_revokes_the_grant() {
 /// A wider scope on an approved grant waits on its own card: the approved
 /// scope stays in force until a person approves the wider one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_wider_scope_keeps_the_approved_scope_until_approved() {
     let lane = Lane::isolated().await;
     let read_turn = lane.asking_turn().await;
@@ -170,7 +167,6 @@ async fn a_wider_scope_keeps_the_approved_scope_until_approved() {
 /// A denied wider scope revokes the grant: a card's answer is what its grant
 /// becomes, and a no is never read as "keep the narrower yes".
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_denied_wider_scope_revokes_the_grant() {
     let lane = Lane::isolated().await;
     let read_turn = lane.asking_turn().await;

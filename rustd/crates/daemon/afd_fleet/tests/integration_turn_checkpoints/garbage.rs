@@ -18,7 +18,6 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn turn_references_survive_an_orphan_snapshot_and_purge_shared_storage_only_after_retention()
 -> Checked {
     let files =

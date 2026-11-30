@@ -159,7 +159,6 @@ async fn kept(files: &Files, object: &Uuid7) -> Checked<bool> {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn maintenance_collects_an_overwritten_chunk_once_nothing_names_it() -> Checked {
     let files = isolated().await?;
     let (first, old) = saved(&files, None, CONTENT).await?;
@@ -183,7 +182,6 @@ async fn maintenance_collects_an_overwritten_chunk_once_nothing_names_it() -> Ch
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn maintenance_never_collects_an_ancestor_a_newer_delta_names() -> Checked {
     let files = isolated().await?;
     let (full, old) = saved(&files, None, CONTENT).await?;

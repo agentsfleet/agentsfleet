@@ -25,28 +25,29 @@ _migrate-test-db: $(TEST_STATE_DEP)
 	@echo "✓ [infra] Schema applied"
 	@$(_api_login)
 
-# Integration tests are `#[ignore]`d and run only here, with `--ignored`;
-# test-unit-rust still compiles and lints them.
+# A test's name decides its lane: a binary or a module named `integration_*`
+# runs here, with nothing `#[ignore]`d, and every other test runs in
+# test-unit-rust, which still compiles and lints these. The profiles that split
+# the work are rustd/.config/nextest.toml's. `integration` skips the tests that
+# need the cluster to themselves (`integration_bus_exclusive` stops a NATS
+# node), which the `exclusive` profile runs apart, and the ones that need a
+# Kernel-based Virtual Machine (KVM) host (test-integration-kvm).
 
-# Modules that need the cluster to themselves (`integration_bus_exclusive` stops
-# a NATS node), run apart; both invocations share this one filter.
-EXCLUSIVE_FILTER := integration_bus_exclusive
-EXCLUSIVE_SKIP := $(addprefix --skip ,$(EXCLUSIVE_FILTER))
-
-# One lane proves integration everywhere. Bare, it runs every `#[ignore]`d test
-# that needs a datastore. RUSTD_COVERAGE=1 runs both test tiers under the coverage
-# instrument instead, every shard in turn or one with RUSTD_SHARD=<shard>, which
-# is how Continuous Integration (CI) splits the lane across machines.
+# One lane proves integration everywhere. Bare, it runs every integration test.
+# RUSTD_COVERAGE=1 runs both test tiers under the coverage instrument instead,
+# every shard in turn or one with RUSTD_SHARD=<shard>, which is how Continuous
+# Integration (CI) splits the lane across machines.
 test-integration: $(if $(RUSTD_COVERAGE),_integration-coverage,_integration-plain)  ## Run the Rust integration suite against compose Postgres + NATS (RUSTD_COVERAGE=1 measures coverage, RUSTD_SHARD=<one> measures one Continuous Integration shard)
 	@:
 
 _integration-plain: $(TEST_STATE_DEP) _migrate-test-db
 	@$(_RUSTD_NEED_CARGO)
+	@$(_RUSTD_NEED_NEXTEST)
 	@$(if $(filter command line environment,$(origin RUSTD_SHARD)),echo "✗ [rustd] RUSTD_SHARD names a coverage shard; add RUSTD_COVERAGE=1"; exit 1,true)
 	@echo "→ [rustd] Running the Rust integration suite against $(TEST_DATABASE_URL)..."; \
-	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo test --locked --workspace --all-features --test "*" --no-fail-fast -- --ignored $(EXCLUSIVE_SKIP) $(KVM_E2E_SKIP))
+	$(call _rust_lane,rustd-integration.log,[rustd] integration suite,cargo nextest run --profile integration --locked --workspace --all-features)
 	@echo "→ [rustd] Running the tests that need the cluster to themselves..."; \
-	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo test --locked --workspace --all-features --test "*" --no-fail-fast -- --ignored --test-threads=1 $(EXCLUSIVE_FILTER))
+	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo nextest run --profile exclusive --locked --workspace --all-features)
 
 # The merged Rust floor: the merged line coverage holds it, and the patch
 # holds RUSTD_PATCH_FLOOR below. Change it here and every grade moves; Codecov
@@ -116,21 +117,29 @@ RUSTD_SHARD ?= $(RUSTD_SHARDS)
 # kernel.
 RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel
 
+# The coverage shards run under libtest, one process per test binary, as they
+# always did: nextest's process per test would write one profile per test (about
+# 1.5 MB each, some 2,400 in the daemon shard) and run binaries side by side
+# against one database. Every test runs but the ones named below, which the
+# `exclusive` profile and the kernel lane run apart.
+_COVER_EXCLUSIVE := integration_bus_exclusive
+_COVER_KVM := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
+_COVER_SKIP_EXCLUSIVE := $(addprefix --skip ,$(_COVER_EXCLUSIVE))
+_COVER_SKIP_KVM := $(addprefix --skip ,$(_COVER_KVM))
 _RUSTD_COVER := cargo llvm-cov --locked --no-report --all-features --no-fail-fast
 # The packages of shard $(1): its folders' crates, less the skipped ones and the
 # crates of the folders it hands to another shard (RUSTD_COVER_<NAME>_EXCEPT).
 _rustd_shard = $(filter-out $(call _rustd_dirs,$(RUSTD_COVER_$(1)_EXCEPT)),$(call _rustd_dirs,$(RUSTD_COVER_$(1)_DIRS)))
-# $(call _rustd_shard_lane,<NAME>,<shard>,<label>): one shard's crates, every
-# test run once with the ignored ones included.
-_rustd_shard_lane = $(call _rust_lane,rustd-coverage-$(2).log,[rustd] coverage: $(3),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,$(1))) -- --include-ignored $(4))
+# $(call _rustd_shard_lane,<NAME>,<shard>,<label>[,<skips>]): one shard's
+# crates, every test run once but the ones named in <skips>.
+_rustd_shard_lane = $(call _rust_lane,rustd-coverage-$(2).log,[rustd] coverage: $(3),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,$(1))) $(if $(4),-- $(4)))
 _RUSTD_SHARD_UNKNOWN := $(filter-out $(RUSTD_SHARDS),$(RUSTD_SHARD))
 _RUSTD_SHARD_ALL := $(if $(filter-out $(RUSTD_SHARD),$(RUSTD_SHARDS)),,yes)
 _RUSTD_SHARD_ONE := $(if $(filter 1,$(words $(RUSTD_SHARD))),yes,)
 _RUSTD_SHARD_LCOV := $(RUSTD_DIR)/lcov-$(RUSTD_SHARD).info
 
-# `--include-ignored` puts the instrument where the datastores are; every test
-# still runs once. Migrating through `cargo llvm-cov run --no-report` measures
-# the migrator too. `--no-report` is accumulate mode, so the explicit `clean`
+# The instrument sits where the datastores are; every test still runs once.
+# Migrating through `cargo llvm-cov run --no-report` measures the migrator too. `--no-report` is accumulate mode, so the explicit `clean`
 # runs once, first; cargo-llvm-cov refuses `--no-clean` beside it.
 _integration-coverage: $(TEST_STATE_DEP)
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
@@ -163,18 +172,17 @@ ifneq ($(filter daemon-api,$(RUSTD_SHARD)),)
 endif
 ifneq ($(filter daemon,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard daemon: the daemon layer, then the suites that need the cluster alone..."; \
-	$(call _rustd_shard_lane,DAEMON,daemon,daemon,$(EXCLUSIVE_SKIP)); \
-	$(call _rust_lane,rustd-coverage-daemon-exclusive.log,[rustd] coverage: daemon (exclusive),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,DAEMON)) -- --include-ignored --test-threads=1 $(EXCLUSIVE_FILTER))
+	$(call _rustd_shard_lane,DAEMON,daemon,daemon,$(_COVER_SKIP_EXCLUSIVE)); \
+	$(call _rust_lane,rustd-coverage-daemon-exclusive.log,[rustd] coverage: daemon (exclusive),$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,DAEMON)) -- --test-threads=1 $(_COVER_EXCLUSIVE))
 endif
 ifneq ($(filter e2e,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard e2e: the daemon-and-runner suites that start no runner..."; \
-	$(call _rustd_shard_lane,E2E,e2e,daemon and runner (no runner started),$(KVM_E2E_SKIP))
+	$(call _rustd_shard_lane,E2E,e2e,daemon and runner (no runner started),$(_COVER_SKIP_KVM))
 endif
 ifneq ($(filter guffbolt,$(RUSTD_SHARD)),)
-	@# llvm-cov runs `cargo test --tests`, which builds no example, so the suite
-	@# that runs examples/minimax_chat needs it built here, as the e2e shard
-	@# builds its fixture. A dummy key and a port that refuses the connection
-	@# end it on its failure branch, measured, with no network call.
+	@# The suite that runs examples/minimax_chat needs it built and measured
+	@# here, as the e2e shard builds its fixture. A dummy key and a port that
+	@# refuses the connection end it on its failure branch, with no network call.
 	@cd $(RUSTD_DIR) && MINIMAX_API_KEY=coverage cargo llvm-cov run --locked --all-features --no-report \
 	  -p guffbolt --example minimax_chat -- http://127.0.0.1:9
 	@echo "→ [rustd] Shard guffbolt: the published harness and its providers..."; \

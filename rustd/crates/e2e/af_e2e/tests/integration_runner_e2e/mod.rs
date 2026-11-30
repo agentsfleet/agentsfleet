@@ -23,8 +23,8 @@
 //! statement's own output as a recorded shape: every row carries the columns
 //! its statement was written to fill.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -49,7 +49,6 @@ use crate::wire::{
 };
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_runner_suite_vs_rust_daemon() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

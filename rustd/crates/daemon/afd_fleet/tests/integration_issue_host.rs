@@ -93,7 +93,6 @@ async fn set_workers(fixtures: &Fixtures, runner: &Uuid7, workers: i32) {
 // insert or reads a snapshot from before the host lock; why_new=the census
 // moved into the insert; seam=none; no_claim=a setup run's share.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn issue_refuses_full_host_in_insert() {
     let fixtures = Fixtures::create().await;
     let (first, workspace, tenant, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -139,7 +138,6 @@ async fn issue_refuses_full_host_in_insert() {
 // count the same census; why_new=the census and the insert are one statement
 // behind the host lock; seam=none; no_claim=renewal's own count.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn concurrent_issues_never_overfill_a_host() {
     const ISSUERS: usize = 100;
     const WORKERS: i32 = 4;

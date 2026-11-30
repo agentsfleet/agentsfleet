@@ -56,7 +56,6 @@ async fn custody(fixture: &Fixture) -> (i64, i64) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_operator_rotates_a_workspaces_checkpoint_key() {
     let fixture = Fixture::create().await;
     let result = AssertUnwindSafe(exercise(&fixture)).catch_unwind().await;
@@ -73,7 +72,6 @@ async fn an_operator_rotates_a_workspaces_checkpoint_key() {
 // live ownership check answers first; seam=the operator router over live
 // Postgres, whose ownership stub authorizes a workspace the database lacks.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_workspace_gone_after_the_ownership_check_is_answered_as_unreachable() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

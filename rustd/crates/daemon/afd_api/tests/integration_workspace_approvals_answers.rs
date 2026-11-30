@@ -38,7 +38,6 @@ fn code(body: &Value) -> Option<&str> {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_question_takes_an_answer_that_stands_and_an_archived_fleet_takes_none() {
     let fixture = Fixture::create_as(SUBJECT).await;
     fixture.seed().await;

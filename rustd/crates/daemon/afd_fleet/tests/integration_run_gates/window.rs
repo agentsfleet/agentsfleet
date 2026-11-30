@@ -49,7 +49,6 @@ fn remembered() -> Vec<(String, String)> {
 /// A fresh fleet's run carries an empty window, and the run after a
 /// report that remembered two things carries both: no memory read needed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_run_carries_the_memory_window() {
     let chat = Chat::open().await;
     chat.ask(TurnKind::Chat, FIRST_MESSAGE, chat.fixtures.enrolled_at())
@@ -80,7 +79,6 @@ async fn test_run_carries_the_memory_window() {
 /// A second message waits while the first holds the fleet's thread, and the
 /// run it gets after the first's report carries what that report wrote.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_window_follows_the_thread() {
     let chat = Chat::open().await;
     chat.ask(TurnKind::Chat, FIRST_MESSAGE, chat.fixtures.enrolled_at())
@@ -109,7 +107,6 @@ async fn test_window_follows_the_thread() {
 /// A memory store that will not answer costs the run its window, never the
 /// run: it issues with none, and the read's failure is logged once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_window_read_failure_issues_without_a_window() {
     let chat = Chat::open().await;
     let asked = chat

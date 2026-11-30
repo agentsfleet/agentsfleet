@@ -89,7 +89,6 @@ fn with_requests<'a>(
 // write leaves the statement; why_new=the report was a dozen statements;
 // seam=none; no_claim=a task's settlement, which follows it.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn one_statement_report_commits_every_write() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let owner = held.fixtures.open(DbRole::Migrator).await;
@@ -164,7 +163,6 @@ async fn one_statement_report_commits_every_write() {
 // why_new=the guard moved into the one statement; seam=none; no_claim=what the
 // known lines charge.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn one_statement_report_refuses_stale_fence() {
     let held = held().await;
     let run = reported(&held).await;
@@ -212,7 +210,6 @@ async fn one_statement_report_refuses_stale_fence() {
 // pass the guard; why_new=the replay answer moved into the statement's
 // trailing row; seam=none; no_claim=a replay after the run row is purged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn one_statement_report_replay_returns_stored_outcome() {
     const COPIES: usize = 100;
     let held = held().await;

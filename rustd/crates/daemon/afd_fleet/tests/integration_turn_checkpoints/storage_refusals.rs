@@ -72,7 +72,6 @@ fn pair() -> Value {
 // unusable; why_new=the bag refusals of the storage backend had no case;
 // seam=the production vault over live Postgres, the private SDK fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_store_without_a_usable_credential_bag_is_unavailable() -> Checked {
     for bag in [
         None,
@@ -120,7 +119,6 @@ async fn a_store_without_a_usable_credential_bag_is_unavailable() -> Checked {
 // case; seam=the production SDK against a private fixture that ignores
 // If-None-Match.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_backend_that_replaces_create_only_objects_is_unavailable() -> Checked {
     let case = Case::new().await?;
     let server = Server::replacing().await;
@@ -149,7 +147,6 @@ const CHECKSUM_IGNORED: &str = "checkpoint_bucket_ignores_checksum";
 // signed PUT against a private fixture that honours If-None-Match and ignores
 // x-amz-checksum-sha256, and one that honours both.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_bucket_that_accepts_a_wrong_checksum_blocks_checkpoints() -> Checked {
     let case = Case::new().await?;
     let server = Server::ignoring_checksum().await;
@@ -189,7 +186,6 @@ async fn a_bucket_that_accepts_a_wrong_checksum_blocks_checkpoints() -> Checked 
 // why_new=no storage answered as an outage the runner retried five times;
 // seam=the turn checkpoint store over live Postgres with no file backend.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_save_without_checkpoint_storage_is_refused_once_as_unconfigured() -> Checked {
     let case = Case::new().await?;
     let store = super::turn_store(&case)?;

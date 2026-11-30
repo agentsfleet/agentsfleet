@@ -60,7 +60,6 @@ async fn deliver(router: &axum::Router, body: &str, secret: &[u8]) -> axum::resp
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_github_trigger_routes_an_app_delivery() {
     // The whole lookup in one pass. The App secret is opened out of the PLATFORM
     // ADMIN workspace, the installation is resolved to a tenant workspace
@@ -105,7 +104,6 @@ async fn a_github_trigger_routes_an_app_delivery() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_installation_this_deployment_never_mapped_is_dropped_not_refused() {
     // An App installed on an organisation that never finished connecting. The
     // sender is a correctly configured provider with nothing to fix, so this is
@@ -135,7 +133,6 @@ async fn an_installation_this_deployment_never_mapped_is_dropped_not_refused() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_app_delivery_outside_a_trigger_reaches_no_fleet() {
     // The row half of the narrowing, over a real row. The workspace maps and
     // the event kind is admitted — only the repository differs — so a fleet
@@ -192,7 +189,6 @@ async fn an_app_delivery_outside_a_trigger_reaches_no_fleet() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_delivery_signed_with_the_wrong_secret_never_reaches_the_joins() {
     // The wall runs before any routing, and this is what proves the ORDER over
     // real stores: an installation that maps and a fleet that subscribes are

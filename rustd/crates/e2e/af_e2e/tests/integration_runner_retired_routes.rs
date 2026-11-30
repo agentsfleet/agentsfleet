@@ -6,8 +6,8 @@
 //! not carry, because a runner believing something about the protocol that is
 //! not true must find out at the first request, not in production.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`. No test here starts a runner.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`. No test here starts a runner.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -25,7 +25,6 @@ const FUTURE: &str = "future";
 /// A report naming an unknown key is refused, and the run survives to take
 /// the correct one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_retired_report_route_cannot_settle_a_run() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -59,7 +58,6 @@ async fn test_a_retired_report_route_cannot_settle_a_run() {
 /// Every pull route the stream replaced answers 404 to an enrolled runner,
 /// even for a live run, while the runner's own row still answers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_retired_runner_routes_answer_404() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

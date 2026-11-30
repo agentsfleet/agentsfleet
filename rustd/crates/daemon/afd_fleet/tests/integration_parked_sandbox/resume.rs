@@ -34,7 +34,6 @@ async fn resumes(runs: &Runs, fleet: &Uuid7, runner: &Uuid7) -> bool {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_the_keepers_assignment_on_a_live_park_resumes_it() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;
@@ -47,7 +46,6 @@ async fn test_the_keepers_assignment_on_a_live_park_resumes_it() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_assignment_after_the_park_lapsed_builds_fresh() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;
@@ -71,7 +69,6 @@ async fn test_an_assignment_after_the_park_lapsed_builds_fresh() {
 /// The keeper fell silent, another runner ran the fleet and reported no
 /// park, and the keeper came back: neither assignment resumes anything.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_assignment_after_another_runner_ran_the_fleet_builds_fresh() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper, other]) = seeded_parts::<2>(&fixtures).await;
@@ -106,7 +103,6 @@ async fn test_an_assignment_after_another_runner_ran_the_fleet_builds_fresh() {
 /// unreported, the event's reassignment builds fresh even though the park the
 /// thread records is still live, because the first attempt may have run in it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_reassigned_event_builds_fresh_on_a_live_park() {
     let fixtures = Fixtures::create().await;
     let Seeded {

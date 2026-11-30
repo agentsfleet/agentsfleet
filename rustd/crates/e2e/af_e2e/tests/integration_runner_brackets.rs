@@ -7,8 +7,8 @@
 //! forwarded frames (`integration_runner_activity/mod.rs`) rather than inside that
 //! suite, so each file stays about one publisher.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -31,7 +31,6 @@ use crate::wire::{capable_beat, field, report_body, wait_without_assignment};
 /// frame that names it, so a watcher reacting to the frame can never find
 /// the row missing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_bracket_frames_open_and_close_a_run() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -65,7 +64,6 @@ async fn test_bracket_frames_open_and_close_a_run() {
 /// An exhausted tenant's turn ends the event `gate_blocked`. The same
 /// assignment opens and closes its row, so a tail watcher receives both brackets.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_refused_run_closes_the_run_on_the_tail() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

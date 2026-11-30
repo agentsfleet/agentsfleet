@@ -1,7 +1,7 @@
 //! The projection cannot drift from the ciphertext beside it.
 //!
-//! `#[ignore]`d so `make test-unit-all` compiles and lints these without a
-//! datastore; `make test-integration-rustd` runs them against compose Postgres.
+//! Named `integration_*` so `make test-unit` compiles and lints these without a
+//! datastore; `make test-integration` runs them against compose Postgres.
 //!
 //! # Two halves, and they are different claims
 //!
@@ -42,7 +42,6 @@ const ENDPOINT_WITH_USERINFO: &str = r#"{"provider":"openai-compatible","base_ur
 const ENDPOINT: &str = r#"{"provider":"openai-compatible","base_url":"https://gw.example.com/v1"}"#;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn the_projection_columns_describe_the_bytes_sealed_beside_them() {
     let lane = Lane::create().await;
 
@@ -95,7 +94,6 @@ async fn the_projection_columns_describe_the_bytes_sealed_beside_them() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_password_inside_a_base_url_is_sealed_but_never_promoted_to_a_column() {
     // The promotion's whole argument is that a projected field is one any
     // authorized caller already sees. A password in the URL is not, so the
@@ -128,7 +126,6 @@ async fn a_password_inside_a_base_url_is_sealed_but_never_promoted_to_a_column()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_replace_rewrites_both_halves_or_neither() {
     // The drift this design exists to make impossible: a write that changed the
     // ciphertext and left a `meta_*` column describing the previous body would
@@ -159,7 +156,6 @@ async fn a_replace_rewrites_both_halves_or_neither() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_row_another_daemon_projected_lists_identically_from_here() {
     // The cross-daemon half. These are the column values a writer projects
     // for each body, supplied verbatim; the assertion is that this reader
@@ -195,7 +191,6 @@ async fn a_row_another_daemon_projected_lists_identically_from_here() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_kind_this_build_does_not_know_sheds_its_descriptors_with_it() {
     // A newer daemon's vocabulary. Reporting the row as an opaque credential
     // while still presenting a provider label would contradict the union a

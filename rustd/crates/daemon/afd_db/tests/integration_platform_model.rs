@@ -36,7 +36,6 @@ struct Row {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn model_seeds_preserve_ids_and_update_exact_prices() -> Result<(), Box<dyn std::error::Error>>
 {
     let database = TestDatabase::shared();
@@ -81,7 +80,6 @@ async fn model_seeds_preserve_ids_and_update_exact_prices() -> Result<(), Box<dy
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_refused_seed_rolls_back_the_identity_and_preserves_the_sql_source()
 -> Result<(), Box<dyn std::error::Error>> {
     let database = TestDatabase::shared();

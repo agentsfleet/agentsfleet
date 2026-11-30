@@ -7,12 +7,12 @@
 //! declared once here and reached as `crate::<name>` from each suite,
 //! which is the shape `afd_api` already uses for its four planes.
 
-mod installed;
 mod integration_durable_tasks;
+mod integration_installed;
+mod integration_issue_lifecycle;
 mod integration_model_seed;
+mod integration_run_renewal;
 mod integration_turn_checkpoints;
-mod issue_lifecycle;
-mod run_renewal;
 
 #[path = "support/fleet_grants.rs"]
 mod grants;

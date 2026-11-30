@@ -7,8 +7,8 @@
 //! now, and the message that began the live run is `started` however often it
 //! is sent.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` still compiles and lints this
-//! without a datastore; `make test-integration-rustd` runs it.
+//! Named `integration_*` so `make test-unit` still compiles and lints this
+//! without a datastore; `make test-integration` runs it.
 
 use af_core::id::Uuid7;
 use std::error::Error;
@@ -129,7 +129,6 @@ async fn bar(lane: &TurnsLane, turn: &str) -> Outcome {
 
 /// With nothing running and nothing waiting, a message starts a run.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_send_to_a_fleet_with_nothing_running_starts_a_run() -> Outcome {
     let lane = TurnsLane::open().await;
     let started = send(&Steer::new(lane.turns()), &lane, None).await?;
@@ -141,7 +140,6 @@ async fn a_send_to_a_fleet_with_nothing_running_starts_a_run() -> Outcome {
 
 /// A message sent while a run is live joins it, and the answer names the run.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_send_behind_a_live_run_folds_into_it() -> Outcome {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -161,7 +159,6 @@ async fn a_send_behind_a_live_run_folds_into_it() -> Outcome {
 /// A message no person sent, which the run must not pass, makes every later
 /// send wait, even while the run is live.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_send_behind_a_barrier_message_waits_its_turn() -> Outcome {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -179,7 +176,6 @@ async fn a_send_behind_a_barrier_message_waits_its_turn() -> Outcome {
 /// A retry of the message that began the live run is answered as the first
 /// send was, `started`. It never folds into the run it began.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_retry_of_the_send_that_started_the_run_is_still_started() -> Outcome {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -197,7 +193,6 @@ async fn a_retry_of_the_send_that_started_the_run_is_still_started() -> Outcome 
 
 /// A retry of a message that folded names the same run the first answer did.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_retry_of_a_folded_send_stays_folded() -> Outcome {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -223,7 +218,6 @@ const SHORT_LOCK_WAIT: &str = "100ms";
 /// that read fails the message stands, answered `queued`, which it is or does
 /// better than, and the failure is logged rather than refused.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_send_whose_placement_cannot_be_read_stands_as_queued() -> Outcome {
     let capture = af_core::test_util::trace::Capture::install();
     let lane = TurnsLane::open().await;

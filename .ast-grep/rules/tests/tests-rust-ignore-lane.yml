@@ -1,0 +1,16 @@
+# A test's NAME decides its lane (rustd/.config/nextest.toml): a binary or a
+# module named `integration_*` runs in the integration lane against live
+# Postgres and NATS, and every other test runs in the unit lane. An `#[ignore]`
+# whose reason is a datastore, a host or a lane would hide the test from both
+# lanes, so it is refused; rename the test instead.
+id: tests-rust-ignore-lane
+language: Rust
+severity: error
+message: an `#[ignore]` names a datastore, a host or a lane; name the test or its module `integration_*` and delete the attribute
+files:
+  - rustd/**/*.rs
+ignores:
+  - "**/target/**"
+rule:
+  kind: attribute_item
+  regex: '(?s)^#\[\s*ignore\b.*(Postgres|NATS|datastore|KVM|\bR2\b|Mailpit|QStash|\blane\b|make test-)'

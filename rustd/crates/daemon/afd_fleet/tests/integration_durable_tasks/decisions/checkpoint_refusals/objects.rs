@@ -43,7 +43,6 @@ const DECLARED: &[u8] = b"declared plaintext";
 // why_new=these object arms had no case; seam=the production task verbs over live
 // Postgres and real SDK requests to the private HTTPS fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_busy_object_carries_no_key_and_a_commit_names_only_accepted_objects() {
     exercise(objects).await;
 }

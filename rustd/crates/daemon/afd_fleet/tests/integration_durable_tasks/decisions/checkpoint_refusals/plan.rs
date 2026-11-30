@@ -30,7 +30,6 @@ fn head() -> String {
 // commit stops re-proving the base root; why_new=these plan arms had no case; seam=the production task
 // verbs over live Postgres, the fixture task's real pull-request target.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_plan_whose_storage_mode_or_base_cannot_hold_is_refused_and_a_ready_base_is_reused() {
     exercise(repository).await;
 }
@@ -146,7 +145,6 @@ async fn repository(case: &Case) {
 // admitted; why_new=the API-only arms of the plan target and base had no case; seam=the
 // production task verbs over live Postgres, the task's target made API-only.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_api_only_durable_task_is_captured_only_as_an_overlay_without_a_commit() {
     exercise(api).await;
 }

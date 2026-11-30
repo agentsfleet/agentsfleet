@@ -132,7 +132,7 @@ impl Exchange {
     /// reached from a live test without a valid authorization code, and a test
     /// that rebuilt this request would assert its own spelling rather than the
     /// daemon's — which is how the missing `Accept` survived 409 green tests.
-    /// `tests/vendor_contract.rs` sends THIS builder at the real endpoints.
+    /// `tests/integration_vendor_contract.rs` sends THIS builder at the real endpoints.
     pub(crate) fn request(
         &self,
         endpoint: &str,

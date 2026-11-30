@@ -25,7 +25,6 @@ pub(super) enum Operations {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn concurrent_decision_replays_issue_one_key_and_account_one_complete_line() {
     for operations in [Operations::Same, Operations::Independent] {
         exercise(async |case| replays(case, operations).await).await;

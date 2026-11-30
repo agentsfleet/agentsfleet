@@ -7,9 +7,9 @@
 //! contends for the SAME thread at the same instant, and the assertion is on the
 //! count of winners, which is exact whatever the interleaving turns out to be.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -96,7 +96,6 @@ async fn enrol<const N: usize>(fixtures: &Fixtures, tag: &str) -> [Uuid7; N] {
 /// an error, because a loser that saw a failure would back off instead of
 /// moving to the next candidate.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_run_affinity_race() {
     let fixtures = Fixtures::create().await;
     let ids = Ids::mint();
@@ -149,7 +148,6 @@ async fn test_run_affinity_race() {
 /// indistinguishable from the dead holder it displaced, and the report could
 /// not tell a stale writer from the live one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_reassignment_bumps_fence() {
     let fixtures = Fixtures::create().await;
     let ids = Ids::mint();
@@ -203,7 +201,6 @@ async fn test_reassignment_bumps_fence() {
 /// This is the failure the guard exists for: without it a dead runner's late
 /// release would hand a fleet that is actively being worked to a second runner.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_superseded_holder_cannot_release_the_live_thread() {
     let fixtures = Fixtures::create().await;
     let ids = Ids::mint();

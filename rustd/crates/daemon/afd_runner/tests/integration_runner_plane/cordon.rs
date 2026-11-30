@@ -81,7 +81,6 @@ async fn prove_elapsed(fixture: &Fixture, runner: &Uuid7) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_automatic_lift_requires_continuous_valid_beats() {
     let mut fixture = Fixture::isolated().await;
     let owner = connected(&mut fixture).await;
@@ -133,7 +132,6 @@ async fn test_automatic_lift_requires_continuous_valid_beats() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn missed_cadence_resets_an_old_healthy_proof() {
     let mut fixture = Fixture::isolated().await;
     let owner = connected(&mut fixture).await;
@@ -164,7 +162,6 @@ async fn missed_cadence_resets_an_old_healthy_proof() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn unproved_liveness_resets_health_and_never_lifts() {
     let mut fixture = Fixture::isolated().await;
     let owner = connected(&mut fixture).await;
@@ -181,7 +178,6 @@ async fn unproved_liveness_resets_health_and_never_lifts() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_failed_lift_can_record_liveness_without_proving_healthy_return() {
     let mut fixture = Fixture::isolated().await;
     let owner = connected(&mut fixture).await;

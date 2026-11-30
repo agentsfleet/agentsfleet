@@ -54,7 +54,6 @@ async fn admitted(
 // another run; why_new=the admission transition's fields were never read back;
 // seam=the production bind over live Postgres, the journal captured.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_admitted_durable_task_is_journalled_with_its_run_and_reason() {
     exercise(async |case| {
         let (task, admitted) = admitted(case).await;
@@ -73,7 +72,6 @@ async fn an_admitted_durable_task_is_journalled_with_its_run_and_reason() {
 // another reason; why_new=the control transition's fields were never read back;
 // seam=the production control over live Postgres, the journal captured.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_paused_durable_task_is_journalled_as_human_control() {
     exercise(async |case| {
         let (task, _) = admitted(case).await;
@@ -115,7 +113,6 @@ async fn a_paused_durable_task_is_journalled_as_human_control() {
 // settlement had no live case; seam=the production report over live Postgres,
 // the task carrying one accepted input the report does not cover.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_report_that_missed_an_accepted_input_blocks_on_changed_evidence() {
     exercise(async |case| {
         let (task, _) = admitted(case).await;
@@ -187,7 +184,6 @@ async fn a_report_that_missed_an_accepted_input_blocks_on_changed_evidence() {
 // why_new=the claimed-cursor arm of settlement had no case; seam=the production
 // report over live Postgres, a blocked disposition claiming one cursor ahead.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_report_claiming_a_cursor_the_durable_task_never_reached_is_unverified() {
     for (covered_input_sequence, effect_watermark) in [(1, 0), (0, 1)] {
         exercise(async |case| {

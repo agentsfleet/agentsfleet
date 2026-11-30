@@ -28,7 +28,6 @@ fn failed() -> Reply {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_vendor_call_is_counted_before_it_leaves() {
     let f = Fixtures::create().await;
     let s = Scenario::new(&f, BOTH, vec![success()]).await;
@@ -47,7 +46,6 @@ async fn a_vendor_call_is_counted_before_it_leaves() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_failed_vendor_falls_over_to_the_next() {
     let f = Fixtures::create().await;
     let s = Scenario::new(&f, BOTH, vec![failed(), success(), failed(), failed()]).await;
@@ -72,7 +70,6 @@ async fn a_failed_vendor_falls_over_to_the_next() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_cooling_vendor_is_skipped_until_its_named_wait_ends() {
     let f = Fixtures::create().await;
     let limited = Reply::new(StatusCode::TOO_MANY_REQUESTS, Value::Null);
@@ -142,7 +139,6 @@ async fn a_cooling_vendor_is_skipped_until_its_named_wait_ends() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_vendor_without_a_vault_key_is_skipped() {
     let f = Fixtures::create().await;
     let s = Scenario::new(&f, &["exa"], vec![success()]).await;
@@ -167,7 +163,6 @@ async fn a_vendor_without_a_vault_key_is_skipped() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn no_vendor_key_reaches_a_runner_or_a_log() {
     let f = Fixtures::create().await;
     let s = Scenario::new(&f, BOTH, vec![failed(), success(), failed(), failed()]).await;
@@ -199,7 +194,6 @@ async fn no_vendor_key_reaches_a_runner_or_a_log() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_stalled_vendor_is_dispatched_once_and_answers_inside_the_deadline() {
     let f = Fixtures::create().await;
     let mut stalled = success();
@@ -220,7 +214,6 @@ async fn a_stalled_vendor_is_dispatched_once_and_answers_inside_the_deadline() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_stale_fence_before_fallback_leaves_the_second_vendor_untouched() {
     let f = Fixtures::create().await;
     let mut move_holder = failed();
@@ -236,7 +229,6 @@ async fn a_stale_fence_before_fallback_leaves_the_second_vendor_untouched() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn stopping_after_reservation_keeps_one_count_and_sends_nothing() {
     let f = Fixtures::create().await;
     let mut s = Scenario::new(&f, BOTH, vec![]).await;
@@ -255,7 +247,6 @@ async fn stopping_after_reservation_keeps_one_count_and_sends_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn concurrent_tool_calls_keep_both_reservations() {
     let f = Fixtures::create().await;
     let s = Scenario::new(&f, BOTH, vec![success(), success()]).await;
@@ -273,7 +264,6 @@ async fn concurrent_tool_calls_keep_both_reservations() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_first_vendor_gets_its_share_under_the_minimum_runner_timeout() {
     let f = Fixtures::create().await;
     let share = af_wire::web::WEB_DEADLINE / 2;

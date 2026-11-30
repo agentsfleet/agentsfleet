@@ -25,7 +25,6 @@ fn edit_post(fence: u64, turn: &str) -> String {
 // seam=the runner row's deletion, the run row's deletion and the item detail read over live
 // Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn deleting_a_settled_run_keeps_its_items_and_their_detail() {
     let held = held().await;
     let run = held.issued.run_id.clone();

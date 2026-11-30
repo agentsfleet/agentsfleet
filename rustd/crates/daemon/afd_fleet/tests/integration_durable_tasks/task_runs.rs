@@ -105,7 +105,6 @@ fn bound(issued: &Issued) -> Option<String> {
 // its tools; seam=assignment and the gate chain's delivery over live Postgres
 // and NATS.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_continuation_runs_with_tools() {
     exercise(async |case| {
         let task = started(case).await;
@@ -151,7 +150,6 @@ async fn a_task_continuation_runs_with_tools() {
 // bound to the task, or its assignment asks the decision model; seam=
 // assignment and issue over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_plain_message_makes_no_decision_call() {
     exercise(async |case| {
         let task = started(case).await;
@@ -185,7 +183,6 @@ async fn a_plain_message_makes_no_decision_call() {
 // the task's next run, as a changed setup once did; seam=assignment and issue
 // over live Postgres, a secret grant approved between the start and the run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_continues_after_a_grant_is_approved() {
     exercise(async |case| {
         let task = started(case).await;

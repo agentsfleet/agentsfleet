@@ -137,7 +137,6 @@ async fn chunk_arrived(tail: &mut crate::tail::Tail) -> Option<Instant> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn test_chat_streams_before_sandbox_ready() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

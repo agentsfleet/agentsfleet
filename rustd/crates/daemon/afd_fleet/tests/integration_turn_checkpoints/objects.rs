@@ -62,7 +62,6 @@ async fn writer(files: &Files) -> Checked<(af_wire::run::TurnCheckpointPlan, Tur
 // why_new=both arms had no case; seam=the production Objects over live
 // Postgres and the private storage fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn registration_refuses_repeated_content_and_a_non_file_chunk() -> Checked {
     let files = Files::new().await?;
     let (_, reference) = writer(&files).await?;
@@ -90,7 +89,6 @@ async fn registration_refuses_repeated_content_and_a_non_file_chunk() -> Checked
 // budget had no case; seam=the production Objects on a capture begun with no
 // upload budget.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn registration_past_the_upload_budget_is_a_limit() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::new(&files, &[Vec::new()]).await?;
@@ -116,7 +114,6 @@ async fn registration_past_the_upload_budget_is_a_limit() -> Checked {
 // read-back had no case; seam=the production Uploads and Authorize over live
 // Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_upload_naming_a_chunk_twice_conflicts_and_nothing_reads_one_back() -> Checked {
     let files = Files::new().await?;
     let (_, reference) = writer(&files).await?;
@@ -162,7 +159,6 @@ async fn an_upload_naming_a_chunk_twice_conflicts_and_nothing_reads_one_back() -
 // ceiling when chunks were compressed; seam=the production Uploads over live
 // Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_upload_longer_than_its_charge_conflicts() -> Checked {
     let files = Files::new().await?;
     let (_, reference) = writer(&files).await?;
@@ -192,7 +188,6 @@ async fn an_upload_longer_than_its_charge_conflicts() -> Checked {
 // frozen one; why_new=the changed descriptor had no case; seam=the production
 // Uploads twice for one chunk under two digests.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_upload_frozen_under_one_digest_refuses_another() -> Checked {
     let files = Files::new().await?;
     let (_, reference) = writer(&files).await?;
@@ -229,7 +224,6 @@ async fn an_upload_frozen_under_one_digest_refuses_another() -> Checked {
 // of one verified chunk beside an unverified one, then a restore Authorize of
 // the unverified chunk under a live reader pin.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_restore_never_signs_an_unverified_chunk() -> Checked {
     let files = Files::new().await?;
     let mut command = files.case.command();

@@ -52,7 +52,6 @@ async fn items(held: &Held) -> Vec<(i64, i64)> {
 /// Run 1 records two items and dies; run 2 resumes the turn, records one and
 /// settles it. Only run 2's item remains.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_settling_resumed_run_drops_the_dead_runs_items() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -165,7 +164,6 @@ async fn stored(held: &Held) -> Vec<Item> {
 /// counts the runner's file tool reported, and the daemon keeps exactly one
 /// `edit` item holding them, under the run and its turn.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_edit_item_records_path_and_line_counts() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -208,7 +206,6 @@ async fn an_edit_item_records_path_and_line_counts() {
 
 /// A call that changed nothing is a `tool_call` item with no changes.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_call_that_changed_nothing_records_no_changes() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -240,7 +237,6 @@ async fn a_call_that_changed_nothing_records_no_changes() {
 /// A record naming a turn the run does not serve is refused: skipped and
 /// counted, nothing stored, while the post's other record is kept.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_record_naming_a_turn_the_run_does_not_serve_is_refused() {
     let held = held().await;
     let plane = held.fixtures.plane();

@@ -28,8 +28,8 @@
 //! Until those two keys are one, only the endings ABOVE that resolution are
 //! reachable from here — which is the single case below.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints these without
-//! datastores; `make test-integration-rustd` is the only lane that runs them.
+//! Named `integration_*` so the unit lane compiles and lints these without
+//! datastores; `make test-integration` is the only lane that runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,

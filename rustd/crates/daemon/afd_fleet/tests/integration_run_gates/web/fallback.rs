@@ -12,7 +12,6 @@ use tokio::sync::Barrier;
 use super::{BOTH, Fixtures, Reply, Scenario, failed};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fallback_that_lost_its_key_or_started_cooling_is_skipped() {
     let f = Fixtures::create().await;
     for revoke_key in [true, false] {

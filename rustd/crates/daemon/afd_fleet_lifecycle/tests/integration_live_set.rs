@@ -1,7 +1,7 @@
-//! A workspace's live set is read fresh: a fleet created or deleted shows in the
-//! very next read, since a wall reads it on the notice that change publishes, and
-//! an outage answers as an outage. `#[ignore]`d where it needs the lane's
-//! Postgres; `make test-integration-rustd` runs it.
+//! A workspace's live set is read fresh: a fleet created or deleted shows in
+//! the very next read, since a wall reads it on the notice that change
+//! publishes, and an outage answers as an outage. It needs the lane's Postgres,
+//! so `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -15,7 +15,6 @@ use af_core::error_code;
 use crate::support::Lane;
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres"]
 async fn each_read_sees_the_fleets_committed_before_it() {
     let lane = Lane::create().await;
     let first = lane.fleet().await;

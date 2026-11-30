@@ -14,7 +14,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_physical_timeout_cannot_turn_into_retry_evidence_or_free_usage() {
     exercise(uncertain).await;
 }
@@ -107,7 +106,6 @@ async fn immutable_uncertainty(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_throttled_retry_preserves_request_quote_deadline_and_one_attempt() {
     exercise(throttled).await;
 }

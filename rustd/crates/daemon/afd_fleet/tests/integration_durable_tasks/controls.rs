@@ -7,7 +7,6 @@ use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _, Dur
 use super::fixture::{Case, exercise};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn pause_resume_and_cancel_preserve_progress_and_enqueue_only_real_transitions() {
     exercise(control).await;
 }

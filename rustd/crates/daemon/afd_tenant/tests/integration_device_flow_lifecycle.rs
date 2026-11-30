@@ -2,8 +2,8 @@
 //! Postgres: a redeemed session stays gone, and a cancel reaches its owner's
 //! logins and nobody else's.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -20,7 +20,6 @@ use crate::session_harness::SessionHarness;
 
 /// A redeemed session is terminal, and reads as gone.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_terminal_states_are_terminal() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -63,7 +62,6 @@ async fn test_device_flow_terminal_states_are_terminal() {
 
 /// A login is aborted by its owner's bulk cancel and by nobody else's.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_cancel_is_owner_checked_and_idempotent() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -104,7 +102,6 @@ async fn test_device_flow_cancel_is_owner_checked_and_idempotent() {
 
 /// One person's bulk cancel touches nobody else's logins.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_bulk_cancel_is_scoped_to_its_owner() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -153,7 +150,6 @@ async fn test_device_flow_bulk_cancel_is_scoped_to_its_owner() {
 /// by a code presented against it, and an id the table never held is missing
 /// to a code as it is to a poll.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_expired_and_unknown_sessions_refuse_a_code() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);

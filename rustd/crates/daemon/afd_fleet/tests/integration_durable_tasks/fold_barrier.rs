@@ -9,7 +9,6 @@ use super::fixture::{Case, exercise};
 /// run's own. A plain run's assignment takes what was sent before them and stops
 /// at the first, as it stops at a parked message.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_durable_task_bound_message_stops_a_live_runs_fold() {
     exercise(assign_around_bound_continuations).await;
 }

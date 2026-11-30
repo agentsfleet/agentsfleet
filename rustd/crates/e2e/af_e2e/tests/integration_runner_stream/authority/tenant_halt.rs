@@ -77,7 +77,6 @@ async fn connected(
 // stream keeps a revoked tenant runner; why_new=tenant runners; seam=the real
 // downlink and the tenant HTTP route over two daemons.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn tenant_revoke_closes_its_runner_stream() -> TestResult {
     let fixture = Fixture::start().await?;
     let (runner, token) = tenant_runner(&fixture, &fixture.scene.tenant).await?;
@@ -112,7 +111,6 @@ async fn tenant_revoke_closes_its_runner_stream() -> TestResult {
 // fails_when=the cascade deletes the row but the live session keeps serving it;
 // why_new=tenant runners cascade with their tenant; seam=the real downlink.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn tenant_erasure_closes_its_runner_stream() -> TestResult {
     let fixture = Fixture::start().await?;
     let erased = mint_id();

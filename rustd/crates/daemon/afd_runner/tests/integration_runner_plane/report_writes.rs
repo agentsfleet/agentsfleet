@@ -63,7 +63,6 @@ async fn beat_writes(fixture: &Fixture, counter: &afd_db::Db, owner: &Authority)
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_unchanged_report_writes_nothing() {
     let (lane, counter) = counted_database().await;
     let mut fixture = Fixture::from_lane(lane).await;

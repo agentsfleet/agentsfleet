@@ -88,7 +88,6 @@ async fn released(
 /// A report that left its sandbox parked records the park on the fleet's thread,
 /// in the report's own transaction, cut to one idle window from the commit.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_report_carrying_parked_until_records_the_park() {
     let held = held().await;
     let reported_at = af_core::clock::after(held.now, SLICE);
@@ -141,7 +140,6 @@ async fn test_a_report_carrying_parked_until_records_the_park() {
 /// window is kept as asked, one past it is cut to the window's end, and one
 /// already behind the database clock, or none at all, parks nothing.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_the_stored_park_is_capped_at_one_idle_window() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -181,7 +179,6 @@ async fn test_the_stored_park_is_capped_at_one_idle_window() {
 /// Expiry may free the worker before a late report settles completion/usage.
 /// The report must not turn that already-reusable worker into a future park.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_expired_late_report_settles_without_a_new_park() {
     let held = held().await;
     held.fixtures

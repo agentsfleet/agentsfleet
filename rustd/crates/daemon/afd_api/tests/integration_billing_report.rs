@@ -36,7 +36,6 @@ SELECT id, $5, id, 0, 'model', $2, $3, $9, $10, message, id, $4, $11, $6,
 ";
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn report_returns_exact_full_totals_without_private_content() {
     let members = Members::create().await;
     let seeded = seed(&members, &members.john, 4, 17).await;
@@ -89,7 +88,6 @@ async fn report_returns_exact_full_totals_without_private_content() {
 
 // Value: an empty account returns exact zero totals.
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn an_empty_report_has_exact_zero_totals() {
     let members = Members::create().await;
     let response = get(&members, &members.john, REPORT).await;
@@ -109,7 +107,6 @@ async fn an_empty_report_has_exact_zero_totals() {
 
 // Value: equal spending has stable keys and choices across more than one fleet/model.
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn equal_spending_uses_stable_fleet_and_model_ordering() {
     let members = Members::create().await;
     let seeded = seed(&members, &members.john, 2, 17).await;
@@ -178,7 +175,6 @@ async fn equal_spending_uses_stable_fleet_and_model_ordering() {
 }
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn served_daily_report_includes_zero_days_and_complete_models() {
     let members = Members::create().await;
     let _seeded = seed(&members, &members.john, 3, 17).await;

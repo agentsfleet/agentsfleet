@@ -22,7 +22,6 @@ const ACTOR: &str = "fixture:platform-operator";
 
 /// A record is retired only from the terminal state, and only once.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_runner_record_is_retired_only_once_revoked() {
     let fixtures = Fixtures::create().await;
     let enrolled = fixtures
@@ -86,7 +85,6 @@ async fn test_a_runner_record_is_retired_only_once_revoked() {
 /// through; retiring the runner under it would strand the thread until the
 /// run's own expiry. Once the run is gone the record retires as usual.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_assigned_runner_keeps_its_record_until_the_run_is_gone() {
     // The one retirement test that takes a run, so the one whose run path
     // publishes on the fixture's bus.

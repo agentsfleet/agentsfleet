@@ -30,7 +30,6 @@ pub(crate) const NOW: jiff::Timestamp = jiff::Timestamp::constant(1_760_000_000,
 const POLICY: &str = r#"{"assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":99,"durable_tasks_enabled":true}}"#;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn operator_reads_and_mutates_a_real_runner() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -56,7 +55,6 @@ async fn operator_reads_and_mutates_a_real_runner() {
 // the 409 names no runner; why_new=platform hosts are unique
 // too; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_platform_hosts_second_registration_answers_409_naming_the_runner() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

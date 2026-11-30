@@ -145,7 +145,6 @@ async fn lapse(case: &Case) {
 // tenant runner; fails_when=the tenant-runner clause stops reading the fleet
 // row's model; seam=an Acquired handed straight to issue.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_platform_model_task_never_runs_on_a_tenant_runner() {
     exercise(async |case| {
         queued_continuation(case).await;

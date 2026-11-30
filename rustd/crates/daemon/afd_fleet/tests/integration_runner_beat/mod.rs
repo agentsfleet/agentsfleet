@@ -6,9 +6,9 @@
 //! enrolment writes a row, a beat moves it. The shared fixtures and the
 //! enrolment/capability builders both halves need live in `support/`.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
 
 #![cfg(feature = "test-util")]
 #![expect(
@@ -56,7 +56,6 @@ pub(super) async fn assert_seen_now(fixtures: &Fixtures, runner: &Uuid7) {
 /// The first beat bumps liveness, stores the report, clears the verdict, and
 /// emits exactly one transition event.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_the_first_beat_reports_and_comes_online() {
     let fixtures = Fixtures::create().await;
     let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowListEgress, 1);
@@ -117,7 +116,6 @@ async fn test_the_first_beat_reports_and_comes_online() {
 /// ten seconds per host, and a transition row per beat would bury every real
 /// transition under them.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_steady_beat_writes_no_second_event() {
     let fixtures = Fixtures::create().await;
     let runner = enrolled_dev_runner(&fixtures).await;
@@ -164,7 +162,6 @@ async fn test_a_steady_beat_writes_no_second_event() {
 /// nonsense: a host that cannot beat is a host the fleet reads as dead, and
 /// that is a far worse outcome than a report this daemon ignores.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_an_out_of_bounds_report_does_not_fail_the_beat() {
     let fixtures = Fixtures::create().await;
     let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
@@ -226,7 +223,6 @@ async fn test_an_out_of_bounds_report_does_not_fail_the_beat() {
 /// refuses. The former must be ignored and the latter must fall back to the
 /// liveness-only statement. Neither is allowed to fail the request.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_optional_heartbeat_failures_still_land_liveness() {
     let fixtures = Fixtures::create().await;
     let runner = enrolled_dev_runner(&fixtures).await;

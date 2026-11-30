@@ -51,7 +51,6 @@ SELECT EXISTS (
 const UPDATE_GRANTED: &str = "SELECT has_any_column_privilege($1, $2, 'UPDATE')";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_immutable_tables_refuse_update() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

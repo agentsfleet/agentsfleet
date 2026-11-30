@@ -31,7 +31,6 @@ use super::{
 // why_new=these custody arms had no case; seam=the production task verbs over live
 // Postgres, deadlines and rows moved in the real tables.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn lapsed_pins_and_capture_windows_authorize_nothing_and_a_reader_pin_lapses_alone() {
     exercise(custody).await;
 }

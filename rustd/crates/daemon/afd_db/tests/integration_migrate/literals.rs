@@ -93,7 +93,6 @@ fn literals(text: &str) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_schema_objects_carry_no_vocabulary_literals() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

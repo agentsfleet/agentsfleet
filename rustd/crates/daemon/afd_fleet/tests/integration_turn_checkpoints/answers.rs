@@ -45,7 +45,6 @@ async fn answer(case: &Case, asked: &Uuid7) -> Checked<Uuid7> {
 // resumes; why_new=every answer case resumed a turn that asked first;
 // seam=TurnCheckpoints::resume over live Postgres, the run moved onto each answer.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_second_answer_restores_what_the_first_answer_saved() -> Checked {
     let case = Case::new().await?;
     let store = super::turn_store(&case)?;
@@ -69,7 +68,6 @@ async fn a_second_answer_restores_what_the_first_answer_saved() -> Checked {
 // answer case walked an acyclic chain; seam=TurnCheckpoints::resume over live
 // Postgres, two answers resuming each other.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn answers_that_resume_each_other_end_the_walk() -> Checked {
     let case = Case::new().await?;
     let store = super::turn_store(&case)?;

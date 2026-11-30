@@ -139,7 +139,6 @@ fn text<'a>(payload: &'a Value, pointer: &str) -> Option<&'a str> {
 // store; seam=`Creations::patch` and the gate chain's delivery over live
 // Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_model_change_is_one_patch() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -180,7 +179,6 @@ async fn a_model_change_is_one_patch() {
 // the build reads; seam=`Creations::patch` and the gate chain's delivery over
 // live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_public_fleets_next_run_holds_a_public_network() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;

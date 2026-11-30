@@ -1,7 +1,7 @@
 //! A runner that lost its run puts no work on another fleet.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::indexing_slicing,
     reason = "test target: a step indexes the JSON it was answered"
@@ -16,7 +16,6 @@ use crate::wire::{report, report_body};
 /// A token below the fleet's live sequence, and a holder a
 /// reassignment superseded, are refused with no row written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_refuses_a_stale_fencing_token() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -44,7 +43,6 @@ async fn fleet_steer_refuses_a_stale_fencing_token() {
 /// A run that settled holds nothing: a steer under it is refused as an
 /// unknown run, and no row is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_refuses_a_settled_run() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

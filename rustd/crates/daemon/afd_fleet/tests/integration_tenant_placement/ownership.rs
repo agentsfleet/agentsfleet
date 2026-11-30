@@ -5,7 +5,6 @@ use super::*;
 // runner any; fails_when=the scan or assignment drops the owner, or refuses
 // everything; why_new=the ownership filter; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn cross_tenant_placement_matrix() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
@@ -46,7 +45,6 @@ async fn cross_tenant_placement_matrix() {
 // fails_when=the assignment's `fleet` step stops joining the runner; why_new=the assignment filter;
 // seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn assignment_statement_refuses_a_foreign_runner() {
     let fixtures = Fixtures::create().await;
     let t = Owner::new();
@@ -87,7 +85,6 @@ async fn assignment_statement_refuses_a_foreign_runner() {
 // fails_when=the host lock stops binding the work's tenant; why_new=the issue
 // re-check; seam=an Acquired handed straight to issue.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn issue_refuses_a_foreign_runner_under_the_host_lock() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();

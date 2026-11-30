@@ -13,7 +13,6 @@ use crate::poster::Recorder;
 const LANES: i64 = 12;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_ping_claims_a_full_backlog_without_a_pass() {
     let metrics = af_observability::test_util::Capture::install();
     let pings = || metrics.sum("agentsfleet_outbound_claims_total", &[("via", "ping")]);
@@ -42,7 +41,6 @@ async fn a_ping_claims_a_full_backlog_without_a_pass() {
 
 // Current-thread: the capture is per thread, and the worker runs on this one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_claim_the_database_refuses_is_logged() {
     let capture = af_core::test_util::trace::Capture::install();
     let ledger = Ledger::create().await;
@@ -81,7 +79,6 @@ async fn a_claim_the_database_refuses_is_logged() {
 
 // Current-thread: the capture is per thread, and the worker runs on this one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_claim_that_takes_a_row_logs_how_many_it_took() {
     let capture = af_core::test_util::trace::Capture::install();
     let ledger = Ledger::create().await;
@@ -107,7 +104,6 @@ async fn a_claim_that_takes_a_row_logs_how_many_it_took() {
 /// with no ping and no timed pass: the worker reads when the earliest live claim
 /// lapses and sleeps to that instant once.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_dead_replicas_claim_is_retaken_when_it_lapses() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -135,7 +131,6 @@ async fn a_dead_replicas_claim_is_retaken_when_it_lapses() {
 /// The lapse a worker sleeps to is another holder's: a delivery this replica holds is
 /// renewed by its own lane, so it never sets the worker's wake.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_lapse_leaves_out_the_deliveries_this_replica_holds() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -172,7 +167,6 @@ async fn the_lapse_leaves_out_the_deliveries_this_replica_holds() {
 /// claim began was seen lapsed and is left out, so a row waiting in its lane never
 /// wakes the worker again.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_claim_that_lapsed_during_the_claim_answers_zero() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;

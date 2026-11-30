@@ -9,7 +9,6 @@ use serde_json::Value;
 pub(super) mod support;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn reassigned_durable_task_attaches_to_one_ordinary_run_with_original_generation_and_deadline()
  {
     exercise(async |case| {
@@ -61,7 +60,6 @@ async fn reassigned_durable_task_attaches_to_one_ordinary_run_with_original_gene
 /// durable task alone: the task's own run allowance bounds it, and ending
 /// its event would strand the task as running with nothing left to run it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_durable_task_whose_runs_lapsed_past_the_plain_cap_is_assigned_again() {
     exercise(async |case| {
         let fixture = Decisions::create(case).await;

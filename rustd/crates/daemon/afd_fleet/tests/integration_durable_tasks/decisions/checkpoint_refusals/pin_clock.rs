@@ -24,7 +24,6 @@ use super::{
 // case; seam=the production task verbs over live Postgres, a sibling
 // transaction holding the workspace's storage lock past the pin's expiry.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_whose_pin_lapsed_while_it_queued_for_the_storage_lock_publishes_nothing() {
     exercise(queued).await;
 }

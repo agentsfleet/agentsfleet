@@ -33,13 +33,17 @@ facts.
 - **One lane needs live datastores.** The Zig integration and memory-leak
   lanes went with the rest of the Zig gating; `make/test-infra.mk` survived
   them, and M176 built `make test-integration` on it — docker compose
-  Postgres and NATS, schemas reset per run. `make test-integration
+  Postgres and NATS, schemas reset per run. A test's name decides its lane.
+  A binary or a module named `integration_*` runs there, and the profiles in
+  `rustd/.config/nextest.toml` select by name, so no test carries an
+  `#[ignore]`. The Rust lanes run through `cargo nextest`, pinned as
+  `CARGO_NEXTEST_VERSION` in the `Makefile`. `make test-integration
   RUSTD_COVERAGE=1` (with `RUSTD_SHARD=<shard>` in Continuous Integration) runs
-  the same `#[ignore]`d tests under the coverage instrument with
-  `--include-ignored`, so one target proves integration everywhere. Nothing
-  else a developer runs needs either: `make test-unit` stays
-  datastore-free, because every Rust test that needs one is `#[ignore]`d and
-  runs only in that lane.
+  the same tests under the coverage instrument with `cargo llvm-cov` (libtest:
+  one profile per test binary, not per test), so one target proves integration
+  everywhere. Nothing else a developer runs
+  needs either: `make test-unit` stays datastore-free, because every Rust test
+  that needs one is named `integration_*` and runs only in that lane.
   `KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
 - **Make targets are the only repository claims — never hand-roll their
   equivalents.** lint → `make lint-all`
@@ -48,7 +52,7 @@ facts.
   gate) · integration → `make test-integration` (live Postgres + NATS) ·
   version → `make check-version` · dry lanes → `make dry-app` /
   `make dry`. A package-scoped runner
-  (`cd ui/packages/app && bun run test`, `cargo test -p af_wire`, …) is
+  (`cd ui/packages/app && bun run test`, `cargo nextest run -p af_wire`, …) is
   inner-loop iteration; it proves a package, not the repository, and never
   satisfies a VERIFY row or a "tests pass" claim.
 - A fresh linked worktree requires `bun install`, followed by
@@ -169,11 +173,15 @@ repository:
   `CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=2`. Check free space before each
   lane. Reclaim build space with `cargo clean`, never `trash`.
 - Cargo results count only from `rustd/` with `--all-features` over a lane's
-  crate set. Retry a `-p` failure workspace-wide; `--no-fail-fast` goes before
-  `--`.
+  crate set, run through `cargo nextest` and the lane's profile. Retry a `-p`
+  failure workspace-wide; the profiles never stop at the first failure.
 - A red after `KEEP_TEST_STATE=1` or an ad-hoc run counts only after
   `make _reset-test-db`, `make _migrate-test-db` and a clean rerun.
-- An ad-hoc `#[ignore]` test needs make's exported environment: an "X is
+- Each test is a process of its own under nextest. A test that boots a daemon,
+  seeds the platform default or races a hundred callers runs alone, named in
+  `rustd/.config/nextest.toml`. An identifier a counter makes unique carries
+  the process id too.
+- An ad-hoc integration test needs make's exported environment: an "X is
   unset" panic is an invocation error. `AFD_TEST_LOG=1` shows daemon logs.
 - A green PR proves neither Playwright (`make dry-app`) nor acceptance (it runs
   after merge), so a rendered-page change runs its specs locally.

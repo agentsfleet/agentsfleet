@@ -5,8 +5,8 @@
 //! that settles the event. These suites speak as a runner over a real socket,
 //! then read the row back and, for the tenant reads, ask the daemon for it.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -88,7 +88,6 @@ fn fenced(sent: &Value, fence: u64) -> Value {
 /// A settled report stores the trace beside its answer, with
 /// every call id fenced as the live frames carry it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_report_writes_tool_calls_with_result() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -115,7 +114,6 @@ async fn test_report_writes_tool_calls_with_result() {
 /// A trace with a row past its bound is dropped; the run still settles. No
 /// count caps the trace itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_oversize_tool_trace_dropped_report_settles() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -140,7 +138,6 @@ async fn test_oversize_tool_trace_dropped_report_settles() {
 
 /// A report the fence refuses writes neither answer nor trace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fenced_report_writes_no_tool_calls() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -220,7 +217,6 @@ pub(crate) async fn settle_with(
 /// The single-event read serves the stored trace, and `null`
 /// for a row that recorded none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_event_detail_serves_tool_calls() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;
@@ -266,7 +262,6 @@ async fn test_event_detail_serves_tool_calls() {
 
 /// The events list never carries the trace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_event_list_omits_tool_calls() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;
@@ -292,7 +287,6 @@ async fn test_event_list_omits_tool_calls() {
 
 /// Known zero calls stay distinct from unavailable data through the tenant API.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_reported_empty_trace_is_served_as_known_zero_calls() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;
@@ -313,7 +307,6 @@ async fn a_reported_empty_trace_is_served_as_known_zero_calls() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_redirected_fetch_keeps_its_source_after_a_reload() {
     use crate::integration_tool_call_details::{post_records, record};
     let mut supervisor = Supervisor::new();

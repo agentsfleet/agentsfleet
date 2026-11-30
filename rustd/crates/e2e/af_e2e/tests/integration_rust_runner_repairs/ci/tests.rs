@@ -28,7 +28,6 @@ mod recovery;
 mod replay;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn test_addressed_repair_reads_evidence_before_draft() {
     let mut supervisor = Supervisor::new();
     let scene = install_definition(&mut supervisor, "ci-repairer", &[], None).await;
@@ -103,7 +102,6 @@ async fn assert_existing_draft_is_returned_without_writes(scene: &crate::e2e::Sc
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn a_required_ci_log_failure_prevents_all_repair_writes() {
     let mut supervisor = Supervisor::new();
     let scene = install_definition(&mut supervisor, "ci-repairer", &[], None).await;

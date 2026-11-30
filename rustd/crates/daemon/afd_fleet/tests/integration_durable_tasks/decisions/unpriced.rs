@@ -22,7 +22,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn unpriceable_usage_survives_catalogue_changes_and_conflicting_receipts_without_free_credit()
 {
     let capture = Capture::install();

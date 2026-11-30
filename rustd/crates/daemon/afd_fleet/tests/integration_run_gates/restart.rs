@@ -12,7 +12,6 @@ use std::time::Duration;
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fresh_issue_and_unissued_reservation_publish_no_restart() -> Checked {
     let chat = Chat::open().await;
     chat.ask(TurnKind::Chat, "Restore saved progress", clock::now())
@@ -38,7 +37,6 @@ async fn fresh_issue_and_unissued_reservation_publish_no_restart() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn one_hundred_contending_runners_publish_one_committed_restart() -> Checked {
     let chat = Chat::open().await;
     let event = chat
@@ -89,7 +87,6 @@ async fn one_hundred_contending_runners_publish_one_committed_restart() -> Check
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_issue_refused_after_reservation_publishes_no_restart() -> Checked {
     let chat = Chat::open().await;
     chat.ask(TurnKind::Chat, "Wait for a healthy host", clock::now())

@@ -90,7 +90,6 @@ async fn waited_on(case: &Case, pid: i32) -> Checked {
 // row as a key; why_new=the unusable-row refusal of a save had no case;
 // seam=`CheckpointKeys::save_key` and `rotate` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_damaged_key_row_refuses_every_save_until_a_rotation_replaces_it() -> Checked {
     let case = Case::new().await?;
     let workspace = case.acquired.workspace_id.clone();
@@ -133,7 +132,6 @@ async fn a_damaged_key_row_refuses_every_save_until_a_rotation_replaces_it() -> 
 // had no case; seam=`CheckpointKeys::save_key` over live Postgres, the vault
 // row held uncommitted by a sibling transaction.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_first_save_that_loses_the_creation_race_to_a_damaged_row_is_refused() -> Checked {
     let case = Case::new().await?;
     let workspace = case.acquired.workspace_id.clone();
@@ -185,7 +183,6 @@ async fn a_first_save_that_loses_the_creation_race_to_a_damaged_row_is_refused()
 // row; why_new=a refused first create had no case; seam=`CheckpointKeys::save_key`
 // over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_first_save_for_a_workspace_that_does_not_exist_writes_no_key() -> Checked {
     let case = Case::new().await?;
     let keys = keys_under(&case.fixtures, CheckpointCipher::default())?;
@@ -209,7 +206,6 @@ async fn a_first_save_for_a_workspace_that_does_not_exist_writes_no_key() -> Che
 // why_new=the first-key arm of a rotation had no case; seam=
 // `CheckpointKeys::rotate` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_rotation_before_the_first_save_writes_the_workspaces_first_key() -> Checked {
     let case = Case::new().await?;
     let workspace = case.acquired.workspace_id.clone();
@@ -235,7 +231,6 @@ async fn a_rotation_before_the_first_save_writes_the_workspaces_first_key() -> C
 // vault, the pool or a key; why_new=the keys' `Debug` had no case; seam=
 // `CheckpointKeys::over` as a suite builds its own plane.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn printed_checkpoint_keys_name_their_cipher_and_nothing_else() -> Checked {
     let case = Case::new().await?;
     for cipher in [CheckpointCipher::Aes256Gcm, CheckpointCipher::Plain] {
@@ -256,7 +251,6 @@ async fn printed_checkpoint_keys_name_their_cipher_and_nothing_else() -> Checked
 // empty one; why_new=the open of a sealed root had no refusal case; seam=
 // `TurnCheckpoints::execute` Read over live Postgres, an API-only root.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_root_is_read_only_under_the_key_that_sealed_it() -> Checked {
     let capture = Capture::install();
     for fault in ["replaced", "absent", "unopenable"] {
@@ -315,7 +309,6 @@ async fn a_root_is_read_only_under_the_key_that_sealed_it() -> Checked {
 // why_new=the recorded-cipher parse had no refusal case; seam=
 // `TurnCheckpoints::execute` Read over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_generation_recorded_under_an_unknown_cipher_is_refused_at_its_read() -> Checked {
     let case = Case::new().await?;
     let store = turn_store(&case)?;
@@ -424,7 +417,6 @@ async fn set_object_cipher(files: &Files, cipher: &str) -> Checked {
 // key that did not seal the chunks and a key that is gone had no case; seam=
 // `TurnCheckpoints::execute` Authorize over live Postgres and the S3 fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_restore_is_authorized_only_for_chunks_the_present_key_sealed() -> Checked {
     let mut files = Files::new().await?;
     let (_head, _sealed) = save(&files, &[b"the first generation's workspace file"], None).await?;
@@ -503,7 +495,6 @@ async fn as_owner(files: &Files, statements: &[&'static str]) -> Checked {
 // of a key read had no case; seam=`TurnCheckpoints::resume` over a database of
 // its own whose API role may no longer read the vault.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_key_read_the_database_refuses_is_an_outage_and_retires_nothing() -> Checked {
     let mut files = isolated().await?;
     let (_head, _sealed) = save(&files, &[FILE], None).await?;
@@ -532,7 +523,6 @@ async fn a_key_read_the_database_refuses_is_an_outage_and_retires_nothing() -> C
 // seam=`CheckpointKeys::rotate` over a database of its own whose vault rejects
 // every update of a key row.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_rotation_the_vault_refuses_keeps_the_old_key_and_retires_nothing() -> Checked {
     let files = isolated().await?;
     let workspace = files.case.acquired.workspace_id.clone();

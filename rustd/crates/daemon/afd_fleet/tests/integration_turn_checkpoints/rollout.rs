@@ -9,7 +9,6 @@ use super::{Case, Checked, publication};
 use crate::support::Fixtures;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn disabled_resume_preserves_the_head_and_fence_until_enabled() -> Checked {
     let mut case = Case::with_fixtures(Fixtures::create_isolated().await).await?;
     let store = super::turn_store(&case)?;
@@ -45,7 +44,6 @@ async fn disabled_resume_preserves_the_head_and_fence_until_enabled() -> Checked
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn disabled_resume_keeps_existing_reassignment_for_an_event_without_a_checkpoint() -> Checked
 {
     let mut case = Case::with_fixtures(Fixtures::create_isolated().await).await?;
@@ -56,7 +54,6 @@ async fn disabled_resume_keeps_existing_reassignment_for_an_event_without_a_chec
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_configured_clock_changes_new_grants_and_preserves_existing_deadlines() -> Checked {
     use af_core::clock;
     let mut case = Case::with_fixtures(Fixtures::create_isolated().await).await?;

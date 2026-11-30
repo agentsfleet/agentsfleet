@@ -25,7 +25,6 @@ enum Operation {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn every_checkpoint_verb_refuses_a_connection_superseded_while_waiting() -> Checked {
     for operation in [
         Operation::Begin,
@@ -39,7 +38,6 @@ async fn every_checkpoint_verb_refuses_a_connection_superseded_while_waiting() -
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn every_checkpoint_verb_refuses_a_credential_rotated_while_waiting() -> Checked {
     for operation in [
         Operation::Begin,

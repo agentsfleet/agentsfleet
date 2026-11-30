@@ -20,7 +20,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn incremental_capture_retains_its_base_after_publication_and_refuses_incompatible_bases() {
     exercise(capture).await;
 }

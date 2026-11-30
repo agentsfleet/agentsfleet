@@ -20,7 +20,6 @@ const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAb0lEQVR4n
 const CHAT_MODEL: &str = "image-test-text-model";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_steer_keeps_the_image_and_replays_the_same_turn() {
     let mut supervisor = Supervisor::new();
     let provider = provider_granting("fleet:read fleet:write").await;

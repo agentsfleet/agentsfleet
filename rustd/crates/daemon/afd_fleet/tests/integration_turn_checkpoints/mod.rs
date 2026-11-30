@@ -175,7 +175,6 @@ fn valid(input: TurnCheckpointCommand) -> Checked<garde::Valid<TurnCheckpointCom
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_lost_begin_acknowledgement_reuses_the_exact_generation_and_pin() -> Checked {
     let case = Case::new().await?;
     let input = case.command();
@@ -204,7 +203,6 @@ async fn a_lost_begin_acknowledgement_reuses_the_exact_generation_and_pin() -> C
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_changed_begin_or_a_retired_plan_cannot_reallocate_its_operation() -> Checked {
     let case = Case::new().await?;
     let original = case.command();
@@ -238,7 +236,6 @@ async fn a_changed_begin_or_a_retired_plan_cannot_reallocate_its_operation() -> 
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
     let case = Case::new().await?;
     let input = valid(case.command())?;
@@ -276,7 +273,6 @@ async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_settled_source_cannot_begin_recovery() -> Checked {
     let case = Case::new().await?;
     let mut connection = case.fixtures.database.acquire().await?;
@@ -306,7 +302,6 @@ async fn a_settled_source_cannot_begin_recovery() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_revoked_drained_or_degraded_host_cannot_allocate_a_checkpoint() -> Checked {
     use afd_api_wire::admin::AdminState;
 

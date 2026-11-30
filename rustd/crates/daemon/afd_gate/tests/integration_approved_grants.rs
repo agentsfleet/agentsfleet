@@ -66,7 +66,6 @@ impl Lane {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn only_the_fleets_approved_grants_are_read() {
     let lane = Lane::seed().await;
     lane.grant(&lane.fleet, "sentry", grant_type::SECRET, status::APPROVED)
@@ -119,7 +118,6 @@ async fn only_the_fleets_approved_grants_are_read() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn only_an_approved_grant_is_held() {
     let lane = Lane::seed().await;
     lane.grant(
@@ -162,7 +160,6 @@ async fn only_an_approved_grant_is_held() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_host_only_grant_cannot_authorize_publication() {
     let lane = Lane::seed().await;
     lane.grant(&lane.fleet, "github", grant_type::HOST, status::APPROVED)

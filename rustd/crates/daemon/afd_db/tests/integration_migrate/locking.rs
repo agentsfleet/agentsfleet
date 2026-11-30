@@ -7,7 +7,6 @@ use super::*;
 /// Two migrators on one fresh database: one applies, the other
 /// waits and finds nothing to do. Never both.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_migrate_advisory_lock_contention() {
     let database = TestDatabase::create().await;
     let first = database.open(DbRole::Migrator, &[]).await;
@@ -49,7 +48,6 @@ async fn test_migrate_advisory_lock_contention() {
 /// A slot that fails is never recorded, and the slot before it stays applied:
 /// each slot is its own transaction.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_failed_slot_is_never_recorded() {
     // Built on first use: the migrator takes a `'static` slice, and a
     // `LazyLock` gives one while the constructor runs as the code under test.
@@ -110,7 +108,6 @@ async fn test_a_failed_slot_is_never_recorded() {
 /// that never released the lock must not hang the next deploy until the deploy
 /// machine's own timeout fires, minutes later, with nothing saying why.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_migrate_gives_up_when_the_lock_never_frees() {
     let database = TestDatabase::create().await;
     let holder = database.open(DbRole::Migrator, &[]).await;
@@ -160,7 +157,6 @@ async fn test_migrate_gives_up_when_the_lock_never_frees() {
 /// retries, not polls: an off-by-one there is one extra poll on every
 /// contended deploy, and only the event count sees it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_held_lock_is_polled_exactly_its_attempts() {
     let database = TestDatabase::create().await;
     let holder = database.open(DbRole::Migrator, &[]).await;
@@ -220,7 +216,6 @@ async fn test_a_held_lock_is_polled_exactly_its_attempts() {
 /// A policy with no polls refuses a FREE lock without taking it: no poll is
 /// made, so nothing can win the lock and turn the refusal into a migration.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_zero_poll_policy_refuses_without_polling() {
     let database = TestDatabase::create().await;
     let pool = database.open(DbRole::Migrator, &[]).await;
@@ -254,7 +249,6 @@ async fn test_a_zero_poll_policy_refuses_without_polling() {
 /// would leave the lock held on a connection that goes back to the pool, and
 /// the next migrator would wait out its whole bound against a probe.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_lock_probe_reports_availability_without_holding_it() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;

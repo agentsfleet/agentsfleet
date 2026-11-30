@@ -33,7 +33,6 @@ fn unique_provider() -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_reset_writes_an_explicit_platform_row_pointing_at_nothing() {
     let fixture = Fixture::create().await;
     let provider = unique_provider();
@@ -78,7 +77,6 @@ async fn a_reset_writes_an_explicit_platform_row_pointing_at_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_tenant_that_never_configured_a_provider_is_composed_from_the_live_default() {
     let fixture = Fixture::create().await;
     let provider = unique_provider();

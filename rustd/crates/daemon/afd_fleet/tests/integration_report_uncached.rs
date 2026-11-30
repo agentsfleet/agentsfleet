@@ -22,7 +22,6 @@ const PRICE_BOOK_READ: &str = "p.input_nanos_per_mtok";
 // why_new=the uncached arm had no case; seam=report_with over live Postgres, the
 // kept facts read from the run row with their version cleared.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_report_whose_kept_facts_name_no_catalogue_version_reads_the_book_and_settles() {
     let held = held_in(Fixtures::create_isolated().await).await;
     held.fixtures.seed_model_rate(PROVIDER, MODEL).await;

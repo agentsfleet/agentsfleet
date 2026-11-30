@@ -141,53 +141,58 @@ async fn confirmation_refused(
     Ok(())
 }
 
-#[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
-async fn only_the_exact_confirmation_of_the_proposal_commits_ownership() -> TestResult {
-    use afd_db::{config::DbRole, test_util::TestDatabase};
-    let lane = TestDatabase::shared();
-    let database = lane.open(DbRole::Api, &[]).await;
-    let owner = lane.open(DbRole::Migrator, &[]).await;
-    let runners = afd_runner::Runners::new(database.clone(), af_crypto::entropy::Entropy::new());
-    let enrolled = runners
-        .register(
-            &registration(),
-            "fixture:platform-operator",
-            af_core::clock::now(),
-        )
-        .await?;
-    let runner = || {
-        (
-            Runner::new(enrolled.runner_id.clone(), false),
-            enrolled.token.digest().clone(),
-        )
-    };
-    let (bus, _server) = afd_bus::test_util::detached()?;
-    let gateway = crate::fixture::gateway(database.clone(), bus, afd_bus::wake::Wake::default())?;
-    let foreign = json!({"type":"confirm","request_id":1,
-        "connection_id":afd_db::test_util::mint_id()});
-    confirmation_refused(&gateway, runner(), Some(foreign), |kind| {
-        matches!(kind, ErrorKind::Protocol)
-    })
-    .await?;
-    confirmation_refused(&gateway, runner(), None, |kind| {
-        matches!(kind, ErrorKind::Closed)
-    })
-    .await?;
-    let claimed: Option<Uuid7> =
-        sqlx::query_scalar("SELECT connection_id FROM runner.runners WHERE id = $1")
-            .bind(&enrolled.runner_id)
-            .fetch_one(&mut *owner.acquire().await?)
+mod integration_opening {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_the_exact_confirmation_of_the_proposal_commits_ownership() -> TestResult {
+        use afd_db::{config::DbRole, test_util::TestDatabase};
+        let lane = TestDatabase::shared();
+        let database = lane.open(DbRole::Api, &[]).await;
+        let owner = lane.open(DbRole::Migrator, &[]).await;
+        let runners =
+            afd_runner::Runners::new(database.clone(), af_crypto::entropy::Entropy::new());
+        let enrolled = runners
+            .register(
+                &registration(),
+                "fixture:platform-operator",
+                af_core::clock::now(),
+            )
             .await?;
-    assert_eq!(claimed, None, "no refused confirmation took ownership");
-    sqlx::query("DELETE FROM runner.runners WHERE id = $1")
-        .bind(&enrolled.runner_id)
-        .execute(&mut *owner.acquire().await?)
+        let runner = || {
+            (
+                Runner::new(enrolled.runner_id.clone(), false),
+                enrolled.token.digest().clone(),
+            )
+        };
+        let (bus, _server) = afd_bus::test_util::detached()?;
+        let gateway =
+            crate::fixture::gateway(database.clone(), bus, afd_bus::wake::Wake::default())?;
+        let foreign = json!({"type":"confirm","request_id":1,
+        "connection_id":afd_db::test_util::mint_id()});
+        confirmation_refused(&gateway, runner(), Some(foreign), |kind| {
+            matches!(kind, ErrorKind::Protocol)
+        })
         .await?;
-    database.close().await;
-    owner.close().await;
-    lane.cleanup().await;
-    Ok(())
+        confirmation_refused(&gateway, runner(), None, |kind| {
+            matches!(kind, ErrorKind::Closed)
+        })
+        .await?;
+        let claimed: Option<Uuid7> =
+            sqlx::query_scalar("SELECT connection_id FROM runner.runners WHERE id = $1")
+                .bind(&enrolled.runner_id)
+                .fetch_one(&mut *owner.acquire().await?)
+                .await?;
+        assert_eq!(claimed, None, "no refused confirmation took ownership");
+        sqlx::query("DELETE FROM runner.runners WHERE id = $1")
+            .bind(&enrolled.runner_id)
+            .execute(&mut *owner.acquire().await?)
+            .await?;
+        database.close().await;
+        owner.close().await;
+        lane.cleanup().await;
+        Ok(())
+    }
 }
 
 fn registration() -> af_wire::runner::RegisterRequest<'static> {

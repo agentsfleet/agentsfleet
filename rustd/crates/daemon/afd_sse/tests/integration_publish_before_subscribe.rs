@@ -35,7 +35,6 @@ const PATIENCE: Duration = Duration::from_millis(500);
 const FRAME: &str = r#"{"kind":"turn_admitted"}"#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live NATS: make test-integration-rustd"]
 async fn frame_before_interest_is_covered_by_backfill() -> Fallible {
     // Two connections pinned to different nodes: a publish on the viewer's own
     // connection is ordered behind its subscribe, and one node never races

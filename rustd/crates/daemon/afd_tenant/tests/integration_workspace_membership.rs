@@ -22,7 +22,6 @@ use afd_tenant::workspace::access::Role;
 use crate::access_lane::{Account, Fixture, held, person, session};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn membership_decides_access_and_the_role_it_is_held_with() {
     let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
@@ -72,7 +71,6 @@ async fn membership_decides_access_and_the_role_it_is_held_with() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_stored_role_this_build_does_not_know_is_reported_not_guessed() {
     let fixture = Fixture::create().await;
     fixture.set_bob_in_johns_account("viewer").await;
@@ -91,7 +89,6 @@ async fn a_stored_role_this_build_does_not_know_is_reported_not_guessed() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_accounts_a_person_holds_are_their_own_and_every_membership() {
     let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
@@ -154,7 +151,6 @@ async fn an_api_key_holds_only_its_own_account(workspaces: &Workspaces, bob: &Ac
 /// A session whose subject has no user row falls back to the account its
 /// claim names, held as owner; a claim naming no account holds nothing.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_fall_back_to_claim_when_session_subject_has_no_user_row() {
     // The account's own name does not match its owner's, so the name read back
     // can only be the owner's if the owner join found them.

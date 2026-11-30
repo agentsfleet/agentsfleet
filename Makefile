@@ -16,6 +16,12 @@ define _need
 command -v $(1) >/dev/null 2>&1 || { echo "✗ $(1) not found. Install via: $(2)"; exit 1; }
 endef
 _RUSTD_NEED_CARGO = $(call _need,cargo,mise install rust)
+# The test runner. `rustd/.config/nextest.toml` names the lanes, and a test's
+# name decides which one runs it. The version CI installs too
+# (`.github/workflows/test-unit-rustd.yml`, `test-integration-rustd.yml`,
+# `warm-cache.yml`).
+CARGO_NEXTEST_VERSION := 0.9.152
+_RUSTD_NEED_NEXTEST = $(call _need,cargo-nextest,mise use -g cargo:cargo-nextest@$(CARGO_NEXTEST_VERSION))
 
 # A list of folder globs under rustd/ becomes the crate names of the manifests
 # it finds, so a crate joins the lane of the folder it sits in with no edit here.
@@ -24,15 +30,18 @@ _rustd_dirs = $(sort $(foreach manifest,$(wildcard $(addprefix $(RUSTD_DIR)/,$(a
 _rustd_packages = $(foreach package,$(1),-p $(package))
 
 # $(call _rust_lane,<tally>,<label>,<command>) closes two false passes:
-# `bash -o pipefail` keeps cargo's status through `tee` (/bin/sh is dash in CI),
-# and zero passed tests fails, since a selection matching nothing exits 0.
+# `bash -o pipefail` keeps the runner's status through `tee` (/bin/sh is dash in
+# CI), and zero passed tests fails, whatever status a selection matching nothing
+# exits with. The count is read from the runner's own summary line, never from
+# a test's output: nextest's `Summary`, or libtest's `test result:` for the
+# coverage shards, which run under libtest.
 define _rust_lane
 mkdir -p "$(CURDIR)/.tmp"; \
 tally="$(CURDIR)/.tmp/$(1)"; \
 rm -f "$$tally"; \
 bash -o pipefail -c 'cd "$(RUSTD_DIR)" && { $(WITH_PROGRESS) "$(2)" -- $(3) ; } 2>&1 | tee "$$0"' "$$tally"; \
 status=$$?; \
-ran=$$(sed -n 's/.* \([0-9][0-9]*\) passed.*/\1/p' "$$tally" 2>/dev/null | awk '{ t += $$1 } END { print t + 0 }'); \
+ran=$$(sed -n -e 's/^[[:space:]]*Summary .* \([0-9][0-9]*\) passed.*/\1/p' -e 's/^test result: [A-Za-z]*\. \([0-9][0-9]*\) passed.*/\1/p' "$$tally" 2>/dev/null | awk '{ t += $$1 } END { print t + 0 }'); \
 if [ "$$status" -ne 0 ]; then \
   echo "✗ $(2) failed (exit $$status)"; \
   exit "$$status"; \

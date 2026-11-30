@@ -2,8 +2,8 @@
 //! took, and a sender no longer installed; and a fleet's steer is never read
 //! as a person's.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -28,7 +28,6 @@ const KEY_DIGEST_HEX: usize = 32;
 /// The sender itself, a fleet of another workspace and an archived fleet are
 /// each refused, with no turn written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_refuses_self_other_workspace_and_inactive_targets() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -64,7 +63,6 @@ async fn fleet_steer_refuses_self_other_workspace_and_inactive_targets() {
 /// Onboarding's first-steer read stays false after a fleet's
 /// steer, and the person-steer filter returns no row for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_is_not_a_person_steer_to_onboarding_and_filters() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -97,7 +95,6 @@ async fn fleet_steer_is_not_a_person_steer_to_onboarding_and_filters() {
 /// A person who took the operation id a fleet's steer derives
 /// keeps it: the steer is a conflict, and the one row is the person's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_refuses_a_key_a_person_took() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -135,7 +132,6 @@ async fn fleet_steer_refuses_a_key_a_person_took() {
 
 /// A sender archived while its run is live steers nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_refuses_a_sender_that_is_no_longer_installed() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -163,7 +159,6 @@ async fn fleet_steer_refuses_a_sender_that_is_no_longer_installed() {
 /// empty text, a field it does not know and a body with no fence are each a
 /// 400 with their own sentence, and nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

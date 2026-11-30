@@ -8,7 +8,6 @@ use super::{BOTH, Fixtures, Reply, Scenario};
 const URL: &str = "https://1.1.1.1/guide";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_web_call_that_may_not_leave_reaches_no_vendor() {
     let f = Fixtures::create().await;
     let mut s = Scenario::new(&f, BOTH, vec![]).await;
@@ -58,7 +57,6 @@ async fn a_web_call_that_may_not_leave_reaches_no_vendor() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_extract_returns_the_pages_markdown() {
     let f = Fixtures::create().await;
     let page = Reply::new(
@@ -126,7 +124,6 @@ async fn an_extract_returns_the_pages_markdown() {
 // no case; seam=the web verb over a database of its own whose run-web ledger
 // rejects every answer written to it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_extract_whose_receipt_cannot_be_kept_still_answers_the_page_and_says_so() {
     let f = Fixtures::create_isolated().await;
     let page = Reply::new(
@@ -190,7 +187,6 @@ async fn an_extract_whose_receipt_cannot_be_kept_still_answers_the_page_and_says
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn extraction_rechecks_fallback_and_counts_only_physical_attempts() {
     let f = Fixtures::create().await;
     let denied = Reply::new(StatusCode::FORBIDDEN, Value::Null);
@@ -243,7 +239,6 @@ async fn extraction_rechecks_fallback_and_counts_only_physical_attempts() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_restricted_during_extraction_cannot_fall_back() {
     let f = Fixtures::create().await;
     let mut restrict = Reply::new(StatusCode::SERVICE_UNAVAILABLE, Value::Null);
@@ -265,7 +260,6 @@ async fn a_fleet_restricted_during_extraction_cannot_fall_back() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_failed_reservation_sends_nothing_and_confers_no_fallback() {
     let f = Fixtures::create_isolated().await;
     let s = Scenario::new(&f, BOTH, vec![]).await;

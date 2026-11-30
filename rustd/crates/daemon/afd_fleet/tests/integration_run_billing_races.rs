@@ -6,7 +6,7 @@
 //! separate connections and check the outcome holds in every interleaving the
 //! scheduler picks.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -64,7 +64,6 @@ const fn request(held: &crate::report_seed::Held, seq: u32) -> af_wire::usage::R
 /// other is told the run is already settled, and the run holds the request
 /// once and one runtime line, not two of either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn two_reports_of_one_run_log_one_final_line() {
     for _round in 0..ROUNDS {
         let held = held().await;
@@ -108,7 +107,6 @@ async fn two_reports_of_one_run_log_one_final_line() {
 /// may measure no runtime, and log no runtime line, when the two land within a
 /// millisecond.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_renewal_racing_the_report_numbers_its_line_apart() {
     for _round in 0..ROUNDS {
         let held = held().await;

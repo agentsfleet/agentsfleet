@@ -37,7 +37,6 @@ async fn skip(span: Duration) {
 
 /// An idle wall asks nothing: an hour passes and ownership is never re-read.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_idle_wall_reads_nothing_for_an_hour() {
     let mut wall = Wall::open(Fixture::create().await).await;
     // The opening re-check after the links open, then nothing.
@@ -56,7 +55,6 @@ async fn an_idle_wall_reads_nothing_for_an_hour() {
 /// A notice that finds the set unchanged and the caller still a member says
 /// nothing, and the stream goes on carrying activity.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_notice_that_changes_nothing_announces_nothing() {
     let mut wall = Wall::open(Fixture::create().await).await;
     let before = wall.ownership.authorize_calls();
@@ -74,7 +72,6 @@ async fn a_notice_that_changes_nothing_announces_nothing() {
 /// A notice whose set read fails keeps the set the wall has — a fleet added
 /// meanwhile is not announced — and the next notice that can read announces it.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_notice_whose_set_read_fails_keeps_the_set_until_one_succeeds() {
     let fixture = Fixture::with_pool(&[
         (POOL_SIZE_KNOB, ONE_CONNECTION),
@@ -107,7 +104,6 @@ async fn a_notice_whose_set_read_fails_keeps_the_set_until_one_succeeds() {
 /// Every lag re-announces the set with fresh counters at once: no pace holds the
 /// second one back.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn every_lag_re_announces_the_set_at_once() {
     // Delivered in process, so each burst fills the viewer's buffer before the next
     // body read.
@@ -127,7 +123,6 @@ async fn every_lag_re_announces_the_set_at_once() {
 
 /// A wall whose bus shuts down ends, so its client reconnects to a serving replica.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_wall_ends_when_its_bus_shuts_down() {
     let (bus, _server) = afd_bus::test_util::detached().expect("an in-process bus opens");
     let mut wall = Wall::open_over(Fixture::create().await, bus.clone()).await;

@@ -7,8 +7,8 @@
 //! and are not what this proves. What it proves is the refusal's shape, and
 //! that the row the refusal protects Postgres from is genuinely absent.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` compiles and lints this without
-//! datastores; `make test-integration-rustd` runs it.
+//! Named `integration_*` so `make test-unit` compiles and lints this without
+//! datastores; `make test-integration` runs it.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -78,7 +78,6 @@ fn assert_capacity_refusal(refused: &afd_turns::Error) {
 /// another test could cross first. The retry exception is proven beside it:
 /// work already admitted is answered its id however deep the backlog is.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_spent_deployment_budget_refuses_new_work_and_still_answers_a_retry() {
     let lane = TurnsLane::open().await;
     let open = lane.turns();
@@ -115,7 +114,6 @@ async fn a_spent_deployment_budget_refuses_new_work_and_still_answers_a_retry() 
 /// how long the oldest has waited. Read whole, so it is a lower bound over
 /// what this test deferred.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_ledger_reports_its_unsettled_rows_and_the_age_of_the_oldest() {
     let lane = TurnsLane::open().await;
     // Notifications can fail without changing acceptance or backlog.

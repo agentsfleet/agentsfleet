@@ -30,7 +30,6 @@ const fn bare_report() -> CapabilityReport<'static> {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_beat_whose_writes_are_refused_still_answers_and_logs_each() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;

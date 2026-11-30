@@ -31,7 +31,6 @@ async fn plans(case: &Case) -> Checked<i64> {
 // comparison or the pending-capture check; why_new=both refusals had no case;
 // seam=the production Begin over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_begin_naming_another_head_or_beside_a_pending_capture_conflicts() -> Checked {
     let case = Case::new().await?;
     let mut stale = case.command();
@@ -60,7 +59,6 @@ async fn a_begin_naming_another_head_or_beside_a_pending_capture_conflicts() -> 
 // replay had no case; seam=the production Begin replayed over live Postgres
 // after the plan's lifetime passed.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replayed_begin_whose_plan_expired_conflicts() -> Checked {
     let case = Case::new().await?;
     let input = case.command();
@@ -85,7 +83,6 @@ async fn a_replayed_begin_whose_plan_expired_conflicts() -> Checked {
 // released-writer replay had no case; seam=the production Begin replayed after
 // the production PinRelease.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replayed_begin_after_its_writer_pin_was_released_conflicts() -> Checked {
     let case = Case::new().await?;
     let store = super::turn_store(&case)?;
@@ -118,7 +115,6 @@ async fn a_replayed_begin_after_its_writer_pin_was_released_conflicts() -> Check
 // again; seam=TurnCheckpoints::resume over live Postgres, the fleet's model patched
 // between the checkpoint and the resume.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_questions_answer_resumes_after_the_model_changes() -> Checked {
     let case = Case::new().await?;
     assert_eq!(

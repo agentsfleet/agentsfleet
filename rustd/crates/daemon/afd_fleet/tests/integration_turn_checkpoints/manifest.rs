@@ -126,7 +126,6 @@ fn incompatible(result: Checked<Response>) -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_page_cannot_change_its_preallocated_ordinal() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::new(&files, &[Vec::new()]).await?;
@@ -157,7 +156,6 @@ async fn a_page_cannot_change_its_preallocated_ordinal() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn cyclic_and_escaping_link_graphs_never_replace_the_ready_head() -> Checked {
     for pages in [
         vec![vec![link("a", "a")]],
@@ -182,7 +180,6 @@ async fn cyclic_and_escaping_link_graphs_never_replace_the_ready_head() -> Check
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn contained_link_chains_remain_publishable() -> Checked {
     let files = Files::new().await?;
     let pages = vec![vec![link("a", ".")], vec![link("b", "a/saved")]];
@@ -204,7 +201,6 @@ async fn contained_link_chains_remain_publishable() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn paths_that_descend_across_pages_never_replace_the_ready_head() -> Checked {
     let files = Files::new().await?;
     let pages = vec![vec![link("b", ".")], vec![link("a", ".")]];

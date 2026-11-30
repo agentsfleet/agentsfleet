@@ -30,7 +30,6 @@ const PRICE_RANGE_INSTANTS: [&str; 2] = [
 ];
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_instant_columns_are_timestamptz_ms() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

@@ -109,7 +109,6 @@ async fn tenant_runner(scene: &Scenario, credential: &str) -> (Uuid7, String) {
 // report refuses a tenant runner; why_new=tenant runners; seam=the Rust runner
 // against the shipping daemon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn tenant_runner_completes_a_tenant_model_chat() {
     let mut supervisor = Supervisor::new();
     let provider = provider_granting("runner:tenant").await;

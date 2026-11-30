@@ -29,7 +29,6 @@ use crate::tail_watch::{NOTE, OPERATOR, next_frame, tail};
 /// console shows how many approvals still wait without a read of its own —
 /// which is why a second gate is seeded: the count must say ONE, not zero.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_decision_is_announced_on_the_fleets_live_tail() {
     let lane = Lane::isolated().await;
 
@@ -81,7 +80,6 @@ async fn assert_decision_frame(
 /// stand as pending — so it must leave out everything the statement moved,
 /// not the one row the caller happened to read back.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_re_raised_actions_rows_are_counted_out_together() {
     let lane = Lane::isolated().await;
 
@@ -114,7 +112,6 @@ async fn a_re_raised_actions_rows_are_counted_out_together() {
 /// also lands its answer turn, which
 /// `an_approval_with_a_lost_notification_still_commits_its_continuation` proves.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_bus_that_will_not_take_the_frame_does_not_fail_the_decision() {
     let lane = Lane::isolated().await;
     let inbox = Inbox::new(

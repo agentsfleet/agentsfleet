@@ -34,7 +34,6 @@ async fn key_columns(connection: &mut PgConnection) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn no_checkpoint_table_holds_key_material() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

@@ -22,7 +22,6 @@ use super::{
 // the task waited forever; seam=the production report over live Postgres, the
 // GitHub fixture answering pending checks, then finished ones.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_check_that_finishes_while_the_wait_is_armed_still_wakes_the_task() {
     exercise(async |case| Box::pin(finished_while_arming(case)).await).await;
 }

@@ -5,9 +5,9 @@
 //! with no datastore behind it. This one proves the ROWS, which is the half
 //! that needs real Postgres and the half Invariant 5 is about.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -31,7 +31,6 @@ use crate::rows::Row;
 /// one response and the row keeps a hash of it, so a database read — a backup, a
 /// replica, an operator with `SELECT` — cannot recover a working credential.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_enrolment_stores_only_the_digest() {
     let fixtures = Fixtures::create().await;
     let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 4);
@@ -78,7 +77,6 @@ async fn test_enrolment_stores_only_the_digest() {
 /// What the operator is echoed and what the host will apply are the same value,
 /// which is only true if the clamp lands on the ROW rather than on the reply.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_enrolment_stores_the_clamped_assignment() {
     let fixtures = Fixtures::create().await;
     // Far past the ceiling: a fat-fingered value must not fork unbounded
@@ -135,7 +133,6 @@ async fn test_enrolment_stores_the_clamped_assignment() {
 /// there is no evidence, so the run gate refuses work rather than assuming
 /// the cage exists.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_enrolment_opens_degraded_with_its_audit_row() {
     let fixtures = Fixtures::create().await;
     let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
@@ -177,7 +174,6 @@ async fn test_enrolment_opens_degraded_with_its_audit_row() {
 /// make a dead host look alive, which is a property of the statement rather
 /// than of a handler remembering not to ask.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_the_self_read_never_bumps_liveness() {
     let fixtures = Fixtures::create().await;
     let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 2);

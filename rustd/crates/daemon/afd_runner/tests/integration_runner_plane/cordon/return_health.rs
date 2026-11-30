@@ -12,7 +12,6 @@ use std::time::Duration;
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn malformed_capability_cannot_complete_a_healthy_return() -> Checked {
     let (fixture, owner) = ready().await;
     let request = HeartbeatRequest {
@@ -40,7 +39,6 @@ async fn malformed_capability_cannot_complete_a_healthy_return() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_degraded_capability_resets_the_healthy_return() -> Checked {
     let (fixture, owner) = ready().await;
     // A Firecracker host whose report is gone reads degraded: it has proved nothing.
@@ -70,19 +68,16 @@ enum Change {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn assignment_changed_after_policy_read_resets_healthy_return() -> Checked {
     racing(Change::Assignment).await
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn supersession_after_policy_read_cannot_advance_or_lift_healthy_return() -> Checked {
     racing(Change::Connection).await
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rotation_after_policy_read_cannot_advance_or_lift_healthy_return() -> Checked {
     racing(Change::Credential).await
 }

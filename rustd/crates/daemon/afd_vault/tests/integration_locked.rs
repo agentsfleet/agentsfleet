@@ -65,7 +65,6 @@ async fn open_shared(
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn open_shared_on_returns_each_held_name_with_a_generation_that_moves_when_it_does() {
     let lane = Lane::create().await;
     lane.store("a", r#"{"owner":"first"}"#).await;
@@ -109,7 +108,6 @@ async fn open_shared_on_returns_each_held_name_with_a_generation_that_moves_when
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rewrite_replaces_keeps_and_reports_what_it_found() {
     let lane = Lane::create().await;
     lane.store("handle", r#"{"owner":"old"}"#).await;
@@ -155,7 +153,6 @@ async fn rewrite_replaces_keeps_and_reports_what_it_found() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rewrite_never_resurrects_a_row_and_returns_the_edits_own_refusal() {
     let lane = Lane::create().await;
     lane.store("handle", r#"{"owner":"old"}"#).await;
@@ -238,7 +235,6 @@ async fn race(
 /// The compare-and-swap a refresh rotation is: every racer reads the same
 /// plaintext, and only the first through the row lock still finds it unchanged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_hundred_concurrent_compare_and_swaps_have_exactly_one_winner() {
     let lane = Lane::create().await;
     lane.store("race", r#"{"owner":"nobody"}"#).await;

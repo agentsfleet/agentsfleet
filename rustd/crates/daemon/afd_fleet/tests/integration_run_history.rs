@@ -6,9 +6,9 @@
 //! proven through the plane in `integration_run_gates/history.rs`, which
 //! owns the provider seed an issued run needs.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -156,7 +156,6 @@ impl Threads {
 /// the fleet's answer to it; the second itself, and anything after, is not a
 /// turn.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_history_read_carries_the_previous_turn() {
     let fixtures = Fixtures::create().await;
     let database = &fixtures.database;
@@ -199,7 +198,6 @@ async fn test_history_read_carries_the_previous_turn() {
 
 /// Another fleet's rows never appear in a run's turns.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_history_stays_in_its_fleet() {
     let fixtures = Fixtures::create().await;
     let database = &fixtures.database;
@@ -237,7 +235,6 @@ async fn test_history_stays_in_its_fleet() {
 /// nine finished rows under three unfinished ones carry all nine finished
 /// turns, oldest first.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_unfinished_rows_never_shrink_the_window() {
     let fixtures = Fixtures::create().await;
     let database = &fixtures.database;
@@ -275,7 +272,6 @@ async fn test_unfinished_rows_never_shrink_the_window() {
 /// The read stops at its own event: a finished row stamped after it, which a
 /// later message's run left, is no turn of this one's.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_history_read_excludes_finished_rows_after_its_event() {
     let fixtures = Fixtures::create().await;
     let database = &fixtures.database;
@@ -304,7 +300,6 @@ async fn test_history_read_excludes_finished_rows_after_its_event() {
 /// A run that ended in failure is still a turn: the read admits the failed
 /// status, and the turn answers with the failure the row recorded.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_history_read_carries_a_failed_turn() {
     const LABEL: &str = "timeout_kill";
     let fixtures = Fixtures::create().await;

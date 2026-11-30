@@ -20,7 +20,6 @@ const AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_000_000, 0);
 const KEY: &str = "deploy_target";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_forget_removes_the_fleets_own_entry_and_never_anothers() {
     let space = Workspace::create().await;
     let (own, other) = (
@@ -61,7 +60,6 @@ async fn test_a_forget_removes_the_fleets_own_entry_and_never_anothers() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_forget_of_a_key_the_fleet_does_not_hold_answers_entry_not_found() {
     let space = Workspace::create().await;
     let fleet = space.fleet("empty", Grants::default()).await;
@@ -80,7 +78,6 @@ async fn test_a_forget_of_a_key_the_fleet_does_not_hold_answers_entry_not_found(
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_every_operator_verb_refuses_a_fleet_outside_the_workspace_alike() {
     let space = Workspace::create().await;
     let fleet = space.fleet("elsewhere", Grants::default()).await;
@@ -119,7 +116,6 @@ async fn test_every_operator_verb_refuses_a_fleet_outside_the_workspace_alike() 
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_grant_change_answers_both_grants_and_holds_for_the_next_read() {
     let space = Workspace::create().await;
     let fleet = space.fleet("reader", Grants::default()).await;

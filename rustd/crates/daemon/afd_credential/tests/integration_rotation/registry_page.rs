@@ -111,7 +111,6 @@ fn row_for<'page>(page: &'page RegistryPage, entry: &Entry) -> &'page RegistryRo
 /// the SAME credential, proves it
 /// discriminates rather than flagging everything it finds.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_row_carries_its_credential_its_rate_and_the_selection_verdict() {
     let fixture = Fixture::create().await;
     let provider = unique_provider();
@@ -177,7 +176,6 @@ fn assert_catalogue_evidence(row: &RegistryRow) {
 /// over one credential deleted out of band, so the row comes back with no
 /// descriptor and no rate, and the sibling row beside it is untouched.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_entry_whose_credential_is_gone_lists_degraded_beside_an_intact_row() {
     let fixture = Fixture::create().await;
     let provider = unique_provider();

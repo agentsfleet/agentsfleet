@@ -11,7 +11,6 @@ fn tenant_policy(workers: u32) -> String {
 // list or its count binds no owner, or one that matches every row;
 // why_new=RunnerScope; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn tenant_lists_only_its_runners() {
     let mut fixture = Fixture::create().await;
     let a = fixture
@@ -52,7 +51,6 @@ async fn tenant_lists_only_its_runners() {
 // fails_when=a tenant scope refuses its own row, a policy edit is refused, or a
 // rotation leaves the old token live; why_new=RunnerScope; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn tenant_manages_its_own_runner() {
     let mut fixture = Fixture::create().await;
     let a = fixture
@@ -120,7 +118,6 @@ async fn tenant_manages_its_own_runner() {
 // fails_when=any scoped statement drops the owner; why_new=RunnerScope;
 // seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn tenant_never_reaches_another_tenants_runner() {
     let mut fixture = Fixture::create().await;
     let a = fixture
@@ -195,7 +192,6 @@ async fn operator(fixture: &mut Fixture) -> Caller {
 // over; fails_when=the platform scope rotates a tenant token or assigns a
 // platform decision model; why_new=the tenant-managed refusals; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_reach_cannot_rotate_or_edit_a_tenant_runner() {
     let mut fixture = Fixture::create().await;
     let a = fixture
@@ -249,7 +245,6 @@ async fn platform_reach_cannot_rotate_or_edit_a_tenant_runner() {
 // stores the body's flag, a tenant turns them on, or a tenant's edit is refused
 // for keeping them; why_new=the durable-task rule; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn only_the_platform_turns_durable_tasks_on() {
     let mut fixture = Fixture::create().await;
     let a = fixture
@@ -304,7 +299,6 @@ async fn only_the_platform_turns_durable_tasks_on() {
 // carries a null key or a tenant row hides its tenant; why_new=RunnerItem's
 // `tenant_id`; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn operator_list_names_each_tenant() {
     let mut fixture = Fixture::create().await;
     let a = fixture

@@ -178,7 +178,6 @@ async fn one_chat(supervisor: &mut Supervisor, endpoint: &str) -> e2e::Scenario 
 /// A clock built before `telemetry::install` still reaches the
 /// installed exporter, because it asks for the tracer when it records.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "stands up a collector on a real socket: make test-integration-rustd"]
 async fn test_verb_span_reaches_exporter_through_global_provider() {
     let _owner = SERIAL.lock().await;
     let (endpoint, mut received) = collector().await;
@@ -210,7 +209,6 @@ async fn test_verb_span_reaches_exporter_through_global_provider() {
 /// Through the real stack, one chat's assignment and report spans
 /// carry its event and fleet, each with every stage it reached.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_event_identity_joins_the_verb_spans() {
     let _owner = SERIAL.lock().await;
     let (endpoint, mut received) = collector().await;
@@ -276,7 +274,6 @@ async fn test_event_identity_joins_the_verb_spans() {
 /// nothing and record nothing: every assignment span reached `select`, and only one
 /// names this chat's event.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_empty_assignment_pass_records_no_span() {
     let _owner = SERIAL.lock().await;
     let (endpoint, mut received) = collector().await;
@@ -311,7 +308,6 @@ async fn test_empty_assignment_pass_records_no_span() {
 /// The runner's memory verbs, a capture then a fallback load on a live
 /// run, each record their span under the fleet with both of their stages.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_memory_verbs_record_their_spans() {
     let _owner = SERIAL.lock().await;
     let (endpoint, mut received) = collector().await;

@@ -1,7 +1,7 @@
 //! Tenant, workspace, and fleet HTTP regression suite.
 
-mod fleet_routes;
 mod harness;
+mod integration_fleet_routes;
 
 #[path = "fleet_schedules_input.rs"]
 mod fleet_schedules_input;

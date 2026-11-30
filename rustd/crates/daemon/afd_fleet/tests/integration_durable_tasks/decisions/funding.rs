@@ -18,7 +18,6 @@ enum Funding {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_refused_funding_leaves_no_call() {
     for funding in [Funding::Short, Funding::Debt] {
         exercise(async |case| refused(case, funding).await).await;

@@ -295,7 +295,6 @@ async fn generations(files: &Files) -> Checked<Vec<(String, bool, bool, Option<S
 // fake daemon; seam=the production turn verbs over live Postgres and real
 // SDK requests to the private HTTPS fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> Checked {
     let files = Files::new().await?;
     let (previous, _) = save(&files, &BASE, None).await?;

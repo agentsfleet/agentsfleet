@@ -10,9 +10,9 @@
 //! whether a lapsed holder's work is taken back rather than pulled fresh and
 //! billed twice.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -33,7 +33,6 @@ use crate::rows::{LAPSE, Row};
 /// envelope, so an actor or a body lost in the decode is a fleet running the
 /// wrong instruction rather than a test failing loudly.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_select_assigns_a_ready_fleets_event() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -82,7 +81,6 @@ async fn test_select_assigns_a_ready_fleets_event() {
 /// through the observable outcome: a fleet that exists and holds an event is
 /// NOT held while its readiness mark is absent.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_fleet_is_discovered_without_any_notification() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -125,7 +123,6 @@ async fn test_a_fleet_is_discovered_without_any_notification() {
 /// before a run is issued. The reassignment-through-`select` assertion belongs
 /// with the issue verb, which is what makes the precondition reachable.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_second_runner_is_refused_while_the_assignment_is_live() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -184,7 +181,6 @@ async fn test_a_second_runner_is_refused_while_the_assignment_is_live() {
 /// checks its key with `FOR KEY SHARE`, which the heartbeat's `FOR NO KEY UPDATE`
 /// lets through.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_assignment_does_not_wait_on_a_heartbeat_of_its_host() {
     let fixtures = Fixtures::create().await;
     let Seeded {

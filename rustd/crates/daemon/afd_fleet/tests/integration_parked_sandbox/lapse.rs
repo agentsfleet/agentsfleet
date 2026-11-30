@@ -71,7 +71,6 @@ async fn assigned_to_another(lapse: Lapse) -> bool {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_another_runners_poll_is_assigned_a_lapsed_park() {
     assert!(
         assigned_to_another(Lapse::Deadline).await,
@@ -80,7 +79,6 @@ async fn test_another_runners_poll_is_assigned_a_lapsed_park() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_another_runners_poll_is_assigned_a_silent_keepers_fleet() {
     assert!(
         assigned_to_another(Lapse::Silence).await,
@@ -91,7 +89,6 @@ async fn test_another_runners_poll_is_assigned_a_silent_keepers_fleet() {
 /// The keeper's empty assignment on a park that has lapsed drops the hint, as an
 /// empty assignment on a fleet nobody parks does: only a live park keeps it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_empty_assignment_on_a_lapsed_park_drops_the_hint() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;

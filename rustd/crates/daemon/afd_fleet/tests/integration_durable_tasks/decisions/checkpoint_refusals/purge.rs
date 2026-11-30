@@ -28,7 +28,6 @@ const EVENT_DEFERRED: &str = "dt_storage_purge_deferred";
 // live Postgres and real SDK deletes to the private HTTPS fixture, purge custody seeded
 // in its real table.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_foreign_bucket_purge_waits_and_a_deleted_workspaces_purge_still_completes() {
     exercise(purges).await;
 }

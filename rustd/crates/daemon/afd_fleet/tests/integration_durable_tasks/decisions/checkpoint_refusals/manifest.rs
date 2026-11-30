@@ -27,7 +27,6 @@ use super::{
 // refusals had no case; seam=the production task verbs over live Postgres, frozen rows
 // replaced as the runtime role may replace them.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_refuses_pages_out_of_order_or_altered_after_they_were_frozen() {
     exercise(manifest).await;
 }
@@ -122,7 +121,6 @@ async fn manifest(case: &Case) {
 // delta had no entries and no alteration in any case; seam=the production task
 // verbs over live Postgres, an API-only task whose parent holds a directory.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_delta_commits_over_its_parents_entries_and_refuses_a_miscount_or_an_altered_ancestor() {
     exercise(chained).await;
 }
@@ -233,7 +231,6 @@ async fn chained(case: &Case) {
 // seam=the production task verbs over live Postgres, nine verified chunks of
 // the largest size one chunk may have.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_whose_history_chunks_exceed_the_history_ceiling_is_refused() {
     exercise(history_ceiling).await;
 }

@@ -112,7 +112,6 @@ async fn settle(case: &Case, request: &ReportRequest<'_>, durable_task_id: &str)
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn native_blocked_report_settles_once_without_completion_claims() {
     exercise(async |case| {
         let task = task(case, DurableTaskDisposition::Blocked).await;
@@ -131,7 +130,6 @@ async fn native_blocked_report_settles_once_without_completion_claims() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn missing_semantic_report_preserves_charges_and_blocks_unverified_completion() {
     exercise(async |case| {
         let task = task(case, DurableTaskDisposition::Complete).await;
@@ -149,7 +147,6 @@ async fn missing_semantic_report_preserves_charges_and_blocks_unverified_complet
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn continuation_without_recovery_checkpoint_settles_but_never_wakes() {
     exercise(async |case| {
         let task = task(case, DurableTaskDisposition::Continue).await;
@@ -181,7 +178,6 @@ async fn assert_accounted(case: &Case, durable_task_id: &Uuid7) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn malformed_stale_and_unpaid_semantic_reports_never_prepare_a_permit() {
     exercise(async |case| {
         let input = task(case, DurableTaskDisposition::Blocked).await;

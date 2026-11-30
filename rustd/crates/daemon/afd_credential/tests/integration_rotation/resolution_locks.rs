@@ -151,7 +151,6 @@ async fn release_after(fixture: &Fixture, gate: sqlx::Transaction<'_, Postgres>,
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_catalogue_delete_and_a_registered_read_both_finish() {
     let fixture = Fixture::create().await;
     let seeded = seeded(&fixture).await;
@@ -186,7 +185,6 @@ async fn a_catalogue_delete_and_a_registered_read_both_finish() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_entry_removal_and_a_registered_read_both_finish() {
     let fixture = Fixture::create().await;
     let seeded = seeded(&fixture).await;
@@ -220,7 +218,6 @@ async fn an_entry_removal_and_a_registered_read_both_finish() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_credential_delete_and_a_registered_read_both_finish() {
     let fixture = Fixture::create().await;
     let seeded = seeded(&fixture).await;

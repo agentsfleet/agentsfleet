@@ -1,7 +1,7 @@
 //! Rubric row R1 — the daemon boots on compose and answers `/readyz` with 200.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 //!
 //! This is the row that cannot be proven by any of the other suites. They drive
 //! `boot` and the supervisor as values; R1 is a claim about a PORT — that a
@@ -103,7 +103,6 @@ async fn get_status(address: std::net::SocketAddr, path: &str) -> u16 {
 /// `agentsfleetd serve`. Same claim, driven in-process so the port is
 /// ephemeral and the teardown is asserted rather than left to a signal.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_boot_to_ready_on_compose() {
     install_subscriber();
 
@@ -200,7 +199,6 @@ async fn assert_tears_down_promptly(supervisor: Supervisor, booted: &agentsfleet
 /// Cheap, and it catches the failure that a single-boot test cannot see: a
 /// connection, advisory lock or consumer group the first boot did not release.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_second_boot_finds_nothing_left_behind() {
     install_subscriber();
 
@@ -230,7 +228,6 @@ async fn test_a_second_boot_finds_nothing_left_behind() {
 /// A bus no seed answers for refuses boot, naming the
 /// setting an operator has to fix.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn boot_names_nats_url_when_the_bus_is_unreachable() {
     install_subscriber();
     let env = lane_environment_on("nats://127.0.0.1:1");

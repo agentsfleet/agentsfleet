@@ -47,7 +47,6 @@ async fn beats_parking(fixtures: &Fixtures, runner: &Uuid7, fleet: &str, now: Ti
 /// A host whose stored report no longer reads as one has proved nothing: the
 /// next beat that carries no report degrades the row, and names why.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_stored_report_that_no_longer_reads_degrades_the_row_on_the_next_beat() {
     let fixtures = Fixtures::create().await;
     let enrolled = fixtures
@@ -108,7 +107,6 @@ async fn test_a_stored_report_that_no_longer_reads_degrades_the_row_on_the_next_
 
 /// A stored report repairs a stale verdict without needing a fresh report.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_stored_report_repairs_a_stale_verdict() {
     let fixtures = Fixtures::create().await;
     let enrolled = fixtures
@@ -161,7 +159,6 @@ async fn test_a_stored_report_repairs_a_stale_verdict() {
 
 /// A token that authenticated against a row since reaped fails closed.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_vanished_runner_is_its_own_failure() {
     let fixtures = Fixtures::create().await;
     let enrolled = fixtures
@@ -201,7 +198,6 @@ async fn test_a_vanished_runner_is_its_own_failure() {
 /// listed fleet, which no thread of this runner's holds, is answered back for
 /// release while the read works, so the empty answer is the failure's.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_release_read_that_fails_releases_nothing_and_warns() {
     let fixtures = Fixtures::create_isolated().await;
     let enrolled = fixtures

@@ -235,7 +235,6 @@ pub(super) async fn raised(fixtures: &Fixtures, live: &Live) -> Uuid7 {
 // report raises a question beside the card; seam=`RunService::request_access`
 // and `Runs::commit_report` from an issued run over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_request_access_raises_one_card_and_waits() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -316,7 +315,6 @@ fn assert_credential_continuation(live: &Live, delivered: &Value, decision: &str
 // entry, or the approval writes no answer turn; seam=the card's resolve and a
 // second delivery over live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_approved_request_resumes_the_turn_with_the_secret() {
     let fixtures = Fixtures::create().await;
     let live = Live::with_request(&fixtures, &json!({"message": REQUEST}).to_string()).await;
@@ -360,7 +358,6 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
 // secret; fails_when=a denied grant is read as access; seam=the card's resolve
 // and a second delivery over live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_denied_request_resumes_the_turn_without_access() {
     let fixtures = Fixtures::create().await;
     let live = Live::with_request(&fixtures, &json!({"message": REQUEST}).to_string()).await;

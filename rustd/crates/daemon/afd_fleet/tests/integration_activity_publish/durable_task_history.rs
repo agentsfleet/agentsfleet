@@ -80,7 +80,6 @@ async fn write(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn daemon_sequence_and_acknowledgements_survive_reordered_updates() {
     let run = held().await;
     let id = afd_db::test_util::mint_id();
@@ -117,7 +116,6 @@ async fn daemon_sequence_and_acknowledgements_survive_reordered_updates() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn history_retains_every_stage_in_monotonic_sequence() {
     let run = held().await;
     for _ in 0..130 {
@@ -141,7 +139,6 @@ async fn history_retains_every_stage_in_monotonic_sequence() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn history_write_rejects_owner_that_expired_after_preflight() {
     let run = held().await;
     let target = run.activity_target().await;
@@ -162,7 +159,6 @@ async fn history_write_rejects_owner_that_expired_after_preflight() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn contended_event_drops_progress_without_waiting_or_consuming_sequence() {
     let run = held().await;
     let mut connection = run
@@ -211,7 +207,6 @@ async fn contended_event_drops_progress_without_waiting_or_consuming_sequence() 
 // task-frame filter had no live case; seam=`activity_for_target` over live
 // Postgres and the lane's NATS, read back on the fleet's item subject.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_lapsed_holder_publishes_its_chunk_but_no_durable_task_progress() {
     use afd_bus::{Received, Subject};
 

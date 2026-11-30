@@ -14,7 +14,6 @@ use std::sync::atomic::Ordering;
 // later ring stops carrying the earlier turn; why_new=no test showed the case; seam=two
 // production daemons, the real bus with one ring dropped, real Postgres, raw native runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_lost_wake_leaves_the_turn_queued_until_the_next_event() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;

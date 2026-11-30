@@ -117,7 +117,6 @@ async fn runner_runs(fixtures: &Fixtures, runner: &Uuid7) -> Vec<String> {
 // platform runner; fails_when=the model filter lets a tenant runner take it, or
 // the delivery builds no key; why_new=the model filter; seam=none.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn platform_key_never_reaches_a_tenant_runner() {
     let fixtures = Fixtures::create_isolated().await;
     let ready = ready(&fixtures).await;
@@ -158,7 +157,6 @@ async fn platform_key_never_reaches_a_tenant_runner() {
 // billed self-managed; fails_when=the assignment refuses tenant-model work or the
 // delivery resolves the platform key; why_new=tenant runners; seam=none.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn tenant_runner_carries_the_tenant_key() {
     let fixtures = Fixtures::create_isolated().await;
     let ready = ready(&fixtures).await;

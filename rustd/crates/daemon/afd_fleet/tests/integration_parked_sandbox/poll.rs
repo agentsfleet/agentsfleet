@@ -10,7 +10,6 @@ use afd_bus::wake::Wake;
 use afd_db::test_util::mint_id;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_naming_a_parked_fleet_wins_another_runner_nothing() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -40,7 +39,6 @@ async fn test_naming_a_parked_fleet_wins_another_runner_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_idle_poll_examines_no_candidates() {
     let fixtures = Fixtures::create().await;
     let (fleet, _, _, [keeper]) = seeded_parts::<1>(&fixtures).await;
@@ -54,7 +52,6 @@ async fn test_an_idle_poll_examines_no_candidates() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_stale_notification_does_not_hide_unnotified_work() {
     let fixtures = Fixtures::create().await;
     let Seeded {

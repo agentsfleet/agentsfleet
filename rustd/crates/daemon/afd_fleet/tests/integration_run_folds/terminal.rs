@@ -51,7 +51,6 @@ async fn result_of(held: &Held, turn: &af_core::id::Uuid7) -> Checked<(String, O
 // arm had no case; seam=commit_report over live Postgres, the read message already
 // answered when the report settles it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_folded_message_already_answered_keeps_its_result() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -82,7 +81,6 @@ async fn a_folded_message_already_answered_keeps_its_result() -> Checked {
 // is dropped, or a skip is treated as a fault; why_new=the skipped single-event arm
 // had no case; seam=Runs::mark_terminal over live Postgres, the event closed first.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_terminal_write_on_a_closed_event_closes_nothing() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;

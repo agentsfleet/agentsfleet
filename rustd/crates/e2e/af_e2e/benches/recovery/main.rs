@@ -23,12 +23,12 @@ mod e2e_seed;
 #[path = "../../tests/support/e2e_provider_key.rs"]
 mod e2e_seed_keys;
 mod measure;
-#[path = "../../tests/recovery_process/model.rs"]
+#[path = "../../tests/integration_recovery_process/model.rs"]
 mod model;
 mod pause;
-#[path = "../../tests/recovery_process/worker.rs"]
+#[path = "../../tests/integration_recovery_process/worker.rs"]
 mod process;
-#[path = "../../tests/recovery_process/population.rs"]
+#[path = "../../tests/integration_recovery_process/population.rs"]
 mod seed;
 mod tracked;
 mod worker;

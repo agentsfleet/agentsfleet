@@ -72,7 +72,6 @@ async fn register(store: &Providers, fixture: &Fixture, workspace: &Uuid7, model
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn same_named_keys_remain_independent_when_switching_the_active_model() {
     let fixture = Fixture::create().await;
     let staging = another_workspace(&fixture).await;
@@ -160,7 +159,6 @@ async fn same_named_keys_remain_independent_when_switching_the_active_model() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn deletion_guards_only_the_exact_workspace_and_secret_name() {
     let fixture = Fixture::create().await;
     let staging = another_workspace(&fixture).await;
@@ -189,7 +187,6 @@ async fn deletion_guards_only_the_exact_workspace_and_secret_name() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn another_accounts_workspace_cannot_supply_a_model_credential() {
     let owner = Fixture::create().await;
     let other = Fixture::create().await;
@@ -234,7 +231,6 @@ async fn another_accounts_workspace_cannot_supply_a_model_credential() {
 /// settings an administrator has not saved, or ones whose output does not fit
 /// the model's context, read as no model rather than a route to nowhere.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_model_whose_settings_do_not_route_is_not_registered() {
     const CONTEXT: i32 = 64_000;
     const ROUTES: &str =

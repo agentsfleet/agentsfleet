@@ -22,13 +22,11 @@ mod storage;
 const MESSAGE: &str = "Repair https://github.com/example/linkwarden/pull/101";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn explicit_pull_request_interpretation_verifies_storage_head_and_both_workflow_trees() {
     exercise(async |case| scenario(case, false).await).await;
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn protected_pull_request_branch_refuses_interpretation_without_creating_durable_tasks() {
     exercise(async |case| scenario(case, true).await).await;
 }

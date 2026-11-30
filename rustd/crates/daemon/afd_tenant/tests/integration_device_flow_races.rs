@@ -2,8 +2,8 @@
 //! Postgres: one approval wins, one redemption wins, the first caller alone
 //! may replay, and the attempt ceiling is terminal.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -19,7 +19,6 @@ use crate::session_harness::SessionHarness;
 
 /// Two dashboards click Approve, and exactly one wins.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_state_races_on_approve() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -58,7 +57,6 @@ async fn test_device_flow_state_races_on_approve() {
 /// each is given a distinct fingerprint: the replay window is for the caller
 /// who asked first losing its reply, not for a crowd sharing one answer.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_state_races_on_verify() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -102,7 +100,6 @@ async fn test_device_flow_state_races_on_verify() {
 
 /// The caller who asked first may ask again, and only them.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_replays_for_the_original_caller_only() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -144,7 +141,6 @@ async fn test_device_flow_replays_for_the_original_caller_only() {
 
 /// Verifying before approval never advances the machine.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_verify_before_approve_leaves_it_approvable() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -178,7 +174,6 @@ async fn test_device_flow_verify_before_approve_leaves_it_approvable() {
 
 /// The attempt ceiling is terminal, and says so distinctly.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_attempt_ceiling_aborts_the_session() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);

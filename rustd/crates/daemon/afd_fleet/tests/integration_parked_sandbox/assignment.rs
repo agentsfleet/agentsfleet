@@ -14,7 +14,6 @@ use crate::support::Fixtures;
 use afd_runner::timing::{RUN_TTL, RUNNER_OFFLINE_AFTER, SANDBOX_PARK_IDLE};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_keeper_is_assigned_its_parked_fleet() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -42,7 +41,6 @@ async fn test_keeper_is_assigned_its_parked_fleet() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_other_runner_skips_parked_fleet() {
     let fixtures = Fixtures::create_isolated().await;
     let Seeded {
@@ -78,7 +76,6 @@ async fn test_other_runner_skips_parked_fleet() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_lapsed_park_is_assignable() {
     let fixtures = Fixtures::create().await;
     let (expired, _workspace, _tenant, [keeper, other]) = seeded_parts::<2>(&fixtures).await;
@@ -122,7 +119,6 @@ async fn test_lapsed_park_is_assignable() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_keeper_polls_its_parks_first() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -152,7 +148,6 @@ async fn test_keeper_polls_its_parks_first() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_drained_assignment_keeps_parked_hint() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [keeper]) = seeded_parts::<1>(&fixtures).await;
@@ -178,7 +173,6 @@ async fn test_drained_assignment_keeps_parked_hint() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_unparked_fleet_is_assigned_as_before() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [first, second]) = seeded_parts::<2>(&fixtures).await;

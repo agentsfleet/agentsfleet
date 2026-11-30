@@ -24,7 +24,6 @@ const NOW: Timestamp = Timestamp::constant(1_767_225_600, 0);
 /// inviting their address is refused as a member's; an accepted invite would
 /// write a member row and demote them in their own account.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_inviting_an_owner_no_membership_row_backs() {
     let fixture = Fixture::create().await;
     let mut connection = fixture.database.acquire().await.expect("an API connection");
@@ -47,7 +46,6 @@ async fn should_refuse_inviting_an_owner_no_membership_row_backs() {
 /// An owner can be removed while another owner stays; the one left is then
 /// the last owner.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_remove_owner_when_another_owner_remains() {
     let fixture = Fixture::create().await;
     let tenant = fixture.john.tenant.clone();
@@ -78,7 +76,6 @@ async fn should_remove_owner_when_another_owner_remains() {
 /// Someone who joined another way before accepting keeps the role they hold:
 /// the accept stamps the invite and grants nothing over it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_keep_existing_role_when_member_accepts_invite() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -119,7 +116,6 @@ async fn should_keep_existing_role_when_member_accepts_invite() {
 /// An invite into an account that does not exist is a datastore refusal the
 /// unique-index arm does not swallow as a conflict.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_report_query_failure_when_insert_fails_other_than_unique() {
     let fixture = Fixture::create().await;
     let nowhere = mint_id();

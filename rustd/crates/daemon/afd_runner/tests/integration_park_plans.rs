@@ -18,7 +18,7 @@
 //! forced.
 //! No planner switch is touched, so the index wins on cost or not at all.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -175,7 +175,6 @@ async fn generic_plan(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_the_park_reconcile_clears_through_the_parked_index() {
     let (database, db, tenant) = private_database().await;
 

@@ -12,7 +12,6 @@ use afd_runner::{KeysetCursor, NO_REPORT, RunnerEdit};
 use super::{Fixture, enrolment};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn selection_round_trips_and_clearing_releases_the_catalogue_reference() {
     let mut fixture = Fixture::create().await;
     let model = DecisionModelFixture::create(&fixture.database)
@@ -54,7 +53,6 @@ async fn selection_round_trips_and_clearing_releases_the_catalogue_reference() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn unavailable_selections_cannot_partially_edit_a_runner() {
     let mut fixture = Fixture::create().await;
     let mut model = DecisionModelFixture::create(&fixture.database)

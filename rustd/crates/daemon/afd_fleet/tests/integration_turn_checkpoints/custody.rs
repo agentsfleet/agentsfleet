@@ -87,7 +87,6 @@ pub(super) async fn release(files: &Files, checkpoint: TurnCheckpointRef) -> Che
 // dropped; why_new=both arms had no case; seam=the production PinRenew over
 // live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pin_update_naming_an_unknown_pin_or_a_skipped_version_conflicts() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -137,7 +136,6 @@ async fn a_pin_update_naming_an_unknown_pin_or_a_skipped_version_conflicts() -> 
 // limit; why_new=the exhausted counter had no case; seam=the production
 // PinRenew over live Postgres, the pin's counter at its column's ceiling.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pin_at_its_last_resource_version_cannot_renew() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -168,7 +166,6 @@ async fn a_pin_at_its_last_resource_version_cannot_renew() -> Checked {
 // run and fence; why_new=the foreign-owner refusal had no case; seam=the
 // production reassignment, then PinRenew of the old writer pin.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pin_of_the_replaced_run_is_refused() -> Checked {
     let mut files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -192,7 +189,6 @@ async fn a_pin_of_the_replaced_run_is_refused() -> Checked {
 // its ready check; why_new=the committed-abandon refusal had no case; seam=the
 // production Abandon after the production Commit.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_committed_capture_cannot_be_abandoned() -> Checked {
     let files = Files::new().await?;
     let (pending, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;
@@ -220,7 +216,6 @@ async fn a_committed_capture_cannot_be_abandoned() -> Checked {
 // why_new=reader replay and the reader bound had no case; seam=the production
 // Read and PinRelease over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_read_replays_its_pin_and_a_generation_admits_sixty_four_readers() -> Checked {
     let files = Files::new().await?;
     let (_, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;

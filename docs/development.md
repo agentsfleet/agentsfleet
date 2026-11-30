@@ -265,6 +265,16 @@ Use `make lint-cli`, `make lint-app`, `make lint-website` or `make lint-design-s
 Keep the `typescript` dependency: Next.js still uses its compiler to read configuration with `--showConfig` and check the dashboard during builds.
 The pinned `tsrs` release does not support `--showConfig`.
 
+## Rust test runner
+
+The Rust test lanes run through `cargo nextest`, which `mise use -g cargo:cargo-nextest@<version>` installs at the `CARGO_NEXTEST_VERSION` the `Makefile` pins.
+A lane that finds it missing fails with that command.
+Profiles in `rustd/.config/nextest.toml` pick tests by name, so a test needs no `#[ignore]` to stay out of a lane.
+
+`make test-unit-rust` runs the `unit` profile, every test not named `integration_*`, then `cargo test --doc`, because nextest runs no doctests.
+`make test-integration` runs the `integration` profile and then the `exclusive` one against the compose Postgres and NATS.
+`make test-integration-kvm` runs the `kvm` and `drills` profiles on a Linux host with a usable `/dev/kvm`.
+
 ## Compiler cache for Rust gates
 
 `~/bin/provision-env-1password`, owned by the dotfiles repository, generates the shared environment file.
@@ -397,7 +407,7 @@ follows is the repo-workflow half that page does not carry.
 
 - **Suites that start a runner** (`integration_rust_runner*`,
   `integration_runner_schedule_tool`, `integration_runner_stream::recovery`
-  and `recovery_process` in `af_e2e`) build their sandboxes as Firecracker
+  and `integration_recovery_process` in `af_e2e`) build their sandboxes as Firecracker
   microVMs. They run where one boots: Linux with root, a usable `/dev/kvm`,
   and `AFR_TOOLBOX_IMAGE`, `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` set as the
   kernel lane takes them. `make test-integration-kvm` runs them there, and CI's

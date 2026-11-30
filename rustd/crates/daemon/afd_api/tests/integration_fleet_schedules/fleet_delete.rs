@@ -116,7 +116,6 @@ async fn nightly(router: &axum::Router, fixture: &Fixture) -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_fleet_delete_stops_while_a_schedule_is_still_registered() {
     let fixture = Fixture::create(SUBJECT_HELD).await;
     fixture.seed().await;
@@ -151,7 +150,6 @@ async fn a_fleet_delete_stops_while_a_schedule_is_still_registered() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_stale_fleet_tag_refuses_before_any_schedule_is_removed() {
     let fixture = Fixture::create(SUBJECT_STALE).await;
     fixture.seed().await;
@@ -178,7 +176,6 @@ async fn a_stale_fleet_tag_refuses_before_any_schedule_is_removed() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_fleet_with_no_schedules_deletes_without_asking_the_scheduler() {
     let fixture = Fixture::create(SUBJECT_EMPTY).await;
     fixture.seed().await;

@@ -87,6 +87,8 @@ mod integration_cluster_outcomes;
 #[path = "integration_fleet_list_name.rs"]
 mod integration_fleet_list_name;
 mod integration_message_images;
+#[cfg(target_os = "linux")]
+mod integration_recovery_process;
 #[path = "integration_runner_access.rs"]
 mod integration_runner_access;
 #[path = "integration_runner_activity/mod.rs"]
@@ -169,8 +171,6 @@ mod integration_tool_call_refusals;
 mod integration_tool_trace;
 #[path = "support/e2e_reads.rs"]
 mod reads;
-#[cfg(target_os = "linux")]
-mod recovery_process;
 #[cfg(target_os = "linux")]
 #[path = "support/repair_continue.rs"]
 mod repair_continue;

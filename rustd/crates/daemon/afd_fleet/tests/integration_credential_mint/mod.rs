@@ -16,8 +16,8 @@
 //! The exchanges themselves are proven against response fixtures in
 //! `credential::github` and `credential::oauth`.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints them without
-//! datastores; `make test-integration-rustd` is the only lane that runs them.
+//! Named `integration_*` so the unit lane compiles and lints them without
+//! datastores; `make test-integration` is the only lane that runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,

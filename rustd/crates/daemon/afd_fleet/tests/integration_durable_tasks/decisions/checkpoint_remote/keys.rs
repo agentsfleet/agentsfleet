@@ -32,7 +32,6 @@ const FOREIGN_KEY: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 // frames had no case; seam=the production task verbs over live Postgres and the
 // SDK fixture.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_capture_is_read_only_under_the_key_that_sealed_it_and_uploaded_only_under_one() {
     exercise(faults).await;
 }

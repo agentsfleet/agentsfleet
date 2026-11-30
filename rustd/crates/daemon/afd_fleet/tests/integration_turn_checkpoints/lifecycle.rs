@@ -78,7 +78,6 @@ fn refused(result: Checked<Response>, code: error_code::ErrorCode) -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn both_workspace_modes_bound_writer_custody_and_preserve_retired_allocation_identity()
 -> Checked {
     for workspace in modes() {
@@ -162,7 +161,6 @@ async fn expire_pending(files: &Files, pending: &Pending) -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn ready_retention_preserves_old_readers_until_release_or_expiry() -> Checked {
     for workspace in modes() {
         for expire in [false, true] {
@@ -254,7 +252,6 @@ async fn end_reader(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn commit_read_and_adopt_refuse_foreign_fences_and_expired_runs() -> Checked {
     for workspace in modes() {
         let files = isolated().await?;

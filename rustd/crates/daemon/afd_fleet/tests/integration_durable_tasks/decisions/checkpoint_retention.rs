@@ -13,7 +13,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn expired_capture_erases_wrapped_keys_and_acknowledges_the_remote_delete_once() {
     exercise(retention).await;
 }

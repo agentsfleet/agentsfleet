@@ -46,7 +46,6 @@ const KEYLESS: &str = r#"{"note":"not a provider credential"}"#;
 /// endpoint that also carries a base URL, and a body holding no key at all. A
 /// reader that defaulted `has_key` either way would pass on two of them.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_describe_each_named_credential_from_its_projection() {
     let lane = Lane::create().await;
     lane.store("anthropic-key", PROVIDER_KEY).await;
@@ -97,7 +96,6 @@ async fn should_describe_each_named_credential_from_its_projection() {
 /// the caller's, and it can only make it if this read distinguishes "no row"
 /// from "a row saying nothing".
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_omit_a_name_with_no_row_rather_than_failing_or_blanking_it() {
     let lane = Lane::create().await;
     lane.store("present", PROVIDER_KEY).await;
@@ -123,7 +121,6 @@ async fn should_omit_a_name_with_no_row_rather_than_failing_or_blanking_it() {
 /// A page with no rows has nothing to describe, and the statement count a
 /// registry read costs is pinned — a degenerate page must not spend one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_answer_empty_input_without_a_round_trip() {
     let lane = Lane::create().await;
 
@@ -146,7 +143,6 @@ async fn should_answer_empty_input_without_a_round_trip() {
 /// reader that returned them beside a degraded kind would be describing a row
 /// as something it could not classify.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_degrade_a_row_this_build_cannot_label_and_shed_its_descriptors() {
     let lane = Lane::create().await;
     lane.store("labelled", PROVIDER_KEY).await;
@@ -189,7 +185,6 @@ async fn should_degrade_a_row_this_build_cannot_label_and_shed_its_descriptors()
 /// so — the registry page passes a tenant's primary workspace, and a describe
 /// that ignored it would let one tenant read another's credential labels.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_describe_only_rows_in_the_workspace_it_was_asked_about() {
     let lane = Lane::create().await;
     lane.store("shared-name", PROVIDER_KEY).await;

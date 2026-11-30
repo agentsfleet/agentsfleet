@@ -32,7 +32,6 @@ FOR EACH ROW WHEN (NEW.park_expires_at IS NOT NULL)
 EXECUTE FUNCTION runner.pause_park_fixture()";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_park_decided_before_expiry_frees_the_worker_once_the_report_commits() -> Checked {
     let held = held_in(Fixtures::create_isolated().await).await;
     let next = next_turn(&held).await?;
@@ -79,7 +78,6 @@ async fn a_park_decided_before_expiry_frees_the_worker_once_the_report_commits()
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_expired_report_can_settle_after_another_fleet_takes_the_worker() -> Checked {
     let held = held_in(Fixtures::create_isolated().await).await;
     let next = next_turn(&held).await?;

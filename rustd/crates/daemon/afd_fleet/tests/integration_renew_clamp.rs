@@ -5,9 +5,9 @@
 //! `created_at` is hours back, and a wallet that is deliberately empty. A suite that seeded both for every test would make
 //! the report's row-parity assertions depend on state they do not care about.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -62,7 +62,6 @@ pub(crate) const fn deadline(renewed: &Renewed) -> Option<Timestamp> {
 // renewal over live Postgres; no_claim=the batch, which
 // `host_batch_extends_live_refuses_fenced` covers.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_renew_grants_a_full_ttl_at_any_age() {
     let held = held().await;
     assert_full_ttl(&held).await;
@@ -80,7 +79,6 @@ async fn test_renew_grants_a_full_ttl_at_any_age() {
 /// A renewal for a run that is no longer ours is LOST: the run belongs to
 /// somebody else, and its result will be refused.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_renew_after_reassignment_is_lost() {
     let Held {
         fixtures,
@@ -128,7 +126,6 @@ async fn test_renew_after_reassignment_is_lost() {
 /// an unprovisioned tenant is an operator gap and refusing every one of its
 /// events would turn that into an outage.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_renew_coverage_refuses_an_empty_wallet() {
     // Funded at issue: the run must be grantable, or this test would be
     // proving the ISSUE gate and not the renewal one.

@@ -154,7 +154,6 @@ SELECT table_schema || '.' || table_name || '.' || column_name AS name, data_typ
 
 /// Every table's grants, probed role by role and verb by verb.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_every_table_grants_exactly_its_role() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

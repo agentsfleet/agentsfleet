@@ -1,7 +1,7 @@
 //! The round trip, and a list that performs zero decrypts.
 //!
-//! `#[ignore]`d so `make test-unit-all` compiles and lints these without a
-//! datastore; `make test-integration-rustd` runs them against compose Postgres.
+//! Named `integration_*` so `make test-unit` compiles and lints these without a
+//! datastore; `make test-integration` runs them against compose Postgres.
 //!
 //! # How zero decrypts is proven, without counting anything
 //!
@@ -48,7 +48,6 @@ const OPAQUE: &str = r#"{"host":"db.internal","api_token":"t"}"#;
 /// same machine's time, so the gap is the test's own duration.
 const STAMP_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_stored_secret_round_trips_from_write_to_list_to_delete() {
     let lane = Lane::create().await;
 
@@ -112,7 +111,6 @@ async fn a_stored_secret_round_trips_from_write_to_list_to_delete() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_row_whose_ciphertext_cannot_open_still_lists_with_its_full_projection() {
     // The observable half of the never-decrypt proof. Nothing can open this row
     // any more — the fixture flipped a byte of its ciphertext, so the
@@ -141,7 +139,6 @@ async fn a_row_whose_ciphertext_cannot_open_still_lists_with_its_full_projection
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn one_workspaces_secrets_are_invisible_to_another() {
     // Tenancy is in the statement's predicate, not in the caller's discipline:
     // the list is workspace-scoped, so a second workspace under the SAME tenant
@@ -173,7 +170,6 @@ async fn one_workspaces_secrets_are_invisible_to_another() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_replace_rewrites_the_body_whole_and_the_projection_with_it() {
     // Replacement is total: a field absent from the new body is absent from the
     // stored secret afterwards. That is the verb's point, and it is why no

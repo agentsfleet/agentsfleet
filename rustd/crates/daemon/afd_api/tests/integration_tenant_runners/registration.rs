@@ -4,7 +4,6 @@ use super::*;
 // platform registration by the platform; fails_when=the row's owner is never
 // set, or set from a missing tenant; why_new=the tenant route; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn tenant_registers_a_tenant_runner() {
     let mut fixture = Fixture::create().await;
     let owner = fixture
@@ -38,7 +37,6 @@ async fn tenant_registers_a_tenant_runner() {
 // fails_when=the default owner grant or a runner token registers; why_new=the
 // scope; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn registration_without_runner_tenant_is_refused() {
     let mut fixture = Fixture::create().await;
     let signup = fixture
@@ -71,7 +69,6 @@ async fn registration_without_runner_tenant_is_refused() {
 // rotation; fails_when=a retry makes a second runner, the 409 names no runner,
 // or the rotated token does not connect; why_new=the natural key replacing the registration receipt; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_retried_registration_of_one_host_answers_409_naming_the_runner() {
     let mut fixture = Fixture::create().await;
     let owner = fixture
@@ -138,7 +135,6 @@ async fn a_retried_registration_of_one_host_answers_409_naming_the_runner() {
 // honours no `Idempotency-Key`; fails_when=the constraint spans tenants, or a
 // key replays an earlier answer; why_new=the natural key; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn one_host_registers_once_in_each_tenant_whatever_key_it_sends() {
     let mut fixture = Fixture::create().await;
     let a = fixture
@@ -195,7 +191,6 @@ async fn keyed(caller: &Caller, host: &str, key: &Uuid7) -> http::Response<axum:
 // conflict read runs before the winner commits; why_new=the natural key;
 // seam=none (TEST-CONTEND).
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn concurrent_registrations_of_one_host_leave_one_runner() {
     const CALLERS: usize = 100;
     let mut fixture = Fixture::create().await;
@@ -255,7 +250,6 @@ async fn concurrent_registrations_of_one_host_leave_one_runner() {
 // taken after its row is gone; why_new=the natural key outlives no runner;
 // seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_deleted_runners_host_registers_again() {
     let mut fixture = Fixture::create().await;
     let owner = fixture

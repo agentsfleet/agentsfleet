@@ -47,9 +47,9 @@ name: test-unit-rustd
 # installs its own pinned nightly because Miri is unavailable on stable.
 #
 # No coverage measurement here. These jobs run the unit tier only — the
-# integration tests are `#[ignore]`d and need Postgres and NATS, which this
-# workflow deliberately does not have. `test-integration-rustd.yml` measures
-# both tiers in the runs that execute them.
+# integration tests are named `integration_*` and need Postgres and NATS, which
+# this workflow deliberately does not have. `test-integration-rustd.yml`
+# measures both tiers in the runs that execute them.
 
 # No push-to-main trigger, by owner decision (Indy, Aug 2026): merges are not
 # squashed, so the merged tree is what the pull request already proved.
@@ -81,6 +81,11 @@ jobs:
           workspaces: rustd
           shared-key: rustd-unit
           save-if: false
+      # The unit lane runs through cargo-nextest; the version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Test the runner's crates
         run: make test-unit-rust-runner
 
@@ -96,6 +101,11 @@ jobs:
           workspaces: rustd
           shared-key: rustd-unit
           save-if: false
+      # The unit lane runs through cargo-nextest; the version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Test agentsfleetd
         run: make test-unit-rust-daemon
 
@@ -115,6 +125,11 @@ jobs:
           workspaces: rustd
           shared-key: rustd-unit
           save-if: false
+      # The unit lane runs through cargo-nextest; the version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
       # Restored build artifacts can fill the runner when the dependency graph changes.
       # Keep downloaded registry sources, then build this shard from a clean target.
       - name: Clear restored Rust build artifacts

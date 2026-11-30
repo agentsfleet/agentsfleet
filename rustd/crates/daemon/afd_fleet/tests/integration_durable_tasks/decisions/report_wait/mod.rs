@@ -24,7 +24,6 @@ mod wake;
 use support::{Observation, checkpoint_row, completion, continuing, counts, decision, observe};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn checks_finishing_after_paid_wait_requeue_once_for_success_and_failure() {
     for observation in [Observation::Success, Observation::Failure] {
         exercise(async |case| {
@@ -35,7 +34,6 @@ async fn checks_finishing_after_paid_wait_requeue_once_for_success_and_failure()
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn pending_or_missing_checks_preserve_paid_wait_and_checkpoint() {
     for observation in [Observation::Pending, Observation::Missing] {
         exercise(async |case| {
@@ -52,7 +50,6 @@ async fn pending_or_missing_checks_preserve_paid_wait_and_checkpoint() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn finished_checks_cannot_bypass_head_open_or_checkpoint_guards() {
     for (observation, invalid_checkpoint) in [
         (Observation::ChangedHead, false),
@@ -204,7 +201,6 @@ async fn settle(
 // run, or completes on a red one; seam=the production report over live
 // Postgres, the GitHub fixture answering the head and its checks.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pull_request_completion_waits_for_running_checks_and_finishes_only_on_green() {
     for (observation, expected, armed) in [
         (Observation::Success, DurableTaskState::Done, 0),
@@ -245,7 +241,6 @@ async fn a_pull_request_completion_waits_for_running_checks_and_finishes_only_on
 // seam=the production report over live Postgres, the GitHub fixture failing
 // the head read.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pull_request_completion_without_readable_checks_blocks() {
     for reader in [true, false] {
         exercise(async |case| {
@@ -314,7 +309,6 @@ async fn completed(
 // continue arm of settlement had no case; seam=the production report over live
 // Postgres, a real committed checkpoint.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_paid_continue_from_its_checkpoint_queues_one_continuation() {
     exercise(async |case| {
         let fixture = Decisions::create(case).await;

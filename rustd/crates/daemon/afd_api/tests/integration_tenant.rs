@@ -22,7 +22,6 @@ use self::harness::{Fleet, json_body, send};
 const SUBJECT: &str = "user_live_tenant_lifecycle";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn tenant_keys_and_workspaces_complete_their_real_lifecycles() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

@@ -3,7 +3,7 @@
 //! that run already landed reads its stored answer, and nothing posts again.
 //! An edit that sets state is the exception: a replacement's repeat applies.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -26,7 +26,6 @@ use crate::seed::{MODEL, POSTURE, PROVIDER};
 // (run, call number), which no replacement shares; seam=the effect claim over
 // live Postgres, the second run issued by the real assignment.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replacement_run_reads_the_dead_runs_receipt_and_posts_nothing() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -109,7 +108,6 @@ const PAUSE: &str = r#"{"paused":true}"#;
 // why_new=every effect replayed a dead run's same ask; seam=the effect claim
 // over live Postgres, the second run issued by the real assignment.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replacement_run_repeating_a_schedule_edit_applies_it_again() {
     let held = held().await;
     let plane = held.fixtures.plane();

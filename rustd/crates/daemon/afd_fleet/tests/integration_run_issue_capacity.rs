@@ -126,7 +126,6 @@ async fn extra_fleet(fixtures: &Fixtures, active: &Acquired, tenant: &Uuid7) -> 
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_fleet_issuer_refuses_a_third_worker_and_transfers_its_own_park_once() -> Checked {
     let case = Case::new().await?;
     let before = case.stamp().await?;
@@ -154,7 +153,6 @@ async fn the_fleet_issuer_refuses_a_third_worker_and_transfers_its_own_park_once
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_issue_tallies()
 -> Checked {
     let case = Case::new().await?;
@@ -194,7 +192,6 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
 // issue's census counts idle parks again; seam=the fenced insert's census over
 // live Postgres, after a beat that leaves the dropped park recorded.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_park_the_runner_evicted_does_not_refuse_its_free_worker() -> Checked {
     let case = Case::new().await?;
     // The beat lists no park, and the reconcile keeps the warm fleet's park a

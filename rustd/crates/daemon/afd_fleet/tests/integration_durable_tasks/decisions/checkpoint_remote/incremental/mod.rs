@@ -23,7 +23,6 @@ struct Capture {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn new_incremental_objects_restore_and_collect_without_retiring_the_live_base() {
     exercise(roundtrip).await;
 }

@@ -137,7 +137,6 @@ async fn access(router: &Router, fixture: &DurableTasks<'_>) -> Vec<(String, Opt
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn secret_access_projection_matches_execution_policy() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;

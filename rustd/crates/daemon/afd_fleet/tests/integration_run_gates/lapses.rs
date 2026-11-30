@@ -71,7 +71,6 @@ async fn lapse(fixtures: &Fixtures, seeded: &Ready, times: u32) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_event_whose_every_run_lapsed_is_ended_as_failed_and_frees_the_queue() {
     let fixtures = Fixtures::create().await;
     let (seeded, workspace) = funded(&fixtures).await;
@@ -112,7 +111,6 @@ async fn an_event_whose_every_run_lapsed_is_ended_as_failed_and_frees_the_queue(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_event_one_lapse_short_of_the_cap_is_assigned_again() {
     let fixtures = Fixtures::create().await;
     let (seeded, _workspace) = funded(&fixtures).await;
@@ -135,7 +133,6 @@ async fn an_event_one_lapse_short_of_the_cap_is_assigned_again() {
 /// The log capture reads the current thread alone, so this case drives a
 /// current-thread runtime where its siblings take four workers.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_event_ended_at_the_cap_is_logged_as_abandoned_and_never_as_a_refusal() {
     let fixtures = Fixtures::create().await;
     let (seeded, _workspace) = funded(&fixtures).await;

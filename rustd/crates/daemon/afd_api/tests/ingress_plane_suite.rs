@@ -13,10 +13,6 @@ mod app_ingress_route_dropped;
 mod connector_events_route;
 #[path = "identity_signup_events.rs"]
 mod identity_signup_events;
-#[path = "identity_signup_live.rs"]
-mod identity_signup_live;
-#[path = "identity_signup_names.rs"]
-mod identity_signup_names;
 mod identity_signup_route;
 #[path = "ingress_plane_ownership.rs"]
 mod ingress_plane_ownership;
@@ -26,6 +22,10 @@ mod integration_app_ingress_live;
 mod integration_approval_webhook;
 #[path = "integration_connector_events.rs"]
 mod integration_connector_events;
+#[path = "integration_identity_signup_live.rs"]
+mod integration_identity_signup_live;
+#[path = "integration_identity_signup_names.rs"]
+mod integration_identity_signup_names;
 #[path = "integration_ingress_live.rs"]
 mod integration_ingress_live;
 #[path = "integration_qstash_fire.rs"]

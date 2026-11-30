@@ -55,7 +55,6 @@ fn schema_of(table: &str) -> &str {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_migrate_from_empty_builds_nine_owned_schemas() {
     let owned: BTreeSet<&str> = OWNED_SCHEMAS.into_iter().collect();
 
@@ -122,7 +121,6 @@ SELECT pg_get_constraintdef(con.oid)
 /// `fleet.revisions`, no column naming either, and a thread belongs to exactly
 /// the fleet its id names.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_schema_names_no_draft_or_revision() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

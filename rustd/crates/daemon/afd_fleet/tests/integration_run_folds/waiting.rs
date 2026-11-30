@@ -38,7 +38,6 @@ async fn reassigned_says_waiting(held: &Held) -> Checked<bool> {
 // fold ask moved into the assignment; seam=none; no_claim=whether the later
 // message is foldable, which the assignment does not judge.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn assignment_reports_waiting_input() -> Checked {
     let lone = held().await;
     assert!(
@@ -84,7 +83,6 @@ async fn assignment_reports_waiting_input() -> Checked {
 // why_new=the run now skips its first ask on false; seam=none; no_claim=the
 // second model call, which the runner's fold tests prove.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn message_after_assignment_folds_after_the_answer() -> Checked {
     let held = held().await;
     assert!(

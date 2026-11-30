@@ -41,36 +41,42 @@ test-kernel-startup:  ## Prove default and explicit engine startup under systemd
 # AFR_TOOLBOX_SOURCE). Continuous Integration's kernel job runs them beside that
 # lane (test-coverage-kernel); every other lane skips them by name. The
 # drills checkpoint into the CI R2 bucket, so they read AGENTSFLEET_R2_CI_* too.
-# A test that starts a runner joins the filter by its module path.
-KVM_E2E_FILTER := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery
-# The recovery drills start the runner as a process of its own, and a runner
-# process holds the host's egress lock for its life (afr_firewall::own_host).
-# The suites above boot their engines inside the test process, which holds that
-# lock until it exits, so the drills run in an invocation of their own, one at
-# a time; every other lane skips both filters.
-KVM_DRILL_FILTER := recovery_process::
-KVM_E2E_SKIP := $(addprefix --skip ,$(KVM_E2E_FILTER) $(KVM_DRILL_FILTER))
+# The `kvm` profile of rustd/.config/nextest.toml names the suites, by module
+# path, and a test that starts a runner joins it there. The recovery drills
+# start the runner as a process of its own, and a runner process holds the
+# host's egress lock for its life (afr_firewall::own_host). The suites boot
+# their engines inside the test process, which holds that lock until it exits,
+# so the `drills` profile runs them in an invocation of their own, one at a
+# time; every other lane skips both profiles' tests.
 
 test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run the daemon-and-runner suites that start a runner, on a Kernel-based Virtual Machine (KVM) host (Linux, root, the toolbox and guest artifacts)
 	@$(_RUSTD_NEED_CARGO)
+	@$(_RUSTD_NEED_NEXTEST)
 	@cd $(RUSTD_DIR) && cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture
 	@echo "→ [rustd] Running the suites that start a runner on this KVM host..."; \
-	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored $(KVM_E2E_FILTER))
+	$(call _rust_lane,rustd-integration-kvm.log,[rustd] KVM suites,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile kvm --locked -p af_e2e --all-features --test e2e_suite)
 	@echo "→ [rustd] Running the recovery drills, one runner process at a time..."; \
-	$(call _rust_lane,rustd-integration-kvm-drills.log,[rustd] KVM recovery drills,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p af_e2e --all-features --test e2e_suite --no-fail-fast -- --ignored --test-threads=1 $(KVM_DRILL_FILTER))
+	$(call _rust_lane,rustd-integration-kvm-drills.log,[rustd] KVM recovery drills,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile drills --locked -p af_e2e --all-features --test e2e_suite)
 
 # The kernel lane under coverage, so the Linux-only lines it reaches count, then
 # the suites that start a runner (test-integration-kvm), which need the same
 # host; test-coverage-merge grades its report with the shards'.
 # The guest crates' own tests run last, as root: the fanotify tracker, the
 # namespaces and the mounts need it, so the unprivileged shards never measure them.
+# A recipe line that names `$(MAKE)` runs even under `make -n`, and the workflow
+# target check dry-runs every target a workflow names, so naming it here ran this
+# whole lane (the instrumented build, the guest tests, the report) from a lint.
+# The indirection keeps a dry run dry; a real run recurses the same way.
+_SUB_MAKE = $(MAKE)
+
 test-coverage-kernel:  ## Measure the kernel lane under coverage into rustd/lcov-kernel.info for test-coverage-merge
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
+	@$(_RUSTD_NEED_NEXTEST)
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
 	  cargo llvm-cov clean --locked --workspace; \
-	  cd ..; $(MAKE) --no-print-directory test-kernel; \
-	  $(MAKE) --no-print-directory test-integration-kvm; \
-	  $(call _rust_lane,rustd-coverage-guest.log,[rustd] guest crates as root,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo test --locked -p afg_agent -p afg_entry --all-features --no-fail-fast); \
+	  cd ..; $(_SUB_MAKE) --no-print-directory test-kernel; \
+	  $(_SUB_MAKE) --no-print-directory test-integration-kvm; \
+	  $(call _rust_lane,rustd-coverage-guest.log,[rustd] guest crates as root,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile unit --locked -p afg_agent -p afg_entry --all-features); \
 	  $(call _lcov_report,lcov-kernel.info,lcov-kernel.rev)
 	@echo "✓ [rustd] kernel lane measured: $(RUSTD_DIR)/lcov-kernel.info"

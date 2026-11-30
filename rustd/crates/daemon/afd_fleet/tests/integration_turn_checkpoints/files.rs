@@ -24,7 +24,6 @@ use std::time::Duration;
 pub(super) const CONTENT: &[u8] = b"private accepted workspace state";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn ordinary_files_and_root_publish_under_real_private_sdk_custody() -> Checked {
     let files = Files::new().await?;
     let (plan, history) = begin(&files).await?;

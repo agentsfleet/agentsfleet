@@ -15,7 +15,6 @@ use tokio_util::sync::CancellationToken;
 use crate::support::{Fallible, PATIENCE, TestResult, bus, namespace, next, seeds, settle};
 
 #[tokio::test]
-#[ignore = "needs live NATS: make test-integration-rustd"]
 async fn a_wake_reaches_each_replica_and_releases_its_listeners() -> TestResult {
     let (first, second) = replicas().await?;
     let wakes = [Wake::default(), Wake::default()];
@@ -43,7 +42,6 @@ async fn a_wake_reaches_each_replica_and_releases_its_listeners() -> TestResult 
 }
 
 #[tokio::test]
-#[ignore = "needs live NATS: make test-integration-rustd"]
 async fn the_wake_wildcard_names_each_thread_and_never_reads_its_items() -> TestResult {
     let (publishing, receiving) = replicas().await?;
     let thread = Uuid7::parse("0195b4ba-8d3a-7000-8abc-00000000d001")?;
@@ -70,7 +68,6 @@ async fn the_wake_wildcard_names_each_thread_and_never_reads_its_items() -> Test
 }
 
 #[tokio::test]
-#[ignore = "needs live NATS: make test-integration-rustd"]
 async fn a_runner_command_reaches_only_the_runner_it_names() -> TestResult {
     let (publishing, receiving) = replicas().await?;
     let runner = Uuid7::parse("0195b4ba-8d3a-7000-8abc-00000000c001")?;

@@ -14,26 +14,37 @@ _RUSTD_UNIT_DAEMON = $(call _rustd_dirs,$(RUSTD_UNIT_DAEMON_DIRS))
 _RUSTD_UNIT_DAEMON_LIBS = $(call _rustd_dirs,$(RUSTD_UNIT_DAEMON_LIBS_DIRS))
 # --all-features: the `test-util` mocks reach failure paths a real datastore
 # will not produce on demand.
-# --no-fail-fast: one run names every failing test binary, not only the first.
-_RUSTD_UNIT_TEST = cargo test --locked --all-features --no-fail-fast
+# `--profile unit` runs every test not named `integration_*`, so this lane needs
+# no datastore (rustd/.config/nextest.toml); the profile also never stops at the
+# first failing test, so one run names every failure.
+_RUSTD_UNIT_TEST = cargo nextest run --profile unit --locked --all-features
+# Nextest runs no doctests, so each shard hands its packages to rustdoc too.
+_RUSTD_UNIT_DOCTEST = cargo test --doc --locked --all-features --no-fail-fast
 
 test-unit-rust: test-unit-rust-runner test-unit-rust-daemon test-unit-rust-daemon-libs  ## Run the Rust workspace unit tests (cargo), shard by shard
 
 test-unit-rust-runner:  ## Rust unit shard: the harness/, runner/ and guest/ layers, guffbolt and guffbolt-ai
 	@$(_RUSTD_NEED_CARGO)
+	@$(_RUSTD_NEED_NEXTEST)
 	@$(call _rust_lane,rustd-unit-runner.log,[rustd] unit: runner,$(_RUSTD_UNIT_TEST) $(call _rustd_packages,$(_RUSTD_UNIT_RUNNER)))
+	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] doctests: runner" -- $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_RUNNER))
 
 test-unit-rust-daemon:  ## Rust unit shard: agentsfleetd, the daemon binary, and the e2e/ layer
 	@$(_RUSTD_NEED_CARGO)
+	@$(_RUSTD_NEED_NEXTEST)
 	@$(call _rust_lane,rustd-unit-daemon.log,[rustd] unit: daemon,$(_RUSTD_UNIT_TEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON)))
+	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] doctests: daemon" -- $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON))
 
 test-unit-rust-daemon-libs:  ## Rust unit shard: the foundation/ and protocol/ layers, and the daemon/ libraries
 	@$(_RUSTD_NEED_CARGO)
+	@$(_RUSTD_NEED_NEXTEST)
 	@$(call _rust_lane,rustd-unit-daemon-libs.log,[rustd] unit: daemon libraries,$(_RUSTD_UNIT_TEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS)))
+	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] doctests: daemon libraries" -- $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS))
 
 # Cache warm-up for warm-cache.yml: the shards' selections, compiled once with --no-run.
 build-test-unit-rust:  ## Compile the Rust unit shards' test binaries without running them (main-branch cache warm-up)
 	@$(_RUSTD_NEED_CARGO)
+	@$(_RUSTD_NEED_NEXTEST)
 	@cd $(RUSTD_DIR) && $(_RUSTD_UNIT_TEST) --no-run $(call _rustd_packages,$(_RUSTD_UNIT_RUNNER))
 	@cd $(RUSTD_DIR) && $(_RUSTD_UNIT_TEST) --no-run $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON))
 	@cd $(RUSTD_DIR) && $(_RUSTD_UNIT_TEST) --no-run $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS))

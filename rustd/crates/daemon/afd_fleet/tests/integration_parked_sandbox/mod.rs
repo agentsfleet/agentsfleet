@@ -6,8 +6,8 @@
 //! report's release, never by writing the row: a test that wrote `park_expires_at`
 //! by hand would prove the predicates against a row no runner could produce.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles these without
-//! datastores; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles these without datastores;
+//! `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -121,7 +121,6 @@ fn beat<'a>(parks: &'a [&'a str]) -> HeartbeatRequest<'a> {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_report_stores_park_under_fencing() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -163,7 +162,6 @@ async fn test_report_stores_park_under_fencing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_heartbeat_clears_dropped_parks() {
     let fixtures = Fixtures::create().await;
     let (kept, _workspace, _tenant, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -192,7 +190,6 @@ async fn test_heartbeat_clears_dropped_parks() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_inactive_fleet_park_destroyed() {
     let fixtures = Fixtures::create().await;
     let (fleet, _workspace, _tenant, [runner, other]) = seeded_parts::<2>(&fixtures).await;

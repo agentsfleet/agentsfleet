@@ -32,7 +32,6 @@ fn retargeted(
 // no case; seam=the production interpret verb over live Postgres, real storage
 // and a GitHub origin that must see no request; no_claim=the remote checks.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_pull_request_the_human_did_not_name_or_the_fleet_does_not_bind_is_refused() {
     exercise(async |case: &Case| {
         let mut fixture = Decisions::create(case).await;

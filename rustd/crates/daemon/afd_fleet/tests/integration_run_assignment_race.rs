@@ -7,7 +7,7 @@
 //! runner's assignment is held open in a transaction so the lock is certain rather
 //! than a race the scheduler may or may not produce.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -32,7 +32,6 @@ const SKIPPED_WITHIN: Duration = Duration::from_secs(10);
 const HOLDER: &str = "SELECT last_runner_id FROM thread.threads WHERE fleet_id = $1";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_an_assignment_behind_a_live_assignment_skips_and_takes_nothing() {
     let fixtures = Fixtures::create().await;
     let Seeded {

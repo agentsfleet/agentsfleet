@@ -94,7 +94,6 @@ async fn oversized_twice(files: &Files, checkpoint: &TurnCheckpointRef) {
 // ceiling moved from the declared Begin to registration; seam=the production
 // Begin, Objects, Abandon and Commit over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_turn_save_over_the_ceiling_is_refused_and_told_once_then_resumed() -> Checked {
     let mut case = Case::new().await?;
     case.runs = case.runs.clone().with_limits(RunLimits {

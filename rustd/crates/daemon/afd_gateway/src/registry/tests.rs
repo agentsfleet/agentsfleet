@@ -53,57 +53,62 @@ fn dropping_an_old_registration_cannot_remove_its_replacement() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
-async fn a_delayed_old_owner_cannot_register_over_the_new_owner() -> TestResult {
-    let lane = TestDatabase::shared();
-    let database = lane.open(DbRole::Api, &[]).await;
-    let owner = lane.open(DbRole::Migrator, &[]).await;
-    let runners = Runners::new(database.clone(), Entropy::new());
-    let request = registration();
-    let enrolled = runners
-        .register(&request, "fixture:platform-operator", clock::now())
-        .await?;
-    let runner = &enrolled.runner_id;
-    let a = allowed(
-        runners
-            .acquire_connection(runner, enrolled.token.digest().clone(), None, clock::now())
-            .await?,
-    )?;
-    // B commits and registers while A is delayed rebuilding its run cache.
-    let b = allowed(
-        runners
-            .acquire_connection(runner, enrolled.token.digest().clone(), None, clock::now())
-            .await?,
-    )?;
-    let registry = Arc::new(Registry::default());
-    let current = ConnectionHandle::fixture(runner.clone(), b.connection().clone());
-    let registration = registry.register_current(&current, &b, &database).await?;
-    let delayed = ConnectionHandle::fixture(runner.clone(), a.connection().clone());
-    let refused = registry.register_current(&delayed, &a, &database).await;
-    assert!(refused.is_err_and(|error| error.code() == af_core::error_code::RUN_STREAM_SUPERSEDED));
-    assert!(!current.is_superseded());
-    let candidates = registry.candidates(
-        &std::collections::HashSet::new(),
-        &std::collections::HashSet::new(),
-    );
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(
-        candidates
-            .first()
-            .ok_or("the current owner is a candidate")?
-            .connection_id,
-        *b.connection()
-    );
-    drop(registration);
-    sqlx::query("DELETE FROM runner.runners WHERE id = $1")
-        .bind(runner)
-        .execute(&mut *owner.acquire().await?)
-        .await?;
-    database.close().await;
-    owner.close().await;
-    lane.cleanup().await;
-    Ok(())
+mod integration_registry {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_delayed_old_owner_cannot_register_over_the_new_owner() -> TestResult {
+        let lane = TestDatabase::shared();
+        let database = lane.open(DbRole::Api, &[]).await;
+        let owner = lane.open(DbRole::Migrator, &[]).await;
+        let runners = Runners::new(database.clone(), Entropy::new());
+        let request = registration();
+        let enrolled = runners
+            .register(&request, "fixture:platform-operator", clock::now())
+            .await?;
+        let runner = &enrolled.runner_id;
+        let a = allowed(
+            runners
+                .acquire_connection(runner, enrolled.token.digest().clone(), None, clock::now())
+                .await?,
+        )?;
+        // B commits and registers while A is delayed rebuilding its run cache.
+        let b = allowed(
+            runners
+                .acquire_connection(runner, enrolled.token.digest().clone(), None, clock::now())
+                .await?,
+        )?;
+        let registry = Arc::new(Registry::default());
+        let current = ConnectionHandle::fixture(runner.clone(), b.connection().clone());
+        let registration = registry.register_current(&current, &b, &database).await?;
+        let delayed = ConnectionHandle::fixture(runner.clone(), a.connection().clone());
+        let refused = registry.register_current(&delayed, &a, &database).await;
+        assert!(
+            refused.is_err_and(|error| error.code() == af_core::error_code::RUN_STREAM_SUPERSEDED)
+        );
+        assert!(!current.is_superseded());
+        let candidates = registry.candidates(
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+        );
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(
+            candidates
+                .first()
+                .ok_or("the current owner is a candidate")?
+                .connection_id,
+            *b.connection()
+        );
+        drop(registration);
+        sqlx::query("DELETE FROM runner.runners WHERE id = $1")
+            .bind(runner)
+            .execute(&mut *owner.acquire().await?)
+            .await?;
+        database.close().await;
+        owner.close().await;
+        lane.cleanup().await;
+        Ok(())
+    }
 }
 
 fn registration() -> RegisterRequest<'static> {

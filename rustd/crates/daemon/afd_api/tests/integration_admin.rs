@@ -27,7 +27,6 @@ mod model_pages;
 #[path = "integration_admin/model_refusals.rs"]
 mod model_refusals;
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_models_and_keys_complete_real_http_lifecycles() {
     let fixture = Fixture::create().await;
     let result = AssertUnwindSafe(exercise_admin(&fixture))

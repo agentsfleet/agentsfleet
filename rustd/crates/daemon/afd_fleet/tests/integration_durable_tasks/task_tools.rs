@@ -133,7 +133,6 @@ pub(super) async fn decision_calls(case: &Case) -> i64 {
 // decision call; fails_when=the binding binds the run, skips the continuation,
 // or rebuilds the questions; seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_start_writes_a_ready_task_and_its_continuation() {
     exercise(async |case| {
         let task = started(case).await;
@@ -176,7 +175,6 @@ async fn a_task_start_writes_a_ready_task_and_its_continuation() {
 // webhook's, a schedule's or a machine's turn is taken as a person's words;
 // seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_start_under_a_webhook_turn_is_refused() {
     exercise(async |case| {
         let person = afd_turns::view::steer_actor("native_durable_task_owner");
@@ -213,7 +211,6 @@ async fn a_task_start_under_a_webhook_turn_is_refused() {
 // holds; fails_when=a span past the message, or a message the run never held,
 // starts a task; seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_start_with_a_span_outside_the_message_is_refused() {
     exercise(async |case| {
         let past = task_start(
@@ -253,7 +250,6 @@ async fn a_task_start_with_a_span_outside_the_message_is_refused() {
 // empty statement list passes the bound and starts an unjudgeable task;
 // seam=the binding's garde bound, and the store it leaves untouched.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_task_start_with_no_statement_is_refused() {
     exercise(async |case| {
         let input = task_start(case, &case.held.turn_id, goal_span(0), GOALS[0], Vec::new());
@@ -271,7 +267,6 @@ async fn a_task_start_with_no_statement_is_refused() {
 // second task, or another plan under the turn is accepted; seam=
 // `DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_second_plan_under_one_turn_is_refused() {
     exercise(async |case| {
         let first = started(case).await;

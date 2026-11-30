@@ -22,7 +22,6 @@ pub(super) const ACCOUNT_A: &str = "T0FIXTUREA";
 pub(super) const ACCOUNT_B: &str = "T0FIXTUREB";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_disconnect_whose_vault_delete_is_refused_keeps_its_routing_rows() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;

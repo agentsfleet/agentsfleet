@@ -1,0 +1,100 @@
+# The test runner's lanes. A test's NAME decides its lane, so no test carries an
+# `#[ignore]` for the datastore or host it needs:
+#
+#   integration  any binary named `integration_*`, or any test with a path
+#                segment starting `integration_`. It needs live Postgres and
+#                NATS (make/test-infra.mk).
+#   unit         every other test. It needs nothing and runs with Docker closed.
+#
+# Three kinds of integration test need more than the lane gives, so each has a
+# profile of its own and the lane skips it:
+#
+#   exclusive    stops a NATS node, so it needs the cluster to itself
+#   kvm          starts a runner, which builds its sandbox as a Firecracker
+#                microVM: Linux, root, `/dev/kvm`, the toolbox image and the
+#                guest kernel and initramfs (make test-integration-kvm)
+#   drills       start the runner as a process of its own, which holds the
+#                host's egress lock for its life (afr_firewall::own_host); the
+#                `kvm` suites boot their engines inside the test process and
+#                hold that lock until it exits, so the drills run apart
+#
+# The coverage shards run under libtest, not nextest (make/test-integration.mk
+# says why); they skip by the same names the `exclusive`, `kvm` and `drills`
+# profiles select.
+#
+# `kvm`, `drills`, `exclusive` and `integration` each repeat the three
+# expressions below, because a filterset has no names, and so do the coverage
+# shards' `--skip` names (`_COVER_EXCLUSIVE`, `_COVER_KVM`). Change all of them
+# together:
+#   exclusive  test(/integration_bus_exclusive/)
+#   kvm        test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
+#   drills     test(/recovery_process::/)
+nextest-version = "0.9.152"
+
+[test-groups]
+# One slot: the tests in it run one at a time even when the lane has threads.
+cluster = { max-threads = 1 }
+host-egress = { max-threads = 1 }
+
+# Every profile inherits these. No retries and no timeouts beyond nextest's
+# defaults: a flaky test is fixed at its race, never rerun.
+[profile.default]
+fail-fast = false
+failure-output = "immediate-final"
+
+# Tests that share the whole lane run alone: while one runs, nothing else does.
+# libtest ran test binaries one after another and ordered the rest with an
+# in-process mutex; nextest runs every test as a process of its own, so neither
+# order survives and a collision is real:
+#   - a daemon boot (`afd_bus::announce_boot`) gaps every subscriber of the
+#     lane's bus, and its workers read every runner and fleet in the database,
+#     which is every `af_e2e` scenario and every `agentsfleetd` test that boots
+#     one;
+#   - a platform default is read as "the newest active default in the
+#     deployment", so a test that seeds one is read by every other test that
+#     resolves a provider, and `afd_db::test_util::PlatformDefault` counts its
+#     holders per process;
+#   - a contention proof that releases a hundred callers on one row is bounded
+#     by the API role's two-second `lock_timeout`, so the load of the other
+#     tests in the lane decides whether the last caller waits that long.
+# The rest of the lane has no deployment-wide row or name and runs in parallel.
+[[profile.default.overrides]]
+filter = '''
+(package(af_e2e) & not binary(layers))
+| (package(agentsfleetd) & (binary(/^integration_/) | test(/(^|::)integration_/)))
+| binary_id(afd_credential::integration_rotation)
+| test(/^integration_(admin|platform_default)::/)
+| test(/^integration_run_gates::/)
+| test(/^integration_ledger_queue::(lost_rings|ordering)::/)
+| test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
+| test(/^integration_steer_races::/)
+'''
+threads-required = "num-test-threads"
+
+[profile.unit]
+default-filter = 'not (binary(/^integration_/) | test(/(^|::)integration_/))'
+
+[profile.integration]
+default-filter = '''
+(binary(/^integration_/) | test(/(^|::)integration_/))
+& not test(/integration_bus_exclusive/)
+& not test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
+& not test(/recovery_process::/)
+'''
+
+[profile.exclusive]
+default-filter = 'test(/integration_bus_exclusive/)'
+
+[[profile.exclusive.overrides]]
+filter = 'all()'
+test-group = 'cluster'
+
+[profile.kvm]
+default-filter = 'test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)'
+
+[profile.drills]
+default-filter = 'test(/recovery_process::/)'
+
+[[profile.drills.overrides]]
+filter = 'all()'
+test-group = 'host-egress'

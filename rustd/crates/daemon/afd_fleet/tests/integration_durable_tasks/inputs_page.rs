@@ -23,7 +23,6 @@ fn first_page(case: &Case) -> garde::Valid<DurableTaskInputsQuery> {
 // no live case; seam=the production input page over live Postgres, the run's
 // source turn re-attributed to the machine actor.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_machine_started_run_reads_no_current_message() {
     exercise(async |case| {
         let human = case

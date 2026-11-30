@@ -55,7 +55,6 @@ async fn assert_revoked_wall_closes(body: &mut BodyDataStream) {
 /// A fleet created after the wall opened is announced on the notice its create
 /// publishes, and a member removal's notice ends a revoked caller's wall.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_workspace_stream_announces_its_live_fleet_set() {
     let mut wall = Wall::open(Fixture::create().await).await;
     let second = wall.fixture.seed_second_fleet().await;
@@ -80,7 +79,6 @@ async fn a_workspace_stream_announces_its_live_fleet_set() {
 /// budget refuses it. The set still goes out and the map is empty, so a client
 /// leaves what it has standing.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_hello_whose_counters_read_is_refused_still_announces_the_set() {
     let fixture = Fixture::with_pool(&[
         (POOL_SIZE_KNOB, ONE_CONNECTION),
@@ -122,7 +120,6 @@ async fn a_hello_whose_counters_read_is_refused_still_announces_the_set() {
 /// the second is a `hello` carrying where every fleet stands now — the
 /// dropped frames are exactly the ones that moved the counters.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_gap_is_followed_by_a_fresh_hello_with_the_fleets_counters() {
     // The in-process bus overflows a reader's buffer exactly; a broker's slow
     // consumer notice arrives on its own clock, so it cannot be asserted on.
@@ -164,7 +161,6 @@ async fn a_gap_is_followed_by_a_fresh_hello_with_the_fleets_counters() {
 /// links open, so a removal or a fleet that landed between the opening reads and the
 /// subscriptions is not missed: here, with no notice published at all.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_wall_re_reads_once_after_its_links_open() {
     let mut wall = Wall::open(Fixture::create().await).await;
     let second = wall.fixture.seed_second_fleet().await;

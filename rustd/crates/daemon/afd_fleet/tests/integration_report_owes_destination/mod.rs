@@ -7,9 +7,8 @@
 //! own fleet (ISO-1). No suite drove a report into that table before this one,
 //! which is how every non-empty answer came to be owed to `anthropic` unseen.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without datastores, and `make test-integration-rustd` is the only lane that
-//! executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! datastores, and `make test-integration` is the only lane that executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -34,7 +33,6 @@ const THREAD: &str =
 /// Non-empty answers from a steer, an App webhook and a cron
 /// fire owe nothing: none of them was asked from a thread.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn answers_without_a_destination_owe_nothing() {
     let stage = stage().await;
     for producer in [
@@ -64,7 +62,6 @@ async fn answers_without_a_destination_owe_nothing() {
 /// an event admitted with a Slack thread owes one row to that
 /// connector and that exact address.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn answer_is_owed_to_the_recorded_destination() {
     let stage = stage().await;
     let turn_id = stage
@@ -96,7 +93,6 @@ async fn answer_is_owed_to_the_recorded_destination() {
 /// with every run resolved to a model provider, no ledger
 /// row names it, whichever producer asked.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_model_provider_never_reaches_the_ledger() {
     let stage = stage().await;
     stage.admit(Producer::Steer, "steer", Reply::None).await;
@@ -134,7 +130,6 @@ async fn the_model_provider_never_reaches_the_ledger() {
 /// a report the datastore refuses owes nothing, and a replayed
 /// report owes once.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replayed_or_rolled_back_report_owes_at_most_once() {
     let stage = stage().await;
     stage.admit_thread("asked-once").await;
@@ -186,7 +181,6 @@ const UNKNOWN_CONNECTOR: &str = "carrier-pigeon";
 /// A recorded connector no connector answers to owes nothing: the report reads
 /// it, cannot parse it, and settles without an delivery.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_unknown_recorded_connector_owes_nothing() {
     let stage = stage().await;
     stage
@@ -213,7 +207,6 @@ async fn an_unknown_recorded_connector_owes_nothing() {
 /// The plane's report owes the answer and then appends and receipts it, so the
 /// fast path — not the producer's recovery — is what carries a thread's answer.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_plane_appends_and_receipts_what_it_owed() {
     let stage = stage().await;
     let turn_id = stage.admit_thread("asked-and-answered").await;

@@ -15,7 +15,6 @@ use tokio::time::{Instant, timeout};
 use super::fixture::{Case, exercise};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_missing_query_result_hits_the_client_deadline_and_releases_its_pool_permit() {
     exercise(deadline).await;
 }

@@ -21,7 +21,6 @@ use super::*;
 /// than raced, and released only once Postgres reports the bind waiting on it,
 /// so the branch runs every time.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_bind_that_waited_on_a_concurrent_binding_answers_it() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

@@ -27,7 +27,6 @@ const LAPSED: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// An owner issues, lists and revokes; revoking twice is quiet.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_owner_manages_invites() {
     let fixture = Fixture::create().await;
     let tenant = fixture.john.tenant.clone();
@@ -73,7 +72,6 @@ async fn test_owner_manages_invites() {
 
 /// Accepting writes one membership, twice or concurrently.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_invitee_accepts_once() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -118,7 +116,6 @@ async fn test_invitee_accepts_once() {
 /// Another address is `UZ-INV-002`; expired and revoked are
 /// `UZ-INV-001`.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_accept_refusals() {
     let fixture = Fixture::create().await;
     let tenant = fixture.john.tenant.clone();
@@ -170,7 +167,6 @@ async fn test_accept_refusals() {
 /// A second pending invite and an invite for a member are
 /// `UZ-INV-003`; an expired one is superseded; the last owner stays.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_invite_and_member_conflicts() {
     let fixture = Fixture::create().await;
 
@@ -239,7 +235,6 @@ async fn the_last_owner_stays_and_a_member_goes_once(fixture: &Fixture) {
 /// invite's stamp is made to fail after the membership is written, and no
 /// membership survives the failure.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_accept_whose_second_write_fails_leaves_no_membership() {
     let fixture = Fixture::create().await;
     let invite = fixture

@@ -7,7 +7,6 @@ use crate::rows::{LAPSE, Row};
 use crate::support::Fixtures;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_completed_event_redelivery_does_not_execute() {
     let run = held().await;
     run.fixtures
@@ -60,7 +59,6 @@ async fn test_completed_event_redelivery_does_not_execute() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn terminal_redelivery_cannot_settle_after_its_assignment_is_superseded() {
     let run = held_in(Fixtures::create_isolated().await).await;
     run.fixtures

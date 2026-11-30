@@ -113,7 +113,6 @@ async fn row(lane: &CronLane, schedule: &Uuid7) -> Option<Schedule> {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_fleet_delete_removes_every_schedule_upstream_and_then_its_rows() {
     let lane = CronLane::open().await;
     let nightly = lane.settled("key-release-nightly", "0 3 * * *").await;
@@ -143,7 +142,6 @@ async fn a_fleet_delete_removes_every_schedule_upstream_and_then_its_rows() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_refused_removal_keeps_its_schedule_and_stops_the_purge_until_repeated() {
     let lane = CronLane::open().await;
     let refused = lane.settled("key-release-refused", "0 3 * * *").await;
@@ -206,7 +204,6 @@ async fn a_refused_removal_keeps_its_schedule_and_stops_the_purge_until_repeated
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_schedule_another_syncer_holds_stops_the_release_without_asking_the_scheduler() {
     let lane = CronLane::open().await;
     // Born held: its creator has not pushed it yet.
@@ -231,7 +228,6 @@ async fn a_schedule_another_syncer_holds_stops_the_release_without_asking_the_sc
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_purge_refuses_a_fleet_whose_schedule_was_never_released() {
     let lane = CronLane::open().await;
     let written_late = lane.settled("key-release-late", "0 3 * * *").await;
@@ -246,7 +242,6 @@ async fn a_purge_refuses_a_fleet_whose_schedule_was_never_released() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_fleet_with_no_schedules_releases_without_calling_the_scheduler() {
     let lane = CronLane::open().await;
     let mut scheduler = StubScheduler::start();
@@ -261,7 +256,6 @@ async fn a_fleet_with_no_schedules_releases_without_calling_the_scheduler() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_removal_cut_off_by_the_deadline_keeps_its_schedule_registered() {
     let lane = CronLane::open().await;
     let slow = lane.settled("key-release-slow", "0 3 * * *").await;
@@ -288,7 +282,6 @@ async fn a_removal_cut_off_by_the_deadline_keeps_its_schedule_registered() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_release_past_its_deadline_sends_nothing_and_claims_nothing() {
     let lane = CronLane::open().await;
     let settled = lane.settled("key-release-late-start", "0 3 * * *").await;
@@ -312,7 +305,6 @@ async fn a_release_past_its_deadline_sends_nothing_and_claims_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_release_of_a_fleet_outside_the_workspace_touches_nothing() {
     let lane = CronLane::open().await;
     let settled = lane.settled("key-release-foreign", "0 3 * * *").await;

@@ -219,7 +219,7 @@ required-features = ["test-util"]
 
 # Owns the global tracing subscriber, like a real daemon boot.
 [[test]]
-name = "telemetry_boot"
-path = "tests/telemetry_boot.rs"
+name = "integration_telemetry_boot"
+path = "tests/integration_telemetry_boot.rs"
 required-features = ["test-util"]
 

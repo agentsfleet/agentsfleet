@@ -19,7 +19,6 @@ use super::{
 // fails_when=file custody drops its workspace check; why_new=the API-only
 // refusal had no case; seam=the production PageRead over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn file_verbs_refuse_an_api_only_capture() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::allocate(&files, &[], TurnWorkspace::ApiOnly, None).await?;
@@ -43,7 +42,6 @@ async fn file_verbs_refuse_an_api_only_capture() -> Checked {
 // refusal had no case; seam=the production PageWrite after the production
 // Commit, with the writer's own pin.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_committed_file_capture_takes_no_page_write() -> Checked {
     let files = Files::new().await?;
     let (pending, _) = committed(&files, files_mode(), None).await?;
@@ -61,7 +59,6 @@ async fn a_committed_file_capture_takes_no_page_write() -> Checked {
 // refusal had no case; seam=the production PageRead with a reader pin of a
 // generation the next Commit replaced.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reader_of_a_replaced_head_reads_none_of_its_pages() -> Checked {
     let files = Files::new().await?;
     let (first, saved) = committed(&files, files_mode(), None).await?;
@@ -87,7 +84,6 @@ async fn a_reader_of_a_replaced_head_reads_none_of_its_pages() -> Checked {
 // refusal had no case; seam=the production PageWrite after the production
 // PinRelease.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_released_writer_writes_no_page() -> Checked {
     let files = Files::new().await?;
     let pending = Pending::new(&files, &[Vec::new()]).await?;

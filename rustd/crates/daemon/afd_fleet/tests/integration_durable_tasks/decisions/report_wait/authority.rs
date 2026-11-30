@@ -32,7 +32,6 @@ fn said(capture: &Capture, event: &str) -> usize {
 // refused read authority had no case; seam=the production report over live
 // Postgres, the handle removed by the lane owner after the task was bound.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_completion_whose_workspace_lost_its_installation_handle_blocks_and_says_so() {
     exercise(async |case| Box::pin(revoked(case)).await).await;
 }
@@ -92,7 +91,6 @@ async fn revoked(case: &Case) {
 // arm of an armed wait had no case; seam=the production report over live
 // Postgres, the GitHub fixture answering the first read and then failing.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_second_read_that_fails_leaves_the_armed_wait_armed() {
     exercise(async |case| Box::pin(unreadable_recheck(case)).await).await;
 }

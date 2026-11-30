@@ -5,7 +5,7 @@
 //! fleet that no longer exists to the renew and report paths. The settled run
 //! stays as the runner's history.
 //!
-//! `#[ignore]`d; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -49,7 +49,6 @@ VALUES
 const RUN_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM thread.runs WHERE id = $1)";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;

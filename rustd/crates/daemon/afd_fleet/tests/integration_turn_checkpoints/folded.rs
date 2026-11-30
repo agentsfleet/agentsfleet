@@ -19,7 +19,6 @@ use sqlx::Connection as _;
 const MESSAGE: &str = "Use staging before publishing";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn file_recovery_adopts_the_saved_nonempty_prefix_under_the_replacement_fence() -> Checked {
     let mut files = Files::new().await?;
     let (saved, fold) = publish(&files).await?;
@@ -53,7 +52,6 @@ async fn file_recovery_adopts_the_saved_nonempty_prefix_under_the_replacement_fe
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn reader_expiry_during_a_fold_lock_wait_rolls_back_every_adopted_assignment() -> Checked {
     let mut files = Files::new().await?;
     let (saved, fold) = publish(&files).await?;
@@ -141,7 +139,6 @@ async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
 // production fold assignment, then a Commit claiming that input one position
 // later.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_covering_an_input_at_another_position_conflicts() -> Checked {
     let files = Files::new().await?;
     let fold = incorporate(&files).await?;

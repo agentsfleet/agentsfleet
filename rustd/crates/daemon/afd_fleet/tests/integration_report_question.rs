@@ -19,7 +19,6 @@ const QUESTION: &str = "Ship it?";
 /// its turn, pending and naming the question, and the turn `waiting`. The
 /// checkpoint at the asking call is the runner's, proven by its own suite.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_ask_user_ending_writes_a_question_gate() {
     let held = held().await;
     let runs = held.fixtures.runs_with_dead_bus();

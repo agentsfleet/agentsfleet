@@ -129,7 +129,6 @@ impl Lane {
 // runner with no worker left still rings; fails_when=every full census rings;
 // seam=the gateway's pass entry, the issue census and the lane's NATS.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_full_host_that_still_offers_a_worker_rings_no_wake() {
     let lane = Lane::open().await;
     let filling = lane.fleet().await;
@@ -165,7 +164,6 @@ async fn a_full_host_that_still_offers_a_worker_rings_no_wake() {
 // thread its holder serves; seam=the production pass and release over live
 // Postgres and the lane's NATS.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_lost_assignment_rings_only_when_its_thread_is_free() {
     let lane = Lane::open().await;
     let moved = lane.fleet().await;

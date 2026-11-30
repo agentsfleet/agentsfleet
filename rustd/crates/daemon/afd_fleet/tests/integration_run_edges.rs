@@ -6,7 +6,7 @@
 //! verdict: a lost run stops the child, nothing to charge charges nothing,
 //! and a runner the daemon does not know is told there is no work.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -99,7 +99,6 @@ async fn execute(held: &Held, statement: &'static str, binds: &[Bind<'_>]) {
 /// each lose the renewal; a run already reported is lost before either is
 /// asked.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_renewal_its_host_or_its_run_no_longer_allows_is_lost() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -160,7 +159,6 @@ async fn test_a_renewal_its_host_or_its_run_no_longer_allows_is_lost() {
 /// A window that measured no run time and carried no request charges
 /// nothing, and the renewal still extends the run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_renewal_that_measured_nothing_charges_nothing() {
     let held = held().await;
     let run_id = &held.issued.run_id;
@@ -183,7 +181,6 @@ async fn test_a_renewal_that_measured_nothing_charges_nothing() {
 /// announced, releases its hold as failed, and reads its tokens as none when
 /// they cannot be summed, saying so rather than failing a settled report.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_failed_report_on_a_finished_event_settles_with_nothing_owed() {
     let held = held().await;
     let run_id = &held.issued.run_id;
@@ -237,7 +234,6 @@ async fn test_a_failed_report_on_a_finished_event_settles_with_nothing_owed() {
 /// runner the daemon does not know is told there is no work rather than an
 /// error.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_runner_with_no_run_or_no_host_row_gets_no_work() {
     let held = held().await;
     let plane = held.fixtures.plane();

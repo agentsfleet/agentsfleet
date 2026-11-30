@@ -5,8 +5,8 @@
 //! suites prove the guard with no datastore; these prove the statements' own
 //! scopes — the runner, the run's liveness, the workspace — against rows.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -70,7 +70,6 @@ async fn another_runner(scene: &Scenario) -> String {
 /// A run that is not the caller's, one that has expired, and one that does
 /// not exist each answer 404 and keep nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_details_refused_for_a_run_not_held() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -110,7 +109,6 @@ async fn test_tool_call_details_refused_for_a_run_not_held() {
 
 /// A record holding a NUL is skipped and counted; the rest of the post stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_nul_tool_call_detail_skipped() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -130,7 +128,6 @@ async fn test_nul_tool_call_detail_skipped() {
 /// Posting a call again replaces its record, and no budget refuses a record
 /// once a run keeps more than the 1 MiB it was once held to.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_detail_repost_replaces_its_record() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;
@@ -172,7 +169,6 @@ async fn test_tool_call_detail_repost_replaces_its_record() {
 /// A member of another workspace cannot read this workspace's records by
 /// naming its fleet under their own workspace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_detail_of_another_workspace_is_not_found() {
     let mut supervisor = Supervisor::new();
     let (scene, _owner) = tenant_reader(&mut supervisor).await;
@@ -219,7 +215,6 @@ async fn test_tool_call_detail_of_another_workspace_is_not_found() {
 /// the run's answer still settles: Postgres `jsonb` cannot hold `\u0000`, and
 /// the trace is written in the statement that settles the run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_nul_tool_trace_dropped_report_settles() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -244,7 +239,6 @@ async fn test_nul_tool_trace_dropped_report_settles() {
 /// Posts racing for one event serialise on the run row, and none is lost:
 /// 24 posts of one 64 KiB record each, released together, store all 24.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_concurrent_posts_keep_every_record() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;

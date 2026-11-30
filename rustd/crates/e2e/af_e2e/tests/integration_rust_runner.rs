@@ -1,8 +1,8 @@
 //! A run, end to end, through the Rust runner against the daemon that ships.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite. It starts a
-//! runner, which builds its sandboxes in Firecracker microVMs, so it runs on
-//! a KVM host: the CI kernel job (`make test-integration-kvm`).
+//! Named `integration_*` like the rest of the live-service suite. It starts a
+//! runner, which builds its sandboxes in Firecracker microVMs, so it runs on a
+//! KVM host: the CI kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -47,7 +47,6 @@ const ANSWER: &str = "the scripted scene is done";
 /// guest agent, streams its frames to the fleet's live tail, pushes memory,
 /// settles the report, and leaves no sandbox behind.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS and a KVM host: make test-integration-kvm"]
 async fn test_rust_runner_run_roundtrip() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

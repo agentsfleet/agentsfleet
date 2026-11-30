@@ -15,7 +15,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn native_manifest_rejects_escaping_incomplete_and_rewritten_pages() {
     exercise(manifest).await;
 }

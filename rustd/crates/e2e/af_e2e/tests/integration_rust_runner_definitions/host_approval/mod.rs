@@ -19,19 +19,16 @@ use boundaries::{Pages, Vendors};
 use script::{Outcome, SENTINEL, model};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn approving_a_redirected_host_finishes_the_original_read() {
     exercise(Outcome::Retry).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn approving_a_redirected_host_allows_the_agent_to_decline_the_retry() {
     exercise(Outcome::DeclineRetry).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn denying_a_redirected_host_contacts_neither_it_nor_a_vendor() {
     exercise(Outcome::Denied).await;
 }

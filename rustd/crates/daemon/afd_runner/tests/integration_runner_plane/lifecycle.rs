@@ -31,7 +31,6 @@ UPDATE runner.runners SET last_seen_at = statement_timestamp() - $2::interval
 WHERE id = $1 RETURNING last_seen_at";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_enrolment_and_first_beat_each_write_one_event() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -85,7 +84,6 @@ async fn test_enrolment_and_first_beat_each_write_one_event() {
 /// threshold is judged at the instant it got the row: the runner had gone
 /// stale while it waited, so the beat records the transition.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_beat_that_waited_on_the_lock_past_the_threshold_records_the_transition() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;

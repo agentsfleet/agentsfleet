@@ -6,7 +6,6 @@ use super::*;
 // head's model test is dropped from the scan or the assignment; why_new=the model filter;
 // seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn platform_model_work_never_reaches_a_tenant_runner() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
@@ -42,7 +41,6 @@ async fn platform_model_work_never_reaches_a_tenant_runner() {
 // Value: protects=issue's posture re-check; fails_when=`tenant_owned` stops
 // reaching issue; why_new=the posture re-check; seam=an Acquired handed straight to issue.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn issue_refuses_platform_posture_on_a_tenant_runner() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
@@ -79,7 +77,6 @@ async fn execute(fixtures: &Fixtures, statement: &'static str, id: &Uuid7) {
 // platform runner; fails_when=the model filter or the hold rule drops the
 // other; why_new=the model filter; seam=the thread's hold, set as a report leaves it.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn held_fleet_on_the_platform_model_waits_for_its_hold() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();

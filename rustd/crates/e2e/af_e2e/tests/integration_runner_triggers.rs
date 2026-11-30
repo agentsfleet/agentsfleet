@@ -7,8 +7,8 @@
 //! An add carries its fence and its call's item in the body; a read and a
 //! removal carry the fence in the query.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -117,7 +117,6 @@ async fn refused(
 /// A webhook is added once per call, read back, and removed; a removal of a
 /// trigger already gone answers 204 as well.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_adds_lists_and_removes_its_own_trigger() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -162,7 +161,6 @@ async fn test_fleet_adds_lists_and_removes_its_own_trigger() {
 /// A GitHub App subscription needs the workspace's GitHub connected; once it
 /// is, the add takes GitHub as its source and carries no delivery address.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_an_app_event_trigger_needs_github_connected() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -191,7 +189,6 @@ async fn test_an_app_event_trigger_needs_github_connected() {
 /// second webhook for one source are each refused, and only the first webhook
 /// is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_triggers_refuse_what_the_workspace_cannot_back() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -255,7 +252,6 @@ fn unheld(held: &Assigned) -> Vec<Case> {
 /// Every verb refuses a fence the run does not hold, a run that is not this
 /// runner's, and a request it cannot read, before any trigger is touched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_triggers_refuse_a_run_that_is_not_held() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;

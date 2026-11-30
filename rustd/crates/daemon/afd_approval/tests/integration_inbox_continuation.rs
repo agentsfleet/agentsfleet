@@ -25,7 +25,6 @@ const NOTE: &str = "looks right";
 /// An approval lands an answer turn that resumes the waiting run and tells it
 /// the access was approved.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_approved_gate_lands_a_continuation_naming_what_it_resumes() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -79,7 +78,6 @@ async fn an_approved_gate_lands_a_continuation_naming_what_it_resumes() {
 
 /// A re-answered gate does not continue the run twice.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_second_answer_does_not_continue_the_run_again() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -115,7 +113,6 @@ async fn a_second_answer_does_not_continue_the_run_again() {
 
 /// The negative half — answering a gate leaves the waiting row alone.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn resolving_a_gate_does_not_reopen_the_turn_that_waited() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -163,7 +160,6 @@ async fn waiting_row(lane: &Lane, turn: &Uuid7) -> (String, Option<String>) {
 /// approval answer `AlreadyResolved` instead of resuming anything. A read
 /// reports `timed_out` past the deadline and the gate stays answerable.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_gate_answered_long_after_its_window_still_resumes_the_run() {
     let lane = Lane::isolated().await;
 
@@ -211,7 +207,6 @@ async fn a_gate_answered_long_after_its_window_still_resumes_the_run() {
 /// takes the already-resolved path. Without the retry landing it, the run a
 /// person approved would never restart.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_retry_lands_the_continuation_the_first_answer_could_not() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;

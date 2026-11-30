@@ -86,39 +86,42 @@ async fn an_unread_counter_reason_carries_no_code_prefix() {
     logged.assert_uncoded_reason();
 }
 
-/// A statement the database refuses — here one sent inside a transaction an
-/// earlier statement already aborted — is reported as the query it was, not
-/// as the pool's outage, and the best-effort read still answers no figures
-/// rather than zeros.
-///
-/// An aborted transaction rather than a malformed id: the identifier is a
-/// `Uuid7`, so a spelling Postgres would refuse can no longer reach it.
-#[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
-async fn a_statement_the_database_refuses_reports_the_query() {
-    let lane = afd_db::test_util::TestDatabase::shared();
-    let database = lane.open(DbRole::Api, &[]).await;
-    let mut connection = database.acquire().await.expect("a lane connection");
-    let mut transaction = sqlx::Connection::begin(&mut *connection)
-        .await
-        .expect("a transaction opens");
-    sqlx::query("SELECT 1 / 0")
-        .execute(&mut *transaction)
-        .await
-        .expect_err("the division aborts the transaction");
+mod integration_refused_statement {
+    use super::*;
 
-    let error = fleet_counters_on(&mut transaction, &fleet())
-        .await
-        .expect_err("an aborted transaction refuses the read");
-    assert_eq!(error.code(), af_core::error_code::INTERNAL_DB_QUERY);
-    assert!(!error.is_pool_unavailable(), "{error:?}");
-    assert_eq!(
-        fleet_counters_best_effort_on(&mut transaction, &fleet()).await,
-        None
-    );
+    /// A statement the database refuses — here one sent inside a transaction an
+    /// earlier statement already aborted — is reported as the query it was, not
+    /// as the pool's outage, and the best-effort read still answers no figures
+    /// rather than zeros.
+    ///
+    /// An aborted transaction rather than a malformed id: the identifier is a
+    /// `Uuid7`, so a spelling Postgres would refuse can no longer reach it.
+    #[tokio::test]
+    async fn a_statement_the_database_refuses_reports_the_query() {
+        let lane = afd_db::test_util::TestDatabase::shared();
+        let database = lane.open(DbRole::Api, &[]).await;
+        let mut connection = database.acquire().await.expect("a lane connection");
+        let mut transaction = sqlx::Connection::begin(&mut *connection)
+            .await
+            .expect("a transaction opens");
+        sqlx::query("SELECT 1 / 0")
+            .execute(&mut *transaction)
+            .await
+            .expect_err("the division aborts the transaction");
 
-    drop(transaction);
-    drop(connection);
-    drop(database);
-    lane.cleanup().await;
+        let error = fleet_counters_on(&mut transaction, &fleet())
+            .await
+            .expect_err("an aborted transaction refuses the read");
+        assert_eq!(error.code(), af_core::error_code::INTERNAL_DB_QUERY);
+        assert!(!error.is_pool_unavailable(), "{error:?}");
+        assert_eq!(
+            fleet_counters_best_effort_on(&mut transaction, &fleet()).await,
+            None
+        );
+
+        drop(transaction);
+        drop(connection);
+        drop(database);
+        lane.cleanup().await;
+    }
 }

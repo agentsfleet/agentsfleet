@@ -19,7 +19,6 @@ const URL: &str = "https://1.1.1.1/guide";
 // why_new=reservations counted per run, which no replacement shares; seam=the
 // web verb over live Postgres, the second run issued by the real assignment.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replacement_run_reuses_the_web_receipt_and_charges_no_vendor() {
     let f = Fixtures::create().await;
     // One scripted reply: a second physical dispatch fails the vendor.
@@ -79,7 +78,6 @@ async fn a_replacement_run_reuses_the_web_receipt_and_charges_no_vendor() {
 // search receipt had a replacement case; seam=the web verb over live Postgres,
 // the second run issued by the real assignment.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_replacement_run_reuses_the_extract_receipt_and_charges_no_vendor() {
     let f = Fixtures::create().await;
     let page = Reply::new(

@@ -28,7 +28,6 @@ const RACE_ROUNDS: usize = 12;
 /// revoked invite, never a refusal after a join, and never a revoke that
 /// answers success while she holds the account.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_settle_one_outcome_when_accept_races_revoke() {
     let fixture = Fixture::create().await;
     for round in 0..RACE_ROUNDS {
@@ -94,7 +93,6 @@ async fn accept_against_revoke(fixture: &Fixture, round: usize) {
 /// before the accept committed, then the accept cleared the one-pending-invite
 /// index and the new invite slipped in.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_new_invite_when_it_races_an_accept_for_the_same_address() {
     let fixture = Fixture::create().await;
     let tenant = fixture.john.tenant.clone();
@@ -127,7 +125,6 @@ async fn should_refuse_new_invite_when_it_races_an_accept_for_the_same_address()
 /// Two invites to one address at once: one issues, the other is the conflict,
 /// and neither is a datastore failure.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_issue_one_invite_when_two_owners_invite_same_address_concurrently() {
     let fixture = Fixture::create().await;
     for round in 0..RACE_ROUNDS {

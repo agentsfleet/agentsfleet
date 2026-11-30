@@ -17,8 +17,23 @@
 #[cfg(not(target_os = "linux"))]
 fn main() {}
 
+/// Answers the listing a test runner asks of every binary, then runs the one
+/// test: `cargo nextest` lists with `--list --format terse` (and again with
+/// `--ignored`) and runs by name in a process of its own, so this binary names
+/// its single test and runs it on this one thread, whatever else it is asked.
 #[cfg(target_os = "linux")]
+#[expect(
+    clippy::print_stdout,
+    reason = "a harness-less target answers a test runner's listing on stdout"
+)]
 fn main() {
+    let arguments: Vec<String> = std::env::args().collect();
+    if arguments.iter().any(|argument| argument == "--list") {
+        if !arguments.iter().any(|argument| argument == "--ignored") {
+            println!("inner_environment: test");
+        }
+        return;
+    }
     linux::run();
 }
 
