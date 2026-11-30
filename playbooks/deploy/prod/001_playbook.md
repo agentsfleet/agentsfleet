@@ -62,7 +62,7 @@ The Human then approves the `production-fleet` GitHub environment. No other runn
 | Job | Proves |
 |---|---|
 | `check-credentials`, `verify-tag` | Inputs exist; the tag equals `v` plus `VERSION` |
-| `prepare-artifacts` | A development-qualified candidate for this tree exists and its signatures verify |
+| `prepare-artifacts` | A development-qualified candidate for this tree exists, its toolbox and guest signatures verify, and the fresh scans pass |
 | `push-ghcr`, `npm`, `create-release` | Image promoted, npm `next` published, GitHub Release created |
 | `verify-dev-gate` | Development `/healthz` and `/readyz` pass before production changes |
 | `deploy-fly-prod` | Collector, NATS cluster, API (three machines), tunnel and readiness pass |
@@ -76,6 +76,9 @@ After green runs, the Agent runs each provider's read-only verification and reco
 Production is eligible only when the workflows, provider checks, public domains and package checks are all green.
 
 A skipped check is not evidence.
+
+The runner jobs install and check the same guest set, and remove the same `bubblewrap` package, as the [development deploy](../dev/001_playbook.md#verify-it-works).
+The release publishes the guest set beside the runner archive: `firecracker`, `jailer`, `vmlinux`, `guest.cpio`, `guest.json` and `guest.json.sig`.
 
 ## Common problems
 

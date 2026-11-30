@@ -12,7 +12,7 @@ executable: false
 
 | Task | Guide |
 | --- | --- |
-| Back up, restore, upgrade, or repair a signup | [Recovery](./recovery/README.md) |
+| Back up, restore, upgrade, recover a lost runner host, or repair a signup | [Recovery](./recovery/README.md) |
 | Recover a failed migration | [Failed migration](./failed_migration/001_playbook.md) |
 | Add or replace a runner | [Hosted runner onboarding](./runner_onboarding/001_playbook.md) · [Self-hosted runner enrollment](../PRIME.md#enroll-a-runner) |
 | Configure the runner listener | [Runner TLS](./runner_stream_tls/001_playbook.md) |

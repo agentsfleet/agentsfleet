@@ -57,7 +57,8 @@ It installs no runner binary, writes no token and starts no service.
 ### 3. Human and Agent prime the database
 
 1. Follow [`admin_bootstrap`](../../operations/admin_bootstrap/001_playbook.md) with `ENV=dev`. The Human completes dashboard signup and console actions.
-2. Work through [Prime a clean database](../../hosted/README.md#prime-a-clean-database) steps 3 to 10, with vault names from the development environment.
+2. Work through [Prime a clean database](../../hosted/README.md#prime-a-clean-database) steps 3 to 6, with vault names from the development environment.
+   Stop there: step 4 below enrolls the runner, step 5 redeploys, and [step 06](../06_verify_dev/001_playbook.md) covers observability.
 3. Leave runner-dependent live acceptance for step 06.
 4. Restart with the [development deploy commands](../../deploy/dev/001_playbook.md#steps) while the runner stays disabled.
 
