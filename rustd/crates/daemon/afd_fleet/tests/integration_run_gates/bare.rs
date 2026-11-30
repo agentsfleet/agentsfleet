@@ -12,7 +12,6 @@ use serde_json::Value;
 // repository, or opens the network by default; seam=the gate chain's delivery
 // over live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_new_fleets_run_holds_the_catalog_and_no_secret() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;

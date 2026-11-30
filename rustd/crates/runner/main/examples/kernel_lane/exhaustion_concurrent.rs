@@ -1,24 +1,27 @@
 //! Spike S6, kept: four runs on one engine fill `/tmp` and then
 //! `/workspace` at once, each writing twice its memory limit, and every
-//! sandbox lives through it.
+//! microVM lives through it.
 //!
 //! S6 ran this by hand and lost every sandbox: `/tmp` was a tmpfs larger than
-//! the run's memory, so filling it ended in the out-of-memory killer taking
-//! `bwrap`. The single-run trials beside this one prove each repair; this
-//! one proves they hold when four runs contend for one host at once.
+//! the run's memory, so filling it ended in the out-of-memory killer. The
+//! single-run trials beside this one prove each repair; this one proves they
+//! hold when four guests contend for one host's disk at once. The host's
+//! cache of each guest's unsaved image writes is charged to its monitor's
+//! cgroup, which throttles at `memory.high` and leaves room for that cache
+//! below `memory.max`, so no monitor is killed for it.
 
 use std::fs;
-use std::path::PathBuf;
 use std::time::Duration;
 
-use afr_executor::Ending;
-use afr_sandbox::{BubblewrapEngine, Engine as _, Limits, SANDBOX_LEAF, SandboxRequest};
+use af_guest_wire::Ending;
+use afr_engine::conformance::ENOSPC;
+use afr_engine::{Engine as _, Limits, Network};
+use afr_engine_firecracker::FirecrackerEngine;
 use libtest_mimic::Failed;
 
-use crate::exhaustion::{MEMORY_EVENTS, NO_OOM_KILLS, OK};
-use crate::lane::Lane;
+use crate::exhaustion::{NO_OOM_KILLS, OK, monitor_events};
+use crate::lane::{Lane, id_of, spec};
 use crate::run::{Outcome, expect, run as run_in, run_within, runtime, shell};
-use crate::trials::ENOSPC;
 
 /// The four runs, filling at once as S6's did.
 const RUNS: [&str; 4] = ["s6a", "s6b", "s6c", "s6d"];
@@ -29,8 +32,8 @@ const DISK: u64 = 1 << 30;
 /// limit, the ratio that killed S6's sandboxes through a tmpfs `/tmp`.
 const MEMORY: u64 = DISK / 2;
 /// How long each fill may run before the trial calls it hung. Four runs
-/// fill one host disk at once, each slowed by its tenant throttle while its
-/// pages are written back: minutes under load, where a command gets one.
+/// fill one host disk at once, each slowed by its monitor's throttle while
+/// its pages are written back: minutes under load, where a command gets one.
 const FILL_TIMEOUT: Duration = Duration::from_secs(300);
 /// Fills `/tmp` past the disk.
 // pin test: literal is the contract
@@ -41,7 +44,7 @@ const FILL_WORKSPACE: &str =
     "rm -f /tmp/fill; dd if=/dev/zero of=/workspace/fill bs=1M count=2048 2>&1";
 
 /// What one run saw: its two fills, the command after them, and its
-/// sandbox leaf's memory events read before the sandbox was destroyed.
+/// monitor leaf's memory events read before the sandbox was destroyed.
 struct Seen {
     tmp: Outcome,
     workspace: Outcome,
@@ -50,11 +53,11 @@ struct Seen {
 }
 
 /// Four runs fill `/tmp` and `/workspace` at once; each fill ends in
-/// `ENOSPC`, nothing in any sandbox leaf is killed, and each executor runs a
-/// command afterwards.
+/// `ENOSPC`, no monitor is killed, and each guest agent runs a command
+/// afterwards.
 pub(crate) fn writable_state_exhaustion_spares_the_sandbox(lane: &Lane) -> Result<(), Failed> {
+    let engine = lane.microvms()?;
     let seen = runtime().block_on(async {
-        let engine = lane.engine();
         let [a, b, c, d] = RUNS;
         let seen: [_; 4] = tokio::join!(
             fill(&engine, lane, a),
@@ -73,22 +76,23 @@ pub(crate) fn writable_state_exhaustion_spares_the_sandbox(lane: &Lane) -> Resul
 
 /// Builds `run_id`'s sandbox on the shared engine, runs both fills and a
 /// command after them, and destroys it.
-async fn fill(engine: &BubblewrapEngine, lane: &Lane, run_id: &str) -> Result<Seen, Failed> {
+async fn fill(engine: &FirecrackerEngine, lane: &Lane, run_id: &str) -> Result<Seen, Failed> {
     let limits = Limits {
         disk_bytes: DISK,
         memory_bytes: MEMORY,
         ..Limits::default()
     };
+    let id = id_of(run_id);
     let sandbox = engine
-        .prepare(SandboxRequest::new(run_id, limits))
+        .prepare(spec(engine, &id, limits, Network::Isolated)?)
         .await
         .map_err(|error| step(run_id, "prepare", &error))?;
-    let executor = sandbox.executor();
+    let agent = sandbox.agent();
     let seen = async {
-        let tmp = run_within(executor, shell(FILL_TMP), FILL_TIMEOUT).await?;
-        let workspace = run_within(executor, shell(FILL_WORKSPACE), FILL_TIMEOUT).await?;
-        let after = run_in(executor, shell(&format!("echo {OK}"))).await?;
-        let events = fs::read_to_string(sandbox_events(lane, run_id)).unwrap_or_default();
+        let tmp = run_within(agent, shell(FILL_TMP), FILL_TIMEOUT).await?;
+        let workspace = run_within(agent, shell(FILL_WORKSPACE), FILL_TIMEOUT).await?;
+        let after = run_in(agent, shell(&format!("echo {OK}"))).await?;
+        let events = fs::read_to_string(monitor_events(lane, run_id)).unwrap_or_default();
         Ok::<_, Failed>(Seen {
             tmp,
             workspace,
@@ -106,22 +110,12 @@ async fn fill(engine: &BubblewrapEngine, lane: &Lane, run_id: &str) -> Result<Se
 
 /// A failed step of `run_id`, with its cause: four runs run at once, and
 /// a bare error code says neither which one nor why.
-fn step(run_id: &str, name: &str, error: &afr_sandbox::Error) -> Failed {
+fn step(run_id: &str, name: &str, error: &afr_engine::Error) -> Failed {
     format!("{run_id} {name}: {error:?}").into()
 }
 
-/// The sandbox leaf's memory events: what the kernel killed among bubblewrap
-/// and the executor.
-fn sandbox_events(lane: &Lane, run_id: &str) -> PathBuf {
-    lane.config
-        .cgroup_root
-        .join(run_id)
-        .join(SANDBOX_LEAF)
-        .join(MEMORY_EVENTS)
-}
-
-/// Both fills ended at the disk, the executor still runs, and nothing in the
-/// sandbox leaf was killed.
+/// Both fills ended at the disk, the guest agent still runs, and the monitor
+/// was not killed.
 fn survived(run_id: &str, seen: &Seen) -> Result<(), Failed> {
     expect(
         seen.tmp.output.contains(ENOSPC),
@@ -137,14 +131,14 @@ fn survived(run_id: &str, seen: &Seen) -> Result<(), Failed> {
     expect(
         seen.after.output.trim() == OK && seen.after.ending == Ending::Exited(0),
         format!(
-            "{run_id}: the executor runs a command afterwards, got {:?}",
+            "{run_id}: the guest agent runs a command afterwards, got {:?}",
             seen.after
         ),
     )?;
     expect(
         seen.events.lines().any(|line| line == NO_OOM_KILLS),
         format!(
-            "{run_id}: nothing in the sandbox leaf was killed, got {:?}",
+            "{run_id}: the monitor was not killed, got {:?}",
             seen.events
         ),
     )

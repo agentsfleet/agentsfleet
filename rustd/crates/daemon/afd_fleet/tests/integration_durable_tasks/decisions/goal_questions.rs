@@ -9,7 +9,6 @@ use super::fixture::{Decisions, request};
 // anything but the task, or the next action is dropped; seam=the production
 // bind and reserve verbs over live Postgres, the reserved request read back.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_goal_check_uses_the_tasks_questions() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;

@@ -14,7 +14,7 @@
 /// the fallback, never garde's text.
 ///
 /// A path is spelled as garde displays it, with every list index written
-/// `[]`: `provider`, `rates.context_cap_tokens`, `extra_binds[].note`. An
+/// `[]`: `provider`, `rates.context_cap_tokens`, `registry_allowlist[]`. An
 /// index is where the break was, not which bound broke, so an entry matches
 /// that field in every element. A struct-level `custom` rule reports at the
 /// empty path, `""`.

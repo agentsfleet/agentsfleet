@@ -43,7 +43,6 @@ fn refused(asked: &afd_fleet::Result<Requested>) -> Option<error_code::ErrorCode
 // fails_when=a card is raised carrying a scope no grant of that kind reads;
 // seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_scope_on_anything_but_github_is_refused() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -68,7 +67,6 @@ async fn a_scope_on_anything_but_github_is_refused() {
 // fails_when=the request is refused as unconnected, or raises no card;
 // seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_unowned_integration_handle_raises_one_card() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -101,7 +99,6 @@ async fn an_unowned_integration_handle_raises_one_card() {
 // grant was checked for; fails_when=the misfiled handle is asked for as an
 // integration; seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_handle_filed_under_another_name_is_not_connected() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -126,7 +123,6 @@ async fn a_handle_filed_under_another_name_is_not_connected() {
 // fails_when=a covered write asks a person again; seam=`RunService::request_access`
 // over live Postgres, the write grant approved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_write_inside_the_approved_write_scope_needs_no_card() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;

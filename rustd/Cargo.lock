@@ -55,6 +55,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "af_cgroup"
+version = "0.90.0"
+dependencies = [
+ "af_core",
+ "backon",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "af_chunk_store"
+version = "0.90.0"
+dependencies = [
+ "af_core",
+ "af_crypto",
+ "af_wire",
+ "async-trait",
+ "base64 0.23.1",
+ "futures-util",
+ "lz4_flex",
+ "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "af_config"
 version = "0.90.0"
 dependencies = [
@@ -71,12 +97,12 @@ name = "af_context"
 version = "0.90.0"
 dependencies = [
  "af_core",
+ "af_crypto",
  "af_validate",
  "garde",
  "hex",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -87,13 +113,13 @@ name = "af_core"
 version = "0.90.0"
 dependencies = [
  "af_validate",
+ "aws-lc-rs",
  "base64 0.23.1",
  "hex",
  "jiff 1.0.3",
  "serde",
  "serde_ignored",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -106,16 +132,12 @@ dependencies = [
 name = "af_crypto"
 version = "0.90.0"
 dependencies = [
- "aes-gcm",
  "af_core",
- "getrandom 0.4.3",
+ "aws-lc-rs",
  "hex",
- "hmac",
  "jiff 1.0.3",
  "serde",
  "serde_json",
- "sha2 0.11.2",
- "subtle",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -124,10 +146,12 @@ dependencies = [
 name = "af_e2e"
 version = "0.90.0"
 dependencies = [
+ "aes-gcm",
  "af_context",
  "af_core",
  "af_crypto",
  "af_egress",
+ "af_guest_wire",
  "af_observability",
  "af_otlp",
  "af_providers",
@@ -147,21 +171,25 @@ dependencies = [
  "afd_fleet_lifecycle",
  "afd_gate",
  "afd_identity",
+ "afd_ingress",
  "afd_runner",
- "afd_setup",
  "afd_state",
  "afd_tenant",
  "afd_turns",
  "afd_vault",
+ "afg_entry",
  "afr_agent",
- "afr_executor",
- "afr_sandbox",
+ "afr_engine",
+ "afr_engine_firecracker",
+ "afr_guest_client",
  "afr_supervisor",
  "afr_telemetry",
  "afr_tools",
  "agentsfleetd",
  "async-trait",
  "axum",
+ "boring",
+ "cap-std",
  "clap",
  "futures-util",
  "garde",
@@ -184,6 +212,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -232,10 +261,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "af_guest_wire"
+version = "0.90.0"
+dependencies = [
+ "af_core",
+ "base64 0.23.1",
+ "bytes",
+ "cap-std",
+ "clap",
+ "jsonrpsee-types",
+ "proptest",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "af_observability"
 version = "0.90.0"
 dependencies = [
  "af_core",
+ "af_crypto",
  "af_wire",
  "csv",
  "dashmap",
@@ -247,7 +298,6 @@ dependencies = [
  "rig-core",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -306,6 +356,7 @@ name = "af_secrets"
 version = "0.90.0"
 dependencies = [
  "af_core",
+ "af_crypto",
  "af_wire",
  "aho-corasick",
  "serde_json",
@@ -382,6 +433,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "strum",
  "url",
  "utoipa",
 ]
@@ -445,7 +497,6 @@ dependencies = [
  "afd_memory",
  "afd_outbound",
  "afd_runner",
- "afd_setup",
  "afd_sse",
  "afd_state",
  "afd_tenant",
@@ -466,7 +517,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
  "tempfile",
  "tokio",
@@ -491,11 +541,12 @@ dependencies = [
  "afd_auth",
  "afd_connector",
  "afd_cron",
- "afd_fleet_lifecycle",
+ "afd_fleet",
  "afd_gate",
  "afd_http",
  "afd_identity",
  "afd_ingress",
+ "afd_state",
  "afd_tenant",
  "afd_vault",
  "axum",
@@ -518,6 +569,7 @@ dependencies = [
  "afd_api_wire",
  "afd_bus",
  "afd_credential",
+ "afd_fleet",
  "afd_fleet_ops",
  "afd_http",
  "afd_runner",
@@ -546,10 +598,11 @@ dependencies = [
  "afd_fleet",
  "afd_fleet_lifecycle",
  "afd_http",
+ "afd_ingress",
  "afd_memory",
  "afd_outbound",
  "afd_runner",
- "afd_setup",
+ "afd_state",
  "afd_turns",
  "axum",
  "const_format",
@@ -586,8 +639,8 @@ dependencies = [
  "afd_http",
  "afd_mail",
  "afd_memory",
- "afd_setup",
  "afd_sse",
+ "afd_state",
  "afd_tenant",
  "afd_turns",
  "afd_vault",
@@ -630,7 +683,7 @@ dependencies = [
  "afd_api_wire",
  "afd_bus",
  "afd_db",
- "afd_fleet_lifecycle",
+ "afd_state",
  "afd_turns",
  "jiff 1.0.3",
  "jiff-sqlx",
@@ -651,51 +704,6 @@ dependencies = [
  "hex",
  "thiserror 2.0.21",
  "tokio",
-]
-
-[[package]]
-name = "afd_bench"
-version = "0.90.0"
-dependencies = [
- "af_core",
- "af_crypto",
- "af_observability",
- "af_stream",
- "af_wire",
- "afd_api_wire",
- "afd_approval",
- "afd_auth",
- "afd_billing",
- "afd_bus",
- "afd_connector",
- "afd_credential",
- "afd_db",
- "afd_fleet",
- "afd_fleet_lifecycle",
- "afd_gateway",
- "afd_memory",
- "afd_outbound",
- "afd_runner",
- "afd_setup",
- "afd_sse",
- "afd_state",
- "afd_turns",
- "afd_vault",
- "dashmap",
- "futures-util",
- "garde",
- "hdrhistogram",
- "jiff 1.0.3",
- "jiff-sqlx",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
- "reqwest",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -759,7 +767,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -776,6 +783,7 @@ dependencies = [
  "af_fleet_runtime",
  "af_observability",
  "af_providers",
+ "af_validate",
  "af_webhook",
  "af_wire",
  "afd_admin",
@@ -783,6 +791,7 @@ dependencies = [
  "afd_db",
  "afd_vault",
  "axum",
+ "garde",
  "jiff 1.0.3",
  "jiff-sqlx",
  "jsonwebtoken",
@@ -791,7 +800,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -828,9 +836,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
- "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -861,6 +867,7 @@ dependencies = [
 name = "afd_fleet"
 version = "0.90.0"
 dependencies = [
+ "af_chunk_store",
  "af_context",
  "af_core",
  "af_crypto",
@@ -880,12 +887,13 @@ dependencies = [
  "afd_connector",
  "afd_credential",
  "afd_db",
+ "afd_fleet_lifecycle",
  "afd_gate",
  "afd_identity",
+ "afd_ingress",
  "afd_memory",
  "afd_outbound",
  "afd_runner",
- "afd_setup",
  "afd_state",
  "afd_turns",
  "afd_vault",
@@ -930,14 +938,28 @@ version = "0.90.0"
 dependencies = [
  "af_core",
  "af_crypto",
+ "af_fleet_runtime",
+ "af_validate",
+ "af_wire",
  "afd_api_wire",
+ "afd_approval",
+ "afd_bus",
+ "afd_credential",
  "afd_db",
+ "afd_ingress",
  "afd_state",
+ "afd_turns",
+ "afd_vault",
+ "garde",
+ "hex",
  "jiff 1.0.3",
  "jiff-sqlx",
+ "serde",
+ "serde_json",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -968,7 +990,7 @@ dependencies = [
  "afd_billing",
  "afd_credential",
  "afd_db",
- "afd_fleet_lifecycle",
+ "afd_state",
  "base64 0.23.1",
  "serde_json",
  "sqlx",
@@ -998,7 +1020,6 @@ dependencies = [
  "afd_identity",
  "afd_memory",
  "afd_runner",
- "afd_setup",
  "afd_sse",
  "afd_state",
  "afd_vault",
@@ -1048,7 +1069,7 @@ dependencies = [
  "afd_ingress",
  "afd_memory",
  "afd_runner",
- "afd_setup",
+ "afd_state",
  "afd_tenant",
  "afd_turns",
  "afd_vault",
@@ -1077,7 +1098,6 @@ dependencies = [
  "af_crypto",
  "af_validate",
  "afd_auth",
- "aws-lc-rs",
  "base64 0.23.1",
  "jiff 1.0.3",
  "jsonwebtoken",
@@ -1103,15 +1123,15 @@ dependencies = [
  "afd_bus",
  "afd_connector",
  "afd_db",
- "afd_fleet_lifecycle",
  "afd_outbound",
+ "afd_state",
  "afd_turns",
  "afd_vault",
  "hex",
  "jiff 1.0.3",
+ "jiff-sqlx",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -1213,40 +1233,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "afd_setup"
-version = "0.90.0"
-dependencies = [
- "af_context",
- "af_core",
- "af_crypto",
- "af_fleet_runtime",
- "af_secrets",
- "af_validate",
- "af_wire",
- "afd_api_wire",
- "afd_approval",
- "afd_billing",
- "afd_bus",
- "afd_credential",
- "afd_db",
- "afd_fleet_lifecycle",
- "afd_state",
- "afd_turns",
- "afd_vault",
- "garde",
- "hex",
- "jiff 1.0.3",
- "jiff-sqlx",
- "serde",
- "serde_json",
- "sha2 0.11.2",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "afd_sse"
 version = "0.90.0"
 dependencies = [
@@ -1297,9 +1283,7 @@ dependencies = [
  "jiff-sqlx",
  "petname",
  "serde",
- "sha2 0.11.2",
  "sqlx",
- "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -1310,6 +1294,7 @@ dependencies = [
 name = "afd_turns"
 version = "0.90.0"
 dependencies = [
+ "af_context",
  "af_core",
  "af_crypto",
  "af_observability",
@@ -1317,7 +1302,6 @@ dependencies = [
  "afd_api_wire",
  "afd_bus",
  "afd_db",
- "afd_fleet_lifecycle",
  "afd_sse",
  "afd_state",
  "base64 0.23.1",
@@ -1327,7 +1311,6 @@ dependencies = [
  "jiff-sqlx",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -1355,6 +1338,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "afg_agent"
+version = "0.90.0"
+dependencies = [
+ "af_cgroup",
+ "af_core",
+ "af_guest_wire",
+ "base64 0.23.1",
+ "bytes",
+ "cap-std",
+ "cap-tempfile",
+ "futures-util",
+ "globset",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "jsonrpsee-types",
+ "libc",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "afg_entry"
+version = "0.90.0"
+dependencies = [
+ "af_cgroup",
+ "af_core",
+ "af_guest_wire",
+ "afg_agent",
+ "cap-std",
+ "clap",
+ "libc",
+ "netlink-packet-core",
+ "netlink-packet-route",
+ "netlink-sys",
+ "procfs-core 0.18.0",
+ "proptest",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-vsock",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "afr_agent"
 version = "0.90.0"
 dependencies = [
@@ -1362,12 +1397,14 @@ dependencies = [
  "af_core",
  "af_crypto",
  "af_egress",
+ "af_guest_wire",
  "af_observability",
  "af_providers",
  "af_secrets",
  "af_validate",
  "af_wire",
- "afr_executor",
+ "afg_agent",
+ "afr_guest_client",
  "afr_memory",
  "afr_telemetry",
  "afr_tools",
@@ -1388,7 +1425,6 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1400,28 +1436,135 @@ dependencies = [
 ]
 
 [[package]]
-name = "afr_executor"
+name = "afr_cgroup"
 version = "0.90.0"
 dependencies = [
+ "af_cgroup",
  "af_core",
+ "afr_engine",
+ "backon",
+ "procfs-core 0.18.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "afr_engine"
+version = "0.90.0"
+dependencies = [
+ "af_chunk_store",
+ "af_core",
+ "af_crypto",
+ "af_guest_wire",
+ "af_wire",
+ "afr_guest_client",
+ "async-trait",
+ "backon",
+ "bytes",
+ "futures-util",
+ "libtest-mimic",
+ "strum",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "afr_engine_firecracker"
+version = "0.90.0"
+dependencies = [
+ "af_cgroup",
+ "af_chunk_store",
+ "af_core",
+ "af_crypto",
+ "af_guest_wire",
+ "af_wire",
+ "afg_agent",
+ "afr_cgroup",
+ "afr_engine",
+ "afr_firewall",
+ "afr_guest_client",
+ "afr_image",
  "async-trait",
  "backon",
  "base64 0.23.1",
- "bytes",
- "cap-std",
- "futures-util",
- "globset",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "jsonrpsee-types",
+ "libc",
+ "procfs-core 0.18.0",
  "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "afr_firewall"
+version = "0.90.0"
+dependencies = [
+ "af_core",
+ "afr_engine",
+ "libc",
+ "netlink-packet-core",
+ "netlink-packet-netfilter",
+ "netlink-packet-route",
+ "netlink-sys",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "afr_guest_client"
+version = "0.90.0"
+dependencies = [
+ "af_core",
+ "af_crypto",
+ "af_guest_wire",
+ "afg_agent",
+ "async-trait",
+ "backon",
+ "base64 0.23.1",
+ "bytes",
+ "futures-util",
+ "jsonrpsee-types",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tokio",
  "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "afr_image"
+version = "0.90.0"
+dependencies = [
+ "af_core",
+ "af_crypto",
+ "af_validate",
+ "afr_engine",
+ "backon",
+ "base64 0.23.1",
+ "garde",
+ "hex",
+ "libc",
+ "procfs-core 0.18.0",
+ "rustix 1.1.6",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
  "tracing",
 ]
 
@@ -1445,61 +1588,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "afr_sandbox"
-version = "0.90.0"
-dependencies = [
- "af_core",
- "af_validate",
- "afr_executor",
- "async-trait",
- "aws-lc-rs",
- "backon",
- "base64 0.23.1",
- "bytes",
- "clap",
- "digest-io",
- "futures-util",
- "garde",
- "hex",
- "landlock",
- "libc",
- "netlink-packet-core",
- "netlink-packet-netfilter",
- "netlink-packet-route",
- "netlink-sys",
- "procfs-core 0.18.0",
- "rustix 1.1.6",
- "rustls-pki-types",
- "seccompiler",
- "serde",
- "serde_json",
- "sha2 0.11.2",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
 name = "afr_supervisor"
 version = "0.90.0"
 dependencies = [
+ "af_chunk_store",
  "af_core",
  "af_crypto",
  "af_egress",
+ "af_guest_wire",
  "af_observability",
  "af_providers",
  "af_secrets",
  "af_stream",
  "af_validate",
  "af_wire",
+ "afg_agent",
  "afr_agent",
- "afr_executor",
+ "afr_engine",
+ "afr_guest_client",
  "afr_memory",
- "afr_sandbox",
  "afr_telemetry",
  "afr_tools",
  "async-trait",
@@ -1565,9 +1672,11 @@ version = "0.90.0"
 dependencies = [
  "af_core",
  "af_egress",
+ "af_guest_wire",
  "af_validate",
  "af_wire",
- "afr_executor",
+ "afg_agent",
+ "afr_guest_client",
  "afr_memory",
  "async-trait",
  "bytes",
@@ -1590,26 +1699,32 @@ dependencies = [
 name = "agentsfleet_runner"
 version = "0.90.0"
 dependencies = [
+ "af_cgroup",
+ "af_chunk_store",
  "af_config",
  "af_core",
  "af_crypto",
  "af_egress",
- "af_observability",
+ "af_guest_wire",
  "af_otlp",
  "af_providers",
  "af_wire",
+ "afg_agent",
  "afr_agent",
- "afr_executor",
- "afr_sandbox",
+ "afr_cgroup",
+ "afr_engine",
+ "afr_engine_firecracker",
+ "afr_firewall",
+ "afr_guest_client",
+ "afr_image",
  "afr_supervisor",
  "afr_telemetry",
  "afr_tools",
  "async-trait",
- "aws-lc-rs",
  "axum",
  "base64 0.23.1",
+ "bytes",
  "clap",
- "digest-io",
  "futures-util",
  "garde",
  "guffbolt",
@@ -1622,12 +1737,12 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -1669,7 +1784,6 @@ dependencies = [
  "afd_memory",
  "afd_outbound",
  "afd_runner",
- "afd_setup",
  "afd_sse",
  "afd_state",
  "afd_tenant",
@@ -2491,6 +2605,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cap-tempfile"
+version = "4.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "038b3f6a5d4b5641b1bb99d638eb7a22013de84f81c528d8930de06d7383fbd5"
+dependencies = [
+ "cap-std",
+ "rand 0.9.5",
+ "rustix 1.1.6",
+ "rustix-linux-procfs",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "castaway"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3242,15 +3370,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "digest-io"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2de63d600bc7fab91180bc17385f29b342468dc8ef2af09dceba450a293de3da"
-dependencies = [
- "digest 0.11.3",
-]
-
-[[package]]
 name = "dispatch2"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3361,26 +3480,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa18ce2bc66555b3218614519ac839ddb759a7d6720732f979ef8d13be147ecd"
 dependencies = [
  "once_cell",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "enumflags2"
-version = "0.7.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
-dependencies = [
- "enumflags2_derive",
-]
-
-[[package]]
-name = "enumflags2_derive"
-version = "0.7.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
-dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4939,6 +5038,7 @@ dependencies = [
 name = "guffbolt-ai"
 version = "0.90.0"
 dependencies = [
+ "aws-lc-rs",
  "axum",
  "backon",
  "base64 0.23.1",
@@ -4953,7 +5053,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "thiserror 2.0.21",
  "tiktoken-rs",
  "tokio",
@@ -5042,16 +5141,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
 dependencies = [
  "hashbrown 0.17.2",
-]
-
-[[package]]
-name = "hdrhistogram"
-version = "7.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f49d1053f4708f0af3cf9fc5bffc7e68a914a3c45becb231c80068c9c3f78bea"
-dependencies = [
- "byteorder",
- "num-traits",
 ]
 
 [[package]]
@@ -5834,17 +5923,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a4933f3f57a8e9d9da04db23fb153356ecaf00cbd14aee46279c33dc80925c37"
 
 [[package]]
-name = "landlock"
-version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
-dependencies = [
- "enumflags2",
- "libc",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5994,6 +6072,12 @@ name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 
 [[package]]
 name = "markup5ever"
@@ -7788,15 +7872,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
-name = "seccompiler"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8500,6 +8575,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "strum"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd"
+dependencies = [
+ "strum_macros",
+]
+
+[[package]]
+name = "strum_macros"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8580,6 +8676,16 @@ name = "take_mut"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f764005d11ee5f36500a149ace24e00e3da98b0158b3e2d53a7495660d3f4d60"
+
+[[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
+]
 
 [[package]]
 name = "task-killswitch"
@@ -8856,6 +8962,19 @@ dependencies = [
  "pin-project-lite",
  "slab",
  "tokio",
+]
+
+[[package]]
+name = "tokio-vsock"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "676ade3d183052ca2703288b48f63a2e82633a24836ca279eb6724ab2a97b05d"
+dependencies = [
+ "bytes",
+ "futures",
+ "libc",
+ "tokio",
+ "vsock",
 ]
 
 [[package]]
@@ -9306,6 +9425,16 @@ name = "vsimd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
+
+[[package]]
+name = "vsock"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b7d4dba01e366e2ffbdf0700b1876f747c548db72dced534de41c54945c0148"
+dependencies = [
+ "libc",
+ "nix",
+]
 
 [[package]]
 name = "walkdir"

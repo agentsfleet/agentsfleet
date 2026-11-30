@@ -1,5 +1,5 @@
 //! The statement a run's context read checks its holder with; the read and
-//! the fenced save are `afd_setup::context`'s.
+//! the fenced save are `afd_turns::context`'s.
 
 /// A run's fleet, fence and status, if `runner` holds it.
 ///

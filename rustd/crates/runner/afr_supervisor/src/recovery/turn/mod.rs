@@ -1,10 +1,12 @@
 //! Ordinary roots use native event-owned commands, without a synthetic task identity.
 
 mod capture;
-mod files;
 #[cfg(test)]
-mod files_tests;
+mod once_tests;
 mod publication;
+mod reading;
+#[cfg(test)]
+mod reading_tests;
 mod restore;
 mod session;
 
@@ -30,6 +32,8 @@ pub(crate) struct NativeTurn<'a> {
     pub(crate) fence: u64,
     transfers: &'a super::Transfers,
     publication: publication::Publication,
+    /// Whether the save in hand is optional: each command then goes once.
+    once: bool,
 }
 
 impl<'a> NativeTurn<'a> {
@@ -45,7 +49,23 @@ impl<'a> NativeTurn<'a> {
             fence,
             transfers,
             publication: publication::Publication::default(),
+            once: false,
         }
+    }
+
+    /// The generation a quiesce may read only what changed since: the head, when
+    /// this run's own save committed it and holds the tree it resolves to. None
+    /// while a commit is pending: the next save reconciles it first, which may
+    /// move the head past the tree held, and a delta on the old head would
+    /// name a parent that is not the head the save expects.
+    pub(crate) fn parent(&self) -> Option<&Uuid7> {
+        if self.publication.pending.is_some() {
+            return None;
+        }
+        let lineage = self.publication.lineage.as_ref()?;
+        let head = self.publication.head.as_ref()?;
+        let head = Uuid7::parse(&head.checkpoint_id.0).ok()?;
+        (*lineage.head() == head).then(|| lineage.head())
     }
 
     fn request<R: TurnCheckpointRequest>(&self, request: R) -> Result<TurnCommand<R>> {
@@ -62,6 +82,9 @@ impl<'a> NativeTurn<'a> {
         request: R,
     ) -> Result<R::Response> {
         let command = self.request(request)?;
+        if self.once {
+            return self.plane.turn_checkpoint_once(self.run, &command).await;
+        }
         self.plane.turn_checkpoint(self.run, &command).await
     }
 

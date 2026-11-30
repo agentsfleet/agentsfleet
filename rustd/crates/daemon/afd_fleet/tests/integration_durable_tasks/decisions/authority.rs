@@ -14,7 +14,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn refused_goal_owners_preserve_state_and_pause_keeps_late_original_usage() {
     exercise(ownership).await;
 }

@@ -28,7 +28,7 @@
 //! store over a Postgres nobody is listening on and earns a `503`, and that
 //! refusal is the evidence it was ACCEPTED rather than quietly dropped. Which
 //! rows a `LIKE` pattern or a cursor boundary selects is a live-Postgres fact,
-//! and lives in the `#[ignore]`d lane `make test-integration-rustd` runs.
+//! and lives in the integration lane `make test-integration` runs.
 #![cfg(feature = "test-util")]
 
 use crate::harness;

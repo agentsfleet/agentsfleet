@@ -66,7 +66,6 @@ fn received(slack: &FakeSlack) -> Request {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn poster_posts_to_the_jobs_address() {
     // The whole read path in one pass, and every field asserted is one the
     // daemon looked up rather than one this test handed it: the bearer is the
@@ -109,7 +108,6 @@ async fn poster_posts_to_the_jobs_address() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_workspace_holding_no_grant_is_retried_until_it_reconnects() {
     // Disconnected, uninstalled, or a grant that landed malformed. Permanent
     // would abandon the answer for good, so a reconnect could never deliver
@@ -134,7 +132,6 @@ async fn a_workspace_holding_no_grant_is_retried_until_it_reconnects() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_grant_that_will_not_open_is_retried_without_a_request() {
     // Sealed under a key this vault does not hold, as after a key change: the
     // read fails rather than finding nothing, and the answer is the same —
@@ -152,7 +149,6 @@ async fn a_grant_that_will_not_open_is_retried_without_a_request() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_unreadable_address_is_permanent_without_a_request() {
     // Missing a field, empty, or not JSON — one answer for all three, because a
     // caller does the same thing with each: the job names nowhere to post, and
@@ -182,7 +178,6 @@ async fn an_unreadable_address_is_permanent_without_a_request() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_two_hundred_that_says_not_ok_is_not_a_delivery() {
     // Slack answers its own failures with 200 and `ok: false`. Reading the
     // status alone would acknowledge an answer that never reached the channel,
@@ -207,7 +202,6 @@ async fn a_two_hundred_that_says_not_ok_is_not_a_delivery() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_vendor_that_is_briefly_unwell_is_retried() {
     // A 5xx is the one class worth spending the budget on, and this is the case
     // that separates it from the two permanent ones above.
@@ -227,7 +221,6 @@ async fn a_vendor_that_is_briefly_unwell_is_retried() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_answer_naming_the_channel_posts_as_text() {
     // The final answer is model output exactly as an interim line is, so a
     // steered fleet must not page the channel with it, nor dress a link's

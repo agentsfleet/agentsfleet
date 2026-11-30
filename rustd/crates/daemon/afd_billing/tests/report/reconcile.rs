@@ -114,7 +114,6 @@ impl From<&Aggregate> for Group {
 }
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn report_groups_equal_the_ledger_for_a_seeded_month() {
     let f = Fixture::shared().await;
     let triage = seed_month(&f).await;
@@ -169,7 +168,6 @@ async fn report_groups_equal_the_ledger_for_a_seeded_month() {
 }
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn the_rollup_equals_the_ledger_key_by_key() {
     let f = Fixture::shared().await;
     seed_month(&f).await;

@@ -27,6 +27,7 @@ pub(crate) mod source_route;
 
 mod delivery;
 mod identity_event;
+mod task_wake;
 mod verify;
 pub(crate) mod verify_platform;
 

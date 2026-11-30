@@ -7,12 +7,12 @@
 //! declared once here and reached as `crate::<name>` from each suite,
 //! which is the shape `afd_api` already uses for its four planes.
 
-mod installed;
 mod integration_durable_tasks;
+mod integration_installed;
+mod integration_issue_lifecycle;
 mod integration_model_seed;
+mod integration_run_renewal;
 mod integration_turn_checkpoints;
-mod issue_lifecycle;
-mod run_renewal;
 
 #[path = "support/fleet_grants.rs"]
 mod grants;
@@ -49,9 +49,10 @@ mod integration_assignment_delivery;
 mod integration_credential_mint;
 #[path = "integration_effect_items.rs"]
 mod integration_effect_items;
+#[path = "integration_effect_replacement.rs"]
+mod integration_effect_replacement;
 #[path = "integration_gate_grants.rs"]
 mod integration_gate_grants;
-mod integration_held_sandbox;
 #[path = "integration_issue_host.rs"]
 mod integration_issue_host;
 #[path = "integration_item_retention.rs"]
@@ -65,6 +66,7 @@ mod integration_memory_load_order;
 mod integration_money_gates;
 #[path = "integration_money_gates_debt.rs"]
 mod integration_money_gates_debt;
+mod integration_parked_sandbox;
 #[path = "integration_renew_batch.rs"]
 mod integration_renew_batch;
 #[path = "integration_renew_caches.rs"]

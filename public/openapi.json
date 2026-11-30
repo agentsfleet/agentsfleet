@@ -1647,6 +1647,104 @@
         ]
       }
     },
+    "/v1/admin/workspaces/{workspace_id}/checkpoint-key/rotate": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Rotate a workspace's checkpoint key",
+        "description": "A side-effecting operation with no undo: writes a new checkpoint key for the workspace and deletes every checkpoint the old key sealed. Their stored objects are removed from object storage afterwards. A run interrupted across the rotation starts from its original message, and the workspace's next save is a full one. Use it when a key may be compromised. Sends no body and honors no `Idempotency-Key`: a repeat rotates again and retires what was saved in between. A workspace the caller cannot reach, an unknown one among them, returns 403 `UZ-AUTH-001`.",
+        "operationId": "rotate_workspace_checkpoint_key",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "The workspace whose key rotates.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckpointKeyRotation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api-keys": {
       "get": {
         "tags": [
@@ -3341,7 +3439,7 @@
           "Webhooks"
         ],
         "summary": "Receive a provider event",
-        "description": "Receives signed GitHub events and starts runs for matching subscribed fleets. Duplicate deliveries do not start another run. Repair pull requests, workflow results, and `deployment_status` deliveries do not start unrelated investigations.",
+        "description": "Receives signed GitHub events and starts runs for matching subscribed fleets. Duplicate deliveries do not start another run. Repair pull requests, workflow results, and `deployment_status` deliveries do not start unrelated investigations. A finished workflow run or check run on the exact head a durable task waits on wakes that task once.",
         "operationId": "ingest_connector_webhook",
         "parameters": [
           {
@@ -3356,7 +3454,7 @@
           {
             "name": "X-GitHub-Event",
             "in": "header",
-            "description": "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, or `deployment_status`.",
+            "description": "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, `check_run`, or `deployment_status`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -9243,7 +9341,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v7"
+            "example": "agentsfleet.runner.v8"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -13552,7 +13650,7 @@
           "Fleets"
         ],
         "summary": "Start a fleet with its first message",
-        "description": "Creates an active fleet, its thread and its first turn in one transaction. The fleet runs on `model_ref`, or on the workspace's selected model when it is omitted. It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. The same key with another body answers 409 `UZ-SETUP-005`. A key whose fleet was deleted answers 410 `UZ-SETUP-013`. Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
+        "description": "Creates an active fleet, its thread and its first turn in one transaction. The fleet runs on `model_ref`, or on the workspace's selected model when it is omitted. It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. The same key with another body answers 409 `UZ-FLEET-004`. A key whose fleet was deleted answers 410 `UZ-FLEET-006`. Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
         "operationId": "create_fleet",
         "parameters": [
           {
@@ -13651,7 +13749,7 @@
             }
           },
           "409": {
-            "description": "No usable model (`UZ-SETUP-008`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-SETUP-005`)",
+            "description": "No usable model (`UZ-FLEET-005`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-FLEET-004`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13661,7 +13759,7 @@
             }
           },
           "410": {
-            "description": "The key's fleet was deleted (`UZ-SETUP-013`)",
+            "description": "The key's fleet was deleted (`UZ-FLEET-006`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14093,7 +14191,7 @@
             }
           },
           "409": {
-            "description": "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-SETUP-008`), or the name is taken (`UZ-AGT-006`)",
+            "description": "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-FLEET-005`), or the name is taken (`UZ-AGT-006`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17737,7 +17835,7 @@
           "Secrets"
         ],
         "summary": "Store a workspace secret",
-        "description": "Creates an encrypted secret; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Concurrent creates produce one 201 and one 409. Use the secret's `PUT` endpoint to replace it.",
+        "description": "Creates an encrypted secret; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Concurrent creates produce one 201 and one 409. Use the secret's `PUT` endpoint to replace it. The name `checkpoint_key` is the workspace's checkpoint key, which the platform writes; it returns 403 `UZ-VAULT-006`.",
         "operationId": "store_workspace_secret",
         "parameters": [
           {
@@ -17875,7 +17973,7 @@
           "Secrets"
         ],
         "summary": "Replace a secret's stored body",
-        "description": "Replaces the entire secret with the JSON object in `data`. Omitted fields are removed. Send every required field; stored secret values cannot be read back. A missing name returns `UZ-VAULT-003` without creating it; use `POST` to create a secret.",
+        "description": "Replaces the entire secret with the JSON object in `data`. Omitted fields are removed. Send every required field; stored secret values cannot be read back. A missing name returns `UZ-VAULT-003` without creating it; use `POST` to create a secret. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and keeps its value.",
         "operationId": "replace_workspace_secret",
         "parameters": [
           {
@@ -18010,7 +18108,7 @@
           "Secrets"
         ],
         "summary": "Delete a secret from the workspace vault",
-        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`, with the number of references. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`.",
+        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`, with the number of references. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
         "operationId": "delete_workspace_secret",
         "parameters": [
           {
@@ -19058,8 +19156,7 @@
           "sandbox_tier",
           "network_policy",
           "registry_allowlist",
-          "worker_count",
-          "extra_binds"
+          "worker_count"
         ],
         "properties": {
           "decision_model_id": {
@@ -19073,13 +19170,6 @@
           "durable_tasks_enabled": {
             "type": "boolean",
             "description": "Permit new durable task runs; existing runs retain their issued mode."
-          },
-          "extra_binds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExtraBind"
-            },
-            "description": "Extra host paths bound into every run's sandbox."
           },
           "network_policy": {
             "$ref": "#/components/schemas/RunnerNetworkPolicy",
@@ -19368,29 +19458,15 @@
           }
         }
       },
-      "BindMode": {
-        "type": "string",
-        "description": "Whether an operator-added bind is writable.",
-        "enum": [
-          "read_only",
-          "read_write"
-        ]
-      },
       "CapabilityReport": {
         "type": "object",
-        "description": "What this host can actually enforce.\n",
+        "description": "What this host can actually enforce.",
         "required": [
-          "landlock",
-          "seccomp",
-          "cgroup_controllers",
-          "bubblewrap",
-          "egress_enforcement"
+          "engine",
+          "isolation",
+          "kvm"
         ],
         "properties": {
-          "bubblewrap": {
-            "type": "boolean",
-            "description": "The sandbox launcher is available."
-          },
           "build_id": {
             "type": [
               "string",
@@ -19398,28 +19474,31 @@
             ],
             "description": "Source digest compiled into the reporting runner; absent for an unbound build."
           },
-          "cgroup_controllers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Controllers present in the delegated cgroup's subtree control."
-          },
           "durable_tasks_v1": {
             "type": "boolean",
             "description": "This build supports fenced task work and workspace handoff."
           },
-          "egress_enforcement": {
-            "type": "boolean",
-            "description": "Whether the operating system can restrict outgoing network access to allowed hosts."
+          "engine": {
+            "$ref": "#/components/schemas/SandboxEngine",
+            "description": "The engine that builds this runner's sandboxes."
           },
-          "landlock": {
-            "type": "boolean",
-            "description": "Filesystem isolation is available."
+          "isolation": {
+            "$ref": "#/components/schemas/Isolation",
+            "description": "The wall that engine puts between a sandbox's code and the host."
           },
-          "seccomp": {
-            "type": "boolean",
-            "description": "System-call filtering is available."
+          "kvm": {
+            "$ref": "#/components/schemas/Kvm",
+            "description": "What the host's virtualization device offers."
+          },
+          "sandboxes_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many sandboxes the host's memory holds at once; absent where the\nengine reserves no memory per sandbox.",
+            "maximum": 2147483647,
+            "minimum": 1
           }
         },
         "additionalProperties": false
@@ -19882,6 +19961,14 @@
           }
         }
       },
+      "CheckpointCipher": {
+        "type": "string",
+        "description": "What seals a checkpoint's objects and history root under its workspace's key.",
+        "enum": [
+          "aes_256_gcm",
+          "plain"
+        ]
+      },
       "CheckpointCommitInput": {
         "type": "object",
         "description": "Commit only after complete pages and registered objects verify.",
@@ -19892,7 +19979,8 @@
           "manifest_root",
           "history_digest",
           "covered_input_sequence",
-          "effect_watermark"
+          "effect_watermark",
+          "uploaded"
         ],
         "properties": {
           "covered_input_sequence": {
@@ -19928,6 +20016,13 @@
           "pin_id": {
             "type": "string",
             "description": "Current writer pin."
+          },
+          "uploaded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Objects of this plan whose bound PUT the runner saw accepted. The\ncommit records `verified_at` for these. It refuses any object the\ngeneration names that has none."
           }
         },
         "additionalProperties": false
@@ -20004,7 +20099,7 @@
           },
           {
             "type": "object",
-            "description": "Explicit removal from the verified base.",
+            "description": "Explicit removal from the verified base, or from the parent a delta\nmanifest is applied over.",
             "required": [
               "path",
               "kind"
@@ -20025,6 +20120,55 @@
         ],
         "description": "Complete logical entry or explicit deletion relative to the retained base."
       },
+      "CheckpointKeyRotation": {
+        "type": "object",
+        "description": "What rotating a workspace's checkpoint key retired. The old key sealed all\nof it, so none of it can be restored.",
+        "required": [
+          "retired_generations",
+          "retired_objects"
+        ],
+        "properties": {
+          "retired_generations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Checkpoint generations deleted, unfinished saves among them.",
+            "minimum": 0
+          },
+          "retired_objects": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stored objects whose deletion from the bucket is now owed.",
+            "minimum": 0
+          }
+        }
+      },
+      "CheckpointLink": {
+        "type": "object",
+        "description": "One generation of a delta chain, as a restore reads it: its ordered pages\nand the root they hash to.",
+        "required": [
+          "checkpoint_id",
+          "page_ids",
+          "manifest_root"
+        ],
+        "properties": {
+          "checkpoint_id": {
+            "type": "string",
+            "description": "The generation."
+          },
+          "manifest_root": {
+            "type": "string",
+            "description": "The canonical ordered page-root digest its commit recorded."
+          },
+          "page_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its ordered pages."
+          }
+        },
+        "additionalProperties": false
+      },
       "CheckpointMode": {
         "type": "string",
         "description": "A verified base is retained separately from task recovery pointers.",
@@ -20035,14 +20179,19 @@
       },
       "CheckpointObject": {
         "type": "object",
-        "description": "Registration projection; temporary keys remain outside model/sandbox state.",
+        "description": "Registration projection; the key remains outside model/sandbox state.",
         "required": [
           "object_id",
           "repository",
           "plaintext",
-          "status"
+          "status",
+          "cipher"
         ],
         "properties": {
+          "cipher": {
+            "$ref": "#/components/schemas/CheckpointCipher",
+            "description": "The cipher this object was registered under; a restore opens with it."
+          },
           "ciphertext_length": {
             "type": [
               "integer",
@@ -20064,14 +20213,14 @@
               "string",
               "null"
             ],
-            "description": "Temporary data key, returned only to this native owner/reader."
+            "description": "The workspace's checkpoint key, returned only to this native owner/reader."
           },
           "nonce": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Exact fixed nonce, base64 encoded."
+            "description": "The object's registered random nonce, base64 encoded."
           },
           "object_id": {
             "type": "string",
@@ -20320,7 +20469,7 @@
           "size": {
             "type": "integer",
             "format": "int64",
-            "description": "Plaintext chunk length in bytes.",
+            "description": "Plaintext chunk length in bytes. Bounded by the largest chunk sealed\nin one authenticated buffer, which no capture exceeds.",
             "minimum": 0
           }
         },
@@ -20332,6 +20481,7 @@
         "required": [
           "checkpoint_id",
           "generation",
+          "chain",
           "mode",
           "repository",
           "format_version",
@@ -20372,6 +20522,13 @@
               "type": "string"
             },
             "description": "Verified retained base pages, read through the same scoped page resource."
+          },
+          "chain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckpointLink"
+            },
+            "description": "Every generation the delta resolves through, its full manifest first\nand `parent` last; empty for a full manifest."
           },
           "checkpoint_id": {
             "type": "string",
@@ -20431,6 +20588,13 @@
             },
             "description": "Complete ordered pages; never an unbounded inline manifest."
           },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The generation this plan's pages are a delta against; absent for a\nfull manifest."
+          },
           "pin": {
             "$ref": "#/components/schemas/CheckpointPin",
             "description": "Current writer/reader pin."
@@ -20442,6 +20606,17 @@
           "repository": {
             "type": "string",
             "description": "Repository identity selected by native task authority."
+          },
+          "sandbox": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckpointSandbox",
+                "description": "The sandbox the files were taken in, which a restore lands them only\nin; absent for a task that ran with none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "toolbox_digest": {
             "type": "string",
@@ -20460,7 +20635,7 @@
           "format_version",
           "toolbox_digest",
           "page_count",
-          "upload_budget_bytes",
+          "new_bytes",
           "logical_bytes",
           "entry_count"
         ],
@@ -20511,6 +20686,12 @@
             "$ref": "#/components/schemas/CheckpointMode",
             "description": "Initial retained source or an incremental logical state."
           },
+          "new_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most this save's unique new chunks upload: each uncompressed, with\nits authentication tag and its stored form's byte.\nThe daemon refuses it above its ceiling for the save's mode and\nrecords it as the plan's upload budget. Bounded by its Postgres\n`BIGINT` column.",
+            "minimum": 0
+          },
           "operation_id": {
             "type": "string",
             "description": "Retry identity; replay returns this exact plan."
@@ -20521,15 +20702,48 @@
             "description": "Ordered page identities to allocate.",
             "minimum": 0
           },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The generation this plan's pages are a delta against: the task's\ncurrent checkpoint. Absent for a full manifest."
+          },
+          "sandbox": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckpointSandbox",
+                "description": "The sandbox the files were taken in; absent for a task that ran with\nnone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "toolbox_digest": {
             "type": "string",
             "description": "Pinned host-local toolbox, excluded from checkpoint bytes."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckpointSandbox": {
+        "type": "object",
+        "description": "The sandbox a checkpoint's files were taken in. A restore lands them only\nin a sandbox of the same engine and guest agent image.",
+        "required": [
+          "engine"
+        ],
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/SandboxEngine",
+            "description": "The engine that built it."
           },
-          "upload_budget_bytes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Declared unique new content allowance, clamped natively by mode.\nBounded by its Postgres `BIGINT` column.",
-            "minimum": 0
+          "guest_agent_digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 of the image its guest agent booted from; absent when the\nengine names none."
           }
         },
         "additionalProperties": false
@@ -20584,12 +20798,12 @@
           "ciphertext_length": {
             "type": "integer",
             "format": "int64",
-            "description": "Plaintext length plus the fixed 16-byte authentication tag, so at least\n17. Bounded by its Postgres `BIGINT` column.",
+            "description": "Stored length: the chunk, compressed when that shrinks it. Under\n`aes_256_gcm` it adds a 16-byte tag, and one byte names the stored\nform. It is never more than the registration was charged. Bounded\nby the largest stored object: a full chunk, the tag and the form byte.",
             "minimum": 0
           },
           "ciphertext_sha256": {
             "type": "string",
-            "description": "Exact ciphertext and authentication tag SHA-256."
+            "description": "SHA-256 of the object as stored."
           },
           "object_id": {
             "type": "string",
@@ -20778,7 +20992,7 @@
           },
           "operation_id": {
             "type": "string",
-            "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). A retry with the same `operation_id` and request answers the\nfirst fleet; the same key with other text answers 409 `UZ-SETUP-005`.",
+            "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). A retry with the same `operation_id` and request answers the\nfirst fleet; the same key with other text answers 409 `UZ-FLEET-004`.",
             "maxLength": 36,
             "minLength": 36
           }
@@ -23927,29 +24141,6 @@
           }
         }
       },
-      "ExtraBind": {
-        "type": "object",
-        "description": "One host path bound into every run's sandbox, in addition to the baseline.\n\nAn operator may ADD a path a host needs; never remove or re-mode one the\nsandbox depends on.",
-        "required": [
-          "path",
-          "mode",
-          "note"
-        ],
-        "properties": {
-          "mode": {
-            "$ref": "#/components/schemas/BindMode",
-            "description": "Whether the bind is writable."
-          },
-          "note": {
-            "type": "string",
-            "description": "Operator note explaining why the bind exists."
-          },
-          "path": {
-            "type": "string",
-            "description": "Host path to bind."
-          }
-        }
-      },
       "ExtractRequest": {
         "type": "object",
         "description": "Read a single public page through a vendor.",
@@ -25003,6 +25194,13 @@
           }
         }
       },
+      "Isolation": {
+        "type": "string",
+        "description": "The wall between a sandbox's code and the runner host.",
+        "enum": [
+          "hardware_vm"
+        ]
+      },
       "ItemKind": {
         "type": "string",
         "description": "What kind of thing one item of a run is.",
@@ -25017,6 +25215,15 @@
         "enum": [
           "succeeded",
           "failed"
+        ]
+      },
+      "Kvm": {
+        "type": "string",
+        "description": "What the runner host's virtualization device offers.",
+        "enum": [
+          "usable",
+          "denied",
+          "absent"
         ]
       },
       "Liveness": {
@@ -27051,7 +27258,8 @@
           "event",
           "policy",
           "history",
-          "resume_hold",
+          "resume_park",
+          "resume_from_checkpoint",
           "inputs_waiting",
           "owner"
         ],
@@ -27131,9 +27339,13 @@
             "$ref": "#/components/schemas/ExecutionPolicy",
             "description": "What the run is permitted to do."
           },
-          "resume_hold": {
+          "resume_from_checkpoint": {
             "type": "boolean",
-            "description": "True when the runner can reuse its latest held sandbox for a new turn. Reassigned\nturns and expired or outdated sandboxes require a fresh sandbox."
+            "description": "Whether the deployment resumes a dead run of an ordinary turn from its\ncheckpoint. False, nothing reads an ordinary turn's save, so the\nrunner takes none; a durable task saves either way."
+          },
+          "resume_park": {
+            "type": "boolean",
+            "description": "True when the runner can reuse its latest parked sandbox for a new turn. Reassigned\nturns and expired or outdated sandboxes require a fresh sandbox."
           },
           "run_expires_at": {
             "type": "string",
@@ -27787,13 +27999,18 @@
         },
         "additionalProperties": false
       },
+      "SandboxEngine": {
+        "type": "string",
+        "description": "The engine that builds a runner's sandboxes.",
+        "enum": [
+          "firecracker"
+        ]
+      },
       "SandboxTier": {
         "type": "string",
-        "description": "The isolation strength assigned to a runner.",
+        "description": "The isolation strength assigned to a runner, named for the engine that\ndelivers it.",
         "enum": [
-          "landlock_full",
-          "container_nested",
-          "dev_none"
+          "firecracker"
         ]
       },
       "ScheduleCreateRequest": {
@@ -29617,9 +29834,10 @@
           },
           {
             "type": "object",
-            "description": "A complete supported workspace captured under this toolbox.",
+            "description": "A complete supported workspace captured under this toolbox, in this\nsandbox.",
             "required": [
               "toolbox_digest",
+              "sandbox",
               "kind"
             ],
             "properties": {
@@ -29628,6 +29846,10 @@
                 "enum": [
                   "files"
                 ]
+              },
+              "sandbox": {
+                "$ref": "#/components/schemas/CheckpointSandbox",
+                "description": "The sandbox the files were taken in, which a restore lands them\nonly in."
               },
               "toolbox_digest": {
                 "type": "string",

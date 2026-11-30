@@ -24,6 +24,37 @@ pub(crate) fn declared(text: &str, prefix: &str) -> Shards {
     shards
 }
 
+/// The `<prefix><NAME>_EXCEPT := …` lines of `text`, by lowercased name: the
+/// folder globs a shard hands to another shard though its own globs reach
+/// them. A `$(<prefix><OTHER>_DIRS)` word stands for that shard's globs.
+pub(crate) fn handed_over(text: &str, prefix: &str) -> Shards {
+    let declared = declared(text, prefix);
+    let mut shards = Shards::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix(prefix) else {
+            continue;
+        };
+        let Some((name, words)) = rest.split_once("_EXCEPT := ") else {
+            continue;
+        };
+        let globs = words
+            .split_whitespace()
+            .flat_map(|word| {
+                let other = word
+                    .strip_prefix("$(")
+                    .and_then(|word| word.strip_prefix(prefix))
+                    .and_then(|word| word.strip_suffix("_DIRS)"))
+                    .map(|other| other.to_lowercase().replace('_', "-"));
+                other
+                    .and_then(|other| declared.get(&other))
+                    .map_or_else(|| vec![word.to_owned()], Clone::clone)
+            })
+            .collect();
+        shards.insert(name.to_lowercase().replace('_', "-"), globs);
+    }
+    shards
+}
+
 /// The words after `<name> := ` in `text`.
 pub(crate) fn words(text: &str, name: &str) -> Vec<String> {
     let assignment = format!("{name} := ");
@@ -74,12 +105,22 @@ fn selects(glob: &str, dir: &str) -> bool {
 /// Every member that no shard, or more than one, selects, and every glob
 /// that names one crate's folder rather than a layer group: `crates/<layer>/`
 /// followed by `*`, a prefix and `*`, or `main`, or the standalone harness.
-pub(crate) fn coverage(workspace: &Workspace, shards: &Shards) -> Vec<String> {
+/// A shard does not select a member its `handed_over` globs reach.
+pub(crate) fn coverage(
+    workspace: &Workspace,
+    shards: &Shards,
+    handed_over: &Shards,
+) -> Vec<String> {
     let mut violations = Vec::new();
     for member in workspace.members.values() {
         let owners: Vec<&str> = shards
             .iter()
-            .filter(|(_, globs)| globs.iter().any(|glob| selects(glob, &member.dir)))
+            .filter(|(name, globs)| {
+                globs.iter().any(|glob| selects(glob, &member.dir))
+                    && !handed_over
+                        .get(*name)
+                        .is_some_and(|given| given.iter().any(|glob| selects(glob, &member.dir)))
+            })
             .map(|(name, _)| name.as_str())
             .collect();
         if owners.len() != 1 {

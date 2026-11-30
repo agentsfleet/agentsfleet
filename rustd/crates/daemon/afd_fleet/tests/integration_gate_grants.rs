@@ -6,9 +6,9 @@
 //! integration a person only ever *requested* — and no type catches it,
 //! because every one of those rows is a perfectly well-formed grant row.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -51,7 +51,6 @@ async fn approved(fixtures: &Fixtures, fleet: &Uuid7) -> Approved {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_only_approved_grants_reach_the_set() {
     // `pending` is a person who has been ASKED and has not answered;
     // `revoked` is a person who answered no, or changed their mind. Admitting
@@ -111,7 +110,6 @@ async fn test_only_approved_grants_reach_the_set() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_fleet_with_no_grants_holds_nothing_and_is_not_an_error() {
     let fixtures = Fixtures::create().await;
     let Seeded { fleet, .. } = seeded::<0>(&fixtures).await;
@@ -120,7 +118,6 @@ async fn test_a_fleet_with_no_grants_holds_nothing_and_is_not_an_error() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_another_fleets_grant_is_not_this_fleets() {
     // The row carries a `fleet_id` and the statement filters on it. Without
     // that predicate every fleet in a workspace would inherit every other

@@ -81,7 +81,7 @@ pub use self::message::{MESSAGE, message_of};
 mod image;
 pub use self::image::{MessageImage, has_images, images_of};
 
-pub use self::entry::{ENTRY_FIELD_COUNT, Entry};
+pub use self::entry::Entry;
 
 pub use self::steer::{
     FleetSteerBody, OPERATION_ID_MAX_BYTES, SteerAccepted, SteerDisposition, SteerRequest,

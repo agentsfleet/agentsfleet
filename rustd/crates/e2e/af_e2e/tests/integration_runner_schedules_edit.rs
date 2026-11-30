@@ -4,8 +4,8 @@
 //! Booted as `integration_runner_schedules` is, against a fake scheduler that
 //! records what it is told.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -24,7 +24,6 @@ use crate::verbs::{FakeQStash, Told};
 /// A person's schedule is the fleet's to read, not to change or
 /// delete.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_cannot_touch_human_schedules() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -66,7 +65,6 @@ async fn test_fleet_cannot_touch_human_schedules() {
 /// schedule answers every verb exactly as one that never existed, and nothing
 /// is admitted, changed or told to the scheduler.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_cannot_reach_another_fleets_schedule() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -103,7 +101,6 @@ async fn test_fleet_cannot_reach_another_fleets_schedule() {
 
 /// A delete removes the schedule from `QStash`, then the row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_deletes_its_schedule() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -130,7 +127,6 @@ async fn test_fleet_deletes_its_schedule() {
 /// A retry of one call (same item, same call number) is answered from the
 /// item, whole; the same fields under a new call are a second write.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_schedule_patch_is_idempotent() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -181,7 +177,6 @@ async fn test_fleet_schedule_patch_is_idempotent() {
 /// An edit whose answer was lost is retried as the same call after the
 /// schedule was deleted: the retry answers the first change, not a 404.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_retried_edit_of_a_deleted_schedule_answers_its_first_change() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;

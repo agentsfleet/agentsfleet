@@ -177,7 +177,6 @@ The median completed-event rate was 142.37/s; lease and report p95 were 43.679 m
 Idle discovery cost one statement per poll.
 
 The tenfold population increase required 8.28 times the drain statements, a client-work measurement rather than a server CPU bound.
-The [scaling table](../architecture/scaling.md#current-measurements) retains all five population medians and the benchmark command.
 The measured source was `ab66bb2ec992c87f0158470672a33bab30a58f38`, including the integrated base and coverage repairs.
 
 Runtime sources stayed unchanged throughout; documentation edits were pending.

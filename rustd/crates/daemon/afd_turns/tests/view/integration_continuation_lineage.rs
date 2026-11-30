@@ -26,9 +26,9 @@
 //! Reverting the conflict arm to `DO NOTHING` fails the first, third and fourth
 //! tests here, which is what makes them tests.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` still COMPILES and lints this
-//! without datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes it.
+//! Named `integration_*` so `make test-unit` still COMPILES and lints this
+//! without datastores, and `make test-integration` is the only lane that
+//! executes it.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -111,7 +111,6 @@ async fn row_count(lane: &TurnsLane, turn_id: &Uuid7) -> i64 {
 /// converged: the runner's insert landed first with no predecessor, and the
 /// approval path's insert was discarded whole.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn lineage_survives_run_before_approval() {
     let lane = TurnsLane::open().await;
     let event = afd_db::test_util::mint_id();
@@ -137,7 +136,6 @@ async fn lineage_survives_run_before_approval() {
 /// This order always kept the link. It is asserted so that the fix cannot be
 /// read as having traded one order for the other.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn lineage_kept_when_approval_writes_first() {
     let lane = TurnsLane::open().await;
     let event = afd_db::test_util::mint_id();
@@ -164,7 +162,6 @@ async fn lineage_kept_when_approval_writes_first() {
 /// always binding `None`. A conflict arm that overwrote rather than coalesced
 /// would erase the lineage on the first redelivery after the answer.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_redelivery_never_clears_lineage() {
     let lane = TurnsLane::open().await;
     let event = afd_db::test_util::mint_id();
@@ -194,7 +191,6 @@ async fn a_redelivery_never_clears_lineage() {
 /// answer, so a flag that read true on the conflict arm would announce a
 /// redelivered event and move the counters a second time.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn only_a_fresh_insert_reports_inserted() {
     let lane = TurnsLane::open().await;
     let event = afd_db::test_util::mint_id();
@@ -221,7 +217,6 @@ async fn only_a_fresh_insert_reports_inserted() {
 /// tool call or a run at the row gets one identity however many times the
 /// event arrives.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_turn_id_is_the_row_key_and_stable_across_arms() {
     let lane = TurnsLane::open().await;
     let event = afd_db::test_util::mint_id();

@@ -12,8 +12,7 @@ use af_core::clock;
 use af_core::id::Uuid7;
 
 use af_wire::runner::{
-    AssignedPolicy, CapabilityReport, ExtraBind, HostFacts, RunnerLiveness, SelftestCheck,
-    SelftestReport,
+    AssignedPolicy, CapabilityReport, HostFacts, RunnerLiveness, SelftestCheck, SelftestReport,
 };
 use afd_api_wire::admin::{RunnerEventItem, RunnerEventType};
 use jiff::Timestamp;
@@ -52,7 +51,6 @@ pub(super) struct ItemRow {
     worker_count: i32,
     capability_report: Option<String>,
     degraded_reason: Option<String>,
-    sandbox_config: Option<String>,
     host_cpu_count: Option<i32>,
     host_memory_bytes: Option<i64>,
     host_free_disk_bytes: Option<i64>,
@@ -93,7 +91,6 @@ impl ItemRow {
             network_policy: self.network_policy,
             registry_allowlist_json: self.registry_allowlist,
             worker_count: self.worker_count,
-            sandbox_config_json: self.sandbox_config,
         };
         let cordon = match (self.cordon_reason, self.cordoned_at) {
             (None, None) => None,
@@ -189,15 +186,6 @@ fn own_policy(policy: AssignedPolicy<'_>) -> AssignedPolicy<'static> {
             .map(|host| Cow::Owned(host.into_owned()))
             .collect(),
         worker_count: policy.worker_count,
-        extra_binds: policy.extra_binds.into_iter().map(own_bind).collect(),
-    }
-}
-
-fn own_bind(bind: ExtraBind<'_>) -> ExtraBind<'static> {
-    ExtraBind {
-        path: Cow::Owned(bind.path.into_owned()),
-        mode: bind.mode,
-        note: Cow::Owned(bind.note.into_owned()),
     }
 }
 
@@ -205,15 +193,10 @@ fn own_capability(report: CapabilityReport<'_>) -> CapabilityReport<'static> {
     CapabilityReport {
         durable_tasks_v1: report.durable_tasks_v1,
         build_id: report.build_id.map(|value| Cow::Owned(value.into_owned())),
-        landlock: report.landlock,
-        seccomp: report.seccomp,
-        cgroup_controllers: report
-            .cgroup_controllers
-            .into_iter()
-            .map(|controller| Cow::Owned(controller.into_owned()))
-            .collect(),
-        bubblewrap: report.bubblewrap,
-        egress_enforcement: report.egress_enforcement,
+        engine: report.engine,
+        isolation: report.isolation,
+        kvm: report.kvm,
+        sandboxes_max: report.sandboxes_max,
     }
 }
 
@@ -289,10 +272,10 @@ mod tests {
 
     #[test]
     fn a_self_test_passes_only_when_every_stored_check_did() {
-        let tier = || Some("dev_none".to_owned());
+        let tier = || Some("firecracker".to_owned());
         let network = || Some("deny_all_egress".to_owned());
-        let passed = r#"[{"name":"landlock","ok":true,"detail":""}]"#;
-        let failed = r#"[{"name":"landlock","ok":true,"detail":""},{"name":"seccomp","ok":false,"detail":"absent"}]"#;
+        let passed = r#"[{"name":"kvm","ok":true,"detail":""}]"#;
+        let failed = r#"[{"name":"kvm","ok":true,"detail":""},{"name":"nftables","ok":false,"detail":"absent"}]"#;
 
         let passed = selftest(Some(passed.to_owned()), tier(), network());
         let failed = selftest(Some(failed.to_owned()), tier(), network());
@@ -306,7 +289,7 @@ mod tests {
         let checks = Some("[]".to_owned());
 
         assert!(selftest(checks, None, Some("deny_all_egress".to_owned())).is_none());
-        assert!(selftest(None, Some("dev_none".to_owned()), None).is_none());
+        assert!(selftest(None, Some("firecracker".to_owned()), None).is_none());
         assert!(
             selftest(
                 Some("not-json".to_owned()),

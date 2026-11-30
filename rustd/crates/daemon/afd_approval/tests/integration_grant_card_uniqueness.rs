@@ -20,7 +20,6 @@ async fn counts(lane: &Lane) -> (i64, i64) {
 
 /// Two names, two grants, two cards: the active reference is per grant.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn each_name_holds_its_own_active_card() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;
@@ -32,7 +31,6 @@ async fn each_name_holds_its_own_active_card() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_second_active_reference_is_refused_by_the_database() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;
@@ -64,7 +62,6 @@ async fn a_second_active_reference_is_refused_by_the_database() {
 /// An answer releases the active reference and keeps the card as history; a
 /// later ask after an approval is covered, and after a denial raises anew.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn resolutions_release_the_active_reference_and_keep_history() {
     for (decision, after) in [(Decision::Approved, (1, 0)), (Decision::Denied, (2, 1))] {
         let lane = Lane::isolated().await;
@@ -97,7 +94,6 @@ async fn resolutions_release_the_active_reference_and_keep_history() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_card_insert_failure_rolls_back_the_new_grant() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;

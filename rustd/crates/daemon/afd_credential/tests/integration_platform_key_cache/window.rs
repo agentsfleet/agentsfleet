@@ -14,7 +14,6 @@ use super::{Lane, secret_reads};
 // why_new=no write announces a window closing; seam=the cache's clock;
 // no_claim=a successor tier (its write moves the catalogue).
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_key_cache_ends_with_its_price_window() {
     /// Shorter than the time limit, so only the window can end the entry.
     const WINDOW: Duration = Duration::from_secs(240);
@@ -69,7 +68,6 @@ async fn platform_key_cache_ends_with_its_price_window() {
 // leaves a rotated key's plaintext in memory indefinitely; seam=the cache's
 // clock; no_claim=eviction timing inside moka.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_key_cache_ends_at_the_time_limit() {
     let lane = Lane::create().await;
     lane.key("sk-key-a", false).await;

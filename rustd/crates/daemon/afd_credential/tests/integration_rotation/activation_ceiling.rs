@@ -8,7 +8,6 @@ use super::activation::{NAMED_PROVIDER, catalogue, providers, unique_model, writ
 use super::{Fixture, NOW};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_catalogued_activation_stores_the_catalogues_ceiling() {
     let fixture = Fixture::create().await;
     let model = unique_model();
@@ -45,7 +44,6 @@ async fn a_catalogued_activation_stores_the_catalogues_ceiling() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_nonpositive_catalogue_ceiling_is_refused_without_an_identity() {
     use std::error::Error as _;
     let fixture = Fixture::create().await;
@@ -80,7 +78,6 @@ async fn a_nonpositive_catalogue_ceiling_is_refused_without_an_identity() {
 const COMPATIBLE: &str = "openai-compatible";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_compatible_endpoint_activates_at_its_own_catalogued_ceiling() {
     let fixture = Fixture::create().await;
     let model = unique_model();
@@ -115,7 +112,6 @@ async fn a_compatible_endpoint_activates_at_its_own_catalogued_ceiling() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_compatible_endpoint_the_catalogue_does_not_carry_is_refused() {
     // Resolution joins the catalogue row for the credential's own provider, so
     // another provider publishing the model is no help to it.
@@ -147,7 +143,6 @@ async fn a_compatible_endpoint_the_catalogue_does_not_carry_is_refused() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_compatible_endpoint_without_a_key_is_refused() {
     // Resolution reads the key for every provider, so a keyless endpoint would
     // activate and then fail every run it was chosen for.

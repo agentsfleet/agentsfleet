@@ -1,7 +1,7 @@
 //! A connect nonce in Postgres spends once, and an expired one never.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints this without
-//! datastores; `make test-integration-rustd` is the lane that runs it.
+//! Named `integration_*` so the unit lane compiles and lints this without
+//! datastores; `make test-integration` is the lane that runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -21,7 +21,6 @@ use tokio::sync::Barrier;
 const SPENDERS: usize = 100;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn nonce_spends_once_under_contention() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -68,7 +67,6 @@ async fn nonce_spends_once_under_contention() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn one_providers_nonce_never_spends_under_another() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -102,7 +100,6 @@ async fn one_providers_nonce_never_spends_under_another() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn expired_nonce_is_refused() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;

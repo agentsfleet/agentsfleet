@@ -8,7 +8,6 @@ mod layout;
 mod restore;
 mod session;
 mod turn_ack;
-mod window;
 
 use crate::client::{Call, ControlPlane, Verb};
 use crate::test_support::{Answer, Calls, json, plane};
@@ -37,6 +36,14 @@ fn toolbox() -> String {
     "a".repeat(64)
 }
 
+/// Where the fixture's files are taken: its toolbox, in a fake sandbox.
+fn taken() -> crate::recovery::Taken {
+    crate::recovery::Taken {
+        toolbox: toolbox(),
+        sandbox: Some(crate::test_support::recorded()),
+    }
+}
+
 fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: ID.into(),
@@ -63,6 +70,8 @@ fn task() -> DurableTaskContext<'static> {
 fn plan() -> CheckpointPlan {
     let deadline = clock::after(clock::now(), Duration::from_mins(15));
     CheckpointPlan {
+        parent: None,
+        chain: Vec::new(),
         checkpoint_id: ID.to_owned(),
         generation: 1,
         base_id: None,
@@ -70,6 +79,7 @@ fn plan() -> CheckpointPlan {
         repository: "owner/repository".to_owned(),
         format_version: CHECKPOINT_FORMAT,
         toolbox_digest: toolbox(),
+        sandbox: Some(crate::test_support::recorded()),
         page_ids: vec![PAGE.to_owned()],
         base_page_ids: vec![],
         base_manifest_root: None,
@@ -171,6 +181,7 @@ impl Archive {
                 repository: self.plan.repository.clone(),
                 plaintext,
                 status: CheckpointObjectStatus::Reused,
+                cipher: af_wire::durable_task::CheckpointCipher::default(),
                 nonce: None,
                 data_key: None,
                 ciphertext_sha256: None,

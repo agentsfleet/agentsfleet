@@ -33,7 +33,6 @@ async fn admit_mention(ledger: &Turns, fleet: &Uuid7, workspace: &Uuid7, key: &s
 /// named for it and with no approval asked for; a second mention is a second
 /// event with a branch of its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn one_slack_request_is_one_attempt() {
     crate::support::install_subscriber();
     let fixtures = Fixtures::create().await;

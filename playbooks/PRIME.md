@@ -102,21 +102,112 @@ Fix the secret or catalogue before retrying a failed model selection.
 
 ## Enroll a runner
 
-1. On the Debian 13 runner, install `bubblewrap nftables iproute2 ca-certificates git openssl curl jq`. Prepare cgroup v2 with the `cpu`, `io`, `memory` and `pids` controllers, EROFS, user namespaces and the networking required by the selected policy.
+Each run boots its own Firecracker microVM, a small virtual machine, so the runner host needs hardware virtualization. `/proc/cpuinfo` lists `vmx` on an Intel processor and `svm` on an AMD one. A rented server qualifies only when its provider passes that virtualization through to the guest operating system.
 
-   Verify the runner archive digest against the trusted release's `candidate.json`. Separately verify the signed toolbox manifest and its image digest. Put the runner at `/usr/local/bin/agentsfleet-runner` and run `agentsfleet-runner probe` on that host.
-2. Check `agentsfleet platform runners list --json` for the host's stable private DNS name. If absent, register it. Set `AF_RUNNER_POLICY` to the path of the reviewed runner policy JSON file.
+1. On the Debian 13 runner, install `nftables iproute2 ca-certificates curl jq`, plus `openssl` and `wireguard-tools` on a development runner.
+2. Turn on IPv4 forwarding, which the egress filter needs, and keep it on after a reboot.
+
+   ```bash
+   echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/60-agentsfleet-runner.conf
+   ```
+
+   ```text
+   net.ipv4.ip_forward = 1
+   ```
+
+   ```bash
+   sudo sysctl -q -p /etc/sysctl.d/60-agentsfleet-runner.conf
+   ```
+
+   The command prints nothing.
+3. List the kernel modules for the Kernel-based Virtual Machine (KVM) and the tap network device, so a reboot loads them. Name `kvm_amd` in place of `kvm_intel` on an AMD processor.
+
+   ```bash
+   printf '%s\n' kvm kvm_intel tun | sudo tee /etc/modules-load.d/agentsfleet-runner.conf
+   ```
+
+   ```text
+   kvm
+   kvm_intel
+   tun
+   ```
+
+4. Load those modules now, with `erofs`, the Enhanced Read-Only File System (EROFS) the toolbox image uses. The service unit loads `erofs` again at each start.
+
+   ```bash
+   sudo modprobe -a kvm kvm_intel tun erofs
+   ```
+
+   The command prints nothing.
+5. Check that both devices exist.
+
+   ```bash
+   ls -l /dev/kvm /dev/net/tun
+   ```
+
+   ```text
+   <varies>
+   ```
+
+   Each line starts with `c`, the mark of a character device. A missing `/dev/kvm` means the host has no usable virtualization.
+6. Verify the runner archive digest against the trusted release's `candidate.json`. Separately verify the signed toolbox manifest and its image digest. Put the runner at `/usr/local/bin/agentsfleet-runner`.
+
+   The release also carries the guest set a microVM boots from: `firecracker`, `jailer`, `vmlinux`, `guest.cpio` and `guest.json`. Verify the signed `guest.json` the same way, and keep the set in `$AF_TOOLBOX_DIR`, beside the toolbox files.
+7. Run the probe on the host.
+
+   ```bash
+   sudo /usr/local/bin/agentsfleet-runner probe
+   ```
+
+   ```text
+   {
+     "capability_report": {
+       "durable_tasks_v1": true,
+       "build_id": "<varies>",
+       "engine": "firecracker",
+       "isolation": "hardware_vm",
+       "kvm": "usable"
+     },
+     "checks": [
+       {
+         "name": "cgroup_controllers",
+         "ok": true,
+         "detail": "The cpu and memory controllers are delegated to this runner."
+       },
+       {
+         "name": "kvm",
+         "ok": true,
+         "detail": "The KVM device opens, so a microVM engine can run here."
+       },
+       {
+         "name": "nftables",
+         "ok": true,
+         "detail": "The kernel built and removed an nftables egress table with forwarding on, so egress is held."
+       },
+       {
+         "name": "toolbox_filesystem",
+         "ok": true,
+         "detail": "The kernel can mount the toolbox's EROFS image."
+       }
+     ]
+   }
+   ```
+
+   The probe exits zero only when `kvm` is `usable` and every check passes. A failed check names its cause in `detail`.
+
+   The `nftables` check also fails when a forward chain of the host's own drops by policy. The probe does not read the Firecracker programs or the guest files, which step 10 installs.
+8. Check `agentsfleet platform runners list --json` for the host's stable private DNS name. If absent, register it. Set `AF_RUNNER_POLICY` to the path of the reviewed runner policy JSON file.
 
    Set `AF_RUNNER_TOKEN_FILE` to a new path in a private directory.
 
-   The policy includes the allowed network, sandbox tier, worker count, durable-task setting, registry allowlist and extra binds. Set `decision_model_id` to the catalogue decision model's ID when durable tasks need a goal check. [Runner policy example](./operations/runner_onboarding/001_playbook.md#steps) · [Policy wire schema](../cli/src/commands/platform/runner-schema.ts)
+   The policy includes the allowed network, the sandbox tier `firecracker`, worker count, durable-task setting and registry allowlist. Set `decision_model_id` to the catalogue decision model's ID when durable tasks need a goal check. [Runner policy example](./operations/runner_onboarding/001_playbook.md#steps) · [Policy wire schema](../cli/src/commands/platform/runner-schema.ts)
 
    ```bash
    agentsfleet platform runners register --host-id "$AF_RUNNER_HOST" \
      --policy "$AF_RUNNER_POLICY" --token-out "$AF_RUNNER_TOKEN_FILE"
    ```
 
-3. Put the runner's HTTPS API origin, private stream origin `https://<private-runner-dns>:4443`, TLS CA path, and issued token in `/etc/default/agentsfleet-runner` with mode `0600`. Use the environment field names documented in the [runner service](../deploy/baremetal/agentsfleet-runner.service). Install the [runner configuration](../deploy/baremetal/agentsfleet-runner.toml) at `/etc/agentsfleet/agentsfleet-runner.toml`.
+9. Put the runner's HTTPS API origin, private stream origin `https://<private-runner-dns>:4443`, TLS CA path, and issued token in `/etc/default/agentsfleet-runner` with mode `0600`. Use the environment field names documented in the [runner service](../deploy/baremetal/agentsfleet-runner.service). Install the [runner configuration](../deploy/baremetal/agentsfleet-runner.toml) at `/etc/agentsfleet/agentsfleet-runner.toml`.
 
    Staging the verified toolbox replaces the existing staged toolbox set.
 
@@ -125,12 +216,25 @@ Fix the secret or catalogue before retrying a failed model selection.
    ```
 
    Verify that the image, manifest and signature are present in the incoming directory.
-4. Install `deploy/baremetal/agentsfleet-runner.service` under `/etc/systemd/system/` with mode `0644`. Run `sudo systemctl daemon-reload` and expect silent success. Run `sudo systemctl enable --now agentsfleet-runner` and check that the unit starts.
-5. Check `agentsfleet platform runners show "$AF_RUNNER_ID"`. It should report `online`, a fresh heartbeat, and the assigned engine and policy. Request `agentsfleet platform runners self-test "$AF_RUNNER_ID"` and read the result with `show`.
+10. Install the guest set where the runner boots every microVM from. On a host that already serves runs, stop the runner first with `sudo systemctl stop agentsfleet-runner`.
 
-   If an existing registration's token is lost, use `platform runners rotate-token` with a fresh output path. Keep the registration ID.
+    ```bash
+    sudo bash -c 'source deploy/baremetal/toolbox.sh; install_guest "$1"' bash "$AF_TOOLBOX_DIR"
+    ```
 
-**Evidence** Runner ID, verified host probe, assigned policy, online heartbeat, and passed self-test.
+    The command prints nothing. It puts `firecracker` and `jailer` in `/usr/local/bin/`, and `vmlinux`, `guest.cpio` and `guest.json` in `/usr/local/lib/agentsfleet/`.
+
+    It installs nothing, and exits non-zero, when a file is missing or differs from the SHA-256 in `guest.json`. The set must come from the same release as the runner, because `guest.cpio` holds that release's guest agent, `agentsfleet-guest`.
+11. Install `deploy/baremetal/agentsfleet-runner.service` under `/etc/systemd/system/` with mode `0644`. Run `sudo systemctl daemon-reload` and expect silent success. Run `sudo systemctl enable --now agentsfleet-runner` and check that the unit starts.
+
+    The unit loads `erofs`, delegates the `cpu` and `memory` controllers to the runner, and starts `agentsfleet-runner run --engine firecracker`. Without a usable `/dev/kvm`, the runner exits at boot naming `kvm`.
+12. Check `agentsfleet platform runners show "$AF_RUNNER_ID"`, where `$AF_RUNNER_ID` is the `ID` that `register` printed. `Connection` reads `online`, `Engine` and `Isolation tier` read `firecracker`, and `Health` reads `Ready`.
+
+    Request `agentsfleet platform runners self-test "$AF_RUNNER_ID"` and read the result with `show`; `Self-test` reads `Passed`. A `Health` of `Degraded` names its reason.
+
+    If an existing registration's token is lost, use `platform runners rotate-token` with a fresh output path. Keep the registration ID.
+
+**Evidence** Runner ID, passing host probe, installed guest set, assigned policy, online heartbeat, and passed self-test.
 
 ## Finish and hand off
 

@@ -41,7 +41,6 @@ pub(crate) fn enrolment(
             network_policy: network,
             registry_allowlist: vec![Cow::Borrowed("registry.npmjs.org")],
             worker_count: workers,
-            extra_binds: Vec::new(),
         },
         labels: vec![Cow::Borrowed("fixture")],
     }
@@ -75,15 +74,10 @@ pub(crate) fn capable() -> CapabilityReport<'static> {
     CapabilityReport {
         durable_tasks_v1: false,
         build_id: None,
-        landlock: true,
-        seccomp: true,
-        cgroup_controllers: vec![
-            Cow::Borrowed("cpu"),
-            Cow::Borrowed("memory"),
-            Cow::Borrowed("pids"),
-        ],
-        bubblewrap: true,
-        egress_enforcement: true,
+        engine: af_wire::runner::SandboxEngine::Firecracker,
+        isolation: af_wire::runner::Isolation::HardwareVm,
+        kvm: af_wire::runner::Kvm::Usable,
+        sandboxes_max: None,
     }
 }
 

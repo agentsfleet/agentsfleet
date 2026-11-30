@@ -31,7 +31,6 @@ const OWN_FLEETS: usize = 3;
 const MAX_PAGES: usize = 16;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn the_fleet_page_walks_one_workspace_and_both_statements_read_rows_alike() {
     let lane = Lane::create().await;
     let mut own = Vec::new();
@@ -99,7 +98,6 @@ async fn walk(lane: &Lane) -> Vec<FleetRow> {
 /// An archived fleet is still found by its saved name,
 /// and the same name asked from another workspace finds nothing.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn fleets_named_finds_an_archived_fleet_in_its_own_workspace() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;
@@ -113,7 +111,7 @@ async fn fleets_named_finds_an_archived_fleet_in_its_own_workspace() {
         .expect("the name read runs")
         .expect("the archived fleet is found");
     assert_eq!(found.id, fleet.as_str());
-    assert_eq!(found.status, afd_fleet_lifecycle::FleetStatus::Archived);
+    assert_eq!(found.status, afd_state::FleetStatus::Archived);
 
     let neighbour = lane.another_workspace().await;
     let elsewhere = lane

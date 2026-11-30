@@ -1,10 +1,10 @@
 //! A retried effect lands once: a message, schedule or cron call names its
-//! item, `(run_id, call_number)`; the first request writes the
-//! item with its answer, and a retry reads that answer back and acts on
-//! nothing. A superseded holder is refused before any item is read, and a run
+//! item, `(run_id, call_number)`, and its key, the turn, tool and what it
+//! asks; the first request writes the item with its answer, and a retry reads
+//! that answer back and acts on nothing. A superseded holder is refused before any item is read, and a run
 //! that takes a dead run's turn over reads what that run finished.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -13,7 +13,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet::run::effect::{Claim, Effect};
+use afd_fleet::run::effect::{Claim, Effect, Landing};
 use afd_fleet::run::{Billed, RunService, Standing};
 use serde_json::json;
 
@@ -22,19 +22,19 @@ use crate::rows::{LAPSE, Row};
 use crate::seed::{MODEL, POSTURE, PROVIDER};
 
 /// What a post the channel took answers.
-const POSTED: &str = r#"{"delivered":true}"#;
+pub(crate) const POSTED: &str = r#"{"delivered":true}"#;
 
 /// The tool a message's item names.
 const MESSAGE: &str = "message";
 
 /// An item id, minted as the runner mints one: `thread.items` is keyed by it
 /// alone, so tests sharing the lane never share an item.
-fn item() -> Uuid7 {
+pub(crate) fn item() -> Uuid7 {
     afd_db::test_util::mint_id()
 }
 
 /// The live holder's standing.
-async fn standing(held: &Held) -> Standing {
+pub(crate) async fn standing(held: &Held) -> Standing {
     held.fixtures
         .plane()
         .standing(
@@ -48,7 +48,7 @@ async fn standing(held: &Held) -> Standing {
 
 /// One message request for call `call_number`, as the handler drives it: the
 /// stored answer, or a post counted in `posts` and recorded on the item.
-async fn send(
+pub(crate) async fn send(
     plane: &RunService,
     standing: &Standing,
     effect: Effect<'_>,
@@ -71,13 +71,28 @@ async fn send(
     }
 }
 
+/// What a message call asks, as the handler names it.
+pub(crate) const ASKED: &str = r#"{"text":"working on it"}"#;
+
 /// The message effect of call `call_number`, under `held`'s fence.
 fn message<'a>(held: &Held, item_id: &'a Uuid7, call_number: u64) -> Effect<'a> {
+    asking(held.fence.as_u64(), item_id, call_number, ASKED)
+}
+
+/// The message effect of call `call_number` asking `call`, under `fence`.
+pub(crate) fn asking<'a>(
+    fence: u64,
+    item_id: &'a Uuid7,
+    call_number: u64,
+    call: &'a str,
+) -> Effect<'a> {
     Effect {
         item_id,
         call_number,
-        fencing_token: held.fence.as_u64(),
+        fencing_token: fence,
         tool: MESSAGE,
+        call,
+        landing: Landing::OncePerTurn,
     }
 }
 
@@ -99,7 +114,6 @@ async fn items_of(held: &Held, run: &Uuid7) -> i64 {
 /// The same item sent twice, the second while the first is in flight and
 /// once more after it landed, posts once, and every answer is the first's.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_retried_message_for_one_item_posts_once() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -120,18 +134,19 @@ async fn a_retried_message_for_one_item_posts_once() {
     held.fixtures.cleanup().await;
 }
 
-/// Two calls of one run are two items, and each posts.
+/// Two calls of one run are two items, and each posts, though they ask alike:
+/// a new call is a new write.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn two_calls_in_one_run_post_two_messages() {
     let held = held().await;
     let plane = held.fixtures.plane();
     let standing = standing(&held).await;
     let posts = std::sync::atomic::AtomicU32::new(0);
     let (one, two) = (item(), item());
+    let fence = held.fence.as_u64();
 
     send(&plane, &standing, message(&held, &one, 1), &posts).await;
-    send(&plane, &standing, message(&held, &two, 2), &posts).await;
+    send(&plane, &standing, asking(fence, &two, 2, ASKED), &posts).await;
 
     assert_eq!(posts.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(items_of(&held, &held.issued.run_id).await, 2);
@@ -143,7 +158,6 @@ async fn two_calls_in_one_run_post_two_messages() {
 /// run (`expire_prior_run.sql`), so it is no live run of its runner's:
 /// `UZ-RUN-006`.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_effect_from_a_superseded_fence_is_refused() {
     let held = held().await;
     held.fixtures
@@ -174,7 +188,6 @@ async fn an_effect_from_a_superseded_fence_is_refused() {
 /// Run 1 posts and dies; run 2, issued for the same turn, carries that post
 /// among the calls its recovery note lists.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_resumed_run_note_lists_the_dead_runs_posts() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -231,7 +244,6 @@ async fn a_resumed_run_note_lists_the_dead_runs_posts() {
 /// then dies before it reports. A third run still lists run 1's post: only
 /// settlement drops a dead run's items, so no takeover forgets an effect.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_second_takeover_still_lists_the_first_dead_runs_posts() {
     let held = held().await;
     let plane = held.fixtures.plane();
@@ -291,7 +303,6 @@ async fn a_second_takeover_still_lists_the_first_dead_runs_posts() {
 /// item insert for that run: the insert's foreign-key check takes the run
 /// `FOR KEY SHARE`, which the renewal's `FOR NO KEY UPDATE` lets through.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_effect_item_insert_does_not_wait_on_a_renewal() {
     let held = held().await;
     let plane = held.fixtures.plane();

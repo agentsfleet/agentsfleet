@@ -19,7 +19,7 @@ use crate::harness;
 use af_webhook::Scheme;
 use afd_connector::Provider;
 use afd_connector::slack::Thread;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 
@@ -146,7 +146,6 @@ fn key(team: &str, event_id: &str) -> String {
 /// channel's only fleet: keyed by Slack's event id, as the person, a chat, owed
 /// back to that thread, with the bot's mention removed from the message.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn signed_mention_admits_one_event() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -191,7 +190,6 @@ async fn signed_mention_admits_one_event() {
 /// An alert app's mention carries Slack's `bot_id` and its own user, and wakes
 /// the channel's fleet as that user.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_apps_mention_admits_one_event() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -255,7 +253,6 @@ fn a_chat_is_owed_back_to_the_thread_it_was_asked_in(admitted: &Admitted) {
 /// Slack's retry of the same event admits nothing new and
 /// answers the first event, reported as replayed.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn slack_retry_admits_nothing_new() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

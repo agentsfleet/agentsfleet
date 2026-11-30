@@ -10,8 +10,8 @@ use std::borrow::Cow;
 use super::{Asked, EVENT_MENTION, EVENT_ROUTED, Outcome, REASON_NO_ACTIVE_CARRIER, address};
 use crate::handler::Refusal;
 use crate::services::{IngressPlane, WebhookIngress as _};
-use afd_fleet_lifecycle::FleetStatus;
 use afd_ingress::slack::{NoticeOwner, Subscriber};
+use afd_state::FleetStatus;
 
 /// Owes `notice` to the thread `asked` was asked in.
 ///

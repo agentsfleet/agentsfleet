@@ -114,39 +114,6 @@ impl Fleet {
         self
     }
 
-    /// Runs fleet creates and purges over a live database, notifying through `bus`.
-    pub(crate) fn with_fleet_queue(self, database: Db, bus: afd_bus::Handle) -> Self {
-        self.with_fleet_queue_budgets(database, bus, afd_turns::Budgets::default())
-    }
-
-    /// Refuses real turns under explicit small ceilings, without stubbing the ledger.
-    pub(crate) fn with_fleet_queue_budgets(
-        mut self,
-        database: Db,
-        bus: afd_bus::Handle,
-        budgets: afd_turns::Budgets,
-    ) -> Self {
-        self.secrets = self
-            .secrets
-            .with_activity_notices(afd_turns::view::activity::Notices::new(
-                bus.clone(),
-                afd_turns::view::activity::DEFAULT_ACTIVITY_NOTICES,
-            ));
-        self.memories =
-            self.memories
-                .with_activity_notices(afd_turns::view::activity::Notices::new(
-                    bus.clone(),
-                    afd_turns::view::activity::DEFAULT_ACTIVITY_NOTICES,
-                ));
-        self.creations = afd_setup::Creations::new(
-            database.clone(),
-            Entropy::new(),
-            afd_turns::Turns::for_tests(database.clone(), bus).with_budgets(budgets),
-        );
-        self.fleets = Fleets::new(database);
-        self
-    }
-
     /// Runs the signed-ingress routes over a live database and `bus`.
     ///
     /// Resolve bindings and secrets through production stores, then commit the
@@ -287,11 +254,6 @@ impl Fleet {
         self.runs.clone()
     }
 
-    /// The live fleet store, for a stream fixture that changes rows directly.
-    pub(crate) fn fleet_store(&self) -> Fleets {
-        self.fleets.clone()
-    }
-
     /// The production router, over this instance.
     /// The writeback log, shared with the router this fleet builds.
     ///
@@ -319,12 +281,6 @@ impl Fleet {
             DEFAULT_MAX_IN_FLIGHT,
             afd_http::body::DEFAULT_MAX_REQUEST_BODY_BYTES,
         )
-    }
-
-    /// The production router, reading bodies of up to `max_request_body`
-    /// bytes, as a deployment that names a larger `[server]` bound does.
-    pub(crate) fn router_reading(self, max_request_body: usize) -> Router {
-        build(Arc::new(self), DEFAULT_MAX_IN_FLIGHT, max_request_body)
     }
 
     /// An instance whose ingress ANSWERS, rather than refusing at an acquire.

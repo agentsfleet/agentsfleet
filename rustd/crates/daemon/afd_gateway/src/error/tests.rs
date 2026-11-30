@@ -136,20 +136,13 @@ async fn unreachable() -> Result<afd_db::Error, &'static str> {
 }
 
 #[tokio::test]
-async fn a_lost_datastore_asks_for_a_retry_directly_and_through_setup() -> Proof {
+async fn a_lost_datastore_asks_for_a_retry() -> Proof {
     assert_class(
         &Error::from(unreachable().await?),
         error_code::INTERNAL_DB_UNAVAILABLE,
         "The database did not confirm the operation. Retain the last confirmed run deadline.",
         true,
         "database",
-    );
-    assert_class(
-        &Error::from(afd_setup::Error::from(unreachable().await?)),
-        error_code::INTERNAL_DB_UNAVAILABLE,
-        "Service unavailable",
-        true,
-        "service",
     );
     Ok(())
 }
@@ -207,4 +200,24 @@ fn an_undelivered_frame_is_dropped_and_its_closed_channel_retries() -> Proof {
     assert_eq!(closed.reason(), "closed");
     assert!(!format!("{closed:?}").contains("private"));
     Ok(())
+}
+
+// Value: protects=missing checkpoint storage answers not retryable, naming
+// the setting, while an outage still asks for a retry; fails_when=the
+// unconfigured refusal maps to a 5xx problem and the runner retries a
+// setting; why_new=no storage answered as the retryable outage code;
+// seam=the gateway's classification of the fleet service's refusal.
+#[test]
+fn the_unconfigured_refusal_is_not_retryable_and_an_outage_is() {
+    use afd_fleet::run::turn_checkpoint::TurnCheckpointRefusal;
+    let unconfigured = Error::from(afd_fleet::Error::from(TurnCheckpointRefusal::Unconfigured));
+    assert_eq!(unconfigured.code(), error_code::RUN_CHECKPOINT_UNCONFIGURED);
+    assert!(!unconfigured.retryable(), "a setting is not retried");
+    assert!(
+        unconfigured.detail().contains("[checkpoint.storage]"),
+        "{}",
+        unconfigured.detail()
+    );
+    let outage = Error::from(afd_fleet::Error::from(TurnCheckpointRefusal::Unavailable));
+    assert!(outage.retryable(), "an outage still is");
 }

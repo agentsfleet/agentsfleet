@@ -17,7 +17,6 @@ enum CatalogueChange {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn assignment_observes_committed_catalogue_changes_after_lock_contention() {
     for change in [CatalogueChange::Disable, CatalogueChange::Revise] {
         let mut fixture = Fixture::create().await;

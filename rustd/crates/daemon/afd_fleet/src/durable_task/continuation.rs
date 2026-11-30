@@ -22,6 +22,7 @@ pub(super) struct Continuation {
     actor: String,
     key: String,
     payload: String,
+    generation: u64,
     destination: Destination,
 }
 
@@ -70,8 +71,22 @@ impl Continuation {
             actor: format!("durable_task:{}", durable_task_id.as_str()),
             key: format!("{}:{generation}", durable_task_id.as_str()),
             payload: serde_json::json!({"kind":"durable_task_continuation", "durable_task_id":durable_task_id, "generation":generation}).to_string(),
+            generation,
             destination: Destination::Inherit(source.clone()),
         }
+    }
+
+    /// The generation this continuation runs at.
+    pub(super) const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Keys this continuation on the delivery that woke it, so a replayed
+    /// delivery finds the turn it already admitted and wakes nothing, even
+    /// after the task waits again on the same head.
+    pub(super) fn woken_by(mut self, durable_task_id: &Uuid7, delivery: &str) -> Self {
+        self.key = format!("{}:check:{delivery}", durable_task_id.as_str());
+        self
     }
 
     pub(super) fn with_reply(

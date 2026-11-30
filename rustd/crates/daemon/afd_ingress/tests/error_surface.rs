@@ -57,13 +57,13 @@ fn the_error_surface_holds() {
     let samples = one_of_each_kind();
     assert_eq!(
         samples.len(),
-        12,
+        13,
         "a kind was added or dropped without its sample"
     );
     grade(
         &samples,
         Expect {
-            with_source: 10,
+            with_source: 11,
             distinct_codes: 3,
         },
     );

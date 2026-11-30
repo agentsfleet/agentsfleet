@@ -5,8 +5,8 @@
 //! (`afd_api/tests/fleet_tool_calls.rs`, `runner_plane/satellites.rs`); these
 //! prove the rows, over a real socket into a booted daemon.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -124,7 +124,6 @@ pub(crate) async fn held(supervisor: &mut Supervisor) -> (Scenario, reqwest::Cli
 /// A valid post stores one row per record, and the
 /// same post again changes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_details_stored_under_fence() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -138,7 +137,6 @@ async fn test_tool_call_details_stored_under_fence() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_details_retry_is_idempotent() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -154,7 +152,6 @@ async fn test_tool_call_details_retry_is_idempotent() {
 
 /// A holder the fleet has moved past keeps nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_stale_fence_tool_call_details_refused() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -173,7 +170,6 @@ async fn test_stale_fence_tool_call_details_refused() {
 
 /// One malformed record is skipped; the rest are kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_malformed_tool_call_detail_skipped() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -193,7 +189,6 @@ async fn test_malformed_tool_call_detail_skipped() {
 /// No field cap, no budget per run, and no post cap below the runner frame:
 /// 20 records of 200 KiB, a 4 MiB post, are every one kept whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_large_tool_call_details_kept_whole() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -227,7 +222,6 @@ async fn tenant_status(
 /// A member reads a kept call in full; an unknown
 /// call, another fleet, and a call id that is not one each answer 404.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_member_reads_tool_call_detail() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;
@@ -262,7 +256,6 @@ async fn test_member_reads_tool_call_detail() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_detail_absent_is_not_found() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;

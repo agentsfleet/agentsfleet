@@ -133,12 +133,12 @@ describe("fleet create through the command line", () => {
 
   test("a refused create exits non-zero with the daemon's code and writes no ids", async () => {
     await authedScope(async () => {
-      const refusal = () => jsonResponse(409, { error_code: "UZ-SETUP-008", detail: "No usable model", request_id: "req_create" });
+      const refusal = () => jsonResponse(409, { error_code: "UZ-FLEET-005", detail: "No usable model", request_id: "req_create" });
       await withMockApi({ [`POST ${FLEETS}`]: refusal }, async (apiUrl) => {
         const result = await run(apiUrl, ["--json", "fleet", "create", "watch checkout errors"]);
         expect(result.code).toBe(3);
         expect(result.out).toBe("");
-        expect(JSON.parse(result.err).error).toMatchObject({ code: "UZ-SETUP-008", request_id: "req_create" });
+        expect(JSON.parse(result.err).error).toMatchObject({ code: "UZ-FLEET-005", request_id: "req_create" });
       });
     });
   });

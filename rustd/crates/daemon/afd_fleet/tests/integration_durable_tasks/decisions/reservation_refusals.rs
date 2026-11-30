@@ -37,7 +37,6 @@ async fn refused(
 // Postgres, the fleet archived under its held run; no_claim=assignment, which
 // stops offering an archived fleet.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_archived_fleet_reserves_no_decision() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -63,7 +62,6 @@ async fn an_archived_fleet_reserves_no_decision() {
 // production bind and reserve verbs over live Postgres; no_claim=the
 // running-state check, which the run's lock refuses first.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_goal_decision_needs_a_live_durable_task() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -91,7 +89,6 @@ async fn a_goal_decision_needs_a_live_durable_task() {
 // production reserve verb replaying its own operation over live Postgres, the
 // call's status overwritten; no_claim=how the corruption arose.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_saved_call_with_an_unknown_status_is_refused_as_corrupt() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;

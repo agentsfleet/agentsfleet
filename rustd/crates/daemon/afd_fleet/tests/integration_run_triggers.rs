@@ -1,9 +1,9 @@
 //! A run adds, lists and removes what may wake its fleet, under its write
 //! fence, checked against what the workspace holds.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them. The delivery
-//! half — a signed webhook or an App event reaching the fleet — is the
-//! ingress suite's.
+//! Named `integration_*`; `make test-integration` runs them. The delivery half
+//! — a signed webhook or an App event reaching the fleet — is the ingress
+//! suite's.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -17,7 +17,7 @@ use af_core::id::Uuid7;
 use af_wire::trigger_verb::{TriggerAddRequest, TriggerKind, TriggerVerifier};
 use afd_fleet::run::standing::Standing;
 use afd_fleet::run::write_fence::WriteFence;
-use afd_setup::trigger::TriggerRow;
+use afd_ingress::trigger::TriggerRow;
 use serde_json::json;
 
 use crate::report_seed::{Held, held};
@@ -110,7 +110,6 @@ fn code(answer: afd_fleet::Result<TriggerRow>) -> Option<ErrorCode> {
 // webhook no delivery could be verified against; seam=`RunService::add_trigger`
 // over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_webhook_trigger_needs_a_stored_secret() {
     let held = held().await;
 
@@ -131,7 +130,6 @@ async fn a_webhook_trigger_needs_a_stored_secret() {
 // the workspace; fails_when=a row is written for a provider that can deliver
 // nothing; seam=`RunService::add_trigger` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_trigger_for_an_unconnected_provider_is_refused() {
     let held = held().await;
 
@@ -148,7 +146,6 @@ async fn a_trigger_for_an_unconnected_provider_is_refused() {
 // the row it wrote; fails_when=a second add for one source writes a second
 // row, or a retry is refused; seam=`RunService::add_trigger` over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_second_webhook_for_one_source_is_refused() {
     let held = held().await;
     store_signing_secret(&held).await;
@@ -171,7 +168,6 @@ async fn a_second_webhook_for_one_source_is_refused() {
 // removed twice; seam=`RunService::remove_trigger` over live Postgres;
 // no_claim=the delivery refused at the removed source, which ingress answers.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_removed_trigger_admits_nothing() {
     let held = held().await;
     store_signing_secret(&held).await;
@@ -202,7 +198,6 @@ async fn a_removed_trigger_admits_nothing() {
 // seam=`RunService::{add_trigger, remove_trigger}` under a stale `WriteFence`
 // over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_write_under_a_superseded_fence_changes_no_trigger() {
     let held = held().await;
     store_signing_secret(&held).await;

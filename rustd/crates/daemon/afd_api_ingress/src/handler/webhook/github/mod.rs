@@ -115,7 +115,7 @@ impl Delivery {
         match &self.body {
             Body::WorkflowRun(run) => workflow_run(run, repository, received_at),
             Body::PullRequest(pull) => pull_request(policy, pull, repository, received_at),
-            Body::Other => Ingest::Unsupported,
+            Body::CheckRun(_) | Body::Other => Ingest::Unsupported,
         }
     }
 }

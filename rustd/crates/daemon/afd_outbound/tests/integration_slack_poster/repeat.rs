@@ -29,7 +29,6 @@ fn thread_holding(marker: &AnswerMarker) -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_first_attempt_posts_its_marker_and_reads_nothing() {
     // The common path pays nothing for the check: a first attempt posts
     // straight away, and the post carries what a later repeat looks for.
@@ -60,7 +59,6 @@ async fn a_first_attempt_posts_its_marker_and_reads_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_repeat_that_finds_its_answer_posts_nothing() {
     // Slack took the first post and the acknowledgement was lost. The repeat
     // reads the thread, sees its own marker, and calls the answer delivered
@@ -87,7 +85,6 @@ async fn a_repeat_that_finds_its_answer_posts_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_repeat_whose_answer_is_missing_posts_it_once() {
     // The earlier attempt really did fail: the thread holds only the question,
     // so the repeat posts, once.
@@ -113,7 +110,6 @@ async fn a_repeat_whose_answer_is_missing_posts_it_once() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_repeat_that_cannot_read_the_thread_posts_anyway() {
     // A private channel the grant holds no `groups:history` for. Not knowing
     // is not a yes: the answer is owed to a person, so it goes out.
@@ -138,7 +134,6 @@ async fn a_repeat_that_cannot_read_the_thread_posts_anyway() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_repeat_for_a_workspace_holding_no_grant_is_retryable_and_asks_nothing() {
     // A repeat needs the same two inputs as a first attempt. Without a grant
     // there is no token to read the thread with or to post with, so the
@@ -159,7 +154,6 @@ async fn a_repeat_for_a_workspace_holding_no_grant_is_retryable_and_asks_nothing
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_marker_another_app_posted_does_not_silence_the_answer() {
     // Any app in the channel can post message metadata. This answer's exact
     // marker under an author that is not the grant's bot is not proof the
@@ -191,7 +185,6 @@ async fn a_marker_another_app_posted_does_not_silence_the_answer() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_repeat_whose_grant_names_no_bot_user_posts_without_looking() {
     // With no bot user recorded, no marker in the thread can be proven this
     // daemon's own, so reading it would buy nothing: the repeat posts.

@@ -1,5 +1,8 @@
 UPDATE runner.checkpoint_pins
-SET expires_at = LEAST(operation_expires_at, $4 + make_interval(secs => $5)),
+SET operation_expires_at = CASE WHEN $6 THEN GREATEST(operation_expires_at, $4 + make_interval(secs => $5))
+                                ELSE operation_expires_at END,
+    expires_at = CASE WHEN $6 THEN $4 + make_interval(secs => $5)
+                      ELSE LEAST(operation_expires_at, $4 + make_interval(secs => $5)) END,
     resource_version = resource_version + 1, updated_at = now()
 WHERE id = $1 AND resource_version = $2 AND resource_version < $3
   AND released_at IS NULL AND expires_at > $4 AND operation_expires_at > $4

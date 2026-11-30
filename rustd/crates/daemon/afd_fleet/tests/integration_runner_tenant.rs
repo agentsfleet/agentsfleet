@@ -17,7 +17,6 @@ use af_core::id::Uuid7;
 /// every tenant's work, so the trigger refuses it. A platform runner's other
 /// columns still update, so a trigger that refuses every update fails here.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn runner_tenant_cannot_change() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.seed_tenant().await;
@@ -90,7 +89,6 @@ async fn runner_tenant_cannot_change() {
 // check is dropped or the trigger misses the flag; why_new=`platform_owned`;
 // seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn runner_ownership_is_stated_and_consistent() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.seed_tenant().await;
@@ -140,7 +138,6 @@ async fn runner_ownership_is_stated_and_consistent() {
 /// tenant holds root on. A platform runner still takes one, so a check that
 /// refuses every assignment fails here.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn tenant_runner_refuses_a_decision_model() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.seed_tenant().await;
@@ -176,7 +173,6 @@ async fn tenant_runner_refuses_a_decision_model() {
 // unique constraint is dropped, treats nulls as distinct, or spans tenants;
 // why_new=replaces the registration receipt; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn each_owner_holds_one_runner_per_host() {
     let fixtures = Fixtures::create().await;
     let tenant = fixtures.seed_tenant().await;
@@ -227,7 +223,6 @@ async fn each_owner_holds_one_runner_per_host() {
 
 /// Erasure takes only the tenant's runners.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn tenant_erasure_takes_its_runners() {
     let fixtures = Fixtures::create().await;
     let a = fixtures.seed_tenant().await;

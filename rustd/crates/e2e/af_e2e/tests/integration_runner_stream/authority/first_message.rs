@@ -33,7 +33,6 @@ const COMPLETE: &str = r#""kind":"turn_complete""#;
 // why_new=the draft path this replaces had its own suite; seam=two production
 // daemons, the real bus, real Postgres, a raw native runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_first_message_is_answered_on_the_fleet_stream() -> TestResult {
     let mut fixture = Fixture::start().await?;
     let created = fixture

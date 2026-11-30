@@ -56,7 +56,7 @@ describe("FleetMarkdown", () => {
 
   it("renders a fenced block without also chipping the code inside it", () => {
     const { container } = render(
-      <FleetMarkdown>{"```sh\nmake test-unit-all\n```"}</FleetMarkdown>,
+      <FleetMarkdown>{"```sh\nmake test-unit\n```"}</FleetMarkdown>,
     );
     const code = container.querySelector("pre code");
     expect(code).toBeTruthy();

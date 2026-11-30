@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
-product_version: 0.75.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -82,7 +82,7 @@ Run each command for `dev`, then repeat with `prod`.
 - Queries use the pinned Prometheus datasource.
   Chat latency also takes a Tempo datasource and fleet identifier, which do not filter the other pages.
 - The four alert rules match `alerts.json`; `runner-silent` uses the freshest last-seen epoch per runner.
-- `agentsfleet_api_in_flight_requests` returns at least one series.
+- `agentsfleet_worker_running` returns at least one series.
 - No token appears in process arguments or logs.
 
 A missing series is not zero, and a zero does not prove the export path healthy.

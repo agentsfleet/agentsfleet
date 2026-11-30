@@ -17,7 +17,6 @@ use crate::{Ledger, sql, until};
 // Current-thread: the capture is per thread, and every task the lanes spawn
 // runs on this one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_holder_whose_row_was_retaken_before_its_cycle_posts_nothing() -> Result<(), &'static str>
 {
     let capture = Capture::install();
@@ -62,7 +61,6 @@ async fn a_holder_whose_row_was_retaken_before_its_cycle_posts_nothing() -> Resu
 /// lapsed while nobody retook it is live again, so no replica takes the row
 /// from under the post that follows.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_opening_count_extends_a_claim_nobody_retook() -> Result<(), &'static str> {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -98,7 +96,6 @@ async fn the_opening_count_extends_a_claim_nobody_retook() -> Result<(), &'stati
 /// claimed now would wait for a slot without renewing, and could lapse to
 /// another replica. The row is left for another replica to take.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_worker_claims_only_what_its_lanes_can_start() -> Result<(), &'static str> {
     let ledger = Ledger::create().await;
     let mut held = Vec::new();

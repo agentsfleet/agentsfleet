@@ -18,7 +18,6 @@ use super::fixture::{Case, GOALS, exercise, questions};
 const CALLERS: usize = 100;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn concurrent_plan_replays_preserve_every_goal() {
     exercise(bind_and_replay).await;
 }
@@ -181,7 +180,6 @@ async fn replay_and_refuse_a_changed_plan(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn foreign_runners_fences_and_scopes_cannot_mutate_accepted_work() {
     exercise(ownership).await;
 }

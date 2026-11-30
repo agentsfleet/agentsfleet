@@ -10,7 +10,6 @@ use afd_turns::Producer;
 use super::fixture::{Case, GOALS, exercise, questions};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn only_current_assigned_human_intent_can_allocate_work() {
     exercise(source_authority).await;
 }
@@ -61,7 +60,6 @@ async fn source_authority(case: &Case) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn malformed_spans_cannot_leave_a_partial_plan() {
     exercise(interpretation_bounds).await;
 }
@@ -133,7 +131,6 @@ async fn refused(case: &Case, plan: &PreparedPlan, expected: ErrorCode) {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_current_run_without_durable_capability_cannot_allocate_work() {
     exercise(async |case| {
         let plan = case.plan("capability", 1);

@@ -47,6 +47,6 @@ tokio = { workspace = true, features = ["net", "io-util"] }
 # Reaches the lane's seeds, connection and relay through `test_util`, the one
 # place that holds them.
 [[test]]
-name = "nats_suite"
-path = "tests/nats_suite.rs"
+name = "integration_nats_suite"
+path = "tests/integration_nats_suite.rs"
 required-features = ["test-util"]

@@ -1,6 +1,9 @@
 name: test-integration-rustd
 
-# The Rust substrate against live Postgres and NATS.
+# The Rust substrate against live Postgres and NATS, through `make test-integration`,
+# the same target `orly gate pr` runs: one lane proves integration everywhere. Its
+# `RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>` arguments run one shard under the coverage
+# instrument, so the shards can spread across machines and merge below.
 #
 # A separate workflow rather than a job in `test.yml`, on purpose. That file's
 # `test` aggregate is a required check and carries no `services:` block;
@@ -37,7 +40,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # The shard list lives in make/test-integration-rustd.mk once; the matrix
+  # The shard list lives in make/test-integration.mk once; the matrix
   # reads it, so a shard added there is measured here without a second edit.
   plan:
     runs-on: ubuntu-latest
@@ -118,29 +121,17 @@ jobs:
       # Both install the same binary, but the alias is a moving ref: it resolves
       # to whatever that tag points at when the job starts, so a third party can
       # change what executes here with no commit in this repository.
+      # cargo-nextest runs the tests, under the instrument; its version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-llvm-cov,cargo-nextest@0.9.152
       # The catalogue seeder's integration test runs the seeder under Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - name: Install the seeder's dependencies
         run: bun install --frozen-lockfile
-      # The recovery drill checkpoints its workspace into the CI R2 bucket, so
-      # only e2e-a, the shard that runs it, reads it. After every install, so
-      # no install script runs with the access pair in its environment.
-      - name: Load the CI R2 bucket from 1Password
-        if: matrix.shard == 'e2e-a'
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          AGENTSFLEET_R2_CI_ACCOUNT_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/account-id
-          AGENTSFLEET_R2_CI_BUCKET: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
-          AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
-          AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
       # `_reset-test-db` brings compose up, waits for healthchecks, drops
       # schemas. KEEP_TEST_STATE is never set here: a
       # green run under it would prove nothing about a clean checkout.
@@ -152,7 +143,7 @@ jobs:
           ( while true; do free -m | awk '/^Mem:/ {print $3}'; sleep 5; done ) > "$RUNNER_TEMP/memory.log" &
           sampler=$!
           status=0
-          make test-coverage-rustd RUSTD_SHARD=${{ matrix.shard }} || status=$?
+          make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=${{ matrix.shard }} || status=$?
           kill "$sampler"
           echo "Peak memory in use on the runner: $(sort -n "$RUNNER_TEMP/memory.log" | tail -1) MiB of $(free -m | awk '/^Mem:/ {print $2}') MiB"
           exit "$status"
@@ -172,19 +163,40 @@ jobs:
         # a diagnostic that fails exactly when it is needed.
         run: docker compose logs --tail 200 postgres ant bee elk
 
-  # The kernel lane, as root on the hosted runner, which is a virtual machine
-  # of its own: no nested virtualization is needed, only what a runner host is
-  # prepared with. It is the only run that reaches the Linux-only sandbox
-  # lines (egress, cgroups, mounts), so its report joins the shards' in the
-  # merge below. `make test-coverage-runner-kernel` runs the lane under the
-  # instrument and fails, never skips, when the kernel lacks a mechanism.
+  # The kernel lane, as root on the hosted runner, prepared as a runner host
+  # is. It boots Firecracker microVMs, so it needs the runner's KVM device,
+  # which root opens as it is. It is the only run that reaches the Linux-only
+  # sandbox lines (egress, cgroups, mounts), so its report joins the shards' in
+  # the merge below. It runs as two jobs at once, each on a host of its own,
+  # because a runner holds its host's egress lock for its life and the two
+  # halves cannot share one host (make/test-kernel.mk):
+  #   kernel      `make test-coverage-kernel`: the guest crates' own tests, then
+  #               the engine's conformance suite and the startup proof
+  #   kernel-kvm  `make test-coverage-kernel-kvm`: the daemon-and-runner suites
+  #               that start a runner (`make test-integration-kvm`), so it
+  #               carries their datastores, bun and R2 bucket as a shard does
+  # Each fails, never skips, when the kernel lacks a mechanism.
   kernel:
-    name: coverage (kernel)
+    name: coverage (${{ matrix.part.report }})
     runs-on: ubuntu-24.04
+    strategy:
+      # Both halves report even when one fails, so a red run says which.
+      fail-fast: false
+      matrix:
+        part:
+          - report: kernel
+            target: test-coverage-kernel
+            datastores: false
+          - report: kernel-kvm
+            target: test-coverage-kernel-kvm
+            datastores: true
     env:
       CARGO_INCREMENTAL: '0'
-    # A cold instrumented build, the toolbox's mmdebstrap, then the lane.
-    timeout-minutes: 40
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    # A cold instrumented build, the toolbox's mmdebstrap, the lane, then the
+    # runner suites against live datastores.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -201,11 +213,13 @@ jobs:
           key: cargo-kernel-v1-${{ runner.os }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
           restore-keys: |
             cargo-kernel-v1-${{ runner.os }}-
+      # cargo-nextest runs the tests, under the instrument; its version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
-          tool: cargo-llvm-cov
-      - name: Install the toolbox builder and bubblewrap
-        run: bash .github/actions/build-toolbox/install-tools.sh bubblewrap
+          tool: cargo-llvm-cov,cargo-nextest@0.9.152
+      - name: Install the toolbox builder
+        run: bash .github/actions/build-toolbox/install-tools.sh
       # Restored from the cache warm-cache.yml saves on main, or built once and
       # saved, so most runs never download from snapshot.debian.org. Rebuilding
       # it on every run is what failed this job. A dispatched qualification run
@@ -219,24 +233,54 @@ jobs:
         run: echo "AFR_TOOLBOX_IMAGE=$IMAGE" >> "$GITHUB_ENV"
       # The host the runner playbook prepares: IPv4 forwarding on, and no
       # forward chain that drops by policy (Docker's `FORWARD` chain does, and
-      # the runner's probe refuses such a host). Ubuntu's AppArmor denies
-      # capabilities inside an unprivileged user namespace, and bubblewrap
-      # starts as the sandbox's own user. The toolbox is an EROFS image, and
-      # the probe reads /proc/filesystems, which lists erofs only once its
+      # the runner's probe refuses such a host). The toolbox is an EROFS image,
+      # and the probe reads /proc/filesystems, which lists erofs only once its
       # module is loaded; the hosted kernel may ship it in modules-extra.
       - name: Prepare the host as a runner host
         run: |
           sudo sysctl -w net.ipv4.ip_forward=1
           sudo iptables -P FORWARD ACCEPT
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo modprobe erofs || {
             sudo apt-get update -q
             sudo apt-get install -y "linux-modules-extra-$(uname -r)"
             sudo modprobe erofs
           }
           grep -qw erofs /proc/filesystems
+          sudo modprobe tun
+          test -c /dev/net/tun
+      # The lane boots real microVMs: the hosted runner opens /dev/kvm to root
+      # and the kvm group only, and the guest boots the static guest agent,
+      # agentsfleet-guest, built from this commit, around which the initramfs
+      # is made.
+      - uses: ./.github/actions/enable-kvm
+      - name: Compile the static guest agent the guest boots
+        env:
+          CANDIDATE_PACKAGE: afg_entry
+          CANDIDATE_BINARY: agentsfleet-guest
+          CANDIDATE_FILENAME: agentsfleet-guest-linux-amd64
+          CANDIDATE_ARCH: amd64
+        # The toolbox step builds under dist/ as root; the compile writes
+        # dist/candidate as the runner user.
+        run: |
+          sudo mkdir -p dist
+          sudo chown "$(id -u):$(id -g)" dist
+          make candidate-native-linux
+      - name: Build and install the guest set
+        id: guest
+        uses: ./.github/actions/guest-set
+        with:
+          guest-binary: dist/candidate/bin/agentsfleet-guest-linux-amd64
+          output-dir: dist/guest
+          install: 'true'
+      - name: Point the lane at the guest kernel and initramfs
+        env:
+          KERNEL: ${{ steps.guest.outputs.kernel }}
+          INITRD: ${{ steps.guest.outputs.initrd }}
+        run: |
+          echo "AFR_GUEST_KERNEL=$KERNEL" >> "$GITHUB_ENV"
+          echo "AFR_GUEST_INITRD=$INITRD" >> "$GITHUB_ENV"
       - name: Build matched toolbox images for explicit qualification
-        if: github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
+        if: matrix.part.report == 'kernel' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         env:
           BASELINE_SHA: ${{ inputs.toolbox_baseline_sha }}
         run: |
@@ -254,10 +298,37 @@ jobs:
           images=("$proof/candidate"/toolbox-*.erofs)
           [ "${#images[@]}" = 1 ]
           echo "AFR_TOOLBOX_IMAGE=${images[0]}" >> "$GITHUB_ENV"
-      - name: Measure the kernel lane
-        run: make test-coverage-runner-kernel
+      # The catalogue seeder runs under Bun in the suites that install a fleet.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.part.datastores
+        with:
+          bun-version-file: package.json
+      - name: Install the seeder's dependencies
+        if: matrix.part.datastores
+        run: bun install --frozen-lockfile
+      # The recovery drills checkpoint their workspaces into the CI R2 bucket.
+      # After every install, so no install script runs with the access pair in
+      # its environment.
+      - name: Load the CI R2 bucket from 1Password
+        if: matrix.part.datastores
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          AGENTSFLEET_R2_CI_ACCOUNT_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/account-id
+          AGENTSFLEET_R2_CI_BUCKET: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
+          AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
+          AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
+      - name: Measure this half of the kernel lane
+        env:
+          TARGET: ${{ matrix.part.target }}
+        run: make "$TARGET"
+      - name: Show datastore logs when the kernel job fails
+        if: failure() && matrix.part.datastores
+        run: docker compose logs --tail 200 postgres ant bee elk
       - name: Measure matched cold first use after compilation
-        if: github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
+        if: matrix.part.report == 'kernel' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/toolbox-proof"
@@ -281,20 +352,20 @@ jobs:
           [ "${lengths[1]}" -lt "${lengths[0]}" ]
           printf 'NOT_COMPARABLE: amd64 hosted runner versus historical arm64 host\n' > "$proof/historical-comparison.txt"
       - name: Retain toolbox qualification evidence including failures
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
+        if: always() && matrix.part.report == 'kernel' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: toolbox-qualification
           path: ${{ runner.temp }}/toolbox-proof
           if-no-files-found: error
           retention-days: 14
-      - name: Keep the kernel lane's report for the merge
+      - name: Keep this half's report for the merge
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rustd-lcov-kernel
+          name: rustd-lcov-${{ matrix.part.report }}
           path: |
-            rustd/lcov-kernel.info
-            rustd/lcov-kernel.rev
+            rustd/lcov-${{ matrix.part.report }}.info
+            rustd/lcov-${{ matrix.part.report }}.rev
           if-no-files-found: error
           retention-days: 3
 
@@ -325,7 +396,7 @@ jobs:
           path: rustd
           merge-multiple: true
       - name: Grade the line and patch floors over every shard
-        run: make test-coverage-rustd-merge RUSTD_PATCH_BASE="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
+        run: make test-coverage-merge RUSTD_PATCH_BASE="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
       - name: Upload Rust coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

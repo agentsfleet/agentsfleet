@@ -38,7 +38,7 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: cli
       - name: Test agentsfleet (100% coverage floor enforced)
-        run: make test-coverage-cli
+        run: make test-unit-cli
       # Written by the step above; the cli lane already emits lcov.
       - name: Upload cli coverage to Codecov
         if: success()
@@ -61,7 +61,7 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: ui/packages/website
       - name: Test website
-        run: make test-coverage-website
+        run: make test-unit-website
       # Written by the step above; the website lane already emits lcov.
       - name: Upload website coverage to Codecov
         if: success()
@@ -84,7 +84,7 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: ui/packages/app
       - name: Test app
-        run: make test-coverage-app
+        run: make test-unit-app
       # Written by the step above; the app lane already emits lcov.
       - name: Upload app coverage to Codecov
         if: success()
@@ -107,7 +107,7 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: ui/packages/design-system
       - name: Test design-system (97% coverage gate)
-        run: make test-coverage-design-system
+        run: make test-unit-design-system
 
   bundle-size-website:
     runs-on: ubuntu-latest

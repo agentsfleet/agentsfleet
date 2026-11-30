@@ -20,12 +20,12 @@ async fn losing_every_commit_ack_does_not_permanently_stall_later_captures() -> 
     let stop = tokio_util::sync::CancellationToken::new();
     assert!(
         native
-            .capture(snapshot(), None, &stop)
+            .capture(snapshot(), None, &stop, false)
             .await
             .is_err_and(|failure| failure.is_retryable())
     );
     confirm_commit_and_allow_acks(&ledger);
-    let saved = native.capture(snapshot(), None, &stop).await?;
+    let saved = native.capture(snapshot(), None, &stop, false).await?;
     assert_eq!(saved.generation, 2);
     assert_eq!(ledger.lock().unwrap().allocated, 2);
     assert_eq!(ledger.lock().unwrap().head.as_ref(), Some(&saved));
@@ -51,19 +51,22 @@ async fn a_refused_commit_requires_exact_abandonment_before_another_capture() ->
     let stop = tokio_util::sync::CancellationToken::new();
     assert!(
         native
-            .capture(snapshot(), None, &stop)
+            .capture(snapshot(), None, &stop, false)
             .await
             .is_err_and(|failure| failure.is_retryable())
     );
     let exact = refuse_replay(&ledger);
-    let failure = native.capture(snapshot(), None, &stop).await.unwrap_err();
+    let failure = native
+        .capture(snapshot(), None, &stop, false)
+        .await
+        .unwrap_err();
     assert_eq!(
         failure.code(),
         af_core::error_code::INTERNAL_OPERATION_FAILED
     );
     allow_abandonment(&ledger, &exact);
 
-    let saved = native.capture(snapshot(), None, &stop).await?;
+    let saved = native.capture(snapshot(), None, &stop, false).await?;
     let remote = ledger.lock().unwrap();
     assert_eq!(remote.abandonments, [exact.clone(), exact]);
     assert_eq!(remote.allocated, 2);
@@ -167,6 +170,7 @@ impl Ledger {
                 root,
                 manifest_root,
                 folds,
+                ..
             }) => {
                 assert_eq!(folds, Vec::<af_wire::run::FoldRef>::new());
                 assert_eq!(checkpoint, self.pending_ref());
@@ -228,6 +232,7 @@ impl Ledger {
         self.allocated += 1;
         let deadline = clock::after(clock::now(), Duration::from_mins(15));
         let plan = TurnCheckpointPlan {
+            parent: begin.parent.clone(),
             checkpoint_id: CheckpointOperationId(format!(
                 "019f0000-0000-7000-8000-{:012}",
                 self.allocated + 10

@@ -1,7 +1,7 @@
 //! Durable receipts join the fleet history without admitting or executing work.
 
 use af_core::{id::Uuid7, turn::status::RECORDED};
-use afd_api_wire::activity::FleetActivity;
+use afd_api_wire::activity::{FleetActivity, SAVE_REFUSED_FOR_SIZE, SAVE_RESUMED, SaveScope};
 use afd_bus::Handle;
 use futures_util::StreamExt as _;
 use serde::Serialize;
@@ -55,6 +55,16 @@ impl Announcement {
     /// Combines receipt writes owned by the same transaction.
     pub fn append(&mut self, other: Self) {
         self.fleets.extend(other.fleets);
+    }
+
+    /// Tells open tails, after the owning transaction committed on a
+    /// connection the caller holds. Failure preserves reload.
+    pub async fn announce_on(mut self, streams: &Handle) {
+        self.fleets.sort_unstable();
+        self.fleets.dedup();
+        for fleet in self.fleets {
+            announce(streams, &fleet).await;
+        }
     }
 }
 
@@ -136,6 +146,97 @@ pub async fn record_access_on(
         .fetch_all(connection)
         .await?;
     Ok(Announcement { fleets })
+}
+
+/// One save's size, against the ceiling the daemon holds for its scope.
+#[derive(Debug, Clone, Copy)]
+pub struct SaveSize<'a> {
+    /// Which save it was.
+    pub scope: SaveScope,
+    /// The task a task save belongs to.
+    pub task: Option<&'a Uuid7>,
+    /// The unique new bytes the save uploads.
+    pub new_bytes: u64,
+    /// The ceiling for its scope.
+    pub ceiling_bytes: u64,
+}
+
+/// Whether a streak of refused saves is open for `scope` (and `task`) in `fleet`.
+async fn refusal_open(
+    connection: &mut PgConnection,
+    fleet: &Uuid7,
+    scope: SaveScope,
+    task: Option<&Uuid7>,
+) -> Result<bool, sqlx::Error> {
+    let task = task.map_or_else(String::new, ToString::to_string);
+    let latest: Option<bool> = sqlx::query_scalar(crate::view::sql::LATEST_SAVE_NOTICE)
+        .bind(fleet)
+        .bind(EVENT_TYPE_ACTIVITY)
+        .bind(SAVE_REFUSED_FOR_SIZE)
+        .bind(SAVE_RESUMED)
+        .bind(scope.as_str())
+        .bind(task)
+        .fetch_optional(connection)
+        .await?;
+    Ok(latest.unwrap_or(false))
+}
+
+/// Records that a save was refused for its size, once per streak: a refusal
+/// that meets an open streak writes nothing.
+///
+/// # Errors
+/// Returns the database refusal; the caller's transaction must roll back with it.
+pub async fn record_save_refused(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    size: SaveSize<'_>,
+) -> Result<Announcement, sqlx::Error> {
+    if refusal_open(connection, fleet, size.scope, size.task).await? {
+        return Ok(Announcement::default());
+    }
+    let task = size.task.map(ToString::to_string);
+    let announcement = record_on(
+        connection,
+        workspace,
+        fleet,
+        FleetActivity::SaveRefusedForSize {
+            scope: size.scope,
+            new_bytes: size.new_bytes,
+            ceiling_bytes: size.ceiling_bytes,
+            durable_task_id: task.as_deref().map(Into::into),
+            first_refused_at: af_core::clock::now().to_string().into(),
+        },
+    )
+    .await?;
+    Ok(announcement)
+}
+
+/// Records that a save fit again, when a streak of refused ones was open.
+///
+/// # Errors
+/// Returns the database refusal; the caller's transaction must roll back with it.
+pub async fn record_save_resumed(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    scope: SaveScope,
+    task: Option<&Uuid7>,
+) -> Result<Announcement, sqlx::Error> {
+    if !refusal_open(connection, fleet, scope, task).await? {
+        return Ok(Announcement::default());
+    }
+    let task = task.map(ToString::to_string);
+    record_on(
+        connection,
+        workspace,
+        fleet,
+        FleetActivity::SaveResumed {
+            scope,
+            durable_task_id: task.as_deref().map(Into::into),
+        },
+    )
+    .await
 }
 
 /// Tells `workspace`'s open walls, after the commit that changed it, that its set of

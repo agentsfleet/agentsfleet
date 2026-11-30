@@ -162,6 +162,13 @@ pub(super) const INTEGRATION: &[Problem] = &[
         ),
     },
     Problem {
+        code: error_code::MODELS_CURSOR,
+        status: 400,
+        title: "Invalid list cursor",
+        hint: "Restart this list with the same person, filters and page size.",
+        user_message: Some("Reload this list to continue."),
+    },
+    Problem {
         code: error_code::GH_RECONNECT_REQUIRED,
         status: 409,
         title: "GitHub App reconnect required",

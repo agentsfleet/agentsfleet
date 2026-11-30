@@ -17,6 +17,10 @@ pub(super) struct Claim<'a> {
     pub(super) runner: &'a Uuid7,
     pub(super) run: &'a Uuid7,
     pub(super) fence: u64,
+    /// The call's one-based number within its run.
+    pub(super) call_number: u64,
+    /// The call as every run of the turn asks it ([`crate::run::effect::asked`]).
+    pub(super) call: String,
 }
 
 impl Claim<'_> {
@@ -25,7 +29,7 @@ impl Claim<'_> {
         runs: &Runs,
         dispatch: Option<(VendorName, &'static str)>,
         deadline: tokio::time::Instant,
-    ) -> Result<Uuid7> {
+    ) -> Result<LiveRun> {
         tokio::time::timeout_at(deadline, self.commit(runs, dispatch))
             .await
             .map_err(reservation)?
@@ -35,7 +39,7 @@ impl Claim<'_> {
         &self,
         runs: &Runs,
         dispatch: Option<(VendorName, &'static str)>,
-    ) -> Result<Uuid7> {
+    ) -> Result<LiveRun> {
         let mut connection = runs.pool().acquire().await.map_err(reservation)?;
         let mut tx = connection.begin().await.map_err(reservation)?;
         let (status, policy): (String, String) = sqlx::query_as(include_str!("sql/policy.sql"))
@@ -62,8 +66,10 @@ impl Claim<'_> {
         if let Some((vendor, operation)) = dispatch {
             sqlx::query(include_str!("sql/reserve.sql"))
                 .bind(self.run)
+                .bind(self.number())
                 .bind(vendor.name())
                 .bind(operation)
+                .bind(self.key(&owner.turn_id, operation))
                 .execute(&mut *tx)
                 .await
                 .map_err(reservation)?;
@@ -79,7 +85,7 @@ impl Claim<'_> {
             committed.notify_one();
             std::future::pending::<()>().await;
         }
-        Ok(owner.fleet_id)
+        Ok(owner)
     }
 
     async fn live(&self, connection: &mut PgConnection) -> Result<LiveRun> {

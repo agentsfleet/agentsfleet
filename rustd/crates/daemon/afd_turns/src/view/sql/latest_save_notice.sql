@@ -1,0 +1,13 @@
+-- The newest size notice of one scope (and, for a task save, one task) in a
+-- fleet's history: a refusal means a streak of refused saves is still open.
+--
+-- $1 fleet · $2 history-only type · $3 refusal kind · $4 resumed kind · $5 scope · $6 task, or ''
+SELECT request_json ->> 'kind' = $3 AS refused
+  FROM thread.turns
+ WHERE thread_id = $1
+   AND kind = $2
+   AND request_json ->> 'kind' IN ($3, $4)
+   AND request_json ->> 'scope' = $5
+   AND COALESCE(request_json ->> 'durable_task_id', '') = $6
+ ORDER BY created_at DESC, id DESC
+ LIMIT 1

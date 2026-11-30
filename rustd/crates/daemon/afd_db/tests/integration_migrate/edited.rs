@@ -32,7 +32,6 @@ static EDITED: LazyLock<[Migration; 2]> = LazyLock::new(|| {
 });
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_migrate_refuses_edited_slot() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;

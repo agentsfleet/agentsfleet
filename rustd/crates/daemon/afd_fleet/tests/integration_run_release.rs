@@ -3,7 +3,7 @@
 //! and nothing is billed for it. A release that names another runner, another
 //! fence or a run already settled changes nothing.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -41,7 +41,6 @@ async fn state(held: &Held) -> (Option<String>, bool) {
 // run's row, so the reassignment counts it, or leaves the thread held; why_new=Greptile P1
 // on PR #855; seam=the release statement over live Postgres, then the production selection.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_unsent_run_is_released_and_its_turn_assigned_again() {
     let held = held().await;
     let released = held
@@ -71,7 +70,6 @@ async fn an_unsent_run_is_released_and_its_turn_assigned_again() {
 // statement drops the runner, fence or status guard; why_new=the release is new;
 // seam=the release statement over live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_release_off_its_fence_or_runner_or_after_settlement_changes_nothing() {
     let held = held().await;
     let fence = held.fence.as_u64();

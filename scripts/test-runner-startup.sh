@@ -6,21 +6,27 @@
 # a healthy service with the release key is proved by deployment acceptance.
 set -euo pipefail
 
-readonly CONTROLLERS=(cpu io memory pids)
+# The controllers a run's limits are written through, which startup enables
+# and refuses a host without.
+readonly CONTROLLERS=(cpu memory)
+# Controllers a host's kernel may offer this unit (its accounting settings
+# make them available) that no run's limits are written through, so the unit
+# delegates neither: a host without one of them still starts.
+readonly UNASKED=(io pids)
 readonly POLL_SECONDS=0.1
 readonly POLL_COUNT=300
 
 prepare() {
   local work="$1" root="$2" mode="$3" controller commands=()
-  for controller in "${CONTROLLERS[@]}"; do
+  for controller in "${CONTROLLERS[@]}" "${UNASKED[@]}"; do
     commands+=("-$controller")
   done
   printf '%s ' "${commands[@]}" > "$root/cgroup.subtree_control"
   case "$mode" in
-    enabled) printf '+cpu +io +memory +pids' > "$root/cgroup.subtree_control" ;;
-    partial) printf '+memory +pids' > "$root/cgroup.subtree_control" ;;
+    enabled) printf '+cpu +memory' > "$root/cgroup.subtree_control" ;;
+    partial) printf '+memory' > "$root/cgroup.subtree_control" ;;
     missing-*)
-      for controller in "${CONTROLLERS[@]}"; do
+      for controller in "${CONTROLLERS[@]}" "${UNASKED[@]}"; do
         if [ "$controller" != "${mode#missing-}" ]; then
           printf '+%s' "$controller" > "$root/cgroup.subtree_control"
         fi
@@ -201,26 +207,28 @@ run_case() {
   systemctl reset-failed "$UNIT"
 }
 
-for choice in default bubblewrap; do
+for choice in default firecracker; do
   for mode in disabled enabled partial restart; do
     run_case "$mode" "$choice" 'release_unstaged'
   done
   for controller in "${CONTROLLERS[@]}"; do
     run_case "missing-$controller" "$choice" "$controller is unavailable"
   done
+  for controller in "${UNASKED[@]}"; do
+    run_case "missing-$controller" "$choice" 'release_unstaged'
+  done
   run_case populated "$choice" 'Device or resource busy'
   run_case readonly "$choice" 'Read-only file system' "ReadOnlyPaths=$ROOT/cgroup.subtree_control"
   run_case wrong-subgroup "$choice" 'delegated_cgroup is unavailable'
-  run_case no-bubblewrap "$choice" 'bubblewrap is unavailable' 'InaccessiblePaths=/usr/bin/bwrap'
-  run_case no-landlock "$choice" 'landlock is unavailable' 'InaccessiblePaths=/sys/kernel/security/lsm'
-  run_case no-seccomp "$choice" 'seccomp is unavailable' 'InaccessiblePaths=/proc/sys/kernel/seccomp/actions_avail'
+  run_case no-kvm "$choice" 'this host cannot run a microVM: kvm is' 'InaccessiblePaths=/dev/kvm'
   run_case no-erofs "$choice" 'erofs is unavailable' 'InaccessiblePaths=/proc/filesystems'
 done
-run_case invalid-engine firecracker "invalid value 'firecracker'" '' 2
+# A retired engine's name is refused, never mapped onto Firecracker.
+run_case invalid-engine bubblewrap "invalid value 'bubblewrap'" '' 2
 if [ -n "${LLVM_PROFILE_FILE:-}" ]; then
   profiles=("$WORK"/*.profraw)
   [ -s "${profiles[0]}" ] || { echo 'startup coverage produced no profiles' >&2; exit 1; }
   cp "${profiles[@]}" "$(dirname "$LLVM_PROFILE_FILE")/"
   echo "Runner startup coverage: ${#profiles[@]} profiles collected"
 fi
-echo 'Runner systemd startup: 31 cases passed; 0 skipped'
+echo 'Runner systemd startup: 27 cases passed; 0 skipped'

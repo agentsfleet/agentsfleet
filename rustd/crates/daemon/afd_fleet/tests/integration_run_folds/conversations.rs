@@ -29,7 +29,6 @@ const MENTION_JSON: &str = r#"{"human_message":"reset my password"}"#;
 /// folds, the mention is left for a run of its own, and the report settles
 /// and answers only what the run read.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_another_conversation_is_neither_assigned_nor_in_the_way() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -79,7 +78,6 @@ const STRANGER: &str = "USTRANGERONE";
 /// person sent, so the fold stops at it, and a mention in another thread is
 /// neither assigned nor in the way.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_slack_thread_run_folds_its_threads_linked_people_only() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;

@@ -19,7 +19,6 @@ const UNHELD_RUN: &str = "0195b4ba-8d3a-7fff-8abc-ffffffffffff";
 
 /// A valid batch publishes; malformed and unowned activity have no effect.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_activity_publish() {
     let mut supervisor = Supervisor::new();
     let mut tailed = Tailed::open(&mut supervisor).await;
@@ -48,7 +47,6 @@ async fn test_activity_publish() {
 
 /// A rendering failure drops that frame while a later valid frame still publishes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_activity_drops_a_frame_it_cannot_render() {
     let mut supervisor = Supervisor::new();
     let mut tailed = Tailed::open(&mut supervisor).await;
@@ -82,7 +80,6 @@ async fn test_activity_drops_a_frame_it_cannot_render() {
 
 /// An unowned frame cannot publish, and the same connection still serves its real run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_unowned_native_activity_frame_reaches_no_tail() {
     let mut supervisor = Supervisor::new();
     let mut tailed = Tailed::open(&mut supervisor).await;
@@ -123,7 +120,6 @@ const DELTAS: [&str; 3] = ["Deployed ", "to ", "staging."];
 /// A streamed answer's deltas reach the turn's stream in order, and none is
 /// kept: the turn's only item is the tool call the run recorded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn text_deltas_fan_out_and_are_not_stored() {
     let mut supervisor = Supervisor::new();
     let mut tailed = Tailed::open(&mut supervisor).await;

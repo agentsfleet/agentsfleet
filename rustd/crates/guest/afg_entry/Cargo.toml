@@ -1,0 +1,82 @@
+[package]
+name = "afg_entry"
+description = "The in-VM agent binary, `agentsfleet-guest`: a Firecracker microVM's first process, built only into the guest's initramfs and never installed on a host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "agentsfleet-guest"
+path = "src/main.rs"
+
+# One process with one thread and no harness: the inner environment is built
+# only by a process with a single thread, which it then changes for good.
+[[test]]
+name = "inner_environment"
+path = "tests/inner_environment.rs"
+harness = false
+
+[dependencies]
+af_core.workspace = true
+# The tenant leaf's kernel files and the freezer a save's quiesce pause uses.
+af_cgroup.workspace = true
+# What the guest kernel's command line says, and the vsock port and user.
+af_guest_wire.workspace = true
+# The agent every microVM serves, and the seam its inner environment is handed
+# through.
+afg_agent.workspace = true
+# The flags the guest kernel's command line hands `init`.
+clap.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+# The agent's lines go to its error stream, which is the guest's console the
+# runner reads.
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The fork into the agent, the reaping, the power-off that ends the virtual
+# machine, and the kernel's change notification group with the file handles
+# its events carry, which no safe wrapper this workspace links reads. An inner
+# environment's fork, its init's signal wait and descriptor sweep, and the
+# agent's file identity are calls rustix has no wrapper for as well.
+libc.workspace = true
+# `/proc/<pid>/maps`, parsed: the files a tenant process maps shared, which
+# a save reads again since a write through a mapping sends no event. The
+# process status the agent reads before it builds an inner environment.
+procfs-core.workspace = true
+# Loopback, raised over route netlink in the one request it takes.
+netlink-sys.workspace = true
+netlink-packet-core.workspace = true
+netlink-packet-route.workspace = true
+# The mount, ownership and identity calls, and the vsock probe of admission;
+# the namespace, mount and identity calls an inner environment is built and
+# entered with.
+rustix = { workspace = true, features = ["net"] }
+# The hosts file an inner environment is given next, staged under a name no
+# other file has.
+tempfile.workspace = true
+# The agent listens on vsock.
+tokio-vsock.workspace = true
+
+[dev-dependencies]
+# The log capture a test reads an event's fields back through.
+af_core = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The workspace handle a save's walk reads through, as the guest agent opens
+# one.
+cap-std.workspace = true
+# Random changes to a workspace on a real kernel, over which a walk of what
+# the watch reports is proved equal to a walk of every entry.
+proptest.workspace = true

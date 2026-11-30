@@ -50,7 +50,6 @@ async fn stored(fixture: &Fixture) -> Stored {
 // view stops reading them; seam=the heartbeat statement and the operator router
 // over live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_beats_host_facts_reach_the_operator_runner_view() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -89,7 +88,6 @@ async fn a_beats_host_facts_reach_the_operator_runner_view() {
 // logged; fails_when=the beat stores facts its bounds refuse, or drops them
 // silently; seam=the heartbeat's proof and statement over live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn facts_past_their_bounds_keep_the_last_facts_and_the_beat_lands() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

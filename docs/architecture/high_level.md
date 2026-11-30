@@ -8,7 +8,8 @@ executable: false
 
 # How `agentsfleet` fits together
 
-> Parent: [`README.md`](./README.md) · User-facing: [docs.agentsfleet.net/concepts](https://docs.agentsfleet.net/concepts) states the same model for a user.
+Read this when you need the whole system in one picture, or the rules every other page assumes.
+The [index](./README.md#pages) names the page that owns each topic, and [docs.agentsfleet.net/concepts](https://docs.agentsfleet.net/concepts) states the same model for a user.
 
 ## What it is
 
@@ -23,12 +24,10 @@ The browser app and the `agentsfleet` command line talk only to `agentsfleetd`.
 | Question | Answer |
 |---|---|
 | What holds durable facts? | Postgres, every one of them |
-| What carries live signals? | Core NATS, three nodes in one region, storing nothing |
+| What carries live signals? | Core NATS, a cluster in one region, storing nothing ([deployment](datastore_scaling.md#deployment)) |
 | What wakes a fleet? | A person's message, a schedule, a webhook, a GitHub App event or a Slack mention |
 | How many runs can a fleet have at once? | One |
 | What can a fleet touch? | The published tools, plus access a person approved |
-
-The [product thesis](../product/thesis.md) says who it is for and what it deliberately does not do.
 
 ## Why it exists
 
@@ -46,7 +45,7 @@ So the runtime keeps a small typed core for safety and durability, and leaves be
              v
  +-----------------------+   signals, at most once   +---------------------------+
  | agentsfleetd replicas |<------------------------->| core NATS                 |
- | API, runs, reports    |                           | 3 nodes in prod, 1 region |
+ | API, runs, reports    |                           | a cluster, one region     |
  |                       |                           +---------------------------+
  |                       |
  |                       |   facts, in transactions  +---------------------------+
@@ -62,7 +61,7 @@ So the runtime keeps a small typed core for safety and durability, and leaves be
 ```
 
 Threads, turns, runs, items, outbound deliveries and usage are all Postgres rows.
-Core NATS carries seven kinds of signal: thread wakes, thread items, runner commands, delivery wakes, member changes, fleet-list changes and bus gaps.
+Core NATS carries only signals; [datastore scaling](datastore_scaling.md#when-a-signal-is-lost) lists each subject and what its loss costs.
 Runners never reach either store; each runner host holds one stream to a replica, and work is pushed down it.
 
 ### The design rules
@@ -75,35 +74,18 @@ Runners never reach either store; each runner host holds one stream to a replica
 - **Approvals are rows.** A question or an access request raises a card; the turn waits, and an answer resumes it.
 - **Context fits the model.** Near the model's window, compaction summarizes older history and keeps the prompt, pinned memory and tools.
 
-### Where each topic lives
-
-| Topic | Owner |
-|---|---|
-| What a fleet is, from a person's side | [User flow](user_flow.md) |
-| One event from intake to report | [Data flow](data_flow.md) |
-| Postgres and NATS roles | [Datastore scaling](datastore_scaling.md) |
-| Turns, runs and actors | [Thread model](thread_model.md) |
-| Triggers, GitHub and Slack | [Connectors](connectors.md) |
-| Tools, questions and access cards | [Capabilities](capabilities.md) |
-| Pinned and semantic memory | [Memory](memory.md) |
-| Compaction | [Context lifecycle](context_lifecycle.md) |
-| Model calls and credentials on the runner | [Runner runtime](runner_execution.md) |
-| Money and model keys | [Billing](billing.md) and [models](models.md) |
-| Browser app | [Web app](web_app.md) |
-| Wire shapes | [API resources](api_resources.md) |
-
 ## Limits
 
-- A lost signal never loses work, because the turn stays queued in Postgres.
-- A detected bus gap starts a recovery pass; a silently lost wake waits for the next wake or a freed runner, because no timer polls.
-- A browser viewer that misses frames gets `catching_up` and reloads from `thread.turns`.
-- A message or a pinned memory entry grants nothing; only an approved grant adds access.
-- A fleet acts only with credentials a person approved; a GitHub grant bounds its repositories and its write reach.
-- Memory recall is a case-insensitive substring match, with no index or embeddings; the model judges relevance.
-- A dead run holder blocks its fleet until the run expires; then assignment runs again.
+Each limit has one owner page:
+
+- Signal loss, bus gaps and the lost wake are in [datastore scaling](datastore_scaling.md#when-a-signal-is-lost).
+- A viewer that misses frames is in [watching a fleet](data_flow.md#watching-a-fleet), and a dead run holder is in [data flow's limits](data_flow.md#limits).
+- Access that a message or pinned memory cannot grant is in [user flow](user_flow.md#access).
+- Memory recall, a case-insensitive substring match with no embeddings, is in [memory](memory.md#the-four-tools).
 
 ## Related
 
-- [Product thesis](../product/thesis.md): who `agentsfleet` is for and why.
+- [Product thesis](../product/thesis.md): who `agentsfleet` is for, why it exists and what it deliberately does not do.
 - [Fixture fleets](../../tests/fixtures/fleets/README.md): eight example fleets, one per product path.
 - [Data flow](data_flow.md): follows one turn through the stores.
+- [Architecture index](README.md#pages): which page owns each topic.

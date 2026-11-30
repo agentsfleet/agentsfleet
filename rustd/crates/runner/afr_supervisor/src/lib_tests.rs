@@ -1,17 +1,17 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures fail loudly")]
 
+use std::time::Duration;
+
+use af_wire::runner::Kvm;
+use afr_engine::HostProbe;
+use tokio_util::sync::CancellationToken;
+
 use super::run;
 use crate::test_support::{Behaviour, FakeAgent, FakeEngine, bounded};
-use afr_sandbox::{HostProbe, Kvm};
-use std::time::Duration;
-use tokio_util::sync::CancellationToken;
 
 fn probe() -> HostProbe {
     HostProbe {
-        landlock: true,
-        seccomp: true,
         cgroup_controllers: vec!["cpu".to_owned()],
-        bubblewrap: true,
         kvm: Kvm::Absent,
         toolbox_filesystem: true,
         workspace_direct_io: None,

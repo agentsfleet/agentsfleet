@@ -10,11 +10,11 @@ use std::borrow::Cow;
 use af_core::error_code::INTERNAL_DB_QUERY;
 use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use af_wire::runner::{CapabilityReport, HeartbeatRequest, HeldFleets, NetworkPolicy, SandboxTier};
+use af_wire::runner::{HeartbeatRequest, NetworkPolicy, ParkedFleets, SandboxTier};
 use afd_db::config::DbRole;
 use afd_db::test_util::mint_id;
-use afd_runner::heartbeat::holds::prove;
-use afd_runner::reconcile::REASON_LANDLOCK_UNAVAILABLE;
+use afd_runner::heartbeat::parked::prove;
+use afd_runner::reconcile::REASON_NO_CAPABILITY_REPORT;
 use afd_runner::{Beat, NO_REPORT};
 use jiff::Timestamp;
 
@@ -23,77 +23,83 @@ use super::requests::{ONE_BEAT, capable, enrolment};
 use super::support::Fixtures;
 use crate::rows::Row;
 
-/// What a hold reconcile that did not land is logged under.
-const HOLDS_RECONCILE_FAILED: &str = "runner_holds_reconcile_failed";
+/// What a park reconcile that did not land is logged under.
+const PARKS_RECONCILE_FAILED: &str = "runner_parks_reconcile_failed";
 
 /// Moves the table the release read joins out of its way, in a database of
 /// the test's own; the beat's other statements never read it.
 const MOVE_FLEETS: &str = "ALTER TABLE fleet.fleets RENAME TO fleets_moved";
 
-/// `runner` beats once at `now`, listing `fleet` as held.
-async fn beats_holding(fixtures: &Fixtures, runner: &Uuid7, fleet: &str, now: Timestamp) -> Beat {
+/// `runner` beats once at `now`, listing `fleet` as parked.
+async fn beats_parking(fixtures: &Fixtures, runner: &Uuid7, fleet: &str, now: Timestamp) -> Beat {
     let request = HeartbeatRequest {
-        holds: HeldFleets(vec![Cow::Borrowed(fleet)]),
+        parked: ParkedFleets(vec![Cow::Borrowed(fleet)]),
         ..NO_REPORT
     };
-    let held = prove(request.holds.clone());
+    let parked = prove(request.parked.clone());
     fixtures
         .runners()
-        .heartbeat(runner, &request, held.as_ref(), now)
+        .heartbeat(runner, &request, parked.as_ref(), now)
         .await
         .expect("a release read that fails does not fail the beat")
 }
 
-/// A host that loses a mechanism is degraded on the next beat, and named.
+/// A host whose stored report no longer reads as one has proved nothing: the
+/// next beat that carries no report degrades the row, and names why.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
-async fn test_a_lost_guarantee_degrades_the_row_on_the_next_beat() {
+async fn test_a_stored_report_that_no_longer_reads_degrades_the_row_on_the_next_beat() {
     let fixtures = Fixtures::create().await;
-    let request = enrolment(SandboxTier::LandlockFull, NetworkPolicy::AllowAll, 1);
     let enrolled = fixtures
         .runners()
         .register(
-            &request,
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
         .await
         .expect("enrolment must succeed");
     let runner = enrolled.runner_id.clone();
-
-    for (offset, report) in [
-        (ONE_BEAT, capable()),
-        (
-            ONE_BEAT * 2,
-            CapabilityReport {
-                durable_tasks_v1: false,
-                build_id: None,
-                landlock: false,
-                ..capable()
+    let reported = fixtures
+        .runners()
+        .heartbeat(
+            &runner,
+            &HeartbeatRequest {
+                capability_report: Some(capable()),
+                ..NO_REPORT
             },
-        ),
-    ] {
-        fixtures
-            .runners()
-            .heartbeat(
-                &enrolled.runner_id,
-                &HeartbeatRequest {
-                    capability_report: Some(report),
-                    selftest: None,
-                    holds: HeldFleets::default(),
-                    closing: false,
-                    host: af_wire::runner::HostFacts::default(),
-                },
-                None,
-                fixtures.after(offset),
-            )
-            .await
-            .expect("the capability transition must land");
-    }
+            None,
+            fixtures.after(ONE_BEAT),
+        )
+        .await
+        .expect("the first report lands");
+    assert_eq!(reported.verdict, Verdict::Healthy, "a reported host");
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query("UPDATE runner.runners SET capability_report = '{}'::jsonb WHERE id = $1")
+        .bind(&runner)
+        .execute(&mut *connection)
+        .await
+        .expect("the unreadable report fixture lands");
+    drop(connection);
+
+    let answered = fixtures
+        .runners()
+        .heartbeat(&runner, &NO_REPORT, None, fixtures.after(ONE_BEAT * 2))
+        .await
+        .expect("a beat over an unreadable report still answers");
 
     assert_eq!(
+        answered.verdict,
+        Verdict::Degraded {
+            reason: REASON_NO_CAPABILITY_REPORT
+        }
+    );
+    assert_eq!(
         fixtures.text(Row::Runner(&runner), "degraded_reason").await,
-        Some(REASON_LANDLOCK_UNAVAILABLE.to_owned()),
+        Some("no capability report".to_owned()),
         "the reason is on the row an operator inspects"
     );
     fixtures.cleanup().await;
@@ -101,13 +107,12 @@ async fn test_a_lost_guarantee_degrades_the_row_on_the_next_beat() {
 
 /// A stored report repairs a stale verdict without needing a fresh report.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_stored_report_repairs_a_stale_verdict() {
     let fixtures = Fixtures::create().await;
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::LandlockFull, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
@@ -154,13 +159,12 @@ async fn test_a_stored_report_repairs_a_stale_verdict() {
 
 /// A token that authenticated against a row since reaped fails closed.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_vanished_runner_is_its_own_failure() {
     let fixtures = Fixtures::create().await;
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
@@ -190,17 +194,16 @@ async fn test_a_vanished_runner_is_its_own_failure() {
 }
 
 /// A release read that fails answers no release, and says why: the runner
-/// keeps its holds one beat longer while the beat itself lands. The same
+/// keeps its parks one beat longer while the beat itself lands. The same
 /// listed fleet, which no thread of this runner's holds, is answered back for
 /// release while the read works, so the empty answer is the failure's.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_release_read_that_fails_releases_nothing_and_warns() {
     let fixtures = Fixtures::create_isolated().await;
     let enrolled = fixtures
         .runners()
         .register(
-            &enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1),
+            &enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1),
             "fixture:platform-operator",
             fixtures.enrolled_at(),
         )
@@ -208,27 +211,27 @@ async fn test_a_release_read_that_fails_releases_nothing_and_warns() {
         .expect("enrolment must succeed");
     let runner = &enrolled.runner_id;
     let fleet = mint_id();
-    let working = beats_holding(&fixtures, runner, fleet.as_str(), fixtures.after(ONE_BEAT)).await;
+    let working = beats_parking(&fixtures, runner, fleet.as_str(), fixtures.after(ONE_BEAT)).await;
     // Renaming a table is the owner's right; the beat under test keeps the
     // api pool.
     move_fleets(&fixtures).await;
 
     let log = Capture::install();
-    let failed = beats_holding(
+    let failed = beats_parking(
         &fixtures,
         runner,
         fleet.as_str(),
         fixtures.after(ONE_BEAT * 2),
     )
     .await;
-    let warned = log.only(HOLDS_RECONCILE_FAILED).fields;
+    let warned = log.only(PARKS_RECONCILE_FAILED).fields;
     drop(log);
 
-    assert_eq!(working.release_holds, [fleet], "the read works first");
+    assert_eq!(working.release_parked, [fleet], "the read works first");
     assert!(
-        failed.release_holds.is_empty(),
+        failed.release_parked.is_empty(),
         "{:?}",
-        failed.release_holds
+        failed.release_parked
     );
     assert_eq!(
         warned.get("error_code").map(String::as_str),

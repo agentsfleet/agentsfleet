@@ -53,7 +53,6 @@ async fn refused(case: &Case, report: DurableTaskReport) -> Option<String> {
 // seam=the production report preparation over live Postgres, two tasks bound and
 // the run executing the first.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_report_naming_a_sibling_durable_task_is_refused_as_stale() {
     exercise(async |case| {
         let bindings = case
@@ -95,7 +94,6 @@ async fn a_report_naming_a_sibling_durable_task_is_refused_as_stale() {
 // why_new=the generation arm of execution ownership had no case; seam=the
 // production report preparation over live Postgres, the task paused under the run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_report_on_the_generation_after_a_pause_is_refused_as_stale() {
     exercise(async |case| {
         let bindings = case

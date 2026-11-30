@@ -1,20 +1,20 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-11-25
+verified: 2026-11-27
 product_version: 0.90.0
 executable: false
 ---
 
 # Architecture index
 
+Read this when you have a question about how `agentsfleet` is built and need the one page that answers it.
+Each page owns one topic, and every other page links to it. Find your question below, open that one section, and stop there.
+
 > [!TIP]
 > **Using `agentsfleet`?** Start at **[docs.agentsfleet.net](https://docs.agentsfleet.net)** for login, your first fleet and runner installation. This folder explains the implementation for contributors.
 
-This folder explains how `agentsfleet` is built. Each page owns one topic, and every other page links to it.
-Find your question below, open that one section, and stop there.
-
-Why the product exists, and for whom, is in the [product thesis](../product/thesis.md).
+The [product thesis](../product/thesis.md) says why the product exists, and for whom.
 Reviews and evaluations live under `docs/reviews/` and define no architecture.
 
 ## Question index
@@ -24,7 +24,6 @@ Each row answers one question, and no two rows share a section.
 | Question | Section |
 |---|---|
 | How do the pieces fit together? | [high_level.md#the-pieces](./high_level.md#the-pieces) |
-| Which page owns a topic? | [high_level.md#where-each-topic-lives](./high_level.md#where-each-topic-lives) |
 | What is a fleet made of? | [user_flow.md#what-a-fleet-is-made-of](./user_flow.md#what-a-fleet-is-made-of) |
 | How does a first message create a fleet? | [user_flow.md#starting-a-fleet](./user_flow.md#starting-a-fleet) |
 | How does a fleet get a secret or GitHub access? | [user_flow.md#access](./user_flow.md#access) |
@@ -42,6 +41,7 @@ Each row answers one question, and no two rows share a section.
 | Which tools can a run call? | [runner_execution.md#tool-catalog](./runner_execution.md#tool-catalog) |
 | Which files does a sandbox see? | [runner_execution.md#sandbox-filesystem](./runner_execution.md#sandbox-filesystem) |
 | What can a sandbox reach on the network? | [runner_execution.md#network-egress](./runner_execution.md#network-egress) |
+| Which engine builds a sandbox, and what walls one microVM off from another? | [runner_execution.md#sandbox-engines](./runner_execution.md#sandbox-engines) |
 | Which memory reaches the model? | [memory.md#what-reaches-the-model](./memory.md#what-reaches-the-model) |
 | How does a long conversation stay inside the model's window? | [context_lifecycle.md#deciding-to-compact](./context_lifecycle.md#deciding-to-compact) |
 | How does a fleet keep one objective across runs? | [durable_tasks.md#how-a-task-starts](./durable_tasks.md#how-a-task-starts) |
@@ -81,7 +81,7 @@ Each row answers one question, and no two rows share a section.
 
 | Page | Owns |
 |---|---|
-| [`high_level.md`](./high_level.md) | The pieces, the design rules and where each topic lives |
+| [`high_level.md`](./high_level.md) | The pieces and the design rules |
 | [`user_flow.md`](./user_flow.md) | What a fleet is, how it starts, what it may access and what wakes it |
 | [`data_flow.md`](./data_flow.md) | A message's path from intake to answer, schedules and the live view |
 | [`run_flow.md`](./run_flow.md) | One pull request review, end to end |
@@ -96,7 +96,7 @@ Each row answers one question, and no two rows share a section.
 | [`api_resources.md`](./api_resources.md) | Fleet routes, access and run verbs |
 | [`runner_fleet.md`](./runner_fleet.md) | Registering runners, their state, placement and recovery |
 | [`runner_protocol.md`](./runner_protocol.md) | The runner stream, leases and refusals |
-| [`runner_execution.md`](./runner_execution.md) | The runner runtime, tools, sandbox and egress |
+| [`runner_execution.md`](./runner_execution.md) | The runner runtime, tools, sandbox engines and egress |
 | [`checkpoints.md`](./checkpoints.md) | Saving and restoring a run |
 | [`thread_model.md`](./thread_model.md) | The thread tables |
 | [`postgres_schemas.md`](./postgres_schemas.md) | Schemas, rules and deletion |
@@ -121,6 +121,7 @@ Each row is a one-line pointer; the linked section owns the definition.
 |---|---|
 | **`agentsfleetd`** | The daemon (`rustd/crates/daemon/main`): it serves the API, owns Postgres and its NATS connection, and hands work to runners. [(more)](./runner_fleet.md#why-it-exists) |
 | **`agentsfleet-runner`** | The host binary (`rustd/crates/runner/main`) that runs each run with its admitted tools. [(more)](./runner_execution.md#process-model) |
+| **`agentsfleet-guest`** | The guest agent (`rustd/crates/guest/afg_entry`): each microVM's first process, serving its run's processes and files to the runner over vsock; built only into the guest's initramfs. [(more)](./runner_execution.md#inside-a-microvm) |
 | **Tenant** (`identity.tenants`) | The paying account; it owns workspaces and one wallet. [(more)](../AUTH.md#signup-what-usercreated-writes) |
 | **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and connector installs belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
@@ -133,7 +134,8 @@ Each row is a one-line pointer; the linked section owns the definition.
 | **Delivery** (`thread.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
 | **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-turns-ledger-is-the-queue) |
 | **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
-| **Sandbox** (`afr_sandbox`) | The confined Linux environment where one run's tool calls run. [(more)](./runner_execution.md#sandbox-engines) |
+| **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
+| **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |
 | **Egress guard** (`af_egress`) | The supervisor's outbound check, which also puts secrets in at send time. [(more)](./runner_execution.md#credentials) |
 | **Grant** (`connector.integration_grants`) | One fleet's approved credential: a workspace secret or an integration. [(more)](./user_flow.md#access) |
 | **Trigger** (`fleet.triggers`) | A row that lets a webhook, a GitHub App event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |

@@ -5,7 +5,6 @@ use af_core::id::Uuid7;
 use afd_admin::CreateModel;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn failed_price_writes_roll_back_identity_and_generation_then_retry_heals() {
     let lane = Lane::create().await;
     let model = lane.file_model().await;
@@ -43,7 +42,6 @@ async fn failed_price_writes_roll_back_identity_and_generation_then_retry_heals(
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_complete_replacement_prunes_tiers_and_keeps_the_retained_price_id() {
     let lane = Lane::create().await;
     let model = lane.file_model().await;
@@ -78,7 +76,6 @@ const CLOSED_RANGE: jiff::SignedDuration = jiff::SignedDuration::from_secs(86_40
 /// a closed range, unknown cache-write rates and a second tier. A column
 /// misnamed on either side fails here instead of reading back as NULL.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn every_price_column_round_trips_through_the_typed_reads_and_writes() {
     let lane = Lane::create().await;
     let model = lane.file_model().await;
@@ -103,7 +100,6 @@ async fn every_price_column_round_trips_through_the_typed_reads_and_writes() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn simultaneous_identical_creates_commit_one_model_and_one_generation() {
     let lane = Lane::create().await;
     let before = version(&lane).await;

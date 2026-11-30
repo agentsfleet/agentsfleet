@@ -29,7 +29,6 @@ const ACCOUNT_NAME: &str = "john-account";
 /// An invite, its acceptance and a removal are each logged once, and no record
 /// carries an address or a person's name: ids are what an operator joins on.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_log_each_team_change_once_naming_nobody() {
     let fixture = Fixture::create().await;
     let capture = Capture::install();
@@ -67,7 +66,6 @@ async fn should_log_each_team_change_once_naming_nobody() {
 /// An inviter who never gave a name is named by their address, and the
 /// account, whose owner has no name either, by its own name.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_name_a_nameless_inviter_by_address_and_the_account_by_its_name() {
     let john = Account::minted("John")
         .nameless()

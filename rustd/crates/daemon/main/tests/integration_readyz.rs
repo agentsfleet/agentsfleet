@@ -1,7 +1,7 @@
 //! `/readyz` goes red for a dependency, `/healthz` never does.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`, which supplies `TEST_DATABASE_URL` and
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`, which supplies `TEST_DATABASE_URL` and
 //! [`afd_bus::test_util::LANE_URL_ENV`].
 //!
 //! # "Stopped Postgres", without stopping Postgres
@@ -77,7 +77,6 @@ fn namespace() -> String {
 
 /// A dependency goes away, readiness follows, liveness does not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_readyz_dependency_probe() {
     let (database, queue) = connected().await;
 
@@ -115,7 +114,6 @@ async fn test_readyz_dependency_probe() {
 
 /// A bus that answers nothing leaves the instance ready.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn readyz_stays_ready_through_a_bus_outage() {
     let (database, _bus) = connected().await;
     let seeds = afd_bus::test_util::lane_seeds().expect("the lane exports its seeds");
@@ -162,7 +160,6 @@ async fn readyz_stays_ready_through_a_bus_outage() {
 /// and it restarts the instance over someone else's outage. The bound is the
 /// difference between reporting a dependency outage and becoming one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_readyz_answers_within_its_deadline() {
     let (database, queue) = connected().await;
     database.close().await;

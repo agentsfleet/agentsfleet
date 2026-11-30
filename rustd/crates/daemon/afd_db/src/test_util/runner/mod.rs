@@ -144,7 +144,7 @@ mod tests {
     use super::{INSERT_RUNNER, RunnerPolicy, RunnerSeed};
 
     const POLICY: RunnerPolicy<'static> = RunnerPolicy {
-        sandbox_tier: "dev_none",
+        sandbox_tier: "firecracker",
         network_policy: "deny_all_egress",
     };
 

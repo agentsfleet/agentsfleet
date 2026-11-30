@@ -28,7 +28,3 @@ pub struct Entry<'a> {
     /// [`crate::instant`] reads back.
     pub created_at: &'a str,
 }
-
-/// How many fields an entry carries. One number, so a reader counting them and
-/// a producer writing them cannot disagree.
-pub const ENTRY_FIELD_COUNT: usize = 5;

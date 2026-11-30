@@ -10,8 +10,8 @@
 //! - the same id with a different message is refused, and nothing is admitted,
 //!   rather than answered with the first message's event.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` still compiles and lints this
-//! without a datastore; `make test-integration-rustd` runs it.
+//! Named `integration_*` so `make test-unit` still compiles and lints this
+//! without a datastore; `make test-integration` runs it.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -49,7 +49,6 @@ pub(crate) const CAUSE_PAYLOAD: &str = "payload";
 
 /// The same id on two fleets is two operations, each answering its own fleet.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_operation_ids_are_scoped_to_the_fleet() {
     let first = TurnsLane::open().await;
     let second = TurnsLane::open().await;
@@ -79,7 +78,6 @@ fn spent(lane: &TurnsLane) -> Steer {
 /// A repeat is answered despite a spent deployment ceiling; new work is still
 /// refused.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_replay_bypasses_the_deployment_ceiling() {
     let lane = TurnsLane::open().await;
     let admitted = append_with(&Steer::new(lane.turns()), &lane, Some(OPERATION)).await;
@@ -141,7 +139,6 @@ async fn test_replay_bypasses_the_deployment_ceiling() {
 /// conflict: the capacity refusal the sender would retry must not stand in for
 /// the 409 that tells it to stop.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_drift_under_spent_budget_is_a_conflict() {
     let lane = TurnsLane::open().await;
     append_with(&Steer::new(lane.turns()), &lane, Some(OPERATION)).await;
@@ -163,7 +160,6 @@ async fn test_drift_under_spent_budget_is_a_conflict() {
 /// A row the ledger will not take is the caller's error: neither a capacity
 /// refusal to retry nor a repeat to answer.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_turn_the_ledger_refuses_is_an_error() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -183,7 +179,6 @@ async fn test_a_turn_the_ledger_refuses_is_an_error() {
 
 /// The same id with a changed message is refused and admits nothing.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_payload_drift_is_refused() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -253,7 +248,6 @@ async fn test_payload_drift_is_refused() {
 /// capacity refusal. The insert never ran, so the ledger reported no live run
 /// and the answer waits its turn.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_twin_committed_behind_the_fleet_lock_is_answered_under_a_spent_ceiling() {
     use sqlx::Connection as _;
     let lane = TurnsLane::open().await;

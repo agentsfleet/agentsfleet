@@ -33,7 +33,6 @@ fn configured(case: &Case) -> DurableTasks {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_partially_full_fleet_rolls_back_the_whole_plan_and_retries_after_room_opens() {
     exercise(capacity).await;
 }

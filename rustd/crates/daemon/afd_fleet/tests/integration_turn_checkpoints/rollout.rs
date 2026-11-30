@@ -1,20 +1,17 @@
 //! Disabling restore admission preserves checkpointed heads on ordinary and recovery assignments.
 
 use afd_runner::timing::{RunClock, RunSettings};
-use std::sync::Arc;
 
-use af_crypto::secret::Kek;
 use af_wire::run::TurnWorkspace;
-use afd_fleet::run::{RecoveryScan, turn_checkpoint::TurnCheckpoints};
+use afd_fleet::run::RecoveryScan;
 
 use super::{Case, Checked, publication};
 use crate::support::Fixtures;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn disabled_resume_preserves_the_head_and_fence_until_enabled() -> Checked {
     let mut case = Case::with_fixtures(Fixtures::create_isolated().await).await?;
-    let store = TurnCheckpoints::new(Arc::new(Kek::from_hex(&hex::encode([17_u8; 32]))?));
+    let store = super::turn_store(&case)?;
     let root = publication::root(&case, TurnWorkspace::ApiOnly);
     let saved = publication::publish(&case, &store, &root).await?;
     expire(&case).await?;
@@ -47,7 +44,6 @@ async fn disabled_resume_preserves_the_head_and_fence_until_enabled() -> Checked
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn disabled_resume_keeps_existing_reassignment_for_an_event_without_a_checkpoint() -> Checked
 {
     let mut case = Case::with_fixtures(Fixtures::create_isolated().await).await?;
@@ -58,7 +54,6 @@ async fn disabled_resume_keeps_existing_reassignment_for_an_event_without_a_chec
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_configured_clock_changes_new_grants_and_preserves_existing_deadlines() -> Checked {
     use af_core::clock;
     let mut case = Case::with_fixtures(Fixtures::create_isolated().await).await?;

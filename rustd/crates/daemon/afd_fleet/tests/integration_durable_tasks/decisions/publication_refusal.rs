@@ -16,7 +16,6 @@ use serde_json::json;
 use sqlx::types::Json;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn publication_allocates_once_and_closed_pr_refuses_before_any_ref_mutation() {
     exercise(refusal).await;
 }

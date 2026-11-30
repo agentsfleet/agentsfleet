@@ -23,7 +23,6 @@ const IN_FLIGHT: Duration = Duration::from_millis(800);
 const FAST_RENEW: Duration = Duration::from_millis(50);
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_refused_answer_is_abandoned_once() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -42,7 +41,6 @@ async fn a_refused_answer_is_abandoned_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_unknown_connector_is_abandoned_unaddressable() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -69,7 +67,6 @@ async fn an_unknown_connector_is_abandoned_unaddressable() {
 /// a claim that runs after it never offers it again: no retry (Indy, Nov 21,
 /// 2026).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_failed_delivery_is_marked_failed_and_not_retried() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -98,7 +95,6 @@ async fn a_failed_delivery_is_marked_failed_and_not_retried() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_slow_delivery_renews_its_claim() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -135,7 +131,6 @@ fn lapsed(capture: &Capture, write: &str) -> bool {
 // Current-thread: the capture is per thread, and every task the worker spawns
 // runs on this one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_renewal_that_finds_the_row_taken_ends_the_cycle() {
     let capture = Capture::install();
     let ledger = Ledger::create().await;
@@ -168,7 +163,6 @@ async fn a_renewal_that_finds_the_row_taken_ends_the_cycle() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_lapsed_holder_neither_stamps_nor_marks_failed() {
     let capture = Capture::install();
     let ledger = Ledger::create().await;
@@ -202,7 +196,6 @@ async fn a_lapsed_holder_neither_stamps_nor_marks_failed() {
 /// stamps nothing and announces nothing: abandoning it is the current
 /// holder's call.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_refusal_for_a_row_another_holder_took_is_neither_stamped_nor_announced() {
     let capture = Capture::install();
     let ledger = Ledger::create().await;

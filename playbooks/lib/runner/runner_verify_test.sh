@@ -31,19 +31,38 @@ test_should_fail_when_cpu_controller_is_not_delegated() {
     ok "$name"
   fi
 }
-# The runner's host probe requires io as well, and refuses to start without it.
-test_should_fail_when_io_controller_is_not_delegated() {
-  local name="test_should_fail_when_io_controller_is_not_delegated"
+# The runner's host probe requires memory as well, and refuses to start without it.
+test_should_fail_when_memory_controller_is_not_delegated() {
+  local name="test_should_fail_when_memory_controller_is_not_delegated"
   local output status=0
   output="$(
     run_script \
       ENV=dev \
-      STUB_CGROUP_CONTROLLERS='cpu memory pids' \
+      STUB_CGROUP_CONTROLLERS='cpu io pids' \
       bash "$VERIFY"
   )" || status=$?
   if [ "$status" -eq 0 ]; then
-    bad "$name" "missing io delegation passed"
-  elif [[ "$output" != *"cgroup controller is not delegated: io"* ]]; then
+    bad "$name" "missing memory delegation passed"
+  elif [[ "$output" != *"cgroup controller is not delegated: memory"* ]]; then
+    bad "$name" "$output"
+  else
+    ok "$name"
+  fi
+}
+# The runner enables cpu and memory alone, so a service whose subtree holds
+# neither io nor pids is the healthy one.
+test_should_pass_when_only_cpu_and_memory_are_delegated() {
+  local name="test_should_pass_when_only_cpu_and_memory_are_delegated"
+  local output status=0
+  output="$(
+    run_script \
+      ENV=dev \
+      STUB_CGROUP_CONTROLLERS='cpu memory' \
+      bash "$VERIFY"
+  )" || status=$?
+  if [ "$status" -ne 0 ]; then
+    bad "$name" "$output"
+  elif [[ "$output" == *"cgroup controller is not delegated"* ]]; then
     bad "$name" "$output"
   else
     ok "$name"
@@ -173,7 +192,8 @@ test_should_fail_when_installed_stream_files_are_not_ready() {
 
 test_should_fail_when_installed_stream_files_are_not_ready
 test_should_fail_when_cpu_controller_is_not_delegated
-test_should_fail_when_io_controller_is_not_delegated
+test_should_fail_when_memory_controller_is_not_delegated
+test_should_pass_when_only_cpu_and_memory_are_delegated
 test_should_fail_when_ipv4_forwarding_is_off
 test_should_fail_verification_when_service_check_fails
 test_should_fail_verification_when_service_is_not_enabled

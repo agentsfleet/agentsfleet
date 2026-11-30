@@ -91,7 +91,6 @@ async fn activated(store: &Providers, fixture: &Fixture, model: &str) -> OwnMode
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn removing_the_entry_the_tenant_runs_on_is_refused() {
     let fixture = Fixture::create().await;
     let store = seeded(&fixture).await;
@@ -141,7 +140,6 @@ async fn removing_the_entry_the_tenant_runs_on_is_refused() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_same_model_on_the_same_credential_is_refused_as_a_duplicate() {
     let fixture = Fixture::create().await;
     let store = seeded(&fixture).await;
@@ -193,7 +191,6 @@ async fn the_same_model_on_the_same_credential_is_refused_as_a_duplicate() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_id_that_resolves_to_nothing_is_answered_by_each_write_verb_in_its_own_way() {
     let fixture = Fixture::create().await;
     let store = providers(&fixture);
@@ -232,7 +229,6 @@ async fn an_id_that_resolves_to_nothing_is_answered_by_each_write_verb_in_its_ow
 /// remedies differ, and the lock that found no credential cannot tell them
 /// apart on its own.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_entry_for_a_tenant_with_no_workspace_names_the_missing_workspace() {
     let fixture = Fixture::create().await;
     let store = seeded(&fixture).await;
@@ -251,7 +247,6 @@ async fn an_entry_for_a_tenant_with_no_workspace_names_the_missing_workspace() {
 /// store's failure, never a duplicate: only that one constraint is the
 /// caller's to fix.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_retarget_the_database_refuses_off_the_domain_key_is_a_query_failure() {
     let fixture = Fixture::create().await;
     let store = seeded(&fixture).await;
@@ -271,7 +266,6 @@ async fn a_retarget_the_database_refuses_off_the_domain_key_is_a_query_failure()
 /// An envelope sealed under another key is a failure the inspection
 /// preserves, never a credential classified from bytes that did not open.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_inspection_of_an_envelope_that_will_not_open_fails() {
     let fixture = Fixture::create().await;
     let foreign = af_crypto::secret::Kek::from_bytes([0x24; 32]);

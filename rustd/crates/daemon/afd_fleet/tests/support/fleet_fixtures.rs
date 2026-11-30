@@ -61,6 +61,9 @@ impl Fixtures {
     }
 
     async fn from_lane(lane: TestDatabase) -> Self {
+        // Before any callsite first fires, so every diagnostic's fields are
+        // evaluated whichever test of the binary reaches it first.
+        install_subscriber();
         let database = lane.open(DbRole::Api, &[]).await;
         Self {
             runners: Runners::new(database.clone(), Entropy::new()),

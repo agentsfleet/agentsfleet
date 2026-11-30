@@ -1,11 +1,17 @@
-//! The same fresh sandbox supplies the file destination and the restored root witness.
+//! The same fresh sandbox supplies the file destination and the restored root witness;
+//! its files land through its engine before anything is adopted.
 
-use super::{Run, build::Build, recovery::State};
-use crate::{Result, error, recovery::NativeTurn};
-use af_wire::run::TurnWorkspace;
-use afr_sandbox::Sandbox;
-use futures_util::FutureExt as _;
 use std::panic::AssertUnwindSafe;
+
+use afr_engine::Sandbox;
+use futures_util::FutureExt as _;
+
+use super::recovery::prove_quiescent;
+use super::{Run, build::Build, recovery::State};
+use crate::{
+    Result, error,
+    recovery::{Landing, NativeTurn, Taken},
+};
 
 impl Run<'_> {
     pub(super) async fn prepare_turn_recovery(
@@ -13,53 +19,30 @@ impl Run<'_> {
         sandbox: &dyn Sandbox,
         build: &Build<'_>,
     ) -> Result<()> {
-        let workspace = sandbox
-            .workspace()
-            .ok_or_else(|| error::config("ordinary restore has no trusted workspace"))?;
-        let toolbox = sandbox
-            .toolbox_digest()
+        let actual = Taken::turn_workspace(sandbox.environment())
             .ok_or_else(|| error::config("ordinary restore has no verified toolbox"))?;
-        let actual = TurnWorkspace::Files {
-            toolbox_digest: toolbox.to_owned(),
+        // Held until the files land: it bounds the restores the host runs
+        // at once.
+        let _permit = self.lessee.recovery.file(build.stop).await?;
+        let landing = Landing {
+            sandbox,
+            spools: self.lessee.staging.root(),
         };
-        let permit = self.lessee.recovery.file(build.stop).await?;
         let restoring = async {
-            sandbox.freeze().await.map_err(|source| {
-                error::boundary("ordinary restore could not freeze its sandbox", source)
-            })?;
-            if !sandbox.recovery_quiescent().await.map_err(|source| {
-                error::boundary("ordinary restore could not prove tenant quiescence", source)
-            })? {
-                return Err(error::config("ordinary restore has a live tenant process"));
-            }
+            prove_quiescent(sandbox).await?;
             NativeTurn::new(
                 &self.lessee.plane,
                 &self.ids.run,
                 self.payload.fencing_token,
                 &self.lessee.recovery.transfers,
             )
-            .restore(
-                self.payload,
-                actual,
-                Some((workspace.root.to_owned(), workspace.owner)),
-                &self.interrupt,
-                Some(&permit),
-            )
+            .restore(self.payload, actual, Some(landing), &self.interrupt)
             .await
         };
-        let restored = AssertUnwindSafe(restoring)
+        let turn = AssertUnwindSafe(restoring)
             .catch_unwind()
             .await
-            .map_err(|_panic| error::config("ordinary restore panicked"));
-        let thawed = AssertUnwindSafe(sandbox.thaw())
-            .catch_unwind()
-            .await
-            .map_err(|_panic| error::config("ordinary restore thaw panicked"))?
-            .map_err(|source| {
-                error::boundary("ordinary restore could not thaw its sandbox", source)
-            });
-        let turn = restored??;
-        thawed?;
+            .map_err(|_panic| error::config("ordinary restore panicked"))??;
         if turn.is_none() {
             return Err(error::config(
                 "ordinary restore lost its assigned checkpoint",
@@ -70,6 +53,7 @@ impl Run<'_> {
             turn,
             base: None,
             base_paths: Vec::new(),
+            saved: None,
         });
         Ok(())
     }

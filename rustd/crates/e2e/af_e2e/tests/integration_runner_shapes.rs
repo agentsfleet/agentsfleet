@@ -96,7 +96,6 @@ const MEMORY_SHAPE: &[&str] = &[
 ];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_cycle_settles_in_the_ledger_and_populates_rows() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

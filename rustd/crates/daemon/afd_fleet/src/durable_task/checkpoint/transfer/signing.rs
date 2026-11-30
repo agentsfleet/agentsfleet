@@ -1,12 +1,12 @@
-//! Sign only committed custody; account successful verification even in a partial batch.
+//! Sign only committed custody.
 
-use super::{Batch, verify};
+use super::Batch;
 use crate::{
     Result,
     durable_task::{
         DurableTaskRefusal, DurableTasks,
         checkpoint::row::Plan,
-        storage::{R2CheckpointStore, StorageSession},
+        storage::{Held, R2CheckpointStore, StorageSession, WorkspaceKey},
     },
 };
 use af_core::clock;
@@ -20,12 +20,18 @@ pub(super) async fn issue(
     tasks: &DurableTasks,
     batch: Batch,
     purpose: CheckpointTransferPurpose,
-    verifying: bool,
 ) -> Result<Vec<CheckpointObject>> {
     let storage = super::super::guard::storage(tasks)?;
+    if batch.objects.is_empty() {
+        // A restore's bootstrap names no object: nothing is signed, so
+        // neither the key nor the bucket is read.
+        return Ok(Vec::new());
+    }
+    let key = workspace_key(storage, &batch.plan, purpose).await?;
     let session = storage.session().await?;
     let signing = Signing {
         storage,
+        key: &key,
         session: &session,
         plan: &batch.plan,
         deadline: batch.pin.expires_at.min(batch.pin.operation_deadline),
@@ -34,9 +40,8 @@ pub(super) async fn issue(
             CheckpointTransferPurpose::Restore => tasks.times().download_link_ttl,
         },
         purpose,
-        verifying,
     };
-    let outcomes = stream::iter(
+    stream::iter(
         batch
             .objects
             .into_iter()
@@ -44,37 +49,43 @@ pub(super) async fn issue(
     )
     .buffer_unordered(4)
     .collect::<Vec<_>>()
-    .await;
-    let mut receipts = Vec::new();
-    let mut objects = Vec::with_capacity(outcomes.len());
-    for outcome in outcomes {
-        objects.push(outcome.map(|(object, receipt)| {
-            if let Some(receipt) = receipt {
-                receipts.push(receipt);
-            }
-            object
-        }));
+    .await
+    .into_iter()
+    .collect()
+}
+
+/// The key the batch's frames carry. A restore whose key is missing, will not
+/// open or did not seal these objects reads nothing.
+async fn workspace_key(
+    storage: &R2CheckpointStore,
+    plan: &Plan,
+    purpose: CheckpointTransferPurpose,
+) -> Result<WorkspaceKey> {
+    let workspace = &plan.workspace_id;
+    match (storage.keys().held(workspace).await?, purpose) {
+        (Held::Usable(key), _) => Ok(key),
+        (Held::Unusable, CheckpointTransferPurpose::Restore) => {
+            storage.keys().retire(workspace).await?;
+            Err(DurableTaskRefusal::CheckpointIncompatible.into())
+        }
+        (Held::Unusable, CheckpointTransferPurpose::Upload) => {
+            Err(DurableTaskRefusal::StorageUnavailable.into())
+        }
     }
-    verify::record(tasks, &batch.plan.workspace_id, &receipts).await?;
-    objects.into_iter().collect()
 }
 
 struct Signing<'a, 'store> {
     storage: &'a R2CheckpointStore,
+    key: &'a WorkspaceKey,
     session: &'a StorageSession<'store>,
     plan: &'a Plan,
     deadline: jiff::Timestamp,
     url_lifetime: Duration,
     purpose: CheckpointTransferPurpose,
-    verifying: bool,
 }
 
 impl Signing<'_, '_> {
-    async fn object(
-        &self,
-        object: super::super::object_row::Object,
-    ) -> Result<(CheckpointObject, Option<verify::Receipt>)> {
-        let identity = object.identity_key_id.clone();
+    async fn object(&self, object: super::super::object_row::Object) -> Result<CheckpointObject> {
         let id = object.id.clone();
         if object.tombstoned
             || self.purpose == CheckpointTransferPurpose::Upload
@@ -83,37 +94,18 @@ impl Signing<'_, '_> {
         {
             return Err(DurableTaskRefusal::CheckpointIncompatible.into());
         }
-        let native_verified =
-            self.verifying && self.purpose == CheckpointTransferPurpose::Upload && !object.verified;
-        let (mut wire, key) = object.open(self.storage, self.plan)?;
-        let receipt = if native_verified {
-            verify::remote(
-                self.session,
-                &self.plan.workspace_id,
-                &identity,
-                &id,
-                self.plan,
-                &wire,
-                &key,
-            )
-            .await?
-        } else {
-            None
-        };
-        if receipt.is_some() {
-            wire.status = CheckpointObjectStatus::Reused;
+        if self.purpose == CheckpointTransferPurpose::Restore && !object.sealed_under(self.key) {
+            crate::durable_task::storage::CheckpointKeys::mismatched(&self.plan.workspace_id);
+            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
         }
-        wire.transfer = self.transfer(&identity, &id, &wire).await?;
-        wire.data_key = Some(base64::Engine::encode(
-            &base64::prelude::BASE64_STANDARD,
-            key.expose(),
-        ));
-        Ok((wire, receipt))
+        let mut wire = object.described(self.storage, &self.plan.repository)?;
+        wire.transfer = self.transfer(&id, &wire).await?;
+        wire.data_key = Some(self.key.wire());
+        Ok(wire)
     }
 
     async fn transfer(
         &self,
-        identity: &af_core::id::Uuid7,
         id: &af_core::id::Uuid7,
         wire: &CheckpointObject,
     ) -> Result<Option<CheckpointTransfer>> {
@@ -131,7 +123,6 @@ impl Signing<'_, '_> {
                 self.session
                     .upload(
                         &self.plan.workspace_id,
-                        identity,
                         id,
                         wire.ciphertext_sha256
                             .as_deref()
@@ -144,7 +135,7 @@ impl Signing<'_, '_> {
             }
             CheckpointTransferPurpose::Restore => {
                 self.session
-                    .download(&self.plan.workspace_id, identity, id, lifetime)
+                    .download(&self.plan.workspace_id, id, lifetime)
                     .await?
             }
         };

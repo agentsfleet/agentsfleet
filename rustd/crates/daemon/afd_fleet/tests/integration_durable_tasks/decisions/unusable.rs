@@ -18,7 +18,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn unusable_goal_results_preserve_authority_and_missing_usage_never_becomes_free() {
     exercise(unusable).await;
 }

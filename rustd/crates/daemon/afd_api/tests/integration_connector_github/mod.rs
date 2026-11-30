@@ -89,11 +89,15 @@ static MINTED_INSTALLATIONS: AtomicU64 = AtomicU64::new(0);
 /// An installation id no other test on this lane is using — see the module
 /// note on why a shared literal is a collision rather than a finding.
 ///
-/// The clock separates one RUN from the next, and the counter separates the
-/// tests inside a run from each other. A minted identifier is deliberately
-/// not the source: `mint_id`'s uuids share a long constant prefix, so the
-/// digits taken off one are the digits taken off the next, and every test
-/// went back to fighting over one id.
+/// The clock separates one RUN from the next, the process id separates the
+/// tests inside a run from each other (each is a process of its own, with a
+/// counter that restarts at zero), and the counter separates the ids one test
+/// mints. A minted identifier is deliberately not the source: `mint_id`'s uuids
+/// share a long constant prefix, so the digits taken off one are the digits
+/// taken off the next, and every test went back to fighting over one id.
+///
+/// Fifteen digits, because the listing carries the id as a JSON number: past
+/// 2^53 a reader that takes it as a double no longer gets the same id back.
 fn fresh_installation() -> String {
     #[expect(
         clippy::disallowed_methods,
@@ -102,9 +106,12 @@ fn fresh_installation() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    let seq = MINTED_INSTALLATIONS.fetch_add(1, Ordering::Relaxed);
+    let seq = MINTED_INSTALLATIONS.fetch_add(1, Ordering::Relaxed) % 10;
+    // The last three digits of the process id: the tests of one lane start
+    // within a few dozen process ids of each other.
+    let process = std::process::id() % 1000;
     // Leads with a digit that is not zero, as GitHub's own ids do.
-    format!("9{nanos}{seq:04}")
+    format!("9{nanos}{process:03}{seq}")
 }
 
 /// The listing a person with exactly one installation gets.
@@ -168,7 +175,6 @@ async fn github_fixture() -> Fixture {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn connect_restores_an_existing_installation() {
     // The drift the whole leg exists for: the App is installed, the datastore
     // was rebuilt, and the workspace has no handle. Pressing Connect lists the
@@ -226,7 +232,6 @@ async fn connect_restores_an_existing_installation() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_claimed_installation_is_probed_and_bound_only_when_the_token_opens_it() {
     // GitHub's install return carries `installation_id`. It is a CLAIM: the
     // daemon spends the user token on one repository read of it and binds

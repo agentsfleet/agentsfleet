@@ -2,13 +2,15 @@
 
 #![expect(clippy::expect_used, reason = "test preconditions must fail loudly")]
 
-use af_wire::runner::AssignedPolicy;
+use af_wire::runner::{
+    AssignedPolicy, CapabilityReport, Isolation, Kvm, SandboxEngine, SandboxTier,
+};
 
 fn policy(enabled: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "durable_tasks_enabled": enabled,
-        "sandbox_tier": "dev_none", "network_policy": "allow_all",
-        "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
+        "sandbox_tier": "firecracker", "network_policy": "allow_all",
+        "registry_allowlist": [], "worker_count": 1,
     })
 }
 
@@ -27,8 +29,8 @@ fn explicit_disabled_policy_survives_deserialize_and_serialize() -> serde_json::
 #[test]
 fn missing_setting_cannot_silently_reset_a_previously_disabled_runner() {
     let input = serde_json::json!({
-        "sandbox_tier": "dev_none", "network_policy": "allow_all",
-        "registry_allowlist": [], "worker_count": 1, "extra_binds": [],
+        "sandbox_tier": "firecracker", "network_policy": "allow_all",
+        "registry_allowlist": [], "worker_count": 1,
     })
     .to_string();
     let error = serde_json::from_str::<AssignedPolicy<'_>>(&input)
@@ -50,4 +52,47 @@ fn non_boolean_settings_are_rejected_instead_of_coerced() {
         assert!(error.is_data());
         assert!(error.to_string().contains("boolean"));
     }
+}
+
+/// The tier is spelled for its engine and reads back as itself; a name that
+/// is no engine's is no tier at all.
+#[test]
+fn test_a_tier_names_its_engine() -> serde_json::Result<()> {
+    let (tier, spelled) = (SandboxTier::Firecracker, "\"firecracker\"");
+    assert_eq!(serde_json::to_string(&tier)?, spelled);
+    assert_eq!(serde_json::from_str::<SandboxTier>(spelled)?, tier);
+    let unknown = serde_json::from_str::<SandboxTier>("\"container\"")
+        .expect_err("a tier no engine builds is refused");
+    assert!(unknown.is_data());
+    Ok(())
+}
+
+/// A report carrying a host mechanism is refused as an unknown field; the
+/// engine report itself round-trips.
+#[test]
+fn test_a_report_naming_a_linux_mechanism_is_refused() -> serde_json::Result<()> {
+    let report = CapabilityReport {
+        durable_tasks_v1: true,
+        build_id: None,
+        engine: SandboxEngine::Firecracker,
+        isolation: Isolation::HardwareVm,
+        kvm: Kvm::Usable,
+        sandboxes_max: Some(4),
+    };
+    let mut wire = serde_json::to_value(&report)?;
+    let text = wire.to_string();
+    assert_eq!(serde_json::from_str::<CapabilityReport<'_>>(&text)?, report);
+
+    if let Some(fields) = wire.as_object_mut() {
+        fields.insert("cgroup_controllers".to_owned(), serde_json::json!(true));
+    }
+    let text = wire.to_string();
+    let refused = serde_json::from_str::<CapabilityReport<'_>>(&text)
+        .expect_err("a report naming a Linux mechanism is refused");
+    assert!(
+        refused
+            .to_string()
+            .contains("unknown field `cgroup_controllers`")
+    );
+    Ok(())
 }

@@ -22,7 +22,6 @@ use super::registry_page::{BODY, CAP, CREDENTIAL, add, providers, unique_model, 
 /// inclusively would serve it twice. So the assertion is on the union and the
 /// disjointness of the two pages, not on either page alone.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_limit_below_the_row_count_resumes_strictly_after_the_last_row_served() {
     let fixture = Fixture::create().await;
     let provider = unique_provider();
@@ -98,7 +97,6 @@ async fn a_limit_below_the_row_count_resumes_strictly_after_the_last_row_served(
 /// no active default must show a page with none, which is the flag the Models
 /// screen gates its "switch to default" action on.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_page_reports_the_active_platform_default_the_store_reads() {
     let fixture = Fixture::create().await;
     let store = providers(&fixture);
@@ -144,7 +142,6 @@ async fn the_page_reports_the_active_platform_default_the_store_reads() {
 /// A tenant that has registered nothing gets an empty page, not a refusal — and
 /// no boundary, because there is no later page to resume.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_empty_registry_answers_an_empty_page_with_no_boundary() {
     let fixture = Fixture::create().await;
     let store = providers(&fixture);

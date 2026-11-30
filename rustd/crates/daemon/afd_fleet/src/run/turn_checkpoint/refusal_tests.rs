@@ -23,6 +23,10 @@ fn recovery_refusals_are_safe_nonpermanent_domain_answers() {
             TurnCheckpointRefusal::Limit,
             error_code::RUN_CHECKPOINT_LIMIT,
         ),
+        (
+            TurnCheckpointRefusal::Unconfigured,
+            error_code::RUN_CHECKPOINT_UNCONFIGURED,
+        ),
     ] {
         let fault = crate::Error::from(reason);
         assert_eq!(fault.code(), code);
@@ -48,6 +52,7 @@ fn a_refusal_renders_as_its_public_detail() {
         TurnCheckpointRefusal::Conflict,
         TurnCheckpointRefusal::Unavailable,
         TurnCheckpointRefusal::Limit,
+        TurnCheckpointRefusal::Unconfigured,
     ] {
         assert_eq!(reason.to_string(), reason.detail());
         let rendered = crate::Error::from(reason).to_string();

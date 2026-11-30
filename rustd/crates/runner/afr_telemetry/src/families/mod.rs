@@ -8,7 +8,6 @@
 
 use std::time::Duration;
 
-use af_observability::metrics::family::{CounterKind, Declared, HistogramKind};
 use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::label::http::{DiscardReason, Signal};
 use af_observability::metrics::registry::Registry;
@@ -24,77 +23,22 @@ use af_providers::observe::labels::{
 };
 
 use crate::labels::{
-    FrameDrop, LABEL_TOOL, PushFailure, SandboxBuild, SandboxHold, SandboxRelease, SandboxStart,
+    FrameDrop, LABEL_TOOL, PushFailure, SandboxBuild, SandboxPark, SandboxRelease, SandboxStart,
     SandboxWait, Tool, ToolOutcome, TurnOutcome,
 };
 use crate::record::Recorder;
 
+mod declared;
+#[cfg(test)]
+mod harness;
 #[cfg(test)]
 mod tests;
+
+pub use declared::*;
 
 /// The runner's census, compiled in so a runner can never disagree with the
 /// file its producers are graded against.
 pub const CENSUS: &str = include_str!("census.tsv");
-
-/// Individual provider stream duration, attributed to a catalogue model.
-pub const MODEL_CALL_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_model_call_duration_seconds");
-/// First nonempty text for a provider stream, absent if it produced none.
-pub const MODEL_FIRST_TOKEN: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_model_first_token_duration_seconds");
-
-/// Model turn wall time, by provider and outcome.
-pub const PROVIDER_TURN_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_provider_turn_duration_seconds");
-
-/// Turn sends retried, by provider and reason.
-pub const PROVIDER_RETRIES: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_provider_retries_total");
-
-/// Time to a sandbox whose executor answers, by outcome.
-pub const SANDBOX_START_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_sandbox_start_duration_seconds");
-
-/// How long a sandbox tool call waited for its run's build, by outcome.
-pub const SANDBOX_WAIT_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_sandbox_wait_duration_seconds");
-
-/// Time to release a sandbox's disk after its report, by outcome.
-pub const SANDBOX_RELEASE_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_sandbox_release_duration_seconds");
-
-/// Live-tail frames lost on the runner, by reason.
-pub const ACTIVITY_FRAMES_DROPPED: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_activity_frames_dropped_total");
-
-/// Memory pushes that did not land, by reason.
-pub const MEMORY_PUSH_FAILURES: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_memory_push_failures_total");
-
-/// Tool call wall time, by tool and outcome.
-pub const TOOL_CALL_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_tool_call_duration_seconds");
-
-/// Tenant processes the kernel killed for memory inside a sandbox.
-pub const TOOL_OUT_OF_MEMORY: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_tool_out_of_memory_total");
-
-/// Run sandbox builds, by how each ended.
-pub const SANDBOX_BUILDS: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_sandbox_builds_total");
-
-/// Sandboxes held between a fleet's runs, by what became of them.
-pub const SANDBOX_HOLDS: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_sandbox_holds_total");
-
-/// Spans the span budget shed.
-pub const SPANS_SUPPRESSED: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_spans_suppressed_total");
-
-/// Telemetry the export lost before the collector took it, by signal and
-/// reason.
-pub const OTLP_ENTRIES_DISCARDED: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_otlp_entries_discarded_total");
 
 /// Reads the runner's census.
 ///
@@ -125,7 +69,8 @@ pub struct Families {
     push_failures: Counter<u64>,
     tool_calls: Histogram<f64>,
     out_of_memory: Counter<u64>,
-    sandbox_holds: Counter<u64>,
+    pids_limit_hits: Counter<u64>,
+    sandbox_parks: Counter<u64>,
     spans_suppressed: Counter<u64>,
     entries_discarded: Counter<u64>,
 }
@@ -156,19 +101,13 @@ impl Families {
             push_failures: instruments.counter_u64(&MEMORY_PUSH_FAILURES)?,
             tool_calls: instruments.histogram_f64(&TOOL_CALL_DURATION)?,
             out_of_memory: instruments.counter_u64(&TOOL_OUT_OF_MEMORY)?,
-            sandbox_holds: instruments.counter_u64(&SANDBOX_HOLDS)?,
+            pids_limit_hits: instruments.counter_u64(&SANDBOX_PIDS_LIMIT_HITS)?,
+            sandbox_parks: instruments.counter_u64(&SANDBOX_PARKS)?,
             spans_suppressed: instruments.counter_u64(&SPANS_SUPPRESSED)?,
             entries_discarded: instruments.counter_u64(&OTLP_ENTRIES_DISCARDED)?,
         })
     }
 }
-
-/// Native decision evaluations, including denied preflight and cancellation.
-pub const DECISION_EVALUATIONS: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_decision_evaluations_total");
-/// Total bounded evaluation time, independently of coding-model turns.
-pub const DECISION_DURATION: Declared<HistogramKind> =
-    Declared::new("agentsfleet_runner_decision_duration_seconds");
 
 impl Observer for Families {
     fn decision(
@@ -308,8 +247,12 @@ impl Recorder for Families {
         self.out_of_memory.add(1, &[]);
     }
 
-    fn sandbox_hold(&self, outcome: SandboxHold) {
-        self.sandbox_holds
+    fn pids_limit_hit(&self) {
+        self.pids_limit_hits.add(1, &[]);
+    }
+
+    fn sandbox_park(&self, outcome: SandboxPark) {
+        self.sandbox_parks
             .add(1, &[KeyValue::new(LABEL_OUTCOME, outcome.as_str())]);
     }
 
@@ -332,17 +275,3 @@ impl Recorder for Families {
         );
     }
 }
-
-/// Provider-reported prompt and completion tokens.
-pub const MODEL_TOKENS: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_model_tokens_total");
-/// Cache-read subset of prompt tokens.
-pub const MODEL_CACHE_READ: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_model_cache_read_tokens_total");
-/// Cache-write subset of prompt tokens.
-pub const MODEL_CACHE_WRITE: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_model_cache_write_tokens_total");
-
-/// Inline windows and load fallback choices, counted once per working run.
-pub const MEMORY_SOURCES: Declared<CounterKind> =
-    Declared::new("agentsfleet_runner_memory_sources_total");

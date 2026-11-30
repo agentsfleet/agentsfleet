@@ -11,7 +11,6 @@ use crate::support::Fixtures;
 /// A runner stops renewing: its run is marked expired, and the turn's next
 /// run is assigned and written at the fence one above it.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_expired_run_is_followed_by_a_run_at_the_next_fence() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, tenant, [holder, poller]) = seeded_parts::<2>(&fixtures).await;

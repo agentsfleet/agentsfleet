@@ -3,31 +3,41 @@
 mod allocation;
 mod answers;
 mod authority;
+mod chains;
+mod collection;
 mod commits;
 mod custody;
+mod custody_files;
 mod expiry;
 mod files;
 mod folded;
 mod garbage;
-mod identity_retention;
+mod key_faults;
+mod key_fixture;
 mod lifecycle;
 mod manifest;
+mod no_read_back;
 mod objects;
 mod page_writes;
 mod publication;
+mod publication_failure;
 mod replacement;
 mod retirement;
 mod rollout;
+mod save_ceilings;
 mod storage;
 mod storage_refusals;
+mod workspace_keys;
 use crate::integration_durable_tasks::decisions::checkpoint_server as storage_server;
 
 use af_core::{error_code, id::Uuid7};
+use af_wire::durable_task::CheckpointCipher;
 use af_wire::run::{
     CheckpointOperationId, TurnCheckpointAction, TurnCheckpointBegin, TurnCheckpointCommand,
     TurnCheckpointPlan, TurnWorkspace,
 };
 use afd_fleet::run::{Acquired, Billed, Issued, Runs, turn_checkpoint::TurnRun};
+use key_fixture::{keys_under, turn_store};
 
 use crate::{seed, support::Fixtures};
 
@@ -94,11 +104,12 @@ impl Case {
             operation_id: CheckpointOperationId(afd_db::test_util::mint_id().as_str().to_owned()),
             action: TurnCheckpointAction::Begin(TurnCheckpointBegin {
                 expected_head: None,
+                parent: None,
                 format_version: 1,
                 workspace: TurnWorkspace::ApiOnly,
                 history_digest: "a".repeat(64),
                 page_count: 0,
-                upload_budget_bytes: 0,
+                new_bytes: 0,
                 logical_bytes: 0,
                 entry_count: 0,
             }),
@@ -108,7 +119,7 @@ impl Case {
     async fn begin(&self, input: TurnCheckpointCommand) -> Checked<TurnCheckpointPlan> {
         Ok(self
             .runs
-            .begin_turn_checkpoint(self.run(), &valid(input)?)
+            .begin_turn_checkpoint(self.run(), &valid(input)?, CheckpointCipher::default())
             .await?)
     }
 
@@ -143,6 +154,14 @@ impl Case {
 
 /// A `LIKE` pattern for the allocation receipts of `turn`, whatever its
 /// workspace: `thread.replay_receipts` scopes them `<workspace>:turn:<turn>:checkpoint`.
+/// The sandbox a fixture capture's files are taken in.
+const fn sandbox() -> af_wire::durable_task::CheckpointSandbox {
+    af_wire::durable_task::CheckpointSandbox {
+        engine: af_wire::runner::SandboxEngine::Firecracker,
+        guest_agent_digest: None,
+    }
+}
+
 fn receipts_of(turn: &Uuid7) -> String {
     format!("%:turn:{turn}:checkpoint")
 }
@@ -156,7 +175,6 @@ fn valid(input: TurnCheckpointCommand) -> Checked<garde::Valid<TurnCheckpointCom
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_lost_begin_acknowledgement_reuses_the_exact_generation_and_pin() -> Checked {
     let case = Case::new().await?;
     let input = case.command();
@@ -185,7 +203,6 @@ async fn a_lost_begin_acknowledgement_reuses_the_exact_generation_and_pin() -> C
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_changed_begin_or_a_retired_plan_cannot_reallocate_its_operation() -> Checked {
     let case = Case::new().await?;
     let original = case.command();
@@ -196,7 +213,7 @@ async fn a_changed_begin_or_a_retired_plan_cannot_reallocate_its_operation() -> 
     }
     assert!(
         case.runs
-            .begin_turn_checkpoint(case.run(), &valid(changed)?)
+            .begin_turn_checkpoint(case.run(), &valid(changed)?, CheckpointCipher::default())
             .await
             .is_err_and(|fault| fault.code() == error_code::RUN_CHECKPOINT_CONFLICT)
     );
@@ -210,7 +227,7 @@ async fn a_changed_begin_or_a_retired_plan_cannot_reallocate_its_operation() -> 
     drop(connection);
     assert!(
         case.runs
-            .begin_turn_checkpoint(case.run(), &valid(original)?)
+            .begin_turn_checkpoint(case.run(), &valid(original)?, CheckpointCipher::default())
             .await
             .is_err_and(|fault| fault.code() == error_code::RUN_CHECKPOINT_CONFLICT)
     );
@@ -219,7 +236,6 @@ async fn a_changed_begin_or_a_retired_plan_cannot_reallocate_its_operation() -> 
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
     let case = Case::new().await?;
     let input = valid(case.command())?;
@@ -229,7 +245,7 @@ async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
     };
     assert!(
         case.runs
-            .begin_turn_checkpoint(foreign, &input)
+            .begin_turn_checkpoint(foreign, &input, CheckpointCipher::default())
             .await
             .is_err_and(|fault| fault.code() == error_code::RUN_NOT_FOUND)
     );
@@ -241,7 +257,7 @@ async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
     };
     assert!(
         case.runs
-            .begin_turn_checkpoint(wrong, &valid(input)?)
+            .begin_turn_checkpoint(wrong, &valid(input)?, CheckpointCipher::default())
             .await
             .is_err_and(|fault| fault.code() == error_code::RUN_STALE_FENCING_TOKEN)
     );
@@ -257,7 +273,6 @@ async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_settled_source_cannot_begin_recovery() -> Checked {
     let case = Case::new().await?;
     let mut connection = case.fixtures.database.acquire().await?;
@@ -268,7 +283,11 @@ async fn a_settled_source_cannot_begin_recovery() -> Checked {
     drop(connection);
     assert!(
         case.runs
-            .begin_turn_checkpoint(case.run(), &valid(case.command())?)
+            .begin_turn_checkpoint(
+                case.run(),
+                &valid(case.command())?,
+                CheckpointCipher::default()
+            )
             .await
             .is_err_and(|fault| fault.code() == error_code::RUN_LOST)
     );
@@ -283,7 +302,6 @@ async fn a_settled_source_cannot_begin_recovery() -> Checked {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_revoked_drained_or_degraded_host_cannot_allocate_a_checkpoint() -> Checked {
     use afd_api_wire::admin::AdminState;
 
@@ -299,7 +317,11 @@ async fn a_revoked_drained_or_degraded_host_cannot_allocate_a_checkpoint() -> Ch
         drop(connection);
         assert!(
             case.runs
-                .begin_turn_checkpoint(case.run(), &valid(case.command())?)
+                .begin_turn_checkpoint(
+                    case.run(),
+                    &valid(case.command())?,
+                    CheckpointCipher::default()
+                )
                 .await
                 .is_err_and(|fault| fault.code() == error_code::RUN_LOST)
         );

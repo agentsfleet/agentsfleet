@@ -1,8 +1,8 @@
 coverage:
   status:
     # Rust carries no Codecov status: its floor lives once, as
-    # RUSTD_COVERAGE_FLOOR in make/test-integration-rustd.mk, and CI's
-    # test-integration-rustd merge job grades the overall and patch coverage
+    # RUSTD_COVERAGE_FLOOR in make/test-integration.mk, and CI's
+    # test-integration merge job grades the overall and patch coverage
     # with it (Indy, Nov 23, 2026: "make the change in 1 place and it fixes
     # across"). Codecov still reports the rust-afd flag.
     project:
@@ -48,13 +48,6 @@ ignore:
   - "rustd/crates/daemon/afd_db/schema/**"
   - "tests/**"
   - "rustd/target/**"
-  # The bench crate is a measuring instrument, not shipped code, and leaves
-  # the measurement on Indy's call (2026-09-07): "the afd_bench/ crate must be
-  # ignored from codecov and the coverage we conduct, that is just an optional
-  # crate to measure bench and no where used in production". The lane's own
-  # grade excludes the same path through RUSTD_COVERAGE_IGNORE in
-  # make/test-integration-rustd.mk, so the two gates read one denominator.
-  - "rustd/crates/daemon/afd_bench/**"
   - "**/*.test.ts"
   - "**/*.test.tsx"
   - "**/*.spec.ts"

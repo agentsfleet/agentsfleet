@@ -10,7 +10,7 @@ use afd_cron::{DesiredStatus, Source};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use crate::harness;
 

@@ -3,7 +3,7 @@ use super::ChannelId;
 use crate::error::{self, COLUMN_FLEET, Result, row_unreadable, stored_status};
 use crate::{Ingress, sql};
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use jiff::Timestamp;
 
 const CONTEXT_OWNER: &str = "resolve channel notice owner";

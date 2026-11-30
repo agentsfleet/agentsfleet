@@ -6,9 +6,9 @@
 //! that counter on the second, so collapsing them turns a Postgres blip into a
 //! fleet-wide shutdown, one runner at a time.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
 
 use afd_auth::credential::CredentialKind;
 use afd_auth::directory::CredentialDirectory;
@@ -25,7 +25,6 @@ use crate::support::{Fixtures, digest_of, identifier};
 /// on the second, so collapsing them turns a Postgres blip into a fleet-wide
 /// shutdown, one runner at a time.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_refused_statement_is_unavailable_not_unknown() {
     let fixtures = Fixtures::create_disposable().await;
     let tenant = fixtures.tenant(&identifier(30)).await;
@@ -52,7 +51,6 @@ async fn test_a_refused_statement_is_unavailable_not_unknown() {
 
 /// A datastore that cannot be reached at all is `Unavailable` too.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_unreachable_datastore_is_unavailable() {
     let fixtures = Fixtures::create_disposable().await;
     let directory = Credentials::new(fixtures.database().clone());
@@ -73,7 +71,6 @@ async fn test_an_unreachable_datastore_is_unavailable() {
 
 /// A blank provider subject is `Unavailable`, not a principal with no identity.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_blank_subject_is_unavailable() {
     // A database of its own: `uq_users_oidc_subject` admits one blank subject,
     // and a blank cannot be salted per run the way the other suites' subjects

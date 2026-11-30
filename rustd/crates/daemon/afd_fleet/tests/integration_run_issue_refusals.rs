@@ -5,7 +5,7 @@
 //! checks around it — the host row the insert locks, and the turn stamp
 //! the narrative log owes — each answer a verdict rather than a fault.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -23,7 +23,6 @@ use self::support::Fixtures;
 /// are issued no run; the assignment stays good, so the same host takes it once
 /// its verdict clears.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_host_that_may_not_take_work_is_issued_no_run() {
     let fixtures = Fixtures::create().await;
     let Seeded {

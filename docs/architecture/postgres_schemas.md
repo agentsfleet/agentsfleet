@@ -8,6 +8,8 @@ executable: false
 
 # Postgres schemas
 
+> Read this when you add a table or need to know which schema holds one. Parent: [`README.md`](./README.md) · Schema rules: [`.orly/standards/domains/sql.md`](../../.orly/standards/domains/sql.md).
+
 ## What it is
 
 This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
@@ -22,12 +24,8 @@ Placement, naming and deletion are decided here once, so no two features store t
 
 ### Rules
 
-The [SQL standard](../../.orly/standards/domains/sql.md) owns every schema rule.
-That covers placement (SQL-PLACE), column names (SQL-FKNAME, SQL-STATUS, SQL-COUNTER), time columns (SQL-TIMECOL, SQL-TSTYPE) and one fact per home (SQL-ONEFACT).
-It also covers retry keys (SQL-RETRYKEY), immutable tables (SQL-IMMUTABLE) and the deletion matrix (SQL-ERASE).
-
-Schema files hold no status or value literals: no `CHECK` value list and no string `DEFAULT`.
-Status words are named constants in Rust.
+The [SQL standard](../../.orly/standards/domains/sql.md) owns every schema rule, from placement (SQL-PLACE) and column names (SQL-FKNAME) to retry keys (SQL-RETRYKEY) and the deletion matrix (SQL-ERASE).
+Schema files hold no status or value literals, so a status word is a named constant in Rust.
 
 Constraint names follow one pattern, so a refusal is matched by name (SQL-FKSTATE).
 `<table>` is the bare table name, without its schema.
@@ -47,16 +45,13 @@ Postgres indexes neither side of a foreign key on its own, and every `ON DELETE 
 
 ### Files and migrations
 
-Each table has one file, `<UTC yyyymmddHHMMSS>_<schema>_<table>.sql`, holding its whole `CREATE`.
-That includes columns, constraints, indexes, grants, functions and triggers.
+One file per table, its whole `CREATE`, and the single `ALTER` exception are in [the project instructions](../../.orly/LOCAL.md) and the SQL standard.
 Files apply in foreign-key order from the list in `afd_db/src/migration.rs`.
 
-The only `ALTER` adds a foreign key that closes a cycle, in the later table's file.
-Three exist: `thread.turns` to `runner.checkpoints`, `fleet.durable_tasks` to `runner.checkpoints`, and `fleet.durable_task_items` to `fleet.durable_tasks`.
-A fourth closes `model.platform_models` to `model.decision_revisions`.
+Four foreign keys close a cycle, each in the later table's file.
+They run from `thread.turns` to `runner.checkpoints`, `fleet.durable_tasks` to `runner.checkpoints`, `fleet.durable_task_items` to `fleet.durable_tasks`, and `model.platform_models` to `model.decision_revisions`.
 
 SQLx's `Migrator` applies the files under a bounded advisory lock and keeps checksums in the `audit` schema, so an edited applied file is refused.
-Until the first production deploy, a change to a table edits its file.
 
 ### Runtime SQL
 
@@ -139,18 +134,8 @@ A durable task's accepted plan is its source turn's `thread.turns.plan`, and its
 
 [Thread model](thread_model.md) owns every column and key of these tables.
 
-| Table | Purpose |
-|---|---|
-| `threads` | One conversation per fleet: fence, sticky runner, sandbox hold, resume state |
-| `turns` | One input on a thread and its answer; the fleet's work queue |
-| `runs` | One try at a turn by one runner; settled runs outlive a fleet purge |
-| `items` | Full arguments and output of each tool call a run made |
-| `deliveries` | An answer owed to a destination until delivered or abandoned |
-| `compactions` | One fleet's private working summary, written only by a compaction |
-| `replay_receipts` | Every retry key, keyed `(scope, operation_id)`; append-only |
-
-A fleet create answers its retry key for 24 hours by default (`[setup] replay_window_hours`; `afd_setup`'s `DEFAULT_REPLAY_WINDOW`).
-After that, the next claim deletes the expired receipt and files its own (`afd_setup`'s `replay/sql/expire.sql`).
+The [thread model](thread_model.md) gives each table's purpose, columns and keys, and `replay_receipts` is append-only.
+After the create's retry window ([API resources](./api_resources.md#shared-wire-rules)), the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
 
 ### runner
 
@@ -159,7 +144,7 @@ After that, the next claim deletes the expired receipt and files its own (`afd_s
  runners ──▶ identity.tenants (NULL for a platform runner)
  checkpoints ──▶ thread.turns XOR fleet.durable_tasks;  checkpoints ──▶ checkpoint_bases
  checkpoints, checkpoint_bases ◀── checkpoint_pages, checkpoint_object_refs ──▶ checkpoint_objects
- checkpoints ◀── checkpoint_pins;  checkpoint_objects ──▶ checkpoint_identity_keys
+ checkpoints ◀── checkpoint_pins
  checkpoint_purges: no foreign key, written by the object delete trigger
 ```
 
@@ -172,8 +157,7 @@ After that, the next claim deletes the expired receipt and files its own (`afd_s
 | `checkpoints` | A turn's or a durable task's capture plan and recoverable generation | `ck_checkpoints_one_owner`: exactly one of `turn_id`, `durable_task_id` |
 | `checkpoint_pages` | Immutable manifest pages | Owned by a checkpoint or a base |
 | `checkpoint_bases` | A verified repository base kept on its own | Outlives its first task |
-| `checkpoint_objects` | Encrypted object custody for every checkpoint | Erasure records a purge |
-| `checkpoint_identity_keys` | Wrapped content-identity keys per workspace and repository | Immutable; written under `identity.lock_workspace_storage` |
+| `checkpoint_objects` | Sealed object custody for every checkpoint; each row records its cipher and nonce, never a key | Erasure records a purge |
 | `checkpoint_object_refs` | Checkpoint-to-object and base-to-object edges | Immutable; a referenced object is never collected |
 | `checkpoint_pins` | A capture's or restore's hold on one checkpoint | `ck_checkpoint_pins_shape` |
 | `checkpoint_purges` | Remote-delete custody for a removed object | No owner foreign key |
@@ -231,7 +215,7 @@ These tables hold tenant, workspace, fleet and run ids with no foreign key.
 - **Fleet purge.** Goes: thread, turns, items, gates, deliveries, schedules, triggers, grants, channels, memory, active runs, task rows and checkpoints.
   Stays: usage lines, settled runs, retry receipts, decision and effect receipts, and repository bases.
   Unreferenced objects enter storage collection; remote purges stay tracked.
-- **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and identity keys.
+- **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
   Stays: usage lines, task and effect receipts, retry receipts, checkpoint purges.
 - **Tenant (account erasure).** Goes: workspaces as above, users, wallet, tenant models, invites, API keys, and runners with their history.
   Stays: usage lines and daily rows; runs, naming no runner.

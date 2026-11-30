@@ -17,22 +17,6 @@
 
 use crate::provider::Provider;
 
-/// What RFC 6749 says a scope list is joined by, and Atlassian obeys.
-///
-/// The standard's ABNF is `scope = scope-token *( SP scope-token )`, and a
-/// scope-token's alphabet EXCLUDES the space and includes the comma. So a
-/// conformant parser reading `a,b` sees one scope literally named `a,b` — the
-/// standard is unambiguous here and the three vendors below are not following
-/// it. Accommodated because they are the servers, not because it is arguable.
-const SCOPE_SPACE: char = ' ';
-
-/// What Slack, Zoho and Linear join a scope list by instead.
-///
-/// Three of the four OAuth connectors here, which is why the delimiter is a
-/// per-provider field and not a constant anybody may assume — see
-/// [`Oauth2Flow::scope_delimiter`].
-const SCOPE_COMMA: char = ',';
-
 /// The authorize parameter asking a provider to re-show its consent screen.
 ///
 /// Two connectors send it, which is why it is named rather than spelled twice:
@@ -76,22 +60,9 @@ pub struct Oauth2Flow {
     /// [`crate::zoho`] on why the code is only redeemable at the data centre
     /// that issued it.
     pub token_endpoint: &'static str,
-    /// What access is asked for, joined by [`Oauth2Flow::scope_delimiter`].
+    /// What access is asked for, joined the way this provider's authorize
+    /// endpoint reads it: Slack, Zoho and Linear use commas, Atlassian spaces.
     pub scopes: &'static str,
-    /// What this provider joins scopes with — on the request AND in its answer.
-    ///
-    /// A field rather than a constant, because it is the fact most likely to be
-    /// assumed rather than read. RFC 6749 says space; three of the four
-    /// connectors here say comma, and only Atlassian follows the standard. A
-    /// reader who assumes one delimiter gets two of them wrong.
-    ///
-    /// It is also what the `oauth2` crate gets wrong and why this workspace
-    /// does not carry it — `code.rs:149` joins with a space building the URL and
-    /// `helpers.rs:95` splits on a space reading the answer, both hard-coded. On
-    /// the answer side that yields ONE scope carrying commas, which lands in
-    /// `connector.installs.scopes` as a single bogus array element with
-    /// nothing failing. Recorded in the spec's Discovery log.
-    pub scope_delimiter: char,
     /// The provider-specific authorize parameters beyond the shared five.
     ///
     /// Pairs rather than a pre-encoded tail: a raw string has to be
@@ -206,7 +177,6 @@ impl Provider {
                 // Receive mentions, post replies, and read the recent thread on
                 // a mention. Whole-channel history is deliberately absent.
                 scopes: "app_mentions:read,chat:write,channels:history",
-                scope_delimiter: SCOPE_COMMA,
                 extra_query: &[],
                 // A Slack bot token is long-lived, so there is nothing to
                 // re-mint from and no refresh entry for the broker to hold.
@@ -222,7 +192,6 @@ impl Provider {
                 authorize_endpoint: "https://accounts.zoho.com/oauth/v2/auth",
                 token_endpoint: crate::zoho::US_TOKEN_ENDPOINT,
                 scopes: "Desk.organization.READ,Desk.basic.READ",
-                scope_delimiter: SCOPE_COMMA,
                 extra_query: &[("access_type", "offline"), (PARAM_PROMPT, PROMPT_CONSENT)],
                 refresh: true,
             }),
@@ -231,10 +200,9 @@ impl Provider {
                 token_endpoint: "https://auth.atlassian.com/oauth/token",
                 // Space-delimited, which is Atlassian's spelling rather than a
                 // mistake: the exchange form percent-encodes whichever the
-                // provider uses, so the delimiter is provider data.
+                // provider uses.
                 scopes: "read:jira-work read:jira-user write:jira-work \
                          read:servicedesk-request write:servicedesk-request offline_access",
-                scope_delimiter: SCOPE_SPACE,
                 extra_query: &[
                     ("audience", "api.atlassian.com"),
                     (PARAM_PROMPT, PROMPT_CONSENT),
@@ -245,7 +213,6 @@ impl Provider {
                 authorize_endpoint: "https://linear.app/oauth/authorize",
                 token_endpoint: "https://api.linear.app/oauth/token",
                 scopes: "read,comments:create",
-                scope_delimiter: SCOPE_COMMA,
                 extra_query: &[],
                 refresh: true,
             }),

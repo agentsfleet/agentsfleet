@@ -7,31 +7,32 @@
 //! a compromised host can lie, so placement trust stays operator-assigned.
 //!
 //! Every bound an enrolment, an assignment or a capability report must meet
-//! is declared on its type with garde; the bounds, the two grammar rules and the
+//! is declared on its type with garde; the bounds, the grammar rule and the
 //! shared label-list rule live in [`rules`](self::rules), and a reader proves
 //! them by validating.
 
 use std::borrow::Cow;
 
-use af_validate::TEXT_MAX_CHARS;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
 mod capability;
-mod holds;
+mod engine;
+mod parked;
 mod rules;
 mod selftest;
 
 pub use self::capability::{CapabilityReport, HostFacts};
-pub use self::holds::{FLEET_ID_TEXT_BYTES, HOLDS_MAX, HeldFleets};
+pub use self::engine::{Isolation, Kvm, SandboxEngine};
+pub use self::parked::{FLEET_ID_TEXT_BYTES, PARKED_MAX, ParkedFleets};
+use self::rules::registry_entry;
 pub use self::rules::{
-    BIND_PATH_MAX_BYTES, BIND_PATH_MIN_BYTES, HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES,
-    REGISTRY_PORT_MAX_DIGITS, label_list,
+    HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES, REGISTRY_PORT_MAX_DIGITS, label_list,
 };
-use self::rules::{bind_path, registry_entry};
 pub use self::selftest::{SelftestCheck, SelftestReport};
 
-/// The isolation strength assigned to a runner.
+/// The isolation strength assigned to a runner, named for the engine that
+/// delivers it.
 //
 // Only tiers with real enforcement are members: a tier that cannot be applied
 // must not be assignable.
@@ -39,12 +40,8 @@ pub use self::selftest::{SelftestCheck, SelftestReport};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SandboxTier {
-    /// Full kernel-enforced filesystem isolation.
-    LandlockFull,
-    /// Nested container isolation.
-    ContainerNested,
-    /// No isolation. Development only.
-    DevNone,
+    /// Each run in a Firecracker microVM with its own kernel.
+    Firecracker,
 }
 
 /// Outgoing network access policy assigned to a runner.
@@ -57,47 +54,13 @@ pub enum SandboxTier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkPolicy {
-    /// Everything outbound allowed, re-sharing the host network namespace.
-    /// Opt-in only, never a fallback.
+    /// Every public IPv4 address allowed; private, loopback, link-local and
+    /// other reserved ranges stay closed. Opt-in only, never a fallback.
     AllowAll,
     /// No outbound traffic at all.
     DenyAllEgress,
     /// Outbound only to permitted destinations through the enforced boundary.
     AllowListEgress,
-}
-
-/// Whether an operator-added bind is writable.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BindMode {
-    /// Visible but not writable.
-    ReadOnly,
-    /// Visible and writable.
-    ReadWrite,
-}
-
-/// One host path bound into every run's sandbox, in addition to the baseline.
-///
-/// An operator may ADD a path a host needs; never remove or re-mode one the
-/// sandbox depends on.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
-pub struct ExtraBind<'a> {
-    /// Host path to bind.
-    #[serde(borrow)]
-    #[garde(
-        length(bytes, min = BIND_PATH_MIN_BYTES, max = BIND_PATH_MAX_BYTES),
-        custom(bind_path)
-    )]
-    pub path: Cow<'a, str>,
-    /// Whether the bind is writable.
-    #[garde(skip)]
-    pub mode: BindMode,
-    /// Operator note explaining why the bind exists.
-    #[serde(borrow)]
-    #[garde(length(chars, max = TEXT_MAX_CHARS))]
-    pub note: Cow<'a, str>,
 }
 
 /// Sandbox isolation, outgoing network access, and concurrency settings assigned to this
@@ -134,10 +97,6 @@ pub struct AssignedPolicy<'a> {
     // Clamped, never refused, so it carries no bound: `WorkerCount::clamping`.
     #[garde(skip)]
     pub worker_count: u32,
-    /// Extra host paths bound into every run's sandbox.
-    #[serde(borrow)]
-    #[garde(dive)]
-    pub extra_binds: Vec<ExtraBind<'a>>,
 }
 
 /// Derived runtime liveness, computed by the fleet read and NEVER stored —
@@ -212,7 +171,7 @@ pub struct RegisterResponse<'a> {
 /// Host liveness carried by the control stream.
 ///
 /// The capability report rides the first beat and any beat where the probe
-/// result changed. `holds`, `closing` and `host` ride every beat.
+/// result changed. `parked`, `closing` and `host` ride every beat.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -223,17 +182,17 @@ pub struct HeartbeatRequest<'a> {
     /// A verdict produced since the last beat, by request or by startup probe.
     #[serde(borrow)]
     pub selftest: Option<SelftestReport<'a>>,
-    /// Every fleet this runner holds a frozen sandbox for, waiting for that
-    /// fleet's next event. A fleet missing here is held nowhere on this
+    /// Every fleet this runner keeps a frozen sandbox parked for, waiting for that
+    /// fleet's next event. A fleet missing here is parked nowhere on this
     /// runner.
     #[serde(borrow)]
     #[cfg_attr(
         feature = "openapi",
         schema(value_type = Vec<String>, max_items = 64, min_length = 36, max_length = 36)
     )]
-    pub holds: HeldFleets<'a>,
-    /// True when the runner's held-sandbox list is final. Any previously held sandbox missing
-    /// from `holds` is released immediately.
+    pub parked: ParkedFleets<'a>,
+    /// True when the runner's parked-sandbox list is final. Any previously parked sandbox missing
+    /// from `parked` is released immediately.
     pub closing: bool,
     /// The host's processors, memory and free sandbox disk, read for this beat.
     pub host: HostFacts,
@@ -259,11 +218,11 @@ pub struct HeartbeatResponse<'a> {
     /// An operator asked this runner to self-test. Rides the beat like the
     /// assignment does — one interval, no second endpoint, no host visit.
     pub selftest_requested: bool,
-    /// Fleets among the beat's `holds` the runner should let go of: no longer
-    /// active, or held by another runner since. The runner destroys their
+    /// Fleets among the beat's `parked` the runner should let go of: no longer
+    /// active, or parked on another runner since. The runner destroys their
     /// sandboxes.
     #[serde(borrow)]
-    pub release_holds: Vec<Cow<'a, str>>,
+    pub release_parked: Vec<Cow<'a, str>>,
 }
 
 /// `GET /v1/runners/me` reply — the runner's own registration row, read-only.

@@ -27,7 +27,6 @@ const OPERATOR: &str = "fixture:platform-operator";
 const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_operator_rotates_runner_token_once() {
     let fixtures = Fixtures::create().await;
     fixtures.seed_operator().await;
@@ -107,11 +106,10 @@ fn enrolment() -> RegisterRequest<'static> {
         assigned_policy: AssignedPolicy {
             durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
             decision_model_id: None,
-            sandbox_tier: SandboxTier::DevNone,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         labels: vec![Cow::Borrowed("rotation")],
     }

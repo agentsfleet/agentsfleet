@@ -1,15 +1,14 @@
 //! What a run cost, in the vocabulary the standard already has for it.
 //!
-//! The five dotted families, and the only ones that are not `agentsfleet_`
-//! prefixed. Two of the names are the standard's own and three are ours
+//! The three dotted families, and the only ones that are not `agentsfleet_`
+//! prefixed. One of the names is the standard's own and two are ours
 //! (`docs/architecture/observability.md` §"Cost families"). Each divergence
 //! exists because a `ReportRequest` counts tokens cumulatively over a whole
 //! agent run rather than one provider call, so run totals cannot honestly wear
 //! the `GenAI` client-call names.
 //!
-//! They are also the only families drawn from the shared cost sub-budget rather
-//! than owning a series ceiling of their own, which is what the census's
-//! `shared:cost` policy says.
+//! They draw on the shared cost sub-budget rather than owning a series ceiling
+//! of their own, which is what the census's `shared:cost` policy says.
 
 use crate::metrics::family::{Declared, HistogramKind};
 

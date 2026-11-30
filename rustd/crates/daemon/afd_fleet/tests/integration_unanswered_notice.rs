@@ -8,9 +8,8 @@
 //! however it ends, and the event row never carries the notice as though the
 //! fleet had said it.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without datastores, and `make test-integration-rustd` is the only lane that
-//! executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! datastores, and `make test-integration` is the only lane that executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -87,7 +86,6 @@ async fn assigned(stage: &Stage) -> Acquired {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_failed_run_that_wrote_nothing_owes_its_thread_the_notice() {
     let stage = stage().await;
     let event = stage.admit_thread("failed-in-a-thread").await;
@@ -119,7 +117,6 @@ async fn a_failed_run_that_wrote_nothing_owes_its_thread_the_notice() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_failed_run_that_wrote_an_answer_owes_that_answer_and_no_notice() {
     let stage = stage().await;
     stage.admit_thread("failed-after-answering").await;
@@ -132,7 +129,6 @@ async fn a_failed_run_that_wrote_an_answer_owes_that_answer_and_no_notice() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_clean_run_that_wrote_nothing_still_owes_nothing() {
     let stage = stage().await;
     stage.admit_thread("clean-and-silent").await;
@@ -146,7 +142,6 @@ async fn a_clean_run_that_wrote_nothing_still_owes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_run_asked_from_nowhere_owes_nothing_however_it_ends() {
     for (verdict, answer) in [
         (TIMED_OUT, ""),
@@ -168,7 +163,6 @@ async fn a_run_asked_from_nowhere_owes_nothing_however_it_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_event_refused_by_racing_passes_owes_its_thread_one_refusal() {
     let stage = stage().await;
     stage.admit_thread("refused-in-a-thread").await;
@@ -223,7 +217,6 @@ async fn an_event_refused_by_racing_passes_owes_its_thread_one_refusal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_event_refused_at_a_gate_and_asked_from_nowhere_owes_nothing() {
     let stage = stage().await;
     stage
@@ -244,7 +237,6 @@ async fn an_event_refused_at_a_gate_and_asked_from_nowhere_owes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_event_ended_after_its_runs_lapsed_owes_its_thread_the_notice() {
     let stage = stage().await;
     let event = stage.admit_thread("lapsed-in-a-thread").await;

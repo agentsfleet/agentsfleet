@@ -19,6 +19,7 @@ use {rcgen as _, rustls as _, serde_json as _, tempfile as _};
 
 pub mod banner;
 pub mod billing;
+pub mod checkpoint_maintenance;
 pub mod cli;
 pub mod config;
 pub mod credentials;
@@ -46,7 +47,8 @@ pub use self::daemon::{Daemon, Outcome, StopCause};
 pub use self::error::{BootFailure, Fault, MigrateFailure, Refusal};
 pub use self::identity::{Capabilities, Sessions};
 pub use self::inventory::{
-    ANALYTICS_FLUSH, BACKGROUND_TASKS, BUS_SHUTDOWN, OTLP_EXPORT, OUTBOUND_WORKER,
+    ANALYTICS_FLUSH, BACKGROUND_TASKS, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE, OTLP_EXPORT,
+    OUTBOUND_WORKER,
 };
 pub use self::migrate::migrate;
 pub use self::plane::{Authenticator, ServingPlane, Shared};

@@ -1,8 +1,7 @@
-# `bench-http` loads a URL with `hey`. Every other lane is Rust that drives the
-# production types directly, the only way to split a cost between the bus and
-# Postgres.
+# `bench-http` loads a URL with `hey`. `bench-recovery` boots the full daemon and
+# runner processes against the rig's Postgres and NATS.
 
-.PHONY: bench-http
+.PHONY: bench-http bench-recovery
 
 bench-http:  ## HTTP p95 and error rate under hey load against API_BENCH_URL (default: this worktree's /healthz). Run when you change the HTTP stack
 	@mkdir -p .tmp
@@ -52,9 +51,9 @@ bench-http:  ## HTTP p95 and error rate under hey load against API_BENCH_URL (de
 	 awk -v p=$$P95_MS -v max=$$MAX_P95_MS 'BEGIN{if (p+0 > max+0) {print "✗ p95 " p "ms exceeds gate " max "ms"; exit 1}}'; \
 	 echo "✓ [agentsfleetd] Tier-2 hey loadgen passed"
 
-# PROFILE (rig | dev | prod) sets scale, target and blast radius; a lane refuses
-# a parameter above its profile's cap before it opens a connection.
-PROFILE ?= rig
+# BENCH_PROFILE (rig | dev | prod) sets scale, target and blast radius; a lane
+# refuses a parameter above its profile's cap before it opens a connection.
+BENCH_PROFILE ?= rig
 
 # Provenance names the bus build from the one file that pins it.
 DATASTORE_IMAGE := $(shell awk '/image: nats:/ { print $$2; exit }' docker-compose.yml)
@@ -62,54 +61,29 @@ DATASTORE_IMAGE := $(shell awk '/image: nats:/ { print $$2; exit }' docker-compo
 # Only the exact word `owned` entitles a run to reset the rig and inject faults.
 BENCH_TARGET_OWNED ?= owned
 
+# `large-workspace` times a save's pause alone; the default measures a recovery.
+BENCH_SHAPE ?= default
+
 # A lane refuses to run without its provenance. Deferred (`=`): make/build.mk
 # defines GIT_COMMIT after this file is included, and an empty revision would
 # refuse every run.
-BENCH_LANE_ENV = BENCH_PROFILE="$(PROFILE)" \
+BENCH_LANE_ENV = BENCH_PROFILE="$(BENCH_PROFILE)" \
+	BENCH_SHAPE="$(BENCH_SHAPE)" \
 	BENCH_DATABASE_URL="$(TEST_DATABASE_URL)" \
 	BENCH_NATS_URL="$(TEST_NATS_URL)" \
 	BENCH_REVISION="$(GIT_COMMIT)" \
 	BENCH_DATASTORE_IMAGE="$(DATASTORE_IMAGE)" \
 	BENCH_TARGET_OWNED="$(BENCH_TARGET_OWNED)"
 
-# `--release`: a debug build measures rustc's unoptimised output, not the path.
-# `--manifest-path`, not `cd`: a lane writes bench/results/ relative to the
-# repository root, beside bench/baselines/.
-BENCH_LANE_RUN := cargo run --release --locked --quiet --manifest-path $(RUSTD_DIR)/Cargo.toml --bin
-
-BENCH_LANES := bench-runs bench-recovery bench-intake bench-delivery bench-idle bench-stream
-
-.PHONY: $(BENCH_LANES) bench-all bench-compare
-
-# An owned rig resets and migrates before each lane: the integration suite leaves
+# An owned rig resets and migrates before the lane: the integration suite leaves
 # unsettled turns a run would meet as candidates. A dev or prod target is never
 # reset. `filter` alone would accept "owned no", hence the word count.
 BENCH_RIG_OWNED := $(and $(filter owned,$(BENCH_TARGET_OWNED)),$(filter 1,$(words $(BENCH_TARGET_OWNED))))
-BENCH_MIGRATE := $(if $(and $(filter rig,$(PROFILE)),$(BENCH_RIG_OWNED)),$(TEST_STATE_DEP) _migrate-test-db)
+BENCH_MIGRATE := $(if $(and $(filter rig,$(BENCH_PROFILE)),$(BENCH_RIG_OWNED)),$(TEST_STATE_DEP) _migrate-test-db)
 
-# saturation exhausts the pool on purpose, so it refuses any profile but the rig.
-BENCH_SHAPE ?= default
-
-bench-runs:  ## Runs per second, p95, statements and commits per run (BENCH_SHAPE=default|saturation|burst). Run when you change assign, renew or report SQL; thread, turn or run tables; the gateway
-bench-recovery:  ## Recovery burst through the full daemon and runner processes: source runners die, replacements connect after their runs expire (BENCH_FLEETS=1|10|100|500). Run when you change checkpoints, respawn, run expiry, assignment
-bench-intake:  ## Accepted rate, p95 and readiness depth of intake. Run when you change message and webhook intake, the turn insert, wake publish
-bench-delivery:  ## Delivery rate, p95, head-of-line and inline-retry cost. Run when you change deliveries to Slack or webhooks
-bench-idle:  ## Storage and candidate-query cost per idle fleet up a ladder. Run when you change the candidate query, heartbeats, fleet tables or their indexes
-bench-stream:  ## Allocations and p95 per frame, heap per stream; refuses an unbacked SSE_MAX_STREAMS_DEFAULT. Run when you change the live stream (SSE) and the NATS items path
-
-bench-runs: BENCH_LANE_SHAPE = BENCH_SHAPE="$(BENCH_SHAPE)"
-# Boots the full daemon and runner processes, so it is af_e2e's bench, not an
-# afd_bench binary.
-bench-recovery: BENCH_LANE_RUN = cargo bench --profile dist --locked --manifest-path $(RUSTD_DIR)/Cargo.toml -p af_e2e --bench
-
-# The target names the binary after `bench-`.
-$(BENCH_LANES): bench-%: _ensure-test-infra $(BENCH_MIGRATE)
-	@echo "→ [$@] profile=$(PROFILE)$(if $(BENCH_LANE_SHAPE), shape=$(BENCH_SHAPE))"
-	@$(BENCH_LANE_SHAPE) $(BENCH_LANE_ENV) $(BENCH_LANE_RUN) $*
-
-# One lane at a time, each on a fresh rig; `make -j` cannot overlap them.
-bench-all:  ## Every lane above except bench-http, in turn, stopping at the first failure. Run when you make a large refactor
-	@for lane in $(BENCH_LANES); do $(MAKE) --no-print-directory $$lane || exit 1; done
-
-bench-compare:  ## Delta between a result and its baseline (LANE=runs PROFILE=rig) — always exit 0
-	@$(BENCH_LANE_RUN) compare -- "$(LANE)" "$(PROFILE)"
+# `cargo bench --profile dist`: a debug build measures rustc's unoptimised
+# output, not the path. `--manifest-path`, not `cd`: the bench writes relative to
+# the repository root.
+bench-recovery: _ensure-test-infra $(BENCH_MIGRATE)  ## Recovery burst through the full daemon and runner processes: source runners die, replacements connect after their runs expire (BENCH_FLEETS=1|10|100|500; BENCH_SHAPE=large-workspace times a save's pause alone). Run when you change checkpoints, respawn, run expiry, assignment
+	@echo "→ [$@] profile=$(BENCH_PROFILE) shape=$(BENCH_SHAPE)"
+	@$(BENCH_LANE_ENV) cargo bench --profile dist --locked --manifest-path $(RUSTD_DIR)/Cargo.toml -p af_e2e --bench recovery

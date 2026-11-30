@@ -7,7 +7,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn notification_failure_cannot_downgrade_committed_acceptance() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over(&lane, afd_bus::test_util::unreachable());
@@ -32,7 +31,6 @@ async fn notification_failure_cannot_downgrade_committed_acceptance() -> Fallibl
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn confirming_an_absent_key_does_not_publish_or_create_work() -> Fallible {
     let lane = Lane::seed().await?;
     let (mut rings, turns) = over_bus(&lane).await?;

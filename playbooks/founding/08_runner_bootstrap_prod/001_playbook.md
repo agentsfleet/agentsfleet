@@ -11,6 +11,7 @@ executable: false
 ## What this does
 
 The Human prepares hosts and provider state, and the Agent prepares the hosts.
+The operator registers each runner with the command-line interface (CLI).
 The Pipeline deploys the runners in step 09; nothing deploys from a workstation.
 
 ## Before you begin
@@ -47,12 +48,13 @@ ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 \
 ```
 
 Each host prints `PASS: <VAULT_KEY> host preparation completed`.
-Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbook.md#2-agent-prepares-the-host): cgroup check, packages, IPv4 forwarding, directories, no binary or token.
+Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbook.md#2-agent-prepares-the-host), minus its OpenSSL and WireGuard tools: cgroup check, packages, IPv4 forwarding, directories, no binary or token.
 
 ### 2. Human and Agent prime the database
 
 1. Follow [`admin_bootstrap`](../../operations/admin_bootstrap/001_playbook.md) with `ENV=prod`.
-2. Work through [Prime a clean database](../../hosted/README.md#prime-a-clean-database) steps 3 to 10, with vault names from the production environment. Read each model catalogue diff before approving its write; those rows are billing rates.
+2. Work through [Prime a clean database](../../hosted/README.md#prime-a-clean-database) steps 3 to 6, with vault names from the production environment.
+   Stop there: step 3 below enrolls the runners, and [step 09](../09_verify_prod/001_playbook.md) redeploys and verifies. Read each model catalogue diff before approving its write; those rows are billing rates.
 3. Leave runner-dependent live acceptance for step 09.
 4. Restart `agentsfleetd` by rerunning the release while `PROD_RUNNER_READY` is `false`:
 
@@ -61,13 +63,19 @@ Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbo
    gh run watch "$PROD_RELEASE_RUN_ID" --repo agentsfleet/agentsfleet --exit-status
    ```
 
-### 3. Human creates the runner tokens
+### 3. Operator registers the runners
 
-1. Open `https://app.agentsfleet.net` → **Avatar → Platform → Runners** and add one runner per inventory entry.
-2. Set **Host identifier** to that host's `tailscale-hostname` and select **Landlock** under **Isolation**.
-3. Store each once-revealed `agt_r` token in the matching item's `runner-token` field.
+The operator uses the CLI session from `admin_bootstrap`, which holds the `runner:register` and `runner:write` scopes.
+Follow [runner onboarding, steps 2 and 3](../../operations/runner_onboarding/001_playbook.md#steps) once for each entry in `PROD_RUNNER_HOSTS`, with these values:
 
-Never store a placeholder token. If a value is lost, revoke that runner and add it again.
+- Set `VAULT` to `ZMB_CD_PROD` and `<RUNNER_ITEM>` to the entry's `vault_key`.
+- Pass `--labels prod`. The `--host-id` is that item's `tailscale-hostname`.
+- Save each token straight into that item's concealed `runner-token` field.
+- Delete each token file before the next registration, because the CLI never overwrites an existing file.
+
+Never store a placeholder token.
+If a token is lost, run `agentsfleet platform runners rotate-token <RUNNER_ID> --token-out <FILE>` and store the new file the same way.
+`<RUNNER_ID>` is the `ID` from `agentsfleet platform runners list`, and `<FILE>` is a new private file.
 
 ### 4. Agent enables the rollout
 

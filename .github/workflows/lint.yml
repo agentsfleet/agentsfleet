@@ -88,6 +88,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      # The root install carries the local bootstrap suite check-deploy-safety
+      # runs under Bun, and the model check's tsrs below.
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
       - name: Playbooks (shellcheck + refs + vault-gate parity)
         run: make check-playbooks
       - name: Deploy version/lock safety
@@ -104,8 +108,6 @@ jobs:
       # catalogue. Help text, public API wording and tests that read a
       # repository file are ast-grep rules, run by lint-source in the jobs
       # above. The root install carries the model check's tsrs.
-      - name: Install root dependencies
-        run: bun install --frozen-lockfile
       - name: Shell and model catalogue checks
         run: make lint-shell check-models
 

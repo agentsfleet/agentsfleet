@@ -13,7 +13,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn expired_capture_erases_wrapped_keys_and_acknowledges_the_remote_delete_once() {
     exercise(retention).await;
 }
@@ -135,7 +134,8 @@ async fn capture(
         None,
         &"0".repeat(40),
     );
-    request.upload_budget_bytes = 20;
+    request.new_bytes =
+        af_chunk_store::stored_ceiling(4, af_wire::durable_task::CheckpointCipher::Aes256Gcm);
     let plan = tasks
         .plan_checkpoint(case.run(), &valid(request))
         .await

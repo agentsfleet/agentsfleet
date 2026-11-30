@@ -15,7 +15,6 @@ use afd_db::test_util::{ApiKeySeed, TenantSeed, UserSeed, WorkspaceSeed, mint_id
 // why_new=no route cancelled a fleet turn before;
 // seam=the HTTP PATCH, then the production assignment over a real native connection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn stopping_a_queued_turn_cancels_it_without_a_run() -> TestResult {
     let fixture = Fixture::start().await?;
     let turn = fixture.scene.turn_id.clone();
@@ -55,7 +54,6 @@ async fn stopping_a_queued_turn_cancels_it_without_a_run() -> TestResult {
 // why_new=no route could stop a turn before;
 // seam=a real report, then the HTTP PATCH.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn stopping_an_answered_turn_is_a_conflict() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;
@@ -95,7 +93,6 @@ async fn stopping_an_answered_turn_is_a_conflict() -> TestResult {
 // why_new=no route could stop a turn before;
 // seam=the HTTP PATCH, twice.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn stopping_a_cancelled_turn_again_answers_the_same_state() -> TestResult {
     let fixture = Fixture::start().await?;
     let turn = fixture.scene.turn_id.clone();
@@ -118,7 +115,6 @@ async fn stopping_a_cancelled_turn_again_answers_the_same_state() -> TestResult 
 // why_new=Stop is a new write on a turn;
 // seam=a second tenant's real credential against the running turn, over HTTP.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_member_of_another_workspace_cannot_stop_a_turn() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;

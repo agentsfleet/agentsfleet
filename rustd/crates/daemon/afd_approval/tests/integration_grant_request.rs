@@ -30,7 +30,6 @@ const CALLERS: usize = 100;
 /// A first request writes the grant pending and raises one card carrying the
 /// asking turn and the scope asked for.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_first_request_writes_a_pending_grant_and_one_card_on_its_turn() {
     let lane = Lane::isolated().await;
     let turn = lane.asking_turn().await;
@@ -88,7 +87,6 @@ async fn a_first_request_writes_a_pending_grant_and_one_card_on_its_turn() {
 /// A second request while a card is open raises none beside it, and names the
 /// open card.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_second_request_while_pending_raises_no_second_card() {
     let lane = Lane::isolated().await;
     let first_turn = lane.asking_turn().await;
@@ -113,7 +111,6 @@ async fn a_second_request_while_pending_raises_no_second_card() {
 
 /// A request the approved grant already holds is covered: no card, no write.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_covered_request_writes_nothing() {
     let lane = Lane::isolated().await;
     for (name, kind, scope) in [
@@ -149,7 +146,6 @@ async fn a_covered_request_writes_nothing() {
 /// A denied name can be asked again: the grant moves back to pending and one
 /// new card is raised, while the denied card stays answered.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_request_after_a_deny_raises_a_new_card() {
     let lane = Lane::isolated().await;
     let first_turn = lane.asking_turn().await;
@@ -188,7 +184,6 @@ async fn a_request_after_a_deny_raises_a_new_card() {
 
 /// A hundred requests released together on a fresh name raise one card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_hundred_concurrent_requests_raise_one_card() {
     let lane = Arc::new(Lane::isolated().await);
     let turn = lane.asking_turn().await;
@@ -222,7 +217,6 @@ async fn a_hundred_concurrent_requests_raise_one_card() {
 
 /// One fleet's request is not another's.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_request_names_the_fleet_that_asked() {
     let mine = Lane::isolated().await;
     let theirs = Lane::isolated().await;
@@ -236,7 +230,6 @@ async fn a_request_names_the_fleet_that_asked() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_host_and_a_credential_of_one_name_stay_two_grants() {
     use crate::grant_lane::grants;
     use afd_approval::Revocation;

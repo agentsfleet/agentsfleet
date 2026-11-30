@@ -9,7 +9,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use afd_api_wire::fleet::TriggersResponse;
-use afd_http::handler::{FleetPath, Refusal, setup_refusal};
+use afd_http::handler::{FleetPath, Refusal, fleet_refusal};
 use axum::{
     Json,
     extract::{Path, State},
@@ -57,7 +57,7 @@ pub(crate) async fn list<D: TenantPlane>(
         .creations()
         .triggers(access(&owned, &person), &fleet)
         .await
-        .map_err(setup_refusal)?;
+        .map_err(fleet_refusal)?;
     let deployment = services.deployment();
     Ok(Json(TriggersResponse {
         items: rows
@@ -103,6 +103,6 @@ pub(crate) async fn remove<D: TenantPlane>(
         .creations()
         .remove_trigger(access(&owned, &person), &fleet, &trigger)
         .await
-        .map_err(setup_refusal)?;
+        .map_err(fleet_refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

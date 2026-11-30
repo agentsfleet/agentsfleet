@@ -2,7 +2,7 @@
 //! before a row is written.
 //!
 //! Every bound is declared on the wire type with garde
-//! (`af_wire::runner::{RegisterRequest, AssignedPolicy, ExtraBind}`, and
+//! (`af_wire::runner::{RegisterRequest, AssignedPolicy}`, and
 //! `afd_api_wire::admin::RunnerAdminPatchRequest`, whose labels share
 //! enrolment's `label_list` rule); what stays here is the sentence each broken bound earns, keyed by the path
 //! garde reports, the worker clamp, and the one label set both writers store.
@@ -16,9 +16,7 @@ use std::collections::HashSet;
 use af_core::id::Uuid7;
 use af_core::limits::WorkerCount;
 use af_validate::{Sentences, TEXT_MAX_CHARS};
-use af_wire::runner::{
-    AssignedPolicy, BIND_PATH_MAX_BYTES, BIND_PATH_MIN_BYTES, RegisterRequest, label_list,
-};
+use af_wire::runner::{AssignedPolicy, RegisterRequest, label_list};
 use const_format::concatcp;
 use garde::Validate as _;
 
@@ -26,23 +24,6 @@ use crate::error::{
     DETAIL_DECISION_MODEL_ID, DETAIL_HOST_ID_BOUNDS, DETAIL_REGISTRY_ALLOWLIST, Result,
     decision_model_id, rejected,
 };
-
-/// The refusal for a bind path that is relative, non-canonical, out of
-/// bounds, or overlapping a daemon-owned or sensitive subtree.
-pub const DETAIL_EXTRA_BINDS: &str = concatcp!(
-    "extra_binds paths must be absolute host paths of ",
-    BIND_PATH_MIN_BYTES,
-    "-",
-    BIND_PATH_MAX_BYTES,
-    " bytes outside the daemon-owned baseline and the sensitive set, with no traversal"
-);
-
-/// The refusal for a bind note past the text ceiling.
-pub const DETAIL_EXTRA_BIND_NOTE: &str = concatcp!(
-    "extra_binds notes must be at most ",
-    TEXT_MAX_CHARS,
-    " characters"
-);
 
 /// The refusal for a label past the text ceiling.
 pub const DETAIL_LABELS: &str = concatcp!(
@@ -57,25 +38,19 @@ const PATH_POLICY_DECISION_MODEL: &str = "assigned_policy.decision_model_id";
 const PATH_LABELS: &str = "labels";
 const PATH_ALLOWLIST: &str = "registry_allowlist";
 const PATH_ALLOWLIST_ENTRY: &str = "registry_allowlist[]";
-const PATH_BIND_NOTE: &str = "extra_binds[].note";
-const PATH_BIND_PATH: &str = "extra_binds[].path";
 const PATH_POLICY_ALLOWLIST: &str = "assigned_policy.registry_allowlist";
 const PATH_POLICY_ALLOWLIST_ENTRY: &str = "assigned_policy.registry_allowlist[]";
-const PATH_POLICY_BIND_NOTE: &str = "assigned_policy.extra_binds[].note";
-const PATH_POLICY_BIND_PATH: &str = "assigned_policy.extra_binds[].path";
 
 /// The sentences an assignment earns, validated on its own by the operator's
-/// assign-policy verb. Table order is the order the checks read in before
-/// they moved onto the type: the allowlist, then the binds.
+/// assign-policy verb. Table order is the order a refusal answers in: the
+/// decision model, then the allowlist.
 const POLICY: Sentences = Sentences::new(
     &[
         (PATH_DECISION_MODEL, DETAIL_DECISION_MODEL_ID),
         (PATH_ALLOWLIST, DETAIL_REGISTRY_ALLOWLIST),
         (PATH_ALLOWLIST_ENTRY, DETAIL_REGISTRY_ALLOWLIST),
-        (PATH_BIND_NOTE, DETAIL_EXTRA_BIND_NOTE),
-        (PATH_BIND_PATH, DETAIL_EXTRA_BINDS),
     ],
-    DETAIL_EXTRA_BINDS,
+    DETAIL_REGISTRY_ALLOWLIST,
 );
 
 /// The sentences a whole enrolment earns, where `dive` reports the assignment
@@ -86,11 +61,9 @@ const REGISTRATION: Sentences = Sentences::new(
         (PATH_POLICY_DECISION_MODEL, DETAIL_DECISION_MODEL_ID),
         (PATH_POLICY_ALLOWLIST, DETAIL_REGISTRY_ALLOWLIST),
         (PATH_POLICY_ALLOWLIST_ENTRY, DETAIL_REGISTRY_ALLOWLIST),
-        (PATH_POLICY_BIND_NOTE, DETAIL_EXTRA_BIND_NOTE),
-        (PATH_POLICY_BIND_PATH, DETAIL_EXTRA_BINDS),
         (PATH_LABELS, DETAIL_LABELS),
     ],
-    DETAIL_EXTRA_BINDS,
+    DETAIL_REGISTRY_ALLOWLIST,
 );
 
 /// The assignment as it will be STORED, with the worker count clamped.
@@ -136,8 +109,8 @@ pub struct StoredEnrolment<'a> {
 /// Proves an assignment's bounds and resolves what will actually be stored.
 ///
 /// # Errors
-/// Refuses the first broken bound with its sentence: the allowlist's grammar,
-/// a bind note, or a bind path.
+/// Refuses the first broken bound with its sentence: the decision model's
+/// identifier, or the allowlist's grammar.
 pub fn assignment(policy: &AssignedPolicy<'_>) -> Result<StoredAssignment> {
     policy
         .validate()

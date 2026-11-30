@@ -115,7 +115,6 @@ fn installed(config: &OtlpConfig) -> Exports {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "stands up a collector on a real socket: make test-integration-rustd"]
 async fn all_three_signals_reach_a_collector() {
     let (endpoint, received) = collector().await;
     let exports = installed(&configured(&endpoint));
@@ -158,7 +157,6 @@ async fn all_three_signals_reach_a_collector() {
 /// rather than `Exports::flush` — the bound and the blocking hop are the parts
 /// that could go wrong on a process that is already leaving.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "stands up a collector on a real socket: make test-integration-rustd"]
 async fn a_failed_boot_delivers_what_it_buffered() {
     let (endpoint, received) = collector().await;
     let exports = installed(&configured(&endpoint));
@@ -189,7 +187,6 @@ async fn a_failed_boot_delivers_what_it_buffered() {
 /// claim is that recording does not WAIT for the export, and a fixed budget
 /// would fail spuriously on a loaded machine while proving nothing extra.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "opens a socket to an unroutable port: make test-integration-rustd"]
 async fn an_unreachable_collector_costs_spans_and_not_requests() {
     // Port 1 on the loopback: nothing listens, and the connection is refused
     // rather than left hanging, so the export fails promptly and definitely.
@@ -244,7 +241,6 @@ async fn an_unreachable_collector_costs_spans_and_not_requests() {
 /// `Signals` taken from the live process accepts bridges built from an
 /// `Exports` this suite actually exported through.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "stands up a collector on a real socket: make test-integration-rustd"]
 async fn the_subscriber_slot_takes_the_export_bridges() {
     let (endpoint, _received) = collector().await;
     let exports = installed(&configured(&endpoint));

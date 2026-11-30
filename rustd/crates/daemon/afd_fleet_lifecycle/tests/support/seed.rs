@@ -1,8 +1,8 @@
 //! The fleet rows a lane writes before a test runs.
 //!
-//! Native-shaped rows written in SQL: creation is `afd_setup`'s to perform,
-//! and this crate only ever reads, counts and purges what creation wrote. Every
-//! row carries the resource version the conditional purge compares against.
+//! Native-shaped rows written in SQL, so the list, counter and purge suites
+//! run without a person's create. Every row carries the resource version the
+//! conditional purge compares against.
 
 use af_core::id::Uuid7;
 use afd_db::test_util::FleetSeed;
@@ -11,10 +11,10 @@ use jiff::Timestamp;
 use super::{Lane, NOW, mint};
 
 /// The status a fixture fleet is born in: leasable, as activation leaves it.
-const ACTIVE: &str = afd_fleet_lifecycle::FleetStatus::Active.as_str();
+const ACTIVE: &str = afd_state::FleetStatus::Active.as_str();
 
 /// The terminal status an archive leaves.
-const ARCHIVED: &str = afd_fleet_lifecycle::FleetStatus::Archived.as_str();
+const ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 
 /// The resource version a native Save writes on its first row.
 const INITIAL_VERSION: i64 = 1;

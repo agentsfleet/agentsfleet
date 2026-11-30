@@ -13,7 +13,6 @@ use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn exact_tested_tree_issues_one_mutation_and_retains_attributable_receipt() {
     exercise(publish).await;
 }

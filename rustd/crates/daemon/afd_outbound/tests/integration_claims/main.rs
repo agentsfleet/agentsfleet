@@ -25,7 +25,6 @@ use self::ledger::{DESTINATION, Lane, Ledger, sql, until};
 use self::poster::Recorder;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn two_workers_keep_one_lane_in_order() {
     let ledger = Ledger::create().await;
     let (a, b) = (ledger.lane().await, ledger.lane().await);
@@ -63,7 +62,6 @@ async fn two_workers_keep_one_lane_in_order() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_failing_head_is_marked_failed_and_its_lane_moves_on() {
     let ledger = Ledger::create().await;
     let (a, b) = (ledger.lane().await, ledger.lane().await);
@@ -94,7 +92,6 @@ async fn a_failing_head_is_marked_failed_and_its_lane_moves_on() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn lapsed_claim_is_retaken_and_the_late_stamp_refused() -> Result<(), &'static str> {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -134,7 +131,6 @@ async fn lapsed_claim_is_retaken_and_the_late_stamp_refused() -> Result<(), &'st
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_empty_answer_owes_nothing_and_a_repeat_owes_once() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -171,7 +167,6 @@ async fn an_empty_answer_owes_nothing_and_a_repeat_owes_once() {
 /// that claim: `sequence` is drawn at insert, not at commit, so the lower one
 /// is not the lane's head while the higher one is held.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_late_commit_waits_behind_a_held_claim() -> Result<(), &'static str> {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
@@ -239,7 +234,6 @@ async fn owe_uncommitted(
 
 /// Claimers released together never hold two rows of one lane.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn claimers_released_together_hold_one_row_per_lane() {
     const CLAIMERS: usize = 100;
     let ledger = Ledger::create().await;

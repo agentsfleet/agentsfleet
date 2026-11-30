@@ -16,7 +16,7 @@
 //! approval gates, integration grants and threads are counted after the purge
 //! and every count must be zero.
 //!
-//! `#[ignore]`d; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -216,7 +216,6 @@ async fn seed_approval_gates(connection: &mut sqlx::PgConnection, lane: &Lane, f
 /// was actually dropped, and the name survives only if the capture happened at
 /// charge time rather than being joined at read time.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn test_m201_ledger_retains_fleet_id_across_purge() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;
@@ -263,7 +262,6 @@ async fn test_m201_ledger_retains_fleet_id_across_purge() {
 /// sides, and separating them lets a fixture drift so each passes against a
 /// different fleet.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn test_m201_purge_destroys_no_less_than_before() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;

@@ -10,7 +10,6 @@ use super::disconnect::{ACCOUNT_A, ACCOUNT_B, PROVIDER, account, grant};
 use super::*;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_slack_reinstall_into_another_workspace_moves_the_accounts_route() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
@@ -34,7 +33,6 @@ async fn a_slack_reinstall_into_another_workspace_moves_the_accounts_route() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_disconnect_removes_only_its_own_workspaces_routes() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;

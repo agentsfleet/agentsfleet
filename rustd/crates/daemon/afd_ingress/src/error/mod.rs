@@ -28,7 +28,7 @@ mod raise;
 
 #[cfg(feature = "test-util")]
 pub use self::raise::one_of_each_kind;
-pub(crate) use self::raise::{query, row_unreadable, stored_status};
+pub(crate) use self::raise::{query, row_unreadable, stored_status, stored_trigger};
 
 /// The result every fallible function in this crate returns.
 ///
@@ -97,6 +97,14 @@ pub(crate) enum ErrorKind {
         column: &'static str,
     },
 
+    /// A `fleet.triggers` row whose stored kind this build does not know.
+    #[error("a stored trigger row holds a kind this build cannot read")]
+    TriggerUnreadable {
+        /// serde's position and expected type; never the text it read.
+        #[source]
+        source: af_core::json::Unreadable,
+    },
+
     /// The entropy a row identifier is minted from could not be drawn.
     #[error("the entropy a row identifier is minted from could not be drawn")]
     Entropy {
@@ -143,7 +151,9 @@ impl Error {
                 error_code::INTERNAL_DB_UNAVAILABLE,
                 detail::DATABASE_UNAVAILABLE,
             ),
-            ErrorKind::Query { .. } | ErrorKind::RowUnreadable { .. } => {
+            ErrorKind::Query { .. }
+            | ErrorKind::RowUnreadable { .. }
+            | ErrorKind::TriggerUnreadable { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             // The internal failures, one fixed sentence. Naming which of them

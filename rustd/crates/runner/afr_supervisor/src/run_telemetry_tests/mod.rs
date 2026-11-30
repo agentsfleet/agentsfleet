@@ -11,7 +11,7 @@ use std::sync::{Arc, PoisonError};
 use af_core::env::MapEnv;
 use af_observability::semconv::{ATTR_RUN_ID, ATTR_TURN_ID, SPAN_RUNNER_RUN};
 use afr_agent::{AgentEngine, Loop};
-use afr_sandbox::Limits;
+use afr_engine::Limits;
 use afr_telemetry::labels::SandboxStart;
 use afr_telemetry::testing::{Recorded, Tally, scoped};
 use afr_telemetry::{Endpoint, Telemetry};
@@ -22,20 +22,19 @@ use tokio_util::sync::CancellationToken;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt as _;
 
+use self::collector::{Posted, collector, spans};
+use self::scripted::Scripted;
 use crate::egress::Egress;
 use crate::halt::Halt;
 use crate::identity::Whoami;
 use crate::run_loop::Lessee;
 use crate::storage_home::StorageHome;
 use crate::test_support::{
-    Behaviour, FLEET_ID, FakeAgent, FakeEngine, FakeResolver, RUN_ID, Rig, clock, daemon, payload,
-    plane,
+    Behaviour, Builds, FLEET_ID, FakeAgent, FakeEngine, FakeResolver, RUN_ID, Rig, clock, daemon,
+    payload, plane,
 };
 use crate::turns::FleetTurns;
 use crate::workspace_clone::{GITHUB_ORIGIN, Mirrors};
-
-use self::collector::{Posted, collector, spans};
-use self::scripted::Scripted;
 
 mod collector;
 mod scripted;
@@ -59,9 +58,12 @@ const FED: [&str; 3] = [
 /// failed, each with how long the attempt took.
 #[tokio::test(start_paused = true)]
 async fn a_sandbox_start_is_counted_by_how_it_ended() {
-    for (refuse, outcome) in [(false, SandboxStart::Ready), (true, SandboxStart::Failed)] {
+    for (build, outcome) in [
+        (Builds::Ready, SandboxStart::Ready),
+        (Builds::Refused, SandboxStart::Failed),
+    ] {
         let engine = FakeEngine {
-            refuse,
+            build,
             ..FakeEngine::default()
         };
         let rig = Rig::new(
@@ -82,7 +84,7 @@ async fn a_sandbox_start_is_counted_by_how_it_ended() {
                 _other => None,
             })
             .collect();
-        assert_eq!(started, vec![outcome], "refuse={refuse}");
+        assert_eq!(started, vec![outcome], "{build:?}");
     }
 }
 
@@ -163,8 +165,10 @@ fn scripted_lessee(home: &StorageHome) -> Lessee {
         resolver: Box::new(FakeResolver::default()),
         agent,
         mirrors: Mirrors::new(home.mirrors(), GITHUB_ORIGIN),
+        staging: home.staging(),
         limits: Limits::default(),
-        holds: crate::holds::Holds::start(clock()),
+        park_resume_timeout: crate::config::PARK_RESUME_TIMEOUT,
+        parks: crate::parks::Parks::start(clock()),
         clock: clock(),
         halt: Halt::new(CancellationToken::new()),
         whoami: Whoami::default(),

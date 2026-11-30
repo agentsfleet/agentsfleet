@@ -14,7 +14,6 @@ use super::*;
 const STATE_TTL: std::time::Duration = std::time::Duration::from_mins(10);
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_verified_state_naming_no_workspace_is_refused_as_invalid_before_the_vendor() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

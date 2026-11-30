@@ -9,7 +9,7 @@ use self::{
     model::ObservingModel,
 };
 use super::TestHttpsServer;
-use crate::test_support::{self, Behaviour, FLEET_ID, FakeAgent, FakeEngine, Freezer, RUN_ID, Rig};
+use crate::test_support::{self, Behaviour, FLEET_ID, FakeAgent, FakeEngine, Parking, RUN_ID, Rig};
 use af_core::clock;
 use af_wire::{
     durable_task::{CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointTransfer},
@@ -27,22 +27,22 @@ use std::{
 enum Outcome {
     Restored,
     Corrupt,
-    ThawRefused,
+    BusyTenant,
 }
 
 #[tokio::test]
-async fn ordinary_files_retire_the_warm_hold_and_restore_before_the_model() -> Checked {
+async fn ordinary_files_retire_the_warm_park_and_restore_before_the_model() -> Checked {
     run(Outcome::Restored).await
 }
 
 #[tokio::test]
-async fn corrupt_ordinary_files_refuse_the_model_and_do_not_reuse_the_warm_hold() -> Checked {
+async fn corrupt_ordinary_files_refuse_the_model_and_do_not_reuse_the_warm_park() -> Checked {
     run(Outcome::Corrupt).await
 }
 
 #[tokio::test]
-async fn an_ordinary_restore_with_a_refused_thaw_never_starts_the_model() -> Checked {
-    run(Outcome::ThawRefused).await
+async fn an_ordinary_restore_into_a_busy_sandbox_never_starts_the_model() -> Checked {
+    run(Outcome::BusyTenant).await
 }
 
 async fn run(outcome: Outcome) -> Checked {
@@ -52,8 +52,8 @@ async fn run(outcome: Outcome) -> Checked {
         toolbox: Some("b".repeat(64)),
         ..FakeEngine::default()
     };
-    let thawed = Arc::clone(&engine.thawed);
-    let frozen = Arc::clone(&engine.frozen);
+    let resumed = Arc::clone(&engine.resumed);
+    let parked = Arc::clone(&engine.parked);
     let mut run = test_support::payload(RUN_ID, FLEET_ID);
     run.event.workspace_id = ID.into();
     run.policy.context.context_cap_tokens = 64_000;
@@ -65,7 +65,7 @@ async fn run(outcome: Outcome) -> Checked {
     let expiry = clock::after(clock::now(), Duration::from_mins(10));
     let saved = fixture::checkpoint(&run, scope, expiry, &page)?;
     run.turn_resume = Some(saved.descriptor.clone());
-    run.resume_hold = true;
+    run.resume_park = true;
     let mut rig = Rig::new(
         test_support::daemon(move |call| fixture::answer(call, &saved, &page, &object)),
         engine,
@@ -74,16 +74,24 @@ async fn run(outcome: Outcome) -> Checked {
     warm(&mut rig, &run).await?;
     let model = ObservingModel {
         root: root.path().into(),
-        thawed,
-        frozen,
+        resumed,
+        parked,
         calls: Arc::default(),
     };
     install(&mut rig, &model, &server, outcome, root.path())?;
     rig.run(&run).await?;
     assert_outcome(&mut rig, &model, outcome, root.path());
-    rig.lessee.holds.shutdown().await;
+    rig.lessee.parks.shutdown().await;
     assert_eq!(rig.prepared.load(Ordering::SeqCst), 2);
     assert_eq!(rig.destroyed.load(Ordering::SeqCst), 2);
+    if matches!(outcome, Outcome::BusyTenant) {
+        let mut server = server;
+        assert!(
+            server.seen.try_recv().is_err(),
+            "a busy sandbox is refused before any checkpoint object is fetched"
+        );
+        return Ok(());
+    }
     server.finish().await
 }
 
@@ -94,6 +102,7 @@ fn scope(run: &af_wire::run::RunPayload<'_>) -> TurnScope {
         workspace_id: CheckpointOperationId(run.event.workspace_id.to_string()),
         workspace: TurnWorkspace::Files {
             toolbox_digest: "b".repeat(64),
+            sandbox: test_support::recorded(),
         },
     }
 }
@@ -109,13 +118,13 @@ fn install(
     let lessee = Arc::get_mut(&mut rig.lessee).ok_or("shared test supervisor")?;
     lessee.agent = Box::new(agent);
     lessee.recovery.transfers = server.transfers();
-    if matches!(outcome, Outcome::ThawRefused) {
+    if matches!(outcome, Outcome::BusyTenant) {
         lessee.engine = Box::new(FakeEngine {
             workspace: Some(root.into()),
             toolbox: Some("b".repeat(64)),
             prepared: Arc::clone(&rig.prepared),
             destroyed: Arc::clone(&rig.destroyed),
-            freezer: Freezer::RefusesThaw,
+            parking: Parking::BusyTenant,
             ..FakeEngine::default()
         });
     }
@@ -123,18 +132,18 @@ fn install(
 }
 
 async fn warm(rig: &mut Rig, assigned: &af_wire::run::RunPayload<'_>) -> Checked {
-    rig.lessee.holds.resize(2);
+    rig.lessee.parks.resize(2);
     let mut warm = assigned.clone();
     warm.run_id = "019f0000-0000-7000-8000-000000000099".into();
     warm.turn_resume = None;
-    warm.resume_hold = false;
+    warm.resume_park = false;
     rig.run(&warm).await?;
     let report = test_support::reported(&rig.calls());
     assert_eq!(
         report.get("outcome").and_then(Value::as_str),
         Some("processed")
     );
-    assert!(report.get("held_until").is_some_and(Value::is_string));
+    assert!(report.get("parked_until").is_some_and(Value::is_string));
     assert_eq!(rig.prepared.load(Ordering::SeqCst), 1);
     assert_eq!(rig.destroyed.load(Ordering::SeqCst), 0);
     Ok(())

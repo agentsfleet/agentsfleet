@@ -36,7 +36,6 @@ const BLOCKED: &str = "SELECT count(*) FROM pg_stat_activity
 type Contender = JoinHandle<afd_fleet::Result<Option<Acquired>>>;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn two_assignments_on_one_thread_raise_its_fence_once_each() {
     let fixtures = Fixtures::create_isolated().await;
     let (fleet, workspace, tenant, runners) = seeded_parts::<2>(&fixtures).await;

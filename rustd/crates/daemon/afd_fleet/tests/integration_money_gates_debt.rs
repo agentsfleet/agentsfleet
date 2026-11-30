@@ -1,9 +1,9 @@
 //! The balance gate against a tenant in debt.
 //!
 //! A usage line takes its whole charge as it is logged, so a balance can sit
-//! below zero; the gate reads the balance, and a debt must refuse.
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! below zero; the gate reads the balance, and a debt must refuse. Named
+//! `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -31,7 +31,6 @@ const DEBT_NANOS: i64 = 50;
 /// alone, and a turn gate that clamped the balance at zero would cover a
 /// zero floor and start a payer who owes money.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_tenant_in_debt_is_refused_until_its_balance_is_repaid() {
     let fixtures = Fixtures::create().await;
     let accounts = Accounts::new(fixtures.database.clone());

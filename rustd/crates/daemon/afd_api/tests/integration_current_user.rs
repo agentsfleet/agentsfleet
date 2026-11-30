@@ -25,8 +25,8 @@
 //! the rows this suite seeds; a capture over a refusal would search records
 //! that could never have held it.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints this without a
-//! datastore; `make test-integration-rustd` is the only lane that runs it.
+//! Named `integration_*` so the unit lane compiles and lints this without a
+//! datastore; `make test-integration` is the only lane that runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -69,7 +69,6 @@ const DISPLAY_NAME: &str = "Ada Fixture";
 const TENANT_API_KEY: &str = "tenant_api_key";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_identity_read_answers_the_rows_behind_the_credential() {
     let capture = Capture::install();
     let fixture = Fixture::create().await;

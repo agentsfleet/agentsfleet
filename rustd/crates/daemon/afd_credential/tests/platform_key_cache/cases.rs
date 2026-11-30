@@ -4,7 +4,6 @@ use super::*;
 // cache keys on the secret's id or the catalogue alone; why_new=a replace keeps
 // the id and kek_version; seam=none; no_claim=a rotation during a run.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_key_cache_misses_on_same_kek_rotation() {
     let lane = Lane::create().await;
     lane.key("sk-key-a", false).await;
@@ -38,7 +37,6 @@ async fn platform_key_cache_misses_on_same_kek_rotation() {
 // served from the platform cache; why_new=the cache sits on the resolution
 // path both kinds share; seam=none; no_claim=a tenant entry, which is never cached.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn tenant_model_reference_reads_every_run() {
     let lane = Lane::create().await;
     lane.key("sk-tenant", false).await;
@@ -86,7 +84,6 @@ async fn tenant_model_reference_reads_every_run() {
 // stood here is gone and the cache now trusts the bytes themselves;
 // seam=none; no_claim=a rotation between the claim and the read.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn secret_digest_follows_the_stored_bytes_and_endpoint() {
     let lane = Lane::create().await;
     lane.key("sk-key-a", false).await;

@@ -31,7 +31,6 @@ const RECOVERED: &[Migration] = &[Migration::for_test(
 )];
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_runtime_batch_failure_rolls_back_and_a_corrected_retry_applies_once() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;

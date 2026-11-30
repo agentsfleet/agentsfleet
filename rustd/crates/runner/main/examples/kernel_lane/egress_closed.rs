@@ -1,4 +1,4 @@
-//! What an allowlisted sandbox never reaches, whatever its set admits: a
+//! What an allowlisted guest never reaches, whatever its set admits: a
 //! resolver port on a listed address, the runner's own host, and, the other
 //! way, a connection opened toward it from outside. Each closed path has a
 //! control beside it that the same sandbox does reach, so a trial passes only
@@ -9,15 +9,17 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-use afr_sandbox::egress_testing::{
+use afr_engine::conformance::{NO_ANSWER, datagram};
+use afr_engine::{Engine as _, Limits, Network};
+use afr_firewall::far::{
     DNS_PORT, FAR_GREETING, FAR_HOST_SIDE, FAR_LISTED, FAR_PORT, Far, objects,
 };
-use afr_sandbox::{Engine, Limits, Network, SandboxRequest};
 use libtest_mimic::Failed;
 
-use crate::egress::{ERRNO, FAR_NAME, connect};
-use crate::lane::Lane;
+use crate::egress::{ERRNO, connect, said_then_destroyed};
+use crate::lane::{Lane, id_of, spec};
 use crate::run::{expect, run, runtime, shell};
+use crate::trials::FAR_NAME;
 
 /// The port the runner's host answers on, on every address it holds.
 const HOST_PORT: u16 = 8444;
@@ -26,8 +28,6 @@ const SANDBOX_PORT: u16 = 8445;
 /// What the host's listener and the sandbox's say to every connection.
 const HOST_GREETING: &str = "host";
 const SANDBOX_GREETING: &str = "inside";
-/// What [`DATAGRAM`] prints when nothing answers.
-const NO_ANSWER: &str = "timeout";
 /// What the sandbox's listener prints after its greeting when nothing from
 /// outside reached it.
 const NONE_INBOUND: &str = "inbound 0";
@@ -35,19 +35,6 @@ const NONE_INBOUND: &str = "inbound 0";
 const INBOUND_AFTER: Duration = Duration::from_millis(1500);
 /// The prefix of a scope's table name; the slot number follows it.
 const TABLE_PREFIX: &str = "afegress";
-/// Sends one datagram to `$1:$2` and prints the answer, `timeout`, or
-/// `errno <n>`.
-const DATAGRAM: &str = "python3 - \"$@\" <<'EOF'\nimport socket, sys\n\
-     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\ns.settimeout(2)\ntry:\n    \
-     s.sendto(b'q', (sys.argv[1], int(sys.argv[2])))\n    print(s.recv(16).decode())\n\
-     except socket.timeout:\n    print('timeout')\nexcept OSError as e:\n    \
-     print('errno', e.errno)\nEOF";
-
-/// The command that sends one datagram to `host` on `port`.
-fn datagram(host: Ipv4Addr, port: u16) -> String {
-    format!("set -- {host} {port}; {DATAGRAM}")
-}
-
 /// Listens on [`SANDBOX_PORT`] in the foreground: proves itself alive by
 /// reading its own greeting back over loopback, then for six seconds counts
 /// every connection that reaches it, and prints both.
@@ -65,8 +52,9 @@ fn listen_for_inbound() -> String {
     )
 }
 
-/// The sandbox side of the scope `before` did not list: `10.69.<slot>.2`,
-/// read from the new table's slot.
+/// Where the guest's namespace meets the host on the scope `before` did not
+/// list: `10.69.<slot>.2`, read from the new table's slot, the address the
+/// guest's traffic leaves its namespace as.
 fn sandbox_address(before: &[String]) -> Result<Ipv4Addr, Failed> {
     let slot = objects()?
         .into_iter()
@@ -101,7 +89,7 @@ fn closed_paths() -> [String; 3] {
     [
         datagram(FAR_LISTED, DNS_PORT),
         datagram(FAR_LISTED, FAR_PORT),
-        connect(&FAR_HOST_SIDE.to_string(), HOST_PORT),
+        connect(FAR_HOST_SIDE, HOST_PORT),
     ]
 }
 
@@ -125,7 +113,7 @@ fn while_far_knocks<T>(
     })
 }
 
-/// An allowlisted sandbox gets no answer from the resolver port of a listed
+/// An allowlisted guest gets no answer from the resolver port of a listed
 /// address, though the same address answers on another port; cannot reach
 /// the runner's host, which the lane itself reaches; and accepts no
 /// connection from outside, though its own listener answers locally and the
@@ -140,9 +128,14 @@ pub(crate) fn allow_list_closes_dns_the_host_and_inbound(lane: &Lane) -> Result<
     let scripts = closed_paths();
     let before = objects()?;
     let runtime = runtime();
-    let engine = lane.engine();
-    let request = SandboxRequest::new("egress-closed", Limits::default())
-        .with_network(Network::Allowed(&allowlist));
+    let engine = lane.microvms()?;
+    let id = id_of("egress-closed");
+    let request = spec(
+        &engine,
+        &id,
+        Limits::default(),
+        Network::Allowed(&allowlist),
+    )?;
     let sandbox = runtime.block_on(engine.prepare(request))?;
     let own = match sandbox_address(&before) {
         Ok(address) => SocketAddr::from((address, SANDBOX_PORT)),
@@ -152,17 +145,9 @@ pub(crate) fn allow_list_closes_dns_the_host_and_inbound(lane: &Lane) -> Result<
         }
     };
     let (listened, inbound) = while_far_knocks(&far, own, || {
-        runtime.block_on(run(sandbox.executor(), shell(&listen_for_inbound())))
+        runtime.block_on(run(sandbox.agent(), shell(&listen_for_inbound())))
     });
-    let said = runtime.block_on(async {
-        let mut said = Vec::with_capacity(scripts.len());
-        for script in &scripts {
-            let outcome = run(sandbox.executor(), shell(script)).await;
-            said.push(outcome.map(|outcome| outcome.output.trim().to_owned()));
-        }
-        sandbox.destroy().await?;
-        said.into_iter().collect::<Result<Vec<_>, Failed>>()
-    })?;
+    let said = runtime.block_on(said_then_destroyed(sandbox, &scripts))?;
     let listened = listened?.output.trim().to_owned();
 
     expect(

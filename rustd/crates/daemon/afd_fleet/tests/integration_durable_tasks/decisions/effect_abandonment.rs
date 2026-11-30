@@ -10,7 +10,6 @@ use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use serde_json::Value;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn reassigned_owner_refuses_prepared_effect_without_spending_publication() {
     exercise(async |case| {
         let fixture = Decisions::create(case).await;

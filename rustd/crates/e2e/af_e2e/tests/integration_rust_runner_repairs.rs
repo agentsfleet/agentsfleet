@@ -3,8 +3,9 @@
 //! run — the one branch it named, a draft against the trusted base — with a
 //! token minted through the real grant check and broker.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite. The runner
+//! builds its sandboxes in Firecracker microVMs, so it runs on a KVM host: the
+//! CI kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -185,7 +186,6 @@ fn incident_upstream(contents: Reply) -> Vec<Route> {
 /// partial read — the file answers 403 — it ends diagnosis-only and nothing
 /// is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_incident_repairer_ships_or_stops() {
     let mut supervisor = Supervisor::new();
     let scene = install_definition(&mut supervisor, "incident-repairer", &telemetry(), None).await;

@@ -68,7 +68,6 @@ struct SelfColumns {
     worker_count: i32,
     capability_report: Option<String>,
     degraded_reason: Option<String>,
-    sandbox_config: Option<String>,
 }
 
 impl SelfColumns {
@@ -86,7 +85,6 @@ impl SelfColumns {
                 network_policy: self.network_policy,
                 registry_allowlist_json: self.registry_allowlist,
                 worker_count: self.worker_count,
-                sandbox_config_json: self.sandbox_config,
             },
             capability_report_json: self.capability_report,
             verdict: StoredVerdict {

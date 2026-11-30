@@ -81,14 +81,14 @@ pub(super) enum Mapped {
 /// A deployment holding an App, and a tenant whose fleet subscribed to it.
 pub(super) struct Fixture {
     lane: TestDatabase,
-    database: Db,
+    pub(super) database: Db,
     bus: afd_bus::Handle,
     subject: String,
     tenant: Uuid7,
     /// Where the App's own signing secret lives.
     admin: Uuid7,
     /// Where the fleets an installation wakes live.
-    workspace: Uuid7,
+    pub(super) workspace: Uuid7,
     user: Uuid7,
     /// The fleet subscribed to [`REPOSITORY`].
     pub(super) fleet: Uuid7,

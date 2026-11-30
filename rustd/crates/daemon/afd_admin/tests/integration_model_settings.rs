@@ -78,7 +78,6 @@ async fn stamp(db: &Db, id: &Uuid7) -> (i64, String) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn saved_inference_round_trips_preserves_on_rates_only_updates_and_refuses_invalid_replacements()
  {
     let lane = TestDatabase::shared();
@@ -179,7 +178,6 @@ async fn replace_inference(models: &Models, id: &Uuid7) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn concurrent_rate_and_inference_updates_keep_a_valid_saved_pair() {
     let lane = TestDatabase::shared();
     let db = lane.open(DbRole::Api, &[]).await;
@@ -216,7 +214,6 @@ async fn concurrent_rate_and_inference_updates_keep_a_valid_saved_pair() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn bounded_catalogue_preserves_order_and_reports_clipping() {
     let lane = TestDatabase::shared();
     let db = lane.open(DbRole::Api, &[]).await;

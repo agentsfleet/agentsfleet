@@ -65,7 +65,6 @@ const CAP: i32 = 200_000;
 /// previous step's outcome: a retarget needs an id a create minted, and a
 /// removal proves itself only against a list that showed the row.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_registry_lifecycle_walks_over_real_rows() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -178,7 +177,6 @@ async fn the_registry_lifecycle_walks_over_real_rows() {
 /// The rung the handler's header calls "no row + no default", reachable only
 /// with a real tenant that genuinely has no selection row.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_tenant_with_no_selection_reads_a_view_rather_than_a_refusal() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -216,7 +214,6 @@ async fn a_tenant_with_no_selection_reads_a_view_rather_than_a_refusal() {
 /// A tenant holding no workspace has nowhere a credential could live, and a
 /// registration is refused naming that, rather than as a missing credential.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_tenant_with_no_workspace_is_refused_a_registration_naming_it() {
     let fixture = Fixture::create().await;
     fixture.seed_credential_only().await;

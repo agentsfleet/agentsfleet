@@ -27,7 +27,7 @@
 //! unique producer key in Postgres ([`afd_turns::Turns`]), and a claim
 //! re-implemented here would agree with the suite whatever the ledger did. The
 //! claim below exists only so a redelivery reaches the route's replay-rendering
-//! branch; the guarantee itself is the integration lane's, under `#[ignore]`.
+//! branch; the guarantee itself is the integration lane's.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

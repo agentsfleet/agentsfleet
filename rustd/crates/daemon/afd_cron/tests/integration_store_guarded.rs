@@ -47,7 +47,6 @@ const fn fleet_made(fleet: &af_core::id::Uuid7) -> NewSchedule<'_> {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_create_under_a_guard_that_no_longer_holds_writes_nothing() {
     let lane = CronLane::open().await;
     let fleet = lane.fleet_id();
@@ -88,7 +87,6 @@ async fn a_create_under_a_guard_that_no_longer_holds_writes_nothing() {
 /// committed but whose answer was lost finds the row the first attempt wrote,
 /// claims it for its own push, and writes no second schedule.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_keyed_create_repeated_answers_the_row_it_wrote() {
     let lane = CronLane::open().await;
     let fleet = lane.fleet_id();
@@ -135,7 +133,6 @@ async fn a_keyed_create_repeated_answers_the_row_it_wrote() {
 /// schedule holds, is refused as a duplicate and touches neither row; a
 /// retry whose run no longer holds claims nothing.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_keyed_create_never_answers_a_row_it_did_not_write() {
     let lane = CronLane::open().await;
     let other = CronLane::open().await;
@@ -182,7 +179,6 @@ async fn a_keyed_create_never_answers_a_row_it_did_not_write() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_change_under_a_guard_that_no_longer_holds_writes_nothing() {
     let lane = CronLane::open().await;
     let settled = lane.settled("key-guarded-change", "0 9 * * 1").await;

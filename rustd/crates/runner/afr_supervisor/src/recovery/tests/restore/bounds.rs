@@ -52,7 +52,6 @@ async fn assert_retained_case(fault: &str) -> crate::Result<()> {
     let error = Restore {
         plane: &plane,
         transfers: &crate::recovery::Transfers::new()?,
-        permit: None,
         run: &identity,
         workspace: &identity,
         fence: FENCE,
@@ -90,7 +89,11 @@ async fn assert_retained_case(fault: &str) -> crate::Result<()> {
 #[tokio::test]
 async fn aggregate_manifest_bounds_refuse_before_allocating_files_or_downloading_objects()
 -> crate::Result<()> {
-    for (fault, expected) in [("history", "checkpoint history object bound exceeded")] {
+    for (fault, expected) in [
+        ("history", "checkpoint history object bound exceeded"),
+        ("base history", "retained base contains private history"),
+        ("expanded size", "checkpoint expanded size overflow"),
+    ] {
         assert_bounded(bounded_archive(fault)?, expected).await?;
     }
     Ok(())
@@ -98,6 +101,28 @@ async fn aggregate_manifest_bounds_refuse_before_allocating_files_or_downloading
 
 fn bounded_archive(fault: &str) -> crate::Result<Archive> {
     let mut archive = Archive::saved(vec![]);
+    if fault == "base history" {
+        // A retained base holds no private history: only the plan's own pages do.
+        let mut base = page(vec![]);
+        base.history_objects = vec![ID.to_owned()];
+        archive.plan.base_page_ids = vec![BASE_PAGE.to_owned()];
+        archive.plan.base_manifest_root = Some(root(BASE_PAGE, &base));
+        archive.pages.insert(BASE_PAGE.to_owned(), base);
+    }
+    if fault == "expanded size" {
+        // Two files whose sizes together name more bytes than any count holds.
+        let huge = |path: &str| {
+            CheckpointEntry::File(CheckpointFile {
+                path: path.to_owned(),
+                executable: false,
+                size: u64::MAX,
+                objects: vec![],
+            })
+        };
+        let entries = page(vec![huge("first"), huge("second")]);
+        archive.plan.manifest_root = Some(root(PAGE, &entries));
+        archive.pages.insert(PAGE.to_owned(), entries);
+    }
     if fault == "history" {
         let first = archive.pages.get_mut(PAGE).unwrap();
         first.history_objects = vec![ID.to_owned(); 129];
@@ -120,14 +145,12 @@ fn bounded_archive(fault: &str) -> crate::Result<Archive> {
 
 async fn assert_bounded(archive: Archive, expected: &str) -> crate::Result<()> {
     let (plane, mut calls, _) = remote(archive, |_, _| None);
-    let destination = tempfile::tempdir()?;
-    let owner = destination.path().metadata()?;
+    let lander = Lander::on(&toolbox()).await;
     let identity = id();
     let task = task();
     let error = Restore {
         plane: &plane,
         transfers: &crate::recovery::Transfers::new()?,
-        permit: None,
         run: &identity,
         workspace: &identity,
         fence: FENCE,
@@ -135,14 +158,11 @@ async fn assert_bounded(archive: Archive, expected: &str) -> crate::Result<()> {
         toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
-    .run(Some((
-        destination.path().to_owned(),
-        (owner.uid(), owner.gid()),
-    )))
+    .run(Some(lander.landing()))
     .await
     .unwrap_err();
     config_failure(&error, expected);
-    assert_eq!(fs::read_dir(destination.path())?.count(), 0);
+    assert_eq!(fs::read_dir(lander.workspace())?.count(), 0);
     let requests = drain(&mut calls).await;
     assert_eq!(
         requests

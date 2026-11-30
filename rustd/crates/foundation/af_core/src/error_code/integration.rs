@@ -104,6 +104,9 @@ pub const MODELS_DUPLICATE_ENTRY: ErrorCode = ErrorCode::declare("UZ-MODELS-003"
 /// No registry entry has the requested identifier.
 pub const MODELS_ENTRY_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-MODELS-004");
 
+/// A model list continuation names another person, workspace or query.
+pub const MODELS_CURSOR: ErrorCode = ErrorCode::declare("UZ-MODELS-005");
+
 /// The GitHub App installation is gone.
 ///
 /// Uninstalled or revoked, so no token can be minted from it. A HUMAN's remedy

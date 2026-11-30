@@ -3,20 +3,22 @@
 use super::*;
 use crate::{
     client::Verb,
-    recovery::{progress::Progress, transfer, transfer::http_tests::server::Server},
-    test_support::{self, Answer},
+    recovery::{progress::Progress, transfer::http_tests::server::Server},
+    test_support::{self, Answer, Lander},
 };
 use af_wire::durable_task::{
-    CheckpointAuthorizations, CheckpointFile, CheckpointObject, CheckpointObjectStatus,
-    CheckpointPlaintext, CheckpointTransfer,
+    CheckpointAuthorizations, CheckpointEntry, CheckpointFile, CheckpointObject,
+    CheckpointObjectStatus, CheckpointPage, CheckpointPlaintext, CheckpointTransfer,
 };
 use base64::Engine as _;
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt as _;
 use tokio_util::sync::CancellationToken;
 
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ID: &str = "019f0000-0000-7000-8000-000000000001";
 const OBJECT: &str = "019f0000-0000-7000-8000-000000000010";
+const PAGE: &str = "019f0000-0000-7000-8000-000000000011";
 const CONTENT: &[u8] = b"#!/bin/sh\nexit 0\n";
 
 fn encrypted(kind: &str) -> TestResult<(CheckpointObject, Vec<u8>)> {
@@ -29,6 +31,7 @@ fn encrypted(kind: &str) -> TestResult<(CheckpointObject, Vec<u8>)> {
             kind: kind.to_owned(),
         },
         status: CheckpointObjectStatus::Reused,
+        cipher: af_wire::durable_task::CheckpointCipher::default(),
         nonce: None,
         data_key: None,
         ciphertext_sha256: None,
@@ -36,7 +39,7 @@ fn encrypted(kind: &str) -> TestResult<(CheckpointObject, Vec<u8>)> {
         transfer: None,
     };
     material(&mut object, 7);
-    let bytes = transfer::seal(
+    let bytes = af_chunk_store::seal(
         &Uuid7::parse(ID)?,
         &mut object,
         Zeroizing::new(CONTENT.to_vec()),
@@ -55,6 +58,8 @@ fn material(object: &mut CheckpointObject, byte: u8) {
 fn plan(object: &CheckpointObject) -> CheckpointPlan {
     let expires = af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(10));
     CheckpointPlan {
+        parent: None,
+        chain: Vec::new(),
         checkpoint_id: ID.to_owned(),
         generation: 1,
         base_id: None,
@@ -62,6 +67,7 @@ fn plan(object: &CheckpointObject) -> CheckpointPlan {
         repository: object.repository.clone(),
         format_version: CHECKPOINT_FORMAT,
         toolbox_digest: "a".repeat(64),
+        sandbox: Some(test_support::recorded()),
         page_ids: vec![],
         base_page_ids: vec![],
         base_manifest_root: None,
@@ -85,9 +91,12 @@ fn plan(object: &CheckpointObject) -> CheckpointPlan {
     }
 }
 
+/// A daemon answering each object's authorization with `object` under
+/// `plan`, and its one manifest page with `page`.
 fn native(
     object: CheckpointObject,
     plan: CheckpointPlan,
+    page: Option<CheckpointPage>,
 ) -> TestResult<(ControlPlane, test_support::Calls)> {
     let response = serde_json::to_value(CheckpointAuthorizations {
         plan,
@@ -95,6 +104,7 @@ fn native(
     })?;
     Ok(test_support::plane(move |call| match call.verb {
         Verb::Progress => test_support::json(&serde_json::json!({})),
+        Verb::DurableTaskCheckpointPage if page.is_some() => test_support::json(&page),
         Verb::DurableTaskCheckpointAuthorizations => {
             let input = call.body.as_ref().and_then(|bytes| {
                 serde_json::from_slice::<CheckpointAuthorizationInput>(bytes).ok()
@@ -156,7 +166,7 @@ async fn repeated_manifest_ids_share_one_authorization_and_one_authenticated_dow
 {
     let (mut server, object) = server_object("history", true).await?;
     let plan = plan(&object);
-    let (plane, mut calls) = native(object, plan.clone())?;
+    let (plane, mut calls) = native(object, plan.clone(), None)?;
     let identity = Uuid7::parse(ID)?;
     let mut progress = Progress::default();
     let stop = CancellationToken::new();
@@ -169,7 +179,10 @@ async fn repeated_manifest_ids_share_one_authorization_and_one_authenticated_dow
     assert_eq!(session.progress.completed, 1);
     assert_eq!(
         session.progress.bytes.acknowledged,
-        crate::byte_count(CONTENT.len() + af_crypto::TAG_LEN)
+        af_chunk_store::stored_ceiling(
+            crate::byte_count(CONTENT.len()),
+            af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+        )
     );
     assert_eq!(session.progress.bytes.missing, 0);
     let seen = server.seen.recv().await.ok_or("download missing")?;
@@ -195,7 +208,7 @@ async fn nonempty_history_is_decrypted_and_checked_against_its_manifest_root() -
         if !correct_root {
             plan.history_digest = Some("f".repeat(64));
         }
-        let (plane, _calls) = native(object, plan.clone())?;
+        let (plane, _calls) = native(object, plan.clone(), None)?;
         let identity = Uuid7::parse(ID)?;
         let mut progress = Progress::default();
         let stop = CancellationToken::new();
@@ -215,50 +228,78 @@ async fn nonempty_history_is_decrypted_and_checked_against_its_manifest_root() -
     Ok(())
 }
 
+/// `path` as a file of `places` chunks, each the fixture's one object.
+fn listed(path: &str, executable: bool, places: usize) -> CheckpointEntry {
+    CheckpointEntry::File(CheckpointFile {
+        path: path.to_owned(),
+        executable,
+        size: crate::byte_count(CONTENT.len() * places),
+        objects: vec![OBJECT.to_owned(); places],
+    })
+}
+
+/// `object`'s plan with one manifest page of `entries`, and that page.
+fn paged(
+    object: &CheckpointObject,
+    entries: Vec<CheckpointEntry>,
+) -> TestResult<(CheckpointPlan, CheckpointPage)> {
+    let page = CheckpointPage {
+        page_number: 0,
+        entries,
+        history_objects: Vec::new(),
+    };
+    let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
+    let mut plan = plan(object);
+    plan.page_ids = vec![PAGE.to_owned()];
+    plan.manifest_root = Some(af_crypto::checkpoint_digest::manifest_root([(
+        PAGE,
+        digest.as_str(),
+    )]));
+    Ok((plan, page))
+}
+
+/// Two files name the one chunk three times between them: the window is
+/// authorized once and fetched once, and lands in each place.
 #[tokio::test]
-async fn nonempty_file_restore_preserves_exact_bytes_and_owner_only_executable_mode() -> TestResult
-{
+async fn nonempty_file_restore_preserves_exact_bytes_and_executable_mode() -> TestResult {
     let (server, object) = server_object("file", true).await?;
-    let plan = plan(&object);
-    let (plane, _calls) = native(object, plan.clone())?;
+    let directory = CheckpointEntry::Directory {
+        path: "repo".to_owned(),
+    };
+    let files = [
+        listed("repo/run.sh", true, 1),
+        listed("repo/twice", false, 2),
+    ];
+    let (plan, page) = paged(&object, [vec![directory], files.to_vec()].concat())?;
+    let (plane, mut calls) = native(object, plan.clone(), Some(page))?;
     let identity = Uuid7::parse(ID)?;
-    let mut progress = Progress::default();
-    let stop = CancellationToken::new();
+    let (mut progress, stop) = (Progress::default(), CancellationToken::new());
+    let lander = Lander::on(&plan.toolbox_digest).await;
+    let generation = plan.generation;
     let mut session = session(&plane, &identity, plan, &mut progress, &stop, &server);
-    let root = tempfile::tempdir()?;
-    let metadata = root.path().metadata()?;
-    let entries = BTreeMap::from([
-        (
-            "repo".to_owned(),
-            CheckpointEntry::Directory {
-                path: "repo".to_owned(),
-            },
-        ),
-        (
-            "repo/run.sh".to_owned(),
-            CheckpointEntry::File(CheckpointFile {
-                path: "repo/run.sh".to_owned(),
-                executable: true,
-                size: crate::byte_count(CONTENT.len()),
-                objects: vec![OBJECT.to_owned()],
-            }),
-        ),
-    ]);
-    session
-        .restore_files(
-            Some((root.path().to_owned(), (metadata.uid(), metadata.gid()))),
-            entries,
-            None,
-        )
-        .await?;
-    assert_eq!(std::fs::read(root.path().join("repo/run.sh"))?, CONTENT);
-    let restored = std::fs::metadata(root.path().join("repo/run.sh"))?;
-    assert_eq!(restored.permissions().mode() & 0o777, 0o700);
+    let reading = TaskReading::new(&mut session);
+    land(
+        reading,
+        (identity.clone(), generation),
+        lander.environment(),
+        lander.landing(),
+    )
+    .await?;
+    let restored = lander.workspace().join("repo/run.sh");
+    assert_eq!(std::fs::read(&restored)?, CONTENT);
     assert_eq!(
-        (restored.uid(), restored.gid()),
-        (metadata.uid(), metadata.gid())
+        std::fs::metadata(&restored)?.permissions().mode() & 0o111,
+        0o111
     );
+    let twice = std::fs::read(lander.workspace().join("repo/twice"))?;
+    assert_eq!(twice, [CONTENT, CONTENT].concat());
+    assert_eq!(session.progress.completed, 1);
     server.finish().await?;
+    let authorizations = test_support::drain(&mut calls)
+        .iter()
+        .filter(|call| call.verb == Verb::DurableTaskCheckpointAuthorizations)
+        .count();
+    assert_eq!(authorizations, 1);
     Ok(())
 }
 
@@ -267,7 +308,7 @@ async fn matching_ciphertext_descriptor_does_not_bypass_a_failed_authentication_
 {
     let (server, object) = server_object("history", false).await?;
     let plan = plan(&object);
-    let (plane, _calls) = native(object, plan.clone())?;
+    let (plane, _calls) = native(object, plan.clone(), None)?;
     let identity = Uuid7::parse(ID)?;
     let mut progress = Progress::default();
     let stop = CancellationToken::new();
@@ -276,12 +317,18 @@ async fn matching_ciphertext_descriptor_does_not_bypass_a_failed_authentication_
     let Err(failure) = result else {
         return Err("unauthenticated ciphertext was accepted".into());
     };
-    assert!(matches!(failure.kind(), error::ErrorKind::Crypto { .. }));
+    assert!(matches!(
+        failure.kind(),
+        error::ErrorKind::ChunkStore { .. }
+    ));
     assert_eq!(session.progress.completed, 0);
     assert_eq!(session.progress.bytes.acknowledged, 0);
     assert_eq!(
         session.progress.bytes.missing,
-        crate::byte_count(CONTENT.len() + af_crypto::TAG_LEN)
+        af_chunk_store::stored_ceiling(
+            crate::byte_count(CONTENT.len()),
+            af_wire::durable_task::CheckpointCipher::Aes256Gcm,
+        )
     );
     server.finish().await?;
     Ok(())

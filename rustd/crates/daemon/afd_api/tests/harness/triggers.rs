@@ -4,7 +4,7 @@
 use af_core::id::Uuid7;
 use af_wire::trigger_verb::TriggerKind;
 use afd_db::Db;
-use afd_setup::trigger::NewTrigger;
+use afd_ingress::trigger::NewTrigger;
 
 /// One trigger to seed on a fleet; every field `None` the store leaves null.
 #[derive(Debug, Clone, Copy)]
@@ -57,7 +57,7 @@ pub(crate) async fn seed(
 ) -> Uuid7 {
     let id = afd_db::test_util::mint_id();
     let mut connection = database.acquire().await.expect("a trigger connection");
-    afd_setup::trigger::insert(
+    afd_ingress::trigger::insert(
         &mut connection,
         NewTrigger {
             id: &id,

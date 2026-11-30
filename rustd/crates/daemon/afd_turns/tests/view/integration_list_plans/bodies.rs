@@ -19,7 +19,6 @@ const BODY_COLUMNS: [&str; 3] = ["request_json", "response_text", "tool_calls"];
 const THREAD_READ: &str = "thread";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn only_the_thread_reads_return_the_bodies() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;

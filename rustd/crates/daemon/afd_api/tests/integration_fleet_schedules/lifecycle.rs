@@ -17,7 +17,6 @@ use crate::harness::{Fleet, json_body, send, send_with_headers};
 const SUBJECT_LIFECYCLE: &str = "user_live_fleet_schedules_lifecycle";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_schedules_surface_completes_its_real_lifecycle() {
     let fixture = Fixture::create(SUBJECT_LIFECYCLE).await;
     fixture.seed().await;

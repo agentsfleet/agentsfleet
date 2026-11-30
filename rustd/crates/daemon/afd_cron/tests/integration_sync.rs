@@ -56,7 +56,6 @@ use self::support::CronLane;
 const UNREACHABLE_BASE: &str = "https://qstash.unreachable.test/v2";
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres, NATS and the compose qstash service"]
 async fn a_real_scheduler_accepts_the_push_and_the_row_records_it() {
     let Some((url, token)) = live() else {
         return;
@@ -113,7 +112,6 @@ async fn claimed_for_deletion(lane: &CronLane, schedule: &Schedule, claim: &Uuid
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres, NATS and the compose qstash service"]
 async fn the_scheduler_key_is_adopted_and_a_delete_names_it() {
     // The whole point of the suite. A create invents `provider_schedule_id`
     // locally; the scheduler files the schedule under its own id. Unless the
@@ -170,7 +168,6 @@ async fn the_scheduler_key_is_adopted_and_a_delete_names_it() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 #[expect(
     clippy::disallowed_methods,
     reason = "the client aims at a `.test` host that resolves nowhere, so it never connects"
@@ -221,7 +218,6 @@ async fn a_scheduler_that_cannot_be_reached_keeps_its_reason_on_the_row() {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres, NATS and the compose qstash service"]
 async fn a_push_under_a_lost_fence_changes_nothing() {
     // The store half of 3.1 that a single-syncer test cannot reach: a syncer
     // whose fence was taken while it was talking to a REAL scheduler must not

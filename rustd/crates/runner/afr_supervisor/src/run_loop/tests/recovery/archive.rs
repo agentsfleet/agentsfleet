@@ -82,7 +82,7 @@ impl Archive {
         assert_eq!(input.durable_task.generation, 7);
         assert_eq!(input.page_count, 1);
         assert_eq!(input.entry_count, 0);
-        assert!(input.upload_budget_bytes > 16);
+        assert!(input.new_bytes > 16);
         let plan = fixture::plan(&input);
         let response = serde_json::to_value(&plan).unwrap();
         self.plan = Some(plan);
@@ -103,6 +103,7 @@ impl Archive {
                 repository: self.plan.as_ref().unwrap().repository.clone(),
                 plaintext,
                 status: CheckpointObjectStatus::Reused,
+                cipher: CheckpointCipher::default(),
                 nonce: None,
                 data_key: None,
                 ciphertext_sha256: None,
@@ -123,7 +124,7 @@ impl Archive {
             input.digest,
             af_core::etag::sha256_hex(&serde_json::to_vec(&input.contents).unwrap())
         );
-        assert!(input.contents.entries.is_empty());
+        assert_eq!(input.contents.entries, []);
         assert_eq!(input.contents.history_objects, vec![ID.to_owned()]);
         let response = serde_json::to_value(&input.contents).unwrap();
         self.page = Some(input.contents);

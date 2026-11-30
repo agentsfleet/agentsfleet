@@ -9,7 +9,6 @@ use sqlx::Connection as _;
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn recovery_passes_sixty_four_locked_threads_and_retries_them_after_wrap() -> Checked {
     let fixtures = Fixtures::create_isolated().await;
     let (template, workspace, tenant, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -56,7 +55,6 @@ async fn recovery_passes_sixty_four_locked_threads_and_retries_them_after_wrap()
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn unlocked_older_heads_return_while_newer_work_stays_ready() -> Checked {
     let fixtures = Fixtures::create_isolated().await;
     let (template, workspace, tenant, [runner]) = seeded_parts::<1>(&fixtures).await;

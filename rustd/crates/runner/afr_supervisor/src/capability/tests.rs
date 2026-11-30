@@ -1,23 +1,24 @@
-use af_wire::runner::{NetworkPolicy, SandboxTier};
-use afr_sandbox::{HostProbe, Kvm, REQUIRED_CONTROLLERS};
+use af_wire::runner::{Isolation, Kvm, NetworkPolicy, SandboxEngine, SandboxTier};
+use afr_engine::{Capabilities, HostProbe, REQUIRED_CONTROLLERS, ResourceFacts};
 
 use super::{CGROUP_OFF, CGROUP_ON, capability_report, probe_answer, selftest};
 
+/// An engine behind a virtual machine, which relies on the KVM device.
+const MICROVM: Capabilities = Capabilities {
+    engine: SandboxEngine::Firecracker,
+    isolation: Isolation::HardwareVm,
+    parks: &[],
+    snapshots: false,
+    resources: ResourceFacts::ENFORCED,
+};
+
 fn probe(kvm: Kvm, toolbox_filesystem: bool) -> HostProbe {
     HostProbe {
-        landlock: true,
-        seccomp: true,
-        cgroup_controllers: vec![
-            "cpu".to_owned(),
-            "memory".to_owned(),
-            "pids".to_owned(),
-            "io".to_owned(),
-        ],
-        bubblewrap: true,
+        cgroup_controllers: vec!["cpu".to_owned(), "memory".to_owned()],
         kvm,
         toolbox_filesystem,
         workspace_direct_io: None,
-        egress: false,
+        egress: toolbox_filesystem,
     }
 }
 
@@ -33,17 +34,17 @@ fn check(report: &af_wire::runner::SelftestReport<'_>, name: &str) -> (bool, Str
 fn test_capability_report_states_kvm_and_toolbox_fs() {
     let usable = selftest(
         &probe(Kvm::Usable, true),
-        SandboxTier::LandlockFull,
+        SandboxTier::Firecracker,
         NetworkPolicy::AllowAll,
     );
     let denied = selftest(
         &probe(Kvm::Denied, true),
-        SandboxTier::LandlockFull,
+        SandboxTier::Firecracker,
         NetworkPolicy::AllowAll,
     );
     let absent = selftest(
         &probe(Kvm::Absent, false),
-        SandboxTier::DevNone,
+        SandboxTier::Firecracker,
         NetworkPolicy::DenyAllEgress,
     );
 
@@ -65,7 +66,7 @@ fn test_capability_report_states_kvm_and_toolbox_fs() {
     );
     assert_eq!(
         (usable.sandbox_tier.as_ref(), usable.network_policy.as_ref()),
-        ("landlock_full", "allow_all")
+        ("firecracker", "allow_all")
     );
     assert_eq!(absent.network_policy, "deny_all_egress");
 }
@@ -73,17 +74,14 @@ fn test_capability_report_states_kvm_and_toolbox_fs() {
 #[test]
 fn every_missing_mechanism_fails_its_own_check() {
     let bare = HostProbe {
-        landlock: false,
-        seccomp: false,
         cgroup_controllers: vec!["cpu".to_owned()],
-        bubblewrap: false,
         kvm: Kvm::Absent,
         toolbox_filesystem: false,
         workspace_direct_io: None,
         egress: false,
     };
 
-    let report = selftest(&bare, SandboxTier::DevNone, NetworkPolicy::AllowAll);
+    let report = selftest(&bare, SandboxTier::Firecracker, NetworkPolicy::AllowAll);
 
     assert!(report.checks.iter().all(|check| !check.ok));
     assert!(
@@ -94,29 +92,18 @@ fn every_missing_mechanism_fails_its_own_check() {
     );
 }
 
+/// The report names the engine, its wall and what `/dev/kvm` allows, and
+/// no host mechanism.
 #[test]
-fn the_report_carries_the_wire_mechanisms() {
+fn the_report_names_the_engine_and_its_wall() {
     let probe = probe(Kvm::Usable, true);
 
-    let report = capability_report(&probe);
+    let report = capability_report(&probe, &MICROVM, Some(3));
 
-    assert!(report.landlock && report.seccomp && report.bubblewrap);
-    assert_eq!(report.cgroup_controllers.len(), 4);
-}
-
-/// Egress enforcement is the probe's measurement, never a constant: a host
-/// whose probe built and removed a scope reports it, and one whose probe
-/// failed does not, so the daemon degrades an `allow_list_egress` runner
-/// that cannot hold a sandbox to its allowlist.
-#[test]
-fn test_egress_probe_reports_enforcement() {
-    let measured = |egress| HostProbe {
-        egress,
-        ..probe(Kvm::Usable, true)
-    };
-
-    assert!(capability_report(&measured(true)).egress_enforcement);
-    assert!(!capability_report(&measured(false)).egress_enforcement);
+    assert_eq!(report.engine, SandboxEngine::Firecracker);
+    assert_eq!(report.isolation, Isolation::HardwareVm);
+    assert_eq!(report.kvm, Kvm::Usable);
+    assert_eq!(report.sandboxes_max, Some(3));
 }
 
 /// The probe command answers with the heartbeat's report and every check, so
@@ -125,9 +112,12 @@ fn test_egress_probe_reports_enforcement() {
 fn the_probe_answer_is_the_report_plus_every_check() {
     let host = probe(Kvm::Absent, false);
 
-    let answer = probe_answer(&host);
+    let answer = probe_answer(&host, &MICROVM);
 
-    assert_eq!(answer.capability_report, capability_report(&host));
+    assert_eq!(
+        answer.capability_report,
+        capability_report(&host, &MICROVM, None)
+    );
     let names: Vec<_> = answer
         .checks
         .iter()
@@ -136,11 +126,9 @@ fn the_probe_answer_is_the_report_plus_every_check() {
     assert_eq!(
         names,
         [
-            "landlock",
-            "seccomp",
-            "bubblewrap",
             "cgroup_controllers",
             "kvm",
+            "nftables",
             "toolbox_filesystem"
         ]
     );
@@ -150,7 +138,28 @@ fn the_probe_answer_is_the_report_plus_every_check() {
         .filter(|check| !check.ok)
         .map(|check| check.name.as_ref())
         .collect();
-    assert_eq!(refused, ["kvm", "toolbox_filesystem"]);
+    assert_eq!(refused, ["kvm", "nftables", "toolbox_filesystem"]);
+}
+
+/// A host whose KVM device the runner cannot open fails its self-test on the
+/// KVM check alone, in that check's own sentence.
+#[test]
+fn a_host_denied_its_kvm_device_fails_on_the_kvm_check_alone() {
+    let tier = SandboxTier::Firecracker;
+    let network = NetworkPolicy::AllowAll;
+
+    let microvm = selftest(&probe(Kvm::Denied, true), tier, network);
+
+    assert!(!microvm.all_ok);
+    let failing: Vec<_> = microvm
+        .checks
+        .iter()
+        .filter(|check| !check.ok)
+        .map(|check| check.name.as_ref())
+        .collect();
+    assert_eq!(failing, ["kvm"]);
+    let (_, detail) = check(&microvm, "kvm");
+    assert_eq!(detail, super::KVM_DENIED);
 }
 
 #[test]
@@ -161,7 +170,7 @@ fn test_direct_io_check_follows_the_probe() {
             egress: false,
             ..probe(Kvm::Usable, true)
         };
-        selftest(&probe, SandboxTier::LandlockFull, NetworkPolicy::AllowAll)
+        selftest(&probe, SandboxTier::Firecracker, NetworkPolicy::AllowAll)
     };
 
     let unnamed = stated(None);
@@ -186,7 +195,8 @@ fn test_direct_io_check_follows_the_probe() {
 }
 
 /// The cgroup check's two sentences name every controller the sandbox
-/// requires, so the prose cannot drift from the set it reports on.
+/// requires and no controller a host is not asked for, so the prose cannot
+/// drift from the set it reports on.
 #[test]
 fn the_cgroup_check_names_every_required_controller() {
     for sentence in [CGROUP_ON, CGROUP_OFF] {
@@ -196,5 +206,27 @@ fn the_cgroup_check_names_every_required_controller() {
         for controller in REQUIRED_CONTROLLERS {
             assert!(words.contains(&controller), "{sentence} names {controller}");
         }
+        for unasked in ["io", "pids"] {
+            assert!(!words.contains(&unasked), "{sentence} names {unasked}");
+        }
+    }
+}
+
+/// The cgroup check passes a host that delegates `cpu` and `memory` and
+/// neither `io` nor `pids`, and fails one that lacks either of the two.
+#[test]
+fn the_cgroup_check_asks_for_the_processor_and_memory_controllers_alone() {
+    let delegating = |controllers: &[&str]| {
+        let host = HostProbe {
+            cgroup_controllers: controllers.iter().map(|&name| name.to_owned()).collect(),
+            ..probe(Kvm::Usable, true)
+        };
+        let report = selftest(&host, SandboxTier::Firecracker, NetworkPolicy::AllowAll);
+        check(&report, "cgroup_controllers")
+    };
+
+    assert_eq!(delegating(&["cpu", "memory"]), (true, CGROUP_ON.to_owned()));
+    for lacking in [["io", "memory", "pids"], ["cpu", "io", "pids"]] {
+        assert_eq!(delegating(&lacking), (false, CGROUP_OFF.to_owned()));
     }
 }

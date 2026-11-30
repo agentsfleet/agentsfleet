@@ -124,7 +124,6 @@ pub(crate) async fn apply(
         waits::arm(
             connection,
             &current.durable_task_id,
-            &plan.run_id,
             plan.target
                 .as_ref()
                 .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,

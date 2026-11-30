@@ -2,7 +2,7 @@
 //! its own, every write under its own fence, and the frame's statements
 //! counted.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -81,7 +81,6 @@ async fn runtime_lines(held: &Held, run: &Uuid7) -> Vec<(i64, i64)> {
 // §8); seam=none; no_claim=a run with a durable task, which keeps the per-run
 // path.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn host_batch_extends_live_refuses_fenced() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let reassigned = held.hold_another().await;

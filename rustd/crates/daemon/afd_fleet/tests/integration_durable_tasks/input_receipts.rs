@@ -40,7 +40,6 @@ fn valid(input: DurableTaskInputReceiptInput) -> garde::Valid<DurableTaskInputRe
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn queued_item_receipt_preserves_original_answer_on_replay_and_conflict() {
     exercise(async |case| {
         let bindings = case
@@ -88,7 +87,6 @@ async fn queued_item_receipt_preserves_original_answer_on_replay_and_conflict() 
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn input_receipts_refuse_changed_identity_generation_and_mode_without_writes() {
     exercise(async |case| {
         let bindings = case

@@ -13,6 +13,10 @@ fn configured_kinds() -> Vec<(&'static str, Error)> {
         ("endpoint", super::provider_endpoint("private address")),
         ("vault body", super::vault_data_invalid()),
         ("declared secret", super::credential_missing()),
+        (
+            "model list cursor",
+            super::ErrorKind::CatalogueCursor.into(),
+        ),
     ]
 }
 

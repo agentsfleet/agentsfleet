@@ -72,7 +72,7 @@ pub(crate) fn report<'a>(
             last_response: Cow::Borrowed(RESUME_RESPONSE),
         },
         tool_calls: None,
-        held_until: None,
+        parked_until: None,
         memory,
     }
 }
@@ -106,7 +106,6 @@ fn remembered() -> Vec<(String, String)> {
 /// A report's memory is in the store when the report answers, its
 /// completion was published, and the settle answered the instant it did.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_report_memory_lands_before_the_settle() {
     let held = held().await;
     let log = Capture::install();
@@ -141,7 +140,6 @@ async fn test_report_memory_lands_before_the_settle() {
 /// A run the fleet has moved past writes neither its memory nor its settle:
 /// the capture is fenced on the run's own token, as the settle is.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_superseded_report_writes_no_memory() {
     let held = held().await;
     held.supersede().await;
@@ -176,7 +174,6 @@ async fn test_superseded_report_writes_no_memory() {
 /// A memory store that will not answer costs the run its memory, never its
 /// answer: the report settles and the failure is logged once.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_failed_capture_still_settles() {
     let held = held().await;
     let (entropy, fault) = Entropy::new_mocked();
@@ -231,7 +228,6 @@ async fn test_failed_capture_still_settles() {
 /// run, skips its capture quietly: the run is no longer live, the answer
 /// is the repeat's, and the store holds the memory once.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_repeated_report_skips_its_memory_capture() {
     let held = held().await;
     let plane = held.fixtures.plane();

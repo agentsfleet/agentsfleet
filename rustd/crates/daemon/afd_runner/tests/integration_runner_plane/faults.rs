@@ -8,7 +8,7 @@
 use af_core::clock;
 use af_core::error_code;
 use af_core::test_util::trace::Capture;
-use af_wire::runner::{CapabilityReport, HeartbeatRequest, HeldFleets};
+use af_wire::runner::{CapabilityReport, HeartbeatRequest, ParkedFleets};
 use afd_runner::sql::NEVER_SEEN;
 
 use super::Fixture;
@@ -22,16 +22,14 @@ const fn bare_report() -> CapabilityReport<'static> {
     CapabilityReport {
         durable_tasks_v1: false,
         build_id: None,
-        landlock: false,
-        seccomp: false,
-        cgroup_controllers: Vec::new(),
-        bubblewrap: false,
-        egress_enforcement: false,
+        engine: af_wire::runner::SandboxEngine::Firecracker,
+        isolation: af_wire::runner::Isolation::HardwareVm,
+        kvm: af_wire::runner::Kvm::Usable,
+        sandboxes_max: None,
     }
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_beat_whose_writes_are_refused_still_answers_and_logs_each() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;
@@ -48,7 +46,7 @@ async fn test_a_beat_whose_writes_are_refused_still_answers_and_logs_each() {
     let beat = HeartbeatRequest {
         capability_report: Some(bare_report()),
         selftest: None,
-        holds: HeldFleets(Vec::new()),
+        parked: ParkedFleets(Vec::new()),
         closing: false,
         host: af_wire::runner::HostFacts::default(),
     };

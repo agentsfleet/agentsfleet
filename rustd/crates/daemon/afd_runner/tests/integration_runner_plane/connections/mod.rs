@@ -20,6 +20,7 @@ async fn enrol(fixture: &mut Fixture) -> TestResult<(Uuid7, Digest)> {
         .register(&enrolment(), "user_operator", clock::now())
         .await?;
     fixture.enrolled.push(enrolled.runner_id.clone());
+    fixture.host_reported(&enrolled.runner_id).await;
     Ok((enrolled.runner_id, enrolled.token.digest().clone()))
 }
 
@@ -56,7 +57,6 @@ async fn can_assign(fixture: &Fixture, authority: &Authority) -> TestResult<bool
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_replaced_connection_cannot_regain_ownership_through_automatic_resume() -> TestResult {
     let mut fixture = Fixture::create().await;
     let (runner, digest) = enrol(&mut fixture).await?;
@@ -99,7 +99,6 @@ async fn a_replaced_connection_cannot_regain_ownership_through_automatic_resume(
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rotation_refuses_old_acquisition_and_old_locked_grants() -> TestResult {
     let mut fixture = Fixture::create().await;
     let (runner, digest) = enrol(&mut fixture).await?;
@@ -132,7 +131,6 @@ async fn rotation_refuses_old_acquisition_and_old_locked_grants() -> TestResult 
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_connection_proof_never_authorizes_another_host_and_debug_omits_its_digest() -> TestResult
 {
     let mut fixture = Fixture::create().await;
@@ -156,7 +154,6 @@ async fn a_connection_proof_never_authorizes_another_host_and_debug_omits_its_di
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn stopped_and_removed_hosts_return_terminal_classified_decisions() -> TestResult {
     use afd_api_wire::admin::RunnerAdminAction;
     let mut fixture = Fixture::create().await;

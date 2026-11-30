@@ -17,7 +17,6 @@ const RESTORE_SETTLE: &str = "DROP TRIGGER refuse_turn_settlement ON thread.turn
     DROP FUNCTION fleet.refuse_turn_settlement()";
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn failed_turn_settlement_rolls_back_the_report_and_retry_settles_once() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let owner = held.fixtures.open(DbRole::Migrator).await;
@@ -58,7 +57,6 @@ async fn failed_turn_settlement_rolls_back_the_report_and_retry_settles_once() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_report_cannot_settle_a_turn_with_a_different_fence() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let mut connection = held.fixtures.database.acquire().await.expect("database");

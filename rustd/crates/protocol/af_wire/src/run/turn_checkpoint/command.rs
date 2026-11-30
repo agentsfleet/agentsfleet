@@ -35,6 +35,10 @@ pub struct TurnCheckpointBegin {
     /// Exact last acknowledged head; absence means no previous checkpoint.
     #[garde(dive)]
     pub expected_head: Option<CheckpointOperationId>,
+    /// The generation these pages are a delta against: `expected_head`, or
+    /// absent for a full manifest.
+    #[garde(dive)]
+    pub parent: Option<CheckpointOperationId>,
     /// Independent private root format.
     #[garde(range(min = TURN_CHECKPOINT_FORMAT, max = TURN_CHECKPOINT_FORMAT))]
     pub format_version: u32,
@@ -48,10 +52,12 @@ pub struct TurnCheckpointBegin {
     /// that numbers each page, `runner.checkpoint_pages.page_number`.
     #[garde(range(max = i32::MAX.unsigned_abs()))]
     pub page_count: u32,
-    /// Full-capture ceiling, including authentication tags. Bounded by its
-    /// Postgres `BIGINT` column.
+    /// The most this save's unique new chunks upload: each uncompressed, with
+    /// its authentication tag and its stored form's byte.
+    /// The daemon refuses it above its ceiling and records it as the plan's
+    /// upload budget. Bounded by its Postgres `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]
-    pub upload_budget_bytes: u64,
+    pub new_bytes: u64,
     /// Expanded workspace bytes, independent of deduplication. Bounded by its
     /// Postgres `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]
@@ -99,9 +105,9 @@ pub enum TurnCheckpointAction {
     Begin(TurnCheckpointBegin),
     /// Register one quota-bounded batch.
     Objects(TurnCheckpointObjects),
-    /// Commit exact ciphertext representations before transfer verification.
+    /// Freeze exact ciphertext representations and sign their create-only PUTs.
     Uploads(TurnCheckpointUploads),
-    /// Authorize only referenced objects within the current pin deadline.
+    /// Authorize a restore's reads of referenced objects within the pin deadline.
     Authorize(TurnCheckpointAuthorize),
     /// Publish one bounded immutable page.
     PageWrite(TurnCheckpointPageWrite),
@@ -133,7 +139,7 @@ pub struct TurnCheckpointObjects {
     pub objects: Vec<CheckpointPlaintext>,
 }
 
-/// Commit exact ciphertext representations before transfer verification.
+/// Freeze exact ciphertext representations and sign their create-only PUTs.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct TurnCheckpointUploads {
@@ -227,6 +233,11 @@ pub struct TurnCheckpointCommit {
     /// Exact input membership incorporated by the saved root.
     #[garde(dive)]
     pub folds: Vec<FoldRef>,
+    /// Objects of this plan whose bound PUT the runner saw accepted. The
+    /// commit records `verified_at` for these. It refuses any object the
+    /// generation names that has none.
+    #[garde(dive)]
+    pub uploaded: Vec<CheckpointOperationId>,
 }
 
 /// An assignment is a descriptor, never inline private history.
@@ -285,22 +296,6 @@ impl Validate for TurnCheckpointAction {
 }
 
 impl TurnCheckpointAction {
-    /// Native answer budget for readback, including frame delivery.
-    /// Kept: both ends size the readback's wait from it, so neither reads a slow one as lost.
-    pub const VERIFY_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(35);
-
-    /// Upload authorization in verification mode reads the stored ciphertext back.
-    #[must_use]
-    pub const fn verifies_uploads(&self) -> bool {
-        matches!(
-            self,
-            Self::Authorize(TurnCheckpointAuthorize {
-                purpose: CheckpointTransferPurpose::Upload,
-                ..
-            })
-        )
-    }
-
     /// Correlation never infers a successful action from an optional field.
     #[must_use]
     pub const fn kind(&self) -> TurnCheckpointKind {

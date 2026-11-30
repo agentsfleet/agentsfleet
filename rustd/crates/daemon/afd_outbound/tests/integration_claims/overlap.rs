@@ -24,7 +24,6 @@ async fn live_claims(ledger: &Ledger, lane: &Lane) -> i64 {
 /// earlier row as the head and the later row's claim as not yet written, so a
 /// claim that guards only the rows it picks would take both rows at once.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_claim_beside_an_uncommitted_claim_takes_nothing_from_its_lane()
 -> Result<(), &'static str> {
     let ledger = Ledger::create().await;

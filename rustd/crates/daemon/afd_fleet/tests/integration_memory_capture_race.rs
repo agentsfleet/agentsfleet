@@ -10,13 +10,11 @@ use sqlx::Connection as _;
 use std::{borrow::Cow, time::Duration};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn delayed_capture_cannot_overwrite_after_a_higher_fence_commits() {
     capture_after_change(true).await;
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn delayed_capture_observes_a_publication_revocation() {
     capture_after_change(false).await;
 }
@@ -27,7 +25,6 @@ async fn delayed_capture_observes_a_publication_revocation() {
 /// foreign key. The capture's hold on the fleet lets that key share through,
 /// so the post commits and the capture follows it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_capture_and_a_tool_post_of_one_run_both_commit() {
     let run = held().await;
     let mut observer = run.fixtures.database.acquire().await.expect("observer");

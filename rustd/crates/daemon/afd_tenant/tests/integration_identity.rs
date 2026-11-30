@@ -37,7 +37,6 @@ const DISPLAY_NAME: &str = "Ada Lovelace";
 const TENANT_NAME: &str = "Ada's Workshop";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn profile_answers_the_joined_person_and_refuses_an_unknown_subject() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

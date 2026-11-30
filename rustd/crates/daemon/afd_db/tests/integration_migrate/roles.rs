@@ -67,7 +67,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 54] = [
+const GRANTS: [(&str, &str, &[Verb]); 53] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -108,7 +108,6 @@ const GRANTS: [(&str, &str, &[Verb]); 54] = [
     ("thread.threads", "api_runtime", KEPT),
     ("thread.compactions", "api_runtime", READ_WRITE),
     ("runner.history", "api_runtime", APPEND_ONLY),
-    ("runner.checkpoint_identity_keys", "api_runtime", WRITE_ONCE),
     ("runner.checkpoint_bases", "api_runtime", READ_WRITE),
     ("runner.checkpoints", "api_runtime", READ_WRITE),
     ("runner.checkpoint_pages", "api_runtime", READ_WRITE),
@@ -155,7 +154,6 @@ SELECT table_schema || '.' || table_name || '.' || column_name AS name, data_typ
 
 /// Every table's grants, probed role by role and verb by verb.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_every_table_grants_exactly_its_role() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

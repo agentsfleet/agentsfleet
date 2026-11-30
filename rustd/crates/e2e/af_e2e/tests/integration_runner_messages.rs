@@ -9,8 +9,8 @@
 //! The fence and the numbering under concurrency are in
 //! `integration_runner_messages_fence`.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::indexing_slicing,
     reason = "test target: a step indexes the JSON it just built"
@@ -39,7 +39,6 @@ const LINES: u32 = 10;
 /// A line reaches the event's Slack thread while the run is
 /// still held, under its own marker part.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_posts_a_message_mid_run() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -74,7 +73,6 @@ async fn test_fleet_posts_a_message_mid_run() {
 /// and tenth lines land like the first, each under its own call's part. An
 /// empty line is still refused before anything is counted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_run_posts_long_lines_past_eight() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -108,7 +106,6 @@ async fn test_a_run_posts_long_lines_past_eight() {
 
 /// An event from no thread has nowhere to post, and nothing is posted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_message_without_channel_refused() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -153,7 +150,6 @@ async fn test_message_without_channel_refused() {
 /// A value of a secret the fleet holds is masked before the line leaves the
 /// daemon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_message_is_scrubbed() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -187,7 +183,6 @@ async fn test_message_is_scrubbed() {
 /// A Slack that refuses the line: the call answers, `delivered` is false, and
 /// the run goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_message_refused_by_slack_is_undelivered() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
@@ -205,7 +200,6 @@ async fn test_message_refused_by_slack_is_undelivered() {
 /// at its own deadline, inside the runner's call timeout, rather than letting
 /// the runner give up first and read an unreachable daemon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_message_to_a_stalled_slack_answers_at_the_deadline() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;

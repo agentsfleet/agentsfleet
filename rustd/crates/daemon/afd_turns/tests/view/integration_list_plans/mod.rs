@@ -23,7 +23,7 @@
 //! No planner switch is touched: a priced-out alternative would prove only
 //! that SOME index is usable.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -211,7 +211,6 @@ fn assert_walks_the_index(name: &str, plan: &str, index: &str, bounds: &[&str]) 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_event_list_plans_use_the_index() {
     let lane = TurnsLane::open().await;
     let seeded = walk::seed_walk(&lane).await;

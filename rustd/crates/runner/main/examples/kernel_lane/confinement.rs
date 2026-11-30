@@ -1,98 +1,65 @@
-//! What a sandboxed process may not do: hold a capability, make a refused
-//! system call, write outside its workspace, or leave anything on the host
-//! that host root owns.
+//! What a tenant process inside a guest is kept from: it holds no socket of
+//! the guest agent's, it is not root, it makes no file where only the guest
+//! agent writes, and what it writes lands in an image only its jail's user
+//! opens.
 
 use std::fs;
 use std::os::unix::fs::MetadataExt as _;
 
-use afr_sandbox::{
-    Engine, Limits, MECHANISM_LANDLOCK as LANDLOCK, REFUSED_SYSCALLS, SandboxRequest,
-    X32_SYSCALL_BIT,
-};
+use afr_engine::{Engine as _, Limits};
 use libtest_mimic::Failed;
 
-use crate::lane::{Lane, SANDBOX_IDS};
+use crate::lane::{Lane, WORKSPACE_IMAGE, id_of, isolated};
 use crate::run::{expect, in_sandbox, run, runtime, shell};
 
-/// The run the planting trial runs as.
+/// The sandbox the planting trial runs in.
 const PLANT: &str = "plant";
-/// Tries to leave a set-user-ID file in the sandbox's private `/run`, then
-/// says who it runs as and writes one file where it may.
+/// Tries to leave a set-user-ID file in the guest's `/run`, then says who it
+/// runs as and writes one file where it may.
 const PLANT_SCRIPT: &str = "(echo x > /run/planted && chmod u+s /run/planted) \
      2>/dev/null && echo planted || echo sealed; id -u; echo y > /workspace/owned";
-/// Where `/workspace/owned` lands under the run's directory: the disk mounts
-/// at `workspace/`, and `/workspace` is its `workspace/` directory.
-const OWNED_ON_HOST: &str = "workspace/workspace/owned";
+/// The user identifier of root, which no tenant process runs as.
+const ROOT_UID: u32 = 0;
+/// What a socket descriptor's link reads as, before its inode.
+const SOCKET: &str = "socket:";
+/// Lists the descriptors a tenant process holds.
+const LIST_DESCRIPTORS: &str = "ls -l /proc/self/fd";
 
-/// Every system call the seccomp program refuses, by the filter's own list,
-/// then `keyctl` with the x32 bit set, which a filter keyed on numbers alone
-/// lets through wherever the kernel speaks x32.
-fn refused() -> impl Iterator<Item = libc::c_long> {
-    REFUSED_SYSCALLS
-        .into_iter()
-        .chain([libc::SYS_keyctl | libc::c_long::from(X32_SYSCALL_BIT)])
-}
-/// Calls each numbered system call and prints the errno each one set.
-const PROBE_SYSCALLS: &str = "import ctypes, sys\nlibc = ctypes.CDLL(None, use_errno=True)\n\
-     seen = []\nfor number in map(int, sys.argv[1:]):\n    ctypes.set_errno(0)\n    \
-     libc.syscall(number, 0, 0, 0, 0, 0)\n    seen.append(ctypes.get_errno())\n\
-     print(\" \".join(map(str, seen)))\n";
-
-pub(crate) fn no_capabilities(lane: &Lane) -> Result<(), Failed> {
-    let status = in_sandbox(lane, "caps", Limits::default(), "cat /proc/self/status")?;
-    Ok(afr_sandbox::capabilities_dropped(&status.output)?)
-}
-
-pub(crate) fn seccomp_refuses(lane: &Lane) -> Result<(), Failed> {
-    let numbers: Vec<String> = refused().map(|number| number.to_string()).collect();
-    let script = format!("python3 -c \"$PROBE\" {}", numbers.join(" "));
-    let script = format!("PROBE='{PROBE_SYSCALLS}'; {script}");
-    let seen = in_sandbox(lane, "seccomp", Limits::default(), &script)?;
-    let eperm = libc::EPERM.to_string();
+/// A process the guest agent starts holds no socket: the guest agent's vsock link
+/// stays the guest agent's.
+pub(crate) fn tenant_holds_no_agent_socket(lane: &Lane) -> Result<(), Failed> {
+    let listed = in_sandbox(lane, "link-tenant", Limits::default(), LIST_DESCRIPTORS)?.output;
     expect(
-        seen.output.split_whitespace().count() == numbers.len()
-            && seen.output.split_whitespace().all(|errno| errno == eperm),
-        format!("every refused call answers EPERM, got {:?}", seen.output),
+        !listed.contains(SOCKET),
+        format!("a tenant process holds a socket:\n{listed}"),
     )
 }
 
-pub(crate) fn landlock_denies(lane: &Lane) -> Result<(), Failed> {
-    let script = "echo x > /workspace/x && echo workspace-ok; \
-                  (echo y > /dev/landlock-probe) 2>/dev/null && echo dev-leaked || echo dev-denied; \
-                  (echo z > /opt/x) 2>/dev/null && echo opt-leaked || echo opt-denied";
-    let said = in_sandbox(lane, LANDLOCK, Limits::default(), script)?.output;
-    expect(
-        said.contains("workspace-ok") && said.contains("dev-denied") && said.contains("opt-denied"),
-        format!("writes land only in the workspace, got {said:?}"),
-    )
-}
-
-/// Nothing the sandbox does lands on the host as host root: its private
-/// `/run` takes no set-user-ID file once the sandbox is confined, it runs as
-/// its own user, and what it writes in its workspace is owned on the host by
-/// the unprivileged user bubblewrap was started as.
+/// Nothing a tenant does lands as root: the guest's `/run` takes no file from
+/// it, the tenant runs as its own user, and the image its workspace file lands
+/// in is owned on the host by its jail's user, not root.
 pub(crate) fn plants_nothing(lane: &Lane) -> Result<(), Failed> {
     runtime().block_on(async {
-        let engine = lane.engine();
-        let sandbox = engine
-            .prepare(SandboxRequest::new(PLANT, Limits::default()))
-            .await?;
-        let said = run(sandbox.executor(), shell(PLANT_SCRIPT)).await;
-        let run = lane.run_dir(PLANT);
-        let owner = fs::metadata(run.join(OWNED_ON_HOST)).map(|meta| meta.uid());
+        let engine = lane.microvms()?;
+        let id = id_of(PLANT);
+        let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
+        let said = run(sandbox.agent(), shell(PLANT_SCRIPT)).await;
+        let image = lane.run_dir(PLANT).join(WORKSPACE_IMAGE);
+        let owner = fs::metadata(image).map(|meta| meta.uid());
         sandbox.destroy().await?;
         let said = said?.output;
         expect(
             said.contains("sealed"),
             format!("/run took a write: {said:?}"),
         )?;
+        let uid = said.lines().nth(1).and_then(|uid| uid.trim().parse().ok());
         expect(
-            said.contains(&afr_sandbox::bubblewrap::SANDBOX_UID.to_string()),
+            uid.is_some_and(|uid: u32| uid != ROOT_UID),
             format!("runs as its own user, got {said:?}"),
         )?;
         expect(
-            owner.as_ref().is_ok_and(|uid| *uid == SANDBOX_IDS.0),
-            format!("the workspace file is owned by {owner:?} on the host"),
+            owner.as_ref().is_ok_and(|uid| *uid != ROOT_UID),
+            format!("the workspace image is owned by {owner:?} on the host"),
         )
     })
 }

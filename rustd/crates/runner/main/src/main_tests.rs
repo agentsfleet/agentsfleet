@@ -4,59 +4,40 @@
 )]
 
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use af_core::env::{LOG_LEVEL_VAR, MapEnv};
+use af_wire::runner::Kvm;
+use afr_engine::{HostProbe, REQUIRED_CONTROLLERS};
+use afr_supervisor::config::{ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME, ENV_STREAM_URL};
 use clap::Parser as _;
+use tokio::signal::unix::{SignalKind, signal};
 use tracing::Level;
 use tracing_subscriber::Registry;
 use tracing_subscriber::layer::{Context, Layer};
 
-use afr_sandbox::{HostProbe, Kvm, REQUIRED_CONTROLLERS};
+use super::engine::EngineChoice;
+use super::host::Host;
+use super::idle::Idle;
+use super::probe::answer;
+use super::{Cli, Command, RunArgs, log_filter, serve_host};
 
-use super::{Cli, Command, RunArgs, answer, exited, log_filter};
-
-/// The engine starts the binary inside each sandbox by the sandbox crate's
-/// spelling of the sub-command, its descriptor flags and its sizes, so the
-/// two can never disagree.
+/// A microVM's first process is `agentsfleet-guest`, never this binary: the
+/// runner has no `guest` entry, so clap refuses the word and the guest
+/// entry's own flags after it.
 #[test]
-fn the_sandbox_entry_is_the_sub_command_the_engine_starts() {
-    let inherited = afr_sandbox::Inherited {
-        tenant: afr_sandbox::TenantDescriptors {
-            tenant_procs: 5,
-            tenant_events: 6,
-        },
-        executor: 7,
-    };
-    let sizes = afr_executor::Sizes {
-        max_read_bytes: 1024 * 1024,
-        ..afr_executor::Sizes::DEFAULT
-    };
-    let entry = afr_sandbox::Entry::new(inherited, sizes);
-    let argv = [
-        "agentsfleet-runner",
-        afr_sandbox::bubblewrap::SANDBOX_SUBCOMMAND,
-    ]
-    .map(std::ffi::OsString::from)
-    .into_iter()
-    .chain(entry.arguments());
+fn the_runner_has_no_guest_entry() {
+    let entry = af_guest_wire::GuestEntry::new(4096, 37, af_guest_wire::Sizes::DEFAULT);
+    let argv = ["agentsfleet-runner", "guest"]
+        .into_iter()
+        .map(std::ffi::OsString::from)
+        .chain(entry.arguments());
 
-    let parsed = Cli::try_parse_from(argv);
+    let refused = Cli::try_parse_from(argv).unwrap_err();
 
-    assert_eq!(parsed.unwrap().command, Command::Sandbox(entry));
-}
-
-/// A sandbox entry not told where its tenant leaf is refuses to start, so no
-/// tenant process ever runs beside the executor.
-#[test]
-fn a_sandbox_entry_without_its_tenant_leaf_does_not_parse() {
-    let parsed = Cli::try_parse_from([
-        "agentsfleet-runner",
-        afr_sandbox::bubblewrap::SANDBOX_SUBCOMMAND,
-    ]);
-
-    assert!(parsed.err().is_some(), "the tenant flags are required");
+    assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidSubcommand);
 }
 
 #[test]
@@ -83,57 +64,44 @@ fn every_entry_parses_and_nothing_else_does() {
     }
 }
 
-/// A debug build takes `run --unsandboxed`, and a plain `run` builds the
-/// sandbox; a release build has no such flag to parse.
+/// `run` builds a Firecracker microVM per run unless told otherwise, and
+/// `--engine firecracker` says so; the engine states itself as a hardware
+/// wall.
 #[test]
-fn run_builds_a_sandbox_unless_a_debug_build_is_told_not_to() {
-    let parse = |argv: &[&str]| Cli::try_parse_from(argv).map(|cli| cli.command);
-
-    assert_eq!(
-        parse(&["agentsfleet-runner", "run"]).unwrap(),
-        Command::Run(RunArgs::default())
-    );
-    let unsandboxed = parse(&["agentsfleet-runner", "run", "--unsandboxed"]);
-    #[cfg(debug_assertions)]
-    assert_eq!(
-        unsandboxed.unwrap(),
-        Command::Run(RunArgs {
-            unsandboxed: true,
-            ..RunArgs::default()
-        })
-    );
-    #[cfg(not(debug_assertions))]
-    assert!(unsandboxed.is_err(), "a release build has no such flag");
-}
-
-#[test]
-fn default_and_explicit_bubblewrap_select_the_shipping_engine() {
+fn run_selects_firecracker_by_default() {
     for args in [
         &["agentsfleet-runner", "run"][..],
-        &["agentsfleet-runner", "run", "--engine", "bubblewrap"][..],
+        &["agentsfleet-runner", "run", "--engine", "firecracker"][..],
     ] {
         let Command::Run(run) = Cli::try_parse_from(args).unwrap().command else {
             unreachable!("the run entry");
         };
-        assert_eq!(run.engine, super::engine::EngineChoice::Bubblewrap);
+        assert_eq!(run.engine, EngineChoice::Firecracker);
     }
-    for refused in ["firecracker", "unsandboxed", "unknown", ""] {
+    let stated = afr_engine_firecracker::FIRECRACKER_CAPABILITIES;
+    assert_eq!(stated.engine, af_wire::runner::SandboxEngine::Firecracker);
+    assert_eq!(stated.isolation, af_wire::runner::Isolation::HardwareVm);
+}
+
+/// bubblewrap is no engine: `--engine bubblewrap` is refused as an invalid
+/// value, and so is every name but Firecracker.
+#[test]
+fn test_bubblewrap_is_not_an_engine() {
+    for refused in ["bubblewrap", "unknown", ""] {
         let error =
             Cli::try_parse_from(["agentsfleet-runner", "run", "--engine", refused]).unwrap_err();
-        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::InvalidValue,
+            "{refused}"
+        );
     }
-    #[cfg(debug_assertions)]
-    {
-        let error = Cli::try_parse_from([
-            "agentsfleet-runner",
-            "run",
-            "--engine",
-            "bubblewrap",
-            "--unsandboxed",
-        ])
-        .unwrap_err();
-        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
-    }
+    let choices: Vec<String> = <EngineChoice as clap::ValueEnum>::value_variants()
+        .iter()
+        .filter_map(clap::ValueEnum::to_possible_value)
+        .map(|value| value.get_name().to_owned())
+        .collect();
+    assert_eq!(choices, ["firecracker"]);
 }
 
 /// An unreadable level falls back rather than refusing: a typo in a debugging
@@ -241,20 +209,17 @@ fn a_quiet_log_level_quiets_the_journal_and_never_the_spans() {
     );
 }
 
-/// A host with every mechanism the bubblewrap engine needs, or with none.
+/// A host with every mechanism the Firecracker engine needs, or with none.
 fn host(capable: bool) -> HostProbe {
     HostProbe {
-        landlock: capable,
-        seccomp: capable,
         cgroup_controllers: REQUIRED_CONTROLLERS
             .iter()
             .map(|&controller| controller.to_owned())
             .collect(),
-        bubblewrap: capable,
-        kvm: Kvm::Absent,
+        kvm: if capable { Kvm::Usable } else { Kvm::Absent },
         toolbox_filesystem: capable,
         workspace_direct_io: None,
-        egress: false,
+        egress: capable,
     }
 }
 
@@ -268,7 +233,11 @@ fn the_probe_answer_succeeds_only_where_a_sandbox_can_be_built() {
     ] {
         let mut out = Vec::new();
 
-        let answered = answer(&host(capable), &mut out);
+        let answered = answer(
+            &host(capable),
+            &afr_engine_firecracker::FIRECRACKER_CAPABILITIES,
+            &mut out,
+        );
 
         assert_eq!(answered, status, "capable: {capable}");
         let text = String::from_utf8(out).unwrap();
@@ -300,14 +269,68 @@ impl io::Write for Full {
 #[test]
 fn a_probe_answer_that_cannot_be_written_fails() {
     assert_eq!(
-        answer(&host(true), &mut Full),
+        answer(
+            &host(true),
+            &afr_engine_firecracker::FIRECRACKER_CAPABILITIES,
+            &mut Full
+        ),
         std::process::ExitCode::FAILURE
     );
 }
 
-/// An entry that ended cleanly exits 0; one that refused exits 1.
+/// Sends SIGINT to this process, through `kill(1)`: this test crate writes no
+/// unsafe code and declares no `libc`.
+fn interrupt_self() {
+    let sent = std::process::Command::new("kill")
+        .args(["-INT", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success(), "SIGINT was delivered to this process");
+}
+
+/// A host serves until the process is asked to stop: its daemon unreachable,
+/// it still announces its engine, pools sandboxes, and on the interrupt
+/// drains, lets go of its engine and pool, and ends in success.
+///
+/// The interrupt is re-sent until the host returns, since one sent before the
+/// host listens is lost; a guard registered first replaces the default
+/// disposition, which would terminate this process, and tokio never removes
+/// a handler once installed.
 #[test]
-fn an_entry_exits_by_how_it_ended() {
-    assert_eq!(exited(Ok::<(), &str>(())), std::process::ExitCode::SUCCESS);
-    assert_eq!(exited(Err("bind refused")), std::process::ExitCode::FAILURE);
+fn a_host_serves_until_the_process_is_interrupted_and_then_ends_in_success() {
+    let storage = tempfile::tempdir().unwrap();
+    let storage_home = storage.path().to_str().unwrap();
+    let token = format!("{}test", af_wire::paths::RUNNER_TOKEN_PREFIX);
+    let env = MapEnv::from_pairs([
+        (ENV_API_URL, "http://127.0.0.1:9/"),
+        (ENV_STREAM_URL, "https://localhost:9"),
+        (ENV_RUNNER_TOKEN, token.as_str()),
+        (ENV_STORAGE_HOME, storage_home),
+    ]);
+    let (config, home) = afr_supervisor::boot(&env).unwrap();
+    let settings = crate::config::read(&MapEnv::from_pairs([])).unwrap();
+    let host = Host {
+        engine: Box::new(Idle(None)),
+        probe: host(true),
+        resources: None,
+        warm_pool: 1,
+    };
+    let listening = tokio::runtime::Runtime::new().unwrap();
+    let _guard = listening.block_on(async { signal(SignalKind::interrupt()).unwrap() });
+    let served = Arc::new(AtomicBool::new(false));
+    let interrupting = {
+        let served = Arc::clone(&served);
+        std::thread::spawn(move || {
+            while !served.load(Ordering::SeqCst) {
+                interrupt_self();
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        })
+    };
+
+    let ended = serve_host(host, &config, home, &settings);
+    served.store(true, Ordering::SeqCst);
+    interrupting.join().unwrap();
+
+    assert_eq!(ended, Ok(std::process::ExitCode::SUCCESS));
 }

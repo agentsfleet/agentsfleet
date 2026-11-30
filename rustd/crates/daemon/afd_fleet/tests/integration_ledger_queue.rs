@@ -80,7 +80,6 @@ async fn next(runs: &Runs, runner: &Uuid7) -> Option<Acquired> {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_fleet_rows_run_in_order() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -123,7 +122,6 @@ async fn finish(runs: &Runs, connection: &mut sqlx::PgConnection, acquired: Acqu
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_locked_head_does_not_expose_the_next_row_or_keep_a_thread() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -158,7 +156,6 @@ async fn test_locked_head_does_not_expose_the_next_row_or_keep_a_thread() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_assignment_decode_fault_rolls_back_both_the_fence_and_the_turn() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -202,7 +199,6 @@ async fn test_assignment_decode_fault_rolls_back_both_the_fence_and_the_turn() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_locked_thread_is_skipped_without_changing_the_turn() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _, [runner]) = seeded_parts::<1>(&fixtures).await;

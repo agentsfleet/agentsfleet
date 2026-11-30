@@ -327,4 +327,13 @@ impl DurableTaskLifecycle for DurableTasks {
             span,
         )
     }
+
+    fn wake_on_check<'a>(&'a self, check: &'a super::DurableTaskCheck<'a>) -> Reply<'a, usize> {
+        let span = tracing::info_span!("task_check_wake", head = check.head);
+        observe::trace(
+            DurableTaskOperation::CheckWake,
+            super::waits::on_check(self, check),
+            span,
+        )
+    }
 }

@@ -25,7 +25,6 @@ use crate::rows::Row;
 const ACTOR: &str = "fixture:platform-operator";
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_runner_views_parity() {
     let fixtures = Fixtures::create().await;
     let seeded = seed_runner_views(&fixtures).await;
@@ -76,7 +75,7 @@ async fn enroll_view_runners(fixtures: &Fixtures) -> Vec<Uuid7> {
         "view-b.fixture.test",
         "view-c.fixture.test",
     ] {
-        let mut request = enrolment(SandboxTier::DevNone, NetworkPolicy::AllowAll, 1);
+        let mut request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
         request.host_id = Cow::Borrowed(host);
         let enrolled = fixtures
             .runners()
@@ -220,13 +219,13 @@ async fn assert_runner_detail(fixtures: &Fixtures, runner: &Uuid7) {
     assert_eq!(detail.active_fleet_count(), 0);
     assert_eq!(
         detail.item().assigned_policy().sandbox_tier,
-        SandboxTier::DevNone
+        SandboxTier::Firecracker
     );
     assert!(detail.item().achievable().is_some());
     let selftest = detail.selftest().expect("the stored self-test decodes");
     assert!(selftest.all_ok);
     assert_eq!(selftest.checks.len(), 1);
-    assert_eq!(selftest.sandbox_tier, "dev_none");
+    assert_eq!(selftest.sandbox_tier, "firecracker");
 }
 
 async fn assert_event_pages(fixtures: &Fixtures, runner: &Uuid7, window: (Timestamp, Timestamp)) {

@@ -16,7 +16,6 @@ use crate::report_seed::{DEEP_POOL, Held, SLICE_NANOS, held, run_fee};
 use crate::rows::Row;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_report_persists_result_with_settlement_atomically() {
     let held = held().await;
     let run_id = &held.issued.run_id;
@@ -163,7 +162,6 @@ async fn assert_the_repeat_changes_nothing(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_report_over_an_ended_event_keeps_the_stored_result() {
     let held = held().await;
     let run_id = &held.issued.run_id;

@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
-product_version: 0.75.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -26,7 +26,7 @@ The Human walks and records; the agent checks the verdict file before the Pull R
 
 1. Confirm the `deploy-dev / acceptance` run for `<BUILD_SHA>` is green; never sign off a red run.
 2. Sign in to the development dashboard as a regular workspace member.
-   The operator identity is for step 7 only.
+   The operator identity is for step 7 only, and it uses the CLI, not the dashboard.
 3. Keep a second and a third browser tab ready.
 
 ## Steps
@@ -47,8 +47,30 @@ If you do not see it, stop and record the step as a defect.
    You must see your operator turn at once, an assistant turn with text within two minutes, and tokens and a duration in the metrics strip.
 6. Switch to the second tab without reloading.
    You must see this fleet's tile showing the activity, and every other tile unchanged.
-7. Sign in as the operator identity, open **Admin → Runners**, and press the runner that took the work.
-   You must see a **Runner runs** row naming your fleet with a finished run, not a failure sentence.
+7. As the operator identity, find the runner that took the work with `agentsfleet platform runners list`.
+   Its `ID` is `<RUNNER_ID>`, on the row whose `HOST` is `agentsfleet-dev-runner-ant`.
+   `<FLEET_NAME>` is the name the sidebar showed in step 2.
+
+   ```bash
+   agentsfleet platform runners runs <RUNNER_ID> --fleet <FLEET_NAME> --json
+   ```
+
+   ```json
+   {
+     "items": [
+       {
+         "fleet_name": "<FLEET_NAME>",
+         "outcome": "succeeded",
+         "failure_label": null,
+         "failure_detail": null
+       }
+     ]
+   }
+   ```
+
+   You must see an `items` row for your fleet with `outcome` set to `succeeded`.
+   Its `failure_label` and `failure_detail` must be `null`, not a failure sentence.
+   The row carries more fields; these are the ones to read.
 8. Return to the fleet, open **Fleet actions** and press **Archive**.
    You must see the fleet page read archived, and its **Fleets** row read **archived**.
    Then press **Delete fleet** in **Fleet actions**; you must land on **Fleets** with its row gone.
@@ -70,6 +92,15 @@ The `redirect_uri` parameter in the address bar is the value under test.
 
 Record each stale registration as a defect row in the verdict.
 
+## Restore the fixture connections after a wipe
+
+Registration above proves the provider's side.
+Separately, a database wipe deletes the fixture person's Slack and GitHub connections, and both acceptance lanes then fail on that alone.
+
+A report from `acceptance-e2e` or `acceptance-cli` that no workspace of the fixture person has connected Slack or GitHub means the connections were not restored.
+Do not sign off the build, and do not treat it as a product defect.
+The Human reconnects them as [Restore the fixture connections](../../hosted/README.md#restore-the-fixture-connections) describes, and the lanes rerun.
+
 ## Verify it works
 
 1. Create the verdict file from this template and fill every field.
@@ -85,7 +116,7 @@ Record each stale registration as a defect row in the verdict.
    - Defects: none | <one line per failed step, naming the step number>
    ```
 
-2. Attach screenshots of steps 5, 6 and 7 to the milestone's PR.
+2. Attach screenshots of steps 5 and 6, and the step 7 command output, to the milestone's PR.
 3. The agent checks the file before the PR closes.
    It fails when the file is missing, names no reviewer or date, or records anything but `pass`.
 

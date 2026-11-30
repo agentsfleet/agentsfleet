@@ -5,34 +5,47 @@ mod admission;
 mod capture;
 mod catalog;
 #[cfg(test)]
+mod catalog_read_tests;
+#[cfg(test)]
 mod catalog_tests;
 mod files;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
 mod inventory;
 mod layout;
+mod lineage;
 mod links;
+#[cfg(test)]
+mod names;
 mod progress;
 #[cfg(test)]
 mod progress_tests;
 mod restore;
-mod restore_manifest;
 mod session;
+mod source;
 #[cfg(test)]
 mod supervisor_tests;
+mod taken;
 #[cfg(test)]
 mod tests;
 mod transfer;
-#[cfg(test)]
-mod transfer_tests;
+mod tree;
 mod turn;
 mod uploads;
-mod window;
+#[cfg(test)]
+mod uploads_tests;
 
 pub(crate) use admission::RecoveryResources;
 pub(super) use capture::Capture;
+pub(crate) use lineage::Lineage;
 pub(super) use restore::Restore;
+pub(crate) use source::Landing;
+pub(crate) use taken::Taken;
 pub(crate) use transfer::Transfers;
+pub(crate) use tree::ChangeSource;
+#[cfg(test)]
+pub(crate) use tree::Tree;
 pub(super) use turn::NativeTurn;
 
 #[cfg(test)]
@@ -57,7 +70,8 @@ pub(super) struct Session<'a> {
     stop: &'a tokio_util::sync::CancellationToken,
 }
 
-/// Native temporary keys are wiped on every early return as well as successful use.
+/// The workspace's checkpoint key rides each object; it is wiped on every early
+/// return as well as after successful use.
 #[derive(Debug)]
 pub(super) struct Object(af_wire::durable_task::CheckpointObject);
 

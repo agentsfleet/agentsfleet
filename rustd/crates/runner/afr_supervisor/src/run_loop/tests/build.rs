@@ -11,21 +11,21 @@ use af_core::test_util::trace::Capture;
 use af_wire::credentials::MintCredentialResponse;
 use af_wire::policy::{RepositoryAccess, RepositoryBinding};
 use af_wire::run::RunPayload;
-use afr_executor::Unavailable;
+use afr_guest_client::Unavailable;
 use afr_tools::catalog::GIT;
 use tokio::sync::mpsc;
 
 use super::super::EVENT_COMPLETED;
 use super::super::build::EVENT_BUILD_FAILED;
 use super::*;
-use crate::test_support::{FIXTURE_BRANCH, GRANTED_UNTIL, repository};
+use crate::test_support::{Builds, FIXTURE_BRANCH, GRANTED_UNTIL, Sweeps, repository};
 
 /// How long the stalled engine takes to prepare.
 const PREPARE_TAKES: Duration = Duration::from_millis(500);
 /// How long the token mint takes: past the first renewal, so a renewal the
 /// daemon refuses lands while the checkout waits on it.
 const MINT_TAKES: Duration = ROUND.saturating_mul(2);
-pub(super) const HELD_UNTIL: &str = "held_until";
+pub(super) const PARKED_UNTIL: &str = "parked_until";
 const REPOSITORY: &str = "acme/widget";
 const WORKSPACE_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
 
@@ -110,7 +110,7 @@ async fn test_first_model_call_starts_before_the_sandbox_is_ready() {
     let began = started.try_recv().unwrap();
     let ready = readied.try_recv().unwrap();
     assert_eq!(ready.duration_since(began), PREPARE_TAKES);
-    assert_eq!(rig.lent(), [None], "the call got an executor");
+    assert_eq!(rig.lent(), [None], "the call got a guest agent");
     assert!(writes.try_recv().is_ok(), "the call wrote into the sandbox");
     let line = capture.only(EVENT_COMPLETED);
     assert_eq!(
@@ -123,13 +123,18 @@ async fn test_first_model_call_starts_before_the_sandbox_is_ready() {
 }
 
 /// A build that fails while the turn runs leaves it going: the model answers,
-/// its sandbox call reads `prepare`, nothing is held, and the failure is
-/// logged once with its code.
+/// its sandbox call reads `prepare`, nothing is parked, and the failure is
+/// logged once with its code. The build asked for a sandbox named by the run,
+/// and a refusal whose outcome is known sweeps nothing.
 #[tokio::test(start_paused = true)]
 async fn test_build_failure_leaves_the_run_going() {
     let capture = Capture::install();
+    let (naming, mut built) = mpsc::unbounded_channel();
+    let (swept, mut sweeps) = mpsc::unbounded_channel();
     let engine = FakeEngine {
-        refuse: true,
+        build: Builds::Refused,
+        named: Some(naming),
+        swept: Some(swept),
         ..stalled()
     };
     let mut rig = rig(healthy, engine, Behaviour::Answer);
@@ -139,8 +144,8 @@ async fn test_build_failure_leaves_the_run_going() {
     let report = reported(&rig.calls());
     assert_eq!(report[OUTCOME], PROCESSED, "{report}");
     assert!(
-        report.get(HELD_UNTIL).is_none(),
-        "nothing is held: {report}"
+        report.get(PARKED_UNTIL).is_none(),
+        "nothing is parked: {report}"
     );
     assert_eq!(rig.runs.load(Ordering::SeqCst), 1, "the run went on");
     assert_eq!(rig.lent(), [Some(Unavailable::Prepare)]);
@@ -153,17 +158,76 @@ async fn test_build_failure_leaves_the_run_going() {
         "{:?}",
         failed.fields
     );
+    assert_eq!(built.try_recv().unwrap().as_str(), RUN_ID);
+    assert!(built.try_recv().is_err(), "built once, never retried");
+    assert!(sweeps.try_recv().is_err(), "a known refusal sweeps nothing");
+}
+
+/// A build whose outcome the engine cannot tell is swept once, by its own
+/// identifier, and never built again; the run goes on without a sandbox.
+#[tokio::test(start_paused = true)]
+async fn test_an_ambiguous_prepare_is_swept_never_retried() {
+    let capture = Capture::install();
+    let (naming, mut built) = mpsc::unbounded_channel();
+    let (swept, mut sweeps) = mpsc::unbounded_channel();
+    let engine = FakeEngine {
+        build: Builds::Ambiguous,
+        named: Some(naming),
+        swept: Some(swept),
+        ..stalled()
+    };
+    let mut rig = rig(healthy, engine, Behaviour::Answer);
+
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+
+    assert_eq!(rig.lent(), [Some(Unavailable::Prepare)]);
+    assert_eq!(built.try_recv().unwrap().as_str(), RUN_ID);
+    assert!(built.try_recv().is_err(), "built once, never retried");
+    let sweep = sweeps.try_recv().unwrap();
+    assert_eq!(sweep.as_ref().map(Uuid7::as_str), Some(RUN_ID));
+    assert!(sweeps.try_recv().is_err(), "swept once");
+    assert!(capture.only("sandbox_swept").field("destroyed").is_some());
+}
+
+/// A sweep the engine refuses is told, with the engine's reason, and the run
+/// goes on without a sandbox as it does when the sweep works.
+#[tokio::test(start_paused = true)]
+async fn test_a_sweep_the_engine_refuses_is_logged_and_the_run_goes_on() {
+    let capture = Capture::install();
+    let engine = FakeEngine {
+        build: Builds::Ambiguous,
+        sweep: Sweeps::Refused,
+        ..stalled()
+    };
+    let mut rig = rig(healthy, engine, Behaviour::Answer);
+
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+
+    assert_eq!(rig.lent(), [Some(Unavailable::Prepare)]);
+    let failed = capture.only("sandbox_sweep_failed");
+    assert_eq!(failed.field("engine"), Some("firecracker"));
+    assert!(
+        failed
+            .field("reason")
+            .is_some_and(|reason| reason.contains(crate::test_support::NO_SWEEP)),
+        "{failed:?}"
+    );
+    assert!(
+        failed
+            .field("error_code")
+            .is_some_and(|code| !code.is_empty())
+    );
 }
 
 /// A renewal refused while the checkout waits on its token stops the build at
-/// its next step: the partial sandbox is destroyed once, nothing is held,
+/// its next step: the partial sandbox is destroyed once, nothing is parked,
 /// nothing is checked out, and a stop logs no build failure.
 #[tokio::test(start_paused = true)]
-async fn test_partial_checkout_is_never_held() {
+async fn test_partial_checkout_is_never_parked() {
     let capture = Capture::install();
     let workspace = tempfile::tempdir().unwrap();
     let engine = checking_out(workspace.path());
-    let frozen = Arc::clone(&engine.frozen);
+    let parked = Arc::clone(&engine.parked);
     let mut rig = rig(late_mint_and_lost_renewal, engine, Behaviour::Stops);
     served(&rig);
 
@@ -171,9 +235,9 @@ async fn test_partial_checkout_is_never_held() {
 
     let report = reported(&rig.calls());
     assert_eq!(report[FAILURE_REASON], RENEWAL_TERMINATE, "{report}");
-    assert!(report.get(HELD_UNTIL).is_none(), "{report}");
+    assert!(report.get(PARKED_UNTIL).is_none(), "{report}");
     assert_eq!(rig.destroyed.load(Ordering::SeqCst), 1, "destroyed once");
-    assert_eq!(frozen.load(Ordering::SeqCst), 0, "never frozen for a hold");
+    assert_eq!(parked.load(Ordering::SeqCst), 0, "never parked");
     assert!(
         std::fs::read_dir(workspace.path())
             .unwrap()
@@ -185,14 +249,14 @@ async fn test_partial_checkout_is_never_held() {
 }
 
 /// An answer that arrives while the checkout is still running waits for it,
-/// so the sandbox held for the fleet's next run is a whole one.
+/// so the sandbox parked for the fleet's next run is a whole one.
 #[tokio::test(start_paused = true)]
-async fn test_an_answer_mid_checkout_holds_the_whole_sandbox() {
+async fn test_an_answer_mid_checkout_parks_the_whole_sandbox() {
     let workspace = tempfile::tempdir().unwrap();
     let engine = checking_out(workspace.path());
-    let frozen = Arc::clone(&engine.frozen);
+    let parked = Arc::clone(&engine.parked);
     let mut rig = rig(late_mint, engine, Behaviour::Talks);
-    rig.lessee.holds.resize(2);
+    rig.lessee.parks.resize(2);
     served(&rig);
 
     rig.run(&bound()).await.unwrap();
@@ -200,10 +264,10 @@ async fn test_an_answer_mid_checkout_holds_the_whole_sandbox() {
     let report = reported(&rig.calls());
     assert_eq!(report[OUTCOME], PROCESSED, "{report}");
     assert!(
-        report.get(HELD_UNTIL).is_some(),
-        "the sandbox is held: {report}"
+        report.get(PARKED_UNTIL).is_some(),
+        "the sandbox is parked: {report}"
     );
-    assert_eq!(frozen.load(Ordering::SeqCst), 1);
+    assert_eq!(parked.load(Ordering::SeqCst), 1);
     let readme = workspace.path().join("widget").join("README.md");
-    assert!(readme.is_file(), "the checkout finished before the hold");
+    assert!(readme.is_file(), "the checkout finished before the park");
 }

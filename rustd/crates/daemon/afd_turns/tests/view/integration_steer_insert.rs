@@ -8,8 +8,8 @@
 //! (`afd_turns::view::steer`); a count of statements is not something this lane
 //! can observe.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` still compiles and lints this
-//! without a datastore; `make test-integration-rustd` runs it.
+//! Named `integration_*` so `make test-unit` still compiles and lints this
+//! without a datastore; `make test-integration` runs it.
 
 #![expect(
     clippy::expect_used,
@@ -54,7 +54,6 @@ const CAUSE_FLEET: &str = "fleet";
 
 /// A repeat is answered from the insert: the first event, marked a replay.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_replayed_append_decides_from_its_insert() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -80,7 +79,6 @@ async fn test_replayed_append_decides_from_its_insert() {
 /// A repeat whose stored row holds another payload, or another fleet, is
 /// refused — never answered with that row's event.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_replayed_append_never_answers_unchecked() {
     let lane = TurnsLane::open().await;
     let elsewhere = TurnsLane::open().await;
@@ -111,7 +109,6 @@ async fn test_replayed_append_never_answers_unchecked() {
 /// A steer's reused id is the caller's conflict, logged once as one; a
 /// webhook's redelivery that drifted is still the deploy warn it always was.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_steer_reuse_is_not_an_internal_failure() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());

@@ -4,7 +4,7 @@
 //! in opposite orders, and both wait at the fleet while a delete that holds it
 //! cascades to the gates and the thread.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -19,7 +19,7 @@ use afd_turns::view::History;
 use afd_turns::view::stop::{Stop, hold_thread, stop_on};
 use sqlx::Connection as _;
 
-use crate::lane::{LOCK_FLEET, Lane, Window};
+use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane, Window};
 
 const APPROVER: &str = "human:approver";
 
@@ -52,7 +52,6 @@ async fn queues_behind<F: Future + Unpin>(lane: &Lane, pid: i32, work: &mut F) -
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_gate_resolution_waits_for_a_stop_holding_the_thread() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
@@ -108,7 +107,6 @@ async fn a_gate_resolution_waits_for_a_stop_holding_the_thread() {
 /// after a holder that wrote the thread row and committed, as a renewal or a report
 /// does, and after one that rolled back. The waiting turn gets its one answer turn.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_gate_resolution_that_waited_on_the_thread_wins_after_it() {
     for writes in [true, false] {
         let lane = Lane::isolated().await;
@@ -172,7 +170,6 @@ async fn a_gate_resolution_that_waited_on_the_thread_wins_after_it() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_delete_finishes_against_a_resolution_and_a_stop() {
     for stopping in [false, true] {
         let lane = Lane::isolated().await;
@@ -212,7 +209,10 @@ async fn a_fleet_delete_finishes_against_a_resolution_and_a_stop() {
             "stopping={stopping}: the contender queues behind the delete"
         );
         let deleted = async {
-            afd_fleet_lifecycle::delete_locked(&mut deleting, &lane.workspace, &lane.fleet)
+            sqlx::query(DELETE_FLEET)
+                .bind(&lane.fleet)
+                .bind(&lane.workspace)
+                .fetch_one(&mut *deleting)
                 .await
                 .map_err(|error| format!("{error:?}"))?;
             deleting

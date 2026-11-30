@@ -198,7 +198,7 @@ impl Steer {
     ) -> Result<Steered> {
         let key = operation_id.map(|operation| scoped_key(fleet.as_str(), operation));
         let turn = steer_turn(fleet, workspace, actor, request_json, key.as_deref());
-        let active = Some(afd_fleet_lifecycle::FleetStatus::Active);
+        let active = Some(afd_state::FleetStatus::Active);
         let admitted = match self.turns.admit_under(turn, active, model).await {
             Ok(admitted) => admitted,
             Err(refused) if refused.is_over_capacity() => {

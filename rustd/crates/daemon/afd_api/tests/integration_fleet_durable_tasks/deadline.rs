@@ -14,7 +14,6 @@ use super::fixture::{DurableTasks, SUBJECT};
 use crate::harness::{Fleet, code_of, json_body, send};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn connected_durable_task_reads_cancel_both_scope_and_page_lock_waits() {
     let lane = TestDatabase::create().await;
     let result = AssertUnwindSafe(exercise(&lane)).catch_unwind().await;

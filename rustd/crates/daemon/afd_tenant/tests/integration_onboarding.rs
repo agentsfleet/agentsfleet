@@ -12,7 +12,6 @@
 use crate::onboarding_lane::Lane;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_checklist_turns_over_as_the_workspace_fills_up() {
     let lane = Lane::create().await;
 
@@ -48,7 +47,6 @@ async fn the_checklist_turns_over_as_the_workspace_fills_up() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_signals_are_scoped_to_their_own_workspace_and_tenant() {
     let mine = Lane::create().await;
     let theirs = Lane::create().await;

@@ -6,8 +6,8 @@
 //! socket disagrees with. This is the other half — the compose Postgres speaks
 //! no TLS at all, so `require` has to actually refuse it.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -45,7 +45,6 @@ fn config_for(url: &str) -> PoolConfig {
 /// `#?sslmode=disable` — this test connects where it should have been refused,
 /// and nothing else in the suite would notice.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_pool_connects_under_each_resolved_mode() {
     let database = TestDatabase::shared();
     let declared = database.url();
@@ -130,7 +129,6 @@ impl Drop for TempCert {
 /// and the failure would misreport as `is_config` instead of
 /// `is_datastore_unavailable`.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_readable_cert_file_clears_preflight_and_reaches_the_refusing_server() {
     let cert = TempCert::create("readable");
 

@@ -5,7 +5,6 @@ use sqlx::Acquire as _;
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn first_activations_serialize_and_keep_one_visible_default() {
     super::isolated::run(async |lane| {
         lane.file_model().await;

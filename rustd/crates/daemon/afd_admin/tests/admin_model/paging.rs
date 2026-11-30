@@ -15,7 +15,6 @@ async fn seed(lane: &Lane) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn pages_replay_exactly_and_cover_the_complete_ordered_catalogue() {
     super::isolated::run(async |lane| {
         seed(lane).await;
@@ -48,7 +47,6 @@ async fn pages_replay_exactly_and_cover_the_complete_ordered_catalogue() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn page_bounds_tokens_and_changed_prices_are_refused() {
     super::isolated::run(async |lane| {
         seed(lane).await;
@@ -92,7 +90,6 @@ async fn page_bounds_tokens_and_changed_prices_are_refused() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_empty_catalogue_has_no_continuation() {
     super::isolated::run(async |lane| {
         let empty = lane.models.page(1, None).await.expect("empty");

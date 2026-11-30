@@ -9,7 +9,7 @@ executable: false
 # Connectors
 
 Read this when you add a provider, or trace how a workspace connects GitHub or Slack and how a GitHub event finds its fleets.
-How a fleet asks for access and adds triggers is in [fleets](user_flow.md). Slack mentions are in [Slack mentions](slack_mentions.md).
+How a fleet asks for access and adds triggers is in [user flow](user_flow.md). Slack mentions are in [Slack mentions](slack_mentions.md).
 
 ## What it is
 
@@ -84,7 +84,7 @@ A handle a model entry still names is kept, and Disconnect answers 409 `UZ-VAULT
 2. **GitHub installation proof.** The callback trades the code for a user token and probes the claimed installation with it. Zero or several reachable installations answer 403 `UZ-CONN-008`.
 3. **Platform app secrets.** Each `<provider>-app` bag sits in the admin workspace vault. One app serves every tenant, so a leak would be catastrophic, and no tenant surface shows it.
 4. **Provider signatures.** GitHub App traffic is checked against `github-app.webhook_secret`, and Slack against `slack-app.signing_secret`. No inbound route falls back to a Bearer token.
-5. **A signature proves origin, not producer.** Anyone who can push to a mapped repository can create GitHub events. The daemon checks the App signature and installation routing, not which system made the event.
+5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create GitHub events. The daemon checks the App signature and installation routing, so it cannot tell which system made the event.
 6. **The grant.** A fleet calls a provider only through an approved grant ([access](user_flow.md#access)).
 
 Detailed refusal codes live in [`../AUTH.md`](../AUTH.md) §"OAuth connectors".
@@ -146,6 +146,8 @@ The repository match ignores case. A row that names no repository receives nothi
 
 Each matching fleet gets its own turn, keyed `{fleet}:github:{event_id}`. The event id is the SHA-256 of the signed body; the unsigned delivery header is only for logs.
 
+A GitHub event never folds into a live run. A `synchronize` push queues behind the run and runs on its own, because only a person's message folds ([folded messages](data_flow.md#reports-and-folded-messages)).
+
 | Layer | Owns |
 |---|---|
 | App installation on GitHub | The most repositories the App can see |
@@ -157,7 +159,9 @@ Each matching fleet gets its own turn, keyed `{fleet}:github:{event_id}`. The ev
 When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
 The daemon reads the fleet's approved grant and exchanges an installation token narrowed to its repositories ([credentials](runner_execution.md#credentials)).
 
-A read grant asks for `contents` read, plus `actions` and `checks` read where the installation holds them. A write grant adds bounded write permissions and never `workflows`.
+A read grant asks for `contents` read, plus `actions` and `checks` read where the installation holds them.
+A read grant's token carries no `pull_requests` permission.
+A write grant adds bounded write permissions and never `workflows`.
 
 The App private key and webhook secret never enter a run, the runner, a sandbox, a log or a response.
 
@@ -180,15 +184,12 @@ That secret is a JSON object with a `webhook_secret` string, which holds the `wh
 Every vendor call runs under a deadline set at its call site.
 A callback exchange past its deadline, or one that cannot reach the vendor, answers 502 `UZ-CONN-003`.
 
-| Call | Deadline | Constant |
-|---|---|---|
-| Token exchange and credential mint, connect and TLS included | 10 s | `EXCHANGE_TIMEOUT`, daemon credentials module |
-| Slack post | 5 s | `POST_DEADLINE`, `afd_outbound` |
-| Slack thread re-read | 1.5 s | `READ_DEADLINE`, `afd_connector` |
-| Slack answer check | 3 s | `ANSWER_CHECK_DEADLINE`, `afd_connector` |
+The token exchange and the credential mint share a 10 s deadline (`EXCHANGE_TIMEOUT`, daemon credentials module).
+Connect and Transport Layer Security (TLS) setup count against it.
 
-Transport Layer Security (TLS) setup counts against the exchange deadline.
-The exchange and the mint use separate clients, so a slow connect cannot starve a mint.
+The two use separate clients, so a slow connect cannot starve a mint.
+The Slack post, thread re-read and answer-check deadlines are keys under `[connectors.slack]` in the [config reference](config_reference.md#connectors).
+
 No pooled Postgres connection is held across a vendor call: credentials load under a short acquire released first.
 
 ### Adding a provider
@@ -210,11 +211,12 @@ No route, OpenAPI or scope edit is needed, because the `{provider}` routes alrea
 - A redelivery answers `replayed` for fleets that already hold the turn and writes turns only for the missing ones.
 - The App route drops `deployment_status` deliveries and the repair branch's own events, so a fleet's repair never wakes an investigation of itself.
 - Zoho Desk, Jira and Linear have no inbound connector events. Linear can still sign a fleet's own webhook trigger.
-- A read grant's token has no `pull_requests` permission. An installation that lacks `checks` read gets a token without it, and the fleet's annotation read answers 403.
+- An installation that lacks `checks` read gets a token without it, and the fleet's annotation read answers 403.
+- No daemon path answers on GitHub. The App route writes the turn with no reply destination, and Slack is the only delivery provider. The answer stays in the fleet's chat.
 
 ## Related pages
 
-- [Fleets](user_flow.md): how a fleet asks for access and adds triggers.
+- [User flow](user_flow.md): how a fleet asks for access and adds triggers.
 - [Slack mentions](slack_mentions.md): how a mention reaches one fleet and its answer comes back.
 - [Data flow](data_flow.md): what happens to the turn an event writes.
 - [`../AUTH.md`](../AUTH.md): connector refusal codes and the sign-in surface.

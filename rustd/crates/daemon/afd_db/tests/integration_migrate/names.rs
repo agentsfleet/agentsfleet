@@ -37,7 +37,6 @@ fn singular(table: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_table_and_key_names_follow_rules() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

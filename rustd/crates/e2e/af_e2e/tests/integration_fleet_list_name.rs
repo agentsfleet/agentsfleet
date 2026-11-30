@@ -1,8 +1,8 @@
 //! The workspace's fleet list finds one fleet by its exact saved
 //! name, inside the workspace asked about.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -54,7 +54,6 @@ async fn seed_named(scene: &Scenario, name: &str, own: bool) -> Uuid7 {
 /// `?name=agentbob` finds workspace A's `agentbob` alone; a
 /// prefix finds nothing; no name lists both of A's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleet_list_finds_one_fleet_by_exact_name() {
     let mut supervisor = Supervisor::new();
     let (scene, token) = tenant_reader(&mut supervisor).await;

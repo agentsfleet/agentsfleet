@@ -47,7 +47,6 @@ const CHARGED_FLEET: &str = "01990000-0000-7000-8000-0000000000f1";
 const CHARGED_FLEET_NAME: &str = "deploy-bot";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn catalogue_and_billing_reads_page_real_rows() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

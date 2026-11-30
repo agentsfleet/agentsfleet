@@ -11,8 +11,8 @@
 //! the lock — because that is the only honest way to reach a branch written for
 //! a datastore that misbehaves. Nothing here mocks sqlx.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::unwrap_used,
@@ -64,7 +64,6 @@ async fn recorded(connection: &mut sqlx::PgConnection, version: i64) -> bool {
 
 /// A malformed SQL batch applies nothing and is never recorded.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_malformed_migration_applies_nothing() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;
@@ -105,7 +104,6 @@ async fn test_a_malformed_migration_applies_nothing() {
 /// A migration that invalidates the ledger mid-transaction fails as a ledger
 /// error and applies nothing: the slot and its ledger row commit together.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_migration_that_breaks_its_own_ledger_rolls_back() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;
@@ -144,7 +142,6 @@ async fn test_a_migration_that_breaks_its_own_ledger_rolls_back() {
 /// A ledger naming a slot this binary does not know refuses the run, and the
 /// unknown row is left alone: an older image rolled onto a newer database stops.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_ledger_ahead_of_this_binary_refuses_the_run() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;
@@ -191,7 +188,6 @@ async fn test_a_ledger_ahead_of_this_binary_refuses_the_run() {
 /// that holds them — so the unlock failing means the work it guards is already
 /// done. Raising here would turn a successful migrate into a failed boot.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_releasing_a_lock_over_a_killed_session_is_survived() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;
@@ -238,7 +234,6 @@ const BENIGN: &[Migration] = &[Migration::for_test(
 /// A ledger row sqlx marked unfinished refuses the next run: a slot that died
 /// partway is not one a later binary may build on.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_an_unfinished_ledger_row_refuses_the_run() {
     let database = TestDatabase::create().await;
     let db = database.open(DbRole::Migrator, &[]).await;
@@ -274,7 +269,6 @@ async fn test_an_unfinished_ledger_row_refuses_the_run() {
 /// A lock poll over a session that died fails as the query it is, at once: a
 /// dropped connection is not contention, so the bound is not waited out.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_lock_poll_over_a_killed_session_fails_without_retrying() {
     /// A bound whose first retry alone would outlast the assertion below.
     const PATIENT: RetryPolicy = RetryPolicy::new(5, Duration::from_secs(2));

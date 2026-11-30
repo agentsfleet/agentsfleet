@@ -8,7 +8,7 @@
 //! the resumed waiting read skipped it as delivered. These drive the real
 //! run path, the assignment statement, between two page reads.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -44,7 +44,6 @@ const ADMITTED_EARLIER: std::time::Duration = std::time::Duration::from_secs(60)
 /// A steer cut from page one and held before page two is still on page two,
 /// once, as the history row the run wrote, at its intake instant.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_steer_assigned_between_pages_stays_on_the_resumed_page() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _tenant, [runner]) = seeded_parts::<1>(&fixtures).await;
@@ -117,7 +116,6 @@ async fn test_steer_assigned_between_pages_stays_on_the_resumed_page() {
 /// A webhook's row keeps its intake instant too: every turn sits in its
 /// thread where it was received, so no producer's row moves at the assignment.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_webhook_row_keeps_its_intake_instant() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, _tenant, [runner]) = seeded_parts::<1>(&fixtures).await;

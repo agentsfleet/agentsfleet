@@ -6,7 +6,6 @@ use af_wire::runner::AssignedPolicy;
 use afd_runner::{KeysetCursor, NO_REPORT, RunnerEdit};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn registration_preserves_explicit_durable_policy_in_all_projections() {
     let mut fixture = Fixture::create().await;
     for enabled in [true, false] {
@@ -35,7 +34,6 @@ async fn registration_preserves_explicit_durable_policy_in_all_projections() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn disabled_policy_survives_unrelated_edits_and_identical_save_adds_no_event() {
     let mut fixture = Fixture::create().await;
     let runner = fixture.enrol().await;

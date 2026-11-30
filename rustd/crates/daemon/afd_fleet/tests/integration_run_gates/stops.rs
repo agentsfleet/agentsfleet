@@ -9,7 +9,6 @@ use crate::run_reads::COLUMN_LAST_RUNNER;
 const EVENT_TYPE_UNKNOWN: &str = "fixture-unknown";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_stop_releases_the_assignment() {
     // A refusal used to return with the assignment still held, so the fleet's next
     // event waited out the assignment's lifetime behind an event that was over.

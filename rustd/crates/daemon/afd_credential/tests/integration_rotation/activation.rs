@@ -74,7 +74,6 @@ pub(super) async fn written(fixture: &Fixture) -> (i64, i64) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_name_the_vault_does_not_hold_is_refused_without_writing() {
     let fixture = Fixture::create().await;
     let outcome = providers(&fixture)
@@ -92,7 +91,6 @@ async fn a_name_the_vault_does_not_hold_is_refused_without_writing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_row_whose_metadata_is_not_a_provider_key_is_refused_before_any_decrypt() {
     let fixture = Fixture::create().await;
     // A perfectly readable credential body — the refusal is decided from the
@@ -121,7 +119,6 @@ async fn a_row_whose_metadata_is_not_a_provider_key_is_refused_before_any_decryp
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_uncatalogued_model_writes_neither_the_entry_nor_the_selection() {
     // The property the gate-and-write statement exists for: the registry entry
     // is inserted BEFORE the gated write, so a refusal that left it behind
@@ -155,7 +152,6 @@ async fn an_uncatalogued_model_writes_neither_the_entry_nor_the_selection() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_activation_after_a_committed_delete_writes_nothing() {
     // NOT a race test, and named so it cannot be mistaken for one: the delete
     // COMMITS before the activation begins, so this proves the sequential
@@ -199,7 +195,6 @@ async fn an_activation_after_a_committed_delete_writes_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_body_that_will_not_read_as_a_credential_is_refused_after_the_metadata_passes() {
     let fixture = Fixture::create().await;
     // The metadata says provider key, so the two cheap rungs pass and the
@@ -230,7 +225,6 @@ async fn a_body_that_will_not_read_as_a_credential_is_refused_after_the_metadata
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_compatible_endpoint_in_a_blocked_range_is_refused_by_the_guard() {
     let fixture = Fixture::create().await;
     // The cloud metadata service, which is the whole reason the guard exists:
@@ -262,7 +256,6 @@ async fn a_compatible_endpoint_in_a_blocked_range_is_refused_by_the_guard() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_tenant_with_no_workspace_is_refused_before_any_credential_is_looked_for() {
     let fixture = Fixture::create().await;
     let orphan = fixture.seed_tenant_without_workspace().await;

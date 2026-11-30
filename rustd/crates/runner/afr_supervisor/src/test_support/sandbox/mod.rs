@@ -1,67 +1,42 @@
 //! A sandbox engine for the run tests: sandboxes that count their teardowns
-//! and an executor that reports what is written into the workspace.
+//! and a guest agent that reports what is written into the workspace.
 
-use std::os::unix::fs::MetadataExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use afr_executor::Executor;
-use afr_sandbox::{
-    Allowlist, Engine, HostWorkspace, Killed, Limits, Network, Sandbox, SandboxRequest,
+use af_core::id::Uuid7;
+use af_wire::runner::{Isolation, SandboxEngine};
+use afr_engine::{
+    Allowlist, Capabilities, Engine, Environment, Granted, Limits, Network, ParkMode,
+    ResourceFacts, Root, Sandbox, SandboxSpec, Sweep, Swept,
 };
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use crate::egress::Bound;
-mod executor;
-use executor::FakeExecutor;
 
-/// What a fake sandbox does when it is frozen and when it is thawed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Freezer {
-    /// Freezes and thaws.
-    #[default]
-    Works,
-    /// Refuses the freeze, as a host without the cgroup freezer would.
-    RefusesFreeze,
-    /// Freezes, then refuses the thaw.
-    RefusesThaw,
-    /// Freezes and thaws, but its executor never answers again, as one that
-    /// died while frozen would.
-    ThawsSilent,
-    /// Freezes and thaws, but its executor fails every listing after.
-    ThawsBroken,
-    /// Freezes, then refuses the addresses its next run's hosts resolved
-    /// to, as a kernel refusing the swap would.
-    RefusesReallow,
-    /// A detached tenant process prevents a live workspace snapshot.
-    BusyTenant,
-    /// An abandoned file worker has not finished its executor-side work.
-    BusyExecutor,
-    /// Its executor cannot answer whether file work is idle.
-    ExecutorUnproved,
-    /// It cannot answer whether a tenant process is still running.
-    QuiescenceUnproved,
-    /// Its processes ended after the run, so it no longer reports running.
-    Dead,
-}
+mod agent;
+mod lifecycle;
+mod policy;
+use agent::FakeGuest;
+pub(crate) use policy::{Builds, Kill, Parking, Sweeps};
 
-/// How a fake sandbox's kill ends.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Kill {
-    /// The tree empties.
-    #[default]
-    Settles,
-    /// It cannot prove the tree empty, as one stuck in the kernel.
-    Unsettles,
-}
+/// What the fake engine states: every cap enforced, parking by pause.
+pub(crate) const CAPABILITIES: Capabilities = Capabilities {
+    engine: SandboxEngine::Firecracker,
+    isolation: Isolation::HardwareVm,
+    parks: &[ParkMode::Pause],
+    snapshots: false,
+    resources: ResourceFacts::ENFORCED,
+};
 
 /// An engine whose sandboxes count their teardowns.
 #[derive(Debug, Default)]
 pub(crate) struct FakeEngine {
-    pub(crate) refuse: bool,
+    /// How every build ends.
+    pub(crate) build: Builds,
     /// Panics on the first prepare only, the way a bug in the supervisor
     /// would take its worker down.
     pub(crate) panic_once: bool,
@@ -69,6 +44,8 @@ pub(crate) struct FakeEngine {
     /// doomed run runs; set once the token to cancel exists.
     pub(crate) halt_before_panic: Arc<std::sync::OnceLock<tokio_util::sync::CancellationToken>>,
     pub(crate) fail_teardown: bool,
+    /// How its sweeps end.
+    pub(crate) sweep: Sweeps,
     /// How its sandboxes' kills end.
     pub(crate) kill: Kill,
     /// Where each sandbox reports its kill and its destroy, in order, for a
@@ -78,50 +55,114 @@ pub(crate) struct FakeEngine {
     pub(crate) teardown_takes: Duration,
     /// How long each prepare takes before it answers, refused or not.
     pub(crate) prepare_takes: Duration,
-    /// How long each thaw takes before it answers.
-    pub(crate) thaw_takes: Duration,
+    /// How long each resume takes before it answers.
+    pub(crate) resume_takes: Duration,
+    /// How long each quiescence read takes before it answers.
+    pub(crate) quiesce_takes: Duration,
+    /// How many quiescence reads its sandboxes started.
+    pub(crate) quiesced: Arc<AtomicUsize>,
     /// Where each prepare reports when it answered with a sandbox.
     pub(crate) ready: Option<mpsc::UnboundedSender<tokio::time::Instant>>,
     pub(crate) prepared: Arc<AtomicUsize>,
     pub(crate) destroyed: Arc<AtomicUsize>,
-    /// Where each sandbox's executor reports the files written into it.
+    /// Where each sweep reports the scope it was asked for: the sandbox's
+    /// identifier, or none for leftovers.
+    pub(crate) swept: Option<mpsc::UnboundedSender<Option<Uuid7>>>,
+    /// Where each sandbox's guest agent reports the files written into it.
     pub(crate) written: Option<mpsc::UnboundedSender<(String, Bytes)>>,
-    /// The host directory each sandbox offers as its workspace, owned by
-    /// whoever owns it; none keeps the workspace out of the host's reach.
+    /// The host directory each sandbox's guest agent imports into and exports
+    /// from, as a real guest agent serves its workspace; none refuses both.
     pub(crate) workspace: Option<PathBuf>,
-    /// The verified toolbox identity offered by a durable-recovery sandbox.
+    /// The verified toolbox digest a durable-recovery sandbox's root is;
+    /// none roots it on the host.
     pub(crate) toolbox: Option<String>,
-    /// Where each prepare reports the limits it was asked to enforce.
+    /// Where each prepare reports the limits it was granted.
     pub(crate) asked: Option<mpsc::UnboundedSender<Limits>>,
+    /// Where each prepare reports the identifier it was asked to build.
+    pub(crate) named: Option<mpsc::UnboundedSender<Uuid7>>,
     /// Where each prepare reports the network it was asked to reach.
     pub(crate) reached: Option<mpsc::UnboundedSender<Bound>>,
-    /// How many times its sandboxes were frozen, and thawed.
-    pub(crate) frozen: Arc<AtomicUsize>,
-    pub(crate) thawed: Arc<AtomicUsize>,
-    /// Attempts include a thaw that reports failure before it can succeed.
-    pub(crate) thaw_attempts: Arc<AtomicUsize>,
+    /// How many times its sandboxes were parked, and resumed.
+    pub(crate) parked: Arc<AtomicUsize>,
+    pub(crate) resumed: Arc<AtomicUsize>,
+    /// Attempts include a resume that reports failure before it can succeed.
+    pub(crate) resume_attempts: Arc<AtomicUsize>,
     /// Where each sandbox reports the allowlist it was told to take, and
-    /// whether it had been thawed by then.
+    /// whether it had been resumed by then.
     pub(crate) reallowed: Option<mpsc::UnboundedSender<(Allowlist, bool)>>,
-    /// What its sandboxes do when frozen and thawed.
-    pub(crate) freezer: Freezer,
+    /// What its sandboxes do when parked and resumed.
+    pub(crate) parking: Parking,
+    /// Whether its guest agents have a tenant leaf to freeze, each freeze and
+    /// thaw reported as a step; without one they refuse both.
+    pub(crate) freezes: bool,
+    /// Its guest agents' quiesce record, shared so a suite can commit a quiesce unpacked.
+    pub(crate) quiesces: Arc<std::sync::Mutex<af_guest_wire::tree::Quiesces>>,
+}
+
+impl FakeEngine {
+    /// A sandbox built for the fixture run with the default limits, named by
+    /// the run as a run's own build names it.
+    pub(crate) async fn sandbox(&self) -> afr_engine::Result<Box<dyn Sandbox>> {
+        let run = Uuid7::parse(crate::test_util::RUN_ID).unwrap();
+        let spec = SandboxSpec::granted_by(self, &run, Limits::default())?;
+        self.prepare(spec).await
+    }
 }
 
 #[async_trait::async_trait]
 impl Engine for FakeEngine {
-    async fn prepare(&self, request: SandboxRequest<'_>) -> afr_sandbox::Result<Box<dyn Sandbox>> {
+    fn capabilities(&self) -> Capabilities {
+        if self.parking == Parking::Unoffered {
+            Capabilities {
+                parks: &[],
+                ..CAPABILITIES
+            }
+        } else {
+            CAPABILITIES
+        }
+    }
+
+    fn grant(&self, limits: Limits) -> afr_engine::Result<Granted> {
+        CAPABILITIES.grant(limits)
+    }
+
+    fn admission_bound(&self) -> Option<afr_engine::AdmissionBound> {
+        None
+    }
+
+    async fn sweep(&self, scope: Sweep<'_>) -> afr_engine::Result<Swept> {
+        if let Some(swept) = &self.swept {
+            let named = match scope {
+                Sweep::Leftovers => None,
+                Sweep::Sandbox(id) => Some(id.clone()),
+            };
+            // A test that dropped its receiver is not watching sweeps.
+            drop(swept.send(named));
+        }
+        if self.sweep == Sweeps::Refused {
+            return Err(std::io::Error::other(NO_SWEEP).into());
+        }
+        Ok(Swept::default())
+    }
+
+    async fn prepare(&self, spec: SandboxSpec<'_>) -> afr_engine::Result<Box<dyn Sandbox>> {
         // A test that dropped its receiver is not watching these.
         if let Some(asked) = &self.asked {
-            _ = asked.send(request.limits);
+            _ = asked.send(*spec.granted.limits());
+        }
+        if let Some(named) = &self.named {
+            drop(named.send(spec.id.clone()));
         }
         if let Some(reached) = &self.reached {
-            drop(reached.send(bound(request.network)));
+            drop(reached.send(bound(spec.egress.network)));
         }
         if !self.prepare_takes.is_zero() {
             tokio::time::sleep(self.prepare_takes).await;
         }
-        if self.refuse {
-            return Err(std::io::Error::other("no landlock").into());
+        match self.build {
+            Builds::Ready => {}
+            Builds::Refused => return Err(std::io::Error::other("no toolbox").into()),
+            Builds::Ambiguous => return Err(afr_engine::ambiguous(spec.id, "prepare")),
         }
         let prepared = self.prepared.fetch_add(1, Ordering::SeqCst);
         if self.panic_once
@@ -137,28 +178,40 @@ impl Engine for FakeEngine {
         if let Some(ready) = &self.ready {
             let _reader_gone = ready.send(tokio::time::Instant::now());
         }
-        let workspace = self.workspace.clone().map(|root| {
-            let metadata = std::fs::metadata(&root).unwrap();
-            (root, (metadata.uid(), metadata.gid()))
+        let toolbox = self.toolbox.as_deref();
+        let root = toolbox.map_or(Root::Host, |digest| Root::Toolbox {
+            digest: digest.into(),
         });
         Ok(Box::new(FakeSandbox {
+            id: spec.id.clone(),
+            granted: spec.granted,
+            environment: Environment {
+                engine: CAPABILITIES.engine,
+                root,
+                guest_agent: None,
+            },
             fail_teardown: self.fail_teardown,
             kill: self.kill,
             steps: self.steps.clone(),
             teardown_takes: self.teardown_takes,
-            thaw_takes: self.thaw_takes,
-            workspace,
-            toolbox: self.toolbox.clone(),
+            resume_takes: self.resume_takes,
+            quiesce_takes: self.quiesce_takes,
+            quiesced: Arc::clone(&self.quiesced),
             destroyed: Arc::clone(&self.destroyed),
-            frozen: Arc::clone(&self.frozen),
-            thawed: Arc::clone(&self.thawed),
-            thaw_attempts: Arc::clone(&self.thaw_attempts),
+            parked: Arc::clone(&self.parked),
+            resumed: Arc::clone(&self.resumed),
+            resume_attempts: Arc::clone(&self.resume_attempts),
             reallowed: self.reallowed.clone(),
-            freezer: self.freezer,
-            executor: FakeExecutor {
+            parking: self.parking,
+            agent: FakeGuest {
                 written: self.written.clone(),
-                freezer: self.freezer,
-                thawed: AtomicBool::default(),
+                workspace: self.workspace.clone(),
+                parking: self.parking,
+                resumed: AtomicBool::default(),
+                served: AtomicBool::default(),
+                freezes: self.freezes,
+                steps: self.steps.clone(),
+                quiesces: Arc::clone(&self.quiesces),
             },
         }))
     }
@@ -166,20 +219,23 @@ impl Engine for FakeEngine {
 
 #[derive(Debug)]
 struct FakeSandbox {
+    id: Uuid7,
+    granted: Granted,
+    environment: Environment,
     fail_teardown: bool,
     kill: Kill,
     steps: Option<mpsc::UnboundedSender<&'static str>>,
     teardown_takes: Duration,
-    thaw_takes: Duration,
-    workspace: Option<(PathBuf, (u32, u32))>,
-    toolbox: Option<String>,
+    resume_takes: Duration,
+    quiesce_takes: Duration,
+    quiesced: Arc<AtomicUsize>,
     destroyed: Arc<AtomicUsize>,
-    frozen: Arc<AtomicUsize>,
-    thawed: Arc<AtomicUsize>,
-    thaw_attempts: Arc<AtomicUsize>,
+    parked: Arc<AtomicUsize>,
+    resumed: Arc<AtomicUsize>,
+    resume_attempts: Arc<AtomicUsize>,
     reallowed: Option<mpsc::UnboundedSender<(Allowlist, bool)>>,
-    freezer: Freezer,
-    executor: FakeExecutor,
+    parking: Parking,
+    agent: FakeGuest,
 }
 
 impl FakeSandbox {
@@ -189,78 +245,9 @@ impl FakeSandbox {
             let _reader_gone = steps.send(step);
         }
     }
-}
 
-#[async_trait::async_trait]
-impl Sandbox for FakeSandbox {
-    fn executor(&self) -> &dyn Executor {
-        &self.executor
-    }
-
-    fn workspace(&self) -> Option<HostWorkspace<'_>> {
-        self.workspace.as_ref().map(|(root, owner)| HostWorkspace {
-            root,
-            owner: *owner,
-        })
-    }
-
-    fn toolbox_digest(&self) -> Option<&str> {
-        self.toolbox.as_deref()
-    }
-
-    fn is_running(&mut self) -> bool {
-        self.freezer != Freezer::Dead
-    }
-
-    async fn freeze(&self) -> afr_sandbox::Result<()> {
-        if self.freezer == Freezer::RefusesFreeze {
-            return Err(std::io::Error::other(NO_FREEZER).into());
-        }
-        self.frozen.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-
-    async fn recovery_quiescent(&self) -> afr_sandbox::Result<bool> {
-        if self.freezer == Freezer::QuiescenceUnproved {
-            return Err(std::io::Error::other(NO_FREEZER).into());
-        }
-        Ok(self.freezer != Freezer::BusyTenant)
-    }
-
-    async fn thaw(&self) -> afr_sandbox::Result<()> {
-        self.thaw_attempts.fetch_add(1, Ordering::SeqCst);
-        if !self.thaw_takes.is_zero() {
-            tokio::time::sleep(self.thaw_takes).await;
-        }
-        if self.freezer == Freezer::RefusesThaw {
-            return Err(std::io::Error::other(NO_FREEZER).into());
-        }
-        self.thawed.fetch_add(1, Ordering::SeqCst);
-        self.executor.thawed.store(true, Ordering::SeqCst);
-        Ok(())
-    }
-
-    async fn reallow(&mut self, allowlist: &Allowlist) -> afr_sandbox::Result<()> {
-        if self.freezer == Freezer::RefusesReallow {
-            return Err(std::io::Error::other(NO_REFILL).into());
-        }
-        if let Some(reallowed) = &self.reallowed {
-            let thawed = self.executor.thawed.load(Ordering::SeqCst);
-            // A test that dropped its receiver is not watching reallows.
-            drop(reallowed.send((allowlist.clone(), thawed)));
-        }
-        Ok(())
-    }
-
-    async fn kill(&self) -> Killed {
-        self.step(KILL);
-        if self.kill == Kill::Unsettles {
-            return Killed::Unsettled(std::io::Error::other(STILL_RUNNING).into());
-        }
-        Killed::Settled
-    }
-
-    async fn destroy(self: Box<Self>) -> afr_sandbox::Result<()> {
+    /// Removes what it held, counted.
+    async fn teardown(&self) -> afr_engine::Result<()> {
         self.step(DESTROY);
         if !self.teardown_takes.is_zero() {
             tokio::time::sleep(self.teardown_takes).await;
@@ -271,20 +258,34 @@ impl Sandbox for FakeSandbox {
         }
         Ok(())
     }
+
+    /// Fails `detail` after the engine destroyed the sandbox, as a park or
+    /// resume that would not finish does.
+    async fn destroyed_on(&self, detail: &'static str) -> afr_engine::Error {
+        let _left_for_the_sweep = self.teardown().await;
+        std::io::Error::other(detail).into()
+    }
 }
 
 /// The steps a fake sandbox records, by name.
 pub(crate) const KILL: &str = "kill";
 pub(crate) const DESTROY: &str = "destroy";
+pub(crate) const QUIESCE: &str = "quiesce";
+pub(crate) const FREEZE: &str = "freeze";
+pub(crate) const THAW: &str = "thaw";
 /// What a kill that cannot prove the tree empty says.
 pub(crate) const STILL_RUNNING: &str = "a process is stuck in the kernel";
 
-/// What a refused freeze or thaw says.
-pub(crate) const NO_FREEZER: &str = "cgroup.freeze refused";
-/// What a refused swap of a held sandbox's addresses says.
+/// What a refused park or resume says.
+pub(crate) const NO_PARK: &str = "cgroup.freeze refused";
+/// What a sandbox that cannot tell whether a tenant process runs says.
+const NO_QUIESCENCE: &str = "cgroup.events unreadable";
+/// What a refused sweep says.
+pub(crate) const NO_SWEEP: &str = "the engine's state would not read";
+/// What a refused swap of a parked sandbox's addresses says.
 pub(crate) const NO_REFILL: &str = "the egress set refused its new addresses";
-/// What a broken executor says once its sandbox is thawed.
-pub(crate) const EXECUTOR_GONE: &str = "the executor died while frozen";
+/// What a broken guest agent says once its sandbox is resumed.
+pub(crate) const AGENT_GONE: &str = "the guest agent died while parked";
 
 /// The network a sandbox was asked for, owned, so a test reads it back after
 /// the request is gone.

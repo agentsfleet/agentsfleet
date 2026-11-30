@@ -33,19 +33,6 @@ const DEFAULT_CRON_TIMEZONE: &str = "UTC";
 /// What a scheduled run is told it is for, when it says nothing.
 const DEFAULT_CRON_MESSAGE: &str = "Scheduled Fleet run";
 
-/// The `type` a webhook trigger is written with.
-pub const KIND_WEBHOOK: &str = "webhook";
-/// The `type` a cron trigger is written with.
-pub const KIND_CRON: &str = "cron";
-/// The `type` a mention trigger is written with.
-pub const KIND_MENTION: &str = "mention";
-/// Every `type` the parser accepts, in the order `raw::Trigger` declares them.
-///
-/// That is also the order serde names them in when it refuses any other.
-/// Serde's rename is a literal it cannot take from a constant, so
-/// `every_trigger_kind_is_one_the_parser_accepts` pins the two together.
-pub const TRIGGER_KINDS: [&str; 3] = [KIND_WEBHOOK, KIND_CRON, KIND_MENTION];
-
 /// The webhook source GitHub's own route serves, `/v1/webhooks/{fleet_id}/github`.
 pub const WEBHOOK_SOURCE_GITHUB: &str = Scheme::BodyHex.source();
 /// The webhook source Linear's signature scheme is named by.

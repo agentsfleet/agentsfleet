@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 // grant once and keeps it; seam=`IntegrationGrants::revoke`, a delivery and
 // the mint verb over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_revoked_grant_leaves_the_next_run_without_the_secret() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -84,7 +83,6 @@ async fn revoke(fixtures: &Fixtures, live: &Live, name: &str) {
 // turns; fails_when=a waiting request parks the fleet's queue; seam=the gate
 // chain over live Postgres, a second message queued behind the asking turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_turn_after_a_waiting_request_runs() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;

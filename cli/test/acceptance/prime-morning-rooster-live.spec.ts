@@ -28,7 +28,7 @@ const JOURNEY_TIMEOUT_MS = 300_000;
 // A model reference no workspace can use: the create is refused and writes nothing.
 const NONEXISTENT_MODEL = "accounts/fireworks/models/kimi-k2.6";
 // af_core/src/error_code: the workspace holds no model a fleet could run on.
-const CODE_NO_USABLE_MODEL = "UZ-SETUP-008";
+const CODE_NO_USABLE_MODEL = "UZ-FLEET-005";
 const WHITESPACE_MESSAGE = "   ";
 // `afd_turns::view::steer::ACTOR_PREFIX`: a person's message, as a turn records its sender.
 const PERSON_ACTOR_PREFIX = "steer:";

@@ -7,7 +7,7 @@ use afd_db::test_util::mint_id;
 use super::*;
 
 /// The immutable tables: rows written once, then read or removed.
-const IMMUTABLE: [&str; 12] = [
+const IMMUTABLE: [&str; 11] = [
     "billing.usage_lines",
     "connector.oauth_nonces",
     "fleet.triggers",
@@ -16,7 +16,6 @@ const IMMUTABLE: [&str; 12] = [
     "identity.users",
     "identity.workspaces",
     "model.decision_revisions",
-    "runner.checkpoint_identity_keys",
     "runner.checkpoint_object_refs",
     "runner.history",
     "thread.replay_receipts",
@@ -52,7 +51,6 @@ SELECT EXISTS (
 const UPDATE_GRANTED: &str = "SELECT has_any_column_privilege($1, $2, 'UPDATE')";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_immutable_tables_refuse_update() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();

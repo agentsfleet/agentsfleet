@@ -74,7 +74,6 @@ async fn told(fixture: &Fixture, event_id: &str) -> Value {
 /// A thread of thirty messages is told whole: the announcement, then every
 /// reply in thread order.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn thread_context_tells_the_parent_and_every_reply() {
     let (fixture, router) = with_responder(Fixture::create().await).await;
     fixture.slack.answer(THREAD_TS, 200, &announced_thread(29));
@@ -126,7 +125,6 @@ type Arrange = fn(&FakeSlack, &str);
 /// A Slack that stalls, one that refuses and one that answers
 /// 503 each still admit the mention, told why the thread is missing.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn failed_reread_degrades_to_the_mention() {
     let (fixture, router) = with_responder(Fixture::create().await).await;
     let cases: [(&str, &str, Arrange, Unavailable); 3] = [
@@ -174,7 +172,6 @@ async fn failed_reread_degrades_to_the_mention() {
 /// On a one-connection pool, a second mention is admitted while
 /// the first is still waiting on Slack, so the wait holds no connection.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn reread_holds_no_pool_connection() {
     let fixture = Fixture::create_with(&[("DATABASE_POOL_SIZE", "1")]).await;
     let (fixture, router) = with_responder(fixture).await;

@@ -61,7 +61,6 @@ fn details(raised: bool) -> ModelUpdate {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_file_list_update_and_refuse_a_duplicate_model() {
     let lane = Lane::create().await;
     let model = lane.file_model().await;
@@ -110,7 +109,6 @@ async fn should_file_list_update_and_refuse_a_duplicate_model() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_a_default_whose_workspace_or_model_has_no_row() {
     let lane = Lane::create().await;
     lane.file_model().await;
@@ -143,7 +141,6 @@ async fn should_refuse_a_default_whose_workspace_or_model_has_no_row() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_guard_a_model_while_an_active_default_points_at_it() {
     let lane = Lane::create().await;
     let model = lane.file_model().await;
@@ -289,7 +286,6 @@ async fn catalogue_version(lane: &Lane) -> i64 {
 // why_new=the platform key cache keys on the version; seam=none;
 // no_claim=concurrent admin writers.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_default_change_bumps_catalogue_version() {
     let lane = Lane::create().await;
     lane.file_model().await;

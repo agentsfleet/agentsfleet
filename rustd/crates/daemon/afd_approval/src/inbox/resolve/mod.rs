@@ -157,7 +157,7 @@ impl Inbox {
             .bind(GRANT_APPROVED)
             .bind(GRANT_REVOKED)
             .bind(KIND_INTEGRATION_GRANT)
-            .bind(afd_fleet_lifecycle::FleetStatus::Archived.as_str())
+            .bind(afd_state::FleetStatus::Archived.as_str())
             .bind(afd_api_wire::grant::grant_type::HOST)
             .fetch_optional(&mut *connection)
             .await

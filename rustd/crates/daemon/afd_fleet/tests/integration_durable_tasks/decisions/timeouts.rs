@@ -18,7 +18,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn blocked_and_cancelled_decisions_release_connections_and_preserve_native_ownership() {
     let capture = Capture::install();
     exercise(async |case| blocked(case, &capture).await).await;

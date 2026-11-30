@@ -2,7 +2,7 @@
 """Merge the Rust lane's lcov reports and grade the line floor once.
 
 The integration lane runs as shards, each on a runner with its own datastores
-(make/test-integration-rustd.mk, "Shards"). A shard measures only the tests it
+(make/test-integration.mk, "Shards"). A shard measures only the tests it
 ran, so no shard can be graded against the floor on its own: a third of the
 suite covers far less than 97.5% of the lines. The floor is a claim about the
 whole lane, so it is graded here, once, over the union of every shard.
@@ -34,7 +34,7 @@ grade is the only one.
 
 With --crate-floor NAME=PCT, repeatable, it also grades one crate's lines of
 the union against a floor of its own, beside the global one: the published
-harness, `guffbolt`, is held to 99% (make/test-integration-rustd.mk). A crate
+harness, `guffbolt`, is held to 99% (make/test-integration.mk). A crate
 the union holds no line of is refused, as a shard that never reported is.
 
 Exit 0 when every floor holds, 1 when one does not, 2 when the inputs are unusable.
@@ -52,7 +52,7 @@ EXIT_UNUSABLE = 2
 ROLLUP_ROWS = 12
 CRATES_SEGMENT = "/crates/"
 # Every crate sits one folder below `crates/`, in its layer (`rustd/Cargo.toml`).
-LAYER_ORDER = ("foundation", "protocol", "harness", "runner", "daemon", "e2e")
+LAYER_ORDER = ("foundation", "protocol", "harness", "runner", "guest", "daemon", "e2e")
 LAYERS = frozenset(LAYER_ORDER)
 # The folder a layer's binary sits in.
 BINARY = "main"

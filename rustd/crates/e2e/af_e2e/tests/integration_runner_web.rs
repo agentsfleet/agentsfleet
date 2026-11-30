@@ -8,7 +8,6 @@ use crate::schedules::Assigned;
 use crate::verbs::FakeQStash;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn web_routes_enforce_the_live_fence_and_network_before_reserving() -> Result<(), sqlx::Error>
 {
     let mut supervisor = Supervisor::new();

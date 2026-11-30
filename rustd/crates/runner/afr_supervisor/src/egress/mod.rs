@@ -1,7 +1,7 @@
 //! What a run's sandbox reaches: the egress the daemon assigned this
 //! runner, made concrete for one run when it binds.
 //!
-//! `allow_all` shares the host's network and `deny_all_egress` reaches
+//! `allow_all` reaches every public address and `deny_all_egress` reaches
 //! nothing. `allow_list_egress` reaches the operator's registry baseline, or
 //! [`PACKAGE_MANAGER_DOMAINS`] when the operator named none, plus the hosts the
 //! fleet's `network.allow` names. Each host is resolved to its IPv4 addresses
@@ -18,11 +18,12 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use af_egress::{Resolve, allowlist_host, unblocked};
 use af_wire::policy::{NetworkPolicy as FleetNetwork, PACKAGE_MANAGER_DOMAINS};
 use af_wire::runner::{AssignedPolicy, NetworkPolicy};
-use afr_sandbox::{Allowlist, Network};
+use afr_engine::{Allowlist, EgressPlan, Generation, Network, NetworkKind};
 use futures_util::future::try_join_all;
 
 use crate::error::{self, Result};
@@ -84,6 +85,15 @@ impl Egress {
             .collect()
     }
 
+    /// The kind of network every run under it is built for.
+    pub(crate) const fn kind(&self) -> NetworkKind {
+        match self.policy {
+            NetworkPolicy::AllowAll => NetworkKind::Host,
+            NetworkPolicy::DenyAllEgress => NetworkKind::Isolated,
+            NetworkPolicy::AllowListEgress => NetworkKind::Allowed,
+        }
+    }
+
     /// What a run under `fleet` reaches, resolved through `resolver`.
     ///
     /// # Errors
@@ -96,10 +106,10 @@ impl Egress {
         fleet: &FleetNetwork<'_>,
         resolver: &dyn Resolve,
     ) -> Result<Bound> {
-        match self.policy {
-            NetworkPolicy::AllowAll => Ok(Bound::Host),
-            NetworkPolicy::DenyAllEgress => Ok(Bound::Isolated),
-            NetworkPolicy::AllowListEgress => {
+        match self.kind() {
+            NetworkKind::Host => Ok(Bound::Host),
+            NetworkKind::Isolated => Ok(Bound::Isolated),
+            NetworkKind::Allowed => {
                 let hosts = self.hosts(fleet);
                 let addresses = try_join_all(
                     hosts
@@ -116,10 +126,10 @@ impl Egress {
 }
 
 /// One run's egress, resolved: what its sandbox is built to reach, and what
-/// a held sandbox must have been built to reach to serve it.
+/// a parked sandbox must have been built to reach to serve it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Bound {
-    /// The host's own network.
+    /// Every public address.
     Host,
     /// Nothing beyond loopback.
     Isolated,
@@ -127,7 +137,19 @@ pub(crate) enum Bound {
     Allowed(Allowlist),
 }
 
+/// The last plan number this process gave out: a sandbox's plans only rise,
+/// and no sandbox outlives its process, which sweeps them all at boot.
+static PLANS: AtomicU64 = AtomicU64::new(0);
+
 impl Bound {
+    /// This bound as the next plan, numbered above every plan before it.
+    pub(crate) fn plan(&self) -> EgressPlan<'_> {
+        EgressPlan {
+            generation: Generation(PLANS.fetch_add(1, Ordering::Relaxed).saturating_add(1)),
+            network: self.network(),
+        }
+    }
+
     /// What it reaches by name, its addresses left out.
     pub(crate) fn reach(&self) -> Reach {
         match self {
@@ -147,12 +169,12 @@ impl Bound {
     }
 }
 
-/// What a sandbox was built to reach, by name: what a held sandbox is filed
+/// What a sandbox was built to reach, by name: what a parked sandbox is filed
 /// under, so a run whose hosts resolved to new addresses still finds it and
 /// the sandbox takes the new addresses in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Reach {
-    /// The host's own network.
+    /// Every public address.
     Host,
     /// Nothing beyond loopback.
     Isolated,

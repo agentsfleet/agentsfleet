@@ -13,7 +13,6 @@ const OPERATION: &str = "019feca5-bc9b-72e8-b71f-e2714f6b0999";
 const DISTINCT_OPERATION: &str = "019feca5-bc9b-72e8-b71f-e2714f6b0998";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_steer_retry_reuses_its_turn() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -26,7 +25,6 @@ async fn test_steer_retry_reuses_its_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_two_operation_ids_with_equal_text_admit_twice() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());

@@ -101,14 +101,17 @@ impl Fixture {
         begun.expect("the send answers")
     }
 
-    /// Which way `invite` went and whether it is resolved, as stored.
-    pub(crate) async fn stamps(&self, invite: &Uuid7) -> (String, bool) {
+    /// Whether `invite` is resolved and who accepted it, as stored: an accept
+    /// resolves it with its accepter, a revoke or an expiry without one.
+    pub(crate) async fn resolution(&self, invite: &Uuid7) -> (bool, Option<Uuid7>) {
         let mut connection = self.database.acquire().await.expect(NO_CONNECTION);
-        sqlx::query_as("SELECT status, resolved_at IS NOT NULL FROM identity.invites WHERE id = $1")
-            .bind(invite)
-            .fetch_one(&mut *connection)
-            .await
-            .expect("the invite's stamps read")
+        sqlx::query_as(
+            "SELECT resolved_at IS NOT NULL, accepted_by_user_id FROM identity.invites WHERE id = $1",
+        )
+        .bind(invite)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("the invite's resolution reads")
     }
 
     /// Moves `invite`'s deadline to `ago` before the database clock, so it

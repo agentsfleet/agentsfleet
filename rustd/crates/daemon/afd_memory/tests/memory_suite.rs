@@ -1,8 +1,9 @@
 //! Every memory integration suite, in one test binary.
 //!
-//! The Postgres-backed tests are marked `#[ignore]` so the unit lane compiles
-//! them without a datastore; `make test-integration-rustd` runs them against
-//! the real schema. A test needing no datastore runs in both lanes.
+//! The Postgres-backed tests sit in `integration_*` modules, so the unit lane
+//! compiles them without a datastore and `make test-integration` runs them
+//! against the real schema. A test needing no datastore sits outside those
+//! modules and runs in the unit lane.
 
 #[path = "support/workspace.rs"]
 mod workspace;
