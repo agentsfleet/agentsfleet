@@ -145,10 +145,10 @@ The GitHub grant's scope keeps `repositories`, `access`, `base` and `publication
 
 ### §3 — Done is the task's statements, and the daemon gates nothing on GitHub checks
 
-`settle.rs`'s `completed` ends a task done when every statement holds, bound pull request or not; it no longer requires green checks, and a WAIT settles by arming a wait with no `validation_pending` or `validation_changed` read. The statements are the model's: when the person asks for checks to pass, including other apps' checks such as Vercel or Greptile, the model writes a statement for it and reads those checks with its tools. `report/mod.rs`'s `recheck` keeps one read of the head after a WAIT arms, and only to wake: a check that finished between the report and the arming commit was delivered while no wait existed. The wake's state authority is the task row's wait columns; the guarded transition is the existing fenced wait-to-ready update in `waits/wake.rs`.
+`settle.rs`'s `completed` ends a task done when every statement holds, bound pull request or not; it no longer requires green checks, and a WAIT settles by arming a wait with no `validation_pending` or `validation_changed` read. The statements are the model's: when the person asks for checks to pass, including other apps' checks such as Vercel or Greptile, the model writes a statement for it and reads those checks with its tools. `report/mod.rs`'s `recheck` keeps one read of the head after a WAIT arms, and only to wake: a check that finished between the report and the arming commit was delivered while no wait existed. It reads the head's check runs from every app (`GET /repos/{owner}/{repo}/commits/{sha}/check-runs`), which include each Actions job and the runs Vercel and Greptile post, so an external result is not stranded; it wakes when any check run on the head finished after the wait's recorded read. The wake's state authority is the task row's wait columns; the guarded transition is the existing fenced wait-to-ready update in `waits/wake.rs`.
 
 - **Dimension 3.1** — held statements end a pull-request task done whatever its checks → Test `held_statements_end_a_bound_task_done_whatever_its_checks` (integration): a report with every statement held and a failing Actions run on the head settles `done`.
-- **Dimension 3.2** — a WAIT arms with no check read, and a check finished before arming still wakes it → Test `a_check_finished_before_arming_wakes_the_task` (integration): settling a WAIT leaves the task `waiting` with no `actions/runs` request; `recheck` then seeing a finished check moves it to ready once.
+- **Dimension 3.2** — a WAIT arms with no check read, and a check finished before arming still wakes it → Test `a_check_finished_before_arming_wakes_the_task` (integration): settling a WAIT leaves the task `waiting` with no `actions/runs` request; `recheck` then seeing a finished check run, from Actions or from another app such as Vercel, moves it to ready once.
 
 ### §4 — The write token may change workflows, and the App can read and announce checks
 
@@ -174,7 +174,7 @@ The admin patch gains `uncordon` and `undrain` beside `cordon` and `drain`; each
 
 ### §7 — A refused runner waits instead of exiting
 
-When the daemon refuses the runner's token because the runner is cordoned or draining, the runner stops taking runs and keeps retrying authentication at its heartbeat interval, without exiting; a revoked token still stops the process. `afr_supervisor/src/halt/mod.rs` decides it: a cordon refusal takes the `stop_running` depth, not `stop`. **Implementation default:** the daemon tells the two apart by error code, a cordon or drain refusal distinct from `UZ-RUN-009`, because the runner cannot read its status any other way while refused.
+When the daemon refuses the runner's token because the runner is cordoned or draining, the runner stops taking runs and keeps retrying authentication at its heartbeat interval, without exiting; a revoked token still stops the process. `afr_supervisor/src/halt/mod.rs` decides it with a reversible pause beside its three depths: `stop_running` cancels `taking_runs` for good, so it cannot serve here. The pause is a state the worker loops read before each claim, set on a cordon or drain refusal and cleared on the first accepted authentication, so workers resume without a restart; `stop_running`, `shutdown` and `stop` keep their meanings. **Implementation default:** the daemon tells the two apart by error code, a cordon or drain refusal distinct from `UZ-RUN-009`, because the runner cannot read its status any other way while refused.
 
 - **Dimension 7.1** — a cordoned runner stays up and resumes when lifted → Test `a_cordoned_runner_waits_and_resumes_on_uncordon` (integration): a runner cordoned for 30 s keeps one process, takes no run, and takes the next run within one heartbeat of `uncordon`.
 - **Dimension 7.2** — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation ends the process with the refused-token event.
@@ -244,9 +244,9 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
 | Deleted file or symbol | Verify | Expected |
 |------------------------|--------|----------|
 | `durable_task/github/workflow.rs`, `workflow_tests.rs` | `git ls-files rustd/crates/daemon/afd_fleet/src/durable_task/github` | neither file listed |
-| `ValidationWorkflow`, `ValidationWorkflows` | `git grep -n -w ValidationWorkflow` | no output |
-| `DurableTaskWorkflow` | `git grep -n -w DurableTaskWorkflow` | no output |
-| `REASON_EXISTING_PR_WORKFLOWS` | `git grep -n -w REASON_EXISTING_PR_WORKFLOWS` | no output |
+| `ValidationWorkflow`, `ValidationWorkflows` | `git grep -n -w -E 'ValidationWorkflow|ValidationWorkflows' -- rustd public ui cli` | no output |
+| `DurableTaskWorkflow` | `git grep -n -w DurableTaskWorkflow -- rustd public ui cli` | no output |
+| `REASON_EXISTING_PR_WORKFLOWS` | `git grep -n -w REASON_EXISTING_PR_WORKFLOWS -- rustd public ui cli` | no output |
 | `verify_default` (durable-task meaning) | `git grep -n -w verify_default -- rustd/crates/daemon/afd_fleet` | no output; the `afd_admin` test of the same name is a different meaning and stays |
 
 ## Out of Scope
@@ -287,6 +287,6 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
   > Owner (Indy, Nov 30, 2026): "DONOT TIGHTEN TOO MUCH BEYOND WHAT THE FUNCTION HAS TO DO  Durable Task ensure durability thats it." — context: the spec's scope.
   > Owner (Indy, Nov 30, 2026): "you seems to have found little bugns like crash-looping, cordon, drain or what ever the opposite must be available and so, and get the spec to done" — context: §6-§8.
   > Owner (Indy, Nov 30, 2026): "just add that in your spec" and "dont make new spec" — context: §6-§8 live in this spec.
-- **Model reviews** — none yet; the EGM review runs before this leaves `pending/`.
+- **Model reviews** — Greptile on #881: 4 findings (3 P2, 1 P1), all valid and fixed: per-workflow latest attempt hid separate runs (removed with the check gate); the removal searches matched this spec; `recheck` missed other apps' check runs; §7's `stop_running` could not resume. The EGM review runs before this leaves `pending/`.
 - **Open blockers** — none.
 - **Deferrals and transfers** — none.
