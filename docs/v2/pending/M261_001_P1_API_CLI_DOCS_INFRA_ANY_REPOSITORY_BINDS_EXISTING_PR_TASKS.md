@@ -20,7 +20,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Priority:** P1, no repository the organisation owns can bind an existing-PR task today, so a fleet cannot fix a failing pull request anywhere
 
-**Categories:** API, DOCS, INFRA
+**Categories:** API, CLI, DOCS, INFRA
 
 **Batch:** B1, stands alone
 
@@ -28,7 +28,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Provenance:** LLM-drafted (claude-opus-5-5, Nov 30, 2026), from Indy's decisions in the M258_002 Dimension 5.7 run
 
-**Canonical architecture:** `docs/architecture/durable_tasks.md` §Publishing to a pull request and §How a task runs
+**Canonical architecture:** `docs/architecture/durable_tasks.md` §Publishing to a pull request and §How a task runs; `docs/architecture/runner_fleet.md` §Runner status
 
 ---
 
@@ -36,9 +36,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** An open same-repository pull request in a repository with any workflows binds a task, takes the fleet's pushes, and ends done when the task's own completion statements hold, with no check gate in the daemon.
 
-**Problem:** A fleet asked to fix a failing pull request is refused at `task_start` with `InvalidTarget` in every repository the organisation owns. The daemon demands that GitHub's whole workflow list equal a static list of approved files pinned by sha256, and that each file pass five shape rules (`workflow.rs:51`, `:104`, `:134-176`). Measured on Nov 30, 2026: `agentsfleet/linkwarden` passes 1 of 8 files, `orly` 1 of 4, `docs` 0 of 2, `cache-kit.rs` 0 of 4, `posthog-zig` 0 of 2, and `agentsfleet` lists 26 workflows against a cap of 16 approved. Separately, the `agentsfleet-dev` GitHub App subscribes to `pull_request` only and holds no Actions, Checks or Workflows permission, so no failing check can wake a waiting task.
+**Problem:** A fleet asked to fix a failing pull request is refused at `task_start` with `InvalidTarget` in every repository the organisation owns. The daemon demands that GitHub's whole workflow list equal a static list of approved files pinned by sha256, and that each file pass five shape rules (`workflow.rs:51`, `:104`, `:134-176`). Measured on Nov 30, 2026: `agentsfleet/linkwarden` passes 1 of 8 files, `orly` 1 of 4, `docs` 0 of 2, `cache-kit.rs` 0 of 4, `posthog-zig` 0 of 2, and `agentsfleet` lists 26 workflows against a cap of 16 approved. The same run found three runner faults: an operator cordon or drain has no way back (the admin actions are `cordon`, `drain`, `revoke`, `rotate`, `self_test`; `runner_fleet.md:152`), so the only undo was a database edit; a cordoned runner's process exits on the refused token and systemd restarts it every ~6 s (127 restarts in 13 minutes on Nov 30, 2026); and `fleet steer` waits silently when no runner can take the turn (the POST answered 200 in 324 ms, then no output). Separately, the `agentsfleet-dev` GitHub App subscribes to `pull_request` only and holds no Actions, Checks or Workflows permission, so no failing check can wake a waiting task.
 
-**Solution summary:** The grant stops carrying workflows. Binding checks only the pull request and its head branch. The write token gains `workflows: write`, so nothing refuses a push for touching a workflow file. The daemon stops gating completion on GitHub checks: a task is done when its completion statements hold, and the model, which writes those statements from the person's words, reads whatever checks the person asked for (Actions, Vercel, Greptile) with its own tools. The GitHub App declares the permissions the model's reads need and the events that wake a waiting task. The user-visible outcome: a fleet with write access to a repository can take any of its open same-repository pull requests and push fixes until the checks pass.
+**Solution summary:** The grant stops carrying workflows. Binding checks only the pull request and its head branch. The write token gains `workflows: write`, so nothing refuses a push for touching a workflow file. The daemon stops gating completion on GitHub checks: a task is done when its completion statements hold, and the model, which writes those statements from the person's words, reads whatever checks the person asked for (Actions, Vercel, Greptile) with its own tools. The GitHub App declares the permissions the model's reads need and the events that wake a waiting task. An operator lifts a cordon or drain with `uncordon` and `undrain`; a refused runner waits instead of exiting; `fleet steer` says when no runner can take the turn. The user-visible outcome: a fleet with write access to a repository can take any of its open same-repository pull requests and push fixes until the checks pass.
 
 **Design flow:**
 1. Person approves a GitHub grant: repositories, `access: write`, `base`, `publication: existing_pr`; no workflow field exists.
@@ -91,9 +91,18 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_credential/src/credential/github/tests/request.rs` | EDIT | the write mint test names the workflows permission |
 | `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/github_authority.rs` | EDIT | the live binding fixture drops workflows; the §3 settle tests live here |
 | `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_scopes.rs` | EDIT | the existing-PR write scope fixture drops workflows |
+| `rustd/crates/daemon/afd_api_wire/src/admin/mod.rs` | EDIT | `RunnerAdminAction` gains `uncordon` and `undrain` |
+| `rustd/crates/daemon/afd_runner/src/admin.rs` | EDIT | the two transitions back to `active` and their history events |
+| `rustd/crates/daemon/afd_api_operator/src/handler/operator/runner_patch.rs` | EDIT | routes the new actions |
+| `rustd/crates/runner/afr_supervisor/src/halt/mod.rs` | EDIT | a cordon or drain refusal stops taking runs and keeps the process |
+| `rustd/crates/foundation/af_core/src/error_code/**` | EDIT | the cordon or drain refusal code, its `REGISTRY` row and `problem/` entry |
+| `cli/src/commands/platform/runners.ts`, `cli/src/commands/platform/runner-vocabulary.ts`, `cli/src/program/tree/platform-runners.command.ts` | EDIT | `uncordon` and `undrain` commands |
+| `cli/src/commands/fleet/steer.ts`, `cli/src/commands/fleet/steer-turns.ts` | EDIT | the queued notice when no runner can take the turn |
+| `docs/architecture/runner_fleet.md` | EDIT | the new actions and the waiting refused runner |
+| `playbooks/operations/runner_onboarding/001_playbook.md` | EDIT | a test runner runs on-demand, not spot |
 | `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
 | `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | the App also declares Workflows read and write and the Check run event |
-| `docs/v2/pending/M261_001_P1_API_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec; moves to `active/` then `done/` |
+| `docs/v2/pending/M261_001_P1_API_CLI_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec; moves to `active/` then `done/` |
 | `~/Projects/docs` changelog entry | EDIT | the public durable-task target shape changes; committed on the docs repository's own branch after merge |
 
 ## Applicable Rules
@@ -151,9 +160,31 @@ The write reach asks for contents write, pull requests write and workflows write
 
 ### §5 — The architecture page says what changed and the run proves it live
 
-`durable_tasks.md` states the binding rules, that the fleet's pushes may edit workflows and run the repository's workflows with its secrets, and that done is the task's statements with no check gate. The App playbook lists the extended permissions. The M258_002 Dimension 5.7 run reruns on `agentsfleet/linkwarden` unmodified.
+`durable_tasks.md` states the binding rules, that the fleet's pushes may edit workflows and run the repository's workflows with its secrets, and that done is the task's statements with no check gate. The App playbook lists the extended permissions. `runner_onboarding/001_playbook.md` states that a test runner runs on-demand, since spot `m8i.2xlarge` was reclaimed twice in one hour on Nov 30, 2026, and `runner_fleet.md` documents `uncordon`, `undrain` and the waiting refused runner. The M258_002 Dimension 5.7 run reruns on `agentsfleet/linkwarden` unmodified.
 
 - **Dimension 5.1** — the e2e rerun passes on the unmodified fork → Test `manual: M258_002 Dimension 5.7 rerun` (manual): Indy and the agent run the Dimension 5.7 prompt against a pull request into the fork's `dev` that fails the M224 title regression; evidence (run ids, runner names, checkpoint ids, head SHAs) lands in M258_002 Dimension 5.7.
+
+### §6 — An operator can undo a cordon or a drain
+
+The admin patch gains `uncordon` and `undrain` beside `cordon` and `drain`; each moves `runner.runners.status` back to `active` only from its own state (`cordoned`, or `draining` or `drained`), writes `runner_uncordoned` or `runner_undrained` to `runner.history`, and is a no-op on any other state. `revoke` stays one-way. The CLI gains `agentsfleet platform runners uncordon <RUNNER_ID>` and `undrain <RUNNER_ID>`. The state authority is the `status` column; the guarded transition is the existing conditional update in `afd_runner/src/admin.rs`'s `transition`, which commits before the response.
+
+- **Dimension 6.1** — uncordon returns a cordoned runner to active and logs it → Test `uncordon_returns_a_cordoned_runner_to_active` (integration): cordon then uncordon leaves `status = active` and one `runner_uncordoned` history row.
+- **Dimension 6.2** — uncordon touches nothing else → Test `uncordon_leaves_a_revoked_or_active_runner_unchanged` (integration): on `revoked` and on `active` it changes no row and writes no history.
+- **Dimension 6.3** — the CLI command reaches the route → Test `platform_runners_uncordon_calls_the_admin_patch` (e2e): the built CLI against a live daemon uncordons a cordoned runner and prints its new status.
+
+### §7 — A refused runner waits instead of exiting
+
+When the daemon refuses the runner's token because the runner is cordoned or draining, the runner stops taking runs and keeps retrying authentication at its heartbeat interval, without exiting; a revoked token still stops the process. `afr_supervisor/src/halt/mod.rs` decides it: a cordon refusal takes the `stop_running` depth, not `stop`. **Implementation default:** the daemon tells the two apart by error code, a cordon or drain refusal distinct from `UZ-RUN-009`, because the runner cannot read its status any other way while refused.
+
+- **Dimension 7.1** — a cordoned runner stays up and resumes when lifted → Test `a_cordoned_runner_waits_and_resumes_on_uncordon` (integration): a runner cordoned for 30 s keeps one process, takes no run, and takes the next run within one heartbeat of `uncordon`.
+- **Dimension 7.2** — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation ends the process with the refused-token event.
+
+### §8 — `fleet steer` says when no runner can take the turn
+
+After the message is accepted, the CLI waits for the reply as today; when no eligible runner is online it prints that the message is queued and no runner can take it yet, and exits 0 with the turn id, instead of waiting silently. **Implementation default:** the daemon's message response carries whether an eligible runner is online, because the CLI cannot see runners without `runner:read`.
+
+- **Dimension 8.1** — no runner online gives a queued notice → Test `steer_reports_a_queued_turn_when_no_runner_is_online` (unit): a response with no eligible runner prints the queued notice and exits 0.
+- **Dimension 8.2** — the turn runs when a runner returns → Test `a_queued_turn_runs_when_a_runner_returns` (integration): a message accepted with no runner online is processed once a runner connects.
 
 ## Interfaces
 
@@ -165,6 +196,8 @@ The GitHub grant scope, as a fleet requests it and a grant stores it:
 
 The durable-task target `ExistingPr` keeps `repository`, `repository_id`, `number`, `branch`, `base`, `head`, `tree` and `url`, and loses `workflows`. The model-facing `task_start` target `{kind: "existing_pr", repository, number}` is unchanged.
 
+`PATCH /v1/admin/runners/{runner_id}` accepts `{"action": "uncordon"}` and `{"action": "undrain"}`. The CLI adds `agentsfleet platform runners uncordon <RUNNER_ID>` and `agentsfleet platform runners undrain <RUNNER_ID>`.
+
 ## Failure Modes
 
 | Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
@@ -174,6 +207,9 @@ The durable-task target `ExistingPr` keeps `repository`, `repository_id`, `numbe
 | Statements held while checks fail | failure | the model judged done without reading the checks the person asked for | the task ends done; the person sees the failing checks on the pull request and steers with a new message | `held_statements_end_a_bound_task_done_whatever_its_checks` |
 | Check finished before the wait armed | race | the delivery arrived while no wait existed | `recheck` reads the head once and wakes the task | `a_check_finished_before_arming_wakes_the_task` |
 | Installation lacks workflows write | failure | the App or installation was not updated | the write mint fails naming the permission; no push | `write_reach_is_asked_for_where_the_installation_lacks_it` |
+| Runner cordoned by an operator | failure | `cordon` while the runner holds a token | runner stays up, takes no runs, resumes on `uncordon` | `a_cordoned_runner_waits_and_resumes_on_uncordon` |
+| Uncordon on a revoked runner | failure | operator runs `uncordon` after `revoke` | no change, no history row | `uncordon_leaves_a_revoked_or_active_runner_unchanged` |
+| No runner online for a message | capacity | every eligible runner offline or cordoned | CLI prints the queued notice; the turn runs when a runner returns | `steer_reports_a_queued_turn_when_no_runner_is_online` |
 | Fleet's push runs a secret-bearing workflow | security | the repository's own workflows load secrets on pull request pushes | accepted by the owner, no daemon response; recorded in the architecture page | `a_repository_with_any_workflows_binds_an_open_pull_request` |
 
 ## Invariants
@@ -197,7 +233,9 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
 | R4 | The workflow module is gone (§2) | `git ls-files rustd/crates/daemon/afd_fleet/src/durable_task/github/workflow.rs` | no output | P0 | |
 | R5 | The dev App declares the permissions (§4) | `gh api apps/agentsfleet-dev --jq .permissions.workflows` | `write` | P0 | |
 | R6 | The dev App announces check results (§4) | `gh api apps/agentsfleet-dev --jq .events` | contains `workflow_run` and `check_run` | P0 | |
-| R7 | The live rerun passes on the unmodified fork (§5) | manual: M258_002 Dimension 5.7 record | task ends done on runner B | P1 | |
+| R7 | An operator can lift a cordon from the CLI (§6) | `make test-integration` | exit 0 | P0 | |
+| R8 | A cordoned runner keeps one process (§7) | `make test-integration` | exit 0 | P0 | |
+| R9 | The live rerun passes on the unmodified fork (§5) | manual: M258_002 Dimension 5.7 record | task ends done on runner B | P1 | |
 | S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 | P0 | |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
 
@@ -247,6 +285,8 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
   > Owner (Indy, Nov 30, 2026): "IF THE USER SAYS TO CHECK FOR OTHER LIKE VERCEL GREPTILE THE ITS ON THE MODEL TO CHECK THAT." — context: whether checks from other apps count toward done.
   > Owner (Indy, Nov 30, 2026): "ALL THE STATIC CHECKING CRAP FROM CODE ON GITHUB MUST GO, ITS GOVERENTED BY THE USER ON WHAT THEY WANNA DO" — context: the daemon's native check gate on completion.
   > Owner (Indy, Nov 30, 2026): "DONOT TIGHTEN TOO MUCH BEYOND WHAT THE FUNCTION HAS TO DO  Durable Task ensure durability thats it." — context: the spec's scope.
+  > Owner (Indy, Nov 30, 2026): "you seems to have found little bugns like crash-looping, cordon, drain or what ever the opposite must be available and so, and get the spec to done" — context: §6-§8.
+  > Owner (Indy, Nov 30, 2026): "just add that in your spec" and "dont make new spec" — context: §6-§8 live in this spec.
 - **Model reviews** — none yet; the EGM review runs before this leaves `pending/`.
 - **Open blockers** — none.
 - **Deferrals and transfers** — none.
