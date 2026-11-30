@@ -29,10 +29,10 @@ fn read_mint_requests_ci_evidence_reads() {
     );
 }
 
-/// A write mint keeps the evidence reads, raises `contents` to
-/// write and adds `pull_requests` write, and still asks for no `workflows`.
+/// A write mint keeps the evidence reads, raises `contents` to write, and
+/// adds `pull_requests` and `workflows` write.
 #[test]
-fn write_mint_keeps_the_evidence_reads() {
+fn write_mint_asks_for_workflows_write() {
     assert_eq!(
         sent(&scoped(&binding(Access::Write))),
         json!({
@@ -40,6 +40,7 @@ fn write_mint_keeps_the_evidence_reads() {
             "checks": "read",
             "contents": "write",
             "pull_requests": "write",
+            "workflows": "write",
         })
     );
 }
@@ -86,6 +87,7 @@ fn write_reach_is_asked_for_where_the_installation_lacks_it() {
 
     assert_eq!(
         sent(&request),
-        json!({"contents": "write", "pull_requests": "write"})
+        json!({"contents": "write", "pull_requests": "write", "workflows": "write"}),
+        "a write asks for its whole reach, workflows included, so a lacking installation fails at the mint"
     );
 }

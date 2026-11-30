@@ -88,7 +88,8 @@ impl RunnerScope<'_> {
         actor_id: &str,
         now: Timestamp,
     ) -> Result<AdminState> {
-        let (target, event) = transition(action).ok_or_else(|| rejected(DETAIL_ACTION_REQUIRED))?;
+        let (target, event, from) =
+            transition(action).ok_or_else(|| rejected(DETAIL_ACTION_REQUIRED))?;
         let event_id = self.runners.admin_event_id(now)?;
         let mut connection = self.runners.pool().acquire().await?;
         let row = sqlx::query_as::<_, Transitioned>(sql::runner_admin::TRANSITION_RUNNER_STATUS)
@@ -104,6 +105,7 @@ impl RunnerScope<'_> {
             .bind(actor_id)
             .bind(self.owner.tenant())
             .bind(self.owner.platform())
+            .bind(from.map(|states| states.iter().map(|state| state_wire(*state)).collect::<Vec<_>>()))
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_TRANSITION))?
@@ -173,7 +175,9 @@ fn transition_result(row: &Transitioned, target: AdminState) -> Result<AdminStat
     if !row.changed && state == AdminState::Revoked && target != AdminState::Revoked {
         return Err(rejected(DETAIL_REVOKED_TERMINAL));
     }
-    Ok(target)
+    // An action its from-state guard skipped leaves the runner where it was,
+    // and the caller is told that state rather than the one it asked for.
+    Ok(if row.changed { target } else { state })
 }
 
 /// A stored status as the variant it spells, or the malformed-status refusal.
@@ -185,21 +189,33 @@ pub(crate) fn stored_state(raw: &str) -> Result<AdminState> {
 #[must_use]
 pub const fn target(action: RunnerAdminAction) -> Option<AdminState> {
     match transition(action) {
-        Some((state, _event)) => Some(state),
+        Some((state, _event, _from)) => Some(state),
         None => None,
     }
 }
 
-/// The state an operator action moves a runner to, and the event it appends.
+/// The state an operator action moves a runner to, the event it appends, and
+/// the states it may move from (`None`: any state but revoked).
 ///
-/// One table for both, keyed on the action: an event is only ever written for
-/// a state an action can reach, so `active` and `drained` — reached by the
-/// heartbeat and the drain sweep, under their own events — have no row here.
-const fn transition(action: RunnerAdminAction) -> Option<(AdminState, &'static str)> {
+/// One table for all three, keyed on the action. `uncordon` and `undrain` lift
+/// only their own state, so neither can revive a revoked runner or end a drain
+/// it was not asked to.
+type Transition = (AdminState, &'static str, Option<&'static [AdminState]>);
+const fn transition(action: RunnerAdminAction) -> Option<Transition> {
     match action {
-        RunnerAdminAction::Cordon => Some((AdminState::Cordoned, "runner_cordoned")),
-        RunnerAdminAction::Drain => Some((AdminState::Draining, "runner_draining")),
-        RunnerAdminAction::Revoke => Some((AdminState::Revoked, "runner_revoked")),
+        RunnerAdminAction::Cordon => Some((AdminState::Cordoned, "runner_cordoned", None)),
+        RunnerAdminAction::Uncordon => Some((
+            AdminState::Active,
+            crate::cordon::LIFTED,
+            Some(&[AdminState::Cordoned]),
+        )),
+        RunnerAdminAction::Drain => Some((AdminState::Draining, "runner_draining", None)),
+        RunnerAdminAction::Undrain => Some((
+            AdminState::Active,
+            "runner_undrained",
+            Some(&[AdminState::Draining, AdminState::Drained]),
+        )),
+        RunnerAdminAction::Revoke => Some((AdminState::Revoked, "runner_revoked", None)),
         RunnerAdminAction::Rotate | RunnerAdminAction::SelfTest => None,
     }
 }
@@ -226,7 +242,9 @@ mod tests {
             target(RunnerAdminAction::Cordon),
             Some(AdminState::Cordoned)
         );
+        assert_eq!(target(RunnerAdminAction::Uncordon), Some(AdminState::Active));
         assert_eq!(target(RunnerAdminAction::Drain), Some(AdminState::Draining));
+        assert_eq!(target(RunnerAdminAction::Undrain), Some(AdminState::Active));
         assert_eq!(target(RunnerAdminAction::Revoke), Some(AdminState::Revoked));
         assert_eq!(target(RunnerAdminAction::Rotate), None);
         assert_eq!(target(RunnerAdminAction::SelfTest), None);
@@ -238,10 +256,12 @@ mod tests {
     fn each_transition_appends_the_event_its_history_filter_names() {
         for (action, tag) in [
             (RunnerAdminAction::Cordon, RunnerEventType::RunnerCordoned),
+            (RunnerAdminAction::Uncordon, RunnerEventType::RunnerUncordoned),
             (RunnerAdminAction::Drain, RunnerEventType::RunnerDraining),
+            (RunnerAdminAction::Undrain, RunnerEventType::RunnerUndrained),
             (RunnerAdminAction::Revoke, RunnerEventType::RunnerRevoked),
         ] {
-            let parsed = transition(action).and_then(|(_state, event)| {
+            let parsed = transition(action).and_then(|(_state, event, _from)| {
                 serde_json::from_value::<RunnerEventType>(serde_json::Value::from(event)).ok()
             });
             assert_eq!(parsed, Some(tag), "{action:?}");

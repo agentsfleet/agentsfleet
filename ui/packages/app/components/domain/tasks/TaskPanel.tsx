@@ -109,7 +109,7 @@ function dependencySummary(resource: DurableTaskResource<DurableTaskDetail>, ver
   if (!detail?.dependency?.active || detail.resource_version !== version) return undefined;
   const dependency = detail.dependency;
   const pending = dependency.checks.find(check => check.status !== "completed");
-  const wait = pending ? `Waiting for ${pending.run_number ? `CI run #${pending.run_number}` : "recorded checks"} on ${dependency.head.slice(0, 7)}.`
+  const wait = pending ? `Waiting for ${pending.name || "recorded checks"} on ${dependency.head.slice(0, 7)}.`
     : "Waiting for the fleet to confirm the checks.";
   return resource.kind === "ready" ? wait : `Last confirmed: ${wait}`;
 }

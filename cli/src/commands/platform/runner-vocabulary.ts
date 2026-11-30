@@ -12,7 +12,9 @@ export enum RunnerState {
 
 export enum RunnerAction {
   Cordon = "cordon",
+  Uncordon = "uncordon",
   Drain = "drain",
+  Undrain = "undrain",
   Revoke = "revoke",
   SelfTest = "self_test",
   Rotate = "rotate",
@@ -88,6 +90,7 @@ export enum RunnerEventType {
   Uncordoned = "runner_uncordoned",
   Draining = "runner_draining",
   Drained = "runner_drained",
+  Undrained = "runner_undrained",
   Revoked = "runner_revoked",
   TokenRotated = "runner_token_rotated",
   PolicyAssigned = "runner_policy_assigned",

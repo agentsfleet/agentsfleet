@@ -288,3 +288,97 @@ async fn test_runner_policy_assignment_refuses_revocation() {
 
     fixtures.cleanup().await;
 }
+
+// Value: protects=an operator lifts the cordon they set, with one history row;
+// fails_when=uncordon is missing or writes no `runner_uncordoned`;
+// seam=`RunnerScope::transition` over live Postgres.
+#[tokio::test]
+async fn uncordon_returns_a_cordoned_runner_to_active() {
+    let fixtures = Fixtures::create().await;
+    let runner = enrol(&fixtures).await;
+
+    transition(&fixtures, &runner, RunnerAdminAction::Cordon, 1)
+        .await
+        .expect("an active runner may be cordoned");
+    let lifted = transition(&fixtures, &runner, RunnerAdminAction::Uncordon, 2)
+        .await
+        .expect("a cordoned runner may be uncordoned");
+
+    assert_eq!(lifted, AdminState::Active);
+    assert_eq!(
+        fixtures.text(Row::Runner(&runner), "status").await,
+        Some("active".to_owned())
+    );
+    assert_eq!(
+        fixtures.events(&runner).await,
+        vec![
+            "runner_registered".to_owned(),
+            "runner_cordoned".to_owned(),
+            "runner_uncordoned".to_owned(),
+        ]
+    );
+    transition(&fixtures, &runner, RunnerAdminAction::Drain, 3)
+        .await
+        .expect("an active runner may be drained");
+    assert_eq!(
+        transition(&fixtures, &runner, RunnerAdminAction::Undrain, 4)
+            .await
+            .expect("a draining runner may be undrained"),
+        AdminState::Active
+    );
+    assert_eq!(
+        fixtures.events(&runner).await.last().map(String::as_str),
+        Some("runner_undrained")
+    );
+    fixtures.cleanup().await;
+}
+
+// Value: protects=uncordon lifts only a cordon: it never revives a revoked
+// runner and never ends a drain; fails_when=the from-state guard is dropped;
+// seam=`RunnerScope::transition` over live Postgres.
+#[tokio::test]
+async fn uncordon_leaves_a_revoked_or_active_runner_unchanged() {
+    let fixtures = Fixtures::create().await;
+    let active = enrol(&fixtures).await;
+    let revoked = enrol(&fixtures).await;
+    let draining = enrol(&fixtures).await;
+
+    assert_eq!(
+        transition(&fixtures, &active, RunnerAdminAction::Uncordon, 1)
+            .await
+            .expect("uncordon on an active runner is a no-op"),
+        AdminState::Active
+    );
+    transition(&fixtures, &revoked, RunnerAdminAction::Revoke, 2)
+        .await
+        .expect("a runner may be revoked");
+    let refused = transition(&fixtures, &revoked, RunnerAdminAction::Uncordon, 3)
+        .await
+        .expect_err("revocation stays terminal");
+    assert!(refused.is_rejected());
+    transition(&fixtures, &draining, RunnerAdminAction::Drain, 4)
+        .await
+        .expect("a runner may be drained");
+    assert_eq!(
+        transition(&fixtures, &draining, RunnerAdminAction::Uncordon, 5)
+            .await
+            .expect("uncordon on a draining runner is a no-op"),
+        AdminState::Draining,
+        "the caller is told the state the runner stayed in"
+    );
+
+    assert_eq!(fixtures.events(&active).await, vec!["runner_registered".to_owned()]);
+    assert_eq!(
+        fixtures.events(&revoked).await,
+        vec!["runner_registered".to_owned(), "runner_revoked".to_owned()]
+    );
+    assert_eq!(
+        fixtures.events(&draining).await,
+        vec!["runner_registered".to_owned(), "runner_draining".to_owned()]
+    );
+    assert_eq!(
+        fixtures.text(Row::Runner(&revoked), "status").await,
+        Some("revoked".to_owned())
+    );
+    fixtures.cleanup().await;
+}

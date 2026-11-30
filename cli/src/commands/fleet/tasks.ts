@@ -19,10 +19,9 @@ export function renderRepository(detail: DurableTaskDetail) {
     }
     const dependency = detail.dependency;
     if (!dependency) return yield* output.info("No saved check dependency is recorded.");
-    yield* output.info(`${dependency.active ? "Waiting for reviewed checks" : "Saved check results"} at ${dependency.head}\nWait updated ${dependency.updated_at}; not a fresh remote check.`);
+    yield* output.info(`${dependency.active ? "Waiting for checks" : "Saved check results"} at ${dependency.head}\nWait updated ${dependency.updated_at}; not a fresh remote check.`);
     for (const check of dependency.checks) {
-      const path = target.workflows.find(workflow => workflow.id === check.workflow_id)?.path ?? `Workflow ${check.workflow_id}`;
-      yield* output.info(activityText(`${path}: ${check.status} / ${check.conclusion ?? "no conclusion"}${check.run_id === null ? "" : ` · run ${check.run_id}, attempt ${check.run_attempt ?? "unknown"}`}`));
+      yield* output.info(activityText(`${check.name}: ${check.status} / ${check.conclusion ?? "no conclusion"}${check.app ? ` · ${check.app}` : ""}`));
     }
   });
 }

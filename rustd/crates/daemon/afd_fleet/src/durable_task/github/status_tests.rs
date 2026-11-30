@@ -1,6 +1,5 @@
-//! An exact-head observation: the bound pull request must still be the one
-//! recorded, every run must be for its head, and each reviewed workflow
-//! reports its latest attempt or pending.
+//! A head observation: the bound pull request must still be the one recorded,
+//! and every check run any app posted on its head is reported as it stands.
 
 use serde_json::{Value, json};
 
@@ -10,7 +9,7 @@ use crate::{
     durable_task::{
         DurableTaskRefusal,
         github::{
-            BoundPr, Workflow,
+            BoundPr,
             double::{INSTALLATION, Origin, Reply, credential},
             http::Session,
         },
@@ -20,7 +19,7 @@ use crate::{
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const PULL: &str = "GET /repos/example/linkwarden/pulls/12";
-const RUNS: &str = "GET /repos/example/linkwarden/actions/runs?head_sha=1111111111111111111111111111111111111111&per_page=100";
+const RUNS: &str = "GET /repos/example/linkwarden/commits/1111111111111111111111111111111111111111/check-runs?filter=latest&per_page=100";
 
 fn target() -> BoundPr {
     BoundPr {
@@ -33,27 +32,14 @@ fn target() -> BoundPr {
         head: HEAD.to_owned(),
         tree: "2222222222222222222222222222222222222222".to_owned(),
         url: "https://github.com/example/linkwarden/pull/12".to_owned(),
-        workflows: vec![
-            Workflow {
-                id: 100,
-                path: ".github/workflows/ci.yml".to_owned(),
-                digest: "a".repeat(64),
-            },
-            Workflow {
-                id: 200,
-                path: ".github/workflows/lint.yml".to_owned(),
-                digest: "b".repeat(64),
-            },
-        ],
     }
 }
 
-fn check(workflow_id: u64, status: &str, conclusion: Option<&str>) -> Check {
+fn check(id: u64, app: &str, status: &str, conclusion: Option<&str>) -> Check {
     Check {
-        workflow_id,
-        run_id: Some(workflow_id + 1),
-        run_number: Some(1),
-        run_attempt: Some(1),
+        id,
+        name: format!("check-{id}"),
+        app: app.to_owned(),
         status: status.to_owned(),
         conclusion: conclusion.map(str::to_owned),
     }
@@ -79,15 +65,14 @@ fn pull(number: u32) -> Value {
     })
 }
 
-fn run(id: u64, workflow_id: u64, run_number: u64, run_attempt: u32, head: &str) -> Value {
+fn run(id: u64, app: &str, head: &str, status: &str, conclusion: Option<&str>) -> Value {
     json!({
         "id": id,
-        "workflow_id": workflow_id,
-        "run_attempt": run_attempt,
-        "run_number": run_number,
+        "name": format!("check-{id}"),
         "head_sha": head,
-        "status": "completed",
-        "conclusion": if run_attempt == 1 { "failure" } else { "success" },
+        "status": status,
+        "conclusion": conclusion,
+        "app": {"slug": app},
     })
 }
 
@@ -99,55 +84,36 @@ fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
 }
 
 #[test]
-fn green_needs_every_reviewed_workflow_to_succeed_on_the_open_head() {
+fn checks_finish_when_every_run_on_the_open_head_completed_whatever_its_conclusion() {
     let target = target();
-    let success = || {
+    let finished = snapshot(
+        true,
+        HEAD,
         vec![
-            check(100, "completed", Some("success")),
-            check(200, "completed", Some("success")),
-        ]
-    };
+            check(1, "github-actions", "completed", Some("failure")),
+            check(2, "vercel", "completed", Some("success")),
+        ],
+    );
+    assert!(finished.checks_finished(&target));
 
-    let passed = snapshot(true, HEAD, success());
-    assert!(passed.green(&target));
-    assert!(passed.checks_finished(&target));
-
-    for (refused, finished) in [
-        (
-            snapshot(
-                true,
-                HEAD,
-                vec![
-                    check(100, "completed", Some("success")),
-                    check(200, "completed", Some("failure")),
-                ],
-            ),
+    for waiting in [
+        snapshot(
             true,
+            HEAD,
+            vec![
+                check(1, "github-actions", "completed", Some("success")),
+                check(2, "greptile-apps", "in_progress", None),
+            ],
         ),
-        (
-            snapshot(
-                true,
-                HEAD,
-                vec![
-                    check(100, "completed", Some("success")),
-                    check(200, "in_progress", None),
-                ],
-            ),
-            false,
+        snapshot(false, HEAD, finished.checks.clone()),
+        snapshot(
+            true,
+            "4444444444444444444444444444444444444444",
+            finished.checks.clone(),
         ),
-        (snapshot(false, HEAD, success()), false),
-        (
-            snapshot(true, "4444444444444444444444444444444444444444", success()),
-            false,
-        ),
-        (snapshot(true, HEAD, Vec::new()), false),
-        (
-            snapshot(true, HEAD, vec![check(100, "completed", Some("success"))]),
-            false,
-        ),
+        snapshot(true, HEAD, Vec::new()),
     ] {
-        assert!(!refused.green(&target), "{refused:?}");
-        assert_eq!(refused.checks_finished(&target), finished, "{refused:?}");
+        assert!(!waiting.checks_finished(&target), "{waiting:?}");
     }
 }
 
@@ -182,7 +148,9 @@ async fn a_pull_request_that_is_no_longer_the_bound_one_is_an_invalid_target() {
 async fn an_incomplete_run_listing_is_an_invalid_target() {
     let origin = Origin::start(vec![
         Reply::json(&pull(12)),
-        Reply::json(&json!({"total_count": 2, "workflow_runs": [run(7, 100, 1, 1, HEAD)]})),
+        Reply::json(&json!({"total_count": 2, "check_runs": [
+            run(7, "github-actions", HEAD, "completed", Some("success")),
+        ]})),
     ])
     .await;
 
@@ -197,8 +165,8 @@ async fn an_incomplete_run_listing_is_an_invalid_target() {
 async fn a_run_for_another_head_is_an_invalid_target() {
     let origin = Origin::start(vec![
         Reply::json(&pull(12)),
-        Reply::json(&json!({"total_count": 1, "workflow_runs": [
-            run(7, 100, 1, 1, "5555555555555555555555555555555555555555"),
+        Reply::json(&json!({"total_count": 1, "check_runs": [
+            run(7, "github-actions", "5555555555555555555555555555555555555555", "completed", Some("success")),
         ]})),
     ])
     .await;
@@ -210,15 +178,16 @@ async fn a_run_for_another_head_is_an_invalid_target() {
     assert_eq!(origin.requests(), [PULL, RUNS]);
 }
 
-/// Workflow 100 ran twice; the second attempt is the latest. Workflow 200 has
-/// not run, so it is pending.
+/// Actions, Vercel and Greptile each posted a run on the head; all three are
+/// reported, with the app that posted each.
 #[tokio::test]
-async fn each_reviewed_workflow_reports_its_latest_attempt_or_pending() {
+async fn every_apps_check_run_on_the_head_is_reported() {
     let origin = Origin::start(vec![
         Reply::json(&pull(12)),
-        Reply::json(&json!({"total_count": 2, "workflow_runs": [
-            run(7, 100, 5, 1, HEAD),
-            run(8, 100, 5, 2, HEAD),
+        Reply::json(&json!({"total_count": 3, "check_runs": [
+            run(7, "github-actions", HEAD, "completed", Some("failure")),
+            run(8, "vercel", HEAD, "completed", Some("success")),
+            run(9, "greptile-apps", HEAD, "in_progress", None),
         ]})),
     ])
     .await;
@@ -231,22 +200,9 @@ async fn each_reviewed_workflow_reports_its_latest_attempt_or_pending() {
             open: true,
             head: HEAD.to_owned(),
             checks: vec![
-                Check {
-                    workflow_id: 100,
-                    run_id: Some(8),
-                    run_number: Some(5),
-                    run_attempt: Some(2),
-                    status: "completed".to_owned(),
-                    conclusion: Some("success".to_owned()),
-                },
-                Check {
-                    workflow_id: 200,
-                    run_id: None,
-                    run_number: None,
-                    run_attempt: None,
-                    status: "pending".to_owned(),
-                    conclusion: None,
-                },
+                check(7, "github-actions", "completed", Some("failure")),
+                check(8, "vercel", "completed", Some("success")),
+                check(9, "greptile-apps", "in_progress", None),
             ],
         })
     );

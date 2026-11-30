@@ -1,13 +1,6 @@
-//! Persisted native target and validation identities contain no credential.
+//! The persisted native target contains no credential.
 
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(in crate::durable_task) struct Workflow {
-    pub id: u64,
-    pub path: String,
-    pub digest: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::durable_task) struct BoundPr {
@@ -20,7 +13,6 @@ pub(in crate::durable_task) struct BoundPr {
     pub head: String,
     pub tree: String,
     pub url: String,
-    pub workflows: Vec<Workflow>,
 }
 
 #[derive(Deserialize)]

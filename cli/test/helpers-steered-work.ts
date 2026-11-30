@@ -9,7 +9,7 @@ export function durableTaskDetail(): DurableTaskDetail {
     objective: "Repair", goal_digest: "goal", questions: [{name: "repair", question: {type: "noul", instructions: "Fixed?", criteria: {true: "Fixed", false: "Broken"}}}],
     covered_input_sequence: 1, effect_cursor: 1, confirmed_effect_watermark: 0, checkpoint_id: null, expires_at: INSTANT,
     target: {kind: "existing_pr", repository: "agentsfleet/agentsfleet", number: 803, branch: "work", head: HEAD, tree: HEAD,
-      url: "https://github.com/agentsfleet/agentsfleet/pull/803", workflows: [{id: 1, path: "check.yml", digest: "digest"}]},
+      url: "https://github.com/agentsfleet/agentsfleet/pull/803"},
     limits: {model_nanos: "100", wall_seconds: 100, running_seconds: 100, runs: 2, publications: 2, decision_calls: 2},
     usage: {model_nanos: "0", running_nanos: 0, runs: 1, publications: 0, decision_calls: 1},
   }};

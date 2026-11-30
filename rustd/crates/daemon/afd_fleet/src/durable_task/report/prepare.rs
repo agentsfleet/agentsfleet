@@ -29,17 +29,15 @@ pub(super) async fn prepare(
             return Ok(None);
         }
     };
-    let (dependency, reader) = if matches!(
-        input.disposition,
-        DurableTaskDisposition::Waiting | DurableTaskDisposition::Complete
-    ) {
+    // Only a WAIT reads the head: the wait is armed on what it shows. A
+    // completion reads nothing, because held statements end a task done.
+    let (dependency, reader) = if input.disposition == DurableTaskDisposition::Waiting {
         match &target {
             Some(target) => match read_dependency(tasks, run, &owned, target).await {
                 Some((evidence, reader)) => (Some(evidence), reader),
                 None => return Ok(None),
             },
-            None if input.disposition == DurableTaskDisposition::Waiting => return Ok(None),
-            None => (None, None),
+            None => return Ok(None),
         }
     } else {
         (None, None)

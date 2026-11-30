@@ -13,7 +13,6 @@ use af_wire::durable_task::{
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRefusal, DurableTasks};
 use serde_json::json;
-use sqlx::types::Json;
 
 #[tokio::test]
 async fn publication_allocates_once_and_closed_pr_refuses_before_any_ref_mutation() {
@@ -105,7 +104,6 @@ pub(super) async fn prepared(
     case: &Case,
     task: DecisionDurableTaskVersion,
 ) -> DurableTaskEffectInput {
-    let workflows = json!([{"id":42,"path":".github/workflows/test.yml","digest":af_core::etag::sha256_hex(github_authority::WORKFLOW.as_bytes())}]);
     let mut connection = case
         .held
         .fixtures
@@ -114,16 +112,6 @@ pub(super) async fn prepared(
         .await
         .expect("accepted publication fixture");
     let durable_task_id = id(&task.durable_task_id);
-    // Represents a preexisting accepted target with a reviewed workflow.
-    // The tested behavior is publication; this fixture does not claim target preflight ran.
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET target=jsonb_set(target,ARRAY['workflows'],$2) WHERE id=$1",
-    )
-    .bind(&durable_task_id)
-    .bind(Json(workflows))
-    .execute(&mut *connection)
-    .await
-    .expect("preexisting accepted binding");
     let (source, sequence): (Uuid7, i64) = sqlx::query_as(
         "SELECT originating_durable_task_item_id,input_sequence FROM fleet.durable_tasks WHERE id=$1",
     )

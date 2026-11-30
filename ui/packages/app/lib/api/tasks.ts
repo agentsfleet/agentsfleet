@@ -14,11 +14,9 @@ const GitOid = z.string().regex(/^[0-9a-f]{40}$/u);
 const Target = z.discriminatedUnion("kind", [z.object({kind: z.literal("api_only")}), z.object({
   kind: z.literal("existing_pr"), repository: z.string(), number: Count, branch: z.string(),
   head: GitOid, tree: GitOid, url: z.url().refine(value => value.startsWith("https://github.com/")),
-  workflows: z.array(z.object({id: Count, path: z.string(), digest: z.string()})),
 })]);
 const Dependency = z.object({active: z.boolean(), head: GitOid, updated_at: Instant, checks: z.array(z.object({
-  workflow_id: Count, run_id: Count.nullable(), run_number: Count.nullable(), run_attempt: Count.nullable(),
-  status: z.string(), conclusion: z.string().nullable(),
+  id: Count, name: z.string(), app: z.string(), status: z.string(), conclusion: z.string().nullable(),
 }))});
 /** One completion statement: the decision model judges the task done when every one reads true. */
 const Statement = z.object({name: z.string().min(1), question: z.object({

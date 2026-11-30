@@ -61,6 +61,9 @@ pub enum GithubPermission {
     Contents,
     /// Opening the draft Pull Request a repair proposes. Write mints only.
     PullRequests,
+    /// Workflow files under `.github/workflows`, which a repair may change.
+    /// Write mints only.
+    Workflows,
 }
 
 impl GithubPermission {
@@ -72,6 +75,7 @@ impl GithubPermission {
             Self::Checks => "checks",
             Self::Contents => "contents",
             Self::PullRequests => "pull_requests",
+            Self::Workflows => "workflows",
         }
     }
 }

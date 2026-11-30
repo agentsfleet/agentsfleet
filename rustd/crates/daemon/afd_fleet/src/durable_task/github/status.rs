@@ -1,4 +1,6 @@
-//! Independent exact-head evidence, fetched without a sandbox or decision call.
+//! What a pull request's head shows: whether it is still open at the bound
+//! head, and every check run any app posted there. It decides no completion;
+//! a waiting task wakes on it.
 
 use super::{
     BoundPr,
@@ -6,7 +8,6 @@ use super::{
 };
 use crate::{Result, durable_task::DurableTaskRefusal};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 pub(in crate::durable_task) use af_wire::durable_task::DurableTaskCheck as Check;
 
@@ -18,22 +19,13 @@ pub(in crate::durable_task) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Whether the bound head shows check runs and every one has finished,
+    /// whatever its conclusion: the moment a waiting task wakes.
     pub(in crate::durable_task) fn checks_finished(&self, target: &BoundPr) -> bool {
         self.open
             && self.head == target.head
             && !self.checks.is_empty()
-            && self.checks.len() == target.workflows.len()
             && self.checks.iter().all(|check| check.status == "completed")
-    }
-
-    pub(in crate::durable_task) fn green(&self, target: &BoundPr) -> bool {
-        self.open
-            && self.head == target.head
-            && !self.checks.is_empty()
-            && self.checks.len() == target.workflows.len()
-            && self.checks.iter().all(|check| {
-                check.status == "completed" && check.conclusion.as_deref() == Some("success")
-            })
     }
 }
 
@@ -58,23 +50,27 @@ struct PullRequest {
     base: Endpoint,
 }
 #[derive(Deserialize)]
-struct Runs {
+struct CheckRuns {
     total_count: u64,
-    workflow_runs: Vec<Execution>,
+    check_runs: Vec<CheckRun>,
 }
 #[derive(Deserialize)]
-struct Execution {
+struct App {
+    slug: String,
+}
+#[derive(Deserialize)]
+struct CheckRun {
     id: u64,
-    workflow_id: u64,
-    run_attempt: u32,
-    run_number: u64,
+    name: String,
     head_sha: String,
     status: String,
     conclusion: Option<String>,
+    app: Option<App>,
 }
 
 impl Session<'_> {
-    /// Two bounded read-only requests form one authoritative dependency observation.
+    /// Two bounded read-only requests: the pull request, then the latest check
+    /// run per check on its head, from every app.
     pub(in crate::durable_task) async fn status(&self, target: &BoundPr) -> Result<Snapshot> {
         if self.installation_id != target.installation_id {
             return Err(DurableTaskRefusal::InvalidTarget.into());
@@ -114,54 +110,32 @@ impl Session<'_> {
                 checks: Vec::new(),
             });
         }
-        let runs: Runs = self
+        // GitHub's page ceiling is 100; a head with more is refused rather
+        // than read in part.
+        let runs: CheckRuns = self
             .get(&format!(
-                "{}?head_sha={}&per_page=100",
-                path(&["repos", owner, name, "actions", "runs"])?,
-                target.head
+                "{}?filter=latest&per_page=100",
+                path(&["repos", owner, name, "commits", &target.head, "check-runs"])?
             ))
             .await?;
         if runs.total_count > 100
-            || u64::try_from(runs.workflow_runs.len()).unwrap_or(u64::MAX) != runs.total_count
+            || u64::try_from(runs.check_runs.len()).unwrap_or(u64::MAX) != runs.total_count
         {
             return Err(DurableTaskRefusal::InvalidTarget.into());
         }
-        let mut latest = BTreeMap::<u64, &Execution>::new();
-        for run in &runs.workflow_runs {
-            if run.head_sha != target.head || run.id == 0 || run.run_attempt == 0 {
+        let mut checks = Vec::with_capacity(runs.check_runs.len());
+        for run in runs.check_runs {
+            if run.head_sha != target.head || run.id == 0 {
                 return Err(DurableTaskRefusal::InvalidTarget.into());
             }
-            let entry = latest.entry(run.workflow_id).or_insert(run);
-            if (run.run_number, run.run_attempt, run.id)
-                > (entry.run_number, entry.run_attempt, entry.id)
-            {
-                *entry = run;
-            }
+            checks.push(Check {
+                id: run.id,
+                name: run.name,
+                app: run.app.map_or_else(String::new, |app| app.slug),
+                status: run.status,
+                conclusion: run.conclusion,
+            });
         }
-        let checks = target
-            .workflows
-            .iter()
-            .map(|workflow| {
-                latest.get(&workflow.id).map_or_else(
-                    || Check {
-                        workflow_id: workflow.id,
-                        run_id: None,
-                        run_number: None,
-                        run_attempt: None,
-                        status: "pending".to_owned(),
-                        conclusion: None,
-                    },
-                    |run| Check {
-                        workflow_id: workflow.id,
-                        run_id: Some(run.id),
-                        run_number: Some(run.run_number),
-                        run_attempt: Some(run.run_attempt),
-                        status: run.status.clone(),
-                        conclusion: run.conclusion.clone(),
-                    },
-                )
-            })
-            .collect();
         Ok(Snapshot {
             open,
             head: pr.head.sha,

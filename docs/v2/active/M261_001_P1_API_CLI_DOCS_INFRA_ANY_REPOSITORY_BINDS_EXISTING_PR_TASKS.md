@@ -85,6 +85,15 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_fleet/src/durable_task/row.rs` | EDIT | the stored target loses its workflows |
 | `rustd/crates/protocol/af_wire/src/durable_task/target.rs` | EDIT | `ExistingPr` loses `workflows` |
 | `rustd/crates/protocol/af_wire/src/durable_task/mod.rs` | EDIT | `DurableTaskWorkflow` is removed |
+| `rustd/crates/protocol/af_wire/src/durable_task/dependency.rs` | EDIT | a check is one check run from any app: id, name, app, status, conclusion |
+| `rustd/crates/protocol/af_wire/src/durable_task/effect.rs`, `rustd/crates/protocol/af_wire/tests/durable_task_validation.rs` | EDIT | a publication may change workflow files |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/decision/compile.rs` | EDIT | the pull-request decision prompt names the statements as the only completion checks |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/{tree_tests.rs}` | EDIT | fixtures lose workflows |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/{fixture.rs,github_authority.rs,github_server/exchange.rs,preflight/{mod.rs,remote.rs},publication_refusal.rs,publication_transport.rs,report_wait/{mod.rs,recheck.rs,support.rs}}` | EDIT | the live fixtures read no workflows, mint workflows write, and script check runs |
+| `rustd/crates/daemon/afd_fleet/tests/integration_runner_admin.rs` | EDIT | §6 tests |
+| `ui/packages/app/lib/api/tasks.ts`, `ui/packages/app/components/domain/tasks/{TaskNextStep,TaskRepositoryProgress,TaskPanel}.tsx` and their tests | EDIT | checks render by name and app; the target has no workflows |
+| `cli/src/commands/fleet/{task-read,tasks}.ts`, `cli/test/{steer-repository.unit.test.ts,helpers-steered-work.ts,platform-runners.unit.test.ts}`, `cli/test/acceptance/{fixtures/command-matrix.ts,platform-operator-live.spec.ts}` | EDIT | the CLI reads the new check shape and runs `uncordon` and `undrain` |
+| `ui/packages/app/tests/**` fixtures naming `workflows` | EDIT | fixtures lose the target's workflows |
 | `public/openapi.json` | EDIT | regenerated with `--no-banner`; the target schema loses `workflows` |
 | `rustd/crates/daemon/afd_credential/src/credential/github/request.rs` | EDIT | the write reach asks for `workflows: write` |
 | `rustd/crates/daemon/afd_credential/src/credential/github/mod.rs` | EDIT | `GithubPermission` gains `Workflows` |
@@ -92,7 +101,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/github_authority.rs` | EDIT | the live binding fixture drops workflows; the §3 settle tests live here |
 | `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_scopes.rs` | EDIT | the existing-PR write scope fixture drops workflows |
 | `rustd/crates/daemon/afd_api_wire/src/admin/mod.rs` | EDIT | `RunnerAdminAction` gains `uncordon` and `undrain` |
-| `rustd/crates/daemon/afd_runner/src/admin.rs` | EDIT | the two transitions back to `active` and their history events |
+| `rustd/crates/daemon/afd_runner/src/admin.rs`, `rustd/crates/daemon/afd_runner/src/sql/runner_admin/transition_runner_status.sql` | EDIT | the two transitions back to `active`, guarded by their from-states, and their history events |
 | `rustd/crates/daemon/afd_api_operator/src/handler/operator/runner_patch.rs` | EDIT | routes the new actions |
 | `rustd/crates/runner/afr_supervisor/src/halt/mod.rs` | EDIT | a cordon or drain refusal stops taking runs and keeps the process |
 | `rustd/crates/foundation/af_core/src/error_code/**` | EDIT | the cordon or drain refusal code, its `REGISTRY` row and `problem/` entry |
@@ -132,31 +141,32 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 The GitHub grant's scope keeps `repositories`, `access`, `base` and `publication`, and loses `validation_workflows`. An existing-PR scope is valid with write access and a base. A scope that still sends `validation_workflows` is refused as an unknown key, because the scope type denies unknown fields. **Implementation default:** no alias or ignore-on-read, because nothing is backward compatible before the first production deploy.
 
-- **Dimension 1.1** — an existing-PR write scope with a base and no workflows is accepted → Test `existing_pr_publication_needs_write_and_a_base` (unit): `{repositories:["acme/widgets"], access:"write", base:"main", publication:"existing_pr"}` parses; the same with `access:"read"` is refused.
-- **Dimension 1.2** — a scope still naming `validation_workflows` is refused by its path → Test `a_scope_naming_validation_workflows_is_refused` (unit): the old shape returns the unknown-key error naming `validation_workflows`.
+- **Dimension 1.1** — DONE — an existing-PR write scope with a base and no workflows is accepted → Test `existing_pr_publication_needs_write_and_a_base` (unit): `{repositories:["acme/widgets"], access:"write", base:"main", publication:"existing_pr"}` parses; the same with `access:"read"` is refused.
+- **Dimension 1.2** — DONE — a scope still naming `validation_workflows` is refused by its path → Test `a_scope_naming_validation_workflows_is_refused` (unit): the old shape returns the unknown-key error naming `validation_workflows`.
 
 ### §2 — Binding checks only the pull request and its head branch
 
 `Github::prepare` keeps: the grant is existing-PR write on the repository with the PR's base; the person's message carries the exact PR link; the PR is open, unmerged, same-repository, its base equals the grant's base, its head is neither the base nor the default branch; the head branch is unprotected and its tip is the PR head; the head commit reads back. It drops `workflow::review` and `verify_default`. `BoundPr::verify`, run before every push, keeps the open, same-head and unprotected checks and drops the workflow re-verification. The state authority is GitHub's pull request and branch at read time; the guarded transition is the existing publication fence on `expectedHeadOid`, which refuses a head a person advanced.
 
-- **Dimension 2.1** — a repository with workflows the old rules refused now binds → Test `a_repository_with_any_workflows_binds_an_open_pull_request` (unit): a fake GitHub answering 26 workflows, including ones using secrets and self-hosted runners, binds; no request reaches `actions/workflows` or `contents/.github/workflows`.
+- **Dimension 2.1** — a repository with workflows the old rules refused now binds → Test `a_repository_with_any_workflows_binds_an_open_pull_request` (integration): the scripted GitHub answers only the pull request, its branch and its head commit, in that order, and the task binds; any read of `actions/workflows` or `contents/.github/workflows` would find no scripted reply and fail the binding.
 - **Dimension 2.2** — a merged pull request is still refused → Test `a_merged_pull_request_is_an_invalid_target` (unit): `state: closed, merged: true` returns `InvalidTarget` and writes nothing.
 - **Dimension 2.3** — a head branch protected or moved since binding is still stale → Test `a_branch_protected_or_moved_since_binding_is_stale` (unit, existing): a protected branch or a tip differing from the bound head returns `StaleState` before any push.
 
 ### §3 — Done is the task's statements, and the daemon gates nothing on GitHub checks
 
-`settle.rs`'s `completed` ends a task done when every statement holds, bound pull request or not; it no longer requires green checks, and a WAIT settles by arming a wait with no `validation_pending` or `validation_changed` read. The statements are the model's: when the person asks for checks to pass, including other apps' checks such as Vercel or Greptile, the model writes a statement for it and reads those checks with its tools. `report/mod.rs`'s `recheck` keeps one read of the head after a WAIT arms, and only to wake: a check that finished between the report and the arming commit was delivered while no wait existed. It reads the head's check runs from every app (`GET /repos/{owner}/{repo}/commits/{sha}/check-runs`), which include each Actions job and the runs Vercel and Greptile post, so an external result is not stranded; it wakes when any check run on the head finished after the wait's recorded read. The wake's state authority is the task row's wait columns; the guarded transition is the existing fenced wait-to-ready update in `waits/wake.rs`.
+A held-statement report ends a task done, bound pull request or not, and reads no check (`report/settle.rs`, `report/prepare.rs`): the statements are the task's completion checks, written by the model from the person's words, and when the person asks for checks to pass, including other apps' checks such as Vercel or Greptile, the model writes a statement for it and reads those checks with its tools. The decision prompt for a bound pull request says so and no longer adds "Required checks must finish successfully before completion" (`decision/compile.rs`). Only a WAIT reads the head, to arm its wait on what it shows: the head's check runs from every app (`GET /repos/{owner}/{repo}/commits/{sha}/check-runs?filter=latest`), each recorded with its name and app. If every one has already finished, the task continues at once, so no result is missed; otherwise it waits, and `report/mod.rs`'s `recheck` reads the head once more after the arming commit and wakes the task when every check run on it has finished. The wake's state authority is the task row's wait columns; the guarded transition is the existing fenced wait-to-ready update in `waits/wake.rs`.
 
-- **Dimension 3.1** — held statements end a pull-request task done whatever its checks → Test `held_statements_end_a_bound_task_done_whatever_its_checks` (integration): a report with every statement held and a failing Actions run on the head settles `done`.
-- **Dimension 3.2** — a WAIT arms with no check read, and a check finished before arming still wakes it → Test `a_check_finished_before_arming_wakes_the_task` (integration): settling a WAIT leaves the task `waiting` with no `actions/runs` request; `recheck` then seeing a finished check run, from Actions or from another app such as Vercel, moves it to ready once.
+- **Dimension 3.1** — held statements end a pull-request task done whatever its checks → Test `held_statements_end_a_bound_task_done_whatever_its_checks` (integration): a report with every statement held settles `done` with no wait armed, with or without a GitHub reader configured, and reads nothing from GitHub.
+- **Dimension 3.2** — a check another app posted that finishes before the wait arms still wakes the task → Test `a_check_finished_before_arming_wakes_the_task` (integration): the report reads a running check, the post-arming read sees a finished check run posted by `vercel`, and the task moves to ready once with no wait left armed.
 
 ### §4 — The write token may change workflows, and the App can read and announce checks
 
-The write reach asks for contents write, pull requests write and workflows write; read reaches are unchanged. A write mint on an installation that lacks the workflows permission fails at the mint, naming it, rather than quietly narrowing. The `agentsfleet-dev` App declares Actions read, Checks read, Workflows read and write, and the Workflow run and Check run events, and Indy accepts them on installation 147781368. This is Indy's manual step; the agent verifies it with `gh api`.
+The write reach asks for contents write, pull requests write and workflows write; read reaches are unchanged. The publication input's path rule no longer refuses `.github/workflows/…` (`af_wire/src/durable_task/effect.rs`); it still refuses `.git`, `.gitmodules`, `..` and empty segments. A write mint on an installation that lacks the workflows permission fails at the mint, naming it, rather than quietly narrowing. The `agentsfleet-dev` App declares Actions read, Checks read, Workflows read and write, and the Workflow run and Check run events, and Indy accepts them on installation 147781368. This is Indy's manual step; the agent verifies it with `gh api`.
 
-- **Dimension 4.1** — the write mint asks for workflows write → Test `write_mint_asks_for_workflows_write` (unit): a write binding's request names `workflows: write` beside contents and pull requests.
-- **Dimension 4.2** — an installation without the workflows permission fails the write mint → Test `write_reach_is_asked_for_where_the_installation_lacks_it` (unit, existing, extended): the request still names `workflows: write`, and the granted-narrower response is refused.
-- **Dimension 4.3** — the dev App carries the permissions and events → Test `manual: dev App declaration` (manual): Indy saves the App settings and accepts them; evidence is `gh api apps/agentsfleet-dev` showing `actions: read`, `checks: read`, `workflows: write` and events `workflow_run`, `check_run`, pasted into Discovery.
+- **Dimension 4.1** — DONE — the write mint asks for workflows write → Test `write_mint_asks_for_workflows_write` (unit): a write binding's request names `workflows: write` beside contents and pull requests.
+- **Dimension 4.2** — DONE — an installation without the workflows permission fails the write mint → Test `write_reach_is_asked_for_where_the_installation_lacks_it` (unit, existing, extended): the request still names `workflows: write`, and the granted-narrower response is refused.
+- **Dimension 4.4** — DONE — a publication may change a workflow file → Test `publication_accepts_workflow_paths` (unit): `.github/workflows/check.yml` and `.GiThUb/WORKFLOWS/check.yml` validate; `.git/config`, `.gitmodules` and `a/../b` are refused.
+- **Dimension 4.3** — DONE — the dev App carries the permissions and events → Test `manual: dev App declaration` (manual): Indy saves the App settings and accepts them; evidence is `gh api apps/agentsfleet-dev` showing `actions: read`, `checks: read`, `workflows: write` and events `workflow_run`, `check_run`, pasted into Discovery.
 
 ### §5 — The architecture page says what changed and the run proves it live
 
@@ -170,7 +180,7 @@ The admin patch gains `uncordon` and `undrain` beside `cordon` and `drain`; each
 
 - **Dimension 6.1** — uncordon returns a cordoned runner to active and logs it → Test `uncordon_returns_a_cordoned_runner_to_active` (integration): cordon then uncordon leaves `status = active` and one `runner_uncordoned` history row.
 - **Dimension 6.2** — uncordon touches nothing else → Test `uncordon_leaves_a_revoked_or_active_runner_unchanged` (integration): on `revoked` and on `active` it changes no row and writes no history.
-- **Dimension 6.3** — the CLI command reaches the route → Test `platform_runners_uncordon_calls_the_admin_patch` (e2e): the built CLI against a live daemon uncordons a cordoned runner and prints its new status.
+- **Dimension 6.3** — the CLI command reaches the route → Test `platform_runners_uncordon_calls_the_admin_patch` (e2e): `cli/test/acceptance/platform-operator-live.spec.ts` runs the built CLI against a live daemon through `cordon`, `uncordon`, `drain`, `undrain` and `revoke`; `cli/test/platform-runners.unit.test.ts` proves each command sends its action.
 
 ### §7 — A refused runner waits instead of exiting
 
@@ -287,6 +297,7 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
   > Owner (Indy, Nov 30, 2026): "DONOT TIGHTEN TOO MUCH BEYOND WHAT THE FUNCTION HAS TO DO  Durable Task ensure durability thats it." — context: the spec's scope.
   > Owner (Indy, Nov 30, 2026): "you seems to have found little bugns like crash-looping, cordon, drain or what ever the opposite must be available and so, and get the spec to done" — context: §6-§8.
   > Owner (Indy, Nov 30, 2026): "just add that in your spec" and "dont make new spec" — context: §6-§8 live in this spec.
+- **Dimension 4.3 evidence** — `gh api orgs/agentsfleet/installations` on Nov 30, 2026 at 22:56 IST (17:26 UTC), installation 147781368 of `agentsfleet-dev`: events `check_run`, `deployment_status`, `pull_request`, `workflow_run`; permissions `actions: read`, `checks: read`, `contents: write`, `deployments: read`, `metadata: read`, `pull_requests: write`, `workflows: write`. Indy saved the App and accepted it on the installation.
 - **Model reviews** — Greptile on #881: 4 findings (3 P2, 1 P1), all valid and fixed: per-workflow latest attempt hid separate runs (removed with the check gate); the removal searches matched this spec; `recheck` missed other apps' check runs; §7's `stop_running` could not resume. The EGM review runs before this leaves `pending/`.
 - **Open blockers** — none.
 - **Deferrals and transfers** — none.

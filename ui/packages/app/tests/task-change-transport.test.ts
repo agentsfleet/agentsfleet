@@ -43,7 +43,7 @@ it("keeps refusal, stale state, limits, malformed confirmation and transport unc
 });
 
 it("accepts only GitHub repository links and validates tagged detail envelopes", async () => {
-  const target = {kind: "existing_pr", repository: "a/b", number: 1, branch: "work", head: "a".repeat(40), tree: "b".repeat(40), workflows: []};
+  const target = {kind: "existing_pr", repository: "a/b", number: 1, branch: "work", head: "a".repeat(40), tree: "b".repeat(40)};
   const network = vi.fn<typeof fetch>();
   for (const url of ["https://github.com/a/b/pull/1", "https://evil.example/a/b"]) network.mockResolvedValueOnce(Response.json({...detail(), context: {...detail().context, target: {...target, url}}}, {headers: {etag: TAG}}));
   for (const value of [null, [], "wrong"]) network.mockResolvedValueOnce(Response.json(value));

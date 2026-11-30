@@ -182,7 +182,7 @@ impl<'a> Decisions<'a> {
         self.bind_goal_on(
             json!({"repository":"example/linkwarden","repository_id":101,"installation_id":1,"number":101,
                 "branch":"repair","base":"main","head":"0".repeat(40),"tree":"1".repeat(40),
-                "url":"https://github.com/example/linkwarden/pull/101","workflows":[]}),
+                "url":"https://github.com/example/linkwarden/pull/101"}),
             limits,
         )
         .await

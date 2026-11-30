@@ -25,9 +25,6 @@ use crate::error::{ErrorKind, Result};
 const REASON_EXISTING_PR_WRITE: &str =
     "existing PR publication requires an explicit repository write binding";
 /// See [`REASON_EXISTING_PR_WRITE`].
-const REASON_EXISTING_PR_WORKFLOWS: &str =
-    "existing PR publication requires unique validation workflow digests";
-/// See [`REASON_EXISTING_PR_WRITE`].
 const REASON_HALF_DECLARED: &str = "a GitHub scope names both `repositories` and `access`";
 /// See [`REASON_EXISTING_PR_WRITE`].
 const REASON_READ_WITH_BASE: &str = "a read binding opens no Pull Request, so it takes no base";
@@ -43,21 +40,6 @@ pub enum RepositoryPublication {
     EventDraft,
     /// Native task publication to an exact human-assigned existing PR.
     ExistingPr,
-}
-
-/// Exact workflow content a person approved as validation-only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, garde::Validate)]
-#[serde(deny_unknown_fields)]
-pub struct ValidationWorkflow {
-    /// Only a direct YAML file inside GitHub's workflow directory.
-    #[garde(
-        length(bytes, min = 23, max = 255),
-        pattern(r"^\.github/workflows/[A-Za-z0-9_-]+\.ya?ml$")
-    )]
-    pub path: String,
-    /// SHA-256 of the complete reviewed UTF-8 workflow text.
-    #[garde(length(bytes, min = 64, max = 64), pattern(r"^[0-9a-f]{64}$"))]
-    pub sha256: String,
 }
 
 /// How far a fleet's repository credentials reach.
@@ -107,7 +89,6 @@ pub struct RepositoryBinding {
     /// How far the reach goes, and against which base a write opens.
     reach: Reach,
     publication: RepositoryPublication,
-    validation_workflows: Box<[ValidationWorkflow]>,
 }
 
 impl RepositoryBinding {
@@ -117,12 +98,6 @@ impl RepositoryBinding {
         self.publication
     }
 
-    /// Validation-only content a person approved with the grant.
-    #[must_use]
-    pub fn validation_workflows(&self) -> &[ValidationWorkflow] {
-        &self.validation_workflows
-    }
-
     /// Narrows a native runner-visible token without widening repository scope.
     #[must_use]
     pub fn read_only(&self) -> Self {
@@ -130,7 +105,6 @@ impl RepositoryBinding {
             repositories: self.repositories.clone(),
             reach: Reach::Read,
             publication: self.publication,
-            validation_workflows: Box::default(),
         }
     }
 
@@ -145,7 +119,6 @@ impl RepositoryBinding {
             repositories: vec![held.clone()].into_boxed_slice(),
             reach: Reach::Read,
             publication: self.publication,
-            validation_workflows: Box::default(),
         })
     }
 
@@ -182,7 +155,6 @@ impl RepositoryBinding {
             repositories: repositories.into_boxed_slice(),
             reach,
             publication: RepositoryPublication::EventDraft,
-            validation_workflows: Box::default(),
         }
     }
 
@@ -202,9 +174,6 @@ impl RepositoryBinding {
     /// Applies the rules serde and garde cannot know.
     fn resolve(authored: raw::Scope) -> Result<Self> {
         let publication = authored.publication.unwrap_or_default();
-        let workflows = authored
-            .validation_workflows
-            .map_or_default(|workflows| workflows.0);
         if publication == RepositoryPublication::ExistingPr
             && authored.access != Some(Access::Write)
         {
@@ -213,20 +182,6 @@ impl RepositoryBinding {
             }
             .into());
         }
-        if (publication == RepositoryPublication::ExistingPr) == workflows.is_empty()
-            || workflows.iter().enumerate().any(|(index, entry)| {
-                workflows
-                    .iter()
-                    .take(index)
-                    .any(|other| other.path == entry.path)
-            })
-        {
-            return Err(ErrorKind::InvalidRepositoryBinding {
-                reason: REASON_EXISTING_PR_WORKFLOWS,
-            }
-            .into());
-        }
-
         let (Some(list), Some(access)) = (authored.repositories, authored.access) else {
             return Err(ErrorKind::InvalidRepositoryBinding {
                 reason: REASON_HALF_DECLARED,
@@ -240,7 +195,6 @@ impl RepositoryBinding {
             repositories: list.into_iter().map(Into::into).collect(),
             reach: reach(access, authored.base)?,
             publication,
-            validation_workflows: workflows.into_boxed_slice(),
         })
     }
 }
@@ -273,8 +227,6 @@ pub struct Recorded<'a> {
     base: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     publication: Option<RepositoryPublication>,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    validation_workflows: &'a [ValidationWorkflow],
 }
 
 impl RepositoryBinding {
@@ -290,7 +242,6 @@ impl RepositoryBinding {
             base: self.reach.base(),
             publication: (self.publication == RepositoryPublication::ExistingPr)
                 .then_some(self.publication),
-            validation_workflows: &self.validation_workflows,
         }
     }
 }

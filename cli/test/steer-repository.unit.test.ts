@@ -25,19 +25,20 @@ test("saved publications distinguish confirmed heads from unknown effects and lo
   expect((await render({...detail, publication: {...receipt, state: "confirmed", commit: null}})).join("\n")).toContain("Publication confirmed: no confirmed published head");
 });
 
-test("check results carry saved-head provenance, missing run evidence, and terminal-safe labels", async () => {
+test("check results carry saved-head provenance, each check's app, and terminal-safe labels", async () => {
   const detail = durableTaskDetail();
   const dependency = {active: true, head: HEAD, updated_at: INSTANT, checks: [
-    {workflow_id: 1, run_id: 10, run_number: 3, run_attempt: 2, status: "completed", conclusion: "success"},
-    {workflow_id: 2, run_id: null, run_number: null, run_attempt: null, status: "queued", conclusion: null},
-    {workflow_id: 3, run_id: 11, run_number: null, run_attempt: null, status: "\u001b[31min_progress\u001b[0m", conclusion: null},
+    {id: 1, name: "test", app: "github-actions", status: "completed", conclusion: "success"},
+    {id: 2, name: "Vercel – agentsfleet-app", app: "vercel", status: "queued", conclusion: null},
+    {id: 3, name: "Greptile Review", app: "", status: "\u001b[31min_progress\u001b[0m", conclusion: null},
   ]};
   const active = (await render({...detail, dependency})).join("\n");
-  expect(active).toContain(`Waiting for reviewed checks at ${HEAD}`);
+  expect(active).toContain(`Waiting for checks at ${HEAD}`);
   expect(active).toContain("not a fresh remote check");
-  expect(active).toContain("check.yml: completed / success · run 10, attempt 2");
-  expect(active).toContain("Workflow 2: queued / no conclusion");
-  expect(active).toContain("Workflow 3: in_progress / no conclusion · run 11, attempt unknown");
+  expect(active).toContain("test: completed / success · github-actions");
+  expect(active).toContain("Vercel – agentsfleet-app: queued / no conclusion · vercel");
+  expect(active).toContain("Greptile Review: in_progress / no conclusion");
+  expect(active).not.toContain("Greptile Review: in_progress / no conclusion ·");
   expect(active).not.toContain("\u001b");
   expect((await render({...detail, dependency: {...dependency, active: false}})).join("\n")).toContain(`Saved check results at ${HEAD}`);
 });

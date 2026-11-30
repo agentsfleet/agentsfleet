@@ -8,7 +8,6 @@ mod publish;
 pub(in crate::durable_task) mod status;
 mod tree;
 mod types;
-mod workflow;
 
 use super::DurableTaskRun;
 use crate::{Result, run::RunService};
@@ -18,7 +17,7 @@ use std::borrow::Cow;
 
 pub(in crate::durable_task) use http::Reader;
 pub(super) use publish::Reconciled;
-pub(super) use types::{BoundPr, Workflow};
+pub(super) use types::BoundPr;
 
 /// Trusted publisher transport; credentials never reach the coding model.
 #[derive(Debug, Clone)]

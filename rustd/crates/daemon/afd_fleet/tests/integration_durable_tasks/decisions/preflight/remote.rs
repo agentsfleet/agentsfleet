@@ -1,6 +1,5 @@
-//! Exact remote request paths distinguish head validation from default-branch validation.
-use super::super::github_authority::WORKFLOW;
-use base64::{Engine as _, prelude::BASE64_STANDARD};
+//! The exact remote reads a binding makes: the pull request, its branch and its
+//! head commit, and nothing under the repository's workflows.
 use serde_json::{Value, json};
 
 pub(super) fn responses(protected: bool) -> Vec<Value> {
@@ -24,25 +23,7 @@ pub(super) fn responses(protected: bool) -> Vec<Value> {
         &format!("/repos/example/linkwarden/git/commits/{}", "1".repeat(40)),
         &json!({"sha":"1".repeat(40),"tree":{"sha":"2".repeat(40)}}),
     ));
-    replies.push(get("/repos/example/linkwarden/actions/workflows?per_page=17", &json!({"total_count":1,"workflows":[{"id":42,"path":".github/workflows/test.yml","state":"active"}]})));
-    files(&mut replies, &"1".repeat(40));
-    replies.push(get(
-        "/repos/example/linkwarden/branches/main",
-        &json!({"commit":{"sha":"0".repeat(40)}}),
-    ));
-    files(&mut replies, &"0".repeat(40));
     replies
-}
-
-fn files(replies: &mut Vec<Value>, head: &str) {
-    replies.push(get(
-        &format!("/repos/example/linkwarden/contents/.github/workflows?ref={head}"),
-        &json!([{"path":".github/workflows/test.yml","sha":"3".repeat(40),"type":"file"}]),
-    ));
-    replies.push(get(
-        &format!("/repos/example/linkwarden/git/blobs/{}", "3".repeat(40)),
-        &json!({"content":BASE64_STANDARD.encode(WORKFLOW),"encoding":"base64"}),
-    ));
 }
 
 fn get(path: &str, response: &Value) -> Value {

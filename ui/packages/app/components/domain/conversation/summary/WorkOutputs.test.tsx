@@ -5,7 +5,7 @@ import {detail, DURABLE_TASK_IDS} from "@/tests/helpers/task-reads";
 import {WorkOutputs} from "./WorkContextSections";
 
 afterEach(cleanup);
-const TARGET = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123", workflows: []};
+const TARGET = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123"};
 function saved(state: NonNullable<DurableTaskDetail["publication"]>["state"], commit: string | null = "c".repeat(40)): DurableTaskDetail {
   const value = detail();
   return {...value, context: {...value.context, target: TARGET}, publication: {state, commit,

@@ -19,7 +19,7 @@ mod trigger;
 
 pub use self::policy::http_egress::HttpEgress;
 pub use self::repository::{
-    Access, Reach, Recorded, RepositoryBinding, RepositoryPublication, ValidationWorkflow,
+    Access, Reach, Recorded, RepositoryBinding, RepositoryPublication,
 };
 pub use self::trigger::{
     ChannelId, Cron, CronSchedule, Mention, Trigger, VERIFIED_WEBHOOK_SOURCES,

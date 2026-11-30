@@ -17,7 +17,7 @@ function activity(ids: (string | null)[]): DurableTaskActivityHistory {
 function response() {
   const saved = detail();
   return {...saved, title: "Repair login redirect", context: {...saved.context, target: {kind: "existing_pr", repository: "a/b", number: 803,
-    branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/803", workflows: []}}};
+    branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/803"}}};
 }
 function network() {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
