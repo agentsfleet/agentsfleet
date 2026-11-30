@@ -1,0 +1,247 @@
+<!--
+SPEC AUTHORING RULES (the one comment that survives):
+- The spec standard (spec.md) holds every rule. Each tpl: comment names the
+  rules that govern its section; delete it once the section is filled.
+- Body order is the implementing agent's read order.
+- No time or effort estimates, owners or implementation dates (SPEC-ESTIMATE).
+-->
+
+# M261_001: Any repository binds an existing-PR task with no workflow guard
+
+**Prototype:** v2.0.0
+
+**Milestone:** M261
+
+**Workstream:** 001
+
+**Date:** Nov 30, 2026
+
+**Status:** PENDING
+
+**Priority:** P1, no repository the organisation owns can bind an existing-PR task today, so a fleet cannot fix a failing pull request anywhere
+
+**Categories:** API, DOCS, INFRA
+
+**Batch:** B1, stands alone
+
+**Depends on:** M258_002, whose Dimension 5.7 end-to-end run found the refusal and reruns after this ships
+
+**Provenance:** LLM-drafted (claude-opus-5-5, Nov 30, 2026), from Indy's decisions in the M258_002 Dimension 5.7 run
+
+**Canonical architecture:** `docs/architecture/durable_tasks.md` §Publishing to a pull request and §How a task runs
+
+---
+
+## Overview
+
+**Goal (testable):** An open same-repository pull request in a repository with any workflows binds a task, takes the fleet's pushes, and ends done when every workflow run on its head passed.
+
+**Problem:** A fleet asked to fix a failing pull request is refused at `task_start` with `InvalidTarget` in every repository the organisation owns. The daemon demands that GitHub's whole workflow list equal a static list of approved files pinned by sha256, and that each file pass five shape rules (`workflow.rs:51`, `:104`, `:134-176`). Measured on Nov 30, 2026: `agentsfleet/linkwarden` passes 1 of 8 files, `orly` 1 of 4, `docs` 0 of 2, `cache-kit.rs` 0 of 4, `posthog-zig` 0 of 2, and `agentsfleet` lists 26 workflows against a cap of 16 approved. Separately, the `agentsfleet-dev` GitHub App subscribes to `pull_request` only and holds no Actions, Checks or Workflows permission, so no failing check can wake a waiting task.
+
+**Solution summary:** The grant stops carrying workflows. Binding checks only the pull request and its head branch. The write token gains `workflows: write`, so nothing refuses a push for touching a workflow file. Completion reads every GitHub Actions run on the current head. The GitHub App declares the permissions and events the wake and the completion read need. The user-visible outcome: a fleet with write access to a repository can take any of its open same-repository pull requests and push fixes until the checks pass.
+
+**Design flow:**
+1. Person approves a GitHub grant: repositories, `access: write`, `base`, `publication: existing_pr`; no workflow field exists.
+2. Fleet's model calls `task_start` with `{kind: existing_pr, repository, number}`; the daemon's `Github::prepare` reads the pull request and its head branch and binds or refuses on those reads alone.
+3. Each push: `BoundPr::verify` rechecks the pull request is open and the head is the one the task last saw, then the publisher writes the commit with a token carrying contents, pull requests and workflows write.
+4. GitHub runs whatever workflows that push starts; a finished `workflow_run` or `check_run` on the waited head wakes the task (unchanged, `waits/wake.rs`).
+5. `Session::status` lists every Actions run on the head; the task is done when at least one run exists and the latest attempt of each workflow concluded `success`, `skipped` or `neutral`.
+
+## PR Intent & comprehension handshake
+
+- **PR title (eventual):** Let any repository bind existing-PR tasks; drop the workflow guard
+- **Intent (one sentence):** A fleet can fix a failing pull request in any repository its owner granted write access to, without a hand-written list of workflow files.
+- **Authoring handshake:** Indy wants a fleet with write access to a repository to take an open pull request in it, push fixes, and finish when its checks pass, with no static workflow names anywhere and no daemon or token guard on workflows. ASSUMPTIONS I'M MAKING: 1. The binding checks that do not concern workflows stay: open and unmerged, same repository, head not the default or a protected branch, head unchanged since the task last saw it. 2. "Checks pass" means GitHub Actions workflow runs; check runs posted by other apps (Vercel, Greptile) are not counted (Open blockers). 3. Skipped and neutral runs count as passed, because 4 of 12 runs on #878's merged head were skipped. 4. Nothing stays backward compatible: the dev database is torn down at merge, so stored grants and targets carrying `workflows` are not migrated.
+- **Implementer handshake:** recorded in the Pull Request Session Notes at PLAN, before any edit (SPEC-HANDSHAKE).
+
+## Implementing agent — read these first
+
+1. `rustd/crates/daemon/afd_fleet/src/durable_task/github/preflight.rs` — the binding and per-push checks; the workflow calls leave, everything else stays.
+2. `rustd/crates/daemon/afd_fleet/src/durable_task/github/status.rs` — the completion read whose per-workflow comparison becomes "every run on the head".
+3. `rustd/crates/daemon/afd_credential/src/credential/github/request.rs` — the write reach and its "Never `workflows`" comment that this spec reverses.
+4. `docs/v2/done/M236_001_P0_API_DOCS_INFRA_OBS_UI_GOAL_DRIVEN_DURABLE_REPAIR.md` §4 — the original requirement ("initially refuse … workflow edits"; "Review workflow/secret/environment eligibility") that this spec supersedes by owner decision.
+5. `playbooks/operations/github_app_registration/001_playbook.md` — the App's documented events and permissions, which the dev App never matched.
+
+## Files Changed (blast radius)
+
+| File | Action | Why |
+|------|--------|-----|
+| `rustd/crates/protocol/af_fleet_runtime/src/config/raw/repository.rs` | EDIT | the grant scope loses `validation_workflows` and its list type |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/repository/mod.rs` | EDIT | the binding loses `ValidationWorkflow` and the reason that refused an existing-PR scope without workflows |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/mod.rs` | EDIT | stops re-exporting the removed type |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/repository/tests.rs` | EDIT | the existing-PR scope test asserts write and base only |
+| `rustd/crates/daemon/afd_fleet/src/run/access/mod.rs` | EDIT | the access card's scope no longer reads or shows workflows |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/preflight.rs` | EDIT | binding and per-push checks drop the workflow review and the default-branch read |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/preflight_tests.rs` | EDIT | fixtures lose workflows; the new binding test lives here |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/types.rs` | EDIT | `BoundPr` loses its workflow list and `Workflow` is removed |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/mod.rs` | EDIT | stops re-exporting `Workflow` and declaring the `workflow` module |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/workflow.rs` | DELETE | the review, digest and shape rules |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/workflow_tests.rs` | DELETE | tests of the deleted rules |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/status.rs` | EDIT | completion reads every Actions run on the head |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/status_tests.rs` | EDIT | completion tests over all runs |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/row.rs` | EDIT | the stored target loses its workflows |
+| `rustd/crates/protocol/af_wire/src/durable_task/target.rs` | EDIT | `ExistingPr` loses `workflows` |
+| `rustd/crates/protocol/af_wire/src/durable_task/mod.rs` | EDIT | `DurableTaskWorkflow` is removed |
+| `public/openapi.json` | EDIT | regenerated with `--no-banner`; the target schema loses `workflows` |
+| `rustd/crates/daemon/afd_credential/src/credential/github/request.rs` | EDIT | the write reach asks for `workflows: write` |
+| `rustd/crates/daemon/afd_credential/src/credential/github/mod.rs` | EDIT | `GithubPermission` gains `Workflows` |
+| `rustd/crates/daemon/afd_credential/src/credential/github/tests/request.rs` | EDIT | the write mint test names the workflows permission |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/github_authority.rs` | EDIT | the live binding fixture drops workflows |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_scopes.rs` | EDIT | the existing-PR write scope fixture drops workflows |
+| `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
+| `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | the App also declares Workflows read and write and the Check run event |
+| `docs/v2/pending/M261_001_P1_API_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec; moves to `active/` then `done/` |
+| `~/Projects/docs` changelog entry | EDIT | the public durable-task target shape changes; committed on the docs repository's own branch after merge |
+
+## Applicable Rules
+
+- **`tests.md`** — TEST-NEG, TEST-ERROR, TEST-DIFF, TEST-ABSENT: each removed refusal gets a test proving the former refusal now binds, and each kept refusal keeps its negative test.
+- **`languages/rust.md`** — ERR-RS, RS-FROM: no new error kinds; removed variants leave no dead `From`.
+- **`domains/http-surface.md`** — HTTP-OPENAPI, HTTP-BREAK: the target schema change is regenerated, and the break is allowed pre-launch with no alias.
+- **`domains/auth.md`** — AUTH-GUARD: the write token's reach widens by one permission, named in the grant documentation.
+- **`docs.md`** — DOC-S1: the architecture page states the accepted risk plainly.
+
+## Applicable Gates
+
+| Gate | Fires? | Satisfaction strategy |
+|------|--------|-----------------------|
+| `make lint-all` (clippy, shear, dead code) | yes — types and a module are deleted | remove every caller in the same commit; Dead Code Sweep rows prove it |
+| OpenAPI drift check in `make test-unit` | yes — the target schema changes | regenerate `public/openapi.json` from `rustd/` with `--no-banner` |
+| File & Function Length (file ≤350 lines, function ≤50, method ≤70) | no — every touched file shrinks or stays under 220 lines | none needed |
+
+## Prior-Art / Reference Implementations
+
+- **Reference:** the event-draft publication mode in `preflight.rs`'s siblings, which binds a repository with no workflow review — mirror its absence of workflow reads.
+- **Reference:** `playbooks/operations/github_app_registration/001_playbook.md` lines 33-34 — the documented App permission set this spec extends by Workflows write and the Check run event.
+
+## Sections (implementation slices)
+
+### §1 — The grant names a repository, access and base, and nothing about workflows
+
+The GitHub grant's scope keeps `repositories`, `access`, `base` and `publication`, and loses `validation_workflows`. An existing-PR scope is valid with write access and a base. A scope that still sends `validation_workflows` is refused as an unknown key, because the scope type denies unknown fields. **Implementation default:** no alias or ignore-on-read, because nothing is backward compatible before the first production deploy.
+
+- **Dimension 1.1** — an existing-PR write scope with a base and no workflows is accepted → Test `existing_pr_publication_needs_write_and_a_base` (unit): `{repositories:["acme/widgets"], access:"write", base:"main", publication:"existing_pr"}` parses; the same with `access:"read"` is refused.
+- **Dimension 1.2** — a scope still naming `validation_workflows` is refused by its path → Test `a_scope_naming_validation_workflows_is_refused` (unit): the old shape returns the unknown-key error naming `validation_workflows`.
+
+### §2 — Binding checks only the pull request and its head branch
+
+`Github::prepare` keeps: the grant is existing-PR write on the repository with the PR's base; the person's message carries the exact PR link; the PR is open, unmerged, same-repository, its base equals the grant's base, its head is neither the base nor the default branch; the head branch is unprotected and its tip is the PR head; the head commit reads back. It drops `workflow::review` and `verify_default`. `BoundPr::verify`, run before every push, keeps the open, same-head and unprotected checks and drops the workflow re-verification. The state authority is GitHub's pull request and branch at read time; the guarded transition is the existing publication fence on `expectedHeadOid`, which refuses a head a person advanced.
+
+- **Dimension 2.1** — a repository with workflows the old rules refused now binds → Test `a_repository_with_any_workflows_binds_an_open_pull_request` (unit): a fake GitHub answering 26 workflows, including ones using secrets and self-hosted runners, binds; no request reaches `actions/workflows` or `contents/.github/workflows`.
+- **Dimension 2.2** — a merged pull request is still refused → Test `a_merged_pull_request_is_an_invalid_target` (unit): `state: closed, merged: true` returns `InvalidTarget` and writes nothing.
+- **Dimension 2.3** — a head branch protected or moved since binding is still stale → Test `a_branch_protected_or_moved_since_binding_is_stale` (unit, existing): a protected branch or a tip differing from the bound head returns `StaleState` before any push.
+
+### §3 — Done means every workflow run on the current head passed
+
+`Session::status` lists Actions runs for the exact head (`actions/runs?head_sha=`), keeps the latest attempt of each workflow, and reports checks finished when every one completed, and green when at least one exists and each concluded `success`, `skipped` or `neutral`. The listing stays refused when it is incomplete or names another head. **Implementation default:** only GitHub Actions runs count, because the daemon already reads that endpoint and check runs from other apps (Vercel, Greptile) are not under the repository's workflow control; Open blockers holds the owner question.
+
+- **Dimension 3.1** — every run on the head passing ends the task green → Test `green_needs_every_workflow_run_on_the_head_to_pass` (unit): runs concluding `success`, `skipped` and `neutral` are green; one `failure` among them is not.
+- **Dimension 3.2** — a head with no runs is never green → Test `a_head_with_no_workflow_runs_is_not_green` (unit): an empty listing reports neither finished nor green, so the task keeps waiting.
+- **Dimension 3.3** — a rerun's latest attempt decides → Test `each_workflow_reports_its_latest_attempt` (unit): attempt 1 `failure` and attempt 2 `success` of one workflow count as green.
+
+### §4 — The write token may change workflows, and the App can read and announce checks
+
+The write reach asks for contents write, pull requests write and workflows write; read reaches are unchanged. A write mint on an installation that lacks the workflows permission fails at the mint, naming it, rather than quietly narrowing. The `agentsfleet-dev` App declares Actions read, Checks read, Workflows read and write, and the Workflow run and Check run events, and Indy accepts them on installation 147781368. This is Indy's manual step; the agent verifies it with `gh api`.
+
+- **Dimension 4.1** — the write mint asks for workflows write → Test `write_mint_asks_for_workflows_write` (unit): a write binding's request names `workflows: write` beside contents and pull requests.
+- **Dimension 4.2** — an installation without the workflows permission fails the write mint → Test `write_reach_is_asked_for_where_the_installation_lacks_it` (unit, existing, extended): the request still names `workflows: write`, and the granted-narrower response is refused.
+- **Dimension 4.3** — the dev App carries the permissions and events → Test `manual: dev App declaration` (manual): Indy saves the App settings and accepts them; evidence is `gh api apps/agentsfleet-dev` showing `actions: read`, `checks: read`, `workflows: write` and events `workflow_run`, `check_run`, pasted into Discovery.
+
+### §5 — The architecture page says what changed and the run proves it live
+
+`durable_tasks.md` states the binding rules, that the fleet's pushes may edit workflows and run the repository's workflows with its secrets, and that completion counts Actions runs on the head. The App playbook lists the extended permissions. The M258_002 Dimension 5.7 run reruns on `agentsfleet/linkwarden` unmodified.
+
+- **Dimension 5.1** — the e2e rerun passes on the unmodified fork → Test `manual: M258_002 Dimension 5.7 rerun` (manual): Indy and the agent run the Dimension 5.7 prompt against a pull request into the fork's `dev` that fails the M224 title regression; evidence (run ids, runner names, checkpoint ids, head SHAs) lands in M258_002 Dimension 5.7.
+
+## Interfaces
+
+The GitHub grant scope, as a fleet requests it and a grant stores it:
+
+```json
+{"repositories": ["agentsfleet/linkwarden"], "access": "write", "base": "dev", "publication": "existing_pr"}
+```
+
+The durable-task target `ExistingPr` keeps `repository`, `repository_id`, `number`, `branch`, `base`, `head`, `tree` and `url`, and loses `workflows`. The model-facing `task_start` target `{kind: "existing_pr", repository, number}` is unchanged.
+
+## Failure Modes
+
+| Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
+|------|------|-------|--------------------------------------------------|------|
+| Merged or closed pull request | failure | `task_start` names a PR that is no longer open | `InvalidTarget`, nothing written; the model tells the person | `a_merged_pull_request_is_an_invalid_target` |
+| Head moved by a person | race | someone pushed after the task read the head | `StaleState` before the push; the task re-reads the PR | `a_branch_protected_or_moved_since_binding_is_stale` |
+| No workflow runs on the head | failure | the repository runs no Actions on that head | never green; the task waits until its wall deadline | `a_head_with_no_workflow_runs_is_not_green` |
+| Run listing over one page | capacity | more than 100 runs on one head | `InvalidTarget`, unchanged | `an_incomplete_run_listing_is_an_invalid_target` |
+| Installation lacks workflows write | failure | the App or installation was not updated | the write mint fails naming the permission; no push | `write_reach_is_asked_for_where_the_installation_lacks_it` |
+| Fleet's push runs a secret-bearing workflow | security | the repository's own workflows load secrets on pull request pushes | accepted by the owner, no daemon response; recorded in the architecture page | `a_repository_with_any_workflows_binds_an_open_pull_request` |
+
+## Invariants
+
+1. A binding never reads a repository's workflow files — `Github::prepare` and `BoundPr::verify` call no `actions/workflows` or `contents/.github/workflows` path, asserted by the fake GitHub's request log in Dimension 2.1.
+2. Every push is fenced on the head the task last saw — the publisher's `expectedHeadOid` refuses an advanced head (unchanged).
+3. A write mint never narrows silently — `Granted::verify` refuses a response narrower than the request, which now includes `workflows: write`.
+
+## Metrics & Observability
+
+N/A: no product or operator signal changes; the existing durable-task refusal and settle metrics carry the same labels.
+
+## Acceptance Rubric (single scoring surface)
+
+| # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
+|---|--------------------------------|---------------------|----------|----------|-----------------|
+| R1 | Binding, completion and mint tests pass (§1-§4) | `make test-unit` | exit 0 | P0 | |
+| R2 | Live-Postgres binding and access tests pass (§1, §2) | `make test-integration` | exit 0 | P0 | |
+| R3 | No static workflow list survives (§1, §2) | `git grep -n -w -E "validation_workflows|ValidationWorkflow|DurableTaskWorkflow" -- rustd public ui` | no output | P0 | |
+| R4 | The workflow module is gone (§2) | `git ls-files rustd/crates/daemon/afd_fleet/src/durable_task/github/workflow.rs` | no output | P0 | |
+| R5 | The dev App declares the permissions (§4) | `gh api apps/agentsfleet-dev --jq .permissions.workflows` | `write` | P0 | |
+| R6 | The dev App announces check results (§4) | `gh api apps/agentsfleet-dev --jq .events` | contains `workflow_run` and `check_run` | P0 | |
+| R7 | The live rerun passes on the unmodified fork (§5) | manual: M258_002 Dimension 5.7 record | task ends done on runner B | P1 | |
+| S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 | P0 | |
+| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+
+## Dead Code Sweep
+
+| Deleted file or symbol | Verify | Expected |
+|------------------------|--------|----------|
+| `durable_task/github/workflow.rs`, `workflow_tests.rs` | `git ls-files rustd/crates/daemon/afd_fleet/src/durable_task/github` | neither file listed |
+| `ValidationWorkflow`, `ValidationWorkflows` | `git grep -n -w ValidationWorkflow` | no output |
+| `DurableTaskWorkflow` | `git grep -n -w DurableTaskWorkflow` | no output |
+| `REASON_EXISTING_PR_WORKFLOWS` | `git grep -n -w REASON_EXISTING_PR_WORKFLOWS` | no output |
+| `verify_default` (durable-task meaning) | `git grep -n -w verify_default -- rustd/crates/daemon/afd_fleet` | no output; the `afd_admin` test of the same name is a different meaning and stays |
+
+## Out of Scope
+
+- Counting check runs posted by other apps (Vercel, Greptile) toward "done": waits on the owner's answer in Open blockers.
+- Hardening `agentsfleet`'s own pull request workflows that load `OP_SERVICE_ACCOUNT_TOKEN`: not planned here; the owner accepted the exposure.
+- Lazy restore and btrfs: M260_001.
+
+---
+
+## Product Clarity (authoring record)
+
+1. **Successful user moment** — a person says "Fix the failing check on <PR link>", and the fleet's commits land on that pull request until its checks pass, in a repository nobody prepared.
+2. **Preserved user behaviour** — event-draft repairs, read grants and the `task_start` tool call are unchanged.
+3. **Optimal-way check** — the most direct way is no workflow inspection at all; this spec reaches it, with GitHub's own permission check also removed.
+4. **Rebuild-vs-iterate** — iterate: delete one module and narrow two checks; the task, wait and publication machinery stays.
+5. **What we build** — a grant without workflows, binding without workflow reads, completion over all runs, a write token with workflows write, the App permission update.
+6. **What we do NOT build** — an approval card per push (owner: "i want all 3 dropped"); trigger-aware review; secret allowlists.
+7. **Fit with existing features** — compounds with M258's cross-runner restore and the check-run wake; must not destabilize event-draft publication.
+8. **Surface order** — API first: the grant and target shapes; no CLI or UI change beyond what the access card stops showing.
+9. **Dashboard restraint** — the access card shows repository, access and base only.
+10. **Confused-user next step** — a refused binding returns `InvalidTarget` with the reason (merged, protected head, wrong base) in the model's reply; `docs/architecture/durable_tasks.md` lists the rules.
+
+## Decomposition & alternatives (patch vs refactor)
+
+- **Chosen shape:** five Sections in dependency order: grant shape, binding, completion, token and App, docs and the live rerun.
+- **Alternatives considered:** trigger-aware review of only the workflows a push can start, with tolerant shape rules (rejected by the owner: "i cant have static workflow names"); an approval card before the first push with re-approval when workflows change (rejected: "i want all 3 dropped"); keeping GitHub's missing `workflows` permission as the last guard (rejected: "Yes, remove it").
+- **Patch-vs-refactor verdict:** a **patch** because it deletes a guard and narrows two reads without changing the task lifecycle.
+
+## Discovery (consult log)
+
+- **Consults** — Source revision `54e241922` (origin/main, Nov 30, 2026). The guard's shape rules came from `5a1de65a9` (Nov 5, 2026) and the count rule from `70aa4b0f6` (Nov 8, 2026, #815), implementing M236_001 §4. Measured refusals and the dev App's declaration (`gh api apps/agentsfleet-dev`: events `pull_request`; permissions contents write, metadata read, pull requests write) are in the M258_002 Dimension 5.7 run notes. Owner decisions, Nov 30, 2026 (times not recorded):
+  > Owner (Indy, Nov 30, 2026): "i cant have static workflow names that is stupid and crap thinking" — context: the grant's `validation_workflows` list.
+  > Owner (Indy, Nov 30, 2026): "i dont want a tighter control, but a logical reasoning on the proposal so i can signoff" — context: the direction of the change.
+  > Owner (Indy, Nov 30, 2026): "i want all 3 dropped" — context: the fleet-may-not-edit-workflows refusal, the per-push approval with an unchanged-workflow check, and the self-hosted runner refusal.
+  > Owner (Indy, Nov 30, 2026): "Yes, remove it" — context: answering "Remove GitHub's last workflow guard too? … Then the fleet's pushes may edit `.github/workflows/*`, and GitHub runs the edited workflow, with that repo's secrets, on the same push."
+- **Model reviews** — none yet; the EGM review runs before this leaves `pending/`.
+- **Open blockers** — [?] Whether check runs from other apps (Vercel, Greptile) count toward "done"; the implementation default counts Actions runs only, and the owner confirms or changes it.
+- **Deferrals and transfers** — none.
