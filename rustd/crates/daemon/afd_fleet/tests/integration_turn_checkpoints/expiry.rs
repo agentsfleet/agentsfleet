@@ -7,7 +7,6 @@ use sqlx::{Connection as _, Postgres, Transaction};
 use std::time::Duration;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn commit_rechecks_pin_and_plan_deadlines_after_manifest_locks() -> Checked {
     for plan_expires in [false, true] {
         expired_commit(plan_expires).await?;

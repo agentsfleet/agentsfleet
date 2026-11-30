@@ -7,7 +7,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use serde_json::json;
 
 use super::{Subscriber, subscribed};

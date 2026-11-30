@@ -53,8 +53,6 @@ pub(super) async fn accept(
             .bind(&current.fleet_id)
             .bind(&current.workspace_id)
             .bind(guard::wire(&input.operation_id)?)
-            .bind(run.run_id)
-            .bind(current.fence)
             .bind(digest)
     } else {
         sqlx::query_scalar::<_, Uuid7>(include_str!("sql/insert.sql"))
@@ -63,8 +61,6 @@ pub(super) async fn accept(
             .bind(&current.workspace_id)
             .bind(input.mode.as_str())
             .bind(guard::wire(&input.operation_id)?)
-            .bind(run.run_id)
-            .bind(current.fence)
             .bind(digest)
             .bind(&response)
     };

@@ -8,8 +8,7 @@
 //! closes; [`Ran`] is the difference. Seeds run before the window opens and
 //! assertions after it closes, so neither lands in the count. Only top-level
 //! statements count, because a trigger's statements are not round trips.
-//! Transaction control is left out, as the bench leaves it out (`afd_bench`'s
-//! statement queries), and so is every statement the reading role ran: the
+//! Transaction control is left out, and so is every statement the reading role ran: the
 //! counter's own reads and the `Migrator` pool's unlock on each checkin.
 //!
 //! No flush is needed: the extension counts a call as its statement ends.

@@ -56,6 +56,7 @@ With a key, `posthog-rs` flushes every 100 events or 5 s, and a full 10,000-even
 | `auth_login_completed`, `auth_rejected` | sign-in succeeds, or a token is refused | `session_id` or `reason`, and `request_id` |
 | `api_error` | a request fails | `error_code`, `message`, `workspace_id`, `request_id` |
 | `invite_email_sent`, `invite_email_failed`, `invite_email_unconfigured` | an invite email is sent, fails, or has no mail service | `tenant_id`, `invite_id`, `attempt` |
+
 The daemon reports each event after the commit that made it true, attributed to the person's identity-provider subject.
 Scheduler mechanics, logs, spans, heartbeats, renewals and activity frames never become product events.
 A trigger added or removed is the operator log line `trigger_changed`, not a product event ([observability](./observability.md#the-chat-paths-signals)).
@@ -76,18 +77,14 @@ A `uz_analytics_identified` mark in local storage detects a previous identity af
 
 ### Website events
 
-| Event | Sources | Meaning |
-|---|---|---|
-| `signup_started` | `header_signup`, `hero_signup`, `pricing_signup`, `footer_signup`, `composer_create_fleet`, `example_create_fleet`, `source_early_access`, `pricing_early_access` | a click into the waitlist; count each entrance separately |
-| `interaction_clicked` | `hero_suggestion_incident`, `hero_suggestion_tests`, `hero_suggestion_agent` | one of the three job suggestions; `target` names the example |
-| `interaction_clicked` | `cli_install_copy` | Copy on the installer terminal, including a denied clipboard write |
-| `interaction_clicked` | `example_read_full` | Read full conversation |
-| `navigation_clicked` | `hero_github`, `pricing_quickstart`, `cli_install_guide`, `cli_self_hosted` | repository, quickstart, installation and self-hosting links |
-| `navigation_clicked` | `source_github`, `source_self_hosted`, `continuity_docs` | source-strip and documentation links |
-| `navigation_clicked` | `composer_example`, `example_back`, `example_repository` | open an example, return home, or view its repository |
-| `navigation_clicked` | `pricing_contact` | Tell us about your workflow |
-| `navigation_clicked` | `header_home`, `header_nav_product`, `header_pricing`, `header_nav_docs`, `header_nav_source` | header links |
-| `navigation_clicked` | `footer_home`, `footer_examples`, `footer_docs`, `footer_agents`, `footer_openapi_json`, `footer_github`, `footer_discord`, `footer_contact`, `footer_privacy`, `footer_terms` | footer links |
+The site sends three events, and each names the control in `source`.
+`ui/packages/website/src/analytics/posthog.ts` declares the events, and the call sites of `linkTracking` and the `track*` helpers under `ui/packages/website/src` declare each `source`.
+
+| Event | Fires when |
+|---|---|
+| `signup_started` | A click into the waitlist; count each entrance separately |
+| `interaction_clicked` | A hero job suggestion, with `target` naming the example; Copy on the installer terminal, including a denied clipboard write; Read full conversation |
+| `navigation_clicked` | A header, footer, source-strip, documentation, quickstart, installation, self-hosting, example or pricing link |
 
 Each event carries its `source`, `surface`, a fixed `target` or `mode`, and the pathname.
 A `before_send` filter strips URL, referrer, campaign, element and person-property data after PostHog enriches the event.

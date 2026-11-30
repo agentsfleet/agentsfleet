@@ -27,7 +27,7 @@ use crate::exchange::Exchanged;
 use crate::github::{self, Found};
 use crate::grant::{Grant, parse};
 use crate::provider::Provider;
-use crate::registry::{Archetype, Oauth2Flow};
+use crate::registry::Archetype;
 use crate::{jira, zoho};
 
 /// The exchange field naming the API host a Zoho grant reaches.
@@ -136,11 +136,7 @@ impl Connectors {
         // Total over the providers, so a sixth cannot land with an exchange
         // that works and a handle nobody wrote.
         let grant = match provider {
-            // The answer's delimiter is the provider's own, read from the
-            // registry rather than assumed — see `Oauth2Flow::scope_delimiter`.
-            Provider::Slack => {
-                oauth2_flow(provider).and_then(|flow| parse::slack(&body, flow.scope_delimiter))
-            }
+            Provider::Slack => parse::slack(&body),
             Provider::Zoho => {
                 let base = zoho::accounts_base(location);
                 let mut extras = Map::new();
@@ -235,17 +231,9 @@ fn token_endpoint(provider: Provider, location: Option<&str>) -> String {
     }
 }
 
-/// The provider's consent flow, when it connects by one.
-const fn oauth2_flow(provider: Provider) -> Option<Oauth2Flow> {
-    match provider.archetype() {
-        Archetype::Oauth2(flow) => Some(flow),
-        Archetype::AppInstall(_) => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{oauth2_flow, token_endpoint};
+    use super::token_endpoint;
     use crate::provider::Provider;
 
     /// Zoho's endpoint follows the callback's data centre; nobody else's does.
@@ -282,12 +270,5 @@ mod tests {
                 "`{provider}` redeems nowhere",
             );
         }
-    }
-
-    /// Only a connector that connects by consent has a consent flow to read.
-    #[test]
-    fn only_a_consent_connector_has_an_oauth2_flow() {
-        assert!(oauth2_flow(Provider::Slack).is_some());
-        assert!(oauth2_flow(Provider::GitHub).is_none());
     }
 }

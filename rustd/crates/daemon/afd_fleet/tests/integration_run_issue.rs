@@ -6,9 +6,9 @@
 //! with it the reassignment path becomes reachable at all — reassignment looks for a
 //! still-`active` run, and nothing else writes one.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -30,7 +30,6 @@ use crate::rows::{LAPSE, Row};
 /// second time. Reaching this path needs a `thread.runs` row, which is
 /// why this test issues one and the sibling above does not.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_lapsed_run_is_reassigned_not_re_pulled() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -119,7 +118,6 @@ async fn test_a_lapsed_run_is_reassigned_not_re_pulled() {
 /// the reassigned run bills from its own start, and the time between the dead
 /// holder's deadline and the reassignment is billed to nobody, because nothing ran.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_every_run_meters_from_its_own_issue() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -172,7 +170,6 @@ async fn test_every_run_meters_from_its_own_issue() {
 /// event. Both arms of the fence are driven: an assignment that merely lapsed, then
 /// one a second runner won.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_stale_assignment_writes_no_run() {
     let fixtures = Fixtures::create().await;
     let Seeded {

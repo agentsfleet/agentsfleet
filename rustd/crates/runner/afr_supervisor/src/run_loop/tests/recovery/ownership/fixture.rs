@@ -6,7 +6,7 @@ pub(super) struct Fixture {
     pub(super) rig: Rig,
     pub(super) run: RunPayload<'static>,
     pub(super) prepared: PreparedDurableTask,
-    key: HoldKey,
+    key: ParkKey,
     egress: Egress,
     bound: Bound,
     stop: CancellationToken,
@@ -52,7 +52,7 @@ impl Fixture {
                 FakeEngine::default(),
                 FakeAgent::new(Behaviour::Answer),
             ),
-            key: HoldKey {
+            key: ParkKey {
                 fleet: Uuid7::parse(&run.event.fleet_id)?,
                 workspace: ID.to_owned(),
                 limits: Limits::default(),
@@ -121,6 +121,8 @@ pub(super) fn plan() -> Result<CheckpointPlan> {
     let deadline = af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(10));
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page()).map_err(error::encode)?);
     Ok(CheckpointPlan {
+        parent: None,
+        chain: Vec::new(),
         checkpoint_id: ID.to_owned(),
         generation: 1,
         base_id: None,
@@ -128,6 +130,7 @@ pub(super) fn plan() -> Result<CheckpointPlan> {
         repository: "api-only".to_owned(),
         format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         toolbox_digest: api_toolbox(),
+        sandbox: Some(test_support::recorded()),
         page_ids: vec![PAGE.to_owned()],
         base_page_ids: vec![],
         base_manifest_root: None,

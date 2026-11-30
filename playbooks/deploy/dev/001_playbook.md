@@ -49,9 +49,9 @@ gh run watch "$run_id" --repo agentsfleet/agentsfleet --exit-status
 | Job | Proves |
 |---|---|
 | `check-credentials` | Development deployment inputs exist |
-| `build / promote` | The `test.yml` candidate for this tree verified; toolbox scanned and signed; image published |
+| `build / promote` | The `test.yml` candidate for this tree verified; toolbox and guest set scanned and signed; image published |
 | `fly / deploy-fly` | OTLP collector, NATS cluster and API deployed |
-| `metal / deploy-metal` | Runner deployed and passed its host gate; runs only when `DEV_RUNNER_READY == 'true'` |
+| `metal / deploy-metal` | Runner and guest set deployed, and the host gate passed; runs only when `DEV_RUNNER_READY == 'true'` |
 | `dashboard / dashboard` | Candidate command-line and dashboard builds made; prebuilt dashboard deployed; acceptance needs it |
 | `verify / verify` | Tunnel running; public `/healthz` and `/readyz` pass |
 | `acceptance / qa` | Dashboard smoke passed |
@@ -61,6 +61,15 @@ gh run watch "$run_id" --repo agentsfleet/agentsfleet --exit-status
 
 Record the workflow URL, commit, every job result and any intended `deploy-metal` skip.
 Any other skipped job is a failure.
+
+The runner deploy installs the guest set a Firecracker microVM boots from, beside the toolbox.
+The set is `firecracker`, `jailer`, `vmlinux`, `guest.cpio` and `guest.json`, built, scanned and signed with the toolbox.
+
+The deploy stops before it writes to the host when the set is incomplete or differs from `guest.json`.
+It also removes the `bubblewrap` package from a host that still has it, because the runner no longer uses it.
+
+The host gate then checks the Firecracker programs and guest files, `/dev/kvm` and `/dev/net/tun`, and IPv4 forwarding.
+It also checks the delegated `cpu` and `memory` controllers, the control plane, and a recent heartbeat from the runner.
 
 `make acceptance` keeps the full browser and command-line suites.
 `ACCEPTANCE_SCOPE=ten-fleets` runs only ten concurrent fleets and their prerequisites.
@@ -95,3 +104,10 @@ A live host change, provider write or restart of work in flight needs Human appr
 Never replace a failed Pipeline deploy with an unrecorded workstation deploy.
 
 The API container has no shell; [`ARCHITECTURE.md`](../../ARCHITECTURE.md#limits) says how to diagnose it.
+
+A `✗ kvm` line from the host gate, or a runner that exits at boot naming `kvm`, means the host has no usable `/dev/kvm`.
+The host gate lines `✗ firecracker`, `✗ jailer`, `✗ guest kernel` and `✗ guest initial file system` mean a guest file is missing on the host.
+Repair the host with [runner onboarding](../../operations/runner_onboarding/001_playbook.md) after Human approval.
+
+After a merge that wipes the development database, `verify / verify` fails at its `platform_secret_sync.sh` step until priming mints the `platform-priming` key.
+That failure is expected, so rerun the job once [priming](../../hosted/README.md#prime-a-clean-database) is done.

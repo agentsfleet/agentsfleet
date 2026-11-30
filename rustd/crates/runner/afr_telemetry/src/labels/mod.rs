@@ -66,7 +66,7 @@ af_observability::closed_set! {
 af_observability::closed_set! {
     /// How a sandbox start ended.
     SandboxStart {
-        /// The sandbox's executor answered.
+        /// The sandbox's guest agent answered.
         Ready => "ready",
         /// The host could not build it.
         Failed => FAILED,
@@ -78,7 +78,7 @@ af_observability::closed_set! {
     /// build that fails no longer ends its run, so this is where a host or
     /// repository fault shows.
     SandboxBuild {
-        /// Every repository was in place, and the executor answered.
+        /// Every repository was in place, and the guest agent answered.
         Ready => "ready",
         /// The engine could not prepare the sandbox.
         Prepare => "prepare",
@@ -111,10 +111,10 @@ af_observability::closed_set! {
 }
 
 af_observability::closed_set! {
-    /// What became of a sandbox held for its fleet between two runs: held,
+    /// What became of a sandbox parked for its fleet between two runs: parked,
     /// reused, or released for the reason given.
-    SandboxHold {
-        /// A processed run's sandbox was frozen and held.
+    SandboxPark {
+        /// A processed run's sandbox was frozen and parked.
         Parked => "parked",
         /// The fleet's next run took it, and it thawed and answered.
         Reused => "reused",
@@ -122,17 +122,17 @@ af_observability::closed_set! {
         Expired => "expired",
         /// The runner's last free worker took a run for another fleet.
         Saturated => "saturated",
-        /// The runner held as many as it has workers, and this was the oldest.
+        /// The runner parked as many as it has workers, and this was the oldest.
         Capped => "capped",
         /// The next run wanted another size or policy.
         Mismatch => "mismatch",
-        /// The daemon named its fleet: halted, deleted, or held by another
+        /// The daemon named its fleet: halted, deleted, or parked on another
         /// runner since.
         Inactive => "inactive",
         /// The runner takes no new run, so no run could take it: running
         /// stopped, or the runner is shutting down or stopped.
         Shutdown => "shutdown",
-        /// It would not thaw, or its executor did not answer once thawed.
+        /// It would not thaw, or its guest agent did not answer once thawed.
         ThawFailed => "thaw_failed",
         /// It no longer carries the fleet's latest run: the daemon refused
         /// the report of the run that left it, as settled without it or for

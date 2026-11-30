@@ -13,7 +13,6 @@ use serde_json::Value;
 use std::sync::Arc;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn measured_report_runtime_exhausts_original_budget_without_reissuing_or_double_charging() {
     exercise(async |case| {
         let task = bind(
@@ -30,7 +29,6 @@ async fn measured_report_runtime_exhausts_original_budget_without_reissuing_or_d
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn final_run_limit_refuses_continuation_before_missing_checkpoint_without_losing_payment() {
     exercise(async |case| {
         let task = bind(
@@ -47,7 +45,6 @@ async fn final_run_limit_refuses_continuation_before_missing_checkpoint_without_
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_durable_task_over_its_model_budget_is_not_assigned() {
     exercise(async |case| {
         let task = bind(case, DurableTaskLimits::default()).await;

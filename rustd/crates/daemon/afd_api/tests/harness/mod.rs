@@ -32,9 +32,9 @@
 //! record what their suites assert on. Each carries test LOGIC no real store
 //! over a dead datastore could stand in for.
 //!
-//! A test that needs rows is an integration test, `#[ignore]`d and run by
-//! `make test-integration-rustd`. This harness is for everything BEFORE the
-//! first row is read.
+//! A test that needs rows is an integration test, named `integration_*` and run
+//! by `make test-integration`. This harness is for everything BEFORE the first
+//! row is read.
 #![allow(
     dead_code,
     unused_imports,
@@ -203,22 +203,6 @@ pub(crate) fn durable_task_dependencies(
     }
 }
 
-/// Seals raw provider signing bytes under the key and associated data the router reads.
-/// The workspace secret API accepts objects; raw Svix fixtures must keep that API's key private.
-pub(crate) fn raw_secret_envelope(
-    workspace: &Uuid7,
-    name: &str,
-    plaintext: &[u8],
-) -> af_crypto::envelope::Envelope {
-    af_crypto::envelope::Sealer::new()
-        .seal(
-            &Kek::from_bytes(FIXTURE_KEK),
-            &af_crypto::aad::Aad::new(workspace.as_str(), name),
-            plaintext,
-        )
-        .expect("seal owned raw signing fixture with the router's vault key")
-}
-
 /// The production ingress over `database`, for a suite that drives one of its
 /// reads directly rather than through a delivery.
 ///
@@ -243,7 +227,7 @@ const FIXTURE_APP_URL: &str = "https://app.fixture.test";
 #[derive(Debug)]
 pub(crate) struct Fleet {
     native: Option<Db>,
-    creations: afd_setup::Creations,
+    creations: afd_fleet_lifecycle::Creations,
     ready: ReadyInputs,
     mock_directory: MockDirectory,
     directory: Directory,
@@ -291,6 +275,7 @@ pub(crate) struct Fleet {
     runner_run_history: RunnerRunHistory,
     admin_models: AdminModels,
     platform_keys: PlatformKeys,
+    checkpoint_keys: afd_fleet::durable_task::storage::CheckpointKeys,
     now: Timestamp,
 }
 

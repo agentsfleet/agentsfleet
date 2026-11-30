@@ -3,7 +3,6 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
     let vendor = FakeAtlassian::serving_with_token("a".repeat(afd_vault::MAX_DATA_BYTES + 1)).await;
     let round = Round::create(&vendor).await;
@@ -81,7 +80,6 @@ async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_spent_nonce_cannot_be_spent_again() {
     // The single-use half of the round trip. A state is a bearer value the
     // browser carried, so a replayed callback must not land a second grant —
@@ -145,7 +143,6 @@ async fn a_spent_nonce_cannot_be_spent_again() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_unconfigured_provider_starts_nothing() {
     // The value-not-error arm: an operator who has not set a connector up is
     // not a failure, and the caller renders `UZ-CONN-001` for it. Nothing is

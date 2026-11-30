@@ -57,7 +57,6 @@ async fn deadline(held: &Held) -> Option<Timestamp> {
 // extended to the frame's answer; fails_when=the frame refuses or faults a run
 // whose payer has room; seam=renew_batch over live Postgres.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_frame_renews_a_funded_run() {
     let held = funded().await;
 
@@ -74,7 +73,6 @@ async fn a_frame_renews_a_funded_run() {
 // or its fault fails the whole frame; why_new=the frame's pricing-fault arm had no
 // case; seam=renew_batch over live Postgres, the run's posture rewritten.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_frame_refuses_a_run_whose_posture_no_daemon_writes() {
     let held = funded().await;
     alter(
@@ -101,7 +99,6 @@ async fn a_frame_refuses_a_run_whose_posture_no_daemon_writes() {
 // seam=renew_batch over live Postgres, the run pointed at a task no row holds,
 // answered as the per-run path answers it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_frame_sends_a_run_with_a_durable_task_to_the_per_run_path() {
     let held = funded().await;
     sqlx::query("UPDATE thread.runs SET durable_task_id = $2 WHERE id = $1")

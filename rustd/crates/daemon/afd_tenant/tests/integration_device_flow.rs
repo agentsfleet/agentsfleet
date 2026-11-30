@@ -1,7 +1,7 @@
 //! The device-flow login handshake, against live Postgres.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 //!
 //! Everything here goes through [`Sessions`] rather than through the store
 //! beneath it, deliberately: the store's own atomicity is proven under
@@ -33,7 +33,6 @@ use crate::session_harness::SessionHarness;
 /// it. The assertion is that equality — not that a credential was minted, which
 /// happens in the client after it decrypts what this hands back.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_happy_path() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -91,7 +90,6 @@ async fn test_device_flow_happy_path() {
 /// what an operator with a database console can read. If the six digits were
 /// stored, anybody who can read the table could finish somebody else's login.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_stores_only_the_code_digest() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -130,7 +128,6 @@ async fn test_device_flow_stores_only_the_code_digest() {
 /// against live Postgres, rather than being swallowed by a store error on the
 /// way.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_device_flow_rejects_malformed() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);

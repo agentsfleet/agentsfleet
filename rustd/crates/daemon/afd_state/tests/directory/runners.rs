@@ -5,9 +5,9 @@
 //! port cannot read answers unavailable rather than unknown — a runner counts
 //! an unknown token toward its self-termination ceiling.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
 #![expect(
     clippy::expect_used,
     clippy::panic,
@@ -23,7 +23,6 @@ use crate::support::{Fixtures, digest_of, identifier, identifier_with_bad_varian
 
 /// A runner token resolves to a machine, carrying its reconciled verdict.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_runner_token_resolves_to_a_machine() {
     let fixtures = Fixtures::create().await;
     let id = identifier(7);
@@ -59,7 +58,6 @@ async fn test_a_runner_token_resolves_to_a_machine() {
 
 /// Every administrative state but `active` bars the runner plane.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_only_an_active_runner_is_live() {
     let fixtures = Fixtures::create().await;
     for (seed, state) in [
@@ -95,7 +93,6 @@ async fn test_only_an_active_runner_is_live() {
 
 /// A UUID with another version or variant fails typed credential decoding.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_malformed_runner_identifier_is_unavailable() {
     let fixtures = Fixtures::create().await;
     let digest = digest_of("agt_r_fixture_corrupt_id");

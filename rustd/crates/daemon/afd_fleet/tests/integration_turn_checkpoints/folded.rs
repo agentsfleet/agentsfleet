@@ -19,7 +19,6 @@ use sqlx::Connection as _;
 const MESSAGE: &str = "Use staging before publishing";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn file_recovery_adopts_the_saved_nonempty_prefix_under_the_replacement_fence() -> Checked {
     let mut files = Files::new().await?;
     let (saved, fold) = publish(&files).await?;
@@ -53,7 +52,6 @@ async fn file_recovery_adopts_the_saved_nonempty_prefix_under_the_replacement_fe
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn reader_expiry_during_a_fold_lock_wait_rolls_back_every_adopted_assignment() -> Checked {
     let mut files = Files::new().await?;
     let (saved, fold) = publish(&files).await?;
@@ -100,16 +98,18 @@ async fn publish(files: &Files) -> Checked<(Box<TurnResume>, FoldRef)> {
 async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
     let workspace = TurnWorkspace::Files {
         toolbox_digest: "a".repeat(64),
+        sandbox: super::sandbox(),
     };
     let history = history(files, workspace.clone(), fold)?;
     let Response::Begun(plan) = files
         .execute(Action::Begin(TurnCheckpointBegin {
             expected_head: None,
+            parent: None,
             format_version: 1,
             workspace,
             history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
             page_count: 1,
-            upload_budget_bytes: 0,
+            new_bytes: 0,
             logical_bytes: 0,
             entry_count: 0,
         }))
@@ -128,6 +128,7 @@ async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
             root: history,
             manifest_root: manifest,
             folds: vec![fold.clone()],
+            uploaded: Vec::new(),
         }))
         .await
 }
@@ -138,7 +139,6 @@ async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
 // production fold assignment, then a Commit claiming that input one position
 // later.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_commit_covering_an_input_at_another_position_conflicts() -> Checked {
     let files = Files::new().await?;
     let fold = incorporate(&files).await?;

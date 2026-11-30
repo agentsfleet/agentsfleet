@@ -39,7 +39,6 @@ async fn window_of(
 // is cached or read before the assignment; why_new=the scope moved into the assignment
 // statement; seam=none; no_claim=a change during a running run.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn memory_scope_follows_grant_change() {
     let fixtures = Fixtures::create().await;
     let (reader, workspace, tenant, [runner]) = seeded_parts::<1>(&fixtures).await;

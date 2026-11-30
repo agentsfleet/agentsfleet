@@ -9,7 +9,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn goal_usage_survives_fleet_erasure_without_recreating_private_payloads() {
     exercise(erased).await;
 }

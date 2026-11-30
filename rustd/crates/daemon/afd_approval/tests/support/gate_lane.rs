@@ -44,7 +44,7 @@ use afd_bus::Handle;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TestDatabase, WorkspaceSeed};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use jiff::Timestamp;
 
 #[path = "gate_lane_read.rs"]
@@ -53,7 +53,7 @@ mod read;
 #[path = "gate_lane_seed.rs"]
 mod seed;
 
-pub(crate) use self::seed::{LOCK_FLEET, Window};
+pub(crate) use self::seed::{DELETE_FLEET, LOCK_FLEET, Window};
 
 /// The instant a fixture row is raised at, and identifiers are minted at.
 ///

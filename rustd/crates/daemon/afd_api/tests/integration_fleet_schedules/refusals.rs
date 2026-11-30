@@ -13,7 +13,6 @@ use crate::harness::{Fleet, json_body, send};
 const SUBJECT_REFUSALS: &str = "user_live_fleet_schedules_refusals";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_schedules_surface_refuses_what_it_will_not_register() {
     let fixture = Fixture::create(SUBJECT_REFUSALS).await;
     fixture.seed().await;

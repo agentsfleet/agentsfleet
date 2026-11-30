@@ -14,7 +14,6 @@ use crate::support::Fixtures;
 // fails_when=ordinary order ignores the thread's release, so the same old head
 // leads every pass; seam=the ledger selection and release on live Postgres.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_head_freed_without_a_run_waits_behind_turns_queued_before_it() {
     let fixtures = Fixtures::create().await;
     let (stuck, workspace, tenant, [runner]) = seeded_parts::<1>(&fixtures).await;

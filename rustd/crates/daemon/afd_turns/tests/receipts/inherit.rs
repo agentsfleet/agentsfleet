@@ -41,7 +41,6 @@ async fn inherit_from(turns: &Turns, lane: &Lane, source: &Uuid7) -> Fallible<Ad
 /// destination; one naming an event of another workspace takes none, and the
 /// message is still admitted.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn inherit_copies_a_destination_only_inside_its_own_workspace() -> Fallible {
     let (ours, theirs) = (Lane::seed().await?, Lane::seed().await?);
     let (here, there) = (over_lane(&ours).await?, over_lane(&theirs).await?);

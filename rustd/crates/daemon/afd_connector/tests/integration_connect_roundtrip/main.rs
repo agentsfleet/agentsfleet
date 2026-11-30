@@ -3,7 +3,7 @@
 //! # Why the whole round trip and not each step
 //!
 //! Every step here is proven alone somewhere: `state`'s suite signs and
-//! verifies, `connect_verify` checks the starter, `vendor_contract` asks the
+//! verifies, `connect_verify` checks the starter, `integration_vendor_contract` asks the
 //! real endpoints what they answer, and `integration_platform_app` reads the
 //! app bag. What none of them reaches is the HANDOFF — a nonce minted by
 //! `start` and consumed by `spend`, a code redeemed at the endpoint
@@ -24,8 +24,8 @@
 //! Nothing in this file can reach Atlassian: the pin is the whole reason a
 //! round-trip test can redeem a code at all.
 //!
-//! Marked `#[ignore]` so the unit lane compiles and lints this without
-//! datastores; `make test-integration-rustd` is the only lane that runs it.
+//! Named `integration_*` so the unit lane compiles and lints this without
+//! datastores; `make test-integration` is the only lane that runs it.
 //!
 //! Split at the file-length cap three ways, along the seams the round trip
 //! already has: this half stands the deployment up, [`vendor`] answers as

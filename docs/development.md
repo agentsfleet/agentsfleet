@@ -174,8 +174,9 @@ Startup logs live under `<WORKTREE_STATE>/acceptance/`.
 The runner starts in an owned privileged Docker container, using the shipping binary, sandbox and toolbox verification.
 Its private cgroup namespace contains the delegated `agentsfleet/runner` subgroup.
 
-The kernel must support the Enhanced Read-Only File System (EROFS), loop devices, Landlock, seccomp and the CPU, input/output, memory and process controllers.
-The Docker entrypoint also mounts `securityfs` at `/sys/kernel/security`; the host kernel must include `CONFIG_SECURITYFS`.
+The runner boots Firecracker, so the host must expose a usable Kernel-based Virtual Machine (KVM) device at `/dev/kvm`.
+
+The kernel must support the Enhanced Read-Only File System (EROFS), loop devices and the CPU and memory controllers.
 Missing mechanisms fail the run; the adapter does not select a test driver.
 
 Caddy listens only on loopback addresses in this virtual machine.
@@ -252,7 +253,7 @@ Run `bash scripts/local-dev-test.sh` for launcher regression checks; success pri
 Set `<SIBLING_CHECKOUT>` to an existing sibling checkout's absolute path; its `local-dev.sh` and `local-dev-state.sh` must match this checkout.
 
 Run `bash scripts/local-dev-test.sh --live "<SIBLING_CHECKOUT>"` for the two-worktree proof; success prints `OK` and exits 0.
-`make test-integration-rustd` retains its own disposable stack and destructive reset behavior.
+`make test-integration` retains its own disposable stack and destructive reset behavior.
 See [shared development worktrees](#shared-development-worktrees) for the isolation boundaries.
 
 ## TypeScript checks and builds
@@ -263,6 +264,16 @@ Use `make lint-cli`, `make lint-app`, `make lint-website` or `make lint-design-s
 
 Keep the `typescript` dependency: Next.js still uses its compiler to read configuration with `--showConfig` and check the dashboard during builds.
 The pinned `tsrs` release does not support `--showConfig`.
+
+## Rust test runner
+
+The Rust test lanes run through `cargo nextest`, which `mise use -g cargo:cargo-nextest@<version>` installs at the `CARGO_NEXTEST_VERSION` the `Makefile` pins.
+A lane that finds it missing fails with that command.
+Profiles in `rustd/.config/nextest.toml` pick tests by name, so a test needs no `#[ignore]` to stay out of a lane.
+
+`make test-unit-rust` runs the `unit` profile, every test not named `integration_*`, then `cargo test --doc`, because nextest runs no doctests.
+`make test-integration` runs the `integration` profile and then the `exclusive` one against the compose Postgres and NATS.
+`make test-integration-kvm` runs the `kvm` and `drills` profiles on a Linux host with a usable `/dev/kvm`.
 
 ## Compiler cache for Rust gates
 
@@ -304,9 +315,10 @@ Eligible library metadata can be cached, but observed Clippy invocations bypasse
 Repeated lint also benefits from Cargo's existing output in that worktree.
 Changing debug settings causes a first rebuild; compare subsequent runs with matching settings.
 
-`make lint-rustd` and `make test-unit-rustd` keep their complete checks and failing exit statuses.
+`make lint-rustd` and `make test-unit-rust` keep their complete checks and failing exit statuses.
 Their callers, including the push hook and `orly gate pr`, inherit the same exported settings.
 `orly gate work` runs conformance checks and gains no compiler-cache speedup.
+
 Direct Cargo commands inherit these settings too; no repository-specific launcher is required.
 See [Cargo's build cache](https://doc.rust-lang.org/cargo/reference/build-cache.html) and [sccache's Rust limits](https://github.com/mozilla/sccache/blob/main/docs/Rust.md).
 
@@ -318,11 +330,11 @@ not in any contributor's dotfiles. Hook fixes are normal repo PRs.
 - **pre-push classifies the outgoing range into lint and unit surfaces** by file
   pattern:
   - `*.rs` and `rustd/*` → `lint-rustd`
-  - `cli/*` → `test-coverage-cli`
-  - `ui/packages/app/*` → `test-coverage-app`
-  - `ui/packages/website/*` → `test-coverage-website`
-  - `ui/packages/design-system/*` → both `test-coverage-design-system` and
-    `test-coverage-app`
+  - `cli/*` → `test-unit-cli`
+  - `ui/packages/app/*` → `test-unit-app`
+  - `ui/packages/website/*` → `test-unit-website`
+  - `ui/packages/design-system/*` → both `test-unit-design-system` and
+    `test-unit-app`
 
   Each is the target its Continuous Integration (CI) job in
   `.github/workflows/test.yml` runs. Zero matches →
@@ -393,20 +405,56 @@ follows is the repo-workflow half that page does not carry.
   which only dev-dependencies enable (`afr_supervisor`, `af_providers`,
   `agentsfleetd`), so no shipped binary carries it.
 
+- **Suites that start a runner** (`integration_rust_runner*`,
+  `integration_runner_schedule_tool`, `integration_runner_stream::recovery`
+  and `integration_recovery_process` in `af_e2e`) build their sandboxes as Firecracker
+  microVMs. They run where one boots: Linux with root, a usable `/dev/kvm`,
+  and `AFR_TOOLBOX_IMAGE`, `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` set as the
+  kernel lane takes them. `make test-integration-kvm` runs them there, and CI's
+  kernel job does on every pull request.
+
+- `make test-integration` skips those suites by name and keeps every
+  test that needs no runner. The release candidate builds every binary with
+  `--no-default-features` (`scripts/build-candidate.sh`), and `af_e2e`'s
+  layer test holds the shipped runner to linking no guest crate.
+
 ## Runner kernel lane on Debian 13
 
-Use an OrbStack Debian 13 machine for `make test-runner-kernel`, matching the runner hosts' distribution. Run these commands from the repository root on macOS.
-OrbStack supplies the kernel; choosing Debian changes the machine's userland.
+Run `make test-kernel` on a Debian 13 host that exposes the KVM device, matching the runner hosts, such as the dev runner host.
+An OrbStack Debian 13 machine serves only if its `/dev/kvm` opens for reading and writing. The steps below build one from the repository root on macOS.
 
-The lane needs root, bubblewrap, Landlock, the Enhanced Read-Only File System (EROFS), control groups (cgroup) v2 and IPv4 forwarding.
-It fails when a required mechanism is missing.
+The lane needs root, a usable `/dev/kvm`, EROFS, control groups (cgroup) v2 and IPv4 forwarding.
+It fails before any trial, naming each prerequisite the host lacks.
 
-The lane starts the production `afr_sandbox::BubblewrapEngine` with the built toolbox image.
-It exercises confinement, filesystem and resource limits, network policies, tool execution, warm starts, freeze/resume and cleanup.
+The host also needs:
+
+- The `firecracker` and `jailer` binaries at `/usr/local/bin/`.
+- `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD`, naming the guest kernel and the guest's initial file system, the guest set's `vmlinux` and `guest.cpio`.
+- Kernel same-page merging off, so `/sys/kernel/mm/ksm/run` reads `0`.
+
+The guest set is built in two steps on a Linux host. `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel. It takes minutes, so keep its directory.
+
+`make guest-set` then packs the initramfs around the static guest agent, `agentsfleet-guest`. It reads the agent from `GUEST_BINARY` (default `dist/candidate/bin/agentsfleet-guest-linux-amd64`), and the agent must report this checkout's `VERSION`. Build that binary as the release candidate does:
+
+```bash
+make candidate-native-linux CANDIDATE_PACKAGE=afg_entry \
+  CANDIDATE_BINARY=agentsfleet-guest CANDIDATE_FILENAME=agentsfleet-guest-linux-amd64 \
+  CANDIDATE_ARCH=amd64
+make guest-pinned
+make guest-set
+```
+
+The agent is never installed on a host: it reaches a microVM only as `guest.cpio`'s `/init`.
+
+`KERNEL_LANE_ENGINE` names the engine the lane builds. It defaults to `firecracker`, and any other name fails the lane.
+The lane holds Firecracker to the conformance suite in `afr_engine::conformance`, then runs its own trials ([lane](../rustd/crates/runner/main/examples/kernel_lane/main.rs)).
+
+The lane starts the production `afr_engine_firecracker::FirecrackerEngine` with the built toolbox image.
+It exercises filesystem and resource limits, network policies, tool runs, warm starts, park and resume, and cleanup.
 Unit and service integration tests cover additional runner logic.
 
 Caller tests start with a run carrying a steer and instructions, then drive the real supervisor, agent loop and tool catalog.
-They verify workspace edits and local Git commits inside bubblewrap.
+They verify workspace edits and local Git commits inside a microVM.
 They also verify memory, schedules, thread messages and guarded HTTPS reads through the supervisor.
 
 These cases receive an admitted run; they do not test the steer API or how a run loads a fleet's saved instructions.
@@ -434,7 +482,7 @@ The service integration lane checks daemon storage and Slack delivery.
 
    ```bash
    orb -m "$kernel_machine" bash .github/actions/build-toolbox/install-tools.sh \
-     bubblewrap build-essential pkg-config git nftables iproute2 e2fsprogs cryptsetup kmod
+     build-essential pkg-config git nftables iproute2 e2fsprogs cryptsetup kmod
    ```
 
    Expected: apt installs the packages and exits 0. Host Git creates the lane's repository fixtures; the toolbox's Git serves sandbox commands.
@@ -483,10 +531,20 @@ The service integration lane checks daemon storage and Slack delivery.
      '. "$HOME/.cargo/env" && mkdir -p "$HOME/.cache/agentsfleet/kernel-target" &&
       CARGO_BUILD_JOBS=1 \
       CARGO_TARGET_DIR="$HOME/.cache/agentsfleet/kernel-target" \
-      make test-runner-kernel TOOLBOX_DIR="$HOME/.cache/agentsfleet/toolbox"'
+      AFR_GUEST_KERNEL=<GUEST_KERNEL> AFR_GUEST_INITRD=<GUEST_INITRD> \
+      make test-kernel TOOLBOX_DIR="$HOME/.cache/agentsfleet/toolbox"'
    ```
 
-   Expected: every kernel-lane check passes, including `test_toolbox_carries_the_tools`; the command exits 0. Cargo builds as your user; its runner runs only the lane binary as root.
+   `<GUEST_KERNEL>` is the guest kernel's path and `<GUEST_INITRD>` the guest's initial file system's path.
+   The lane runs as root through `sudo -E`, which keeps both variables.
+
+   Expected: every suite trial and microVM trial passes, including `test_toolbox_carries_the_tools`; the command exits 0. Cargo builds as your user; its runner runs only the lane binary as root.
+   A host without usable KVM fails before any trial:
+
+   ```text
+   the kernel lane refuses to run, rather than skip; this host lacks:
+     - kvm: /dev/kvm is absent
+   ```
 
 The toolbox snapshot comes from `scripts/toolbox/manifest.txt`. Continuous Integration (CI) remains the release build of record.
 Different builder-package versions can produce different toolbox bytes; each image's release record names the versions that built it.
@@ -497,6 +555,37 @@ The reported trimmed size varies; use `df -h /System/Volumes/Data` on the Mac to
 To rebuild an existing machine, save any Linux-only files first. **`orb delete "$kernel_machine"` erases that machine's Linux disk**, including its build cache and toolbox images.
 
 The shared Mac checkout survives. Delete only your disposable machine, then repeat the steps above.
+
+### A Firecracker spike, or a host that already runs a runner
+
+A spike on Firecracker uses the same pieces as the lane. Every piece is built from the repository, and nothing on a host carries over from an earlier run.
+
+1. Check the host: Linux, root, a usable `/dev/kvm`, cgroup v2, and outbound access to `snapshot.debian.org` and the pinned release downloads. `scripts/toolbox/guest.txt` pins the guest kernel and the monitor.
+2. Build the guest set with `make guest-pinned` and `make guest-set`, as in the steps above.
+3. Build the toolbox with `sudo make toolbox-image`, which reads `scripts/toolbox/manifest.txt`. Changing what a guest can run means changing that manifest. The build checks its size cap, licences and package inventory.
+4. Run `make test-kernel` with `AFR_GUEST_KERNEL` and `AFR_GUEST_INITRD` set. The `kernel_lane` example takes a trial name and `--exact` to run one trial alone. A new trial is a file under `rustd/crates/runner/main/examples/kernel_lane/`, wired with one line in `main.rs` and one in `trials.rs`.
+5. On a host that already runs a runner, run the lane inside private network and mount namespaces with `unshare`, because the live runner holds `/run/agentsfleet/egress.lock`. The reproducible-build trial then fails, because it needs outbound network. CI's kernel job runs it.
+6. A trial that needs a kernel module, such as `erofs` for the toolbox, loads it with `modprobe` and unloads it afterwards if it loaded it.
+7. Leave nothing behind. Keep every file under one directory, stop each process by its identifier, and delete the directory when done. Compare `lsmod`, `/proc/mounts`, `ip -br link` and `/dev` with their state before, and check that the runner's process identifier and restart count did not move.
+
+## Recovery bench on a rig
+
+`make bench-recovery` kills a source runner after a complete checkpoint and connects a replacement. It verifies the higher fence and the restored inputs, then waits for settlement.
+Run it on a local rig whose database the bench may reset.
+
+```bash
+make bench-recovery BENCH_PROFILE=rig BENCH_FLEETS=1 BENCH_WORKSPACES=shared
+```
+
+```text
+→ [bench-recovery] profile=rig shape=default
+... Running benches/recovery/main.rs (<varies>)
+{"shape":"recovery","workload":"api_only","fleets":1,...}
+```
+
+Latency runs from the later of the old run's and thread's expiry to the first restored model request ([bench](../rustd/crates/e2e/af_e2e/benches/recovery/measure.rs)).
+
+The bench first prints what sealing and opening cost, with no datastore. It measures one 8 MiB chunk and a 1 GiB checkpoint, stored plain, under RustCrypto's AES-256-GCM and under `aws-lc-rs`'s ([cipher bench](../rustd/crates/e2e/af_e2e/benches/recovery/cipher.rs)). `--cipher-only` stops after those lines.
 
 ## agentsfleet CLI conventions
 

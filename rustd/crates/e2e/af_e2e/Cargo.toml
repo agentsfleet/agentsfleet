@@ -26,11 +26,18 @@ workspace = true
 # The booted daemon, its supervisor and the knobs its suites share.
 agentsfleetd = { workspace = true, features = ["test-util"] }
 # The Rust runner, driven end to end against that daemon: its supervisor and
-# native session, the scripted agent engine, the unsandboxed engine, the
-# executor's process request, the hosted catalog and the runner's export.
+# native session, the scripted agent engine, the seam, the guest agent's
+# process request, the hosted catalog and the runner's export.
 afr_agent = { workspace = true, features = ["test-util"] }
-afr_executor.workspace = true
-afr_sandbox.workspace = true
+afr_engine.workspace = true
+afr_guest_client.workspace = true
+af_guest_wire.workspace = true
+# The pause bench times a save that reads only what the guest's watch says
+# was touched, beside one that reads every entry.
+afg_entry.workspace = true
+# `test-util`: the engine booted on a KVM host, for the suites that run a
+# runner.
+afr_engine_firecracker = { workspace = true, features = ["test-util"] }
 afr_supervisor = { workspace = true, features = ["test-util"] }
 afr_telemetry.workspace = true
 afr_tools.workspace = true
@@ -45,6 +52,10 @@ guffbolt-ai = { workspace = true, features = ["test-util"] }
 af_context.workspace = true
 af_core = { workspace = true, features = ["test-util"] }
 af_crypto.workspace = true
+# The recovery bench measures RustCrypto's and BoringSSL's AES-256-GCM beside
+# the AWS-LC one `af_crypto` ships. No shipped crate seals with either.
+aes-gcm.workspace = true
+boring.workspace = true
 af_observability.workspace = true
 af_otlp.workspace = true
 af_stream = { workspace = true, features = ["test-util"] }
@@ -65,7 +76,8 @@ afd_fleet_lifecycle.workspace = true
 afd_gate.workspace = true
 afd_identity.workspace = true
 afd_runner.workspace = true
-afd_setup.workspace = true
+# The trigger rows a fixture fleet is installed with.
+afd_ingress.workspace = true
 afd_state.workspace = true
 afd_tenant.workspace = true
 afd_turns.workspace = true
@@ -85,7 +97,12 @@ jiff-sqlx.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
+# The bench hands each cipher a plaintext buffer that wipes itself.
+zeroize.workspace = true
 sqlx.workspace = true
+# The pause bench opens its workspace as the guest agent does, through a
+# directory handle.
+cap-std.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = [
     "rt-multi-thread",
@@ -111,7 +128,7 @@ path = "tests/e2e_suite.rs"
 # A binary of its own: it owns the global tracer, and its verb spans leave
 # through the installed exporter.
 [[test]]
-name = "verb_span_export"
+name = "integration_verb_span_export"
 path = "tests/integration_verb_span_export.rs"
 
 # The layer rule, read from the manifests: no datastore, no subprocess, so it

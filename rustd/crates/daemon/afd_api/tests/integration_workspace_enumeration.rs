@@ -28,7 +28,6 @@ fn refusal((status, body): (StatusCode, Value)) -> (StatusCode, Option<String>, 
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_workspace_that_does_not_exist_is_not_distinguishable_from_a_foreign_one() {
     let members = Members::create().await;
     let stranger = &members.stranger;

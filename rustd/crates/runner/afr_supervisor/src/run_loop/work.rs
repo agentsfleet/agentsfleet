@@ -1,12 +1,12 @@
-//! Prepare one fleet turn and run it with its memory window and executor.
+//! Prepare one fleet turn and run it with its memory window and guest agent.
 
 use af_wire::memory::MemoryLoadResponse;
 use af_wire::report::FailureClass;
-use afr_executor::{ExecutorSlot, Unavailable};
+use afr_guest_client::{AgentSlot, Unavailable};
 use afr_memory::Seed;
 
 use super::{
-    DETAIL_MEMORY, DETAIL_RENEWAL, DETAIL_TURN, EVENT_LOAD_FAILED, Run, hold::Worked,
+    DETAIL_MEMORY, DETAIL_RENEWAL, DETAIL_TURN, EVENT_LOAD_FAILED, Run, park::Worked,
     refusal::failed, segments::Segment,
 };
 use crate::activity::ActivitySink;
@@ -15,7 +15,7 @@ use crate::turns::FleetTurns;
 
 impl Run<'_> {
     /// Everything that holds the fleet's turn: setup and the run. The sandbox
-    /// the run used comes back with its ending, for the run to hold or
+    /// the run used comes back with its ending, for the run to park or
     /// destroy once the cut and the report decide.
     ///
     /// The interrupt ends the run early, and the caller's ending replaces
@@ -120,7 +120,7 @@ impl Run<'_> {
         if needs_sandbox {
             self.sandboxed(seed, sink, prepared).await
         } else {
-            let none = ExecutorSlot::unavailable(Unavailable::NoSandbox);
+            let none = AgentSlot::unavailable(Unavailable::NoSandbox);
             let recovered = match self.recover_without_sandbox(prepared).await {
                 Ok(recovered) => recovered,
                 Err(failure) => {
@@ -144,7 +144,6 @@ impl Run<'_> {
                 af_wire::run::TurnWorkspace::ApiOnly,
                 None,
                 &self.interrupt,
-                None,
             )
             .await
             {
@@ -176,6 +175,7 @@ impl Run<'_> {
                     &capture,
                 ))
                 .await
+                .0
                 .into()
         }
     }

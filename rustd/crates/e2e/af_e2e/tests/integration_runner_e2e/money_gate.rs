@@ -9,7 +9,6 @@ use super::*;
 /// its capabilities. The event is ended rather than retried forever, while no
 /// run or charge is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_run_money_gate_refusal() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;

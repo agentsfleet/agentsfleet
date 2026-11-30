@@ -26,7 +26,6 @@ pub(super) async fn bound(fixture: &Fixture) -> (Uuid7, Uuid7) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_moved_team_uses_its_current_workspaces_notice_carrier() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -68,7 +67,6 @@ async fn a_moved_team_uses_its_current_workspaces_notice_carrier() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_archived_subscriber_owes_the_archived_notice_without_a_turn() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -101,7 +99,6 @@ async fn an_archived_subscriber_owes_the_archived_notice_without_a_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_archived_bound_carrier_drops_notices_even_with_active_subscribers() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

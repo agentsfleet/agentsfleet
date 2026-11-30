@@ -17,6 +17,7 @@ use crate::{Result, error::query, run::Runs};
 
 impl Runs {
     /// Allocate one event-owned plan after proving the live ordinary attempt.
+    /// The plan records `cipher`: its new objects and its root are sealed under it.
     ///
     /// # Errors
     /// Refuses foreign or expired authority, incompatible captures, changed
@@ -25,6 +26,7 @@ impl Runs {
         &self,
         run: TurnRun<'_>,
         request: &garde::Valid<TurnCheckpointCommand>,
+        cipher: af_wire::durable_task::CheckpointCipher,
     ) -> Result<TurnCheckpointPlan> {
         if request.fencing_token != run.fencing_token {
             return Err(crate::error::stale_fence());
@@ -46,8 +48,14 @@ impl Runs {
             if head != begin.expected_head.as_ref().map(guard::id).transpose()? {
                 return Err(TurnCheckpointRefusal::Conflict.into());
             }
+            // A delta is applied over the head it was walked against, and
+            // over nothing else.
+            if begin.parent.is_some() && begin.parent != begin.expected_head {
+                return Err(TurnCheckpointRefusal::Incompatible.into());
+            }
             allocation::room(&mut owner, head.as_ref()).await?;
-            let id = allocation::create(self, &mut owner, begin, &operation, &digest).await?;
+            let receipt = (&operation, digest.as_str());
+            let id = allocation::create(self, &mut owner, begin, receipt, cipher).await?;
             let plan = Plan::load(&mut owner, &id).await?;
             let pin = pins::insert(self, &mut owner, &id, plan.expires_at, &operation).await?;
             plan.wire(&owner, &pin, false)?
@@ -61,10 +69,11 @@ impl Runs {
 pub(super) fn shape(input: &TurnCheckpointBegin) -> Result<()> {
     let valid = match &input.workspace {
         TurnWorkspace::ApiOnly => {
-            input.page_count == 0
+            input.parent.is_none()
+                && input.page_count == 0
                 && input.logical_bytes == 0
                 && input.entry_count == 0
-                && input.upload_budget_bytes == 0
+                && input.new_bytes == 0
         }
         TurnWorkspace::Files { .. } => input.page_count > 0,
     };

@@ -23,7 +23,6 @@ struct Minted {
 /// The text form decodes to the same identifier, and a version-4 value is
 /// refused rather than passed on as an id this daemon never minted.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_uuid_in_text_form_decodes_and_a_v4_is_refused() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;

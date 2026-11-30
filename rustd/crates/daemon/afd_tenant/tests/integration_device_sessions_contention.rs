@@ -89,7 +89,6 @@ async fn verify_together(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn concurrent_wrong_codes_lock_out_at_five() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -115,7 +114,6 @@ async fn concurrent_wrong_codes_lock_out_at_five() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn concurrent_redemptions_consume_once() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -141,7 +139,6 @@ async fn concurrent_redemptions_consume_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn abort_and_consume_race_end_in_one_state() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -189,7 +186,6 @@ async fn abort_and_consume_race_end_in_one_state() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn replay_window_answers_only_the_same_request() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);
@@ -223,7 +219,6 @@ async fn replay_window_answers_only_the_same_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn expired_session_is_refused() {
     let harness = SessionHarness::connect().await;
     let sessions = surface(&harness);

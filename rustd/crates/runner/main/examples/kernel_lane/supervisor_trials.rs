@@ -1,4 +1,4 @@
-//! User work, through the real supervisor and agent loop into bubblewrap.
+//! User work, through the real supervisor and agent loop into a microVM.
 
 /// Shared tool, call and field spellings in the fixture.
 const SCHEDULE: &str = "schedule";
@@ -32,11 +32,11 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
         crate::supervisor_recovery::wrong_head,
     ),
     (
-        "test_supervisor_steer_edits_and_commits_inside_bubblewrap",
+        "test_supervisor_steer_edits_and_commits_inside_the_microvm",
         edits_and_commits,
     ),
     (
-        "test_supervisor_only_tools_need_no_bubblewrap",
+        "test_supervisor_only_tools_need_no_microvm",
         supervisor_only,
     ),
     (
@@ -48,7 +48,7 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
         failed_mutations,
     ),
     (
-        "test_supervisor_shutdown_reaps_running_bubblewrap",
+        "test_supervisor_shutdown_reaps_the_running_microvm",
         shutdown,
     ),
 ];
@@ -203,6 +203,6 @@ fn shutdown(lane: &Lane) -> Result<(), Failed> {
     )?;
     expect(
         observed.prepared == 1 && !observed.reaped.is_empty(),
-        "shutdown reaped an actual running bubblewrap tenant",
+        "shutdown reaped the monitor of a running call's microVM",
     )
 }

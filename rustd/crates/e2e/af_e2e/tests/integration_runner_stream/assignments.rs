@@ -10,7 +10,6 @@ use crate::{
 };
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn admitted_work_reaches_an_idle_native_worker_without_a_run_poll() {
     let mut supervisor = Supervisor::new();
     let mut scene = scenario(&mut supervisor).await;

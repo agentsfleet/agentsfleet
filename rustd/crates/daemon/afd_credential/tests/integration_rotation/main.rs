@@ -38,6 +38,20 @@ mod workspace_credentials;
 const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
 const KEY_NAME: &str = "provider-handle";
 
+/// The tests here that seed a platform default, one at a time.
+///
+/// The platform read takes the newest active default in the deployment
+/// (ISO-3 in `docs/architecture/testing.md`), so two of these tests seeding
+/// at once each read the other's row and fail to open its key.
+static DEFAULT_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A seeded platform default, held with this binary's serial lock. Fields
+/// drop in order: the row goes before the next test may seed its own.
+struct HeldDefault {
+    _default: PlatformDefault,
+    _serial: tokio::sync::MutexGuard<'static, ()>,
+}
+
 /// Selects one of a tenant's entries and clears the rest, as a raw write.
 ///
 /// `$1` tenant · `$2` entry.
@@ -177,13 +191,10 @@ impl Fixture {
     /// workspace, and the scope teardown cannot delete a workspace something
     /// still references. A test that panics first drops it while unwinding, so
     /// the row never outlives the test either way.
-    async fn seed_platform_default(
-        &self,
-        provider: &str,
-        model: &str,
-        cap: i32,
-    ) -> PlatformDefault {
-        PlatformDefault::hold(
+    async fn seed_platform_default(&self, provider: &str, model: &str, cap: i32) -> HeldDefault {
+        // Taken before the row exists, and released after it is gone.
+        let serial = DEFAULT_SERIAL.lock().await;
+        let default = PlatformDefault::hold(
             &self.database,
             DefaultSeed {
                 provider,
@@ -193,7 +204,11 @@ impl Fixture {
                 created_at: NOW,
             },
         )
-        .await
+        .await;
+        HeldDefault {
+            _default: default,
+            _serial: serial,
+        }
     }
 
     /// Selects one of `tenant`'s registry entries straight on its row.

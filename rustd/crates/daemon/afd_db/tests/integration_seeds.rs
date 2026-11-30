@@ -4,8 +4,8 @@
 //! Each case mints its own tenant, workspace and provider, so no other suite's
 //! rows are in reach.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -89,7 +89,6 @@ impl Scene {
 }
 
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL — run via make test-integration-rustd"]
 async fn a_wallet_seed_holds_the_balance_it_was_given() {
     let scene = Scene::seed().await;
     let mut connection = scene.database.acquire().await.expect("a connection");
@@ -116,7 +115,6 @@ async fn a_wallet_seed_holds_the_balance_it_was_given() {
 }
 
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL — run via make test-integration-rustd"]
 async fn a_claimed_default_names_the_priced_row_and_both_are_removable() {
     let scene = Scene::seed().await;
     let mut connection = scene.database.acquire().await.expect("a connection");
@@ -196,7 +194,7 @@ const DEGRADED: &str = "seed fixture: cgroup controller missing";
 
 /// A host policy every runner row carries.
 const POLICY: RunnerPolicy<'static> = RunnerPolicy {
-    sandbox_tier: "dev_none",
+    sandbox_tier: "firecracker",
     network_policy: "deny_all_egress",
 };
 
@@ -204,7 +202,6 @@ const POLICY: RunnerPolicy<'static> = RunnerPolicy {
 /// a revoked grant carries its revocation, a degraded runner its reason, and a
 /// back-dated person the instant it was handed rather than the database's.
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL — run via make test-integration-rustd"]
 async fn the_optional_builders_write_the_column_they_name() {
     let scene = Scene::seed().await;
     let (fleet, user, runner) = (mint_id(), mint_id(), mint_id());

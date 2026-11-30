@@ -32,7 +32,6 @@ const KEY_TABLE: &str = "identity.api_keys";
 const STATEMENT_FIELDS: [&str; 2] = ["summary", "db.statement"];
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn api_key_metadata_is_safe_and_account_scoped() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;

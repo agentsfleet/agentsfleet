@@ -1,9 +1,12 @@
-//! Owned-rig API-only recovery burst through the production daemon and separate runner processes.
+//! Owned-rig API-only recovery burst through the production daemon and separate runner processes,
+//! after the cost of sealing and opening a chunk and a full checkpoint under each cipher; or, as
+//! `BENCH_SHAPE=large-workspace`, a save's pause over a large workspace with a small change.
 
 use af_core::env::{EnvSource as _, ProcessEnv};
 use clap::Parser;
 use std::{net::SocketAddr, path::PathBuf};
 
+mod cipher;
 mod cohort;
 #[path = "../../tests/support/e2e.rs"]
 mod e2e;
@@ -20,13 +23,19 @@ mod e2e_seed;
 #[path = "../../tests/support/e2e_provider_key.rs"]
 mod e2e_seed_keys;
 mod measure;
-#[path = "../../tests/recovery_process/model.rs"]
+#[path = "../../tests/integration_recovery_process/model.rs"]
 mod model;
-#[path = "../../tests/recovery_process/worker.rs"]
+mod pause;
+#[path = "../../tests/integration_recovery_process/worker.rs"]
 mod process;
-#[path = "../../tests/recovery_process/population.rs"]
+#[path = "../../tests/integration_recovery_process/population.rs"]
 mod seed;
+mod tracked;
 mod worker;
+
+/// The `BENCH_SHAPE` that times a save's pause over a large workspace with a
+/// small change.
+const PAUSE_SHAPE: &str = "large-workspace";
 
 type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -36,6 +45,9 @@ struct Arguments {
     model_address: Option<SocketAddr>,
     #[arg(long, requires = "model_address")]
     model_root: Option<PathBuf>,
+    /// Report only the seal and open cost of each cipher, which needs no rig.
+    #[arg(long)]
+    cipher_only: bool,
     /// Cargo supplies this argument to harness-free benches.
     #[arg(long)]
     bench: bool,
@@ -46,6 +58,15 @@ async fn main() -> Checked {
     let args = Arguments::parse();
     if let (Some(address), Some(root)) = (args.model_address, args.model_root) {
         return Box::pin(worker::run(address, &root)).await;
+    }
+    cipher::report()?;
+    if args.cipher_only {
+        return Ok(());
+    }
+    // The large-workspace, small-change shape times the pause alone, which
+    // needs no rig.
+    if ProcessEnv.get("BENCH_SHAPE").as_deref() == Some(PAUSE_SHAPE) {
+        return pause::report();
     }
     if ProcessEnv.get("BENCH_PROFILE").as_deref() != Some("rig")
         || ProcessEnv.get("BENCH_TARGET_OWNED").as_deref() != Some("owned")

@@ -1,42 +1,47 @@
 //! The run's sandbox build, run beside its turn in the same task.
 //!
 //! ```text
-//!   acquire: thaw the fleet's hold, or prepare ─► check out ─► fill the slot
+//!   acquire: thaw the fleet's park, or prepare ─► check out ─► fill the slot
 //!   └── a stop is read between steps, never mid-step: a thaw always finishes ──┘
 //! ```
 //!
 //! The build owns its sandbox until it is ready. A failure or a stop fills the
 //! slot with why first, so every waiting call answers, then destroys what it
-//! made, so nothing half-built is ever held. A ready sandbox moves into
+//! made, so nothing half-built is ever parked. A ready sandbox moves into
 //! the run's cell, which outlives the turn, and the slot lends the turn its
-//! executor from there. Restore, when workspace snapshots land, is one more
+//! guest agent from there. Restore, when workspace snapshots land, is one more
 //! way a repository arrives in place of its checkout.
 
 use std::sync::OnceLock;
 use std::time::Instant;
 
 use af_core::error_code::{Coded as _, Logged};
-use afr_executor::{ExecutorSlot, Unavailable};
-use afr_sandbox::{Limits, Sandbox, SandboxRequest};
+use af_core::id::Uuid7;
+use afr_engine::{Limits, Sandbox, SandboxSpec, Sweep};
+use afr_guest_client::{AgentSlot, Unavailable};
 use afr_telemetry::labels::{SandboxBuild, SandboxStart};
 use afr_telemetry::record;
 use tokio_util::sync::CancellationToken;
 
 use super::Run;
 use super::checkout::Plan;
-use super::hold::mark_reused;
+use super::park::mark_reused;
 use super::segments::Segment;
 use crate::egress::Bound;
-use crate::holds::{HoldKey, Release};
+use crate::parks::{ParkKey, Release};
 
 pub(super) const EVENT_BUILD_FAILED: &str = "sandbox_build_failed";
+/// The event a sweep after a build of unknown outcome is logged under.
+const EVENT_SWEPT: &str = "sandbox_swept";
+/// The event a sweep that could not run is logged under.
+const EVENT_SWEEP_FAILED: &str = "sandbox_sweep_failed";
 
 /// What one run's build works from, every check before the turn passed.
 pub(super) struct Build<'b> {
     pub(super) prepared_durable_task: Option<&'b afr_agent::PreparedDurableTask>,
     pub(super) recovery: &'b OnceLock<super::recovery::State>,
-    /// The key a held sandbox is found under, and the new one filed under.
-    pub(super) key: &'b HoldKey,
+    /// The key a parked sandbox is found under, and the new one filed under.
+    pub(super) key: &'b ParkKey,
     /// The size the sandbox enforces.
     pub(super) limits: Limits,
     /// What the sandbox may reach.
@@ -104,19 +109,19 @@ fn counted(built: &Result<Box<dyn Sandbox>, Unbuilt>) -> SandboxBuild {
 
 impl Run<'_> {
     /// Builds the run's sandbox into `cell` and fills `slot`: with its
-    /// executor once every repository is in place, or with why not.
+    /// guest agent once every repository is in place, or with why not.
     pub(super) async fn build<'c>(
         &self,
         build: &Build<'_>,
         cell: &'c OnceLock<Box<dyn Sandbox>>,
-        slot: &ExecutorSlot<'c>,
+        slot: &AgentSlot<'c>,
     ) {
         let made = self.built(build).await;
         record::sandbox_build(counted(&made));
         match made {
             Ok(sandbox) => {
                 let sandbox = cell.get_or_init(|| sandbox);
-                slot.fill(Ok(sandbox.executor()));
+                slot.fill(Ok(sandbox.agent()));
             }
             Err(Unbuilt { ended, leftover }) => {
                 if let Ended::Failed(class, logged) = &ended {
@@ -138,19 +143,19 @@ impl Run<'_> {
     /// the sandbox the build made and cannot hand over.
     async fn built(&self, build: &Build<'_>) -> Result<Box<dyn Sandbox>, Unbuilt> {
         if build.stop.is_cancelled() {
-            // Stopped before it took the fleet's hold: the run settles with
-            // no hold, so the daemon tells the fleet's next run not to
+            // Stopped before it took the fleet's park: the run settles with
+            // no park, so the daemon tells the fleet's next run not to
             // resume it. Released now, it does not wait out its idle window.
             self.lessee
-                .holds
+                .parks
                 .release(self.ids.fleet.clone(), Release::Superseded);
             return Err(Ended::Stopped.into());
         }
-        let (sandbox, held) = self.acquire(build).await?;
+        let (sandbox, parked) = self.acquire(build).await?;
         let landed = match build.plan {
-            // A held sandbox keeps the repositories its last run left.
+            // A parked sandbox keeps the repositories its last run left.
             Some(plan)
-                if !held
+                if !parked
                     && self.payload.turn_resume.is_none()
                     && build
                         .prepared_durable_task
@@ -184,23 +189,24 @@ impl Run<'_> {
         }
     }
 
-    /// The fleet's held sandbox filed under the build's key, or a fresh one,
-    /// and whether it was held. Timed as the prepare part either way: the
+    /// The fleet's parked sandbox filed under the build's key, or a fresh one,
+    /// and whether it was parked. Timed as the prepare part either way: the
     /// watch records when it drops, so a refused build is timed too.
     async fn acquire(&self, build: &Build<'_>) -> Result<(Box<dyn Sandbox>, bool), Ended> {
         let _preparing = self.timeline.start(Segment::Prepare);
-        let held = if build.prepared_durable_task.is_some() || self.payload.turn_resume.is_some() {
+        let parked = if build.prepared_durable_task.is_some() || self.payload.turn_resume.is_some()
+        {
             // Durable state has one restore owner; an unrelated warm workspace
             // cannot silently replace the native checkpoint generation.
             self.lessee
-                .holds
+                .parks
                 .release(self.ids.fleet.clone(), Release::Superseded);
             None
         } else {
             self.revive(build.key, build.bound).await
         };
-        mark_reused(held.is_some());
-        match held {
+        mark_reused(parked.is_some());
+        match parked {
             Some(sandbox) => Ok((sandbox, true)),
             None => self
                 .prepare(build.limits, build.bound)
@@ -209,20 +215,35 @@ impl Run<'_> {
         }
     }
 
-    /// Builds a fresh sandbox enforcing `limits` and reaching what `bound`
-    /// admits.
+    /// Builds a fresh sandbox, named by the run, enforcing `limits` as the
+    /// engine grants them and reaching what `bound` admits. A build of unknown
+    /// outcome is swept once and never built again: the run goes on without a
+    /// sandbox.
     async fn prepare(&self, limits: Limits, bound: &Bound) -> Result<Box<dyn Sandbox>, Ended> {
-        let request =
-            SandboxRequest::new(self.ids.run.as_str(), limits).with_network(bound.network());
+        let engine = self.lessee.engine.as_ref();
+        let id = &self.ids.run;
+        let refused =
+            |failure: afr_engine::Error| Ended::Failed(Unavailable::Prepare, failure.logged());
+        let spec = SandboxSpec::granted_by(engine, id, limits)
+            .map_err(refused)?
+            .with_egress(bound.plan());
         let started = Instant::now();
-        let prepared = self.lessee.engine.prepare(request).await;
+        let prepared = engine.prepare(spec).await;
         let outcome = if prepared.is_ok() {
             SandboxStart::Ready
         } else {
             SandboxStart::Failed
         };
         record::sandbox_start(outcome, started.elapsed());
-        prepared.map_err(|failure| Ended::Failed(Unavailable::Prepare, failure.logged()))
+        match prepared {
+            Ok(sandbox) => Ok(sandbox),
+            Err(failure) => {
+                if failure.is_ambiguous() {
+                    sweep_unknown(engine, id).await;
+                }
+                Err(refused(failure))
+            }
+        }
     }
 
     /// Logs a build that failed. The turn goes on without a sandbox, and its
@@ -238,5 +259,23 @@ impl Run<'_> {
             ),);
             tracing::warn!(message, error_code, run_id, class, reason, event);
         };
+    }
+}
+
+/// Destroys what a build of unknown outcome may have left of `id`, once,
+/// logging what it removed and what it left.
+async fn sweep_unknown(engine: &dyn afr_engine::Engine, id: &Uuid7) {
+    let engine_name: &'static str = engine.capabilities().engine.into();
+    match engine.sweep(Sweep::Sandbox(id)).await {
+        Ok(swept) => {
+            let (destroyed, left) = (swept.destroyed, swept.left);
+            let event = EVENT_SWEPT;
+            tracing::info!(engine = engine_name, destroyed, left, event);
+        }
+        Err(failure) => {
+            let Logged { error_code, reason } = failure.logged();
+            let event = EVENT_SWEEP_FAILED;
+            tracing::warn!(engine = engine_name, error_code, reason, event);
+        }
     }
 }

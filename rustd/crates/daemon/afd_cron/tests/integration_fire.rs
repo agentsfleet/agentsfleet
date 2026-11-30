@@ -61,7 +61,6 @@ fn target(lane: &CronLane) -> FireTarget {
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_verified_fire_reaches_the_stream_once() {
     let lane = CronLane::open().await;
     let fire = Fire::new(lane.turns());
@@ -84,7 +83,6 @@ async fn a_verified_fire_reaches_the_stream_once() {
 
 /// The retry case, which is the ordinary one rather than the exceptional one.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn the_schedulers_retry_is_claimed_by_the_first_attempt() {
     let lane = CronLane::open().await;
     let fire = Fire::new(lane.turns());
@@ -114,7 +112,6 @@ async fn the_schedulers_retry_is_claimed_by_the_first_attempt() {
 /// claims overlap at the statement; a claim split into a check and a write
 /// would let more than one through.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn many_daemons_receiving_one_retry_together_append_once() {
     let lane = CronLane::open().await;
     let target = Arc::new(target(&lane));
@@ -187,7 +184,6 @@ async fn turns(lane: &CronLane) -> i64 {
 /// second would be reported as a replay and the fleet would never be woken for
 /// it.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn two_schedules_firing_on_one_tick_do_not_silence_each_other() {
     let lane = CronLane::open().await;
     let fire = Fire::new(lane.turns());
@@ -217,7 +213,6 @@ async fn two_schedules_firing_on_one_tick_do_not_silence_each_other() {
 /// The scheduler repeats its id only for a RETRY. A fresh id means the schedule
 /// came round again, and suppressing that would silently skip a run.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn the_next_tick_of_one_schedule_is_a_new_fire() {
     let lane = CronLane::open().await;
     let fire = Fire::new(lane.turns());
@@ -244,7 +239,6 @@ async fn the_next_tick_of_one_schedule_is_a_new_fire() {
 /// A one-off fires once, whichever path asks: the scheduler's callback and a
 /// run-now under its own key admit one event between them.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_once_schedule_fires_once_whichever_path_asks() {
     let lane = CronLane::open().await;
     let fire = Fire::new(lane.turns());
@@ -273,7 +267,6 @@ async fn a_once_schedule_fires_once_whichever_path_asks() {
 
 /// Two fleets cannot claim over each other, even on one schedule id.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn one_fleets_fire_does_not_claim_anothers() {
     let lane = CronLane::open().await;
     let other = CronLane::open().await;
@@ -299,7 +292,6 @@ async fn one_fleets_fire_does_not_claim_anothers() {
 /// The fire's log line names the workspace and the event it appended, so an
 /// operator can find the run a schedule started.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn a_fire_logs_the_workspace_and_event_it_appended() {
     let lane = CronLane::open().await;
     let fire = Fire::new(lane.turns());

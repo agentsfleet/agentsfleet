@@ -2,7 +2,7 @@
 //! versions the replica last read, and the books and ceilings cached by them,
 //! each obeying a moved head, catalogue or price as an uncached read would.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -69,7 +69,6 @@ fn pre_reads(ran: &statements::Ran) -> u64 {
 // the session and the replica; seam=none; no_claim=a durable task's run,
 // which keeps no facts.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn kept_facts_skip_the_pre_read_until_a_version_moves() {
     let held = held_in(Fixtures::create_isolated().await).await;
     // A priced model: a book with no prices guards no catalogue version.
@@ -150,7 +149,6 @@ async fn model_charge(held: &Held, run: &Uuid7, seq: i64) -> i64 {
 // replica's last-read catalogue version; seam=none; no_claim=the per-run
 // path's statement count, which the rerun pays once.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn catalogue_cache_reprices_after_bump() {
     let held = held_in(Fixtures::create_isolated().await).await;
     held.fixtures
@@ -193,7 +191,6 @@ async fn catalogue_cache_reprices_after_bump() {
 // seam=none; no_claim=the expiry statement, which the billing sweep's tests
 // price.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn batch_lines_match_rater() {
     let held = held().await;
     held.fixtures
@@ -247,7 +244,6 @@ async fn batch_lines_match_rater() {
 // free; why_new=books are cached by version, empty ones included; seam=none;
 // no_claim=a book whose read failed, which is never cached.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_price_added_after_an_empty_book_is_charged() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let run = &held.issued.run_id;

@@ -1,72 +1,86 @@
 //! Native task files and base custody remain separate from event-owned recovery.
+//! Files cross through a stage on the host and the guest agent's `import` and
+//! `export`, never a host path into the workspace.
+//!
+//! A fresh checkout is proved from its export, then retained through the
+//! quiesce every task save takes.
+
+use af_core::id::Uuid7;
+use af_wire::durable_task::{CheckpointMode, DurableTaskContext, DurableTaskTarget};
+use afr_engine::Sandbox;
+use zeroize::Zeroizing;
 
 use super::{
     Run,
-    recovery::{State, recovered_history, verify_fresh_checkout},
+    quiesce::{QuiesceSource, release},
+    recovery::{State, quiesce_task, recovered_history, verify_fresh_checkout},
 };
 use crate::{
     Result,
-    recovery::{Capture, Restore},
+    recovery::{Capture, Landing, Restore, Taken},
 };
-use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointMode, DurableTaskContext, DurableTaskTarget};
-use zeroize::Zeroizing;
 
 impl Run<'_> {
     pub(super) async fn native_workspace(
         &self,
         task: &DurableTaskContext<'static>,
-        destination: (std::path::PathBuf, (u32, u32)),
+        sandbox: &dyn Sandbox,
         scope: &Uuid7,
-        toolbox: &str,
-        permit: Option<&afr_agent::FileRecoveryPermit>,
+        taken: &Taken,
     ) -> Result<State> {
         if task.checkpoint_id.is_some() {
+            let landing = Landing {
+                sandbox,
+                spools: self.lessee.staging.root(),
+            };
             let restored = Restore {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
-                permit,
                 run: &self.ids.run,
                 workspace: scope,
                 fence: self.payload.fencing_token,
                 task,
-                toolbox,
+                toolbox: &taken.toolbox,
                 stop: &self.interrupt,
             }
-            .run(Some(destination))
+            .run(Some(landing))
             .await?;
             return Ok(State {
                 turn: None,
                 history: Some(recovered_history(task, &restored.plan, &restored.history)),
                 base: Some(restored.plan),
                 base_paths: restored.base_paths,
+                saved: None,
             });
         }
         if let DurableTaskTarget::ExistingPr {
             repository, head, ..
         } = &task.target
         {
-            verify_fresh_checkout(&destination.0, repository, head).await?;
-            return self
-                .native_base(task, destination.0, scope, toolbox, permit)
-                .await;
+            let staged = self.lessee.staging.stage(sandbox.id())?;
+            let disk_bytes = sandbox.granted().limits().disk_bytes;
+            staged.export(sandbox.agent(), disk_bytes).await?;
+            verify_fresh_checkout(staged.path(), repository, head).await?;
+            drop(staged);
+            return self.native_base(task, sandbox, scope, taken).await;
         }
         Ok(State {
             turn: None,
             history: None,
             base: None,
             base_paths: Vec::new(),
+            saved: None,
         })
     }
 
     async fn native_base(
         &self,
         task: &DurableTaskContext<'static>,
-        root: std::path::PathBuf,
+        sandbox: &dyn Sandbox,
         scope: &Uuid7,
-        toolbox: &str,
-        permit: Option<&afr_agent::FileRecoveryPermit>,
+        taken: &Taken,
     ) -> Result<State> {
+        let quiesced = quiesce_task(sandbox, self.lessee.staging.root(), None).await?;
         let base = Capture {
             plane: &self.lessee.plane,
             transfers: &self.lessee.recovery.transfers,
@@ -74,22 +88,30 @@ impl Run<'_> {
             workspace: scope,
             fence: self.payload.fencing_token,
             task,
-            toolbox,
+            taken,
             mode: CheckpointMode::RetainBase,
             base: None,
             stop: &self.interrupt,
+            lineage: None,
         }
-        .run(Some(root), Zeroizing::new(Vec::new()), Vec::new())
-        .await?;
+        .run(
+            Some(&QuiesceSource(&*quiesced)),
+            Zeroizing::new(Vec::new()),
+            Vec::new(),
+        )
+        .await;
+        // A base is no generation of the task's: the first save over it
+        // walks the whole workspace again.
+        release(quiesced, None).await;
+        let base = base?;
         let base_paths = Restore {
             plane: &self.lessee.plane,
             transfers: &self.lessee.recovery.transfers,
-            permit,
             run: &self.ids.run,
             workspace: scope,
             fence: self.payload.fencing_token,
             task,
-            toolbox,
+            toolbox: &taken.toolbox,
             stop: &self.interrupt,
         }
         .base_paths(&base)
@@ -99,6 +121,7 @@ impl Run<'_> {
             history: None,
             base: Some(base),
             base_paths,
+            saved: None,
         })
     }
 }

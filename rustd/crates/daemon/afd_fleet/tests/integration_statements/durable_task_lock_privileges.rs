@@ -73,7 +73,6 @@ async fn cannot_update(connection: &mut PgConnection) {
 // why_new=table grant probes did not exercise row locks; seam=exported production SQL;
 // no_claim=full run issuance or remote object storage.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn api_parent_locks_preserve_immutability_and_exact_scope() {
     let (lane, db) = migrated().await;
     let scope = seed(&db).await;

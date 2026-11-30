@@ -132,3 +132,40 @@ fn an_event_with_no_rule_reads_only_its_envelope() {
 fn a_body_that_is_not_an_object_refuses_the_read() {
     Delivery::read("ping", b"\"pong\"").expect_err("a delivery is a JSON object");
 }
+
+#[test]
+fn a_finished_result_names_the_head_and_repository_a_task_waits_on() {
+    let run =
+        Delivery::read("workflow_run", RUN_FAILURE_APP.as_bytes()).expect("a delivery GitHub sent");
+    assert_eq!(
+        run.finished_head(),
+        Some("f1d2c3b4a5968778695a4b3c2d1e0f9a8b7c6d5e")
+    );
+    assert_eq!(run.repository_id(), Some(65_432_109));
+
+    let check = |action: &str| {
+        let body = serde_json::json!({
+            "action": action,
+            "check_run": {"head_sha": "a".repeat(40), "conclusion": "failure"},
+            "repository": {"id": 7, "full_name": FIXTURE_REPOSITORY},
+        });
+        Delivery::read("check_run", body.to_string().as_bytes()).expect("a check run reads")
+    };
+    let completed = "a".repeat(40);
+    assert_eq!(check("completed").finished_head(), Some(completed.as_str()));
+    assert_eq!(
+        check("created").finished_head(),
+        None,
+        "a started check waits on"
+    );
+
+    let in_progress =
+        RUN_FAILURE_APP.replace("\"action\": \"completed\"", "\"action\": \"in_progress\"");
+    let running =
+        Delivery::read("workflow_run", in_progress.as_bytes()).expect("a running run reads");
+    assert_eq!(
+        running.finished_head(),
+        None,
+        "a running workflow wakes nothing"
+    );
+}

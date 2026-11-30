@@ -7,7 +7,7 @@ use crate::{
 };
 use af_observability::{FleetOrigin, FleetStep, Telemetry};
 use afd_auth::principal::PersonCredential;
-use afd_http::handler::{Refusal, setup_refusal};
+use afd_http::handler::{Refusal, fleet_refusal};
 use axum::{body::Bytes, extract::State, response::Response};
 use std::sync::Arc;
 
@@ -20,8 +20,8 @@ use std::sync::Arc;
         "It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer ",
         "arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. ",
         "Retry with the same `operation_id` and body to receive the same fleet with ",
-        "`replayed: true`. The same key with another body answers 409 `UZ-SETUP-005`. ",
-        "A key whose fleet was deleted answers 410 `UZ-SETUP-013`.",
+        "`replayed: true`. The same key with another body answers 409 `UZ-FLEET-004`. ",
+        "A key whose fleet was deleted answers 410 `UZ-FLEET-006`.",
         " Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
     ),
     params(afd_http::openapi::path::Workspace),
@@ -29,8 +29,8 @@ use std::sync::Arc;
     responses((status = 201, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "The new fleet and its first turn", headers(("Location" = String), ("ETag" = String))),
         (status = 200, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "A repeat of an earlier create: the same fleet and turn", headers(("Location" = String), ("ETag" = String))),
         (status = 400, description = "Invalid message, key, model or name"),
-        (status = 409, description = "No usable model (`UZ-SETUP-008`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-SETUP-005`)"),
-        (status = 410, description = "The key's fleet was deleted (`UZ-SETUP-013`)"),
+        (status = 409, description = "No usable model (`UZ-FLEET-005`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-FLEET-004`)"),
+        (status = 410, description = "The key's fleet was deleted (`UZ-FLEET-006`)"),
         (status = 413, description = "Body too large"),
         afd_http::openapi::GuardedFailures,
     )
@@ -47,7 +47,7 @@ pub(crate) async fn create<D: TenantPlane>(
         .creations()
         .create(access(&owned, &person), &request, services.now())
         .await
-        .map_err(setup_refusal)?;
+        .map_err(fleet_refusal)?;
     if !created.replayed {
         services.analytics().report(&Telemetry::Fleet {
             actor: Some(person.subject().to_owned()),

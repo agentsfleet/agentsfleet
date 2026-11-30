@@ -14,7 +14,6 @@ const STATUS_RECEIVED_ROW: &str = "received";
 const UNREADABLE_EGRESS: &str = "fixture-unknown-egress";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn should_refuse_an_unreadable_fleet_once_however_often_it_is_assigned() {
     // The first pass ends the event; the second finds the row already ended
     // and must neither reopen it nor answer anything but no work.
@@ -45,7 +44,6 @@ async fn should_refuse_an_unreadable_fleet_once_however_often_it_is_assigned() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_unreadable_redelivery_preserves_an_existing_terminal_ending() {
     let fixtures = Fixtures::create().await;
     let seeded = ready(&fixtures).await;
@@ -98,7 +96,6 @@ async fn an_unreadable_redelivery_preserves_an_existing_terminal_ending() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn should_answer_no_work_when_an_unreadable_fleets_refusal_cannot_be_recorded() {
     let fixtures = Fixtures::create_isolated().await;
     let seeded = ready(&fixtures).await;
@@ -139,7 +136,6 @@ async fn should_answer_no_work_when_an_unreadable_fleets_refusal_cannot_be_recor
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn should_write_no_run_when_another_runner_won_the_assignment_mid_pass() {
     // Every gate admits the run, and by the time the run row is written a
     // second runner holds the thread. The fenced insert writes nothing, and the
@@ -181,7 +177,6 @@ async fn should_write_no_run_when_another_runner_won_the_assignment_mid_pass() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn should_write_no_run_when_the_pass_outlived_its_assignment() {
     // Every gate admits the run and no rival takes the thread, but the assignment's
     // own deadline passed while the gates ran. The issue refuses an assignment past

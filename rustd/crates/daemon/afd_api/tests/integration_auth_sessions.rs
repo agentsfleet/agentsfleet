@@ -7,8 +7,9 @@
 //! remembers nothing cannot be asked it.
 //!
 //! Split from that file rather than sharing it, because the filename is what
-//! declares the tier: this one needs Postgres and is `#[ignore]`d for it, and the
-//! unit lane must be able to run its sibling on a machine with Docker closed.
+//! declares the tier: this one needs Postgres, so it is named `integration_*`,
+//! and the unit lane must be able to run its sibling on a machine with Docker
+//! closed.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -46,7 +47,6 @@ const APPROVE_BODY: &str = r#"{
 const VERIFY_BODY: &str = r#"{"verification_code":"012345"}"#;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn device_sessions_open_approve_verify_replay_and_abort() {
     let database = afd_db::test_util::TestDatabase::shared()
         .open(afd_db::config::DbRole::Api, &[])

@@ -1,8 +1,8 @@
 //! The runner's fleets and events reads page, refuse a bound or cursor they
 //! did not issue, and carry a long answer whole.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -65,7 +65,6 @@ fn assert_whole(pages: &[&Value], event: &Uuid7, answer: &str) {
 /// The fleets list walks in pages of two to the end: four fleets, two pages,
 /// the second with no cursor.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleets_read_walks_its_pages() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -100,7 +99,6 @@ async fn fleets_read_walks_its_pages() {
 /// One fleet's events walk in pages, newest first, and a long answer comes
 /// back whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn events_read_walks_its_pages_and_keeps_answers_whole() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
@@ -134,7 +132,6 @@ async fn events_read_walks_its_pages_and_keeps_answers_whole() {
 /// A page size outside its band, a cursor the daemon never issued and a read
 /// with no fence are each a 400 with the route's sentence.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn fleets_reads_refuse_a_bad_bound_cursor_and_missing_fence() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;

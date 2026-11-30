@@ -77,7 +77,6 @@ async fn spent(case: &Case, task: &str) -> (i64, i32) {
 // production publication verb over live Postgres, the target's stored
 // identifiers raised past `BIGINT`; no_claim=remote preparation.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_publication_that_cannot_be_allocated_writes_nothing() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
@@ -124,7 +123,6 @@ async fn a_publication_that_cannot_be_allocated_writes_nothing() {
 // case; seam=the production publication verb over live Postgres and a scripted
 // GitHub origin whose mutation answers 502; no_claim=later reconciliation.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_publication_whose_mutation_fails_is_uncertain_and_blocks_the_next() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;

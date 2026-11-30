@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use af_core::clock::{FixedClock, SystemClock};
 use af_core::id::Uuid7;
-use af_core::test_util::trace::Capture;
+use af_wire::runner::Kvm;
 use af_wire::runner::{HeartbeatStatus, NetworkPolicy};
-use afr_sandbox::{Engine as _, HostProbe, Kvm, Limits, SandboxRequest};
+use afr_engine::{Engine as _, HostProbe, Limits, ParkMode, SandboxSpec};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -20,38 +20,31 @@ use super::{Assignment, Heartbeat};
 use crate::client::{Call, Verb};
 use crate::error;
 use crate::halt::Halt;
-use crate::holds::{BuiltUnder, HoldKey, Holds, Release};
+use crate::parks::{BuiltUnder, ParkKey, Parks};
 use crate::test_support::{self, Answer, FakeEngine, INTERVAL_MS, drain, json, plane, plane_every};
 
-/// The fleet whose sandbox the runner holds.
+/// The fleet whose sandbox the runner parks.
 pub(super) const FLEET: &str = "01890a5d-ac96-774b-bcce-b302099a80a1";
-/// A fleet consuming the worker reserved for cold work.
-const OTHER_FLEET: &str = "01890a5d-ac96-774b-bcce-b302099a80a2";
 const RUN: &str = "01890a5d-ac96-774b-bcce-b302099a80b1";
-/// A name in `release_holds` that is no fleet id.
-const NOT_AN_ID: &str = "not-a-fleet";
 /// A round long enough that a beat inside it came early.
 pub(super) const TICK_MS: u32 = 3_600_000;
 /// The event every release is logged under.
-pub(super) const RELEASED: &str = "sandbox_hold_released";
+pub(super) const RELEASED: &str = "sandbox_park_released";
 /// The status of a daemon that wants the runner to keep going.
 pub(super) const KEEP_GOING: &str = "ok";
 /// The status of a daemon that wants the runner to stop.
 pub(super) const STOP: &str = "stop";
-/// The beat's field listing the fleets the runner holds.
-pub(super) const HOLDS_FIELD: &str = "holds";
+/// The beat's field listing the fleets the runner parks.
+pub(super) const PARKED_FIELD: &str = "parked";
 
-/// A registry holding nothing, as a runner that has run no run.
-pub(super) fn idle_holds() -> Holds {
-    Holds::start(Arc::new(SystemClock))
+/// A registry parking nothing, as a runner that has run no run.
+pub(super) fn idle_parks() -> Parks {
+    Parks::start(Arc::new(SystemClock))
 }
 
 pub(super) fn probe() -> HostProbe {
     HostProbe {
-        landlock: true,
-        seccomp: true,
         cgroup_controllers: vec!["cpu".to_owned(), "memory".to_owned(), "pids".to_owned()],
-        bubblewrap: true,
         kvm: Kvm::Absent,
         toolbox_filesystem: true,
         workspace_direct_io: None,
@@ -61,15 +54,15 @@ pub(super) fn probe() -> HostProbe {
 
 /// The assignment every answer here carries.
 pub(super) fn policy() -> serde_json::Value {
-    serde_json::json!({ "durable_tasks_enabled": true,"sandbox_tier": "landlock_full", "network_policy": "allow_all",
-        "registry_allowlist": [], "worker_count": 3, "extra_binds": []})
+    serde_json::json!({ "durable_tasks_enabled": true,"sandbox_tier": "firecracker", "network_policy": "allow_all",
+        "registry_allowlist": [], "worker_count": 3})
 }
 
 pub(super) fn reply(status: &str, selftest: bool) -> Answer {
     answer(status, &policy(), selftest, &[])
 }
 
-/// An answer whose `release_holds` names `released`.
+/// An answer whose `release_parked` names `released`.
 pub(super) fn releasing(status: &str, released: &[&str]) -> Answer {
     answer(status, &policy(), false, released)
 }
@@ -84,36 +77,37 @@ pub(super) fn answer(
     json(
         &serde_json::json!({"status": status, "assigned_policy": assigned, "degraded": false,
         "degraded_reason": null, "selftest_requested": selftest,
-        "release_holds": released}),
+        "release_parked": released}),
     )
 }
 
-/// A registry over a stopped clock with room for `workers`, holding a sandbox
+/// A registry over a stopped clock with room for `workers`, parking a sandbox
 /// for [`FLEET`] that `engine` built.
-pub(super) async fn holding(engine: &FakeEngine, workers: usize) -> Holds {
-    let holds = Holds::start(Arc::new(FixedClock::at(jiff::Timestamp::UNIX_EPOCH)));
-    holds.resize(workers);
-    let parked = park(&holds, engine).await;
+pub(super) async fn with_parked(engine: &FakeEngine, workers: usize) -> Parks {
+    let parks = Parks::start(Arc::new(FixedClock::at(jiff::Timestamp::UNIX_EPOCH)));
+    parks.resize(workers);
+    let parked = park(&parks, engine).await;
     assert!(
-        matches!(parked, crate::holds::Parked::Held(_)),
+        matches!(parked, crate::parks::Stowed::Parked(_)),
         "parked: {parked:?}"
     );
-    holds
+    parks
 }
 
-/// Parks a sandbox `engine` builds for [`FLEET`], and answers as `holds` did:
+/// Parks a sandbox `engine` builds for [`FLEET`], and answers as `parks` did:
 /// a sandbox it refuses is still the caller's to end.
-pub(super) async fn park(holds: &Holds, engine: &FakeEngine) -> crate::holds::Parked {
-    let request = SandboxRequest::new(RUN, Limits::default());
-    let key = HoldKey {
+pub(super) async fn park(parks: &Parks, engine: &FakeEngine) -> crate::parks::Stowed {
+    let run = Uuid7::parse(RUN).unwrap();
+    let spec = SandboxSpec::granted_by(engine, &run, Limits::default()).unwrap();
+    let key = ParkKey {
         fleet: Uuid7::parse(FLEET).unwrap(),
         workspace: RUN.to_owned(),
         limits: Limits::default(),
         policy: BuiltUnder::allowing(&[]),
     };
-    let sandbox = engine.prepare(request).await.unwrap();
-    let run = Uuid7::parse(RUN).unwrap();
-    let parked = holds.park(key, run, sandbox);
+    let sandbox = engine.prepare(spec).await.unwrap();
+    let sandbox = sandbox.park(ParkMode::Pause).await.unwrap();
+    let parked = parks.park(key, run, sandbox);
     test_support::bounded("the keeper's answer to a park", parked).await
 }
 
@@ -133,8 +127,14 @@ async fn an_assignment_reaches_the_runs_and_labels_the_self_test_it_asks_for() {
         _later => answer("drain", &serde_json::Value::Null, false, &[]),
     });
     let probe = probe();
-    let held = idle_holds();
-    let mut heartbeat = Heartbeat::new(&plane, &probe, &held, std::path::Path::new("."));
+    let parked = idle_parks();
+    let mut heartbeat = Heartbeat::new(
+        &plane,
+        &probe,
+        test_support::CAPABILITIES,
+        &parked,
+        std::path::Path::new("."),
+    );
 
     let assigned = heartbeat.beat().await.unwrap();
     let unassigned = heartbeat.beat().await;
@@ -154,16 +154,15 @@ async fn an_assignment_reaches_the_runs_and_labels_the_self_test_it_asks_for() {
     assert!(calls.iter().all(|call| {
         sent(call)["capability_report"]["durable_tasks_v1"] == serde_json::Value::Bool(true)
     }));
-    assert!(
-        sent(&calls[0])["capability_report"]["landlock"]
-            .as_bool()
-            .unwrap()
+    assert_eq!(
+        sent(&calls[0])["capability_report"]["engine"],
+        "firecracker"
     );
     assert!(
         sent(&calls[0])["selftest"].is_null(),
         "nothing has asked for a self-test yet"
     );
-    assert_eq!(sent(&calls[1])["selftest"]["sandbox_tier"], "landlock_full");
+    assert_eq!(sent(&calls[1])["selftest"]["sandbox_tier"], "firecracker");
 }
 
 #[test]
@@ -198,10 +197,16 @@ async fn a_failed_beat_retries_and_a_stop_ends_runs_in_flight() {
     let halt = Halt::new(CancellationToken::new());
     let started = tokio::time::Instant::now();
 
-    let held = idle_holds();
-    Heartbeat::new(&plane, &probe, &held, std::path::Path::new("."))
-        .keep_beating(&published, &halt)
-        .await;
+    let parked = idle_parks();
+    Heartbeat::new(
+        &plane,
+        &probe,
+        test_support::CAPABILITIES,
+        &parked,
+        std::path::Path::new("."),
+    )
+    .keep_beating(&published, &halt)
+    .await;
 
     assert_eq!(
         beats.load(Ordering::SeqCst),
@@ -228,105 +233,26 @@ async fn a_refused_token_ends_the_runner_and_a_shutdown_ends_the_beat() {
     let stopped = CancellationToken::new();
     stopped.cancel();
 
-    let held = idle_holds();
-    Heartbeat::new(&plane, &probe, &held, std::path::Path::new("."))
-        .keep_beating(&published, &refused)
-        .await;
-    let held = idle_holds();
-    Heartbeat::new(&plane, &probe, &held, std::path::Path::new("."))
-        .keep_beating(&published, &Halt::new(stopped))
-        .await;
+    let parked = idle_parks();
+    Heartbeat::new(
+        &plane,
+        &probe,
+        test_support::CAPABILITIES,
+        &parked,
+        std::path::Path::new("."),
+    )
+    .keep_beating(&published, &refused)
+    .await;
+    let parked = idle_parks();
+    Heartbeat::new(
+        &plane,
+        &probe,
+        test_support::CAPABILITIES,
+        &parked,
+        std::path::Path::new("."),
+    )
+    .keep_beating(&published, &Halt::new(stopped))
+    .await;
 
     assert!(refused.token_refused() && refused.running().is_cancelled());
-}
-
-/// The daemon names a held fleet inactive: its hold ends as `inactive` and its
-/// sandbox is destroyed. A name that is no fleet id is logged with the code
-/// for an unreadable identifier, and releases nothing.
-#[tokio::test]
-async fn test_a_released_hold_is_destroyed_as_inactive() {
-    let capture = Capture::install();
-    let engine = FakeEngine::default();
-    let holds = holding(&engine, 2).await;
-    let (plane, mut calls) = plane(|_call| releasing(KEEP_GOING, &[FLEET]));
-    let probe = probe();
-
-    Heartbeat::new(&plane, &probe, &holds, std::path::Path::new("."))
-        .beat()
-        .await
-        .unwrap();
-    let left = holds.fleets().await;
-    holds.shutdown().await;
-
-    assert!(left.is_empty(), "{left:?}");
-    assert_eq!(
-        sent(&drain(&mut calls)[0])[HOLDS_FIELD],
-        serde_json::json!([FLEET])
-    );
-    let released = capture.only(RELEASED);
-    assert_eq!(released.field("fleet_id"), Some(FLEET));
-    let inactive = Release::Inactive.outcome().as_str();
-    assert_eq!(released.field("reason"), Some(inactive));
-    assert_eq!(engine.destroyed.load(Ordering::SeqCst), 1);
-}
-
-/// Holds released because the last free worker went to another fleet beat at
-/// once, so the daemon stops routing that fleet here before the tick.
-#[tokio::test(start_paused = true)]
-async fn test_a_saturation_release_beats_at_once() {
-    let engine = FakeEngine::default();
-    let holds = holding(&engine, 2).await;
-    let beats = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&beats);
-    let (plane, mut calls) =
-        plane_every(
-            Duration::from_millis(u64::from(TICK_MS)),
-            move |_call| match counted.fetch_add(1, Ordering::SeqCst) {
-                0 => releasing(KEEP_GOING, &[]),
-                _later => releasing(STOP, &[]),
-            },
-        );
-    let probe = probe();
-    let (published, mut watching) = watch::channel(Assignment::initial());
-    let halt = Halt::new(CancellationToken::new());
-    let started = tokio::time::Instant::now();
-
-    let beating = Heartbeat::new(&plane, &probe, &holds, std::path::Path::new("."))
-        .keep_beating(&published, &halt);
-    let saturating = async {
-        watching.changed().await.unwrap();
-        holds.occupy(crate::holds::Occupant {
-            run: Uuid7::parse(OTHER_FLEET).unwrap(),
-            fleet: Uuid7::parse(OTHER_FLEET).unwrap(),
-        })
-    };
-    let (_beaten, _busy) = tokio::join!(beating, saturating);
-
-    assert_eq!(
-        beats.load(Ordering::SeqCst),
-        3,
-        "the saturation beat, then the last one"
-    );
-    assert!(
-        started.elapsed() < Duration::from_millis(u64::from(TICK_MS)),
-        "the second beat did not wait out the tick"
-    );
-    let calls = drain(&mut calls);
-    assert_eq!(sent(&calls[0])[HOLDS_FIELD], serde_json::json!([FLEET]));
-    assert_eq!(sent(&calls[1])[HOLDS_FIELD], serde_json::json!([]));
-}
-
-#[tokio::test]
-async fn an_invalid_release_identifier_refuses_the_assignment() {
-    let (plane, _calls) = plane(|_| releasing(KEEP_GOING, &[NOT_AN_ID]));
-    let probe = probe();
-    let holds = idle_holds();
-    let mut heartbeat = Heartbeat::new(&plane, &probe, &holds, std::path::Path::new("."));
-    let failure = heartbeat.beat().await.unwrap_err();
-    assert_eq!(
-        failure.code(),
-        af_core::error_code::INTERNAL_OPERATION_FAILED
-    );
-    assert!(!heartbeat.last.takes_work(0));
-    holds.shutdown().await;
 }

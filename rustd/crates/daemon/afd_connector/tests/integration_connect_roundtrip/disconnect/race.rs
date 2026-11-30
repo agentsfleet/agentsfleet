@@ -17,7 +17,6 @@ const QUEUE_DEADLINE: Duration = Duration::from_secs(10);
 const QUEUE_POLL: Duration = Duration::from_millis(20);
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_reconnect_racing_a_disconnect_leaves_both_rows_or_neither() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;

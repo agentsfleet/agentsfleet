@@ -19,7 +19,6 @@ use crate::access_lane::Fixture;
 const NOW: Timestamp = Timestamp::constant(1_767_225_600, 0);
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_email_attempt_is_counted_named_and_recorded_while_latest() {
     let fixture = Fixture::create().await;
     let invite = fixture
@@ -92,7 +91,6 @@ async fn nothing_counts_but_the_pending_invite_of_its_own_account(
 /// failed; a later failed attempt keeps the earlier delivery's instant; an
 /// accepted invite has nothing left to send.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_read_failed_when_attempt_began_and_never_recorded() {
     let fixture = Fixture::create().await;
     let invite = fixture

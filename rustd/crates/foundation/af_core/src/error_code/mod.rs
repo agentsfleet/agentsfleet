@@ -135,8 +135,8 @@ mod durable_task;
 mod fleet;
 mod integration;
 mod invite;
+mod lifecycle;
 mod request;
-mod setup;
 mod web;
 
 pub use self::auth::*;
@@ -144,8 +144,8 @@ pub use self::durable_task::*;
 pub use self::fleet::*;
 pub use self::integration::*;
 pub use self::invite::*;
+pub use self::lifecycle::*;
 pub use self::request::*;
-pub use self::setup::*;
 pub use self::web::*;
 
 /// Every code this crate declares, in declaration order.
@@ -175,6 +175,7 @@ pub const REGISTRY: &[ErrorCode] = &[
     SECRET_NOT_FOUND,
     SECRET_REFERENCED_BY_MODEL_ENTRIES,
     SECRET_NAME_TAKEN,
+    SECRET_NAME_RESERVED,
     WEBHOOK_FLEET_NOT_FOUND,
     WEBHOOK_MALFORMED,
     WEBHOOK_SIGNATURE_INVALID,
@@ -251,6 +252,7 @@ pub const REGISTRY: &[ErrorCode] = &[
     RUN_CHECKPOINT_CONFLICT,
     RUN_CHECKPOINT_UNAVAILABLE,
     RUN_CHECKPOINT_LIMIT,
+    RUN_CHECKPOINT_UNCONFIGURED,
     RUN_FRAME_TOO_LARGE,
     RUNNER_HOST_REGISTERED,
     AGENTSFLEET_CREDENTIAL_MISSING,
@@ -288,6 +290,7 @@ pub const REGISTRY: &[ErrorCode] = &[
     MODELS_SECRET_NOT_FOUND,
     MODELS_DUPLICATE_ENTRY,
     MODELS_ENTRY_NOT_FOUND,
+    MODELS_CURSOR,
     API_BACKPRESSURE,
     SSE_STREAM_CAP,
     CRED_INTEGRATION_NOT_CONNECTED,
@@ -308,13 +311,12 @@ pub const REGISTRY: &[ErrorCode] = &[
     INVITE_CONFLICT,
     MEMBER_LAST_OWNER,
     INVITE_EMAIL_UNAVAILABLE,
-    SETUP_STATE,
-    SETUP_STALE,
-    SETUP_PRECONDITION,
-    SETUP_REPLAY,
-    SETUP_MODEL,
-    SETUP_CURSOR,
-    SETUP_GONE,
+    FLEET_STATE,
+    FLEET_STALE,
+    FLEET_PRECONDITION,
+    FLEET_REPLAY,
+    FLEET_MODEL,
+    FLEET_GONE,
     WEB_NETWORK_RESTRICTED,
     WEB_VENDOR_UNCONFIGURED,
     WEB_VENDORS_COOLING,

@@ -1,7 +1,7 @@
 //! An exhausted pool and an absent datastore, told apart.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing a datastore; `make test-integration-rustd` runs them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::unwrap_used,
@@ -27,7 +27,6 @@ const WARMING_ATTEMPTS: usize = 3;
 /// An exhausted pool and an absent datastore are two different
 /// answers, because they are two different incidents.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_pool_error_classes() {
     // `shared`, not `create`. `TestDatabase::create` makes an empty,
     // UNMIGRATED database and `test_util` reserves it for the suites whose
@@ -116,7 +115,6 @@ async fn test_pool_error_classes() {
 /// A closed pool refuses rather than hanging, which is what makes shutdown
 /// ordering observable instead of a race nobody can see.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_closed_pool_refuses_rather_than_hanging() {
     // `shared`, not `create`: this suite is about a pool's behaviour, which
     // needs a database and not a virgin one, and `CREATE DATABASE` under the
@@ -156,7 +154,6 @@ async fn test_a_closed_pool_refuses_rather_than_hanging() {
 /// So this one asks the pool. `size()` is sqlx's count of connections it has
 /// actually opened, and after `warm` it must have reached the floor.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_the_warm_floor_is_established_not_merely_configured() {
     const FLOOR: &str = "4";
     const CEILING: &str = "8";
@@ -190,7 +187,6 @@ async fn test_the_warm_floor_is_established_not_merely_configured() {
 
 /// A floor of zero asks for nothing and waits for nothing.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_zero_floor_warms_nothing() {
     let database = TestDatabase::shared();
     let db = database
@@ -209,7 +205,6 @@ async fn test_a_zero_floor_warms_nothing() {
 
 /// Held connections, pending requests and cancellation are observations of the real pool.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_pool_snapshot_tracks_use_and_cancelled_waiters() {
     let database = TestDatabase::shared();
     let db = database

@@ -5,7 +5,6 @@ use afd_db::login::{LOCK_TIMEOUT, STATEMENT_TIMEOUT};
 use super::*;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_api_login_runs_under_the_intake_bounds() {
     let lane = TestDatabase::shared();
     let api = lane.open(DbRole::Api, &[]).await;

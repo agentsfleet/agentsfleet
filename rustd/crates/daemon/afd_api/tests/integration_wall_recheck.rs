@@ -43,7 +43,6 @@ async fn rest_of(body: &mut BodyDataStream) -> String {
 /// `access_revoked`: an outage is not a revocation, and the client's
 /// reconnect is authorized at open. The closing is logged once.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_wall_whose_rechecks_go_unanswered_closes_without_access_revoked() {
     let capture = Capture::install();
     let mut wall = Wall::open(Fixture::create().await).await;

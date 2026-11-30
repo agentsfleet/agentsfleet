@@ -1,6 +1,7 @@
 //! Keep the exact uncertain commit until a matching receipt or abandonment settles it.
 
 use super::NativeTurn;
+use crate::recovery::Lineage;
 use crate::{Result, client::TurnCommand, error};
 use af_wire::run::{TurnCheckpointAbandon, TurnCheckpointCommit, TurnCheckpointRef, TurnResume};
 
@@ -8,6 +9,8 @@ use af_wire::run::{TurnCheckpointAbandon, TurnCheckpointCommit, TurnCheckpointRe
 pub(super) struct Publication {
     pub(super) head: Option<TurnResume>,
     pub(super) pending: Option<Pending>,
+    /// The tree `head` resolves to, when this run's own save committed it.
+    pub(super) lineage: Option<Lineage>,
 }
 
 #[derive(Debug)]
@@ -85,10 +88,15 @@ impl NativeTurn<'_> {
             .pending
             .as_ref()
             .ok_or_else(|| error::config("turn publication has no pending commit"))?;
-        let descriptor = self
-            .plane
-            .turn_checkpoint(self.run, &pending.request)
-            .await?;
+        let descriptor = if self.once {
+            self.plane
+                .turn_checkpoint_once(self.run, &pending.request)
+                .await?
+        } else {
+            self.plane
+                .turn_checkpoint(self.run, &pending.request)
+                .await?
+        };
         if *descriptor != pending.expected {
             return Err(error::config(
                 "turn commit changed the captured generation or root",

@@ -59,7 +59,6 @@ async fn stamps(lane: &Lane, id: &Uuid7) -> Fallible<Stamps> {
 /// The event id a turn answers with is its row's `UUIDv7`, and a retry
 /// under the same key answers the same one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_admitted_event_is_named_by_its_row_id() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -85,7 +84,6 @@ async fn an_admitted_event_is_named_by_its_row_id() -> Fallible {
 /// Every instant on the row is the database's: one `now()` for both, and the
 /// one the producer was answered with.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_database_stamps_every_instant_on_the_row() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -106,7 +104,6 @@ async fn the_database_stamps_every_instant_on_the_row() -> Fallible {
 /// microsecond, and still sort in the order they were inserted: inside one
 /// instant, `sequence` decides.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn two_turns_in_one_instant_order_by_their_sequence() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;

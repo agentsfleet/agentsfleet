@@ -21,7 +21,6 @@ const SUBJECT_CEILING: &str = "user_live_fleet_schedules_ceiling";
 /// second create over HTTP collides on the upstream key long before it could
 /// reach the thirty-third, which is the duplicate case, not this one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_fleet_already_holding_the_ceiling_refuses_one_more() {
     let fixture = Fixture::create(SUBJECT_CEILING).await;
     fixture.seed().await;

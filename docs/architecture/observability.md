@@ -28,8 +28,6 @@ executable: false
 | Runner collector | its own, on the bare-metal host | `deploy/baremetal/otelcol-runner.{yml,nft,service}` |
 | Pull endpoint | none; the daemon pushes and nothing scrapes it | `agentsfleetd`'s `preflight/otlp` module |
 | Loss policy | a full queue drops, never blocks a request; one export attempt | `af_otlp`'s pipelines module |
-| Runner span budget | 256 per run, 128 per second, the run's root always kept | `afr_telemetry`'s `budget` module |
-| Per-runner series | 4,096 `runner_id` slots; counters overflow to `_other` | `af_observability` |
 | Tenant identity on metrics | never | exact cost is a Postgres query |
 
 ```text
@@ -76,7 +74,9 @@ A runner holds no telemetry credential at all.
 
 `census.tsv` declares each daemon family once: wire name, kind, number type, unit, temporality, labels, histogram bounds, series ceiling and operator guidance.
 The registry is built from that file, and `test_metric_family_registry_parity` grades the two against each other both ways.
-`every_census_family_has_a_producer` fails a family nothing produces, so this page lists no families.
+`every_census_family_has_a_producer` fails a family nothing produces.
+
+This page lists no census family. It covers only the per-runner and cost families, whose naming or replica behavior needs explaining.
 
 Producer code names a family through a `Declared<Kind>` constant and claims its instrument from `Instruments` in `af_observability`.
 A claim whose kind or number type disagrees with the census is refused at boot.
@@ -88,17 +88,14 @@ Grafana dashboards and alerts live in `playbooks/operations/observability/assets
 
 ### Labels
 
-Every label value comes from a closed enum in `af_observability`'s label registry, except two open ones.
+Every label value comes from a closed enum in `af_observability`'s label registry, except the open ones below.
+The closed sets, such as `agentsfleet.execution.posture`, `gen_ai.token.type` and the library read's `surface` and `stage`, are fixed at build time.
 
 | Label | Allowed values | At the limit |
 |---|---|---|
 | `runner_id` | at most 4,096 exact values | counters merge into `_other`; gauges drop |
 | `gen_ai.request.model` | the run's catalogue model | past the SDK's 2,000 series per stream, new values fold into `otel.metric.overflow` |
 | `gen_ai.provider.name` | canonical names plus the compiled catalogue's public providers | a private name omits the attribute and counts `agentsfleet_otel_attribute_omitted_total` |
-| `agentsfleet.execution.posture` | `platform`, `self_managed` | closed |
-| `gen_ai.token.type` | `input`, `output` | closed |
-| library `surface` | `tenant_models`, `global_models` | closed |
-| library `stage` | `sql`, `serialize` | closed |
 
 Workspace and tenant identity never reach a metric, because a per-process guard cannot cap series across replicas and restarts.
 Exact per-workspace or per-model cost is a query against `billing.usage_lines`.
@@ -110,12 +107,12 @@ The daemon keeps four per-runner families in a fixed 4,096-slot table keyed by `
 Recording takes a read lock over atomic counters, and the export reads only that memory, never Postgres.
 A daemon restart zeroes the table; counter-reset handling absorbs it, and gauges recover within one heartbeat.
 
-| Family | Meaning | Across N daemon replicas |
-|---|---|---|
-| `agentsfleet_runner_runs_total` | runs by `outcome`: `acquired`, `succeeded`, `failed`, `expired` | `sum by (runner_id)`, exact |
-| `agentsfleet_runner_failures_total` | failures by `reason` | `sum by (runner_id)`, exact |
-| `agentsfleet_runner_last_seen_seconds` | the last time a replica saw the runner | `min by (runner_id)`, exact |
-| `agentsfleet_runner_active_runs` | runs held now | `sum by (runner_id)`, approximate |
+| Family | Across N daemon replicas |
+|---|---|
+| `agentsfleet_runner_runs_total` | `sum by (runner_id)`, exact |
+| `agentsfleet_runner_failures_total` | `sum by (runner_id)`, exact |
+| `agentsfleet_runner_last_seen_seconds` | `min by (runner_id)`, exact |
+| `agentsfleet_runner_active_runs` | `sum by (runner_id)`, approximate |
 
 A runner's verbs spread across replicas, so each replica exports only its slice.
 `active_runs` is approximate because a run's grant and release can land on different replicas.
@@ -142,24 +139,18 @@ The runner exports four span kinds: `runner.run`, `invoke_agent`, `chat` and `ex
 Each run is its own root trace, and `runner.run` gains each reached segment as `agentsfleet.runner.<segment>_ms`.
 A tool span names its tool from the published catalog, or `_other`, so a tool name the model invented never leaves the host.
 
-The runner keeps at most 256 spans per run and 128 per second, and a run's root span is always kept.
+The runner keeps at most 256 spans per run and 128 per second. A run's root span is always kept (`afr_telemetry`'s `budget` module).
 A span under a dropped span is dropped too, and each one counts in `agentsfleet_runner_spans_suppressed_total`.
 
 ### The chat path's signals
 
-| Step | Logs | Metrics | Trace |
-|---|---|---|---|
-| Message written | `fleet_steer_failed` on refusal | `agentsfleet_turns_total{outcome}`; `agentsfleet_steer_dispositions_total{outcome}` | `fleet.steer` |
-| Wake ring | `turn_wake_ring_failed` | `agentsfleet_fleet_ready_wake_failures_total{kind}` | none |
-| Run issued | `runner_run_issued` with `queue_wait_ms` | `delivery_stage{event_to_assign}` | `fleet.assign` |
-| Message folded into a live run | `folds_assigned`, `folds_settled` | `agentsfleet_run_folds_total{outcome}` | none |
-| Run | `run_completed` or `run_failed` with every segment | runner families | `runner.run` |
-| First chunk | none | `delivery_stage{assign_to_first_chunk, event_to_first_chunk, run_to_first_chunk}` | none |
-| Report settled | `report_settled`, `completion_published`, `memory_capture_failed` | `delivery_stage{assign_to_report, report_to_complete, event_to_complete}` | `fleet.report`, `fleet.delivery` |
-| Runner cordoned or lifted | `runner_cordoned`, `runner_cordon_lifted` | `agentsfleet_runner_cordon_changes_total{change}` | none |
-| Trigger added or removed | `trigger_changed` with `fleet_id`, `kind` and `by` | none | the request span |
+A chat message leaves its metrics in `census.tsv` and its spans in [Traces](#traces). The log events name each step: `fleet_steer_failed`, `turn_wake_ring_failed`, `runner_run_issued` with `queue_wait_ms`, `folds_assigned` and `folds_settled`.
 
-`delivery_stage` is `agentsfleet_fleet_delivery_stage_seconds` (`af_observability`'s `metrics::label::fleet`).
+A run then logs `run_completed` or `run_failed` with every segment. The report logs `report_settled`, `completion_published` and `memory_capture_failed`, and a cordon logs `runner_cordoned` and `runner_cordon_lifted`.
+
+`agentsfleet_fleet_delivery_stage_seconds` is the `delivery_stage` family, and its stage labels are in `af_observability`'s `metrics::label::fleet`.
+
+A trigger added or removed logs `trigger_changed` with `fleet_id`, `kind` and `by`. It records no metric, and its only span is the request span.
 
 Inside a run, each model turn logs `model_turn_started`, `model_turn_first_text`, then `model_turn_completed` or `model_turn_failed`, with no content (`af_providers/src/turn/observer/`).
 A durable task logs `dt_transition` on each status change, `dt_decision_recorded` and `dt_decision_funding_refused` for decision calls, and `dt_effect_uncertain` when a write's outcome is unknown.
@@ -172,11 +163,11 @@ The report path records four cost samples per run, after the money transaction c
 They are the invocation's duration, input tokens, output tokens and cache-read tokens (`af_observability`'s `producers::cost::invocation`).
 An exporter fault can therefore never block or fail a debit.
 
-| Family | Unit |
-|---|---|
-| `gen_ai.invoke_agent.duration` | seconds of runner wall time |
-| `agentsfleet.invoke_agent.token.usage` | tokens per invocation, by `gen_ai.token.type` |
-| `agentsfleet.invoke_agent.cache_read.token.usage` | cache-read tokens, a subset of input |
+The three families are `gen_ai.invoke_agent.duration`, in seconds of runner wall time, and `agentsfleet.invoke_agent.token.usage`, in tokens per invocation by `gen_ai.token.type`.
+The third, `agentsfleet.invoke_agent.cache_read.token.usage`, counts cache-read tokens, a subset of input.
+
+A `ReportRequest` counts tokens cumulatively over a whole agent run, not one provider call.
+The token families therefore carry our `agentsfleet.` names, and only the duration wears the standard's own.
 
 ### The runner's own telemetry
 

@@ -118,7 +118,6 @@ impl Private {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_accepted_steer_costs_its_turn_and_one_read() -> Outcome {
     let private = Private::open().await?;
     private.send(None).await?;
@@ -140,7 +139,6 @@ async fn an_accepted_steer_costs_its_turn_and_one_read() -> Outcome {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_repeat_costs_the_same_and_writes_nothing() -> Outcome {
     let private = Private::open().await?;
     let first = private.send(Some(OPERATION)).await?;

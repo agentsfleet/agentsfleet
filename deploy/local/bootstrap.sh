@@ -87,10 +87,10 @@ acceptance_ci_checkpoint_cleanup() (
   dev_stop || return 1
   dev_compose exec -T postgres psql -XqAt -v ON_ERROR_STOP=1 -U agentsfleet -d "$DEV_DB" -c "
     SELECT coalesce(json_agg(objects), '[]'::json) FROM (
-      SELECT workspace_id, checkpoint_identity_key_id AS identity_id, id AS object_id, bucket_reference
+      SELECT workspace_id, id AS object_id, bucket_reference
       FROM runner.checkpoint_objects
       UNION
-      SELECT workspace_id, checkpoint_identity_key_id, checkpoint_object_id, bucket_reference
+      SELECT workspace_id, checkpoint_object_id, bucket_reference
       FROM runner.checkpoint_purges WHERE completed_at IS NULL
     ) AS objects" | bun deploy/local/ci-checkpoints.ts
 )

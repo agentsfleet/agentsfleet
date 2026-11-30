@@ -17,6 +17,11 @@
 # refuses every run, so a deploy that lacks one stops before it writes
 # anything to the host, as does every other refusal (see main).
 #
+# The guest set travels in the toolbox directory and lands where the
+# Firecracker engine boots from (toolbox.sh): the monitor, its jailer, the
+# guest kernel and the initramfs built around this release's runner. A deploy
+# whose guest set is incomplete, or differs from its record, stops the same way.
+#
 # At most one deploy runs per host: main() takes a non-blocking flock and exits
 # non-zero when another deploy already holds it. Sourcing this file runs no deploy
 # — deploy_test.sh relies on that to exercise the functions directly.
@@ -44,10 +49,10 @@ fi
 readonly REPO="agentsfleet/agentsfleet"
 # The host's paths and the unit's name (layout.sh, which the runner playbook
 # reads too), the log line, what a toolbox set is and how it is staged
-# (toolbox.sh, which the playbook reads too), and restarting and
+# (toolbox.sh, which the playbook reads too), and stopping, restarting and
 # health-checking the unit
-# (`restart_services`, `verify_healthy`), beside this file on the host as in
-# the repository.
+# (`drain_runner`, `restart_services`, `verify_healthy`), beside this file on
+# the host as in the repository.
 # shellcheck source=./layout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/layout.sh"
 # shellcheck source=./log.sh
@@ -248,6 +253,8 @@ check_deploy_inputs() {
   [[ -f "$binary" ]] || die "runner binary not found: $binary"
   toolbox_set_files "$toolbox_dir" >/dev/null \
     || die "the toolbox under $toolbox_dir is not one complete set"
+  guest_set_files "$toolbox_dir" >/dev/null \
+    || die "the guest set under $toolbox_dir is not complete; no microVM would boot"
   check_env_file "$env_file"
   [[ -s "${4:-$HOST_STREAM_CA_FILE}" ]] || die "missing runner stream public CA certificate"
   [[ -s "$(dirname "${BASH_SOURCE[0]}")/agentsfleet-runner.toml" ]] || die "missing runner TOML profile"
@@ -263,6 +270,30 @@ stage_toolbox() {
   log "Staged toolbox → ${incoming}"
 }
 
+# Bubblewrap was the runner's sandbox before it became Firecracker-only, and
+# hosts provisioned then still carry the package. Runs after every check that
+# can refuse this deploy, so a refused deploy leaves the host as it was. The
+# status string is matched whole: `deinstall ok installed` is a package marked
+# for removal, which this does not purge twice.
+remove_bubblewrap() {
+  local status
+  status=$(dpkg-query -W -f='${Status}' bubblewrap 2>/dev/null || true)
+  [[ "$status" == "install ok installed" ]] || return 0
+  log "Removing bubblewrap: the runner is Firecracker-only."
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y bubblewrap \
+    || die "could not purge the bubblewrap package"
+}
+
+# Installs the guest set under `src` where the Firecracker engine boots each
+# microVM from: the monitor and jailer, the guest kernel, and the initramfs
+# built around this release's guest agent, agentsfleet-guest.
+stage_guest() {
+  local src="$1"
+  install_guest "$src" \
+    || die "could not install the guest set under $src"
+  log "Installed guest set → ${GUEST_PROGRAM_DIR_DEFAULT}, ${GUEST_IMAGE_DIR_DEFAULT}"
+}
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -271,6 +302,7 @@ main() {
     echo "  version:     GitHub release tag (e.g. v0.1.0) or dev SHA (e.g. dev-abc1234)"
     echo "  binary-path: local path to the pre-staged binary; with it, toolbox-dir is required"
     echo "  toolbox-dir: local directory holding toolbox-<sha256>.{erofs,json,json.sig}"
+    echo "               and the guest set: firecracker, jailer, vmlinux, guest.cpio, guest.json"
     echo "  Both omitted: the release's offline bundle is downloaded from GitHub Releases."
     exit 1
   fi
@@ -301,11 +333,19 @@ main() {
   fi
 
   check_deploy_inputs "$binary" "$toolbox_dir"
+  remove_bubblewrap
   install_binary "$binary"
   stage_toolbox "$toolbox_dir"
+  # The engine copies the kernel and initramfs out of the guest set's directory
+  # at every boot, and hashes the initramfs once per process for the digest its
+  # checkpoints record. A guest set replaced under a serving runner would boot
+  # this release's guest agent under the previous release's runner, recorded
+  # under the previous initramfs's digest, so the runner stops first.
+  drain_runner "$SERVICE_NAME" "$DRAIN_TIMEOUT_SECONDS"
+  stage_guest "$toolbox_dir"
   sync_systemd_unit
   sync_env
-  restart_services "$SERVICE_NAME" "$DRAIN_TIMEOUT_SECONDS"
+  restart_services "$SERVICE_NAME"
 
   if verify_healthy "$SERVICE_NAME" "$HEALTH_ATTEMPTS" "$HEALTH_DELAY_SECONDS" "$HEALTH_STABLE_SECONDS"; then
     log "Deploy complete: ${BINARY_NAME} ${VERSION}"

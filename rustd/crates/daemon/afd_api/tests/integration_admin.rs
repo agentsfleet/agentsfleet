@@ -18,6 +18,8 @@ const MODEL_UPDATE: &str = r#"{"metadata":{"display_name":"Fixture model","conte
 #[path = "integration_admin/fixture.rs"]
 mod fixture;
 use fixture::Fixture;
+#[path = "integration_admin/checkpoint_key.rs"]
+mod checkpoint_key;
 #[path = "integration_admin/decision_models.rs"]
 mod decision_models;
 #[path = "integration_admin/model_pages.rs"]
@@ -25,7 +27,6 @@ mod model_pages;
 #[path = "integration_admin/model_refusals.rs"]
 mod model_refusals;
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn platform_models_and_keys_complete_real_http_lifecycles() {
     let fixture = Fixture::create().await;
     let result = AssertUnwindSafe(exercise_admin(&fixture))

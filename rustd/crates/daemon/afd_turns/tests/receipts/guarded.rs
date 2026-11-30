@@ -36,7 +36,6 @@ async fn rows(lane: &Lane) -> Fallible<i64> {
 /// A guard that fails answers `Unheld` and writes no row;
 /// one that holds writes the row a runnable turn writes.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn guarded_turn_writes_nothing_when_the_guard_fails() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -76,7 +75,6 @@ async fn guarded_turn_writes_nothing_when_the_guard_fails() -> Fallible {
 /// deployment ceiling refuses through the same verdict, which its unit tests
 /// cover; this proves the guarded path leaves nothing behind when it refuses.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn guarded_turn_writes_nothing_when_the_fleet_is_not_runnable() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -90,7 +88,7 @@ async fn guarded_turn_writes_nothing_when_the_fleet_is_not_runnable() -> Fallibl
         .ok_or("an archived fleet takes no runnable send")?;
     assert_eq!(
         refused.not_runnable(),
-        Some(afd_fleet_lifecycle::FleetStatus::Archived)
+        Some(afd_state::FleetStatus::Archived)
     );
     assert_eq!(rows(&lane).await?, before, "a refusal writes no row");
     lane.cleanup().await;

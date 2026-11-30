@@ -1,9 +1,9 @@
 //! What a model's saved facts let it do: run a fleet.
 //!
-//! The workspace's model catalogue reads this to mark the choices a fleet can
-//! run on. The provider rules behind it are in `af_providers::settings`; this
-//! is the one place the daemon's fleet path reaches them, so `afd_setup` names
-//! no provider crate.
+//! The workspace's model catalogue ([`crate::catalogue`]) reads this to mark
+//! the choices a fleet can run on. The provider rules behind it are in
+//! `af_providers::settings`; this is the one place the daemon's fleet path
+//! reaches them, so the fleet lifecycle names no provider crate.
 
 use af_wire::inference::ModelInference;
 

@@ -7,23 +7,17 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::label::http::{DiscardReason, Signal};
 use af_observability::metrics::registry::Policy;
-use opentelemetry::metrics::MeterProvider as _;
-use opentelemetry_sdk::error::OTelSdkResult;
-use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
-use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
-use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider, Temporality};
 
 use super::{
     ACTIVITY_FRAMES_DROPPED, DECISION_DURATION, DECISION_EVALUATIONS, Families,
     MEMORY_PUSH_FAILURES, OTLP_ENTRIES_DISCARDED, PROVIDER_RETRIES, PROVIDER_TURN_DURATION,
-    SANDBOX_BUILDS, SANDBOX_HOLDS, SANDBOX_RELEASE_DURATION, SANDBOX_START_DURATION,
-    SANDBOX_WAIT_DURATION, SPANS_SUPPRESSED, TOOL_CALL_DURATION, TOOL_OUT_OF_MEMORY, registry,
+    SANDBOX_BUILDS, SANDBOX_PARKS, SANDBOX_PIDS_LIMIT_HITS, SANDBOX_RELEASE_DURATION,
+    SANDBOX_START_DURATION, SANDBOX_WAIT_DURATION, SPANS_SUPPRESSED, TOOL_CALL_DURATION,
+    TOOL_OUT_OF_MEMORY, registry,
 };
 use af_observability::metrics::label::models::CallOutcome;
 use af_providers::observe::Observer;
@@ -32,86 +26,12 @@ use af_providers::observe::labels::{
 };
 
 use crate::labels::{
-    FrameDrop, PushFailure, SandboxBuild, SandboxHold, SandboxRelease, SandboxStart, SandboxWait,
+    FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait,
     Tool, ToolOutcome, TurnOutcome,
 };
 use crate::record::Recorder;
 
-/// The instrumentation scope this suite records under.
-const SCOPE: &str = "a-test";
-
-/// One family as an export carried it, with its actual attribute pairs.
-type Attributes = BTreeSet<(String, String)>;
-type Exported = (String, Attributes);
-
-/// An exporter that hands back every family an export carried, with the label
-/// attributes its producer actually wrote.
-#[derive(Debug)]
-struct Names(Sender<Exported>);
-
-impl PushMetricExporter for Names {
-    fn export(&self, metrics: &ResourceMetrics) -> impl Future<Output = OTelSdkResult> + Send {
-        for scope in metrics.scope_metrics() {
-            for metric in scope.metrics() {
-                let _unread = self
-                    .0
-                    .send((metric.name().to_owned(), attributes_of(metric)));
-            }
-        }
-        std::future::ready(Ok(()))
-    }
-
-    fn force_flush(&self) -> OTelSdkResult {
-        Ok(())
-    }
-
-    fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
-        Ok(())
-    }
-
-    fn temporality(&self) -> Temporality {
-        Temporality::Cumulative
-    }
-}
-
-/// The label attributes `metric`'s data points carry. The runner's families are
-/// `f64` histograms and `u64` counters; any other shape carries none here.
-fn attributes_of(metric: &Metric) -> Attributes {
-    let keys: Vec<(String, String)> = match metric.data() {
-        AggregatedMetrics::F64(MetricData::Histogram(histogram)) => histogram
-            .data_points()
-            .flat_map(|point| {
-                point
-                    .attributes()
-                    .map(|pair| (pair.key.to_string(), pair.value.to_string()))
-            })
-            .collect(),
-        AggregatedMetrics::U64(MetricData::Sum(sum)) => sum
-            .data_points()
-            .flat_map(|point| {
-                point
-                    .attributes()
-                    .map(|pair| (pair.key.to_string(), pair.value.to_string()))
-            })
-            .collect(),
-        _other_shape => Vec::new(),
-    };
-    keys.into_iter().collect()
-}
-
-/// An instrument set over the runner census, and the provider it records on.
-fn instruments() -> (Instruments, SdkMeterProvider, Receiver<Exported>) {
-    let (sent, received) = mpsc::channel();
-    let provider = SdkMeterProvider::builder()
-        .with_reader(PeriodicReader::builder(Names(sent)).build())
-        .build();
-    let instruments = Instruments::new(
-        registry().expect("the runner census reads"),
-        provider.meter(SCOPE),
-        provider.meter(SCOPE),
-    );
-    (instruments, provider, received)
-}
+use super::harness::{Attributes, instruments};
 
 /// Every runner census family has a producer, and every producer a row.
 ///
@@ -133,7 +53,7 @@ fn test_every_runner_census_family_has_a_producer() {
 }
 
 /// Each family, and how many series its closed sets can produce.
-fn label_products() -> [(&'static str, usize); 16] {
+fn label_products() -> [(&'static str, usize); 17] {
     [
         (
             DECISION_EVALUATIONS.wire_name(),
@@ -169,7 +89,8 @@ fn label_products() -> [(&'static str, usize); 16] {
             Tool::COUNT * ToolOutcome::ALL.len(),
         ),
         (TOOL_OUT_OF_MEMORY.wire_name(), 1),
-        (SANDBOX_HOLDS.wire_name(), SandboxHold::ALL.len()),
+        (SANDBOX_PIDS_LIMIT_HITS.wire_name(), 1),
+        (SANDBOX_PARKS.wire_name(), SandboxPark::ALL.len()),
         (SPANS_SUPPRESSED.wire_name(), 1),
         (
             OTLP_ENTRIES_DISCARDED.wire_name(),
@@ -282,7 +203,8 @@ fn record_every_family(families: &Families) {
     families.push_failed(PushFailure::Upstream);
     families.tool_call(Tool::of("file_read"), ToolOutcome::Succeeded, elapsed);
     families.out_of_memory();
-    families.sandbox_hold(SandboxHold::Parked);
+    families.pids_limit_hit();
+    families.sandbox_park(SandboxPark::Parked);
     families.spans_suppressed(2);
     families.export_discarded(Signal::Traces, DiscardReason::ExportRejected, 4);
 }

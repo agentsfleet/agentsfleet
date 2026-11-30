@@ -11,8 +11,8 @@ use af_crypto::entropy::Entropy;
 use af_wire::runner::NetworkPolicy;
 use af_wire::trigger_verb::TriggerKind;
 use afd_db::test_util::{FleetSeed, GrantSeed};
+use afd_ingress::trigger::NewTrigger;
 use afd_runner::Runners;
-use afd_setup::trigger::NewTrigger;
 use afd_state::sql::FLEET_STATUS_ACTIVE;
 use agentsfleetd::serve::Booted;
 use jiff::Timestamp;
@@ -237,7 +237,7 @@ async fn subscribe(
     channel: &str,
 ) {
     let id = unique_ids().0;
-    afd_setup::trigger::insert(
+    afd_ingress::trigger::insert(
         connection,
         NewTrigger {
             id: &id,
@@ -259,9 +259,8 @@ async fn subscribe(
 }
 
 /// Enrols a runner labelled with every tag the installed fleet's row requires —
-/// a fleet is placed only on a runner carrying its `required_tags` — and with
-/// no egress control, since this runner reports none and the daemon withholds
-/// runs from a host that cannot enforce what its policy demands. Then points
+/// a fleet is placed only on a runner carrying its `required_tags` — with no
+/// egress control. Then points
 /// the fleet's affinity at it, so a ready mark another suite left behind cannot
 /// take its place.
 pub(super) async fn enrol(booted: &Booted, fleet: &Uuid7, now: Timestamp) -> (Uuid7, String) {

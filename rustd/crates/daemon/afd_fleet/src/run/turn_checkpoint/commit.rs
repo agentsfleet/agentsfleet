@@ -1,10 +1,11 @@
-//! Encrypted root, exact folded prefix and the event head publish atomically.
+//! Accepted uploads, encrypted root, exact folded prefix and the event head
+//! publish atomically.
 
 use af_core::id::Uuid7;
-use af_crypto::envelope::Envelope;
 use af_wire::protocol::MESSAGE_BYTES_MAX;
 use af_wire::run::{
-    FoldRef, TurnCheckpointRef, TurnCheckpointResponse, TurnCheckpointSaved, TurnPrivateRoot,
+    CheckpointOperationId, FoldRef, TurnCheckpointRef, TurnCheckpointResponse, TurnCheckpointSaved,
+    TurnPrivateRoot,
 };
 
 use super::{
@@ -14,7 +15,12 @@ use super::{
     row::Plan,
     transaction,
 };
-use crate::{Result, error::query, run::Runs};
+use crate::{
+    Result,
+    durable_task::checkpoint,
+    error::query,
+    run::{Runs, save_ceilings},
+};
 
 // Correlation IDs, tagged answer and run metadata have a fixed bounded envelope.
 const READ_ENVELOPE_BYTES: usize = 2048;
@@ -41,35 +47,64 @@ pub(super) async fn publish(
     }
     let saved = Plan::load(&mut owner, &plan.id).await?;
     let response = TurnCheckpointResponse::Committed(Box::new(saved.descriptor(&owner)?));
+    let resumption = save_ceilings::Saver {
+        workspace: &owner.current.workspace_id,
+        fleet: &owner.current.fleet_id,
+        scope: afd_api_wire::activity::SaveScope::Turn,
+        task: None,
+    };
+    let told = resumption.resumed(&mut owner.tx).await?;
     owner.commit().await?;
     transaction::recycle(connection);
+    told.announce_on(&runs.streams()).await;
     Ok(response)
 }
 
-async fn manifest(owner: &mut TurnRunGuard<'_>, plan: &Plan, digest: &str) -> Result<()> {
+async fn manifest(owner: &mut TurnRunGuard<'_>, plan: &Plan, body: &Publication<'_>) -> Result<()> {
     if plan.has_workspace {
-        return super::manifest::validate(owner, plan, digest).await;
+        accept(owner, plan, body.uploaded).await?;
+        return super::manifest::validate(owner, plan, body.manifest).await;
     }
+    let digest = body.manifest;
     let empty = af_crypto::checkpoint_digest::manifest_root(std::iter::empty::<(&str, &str)>());
-    if !plan.page_ids.is_empty() || digest != empty {
+    if !plan.page_ids.is_empty() || digest != empty || !body.uploaded.is_empty() {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
     Ok(())
 }
 
-fn readable(
-    owner: &TurnRunGuard<'_>,
+/// Records the uploads the runner saw accepted, under the workspace's storage
+/// lock, before the manifest proves every object it names verified.
+async fn accept(
+    owner: &mut TurnRunGuard<'_>,
+    plan: &Plan,
+    uploaded: &[CheckpointOperationId],
+) -> Result<()> {
+    let uploaded = super::objects::ids(uploaded)?;
+    let workspace = owner.current.workspace_id.clone();
+    checkpoint::lock_storage(&mut owner.tx, &workspace).await?;
+    checkpoint::accept(
+        &mut owner.tx,
+        &workspace,
+        (&plan.id, &plan.owner_run_id, plan.owner_fence),
+        &uploaded,
+    )
+    .await
+}
+
+async fn readable(
+    owner: &mut TurnRunGuard<'_>,
     plan: &Plan,
     pin: &pins::Pin,
     root: &TurnPrivateRoot,
-    manifest: &str,
-    folds: &[FoldRef],
+    (manifest, folds): (&str, &[FoldRef]),
 ) -> Result<()> {
+    let chain = super::restore::chain(owner, plan).await?;
     let descriptor = af_wire::run::TurnResume {
-        checkpoint_id: af_wire::run::CheckpointOperationId(plan.id.as_str().to_owned()),
+        checkpoint_id: CheckpointOperationId(plan.id.as_str().to_owned()),
         generation: plan.generation,
         format_version: plan.format_version,
-        scope: plan.scope(owner),
+        scope: plan.scope(owner)?,
         manifest_root: manifest.to_owned(),
         history_digest: plan
             .history_digest
@@ -82,8 +117,9 @@ fn readable(
         page_ids: plan
             .page_ids
             .iter()
-            .map(|id| af_wire::run::CheckpointOperationId(id.as_str().to_owned()))
+            .map(|id| CheckpointOperationId(id.as_str().to_owned()))
             .collect(),
+        chain,
         root: root.clone(),
         folds: folds.to_vec(),
     }));
@@ -96,7 +132,7 @@ fn readable(
 async fn write(
     owner: &mut TurnRunGuard<'_>,
     id: &Uuid7,
-    sealed: &Envelope,
+    sealed: &root::Sealed,
     manifest: &str,
     covered: (&[Uuid7], &[FoldRef]),
 ) -> Result<()> {
@@ -108,13 +144,8 @@ async fn write(
         .bind(manifest)
         .bind(covered.0)
         .bind(sequences)
-        .bind(sealed.wrapped_dek())
-        .bind(sealed.dek_nonce().as_slice())
-        .bind(sealed.dek_tag().as_slice())
-        .bind(sealed.payload_nonce().as_slice())
-        .bind(sealed.payload_ciphertext())
-        .bind(sealed.payload_tag().as_slice())
-        .bind(sealed.kek_version())
+        .bind(sealed.nonce.as_slice())
+        .bind(&sealed.bytes)
         .execute(&mut *owner.tx)
         .await
         .map_err(query("seal complete private turn root and folded prefix"))?;
@@ -140,6 +171,7 @@ pub(super) struct Publication<'a> {
     pub root: &'a TurnPrivateRoot,
     pub manifest: &'a str,
     pub folds: &'a [FoldRef],
+    pub uploaded: &'a [CheckpointOperationId],
 }
 
 fn validate(
@@ -155,7 +187,7 @@ fn validate(
     {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    let scope = plan.scope(owner);
+    let scope = plan.scope(owner)?;
     root::validate(
         bytes,
         &scope,
@@ -182,12 +214,12 @@ async fn pending(
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
     custody(owner, plan, pin).await?;
-    manifest(owner, plan, body.manifest).await?;
+    manifest(owner, plan, body).await?;
     let writer = owner.current.id.clone();
     let fence = owner.current.fence;
     let ids = folds::validate(owner, body.folds, Some((&writer, fence))).await?;
-    let sealed = root::seal(store, owner, plan, body.root)?;
-    readable(owner, plan, pin, body.root, body.manifest, body.folds)?;
+    let sealed = root::seal(store, owner, plan, body.root).await?;
+    readable(owner, plan, pin, body.root, (body.manifest, body.folds)).await?;
     custody(owner, plan, pin).await?;
     write(owner, &plan.id, &sealed, body.manifest, (&ids, body.folds)).await?;
     swap(owner, plan).await?;

@@ -1,5 +1,7 @@
-# The URL is derived without starting infrastructure or reading credentials.
-LOCAL_DAEMON_URL := $(shell bash scripts/local-dev.sh url)
+# The URL is derived without starting infrastructure or reading credentials. It
+# is deferred (`=`) because only `bench-http` reads it, and the other targets
+# should not pay a shell for it.
+LOCAL_DAEMON_URL = $(shell bash scripts/local-dev.sh url)
 
 .PHONY: up down status _ensure-local-daemon seed-models
 

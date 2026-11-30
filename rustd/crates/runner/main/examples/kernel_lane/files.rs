@@ -1,16 +1,16 @@
-//! The file tools in a real sandbox: each works `/workspace` through the
-//! executor bubblewrap serves, what it writes is the sandbox user's, and a
-//! link out of the workspace is refused by the executor's handle inside it.
+//! The file tools in a real microVM: each works `/workspace` through the
+//! guest's agent, what it writes is the sandbox user's, and a link out of
+//! the workspace is refused by the guest agent's handle inside it.
 
-use afr_sandbox::{Engine, Limits, SandboxRequest};
+use afr_engine::Engine as _;
 use afr_tools::catalog::{APPLY_PATCH, FILE_EDIT, FILE_READ, FILE_WRITE, IMAGE, SHELL};
 use afr_tools::{Run, ToolErrorCode};
 use guffbolt::ToolOutput;
 use libtest_mimic::Failed;
 use serde_json::{Value, json};
 
-use crate::lane::Lane;
-use crate::run::{expect, runtime};
+use crate::lane::{Lane, id_of, isolated};
+use crate::run::{expect, runtime, within};
 use crate::tools::called;
 
 /// The argument names the calls spell.
@@ -70,21 +70,24 @@ const NAMES: [&str; 6] = [
 /// a run builds; what each answered.
 fn in_fresh_sandbox(lane: &Lane, run_id: &str, steps: &[Step]) -> Result<Vec<ToolOutput>, Failed> {
     runtime().block_on(async {
-        let engine = lane.engine();
-        let request = SandboxRequest::new(run_id, Limits::default());
+        let engine = lane.microvms()?;
+        let id = id_of(run_id);
+        let request = isolated(&engine, &id)?;
         let sandbox = engine.prepare(request).await?;
-        let run = Run::default().with_image_input(true);
-        let mut outputs = Vec::with_capacity(steps.len());
-        for (number, step) in (1_u64..).zip(steps) {
-            let (name, arguments) = step(&outputs);
-            if !NAMES.contains(&name) {
-                return Err(format!("{name} is not one of the trial's tools").into());
+        within(sandbox, async |sandbox| {
+            let run = Run::default().with_image_input(true);
+            let mut outputs = Vec::with_capacity(steps.len());
+            for (number, step) in (1_u64..).zip(steps) {
+                let (name, arguments) = step(&outputs);
+                if !NAMES.contains(&name) {
+                    return Err(format!("{name} is not one of the trial's tools").into());
+                }
+                let agent = sandbox.agent();
+                outputs.push(called(agent, &run, number, name, &arguments).await?);
             }
-            let executor = sandbox.executor();
-            outputs.push(called(executor, &run, number, name, &arguments).await?);
-        }
-        sandbox.destroy().await?;
-        Ok(outputs)
+            Ok(outputs)
+        })
+        .await
     })
 }
 
@@ -113,10 +116,11 @@ fn edits(path: &str, pairs: &[(&str, &str)]) -> Value {
     json!({PATH: path, EDITS: edits})
 }
 
-/// Write, read, edit and `apply_patch` each work the workspace from inside
-/// the sandbox, as its user, and a patch's removal takes away what one added.
-pub(crate) fn file_tools_run_inside(lane: &Lane) -> Result<(), Failed> {
-    let steps: [Step; 9] = [
+/// Every call the inside trial makes, in order: a write, an edit, a patch,
+/// a read, an ownership check, an image written and viewed, the patch's
+/// removal and a listing.
+fn inside_steps() -> [Step; 9] {
+    [
         |_before| {
             (
                 FILE_WRITE.name(),
@@ -136,7 +140,13 @@ pub(crate) fn file_tools_run_inside(lane: &Lane) -> Result<(), Failed> {
         |_before| (IMAGE.name(), json!({PATH: SHOT})),
         |_before| (APPLY_PATCH.name(), json!({PATCH_FIELD: DELETE_EXTRA})),
         |_before| (SHELL.name(), json!({COMMAND: "ls notes"})),
-    ];
+    ]
+}
+
+/// Write, read, edit and `apply_patch` each work the workspace from inside
+/// the sandbox, as its user, and a patch's removal takes away what one added.
+pub(crate) fn file_tools_run_inside(lane: &Lane) -> Result<(), Failed> {
+    let steps = inside_steps();
     let outputs = in_fresh_sandbox(lane, "files-inside", &steps)?;
     all_succeeded(&outputs)?;
     let [
@@ -182,7 +192,7 @@ pub(crate) fn file_tools_run_inside(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// A link to the sandbox's own `/etc` is refused by the executor's handle,
+/// A link to the sandbox's own `/etc` is refused by the guest agent's handle,
 /// and a path that climbs out by name never reaches it.
 pub(crate) fn file_tools_refuse_link_out(lane: &Lane) -> Result<(), Failed> {
     let steps: [Step; 4] = [

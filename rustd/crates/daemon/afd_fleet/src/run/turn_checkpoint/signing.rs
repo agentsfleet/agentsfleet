@@ -1,19 +1,17 @@
-//! Bounded remote transfers use only committed custody and an absolute pin deadline.
+//! Signed transfers use only committed custody and an absolute pin deadline.
 
 use super::TurnCheckpointRefusal;
 use crate::{
     Result,
     durable_task::{
-        checkpoint::{StoredObject, Verification, verify_object},
-        storage::{R2CheckpointStore, StorageSession},
+        checkpoint::StoredObject,
+        storage::{CheckpointKeys, Held, R2CheckpointStore, StorageSession, WorkspaceKey},
     },
 };
 use af_core::{clock, id::Uuid7};
-use af_crypto::checkpoint::CheckpointScope;
 use af_wire::durable_task::{
     CheckpointObject, CheckpointObjectStatus, CheckpointTransfer, CheckpointTransferPurpose,
 };
-use base64::{Engine as _, prelude::BASE64_STANDARD};
 use futures_util::{StreamExt as _, stream};
 use std::time::Duration;
 
@@ -28,44 +26,62 @@ pub(super) struct Batch {
     pub objects: Vec<StoredObject>,
 }
 
+/// One batch's frames carry the workspace's key, loaded once. A restore whose
+/// key is missing or will not open reads nothing.
 pub(super) async fn issue(
     storage: &R2CheckpointStore,
     mut batch: Batch,
     purpose: CheckpointTransferPurpose,
-    verifying: bool,
-) -> Result<(Vec<CheckpointObject>, Vec<Verification>)> {
+) -> Result<Vec<CheckpointObject>> {
+    let Held::Usable(key) = storage.keys().held(&batch.workspace).await? else {
+        return Err(TurnCheckpointRefusal::Incompatible.into());
+    };
     let session = storage.session().await?;
     let objects = std::mem::take(&mut batch.objects);
-    let outcomes = stream::iter(
-        objects
-            .into_iter()
-            .map(|object| issue_object(storage, &session, &batch, object, purpose, verifying)),
-    )
-    .buffered(4)
-    .collect::<Vec<Result<(CheckpointObject, Option<Verification>)>>>()
-    .await;
-    let mut items = Vec::with_capacity(outcomes.len());
-    let mut receipts = Vec::new();
-    for outcome in outcomes {
-        let (object, receipt) = outcome?;
-        items.push(object);
-        if let Some(receipt) = receipt {
-            receipts.push(receipt);
-        }
-    }
-    Ok((items, receipts))
+    let signing = Signing {
+        storage,
+        session: &session,
+        batch: &batch,
+        key: &key,
+        purpose,
+    };
+    stream::iter(objects.into_iter().map(|object| signing.object(object)))
+        .buffered(4)
+        .collect::<Vec<Result<CheckpointObject>>>()
+        .await
+        .into_iter()
+        .collect()
 }
 
-async fn issue_object(
-    storage: &R2CheckpointStore,
-    session: &StorageSession<'_>,
-    batch: &Batch,
-    object: StoredObject,
+struct Signing<'a, 'store> {
+    storage: &'a R2CheckpointStore,
+    session: &'a StorageSession<'store>,
+    batch: &'a Batch,
+    key: &'a WorkspaceKey,
     purpose: CheckpointTransferPurpose,
-    verifying: bool,
-) -> Result<(CheckpointObject, Option<Verification>)> {
-    let identity = object.identity_key_id.clone();
-    let id = object.id.clone();
+}
+
+impl Signing<'_, '_> {
+    async fn object(&self, object: StoredObject) -> Result<CheckpointObject> {
+        let (batch, purpose) = (self.batch, self.purpose);
+        admitted(batch, &object, purpose)?;
+        if purpose == CheckpointTransferPurpose::Restore && !object.sealed_under(self.key) {
+            CheckpointKeys::mismatched(&batch.workspace);
+            return Err(TurnCheckpointRefusal::Incompatible.into());
+        }
+        let id = object.id.clone();
+        let mut wire = object.described(self.storage, &batch.namespace)?;
+        wire.transfer = transfer(self.session, batch, &id, &wire, purpose).await?;
+        wire.data_key = Some(self.key.wire());
+        Ok(wire)
+    }
+}
+
+fn admitted(
+    batch: &Batch,
+    object: &StoredObject,
+    purpose: CheckpointTransferPurpose,
+) -> Result<()> {
     if object.tombstoned
         || u32::try_from(object.format_version).ok() != Some(batch.format)
         || object.kind != "file"
@@ -75,41 +91,12 @@ async fn issue_object(
     {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
-    let verify = verifying && purpose == CheckpointTransferPurpose::Upload && !object.verified;
-    let (mut wire, key) = object.open_scoped(storage, &batch.workspace, &batch.namespace)?;
-    let receipt = if verify {
-        tokio::time::timeout(
-            clock::elapsed(clock::now(), batch.deadline),
-            verify_object(
-                session,
-                &identity,
-                CheckpointScope {
-                    workspace_id: &batch.workspace,
-                    repository: &batch.namespace,
-                    object_id: &id,
-                    format_version: batch.format,
-                },
-                &wire,
-                &key,
-            ),
-        )
-        .await
-        .map_err(|_elapsed| TurnCheckpointRefusal::Conflict)??
-    } else {
-        None
-    };
-    if receipt.is_some() {
-        wire.status = CheckpointObjectStatus::Reused;
-    }
-    wire.transfer = transfer(session, batch, &identity, &id, &wire, purpose).await?;
-    wire.data_key = Some(BASE64_STANDARD.encode(key.expose()));
-    Ok((wire, receipt))
+    Ok(())
 }
 
 async fn transfer(
     session: &StorageSession<'_>,
     batch: &Batch,
-    identity: &Uuid7,
     id: &Uuid7,
     wire: &CheckpointObject,
     purpose: CheckpointTransferPurpose,
@@ -128,7 +115,6 @@ async fn transfer(
             session
                 .upload(
                     &batch.workspace,
-                    identity,
                     id,
                     wire.ciphertext_sha256
                         .as_deref()
@@ -140,9 +126,7 @@ async fn transfer(
                 .await?
         }
         CheckpointTransferPurpose::Restore => {
-            session
-                .download(&batch.workspace, identity, id, lifetime)
-                .await?
+            session.download(&batch.workspace, id, lifetime).await?
         }
     };
     Ok(Some(CheckpointTransfer {

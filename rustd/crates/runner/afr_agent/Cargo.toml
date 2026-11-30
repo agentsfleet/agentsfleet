@@ -21,8 +21,8 @@ schemars.workspace = true
 garde.workspace = true
 zeroize.workspace = true
 af_context.workspace = true
+# The SHA-256 a checkpoint's model and pinned digests are, among the rest.
 af_crypto.workspace = true
-sha2.workspace = true
 hex.workspace = true
 # The runner's own families: a turn's and a tool call's duration.
 afr_telemetry.workspace = true
@@ -34,7 +34,10 @@ af_wire.workspace = true
 af_validate.workspace = true
 # A run's outbound guard, and the mint seam the supervisor implements.
 af_egress.workspace = true
-afr_executor.workspace = true
+# The guest agent a run's tools reach, through the host's client, and the
+# values and refusals its link carries.
+afr_guest_client.workspace = true
+af_guest_wire.workspace = true
 # The fleet's memory a run's calls share, and the deltas it pushes.
 afr_memory.workspace = true
 # The model a run drives, behind one trait.
@@ -59,7 +62,7 @@ url.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 # `select!` races each turn and each call against the run's stop.
-tokio = { workspace = true, features = ["macros", "time"] }
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
 # The token that stops a run when its run ends early.
 tokio-util.workspace = true
 tracing.workspace = true
@@ -71,6 +74,9 @@ tracing.workspace = true
 test-util = []
 
 [dev-dependencies]
+# The real agent, served in-process on a scratch socket: a dev-dependency
+# only, which the layer rule allows; the shipped runner links no guest crate.
+afg_agent = { workspace = true, features = ["test-util"] }
 # Real encoded images: the image tool decodes every file it reads.
 image.workspace = true
 aho-corasick.workspace = true

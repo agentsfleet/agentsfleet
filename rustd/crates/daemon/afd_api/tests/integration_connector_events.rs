@@ -91,7 +91,6 @@ async fn deliver(router: &axum::Router, secret: &[u8], body: &str) -> axum::resp
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_signed_handshake_is_echoed_from_the_secret_the_vault_holds() {
     let fixture = Fixture::create().await;
     fixture.seed(Configured::Signing).await;
@@ -112,7 +111,6 @@ async fn a_signed_handshake_is_echoed_from_the_secret_the_vault_holds() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_handshake_signed_with_the_wrong_secret_reflects_nothing() {
     // The reflection case, and the reason the echo lives behind the wall. An
     // unverified echo would confirm this path to anyone who guessed it and turn
@@ -139,7 +137,6 @@ async fn a_handshake_signed_with_the_wrong_secret_reflects_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_connector_configured_without_a_signing_secret_verifies_nothing() {
     // A bag that OPENS and carries no signing secret, which is a different
     // state from holding no bag: a deployment connected the provider and never
@@ -166,7 +163,6 @@ async fn a_connector_configured_without_a_signing_secret_verifies_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_signed_event_the_route_does_not_act_on_is_acknowledged_and_acted_on_by_nothing() {
     // The fast-ack rule, and the half of it a status code cannot show. A
     // provider retries anything that is not a 2xx and disables an endpoint that
@@ -203,7 +199,6 @@ async fn a_signed_event_the_route_does_not_act_on_is_acknowledged_and_acted_on_b
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_retried_delivery_is_answered_identically_and_still_acts_on_nothing() {
     // A provider's at-least-once delivery, which is the ordinary case rather
     // than an adversarial one. For an event the route does not act on,

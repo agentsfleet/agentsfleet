@@ -2,7 +2,7 @@
 //! issue and the per-run renewal do, so the two never wait on each other in
 //! a cycle.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -57,7 +57,6 @@ async fn blocked_by(held: &Held, pid: i32) {
 // batch statement replaced the per-run path's host-first lock; seam=none;
 // no_claim=the run rows, which the statement locks after its threads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_waiting_renewal_holds_no_thread() {
     let held = held().await;
     let owner = held.fixtures.open(DbRole::Migrator).await;

@@ -171,9 +171,8 @@ impl Fixture {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "INSERT INTO connector.installs \
-               (id, provider, external_account_id, workspace_id, scopes, created_at, \
-                updated_at) \
-             VALUES ($1, $2, $3, $4, ARRAY[]::TEXT[], now(), now())",
+               (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, now(), now())",
         )
         .bind(mint_id())
         .bind(provider.id())

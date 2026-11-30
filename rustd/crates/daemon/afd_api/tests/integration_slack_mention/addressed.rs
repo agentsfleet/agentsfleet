@@ -11,7 +11,6 @@ use super::*;
 /// A mention opening with one attached fleet's name is admitted on that fleet
 /// with the name removed from the question, though another fleet could answer.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_named_fleet_takes_the_mention_over_its_neighbour() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -73,7 +72,6 @@ async fn mention_said(fixture: &Fixture, router: &axum::Router, event: &str, wor
 /// that opens with its saved name, and one opening with its definition's name
 /// admits nothing and earns the notice that asks to address it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn mention_routes_by_the_saved_fleet_name() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -127,7 +125,6 @@ async fn mention_routes_by_the_saved_fleet_name() {
 /// A fleet the channel does not subscribe stays
 /// unreachable by name, and the channel's write-bound fleet is not addressed.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn mention_cannot_address_a_fleet_outside_the_channel() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

@@ -44,7 +44,6 @@ async fn request_host(fixtures: &Fixtures, live: &Live) -> Requested {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_host_request_raises_one_card_and_waits() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -75,7 +74,6 @@ async fn a_host_request_raises_one_card_and_waits() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;

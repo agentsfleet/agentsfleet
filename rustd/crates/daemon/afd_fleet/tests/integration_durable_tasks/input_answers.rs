@@ -21,13 +21,11 @@ const ANSWER: &str =
     "First answer: café\n\nQueued: Prevent duplicate bookmarks in PR 102\n\nThird answer: repaired";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn separate_source_answers_complete_in_original_order_without_a_destination() {
     exercise(async |case| scenario(case, Reply::None).await).await;
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn separate_source_answers_owe_one_reply_to_the_original_destination() {
     exercise(async |case| {
         scenario(

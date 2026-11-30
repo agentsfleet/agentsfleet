@@ -9,7 +9,6 @@ const WRITE: &str =
     "UPDATE thread.turns SET durable_task_activity=$2 WHERE thread_id=$1 AND opened_at IS NOT NULL";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn database_refuses_non_arrays_and_negative_sequences() {
     let run = held().await;
     let mut connection = run

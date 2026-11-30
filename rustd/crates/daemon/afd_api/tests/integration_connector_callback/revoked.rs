@@ -9,7 +9,6 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_connect_whose_starter_lost_the_workspace_is_refused_before_the_vendor() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

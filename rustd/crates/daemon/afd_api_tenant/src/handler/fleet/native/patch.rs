@@ -11,7 +11,7 @@ use crate::{
     },
     services::TenantPlane,
 };
-use afd_http::handler::{Refusal, setup_refusal};
+use afd_http::handler::{Refusal, fleet_refusal};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -35,7 +35,7 @@ use std::sync::Arc;
         (status = 400, description = "Invalid mutation"),
         (status = 403, description = "An API key changed a network toggle (`UZ-AUTH-001`)"),
         (status = 404, description = "No such fleet in this workspace"),
-        (status = 409, description = "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-SETUP-008`), or the name is taken (`UZ-AGT-006`)"),
+        (status = 409, description = "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-FLEET-005`), or the name is taken (`UZ-AGT-006`)"),
         (status = 412, description = "Stale tag"),
         (status = 428, description = "Missing tag"), (status = 413, description = "Body too large"),
         afd_http::openapi::GuardedFailures,
@@ -56,7 +56,7 @@ pub(crate) async fn change<D: TenantPlane>(
     }
     let expected = expected(&headers)?.ok_or_else(|| {
         Refusal::coded(
-            af_core::error_code::SETUP_PRECONDITION,
+            af_core::error_code::FLEET_PRECONDITION,
             "Send the current fleet If-Match tag",
         )
     })?;
@@ -64,6 +64,6 @@ pub(crate) async fn change<D: TenantPlane>(
         .creations()
         .patch(access(&owned, &person), &fleet, Some(expected), &request)
         .await
-        .map_err(setup_refusal)?;
+        .map_err(fleet_refusal)?;
     render::response(services.as_ref(), &owned.workspace, saved, StatusCode::OK).await
 }

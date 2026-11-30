@@ -2,6 +2,9 @@
 //!
 //! # Why this is not part of `afd_fleet`
 //!
+//! [`catalogue`] lists the workspace owner's model choices, priced and with
+//! their runtime eligibility, so a person picks a model a run can resolve.
+//!
 //! Three modules answer one question between them — a fleet HOLDS an approved
 //! credential ([`secrets`]), a provider is DIALLED with what came out of the
 //! vault ([`provider`]), and a broker MINTS a short-lived token for the child
@@ -30,6 +33,7 @@
 
 mod error;
 
+pub mod catalogue;
 pub mod credential;
 pub mod provider;
 pub mod secrets;

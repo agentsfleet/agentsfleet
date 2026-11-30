@@ -19,7 +19,6 @@ const DAILY: &str = "daily";
 const CONVERSATION: &str = "conversation";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_postgres_store_keeps_fleet_memory_behaviour() {
     let space = Workspace::create().await;
     let fleet = space.fleet("keeper", Grants::default()).await;
@@ -82,7 +81,6 @@ async fn test_postgres_store_keeps_fleet_memory_behaviour() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_push_skips_an_unpublished_share() {
     let space = Workspace::create().await;
     let fleet = space.fleet("private", Grants::default()).await;
@@ -112,7 +110,6 @@ async fn test_push_skips_an_unpublished_share() {
 /// The store's own upsert writes every entry in one transaction and sweeps
 /// the expired scratch notes on a later write.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_the_store_upsert_writes_entries_and_sweeps_expired_scratch_notes() {
     let space = Workspace::create().await;
     let fleet = space.fleet("upserter", Grants::default()).await;

@@ -31,7 +31,6 @@ const LATER: Timestamp = Timestamp::constant(4_102_444_800, 0);
 /// each appears once, in creation order, and a name both accounts use comes
 /// back once per account.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_walk_keyset_across_held_accounts() {
     let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
@@ -133,7 +132,6 @@ async fn the_shared_name_comes_back_once_per_account(
 /// A chosen name the account already uses is refused as taken: the unique
 /// index decides, and the refusal is the caller's, not the datastore's.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_chosen_workspace_name_when_account_already_uses_it() {
     let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
@@ -159,7 +157,6 @@ async fn should_refuse_chosen_workspace_name_when_account_already_uses_it() {
 /// than refused, since the caller never chose it; three collisions in a row
 /// are the datastore's refusal, not a name conflict the caller could fix.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_draw_again_when_a_generated_name_collides() {
     let fixture = Fixture::create().await;
     let (entropy, draws) = Entropy::new_mocked();
@@ -202,7 +199,6 @@ async fn should_draw_again_when_a_generated_name_collides() {
 /// A session naming an account with no row behind it is told to sign in again
 /// before any insert runs, rather than meeting the foreign key's failure.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_refuse_a_workspace_for_an_account_that_has_no_row() {
     let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
@@ -221,7 +217,6 @@ async fn should_refuse_a_workspace_for_an_account_that_has_no_row() {
 /// already holds is the datastore's failure, not the "taken" refusal: only the
 /// name index's violation is the caller's to fix.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn should_report_a_chosen_name_insert_that_fails_off_the_name_index() {
     let fixture = Fixture::create().await;
     let (entropy, draws) = Entropy::new_mocked();

@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 // why_new=no test read a served run back through the two admin routes;
 // seam=two production daemons, authenticated HTTP, real Postgres, raw native runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_operator_reads_a_runners_runs_and_history() -> TestResult {
     let fixture = Fixture::start().await?;
     let mut native = fixture.native(Transport::H2).await;

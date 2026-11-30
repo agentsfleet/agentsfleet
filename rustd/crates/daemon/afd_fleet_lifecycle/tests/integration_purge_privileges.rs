@@ -25,7 +25,7 @@
 //! and nothing else — over a fleet holding a row in every child table, memory
 //! included, and counts each after.
 //!
-//! `#[ignore]`d; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -55,7 +55,6 @@ async fn as_api_runtime(connection: &mut sqlx::PgConnection) {
 /// The live-run delete needs DELETE on `thread.runs` and the fleet delete
 /// needs DELETE on `fleet.fleets` (`afd_db/schema/1500`); withholding either fails here.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres"]
 async fn the_purge_statements_all_run_as_api_runtime() {
     let lane = Lane::create().await;
     // A fresh id matches nothing: the assertion is about the refusal, and a
@@ -103,7 +102,6 @@ async fn the_purge_statements_all_run_as_api_runtime() {
 /// `pg_write_all_data`, which is exactly what hid the bug above — would let the
 /// last test pass without proving the cascade crosses the fence.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres"]
 async fn memory_stays_out_of_reach_until_the_role_is_assumed() {
     let lane = Lane::create().await;
     let fleet = mint();
@@ -146,7 +144,6 @@ async fn memory_stays_out_of_reach_until_the_role_is_assumed() {
 /// either DELETE, or a memory cascade the fence stopped, fails here and nowhere
 /// else.
 #[tokio::test]
-#[ignore = "needs the lane's Postgres"]
 async fn the_purge_itself_runs_as_api_runtime() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;

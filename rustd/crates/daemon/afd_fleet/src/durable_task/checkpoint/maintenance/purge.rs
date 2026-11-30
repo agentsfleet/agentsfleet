@@ -8,15 +8,11 @@ use crate::{
 use af_core::id::Uuid7;
 use futures_util::{StreamExt as _, stream};
 
-const RECHECK_SECONDS: i32 = 5 * 60;
-
 #[derive(sqlx::FromRow)]
 struct Purge {
     #[sqlx(rename = "checkpoint_object_id")]
     object_id: Uuid7,
     workspace_id: Uuid7,
-    #[sqlx(rename = "checkpoint_identity_key_id")]
-    identity_key_id: Uuid7,
     bucket_reference: String,
 }
 
@@ -38,11 +34,7 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
                     return Err(DurableTaskRefusal::StorageUnavailable.into());
                 }
                 session
-                    .delete(
-                        &purge.workspace_id,
-                        &purge.identity_key_id,
-                        &purge.object_id,
-                    )
+                    .delete(&purge.workspace_id, &purge.object_id)
                     .await?;
                 acknowledge(tasks, &purge).await
             }
@@ -68,7 +60,7 @@ async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
     let mut tx = transaction::begin(&mut connection).await?;
     let purges = sqlx::query_as(include_str!("../sql/purge_claim.sql"))
         .bind(limit)
-        .bind(RECHECK_SECONDS)
+        .bind(super::CHECKPOINT_MAINTENANCE_PERIOD.as_secs_f64())
         .fetch_all(&mut *tx)
         .await
         .map_err(query("claim a worker-sized due storage purge batch"))?;

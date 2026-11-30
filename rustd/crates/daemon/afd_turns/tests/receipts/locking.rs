@@ -7,7 +7,6 @@ use sqlx::Connection as _;
 use super::{Fallible, lane::Lane, ledger::steer, queue::over_lane};
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn staging_admits_on_an_archived_fleet() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -19,7 +18,7 @@ async fn staging_admits_on_an_archived_fleet() -> Fallible {
         .ok_or("an archived fleet takes no runnable send")?;
     assert_eq!(
         refused.not_runnable(),
-        Some(afd_fleet_lifecycle::FleetStatus::Archived)
+        Some(afd_state::FleetStatus::Archived)
     );
     let staged_key = mint_id();
     let prepared = turns
@@ -59,7 +58,6 @@ fn timed_out_on_a_lock(error: &afd_turns::Error) -> bool {
 /// A send behind a fleet row held past `LOCK_TIMEOUT` fails alone, retryable,
 /// and records nothing.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_send_behind_a_held_fleet_row_times_out() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -100,7 +98,6 @@ async fn a_send_behind_a_held_fleet_row_times_out() -> Fallible {
 /// `agentsfleet_turns_total`, which `count_refusal` records beside that
 /// log.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_archived_fleet_refusal_counts_no_turn() -> Fallible {
     let capture = af_core::test_util::trace::Capture::install();
     let lane = Lane::seed().await?;
@@ -113,7 +110,7 @@ async fn an_archived_fleet_refusal_counts_no_turn() -> Fallible {
         .ok_or("the lane's fleet is archived")?;
     assert_eq!(
         refused.not_runnable(),
-        Some(afd_fleet_lifecycle::FleetStatus::Archived)
+        Some(afd_state::FleetStatus::Archived)
     );
     let refusal_lines = capture
         .events()

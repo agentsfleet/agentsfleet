@@ -13,7 +13,6 @@ use super::*;
 /// app post, the bot's own included, so the case carries one: the user id is
 /// what drops it.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_mention_by_the_bot_itself_is_dropped() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -46,7 +45,6 @@ async fn a_mention_by_the_bot_itself_is_dropped() {
 /// A team this deployment never installed into is dropped
 /// with 200, not refused: a refusal would put it in Slack's retry loop.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn unmapped_team_is_dropped_not_refused() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -73,7 +71,6 @@ async fn unmapped_team_is_dropped_not_refused() {
 /// A bad signature and a stale timestamp are refused with 401
 /// before the body is parsed, and admit nothing.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn wall_still_refuses_before_parsing() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -127,7 +124,6 @@ async fn wall_still_refuses_before_parsing() {
 /// with its reason: the sender is authenticated, so a refusal would only
 /// retry a delivery that parses no better the second time.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_signed_body_that_is_not_json_is_dropped_as_unreadable() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -147,7 +143,6 @@ async fn a_signed_body_that_is_not_json_is_dropped_as_unreadable() {
 /// A mapped team whose workspace grant is gone has no bot to answer as, which
 /// is the same fact as an unmapped team for the person waiting.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_mapped_team_with_no_bot_grant_is_dropped_as_unmapped() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -187,7 +182,6 @@ async fn a_mapped_team_with_no_bot_grant_is_dropped_as_unmapped() {
 /// A connected team's identity is not a fleet name. Without a configured channel,
 /// a verified mention creates neither a fleet nor work, including on retry.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_connected_long_team_identity_does_not_create_an_implicit_fleet() {
     let mut fixture = Fixture::create().await;
     fixture.team.push_str("LONGERTHANANAME");

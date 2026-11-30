@@ -107,7 +107,6 @@ async fn assigned(session: &Session) -> Proof<Run> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn opening_reconciles_retained_missing_and_cancelled_work_without_reassigning_omitted_work()
 -> Proof {
     for transport in [Transport::H2, Transport::H3] {

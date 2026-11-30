@@ -70,7 +70,6 @@ async fn past_heartbeats(body: &mut BodyDataStream) -> String {
 /// Bob opens, lists, streams and steers John's workspace, and
 /// the list names the account it is in and Bob's role there.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_member_reaches_owner_workspace() {
     let members = Members::create().await;
     let router = members.live(&members.bob, owner_scopes()).await;
@@ -125,7 +124,6 @@ async fn test_member_reaches_owner_workspace() {
 /// answer. Not every scope: the platform-wide one is how an operator crosses,
 /// and that crossing is the operator suites' to prove.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_non_member_refused_unchanged() {
     let members = Members::create().await;
     let router = members.router(&members.stranger, owner_scopes());
@@ -151,7 +149,6 @@ async fn test_non_member_refused_unchanged() {
 /// From real rows: Bob reads John's secrets and is refused
 /// writing one, with the owner-only code rather than a foreign-workspace one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_member_refused_owner_only_routes() {
     let members = Members::create().await;
     let router = members.router(&members.bob, owner_scopes());
@@ -179,7 +176,6 @@ async fn test_member_refused_owner_only_routes() {
 /// John removes Bob while Bob watches, and each of Bob's open
 /// streams ends on `access_revoked` within one re-check.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_removed_member_stream_ends() {
     let members = Members::create().await;
     let router = members.live(&members.bob, owner_scopes()).await;
@@ -225,7 +221,6 @@ async fn test_removed_member_stream_ends() {
 /// An owner with no invites sees exactly their own account,
 /// and steers as before.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_single_owner_paths_unchanged() {
     let members = Members::create().await;
     let router = members.live(&members.john, owner_scopes()).await;
@@ -265,7 +260,6 @@ async fn test_single_owner_paths_unchanged() {
 /// steers John's fleet: the crossing admits the write, and the admitted
 /// message names the operator rather than the owner whose fleet it is.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_platform_write_acts_attributed() {
     let members = Members::create().await;
     let operator = &members.stranger;

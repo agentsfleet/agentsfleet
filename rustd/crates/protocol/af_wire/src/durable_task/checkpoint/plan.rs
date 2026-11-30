@@ -1,6 +1,7 @@
 //! Native plans, renewable pins and manifest publication.
 
 use crate::durable_task::DecisionDurableTaskVersion;
+use crate::runner::SandboxEngine;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,21 @@ impl CheckpointMode {
     }
 }
 
+/// The sandbox a checkpoint's files were taken in. A restore lands them only
+/// in a sandbox of the same engine and guest agent image.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointSandbox {
+    /// The engine that built it.
+    #[garde(skip)]
+    pub engine: SandboxEngine,
+    /// The SHA-256 of the image its guest agent booted from; absent when the
+    /// engine names none.
+    #[garde(inner(custom(super::digest)))]
+    pub guest_agent_digest: Option<String>,
+}
+
 /// Allocate immutable page identities before capture uploads.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -46,6 +62,13 @@ pub struct CheckpointPlanInput {
     /// Initial retained source or an incremental logical state.
     #[garde(skip)]
     pub mode: CheckpointMode,
+    /// The generation this plan's pages are a delta against: the task's
+    /// current checkpoint. Absent for a full manifest.
+    #[garde(inner(
+        length(bytes, min = 36, max = 36),
+        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    ))]
+    pub parent: Option<String>,
     /// An already verified base; omitted for repository-free tasks.
     #[garde(inner(
         length(bytes, min = 36, max = 36),
@@ -62,13 +85,20 @@ pub struct CheckpointPlanInput {
     /// Pinned host-local toolbox, excluded from checkpoint bytes.
     #[garde(custom(super::digest))]
     pub toolbox_digest: String,
+    /// The sandbox the files were taken in; absent for a task that ran with
+    /// none.
+    #[garde(dive)]
+    pub sandbox: Option<CheckpointSandbox>,
     /// Ordered page identities to allocate.
     #[garde(range(min = 1, max = i32::MAX.unsigned_abs()))]
     pub page_count: u32,
-    /// Declared unique new content allowance, clamped natively by mode.
-    /// Bounded by its Postgres `BIGINT` column.
+    /// The most this save's unique new chunks upload: each uncompressed, with
+    /// its authentication tag and its stored form's byte.
+    /// The daemon refuses it above its ceiling for the save's mode and
+    /// records it as the plan's upload budget. Bounded by its Postgres
+    /// `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]
-    pub upload_budget_bytes: u64,
+    pub new_bytes: u64,
     /// Expanded logical state, independent of deduplication. Bounded by its
     /// Postgres `BIGINT` column.
     #[garde(range(max = i64::MAX.unsigned_abs()))]
@@ -110,6 +140,12 @@ pub struct CheckpointPlan {
     pub checkpoint_id: String,
     /// Checkpoint ordering, distinct from the task generation.
     pub generation: u64,
+    /// The generation this plan's pages are a delta against; absent for a
+    /// full manifest.
+    pub parent: Option<String>,
+    /// Every generation the delta resolves through, its full manifest first
+    /// and `parent` last; empty for a full manifest.
+    pub chain: Vec<CheckpointLink>,
     /// Retained base identity when present.
     pub base_id: Option<String>,
     /// Base or incremental state.
@@ -120,6 +156,9 @@ pub struct CheckpointPlan {
     pub format_version: u32,
     /// Host-local toolbox compatibility.
     pub toolbox_digest: String,
+    /// The sandbox the files were taken in, which a restore lands them only
+    /// in; absent for a task that ran with none.
+    pub sandbox: Option<CheckpointSandbox>,
     /// Complete ordered pages; never an unbounded inline manifest.
     pub page_ids: Vec<String>,
     /// Verified retained base pages, read through the same scoped page resource.
@@ -143,6 +182,29 @@ pub struct CheckpointPlan {
     pub pin: CheckpointPin,
     /// Immutable plan replay.
     pub replayed: bool,
+}
+
+/// One generation of a delta chain, as a restore reads it: its ordered pages
+/// and the root they hash to.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointLink {
+    /// The generation.
+    #[garde(
+        length(bytes, min = 36, max = 36),
+        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    )]
+    pub checkpoint_id: String,
+    /// Its ordered pages.
+    #[garde(inner(
+        length(bytes, min = 36, max = 36),
+        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    ))]
+    pub page_ids: Vec<String>,
+    /// The canonical ordered page-root digest its commit recorded.
+    #[garde(custom(super::digest))]
+    pub manifest_root: String,
 }
 
 /// Versioned reader/writer renewal.
@@ -190,6 +252,14 @@ pub struct CheckpointCommitInput {
     /// Confirmed effects incorporated locally, never merely observed remotely.
     #[garde(skip)]
     pub effect_watermark: u64,
+    /// Objects of this plan whose bound PUT the runner saw accepted. The
+    /// commit records `verified_at` for these. It refuses any object the
+    /// generation names that has none.
+    #[garde(inner(
+        length(bytes, min = 36, max = 36),
+        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    ))]
+    pub uploaded: Vec<String>,
 }
 
 /// Supervisor-only read purpose.
@@ -197,7 +267,7 @@ pub struct CheckpointCommitInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckpointTransferPurpose {
-    /// Authorize and verify objects under the current checkpoint writer pin.
+    /// Register and upload objects under the current checkpoint writer pin.
     Upload,
     /// Read a committed checkpoint under renewable restoration custody.
     Restore,

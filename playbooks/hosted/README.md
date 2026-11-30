@@ -88,6 +88,10 @@ Every value comes from 1Password at runtime; nothing is pasted.
 10. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
     Proof: the named lanes pass.
 
+The founding route splits this list.
+Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08](../founding/08_runner_bootstrap_prod/001_playbook.md) run steps 2 to 6 here, then enroll the runner and redeploy in their own steps.
+Steps 9 and 10 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
+
 After a database wipe, an existing Clerk user needs its signed `user.created` event resent; signing in creates no rows.
 A green health check proves neither credentials nor inference.
 A provider registered earlier keeps its 1Password item, so a wipe needs only step 3; a new provider starts at its registration page.

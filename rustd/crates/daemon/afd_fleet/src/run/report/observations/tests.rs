@@ -30,7 +30,7 @@ fn settled(tokens: RunTokens) -> Result<Reconciled, &'static str> {
     let id = Uuid7::parse("01924f4e-0000-7000-8000-00000000fee7")
         .map_err(|_malformed| "a fixture identifier is well formed")?;
     Ok(Reconciled {
-        hold: None,
+        park: None,
         fleet_id: id.clone(),
         workspace_id: id.clone(),
         tenant_id: id.clone(),
@@ -87,7 +87,7 @@ fn request() -> ReportRequest<'static> {
             last_response: Cow::Borrowed("done"),
         },
         tool_calls: None,
-        held_until: None,
+        parked_until: None,
         memory: Vec::new(),
     }
 }
@@ -126,6 +126,7 @@ fn test_span_joins_daemon_and_runner_segments()
     request.telemetry.segments = Some(RunSegments {
         memory_ms: None,
         model_ms: Some(500),
+        checkpoint_ms: None,
         tools_ms: Some(0),
         sandbox_wait_ms: None,
         settle_ms: Some(30),

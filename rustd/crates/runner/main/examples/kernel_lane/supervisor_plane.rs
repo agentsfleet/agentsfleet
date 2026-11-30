@@ -32,6 +32,8 @@ pub(crate) const PROVIDER_TOKEN: &str = "provider-fixture-credential";
 pub(crate) const RUNNER_TOKEN: &str = "agt_r_kernel_fixture";
 /// Output allowance keeps the scripted model reachable through physical-window preflight.
 const MODEL_OUTPUT_TOKENS: u32 = 4_096;
+/// What an activity frame announcing a tool call is named on the wire.
+const TOOL_CALL_STARTED: &str = "tool_call_started";
 
 #[derive(Debug)]
 pub(crate) struct Received {
@@ -51,6 +53,9 @@ struct Plane {
 pub(crate) struct Server {
     pub(crate) url: String,
     pub(crate) reported: Arc<Notify>,
+    /// Notified when a frame announces a tool call: its process is starting
+    /// in the microVM.
+    pub(crate) started: Arc<Notify>,
     pub(crate) calls: mpsc::Receiver<Received>,
     listener: afr_supervisor::test_util::Listener,
     pub(crate) native: afr_supervisor::test_util::NativeDaemon,
@@ -65,30 +70,35 @@ impl Server {
     ) -> Result<Self, Failed> {
         let (calls, received) = mpsc::channel();
         let reported = Arc::new(Notify::new());
+        let started = Arc::new(Notify::new());
         let granted_until = af_core::clock::after(af_core::clock::now(), GRANTED_FOR);
         let healthy = Healthy {
             assigned: AssignedPolicy {
                 durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
                 decision_model_id: None,
-                sandbox_tier: SandboxTier::LandlockFull,
+                sandbox_tier: SandboxTier::Firecracker,
                 network_policy: NetworkPolicy::DenyAllEgress,
                 registry_allowlist: Vec::new(),
                 worker_count: 1,
-                extra_binds: Vec::new(),
             },
             interval_ms: 50,
             granted_until,
         };
         let sent = calls.clone();
         let completed = Arc::clone(&reported);
+        let calling = Arc::clone(&started);
         let native = afr_supervisor::test_util::NativeDaemon::serve(
             healthy.clone(),
             run(tools, repository, granted_until, recovery.as_ref())?,
             move |frame| {
                 let sent = sent.clone();
                 let completed = Arc::clone(&completed);
+                let calling = Arc::clone(&calling);
                 async move {
                     let report = frame.get("type").and_then(Value::as_str) == Some("report");
+                    if frame.to_string().contains(TOOL_CALL_STARTED) {
+                        calling.notify_one();
+                    }
                     sent.send(Received {
                         method: "STREAM".into(),
                         path: RUNNER_STREAM.into(),
@@ -115,6 +125,7 @@ impl Server {
         Ok(Self {
             url: listener.url.clone(),
             reported,
+            started,
             calls: received,
             listener,
             native,

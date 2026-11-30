@@ -55,7 +55,6 @@ fn refused(asked: afd_fleet::Result<Requested>) -> Option<error_code::ErrorCode>
 // nothing is written; fails_when=a grant or card is written for a name no
 // run could ever use; seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_request_for_a_secret_the_workspace_lacks_is_refused() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -74,7 +73,6 @@ async fn a_request_for_a_secret_the_workspace_lacks_is_refused() {
 // nothing is written; fails_when=the request raises a card for a provider no
 // run can mint from; seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_request_for_an_unconnected_integration_is_refused() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -93,7 +91,6 @@ async fn a_request_for_an_unconnected_integration_is_refused() {
 // the one scope parser; fails_when=a request with no scope, or one the parser
 // refuses, raises a card; seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_github_request_without_a_scope_is_refused() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -114,7 +111,6 @@ async fn a_github_request_without_a_scope_is_refused() {
 // asked for; fails_when=the host is put in the egress allow list unread;
 // seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_secret_with_an_unreadable_host_cannot_be_requested() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -132,7 +128,6 @@ async fn a_secret_with_an_unreadable_host_cannot_be_requested() {
 // once with no card; fails_when=a covered request asks a person again;
 // seam=`RunService::request_access` over live Postgres, the grant approved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_request_inside_the_approved_scope_needs_no_card() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
@@ -159,7 +154,6 @@ async fn a_request_inside_the_approved_scope_needs_no_card() {
 // the mint's scope read over live Postgres; no_claim=the vendor exchange,
 // which `afd_credential`'s GitHub suite proves narrows to the binding.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_wider_github_request_keeps_the_old_scope_until_approved() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;

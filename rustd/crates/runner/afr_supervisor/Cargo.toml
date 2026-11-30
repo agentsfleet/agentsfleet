@@ -39,20 +39,30 @@ af_validate.workspace = true
 # Provider credentials and encrypted recovery objects use the shared crypto types.
 af_crypto.workspace = true
 cap-std.workspace = true
+# Each step's stage on the host, made 0700 and removed when the step ends, and
+# the anonymous spool a tree crosses through beside it.
+tempfile.workspace = true
 # `system` for `sysinfo(2)`, the host memory a heartbeat reports.
 rustix = { workspace = true, features = ["system"] }
 # The one wire: every verb's request and reply, spelled once.
 af_wire.workspace = true
-# The instants a run, a renewal and a held sandbox carry; the runner reads
+# The instants a run, a renewal and a parked sandbox carry; the runner reads
 # them off the injected clock and waits on the span left until each.
 jiff.workspace = true
 afr_agent.workspace = true
 # Physical decisions reuse the existing guarded provider protocols.
 af_providers.workspace = true
-afr_executor.workspace = true
+# The guest agent a run's sandbox serves, through the host's client, and the
+# values, tree format and refusals its link carries.
+afr_guest_client.workspace = true
+af_guest_wire.workspace = true
 # The memory seed a run starts from, and the recall seam past its window.
 afr_memory.workspace = true
-afr_sandbox.workspace = true
+# The seam every sandbox engine meets: the supervisor names no engine and no
+# building block, only the traits and facts every engine states.
+afr_engine.workspace = true
+# A quiesced workspace's changes, and the seal and read check every chunk passes.
+af_chunk_store.workspace = true
 # Which bound repositories a run checks out, read from its tool policy.
 afr_tools.workspace = true
 # The runner token and every minted credential are held as one `Secret`.
@@ -94,7 +104,9 @@ tracing.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+# The real agent, served in-process on a scratch socket: a dev-dependency
+# only, which the layer rule allows; the shipped runner links no guest crate.
+afg_agent = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
 af_stream = { workspace = true, features = ["test-util"] }
 # Verified local HTTPS object storage boundary for recovery transfer tests.
@@ -111,8 +123,10 @@ af_egress = { workspace = true, features = ["test-util"] }
 # Stub handlers, so the run suites admit through a real catalog: a
 # sandbox-side tool starts a sandbox, a supervisor-side one does not.
 afr_tools = { workspace = true, features = ["test-util"] }
-# The fake engine's `Behaviour::Break` answers an executor failure, and the
-# lift from `afr_executor::Error` into `afr_agent::Error` exists only under
+# A test engine answers a build of unknown outcome as a real engine would.
+afr_engine = { workspace = true, features = ["test-util"] }
+# The fake engine's `Behaviour::Break` answers a guest agent failure, and the
+# lift from `af_guest_wire::Error` into `afr_agent::Error` exists only under
 # this feature; named here so the tests build when this crate is selected
 # alone.
 afr_agent = { workspace = true, features = ["test-util"] }

@@ -80,9 +80,7 @@ impl Harness<'_, '_> {
             ending = Ending::Answered(self.combined_durable_task_answer(text));
         }
         self.record_answer(&ending);
-        if matches!(ending, Ending::Waiting(_)) {
-            self.save_waiting(pause).await;
-        }
+        self.settle_saves(&mut ending, pause).await;
         let recovery = self.final_recovery(&mut ending, pause).await;
         let folded_through_sequence = self
             .folded_through()
@@ -134,6 +132,16 @@ impl Harness<'_, '_> {
         }
     }
 
+    /// Saves a waiting run's question, and settles only after the last save's
+    /// commit, so nothing the run reports names a generation still publishing.
+    async fn settle_saves(&mut self, ending: &mut Ending, pause: Option<&Pause>) {
+        self.settle_publication(ending).await;
+        if matches!(ending, Ending::Waiting(_)) {
+            self.save_waiting(pause).await;
+            self.settle_publication(ending).await;
+        }
+    }
+
     async fn final_recovery(
         &mut self,
         ending: &mut Ending,
@@ -164,14 +172,14 @@ impl Harness<'_, '_> {
     /// the run stopped mid-yield left its process registered, so it is
     /// closed here too.
     async fn close_sessions(&self) {
-        let Some(executor) = self.shared.executor.peek() else {
+        let Some(agent) = self.shared.agent.peek() else {
             return;
         };
         let sessions = self
             .shared
             .run
             .sessions
-            .close_all(&afr_tools::SandboxEnv::new(executor))
+            .close_all(&afr_tools::SandboxEnv::new(agent))
             .await;
         if sessions > 0 {
             let run_id = self.shared.run_id;

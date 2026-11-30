@@ -69,7 +69,6 @@ const OWNED_MESSAGE: &str = "summarise the overnight incidents";
 const UNTOUCHED: (&str, &str, i64) = (OWNED_MESSAGE, "active", 1);
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_workspace_cannot_reach_another_workspaces_schedules() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -106,7 +105,6 @@ async fn a_workspace_cannot_reach_another_workspaces_schedules() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn retiring_another_workspaces_schedule_answers_as_for_one_already_gone() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
@@ -147,7 +145,6 @@ async fn retiring_another_workspaces_schedule_answers_as_for_one_already_gone() 
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn releasing_another_workspaces_fleet_removes_none_of_its_schedules() {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;

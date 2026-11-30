@@ -1,6 +1,5 @@
-.PHONY: check-models lint-all lint-source lint-rustd lint-website lint-app lint-design-system lint-cli lint-shell check-gh-actions-valid check-playbooks check-playbooks-refs
+.PHONY: check-models lint-all lint-source lint-rustd lint-website lint-app lint-design-system lint-cli lint-shell check-playbooks check-playbooks-refs
 
-ACTIONLINT ?= actionlint
 
 # ast-grep source rules (sgconfig.yml). `test` first: each rule must refuse its
 # regression before a clean scan means anything. `--no-install` runs only the
@@ -42,17 +41,15 @@ check-models:  ## Check the curated model catalogue: identities, context evidenc
 	@bun test scripts/model-catalogue
 	@bun scripts/model-catalogue/check.mjs
 
-# `cd` rather than `--manifest-path`: rustup reads rust-toolchain.toml from the
-# working directory. No `lint-source` prerequisite: lint-all already runs it once.
-# `--all-targets`, so a test file is no refuge from clippy.
-RUSTD_DIR := rustd
+# No `lint-source` prerequisite: lint-all already runs it once. `--all-targets`,
+# so a test file is no refuge from clippy.
 # The version CI installs too (`.github/workflows/test-unit-rustd.yml`).
 CARGO_SHEAR_VERSION := 1.14.0
 
 lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbolt and guffbolt-ai standalone, warnings are errors)
-	@command -v cargo >/dev/null 2>&1 || { echo "✗ cargo not found. Install via: mise install rust"; exit 1; }
-	@command -v cargo-shear >/dev/null 2>&1 || { echo "✗ cargo-shear not found. Install via: mise use -g cargo:cargo-shear@$(CARGO_SHEAR_VERSION)"; exit 1; }
-	@PYTHONDONTWRITEBYTECODE=1 python3 scripts/rustd_coverage_test.py
+	@$(_RUSTD_NEED_CARGO)
+	@$(call _need,cargo-shear,mise use -g cargo:cargo-shear@$(CARGO_SHEAR_VERSION))
+	@python3 scripts/rustd_coverage_test.py
 	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] rustfmt --check" -- cargo fmt --check
 	@# --all-features: `test-util` code compiles only with it, and lint must see it.
 	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] clippy -D warnings" -- \
@@ -85,7 +82,7 @@ SHELLCHECK ?= shellcheck
 
 lint-shell:  ## shellcheck scripts/*.sh at error level, and the agentsfleet.dev installer and its test at every level
 	@echo "→ [shell] Running shellcheck on scripts/*.sh and the installer..."
-	@command -v $(SHELLCHECK) >/dev/null 2>&1 || { echo "shellcheck not found. Install via: mise install shellcheck"; exit 1; }
+	@$(call _need,$(SHELLCHECK),mise install shellcheck)
 	@# Error level is the floor for scripts/ until its warnings are fixed;
 	@# `-x` follows `source` into sibling scripts.
 	@$(SHELLCHECK) --severity=error -x scripts/*.sh
@@ -96,43 +93,6 @@ lint-shell:  ## shellcheck scripts/*.sh at error level, and the agentsfleet.dev 
 lint-all: lint-rustd lint-source check-models lint-website lint-app lint-design-system lint-cli lint-shell check-gh-actions-valid check-playbooks check-deploy-safety  ## Run all linters + quality gates
 	@echo "✓ All lint checks passed"
 
-check-gh-actions-valid:  ## Validate .github/ — actionlint (YAML + run: shellcheck), make-target refs in workflows and actions, check-release-candidate
-	@echo "→ [gh-actions] Running actionlint on workflows..."
-	@command -v $(ACTIONLINT) >/dev/null 2>&1 || { echo "actionlint not found. Install via: mise install actionlint"; exit 1; }
-	@$(ACTIONLINT) .github/workflows/*.yml
-	@# What workflows run that actionlint cannot see is ast-grep's (lint-source).
-	@echo "→ [gh-actions] Verifying make targets referenced in workflows and actions..."
-	@# A self-reference is filtered out: $(MAKE) recurses even under -n, so it
-	@# would fork-bomb. `make -C`/`-f` names another tree and is skipped. Existence
-	@# is read from "No rule to make target" on stderr, not the exit code, because
-	@# a recipe with $(MAKE) executes under -n and may fail for other reasons.
-	@FAIL=0; \
-	TGTS=$$(awk '{ \
-	    if (!match($$0, /^[[:space:]]*(-[[:space:]]+)?(run:[[:space:]]*)?make[[:space:]]/) && \
-	        !match($$0, /(sudo|\$$\()[[:space:]]*make[[:space:]]/)) next; \
-	    rest = substr($$0, RSTART + RLENGTH); \
-	    sub(/[0-9]*[;|&)<>#].*/, "", rest); \
-	    n = split(rest, word, /[[:space:]]+/); \
-	    for (i = 1; i <= n; i++) { \
-	      if (word[i] == "") continue; \
-	      if (word[i] ~ /^(-C|-f|--directory|--file|--makefile)/) break; \
-	      if (word[i] ~ /^-/) continue; \
-	      if (word[i] !~ /^[A-Za-z0-9_][A-Za-z0-9_.\/-]*$$/) break; \
-	      print word[i]; \
-	    } \
-	  }' $$(find .github/workflows -name '*.yml' -o -name '*.yaml') $$(find .github/actions -type f) \
-	  | grep -v '^check-gh-actions-valid$$' | sort -u); \
-	if [ -z "$$TGTS" ]; then echo "✗ [gh-actions] make-target scan matched nothing — the scan is broken, not the tree"; exit 1; fi; \
-	for tgt in $$TGTS; do \
- err=$$($(MAKE) -n "$$tgt" 2>&1 >/dev/null || true); \
- if echo "$$err" | grep -qE "No rule to make target [\`']?$$tgt[\`']?"; then \
- echo "✗ '.github/' references 'make $$tgt' which is not a known target"; \
-	    FAIL=1; \
- fi; \
-	done; \
-	if [ $$FAIL -eq 1 ]; then echo "✗ workflow target reference check failed"; exit 1; fi; \
-	echo "✓ [gh-actions] actionlint + make-target refs all green"
-
 # Deployment inputs dropped before each playbook suite, so a developer's shell
 # cannot change a result (AGENTSFLEET_API_URL and VAULT_DEV both have). CI sets
 # none of them.
@@ -140,11 +100,12 @@ PLAYBOOK_TEST_SCRUB = -u ENV -u STAGE -u ACTION -u PUSH -u REVISION \
   -u VAULT -u VAULT_DEV -u VAULT_PROD -u RUNNER_ITEM -u AGENTSFLEET_API_URL \
   -u RUNNER_STREAM_CA_CERTIFICATE -u RUNNER_STREAM_SERVER_NAME -u RUNNER_STREAM_WIREGUARD_CONFIG
 
-# Split by cost: check-playbooks-refs is the cheap half a Makefile or workflow
-# edit can break, and .githooks/pre-commit routes on that.
+# Split by cost: check-playbooks-refs is the cheap half a Makefile, make-fragment
+# or workflow edit can break, and .githooks/pre-commit runs only that half for
+# those edits; the full check-playbooks runs when playbooks/ or deploy/ changes.
 check-playbooks: check-playbooks-refs check-vault-gate-parity  ## Validate playbooks/ — vault-gate parity + shellcheck + regression tests + reference integrity
 	@echo "→ [playbooks] shellcheck on playbooks/**/*.sh..."
-	@command -v $(SHELLCHECK) >/dev/null 2>&1 || { echo "shellcheck not found. Install via: mise install shellcheck"; exit 1; }
+	@$(call _need,$(SHELLCHECK),mise install shellcheck)
 	@find playbooks -name '*.sh' -print0 | xargs -0 $(SHELLCHECK) --severity=error -x
 	@echo "→ [playbooks] focused shell regression tests (bounded parallel)..."
 	@PLAYBOOK_TEST_SCRUB="$(PLAYBOOK_TEST_SCRUB)" bash scripts/run-playbook-tests.sh
@@ -161,9 +122,3 @@ check-playbooks-refs:  ## playbooks/ reference integrity only (cheap; what a Mak
 	done; \
 	if [ $$FAIL -eq 1 ]; then echo "✗ [playbooks] reference integrity failed"; exit 1; fi; \
 	echo "✓ [playbooks] all references resolve"
-
-.PHONY: check-runner-collector-admission
-check-deploy-safety: check-runner-collector-admission
-check-runner-collector-admission:  ## Prove the root-only receiver boundary in an isolated network namespace
-	@docker build --tag agentsfleet-runner-collector-admission-test --file scripts/fixtures/runner-collector-admission.Dockerfile scripts/fixtures
-	@docker run --rm --network=none --cap-add=NET_ADMIN --env NO_PROXY=127.0.0.1,localhost --mount "type=bind,src=$(CURDIR),dst=/repository,readonly" agentsfleet-runner-collector-admission-test

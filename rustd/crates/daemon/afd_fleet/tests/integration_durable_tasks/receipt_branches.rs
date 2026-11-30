@@ -50,7 +50,6 @@ async fn receipts(case: &Case) -> Vec<String> {
 // task is answered "Queued"; why_new=the terminal arm of the queued receipt had
 // no case; seam=the production receipt over live Postgres, the item's task done.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_queued_receipt_for_a_finished_durable_task_is_refused_as_stale() {
     exercise(async |case| {
         let bindings = case
@@ -102,7 +101,6 @@ async fn a_queued_receipt_for_a_finished_durable_task_is_refused_as_stale() {
 // why_new=the two-receipt arm of the replay read had no case; seam=the production
 // receipt over live Postgres, two items acknowledged under their own operations.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_operation_id_reused_across_two_receipts_is_a_replay_conflict() {
     exercise(async |case| {
         let bindings = case

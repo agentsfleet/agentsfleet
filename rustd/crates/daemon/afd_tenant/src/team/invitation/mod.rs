@@ -8,12 +8,10 @@
 
 mod lifecycle;
 mod mail_status;
-mod status;
 
 pub use self::mail_status::{
     EMAIL_STATUS_FAILED, EMAIL_STATUS_SENT, EMAIL_STATUS_UNCONFIGURED, EmailAttempt, EmailStatus,
 };
-pub(crate) use self::status::InviteStatus;
 
 use std::time::Duration;
 

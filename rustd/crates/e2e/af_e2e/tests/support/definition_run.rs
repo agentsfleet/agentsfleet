@@ -11,10 +11,11 @@
     reason = "test support: an unmet precondition should fail the test loudly"
 )]
 
-use af_core::id::Uuid7;
 use std::sync::Arc;
 use std::time::Duration;
 
+use af_core::id::Uuid7;
+use afr_engine_firecracker::test_util::KvmHost;
 use afr_supervisor::config::{
     ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME, ENV_STREAM_CA, ENV_STREAM_URL,
 };
@@ -70,12 +71,16 @@ pub(crate) async fn run_event_from(
     origin: Option<String>,
 ) -> Settled {
     let home = tempfile::tempdir().expect("a storage home");
-    let sandboxes = tempfile::tempdir_in("/tmp").expect("a short sandbox base");
     let shutdown = CancellationToken::new();
+    let KvmHost {
+        engine,
+        probe,
+        lease,
+    } = crate::kvm_host::boot();
     let mut runner = tokio::spawn(runner(
         scene,
         home.path(),
-        sandboxes.path(),
+        (Box::new(engine), probe),
         upstream.network(),
         (model, origin),
         shutdown.clone(),
@@ -93,6 +98,7 @@ pub(crate) async fn run_event_from(
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
+    lease.close().expect("the toolbox unmounts");
     let status = status
         .unwrap_or_else(|| panic!("event {turn_id} did not settle within {SETTLE_DEADLINE:?}"));
     let answer = answer_of(scene, turn_id).await.unwrap_or_default();
@@ -131,12 +137,13 @@ pub(crate) async fn settled(scene: &Scenario, turn_id: &Uuid7) -> Option<String>
     None
 }
 
-/// The Rust runner's supervisor, pointed at the scenario's daemon, hosting
-/// the real loop over `model`, and fetching from `origin` when one is given.
+/// The Rust runner's supervisor, pointed at the scenario's daemon, building
+/// its sandboxes with `engine` on the host `probe` measured, hosting the real
+/// loop over `model`, and fetching from `origin` when one is given.
 pub(crate) fn runner(
     scene: &Scenario,
     home: &std::path::Path,
-    sandboxes: &std::path::Path,
+    (engine, probe): (Box<dyn afr_engine::Engine>, afr_engine::HostProbe),
     network: af_egress::Network,
     (model, origin): (FakeModel, Option<String>),
     shutdown: CancellationToken,
@@ -157,42 +164,18 @@ pub(crate) fn runner(
         (ENV_STORAGE_HOME, home.as_str()),
     ]);
     let (config, home) = afr_supervisor::boot(&env).expect("the scenario's env is valid");
-    let engine = afr_sandbox::UnsandboxedEngine::new(sandboxes.to_owned())
-        .expect("a debug build permits the unsandboxed engine");
     let agent = afr_agent::Loop::new(afr_tools::Catalog::hosted(Arc::new(network)), model);
     async move {
-        let (engine, agent) = (Box::new(engine), Box::new(agent));
+        let agent = Box::new(agent);
         match origin {
             Some(origin) => {
                 afr_supervisor::run_fetching_from(
-                    &config,
-                    home,
-                    engine,
-                    agent,
-                    capable(),
-                    &origin,
-                    shutdown,
+                    &config, home, engine, agent, probe, &origin, shutdown,
                 )
                 .await
             }
-            None => afr_supervisor::run(&config, home, engine, agent, capable(), shutdown).await,
+            None => afr_supervisor::run(&config, home, engine, agent, probe, shutdown).await,
         }
-    }
-}
-
-/// A host that can enforce everything an allow-all policy asks for.
-fn capable() -> afr_sandbox::HostProbe {
-    afr_sandbox::HostProbe {
-        landlock: true,
-        seccomp: true,
-        cgroup_controllers: afr_sandbox::REQUIRED_CONTROLLERS
-            .map(str::to_owned)
-            .to_vec(),
-        bubblewrap: true,
-        kvm: afr_sandbox::Kvm::Absent,
-        toolbox_filesystem: true,
-        workspace_direct_io: None,
-        egress: false,
     }
 }
 

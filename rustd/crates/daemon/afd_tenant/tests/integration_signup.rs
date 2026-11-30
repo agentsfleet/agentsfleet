@@ -45,7 +45,6 @@ async fn lane() -> (TestDatabase, Signups) {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_signup_opens_every_row_an_account_needs() {
     let (lane, signups) = lane().await;
     let subject = subject();
@@ -134,7 +133,6 @@ async fn a_signup_opens_every_row_an_account_needs() {
 /// and returns its own failure: the subject still owns no account when the
 /// bootstrap looks again, so this is no lost race to replay.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_signup_whose_statement_fails_opens_nothing() {
     let (lane, signups) = lane().await;
     let subject = subject();
@@ -174,7 +172,6 @@ async fn a_signup_whose_statement_fails_opens_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_replayed_delivery_answers_as_the_first_one_did() {
     // The commonest thing that happens to this surface. A provider retries, and
     // a retry must not open a second account or fail.
@@ -207,7 +204,6 @@ async fn a_replayed_delivery_answers_as_the_first_one_did() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_replay_restores_a_wallet_that_went_missing() {
     // Only the create path writes the wallet, so a tenant that lost the row —
     // a bootstrap from before the grant existed, a restore — would 500 on every
@@ -253,7 +249,6 @@ async fn a_replay_restores_a_wallet_that_went_missing() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_replay_never_resets_a_balance_already_spent() {
     // The other half of the heal, and the one that would hurt: `ON CONFLICT DO
     // NOTHING` must leave a spent-down wallet exactly as it found it. A replay
@@ -305,7 +300,6 @@ async fn a_replay_never_resets_a_balance_already_spent() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn two_concurrent_deliveries_open_exactly_one_account() {
     // The case the pre-read cannot cover, because it runs before the
     // transaction: both deliveries pass it, one commits, and the other must

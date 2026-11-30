@@ -35,7 +35,6 @@ fn turn<'a>(lane: &'a TurnsLane, key: &'a str) -> IncomingTurn<'a> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn two_turns_in_one_millisecond_list_once_newest_first() {
     let lane = TurnsLane::open().await;
     let ledger = lane.turns();
@@ -100,7 +99,6 @@ async fn two_turns_in_one_millisecond_list_once_newest_first() {
 /// A thread page serves the largest size the route accepts: the store reads
 /// that many rows and the one past them that says a next page exists.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_thread_page_of_100_is_served() {
     let lane = TurnsLane::open().await;
     let ledger = lane.turns();

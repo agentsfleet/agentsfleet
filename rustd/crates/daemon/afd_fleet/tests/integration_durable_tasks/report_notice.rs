@@ -10,7 +10,6 @@ use std::sync::Arc;
 // its one statement, before the task settlement writes the notice;
 // seam=none; no_claim=the notice's wording.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_notice_is_owed_when_the_run_answered_nothing() {
     exercise(async |case| {
         sqlx::query(

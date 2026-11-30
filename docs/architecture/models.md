@@ -24,13 +24,11 @@ The reference picks one of two postures, and the posture decides who pays the pr
 Both postures debit the account's wallet for run time ([billing](./billing.md#how-a-line-is-priced)).
 Different fleets in one account can use different postures.
 
+The model tables, one row per exact `(provider, model_name)`, are listed in [Postgres schemas](./postgres_schemas.md#model).
+
 | Question | Answer | Where |
 |---|---|---|
-| Where are models listed? | One row per exact `(provider, model_name)` | `model.platform_models` |
-| Where are prices? | Dated tiers per model | `model.platform_model_prices` |
-| What is the platform default? | A pointer to one catalogue row, plus the admin workspace holding its key | `model.platform_defaults` |
-| Where are an owner's models? | One row per `(tenant_id, workspace_id, model_name, secret_ref)` | `model.tenant_models` |
-| What does a new fleet get? | The body's `model_ref`, else the workspace's selected model | the create in `afd_setup` |
+| What does a new fleet get? | The body's `model_ref`, else the workspace's selected model | the create in `afd_fleet_lifecycle` |
 | Where does the key go? | To the runner's supervisor, outside the sandbox | `ExecutionPolicy.api_key` |
 
 ## Why it exists
@@ -79,13 +77,10 @@ Pinned input that cannot fit refuses dispatch.
 A row references a key by `workspace_id` and `secret_ref`; it never stores provider, endpoint or key material.
 The `selected` flag marks the account's chosen model, held to one per tenant by the deferrable `ex_tenant_models_one_selected` exclusion.
 
-| Route | Scope | Effect |
-|---|---|---|
-| `GET /v1/tenants/me/models` | `secret:read` | lists entries joined to each key's non-secret metadata; never writes |
-| `POST /v1/tenants/me/models` | `secret:write` | adds an entry; an unknown key or a duplicate pair is refused |
-| `PATCH`/`DELETE /v1/tenants/me/models/{id}` | `secret:write` | changes or removes an entry; the selected entry cannot be removed |
-| `GET`/`PUT /v1/tenants/me/provider` | `secret:read` / `secret:write` | reads or selects a model; `PUT` locks the tenant, upserts its entry and moves `selected` in one transaction |
-| `DELETE /v1/tenants/me/provider` | `secret:write` | resets the account to the platform default |
+`public/openapi.json` lists the `/v1/tenants/me/models` and `/v1/tenants/me/provider` routes; reads need `secret:read` and writes need `secret:write`.
+A read never writes. An add refuses an unknown key or a duplicate pair, and the selected entry cannot be removed.
+
+`PUT /v1/tenants/me/provider` locks the tenant, upserts its entry and moves `selected` in one transaction. `DELETE` on it resets the account to the platform default.
 
 The command line selects with `agentsfleet models use`, and `agentsfleet models current` shows the selection.
 No selected row means `platform`.
@@ -162,7 +157,7 @@ Replacing a model's coding prices deletes only coding rows, so decision prices s
 
 `PATCH F` with `{model_ref}`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`, changes the model and writes one `model_changed` turn.
 The command line is `agentsfleet fleet model use <fleet> <model_ref>`, and the dashboard header's model picker sends the same `PATCH`.
-An ineligible reference is refused `409 UZ-SETUP-008` and changes nothing.
+An ineligible reference is refused `409 UZ-FLEET-005` and changes nothing.
 
 ## Limits
 

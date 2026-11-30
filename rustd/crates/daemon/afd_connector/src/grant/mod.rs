@@ -299,7 +299,6 @@ impl Grants {
             .bind(provider.id())
             .bind(&install.external_account_id)
             .bind(workspace)
-            .bind(&install.scopes)
             .execute(&mut **transaction)
             .await
             .map_err(query(CONTEXT_INSTALL))?;

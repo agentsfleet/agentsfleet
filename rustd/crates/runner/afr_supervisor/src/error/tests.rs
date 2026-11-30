@@ -207,3 +207,19 @@ fn a_checkpoint_transfer_failure_names_its_operation_and_logs_as_internal() {
         "{failure}"
     );
 }
+
+/// A refusal of the egress allowlist by the engine keeps the engine's code,
+/// and crosses the engine seam as that refusal; a failure that is no such
+/// refusal crosses with none.
+#[test]
+fn an_egress_failure_crosses_the_engine_seam_as_the_refusal_it_carries() {
+    let refusal = afr_engine::Error::from(std::io::Error::other("the list would not take"));
+    let (code, detail) = (refusal.code(), refusal.detail());
+
+    let failure = raise::egress(refusal);
+
+    assert_eq!(failure.code(), code);
+    let crossed = afr_engine::EngineFailure::seam(&failure).unwrap();
+    assert_eq!((crossed.code(), crossed.detail()), (code, detail));
+    assert!(afr_engine::EngineFailure::seam(&raise::config("a setting")).is_none());
+}

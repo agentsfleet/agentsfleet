@@ -12,7 +12,6 @@ use super::{
 };
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn recovery_pages_keep_uncertainty_and_respect_watermark_durable_task_and_fence() {
     exercise(readback).await;
 }

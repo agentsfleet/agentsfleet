@@ -16,7 +16,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 
 use super::{Fanout, fanout, replay_id};
 use crate::binding::{Binding, StoredTrigger};
@@ -122,5 +122,16 @@ fn one_subscriber_fans_out() {
     assert!(
         matches!(fanout(subscribers(1)), Fanout::To(ref fleets) if fleets.len() == 1),
         "a single match is a delivery to make, carrying exactly that fleet"
+    );
+}
+
+/// A delivery's replay identity is stored and compared with the next delivery's,
+/// so it is pinned: the plain SHA-256 of the signed body, lowercase hex.
+#[test]
+fn the_replay_identity_is_pinned_to_the_byte() {
+    // pin test: literal is the contract
+    assert_eq!(
+        replay_id(br#"{"action":"opened"}"#),
+        "d592421cfe150deec6c49b8989cc99478e39c7f8cdd4c36f5b1c4cfeff394e24"
     );
 }

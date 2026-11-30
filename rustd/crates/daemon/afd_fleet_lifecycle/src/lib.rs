@@ -1,4 +1,11 @@
-//! A workspace's fleets as one shared store: list, live set, counters, purge.
+//! A workspace's fleets: a person's create, read, change and delete, and the
+//! shared store behind them — list, live set, counters, purge.
+//!
+//! A person's first message creates an active fleet with its thread and first
+//! turn in one transaction ([`Creations::create`]); nothing is set up before it
+//! works. Access is checked inside each transaction, before replay. A fleet's
+//! trigger rows are `afd_ingress`'s and the owner's model choices
+//! `afd_credential`'s; [`Creations`] lists them for a current member.
 //!
 //! # Why this is its own crate
 //!
@@ -7,9 +14,8 @@
 //! meet at `fleet.fleets`, one writing the row and the other reading it, which
 //! is a table and not a dependency.
 //!
-//! Creation is not here. A person's first message writes the fleet, its
-//! thread and its first turn in one transaction (`afd_setup::Creations`), so
-//! one writer decides what a new fleet holds.
+//! One writer decides what a new fleet holds: [`Creations`] writes the fleet,
+//! its thread and its first turn together.
 //!
 //! # What it does not contain
 //!
@@ -19,20 +25,19 @@
 //! and re-answers the narrower question of whether the FLEET is in that
 //! workspace, in SQL, because that one it can enforce rather than trust.
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]
-#![deny(unused_crate_dependencies)]
+#![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
-// Named for the lint's benefit: both are the integration lane's, and
-// `unused_crate_dependencies` counts a dev-dependency against the LIB target
-// unless the crate root says it knows about them.
-#[cfg(test)]
-use {af_crypto as _, tokio as _};
-
 pub mod error;
+pub mod tuning;
+pub mod types;
 
 mod access;
+mod creation;
 mod live_set;
+mod person;
 mod purge;
 mod read;
+mod replay;
 mod sql;
 
 use afd_db::Db;
@@ -53,7 +58,9 @@ pub mod purge_statements {
 }
 
 pub use self::access::{SecretAccess, SecretFleet};
+pub use self::creation::{Creations, HeldDelete};
 pub use self::error::{Error, Result};
+pub use self::person::Access;
 pub use self::purge::delete_locked;
 pub use self::read::{After, FleetPage, FleetRow};
 
@@ -70,99 +77,5 @@ impl Fleets {
     #[must_use]
     pub fn new(database: Db) -> Self {
         Self { database }
-    }
-}
-
-/// Where a fleet stands in its life.
-///
-/// A closed enum rather than a string: the statements here bind these as
-/// parameters, so a typo is a compile error rather than a predicate that
-/// silently matches no row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FleetStatus {
-    /// Leasable, and the status every fleet is born in. The only status the
-    /// runner's candidate query admits.
-    Active,
-    /// Terminal. Reached by an operator's archive or by the platform gate's
-    /// trip; history stays readable, every further transition is refused, and
-    /// nothing returns it to `active`.
-    Archived,
-}
-
-impl FleetStatus {
-    /// Every status, in lifecycle order.
-    ///
-    /// What [`FleetStatus::parse`] searches and what the census label set is
-    /// held equal to; a member added here without its label fails that test.
-    pub const ALL: [Self; 2] = [Self::Active, Self::Archived];
-
-    /// The stored spelling — the bytes in the column, and on the wire.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Archived => "archived",
-        }
-    }
-
-    /// Whether this fleet will take new work.
-    ///
-    /// `active` and nothing else, exactly as `isRunnable`. The distinction is
-    /// load-bearing on the steer: a message accepted for an archived fleet is a
-    /// 202 whose run never happens, so the surface refuses loudly instead —
-    /// see the ingress refusal in `handler::fleet::message_steer`.
-    #[must_use]
-    pub const fn is_runnable(self) -> bool {
-        matches!(self, Self::Active)
-    }
-
-    /// The status a stored spelling names, if this daemon knows it.
-    ///
-    /// `None` rather than a default, because a row holding a status this build
-    /// does not know is a fact worth refusing over: defaulting it would let a
-    /// state this build cannot act on read as one it can.
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|status| status.as_str() == raw)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::FleetStatus;
-
-    /// `active` is the only runnable status, so the spelling turn intake binds
-    /// for a runnable send cannot go stale.
-    #[test]
-    fn only_active_is_runnable() {
-        let runnable: Vec<FleetStatus> = FleetStatus::ALL
-            .into_iter()
-            .filter(|status| status.is_runnable())
-            .collect();
-        assert_eq!(runnable, [FleetStatus::Active]);
-    }
-
-    #[test]
-    fn every_status_round_trips_through_its_stored_spelling() {
-        for status in FleetStatus::ALL {
-            assert_eq!(FleetStatus::parse(status.as_str()), Some(status));
-        }
-    }
-
-    /// A fleet is born active and ends archived; nothing waits in between.
-    #[test]
-    fn a_fleet_is_active_or_archived() {
-        assert_eq!(
-            FleetStatus::ALL,
-            [FleetStatus::Active, FleetStatus::Archived]
-        );
-        assert_eq!(FleetStatus::parse("installing"), None);
-    }
-
-    #[test]
-    fn an_unknown_spelling_is_refused_rather_than_defaulted() {
-        assert_eq!(FleetStatus::parse("draining"), None);
-        assert_eq!(FleetStatus::parse(""), None);
-        assert_eq!(FleetStatus::parse("ACTIVE"), None);
     }
 }

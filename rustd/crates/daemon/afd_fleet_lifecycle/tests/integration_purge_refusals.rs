@@ -12,7 +12,6 @@ use crate::support::{Lane, NOW};
 /// An active fleet purges under its current tag: delete and archive are
 /// separate operations, so a delete takes any status.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn an_active_fleet_purges_without_an_archive_first() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;
@@ -30,7 +29,6 @@ async fn an_active_fleet_purges_without_an_archive_first() {
 
 /// Another workspace's fleet answers as absent, never as its status.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn another_workspaces_fleet_is_not_found() {
     let lane = Lane::create().await;
     let neighbour = lane.another_workspace().await;
@@ -52,7 +50,6 @@ async fn another_workspaces_fleet_is_not_found() {
 
 /// Purge commits its database deletion.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_purge_commits_its_database_deletion() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;
@@ -101,7 +98,6 @@ async fn fixture_ddl(lane: &Lane, statements: [String; 2]) {
 /// even though the lock and the tag both passed: the delete's own row count
 /// is the last word. The delete is skipped by a trigger scoped to this fleet.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_purge_whose_delete_removes_no_row_is_refused_and_rolled_back() {
     let lane = Lane::create().await;
     let fleet = lane.fleet().await;

@@ -18,7 +18,6 @@ use crate::support::Lane;
 const SECRET: &str = "sentry";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn only_an_approved_grant_on_a_runnable_fleet_lists_access() {
     let lane = Lane::create().await;
     let approved = lane.fleet().await;
@@ -62,7 +61,6 @@ async fn only_an_approved_grant_on_a_runnable_fleet_lists_access() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn another_workspaces_grant_lists_no_access_here() {
     let lane = Lane::create().await;
     let elsewhere = lane.another_workspace().await;

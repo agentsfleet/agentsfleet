@@ -25,7 +25,6 @@ const FIRST_KEY: &str = "deployment-style";
 const SECOND_KEY: &str = "review-style";
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn fleet_memories_page_search_and_forget_real_rows() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

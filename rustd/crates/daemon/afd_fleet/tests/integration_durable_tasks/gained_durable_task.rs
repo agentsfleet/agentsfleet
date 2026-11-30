@@ -44,7 +44,6 @@ async fn kept_frame(
 // its assignment; seam=none; no_claim=the task's own authority checks, which the
 // per-run path's suites prove.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_run_that_binds_a_durable_task_keeps_renewing() {
     exercise(gained).await;
 }

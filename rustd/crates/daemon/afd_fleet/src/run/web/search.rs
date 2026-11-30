@@ -6,7 +6,7 @@ use garde::Valid;
 use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
-use super::{Claim, Failure, RunService, SEARCH, VendorName, WebFailure, remaining, status};
+use super::{Claim, Failure, RunService, SEARCH, VendorName, WebFailure, asked, remaining, status};
 use crate::Result;
 
 impl RunService {
@@ -26,6 +26,8 @@ impl RunService {
             run: &run,
             runner,
             fence: request.fencing_token,
+            call_number: request.call_number,
+            call: asked(&**request)?,
         };
         timeout_at(
             deadline,
@@ -41,7 +43,10 @@ impl RunService {
         query: &str,
         deadline: Instant,
     ) -> Result<SearchResponse> {
-        claim.authorize(&self.runs, None, deadline).await?;
+        let live = claim.authorize(&self.runs, None, deadline).await?;
+        if let Some(answer) = claim.landed(&self.runs, &live.turn_id, SEARCH).await? {
+            return Ok(answer);
+        }
         let (candidates, mut wait) = self.web_candidates().await?;
         let mut attempts = Vec::new();
         for (index, &name) in candidates.iter().enumerate() {
@@ -57,7 +62,8 @@ impl RunService {
             let clients = self.runs.web.clients().await?;
             let fleet = claim
                 .authorize(&self.runs, Some((name, SEARCH)), deadline)
-                .await?;
+                .await?
+                .fleet_id;
             let vendors_left = u32::try_from(candidates.len() - index).unwrap_or(1);
             let budget = remaining(deadline)? / vendors_left;
             let start = Instant::now();
@@ -69,10 +75,14 @@ impl RunService {
                 .await;
             match result {
                 Ok(results) => {
-                    return Ok(SearchResponse {
+                    let answer = SearchResponse {
                         vendor: name.name().to_owned(),
                         results,
-                    });
+                    };
+                    claim
+                        .answered(&self.runs, &live.turn_id, (name, SEARCH), &answer)
+                        .await;
+                    return Ok(answer);
                 }
                 Err(failed) => attempts.push((name, status(&failed))),
             }

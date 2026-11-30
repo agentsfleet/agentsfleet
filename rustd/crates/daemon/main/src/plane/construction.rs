@@ -1,6 +1,6 @@
 //! Construction groups retain each shared owner while the serving plane is assembled.
 
-use super::{PlaneParts, durable_task_plane, run_plane};
+use super::{PlaneParts, Sealing, durable_task_plane, run_plane};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
@@ -19,10 +19,9 @@ type StorageConfig =
 pub(super) struct Common {
     pub(super) providers: Providers,
     pub(super) github_client: reqwest::Client,
-    pub(super) durable_task_master: Arc<Kek>,
     pub(super) turns: Turns,
     pub(super) biller: Arc<dyn Biller>,
-    pub(super) creations: afd_setup::Creations,
+    pub(super) creations: afd_fleet_lifecycle::Creations,
 }
 
 impl Common {
@@ -41,7 +40,6 @@ impl Common {
                 .platform_key_cache_minutes,
         ));
         let github_client = parts.storage_client.clone();
-        let durable_task_master = Arc::clone(&parts.kek);
         let tuning = parts.runtime.operations.tuning;
         let turns = Turns::new(parts.database.clone(), parts.bus.clone(), Entropy::new())
             .with_budgets(afd_turns::budget::Budgets {
@@ -49,14 +47,16 @@ impl Common {
             })
             .with_notice_fanout(tuning.server.max_live_activity_notices);
         let biller = crate::billing::biller(parts.database.clone());
-        let creations =
-            afd_setup::Creations::new(parts.database.clone(), Entropy::new(), turns.clone())
-                .with_tuning(setup_tuning(tuning.setup))
-                .with_list_page(pages(&tuning.api).list);
+        let creations = afd_fleet_lifecycle::Creations::new(
+            parts.database.clone(),
+            Entropy::new(),
+            turns.clone(),
+        )
+        .with_tuning(create_tuning(tuning.fleet_create))
+        .with_list_page(pages(&tuning.api).list);
         Self {
             providers,
             github_client,
-            durable_task_master,
             turns,
             biller,
             creations,
@@ -76,7 +76,6 @@ pub(super) struct NativeInputs<'a> {
     pub(super) turns: Turns,
     pub(super) admin_workspace: Option<Uuid7>,
     pub(super) storage_config: StorageConfig,
-    pub(super) master: Arc<Kek>,
     pub(super) client: reqwest::Client,
     pub(super) stream_limit: afd_sse::StreamLimit,
     pub(super) frame_memory: af_stream::MemoryLimits,
@@ -94,7 +93,10 @@ impl NativeInputs<'_> {
     pub(super) fn build(self) -> Native {
         let mut runs = run_plane(
             self.database.clone(),
-            self.kek,
+            Sealing {
+                kek: self.kek,
+                cipher: self.runtime.checkpoint_cipher,
+            },
             self.providers,
             self.bus.clone(),
             self.broker,
@@ -118,7 +120,6 @@ impl NativeInputs<'_> {
             self.turns,
             self.admin_workspace,
             self.storage_config,
-            self.master,
             self.client,
             self.runtime.operations.tasks,
         );
@@ -201,6 +202,7 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
             delete_batch_size: tasks.checkpoints.objects_per_delete_call,
         },
         tool_windows: tool_windows(&tuning.context),
+        save_ceilings: tuning.save_ceilings,
     }
 }
 
@@ -225,10 +227,14 @@ pub(super) const fn pages(api: &crate::config::tuning::ApiTuning) -> afd_http::p
     }
 }
 
-/// A fleet create's settings from the deployment file's `[setup]`.
-fn setup_tuning(setup: crate::config::tuning::SetupTuning) -> afd_setup::tuning::SetupTuning {
-    afd_setup::tuning::SetupTuning {
-        replay_window: std::time::Duration::from_secs(u64::from(setup.replay_window_hours) * 3_600),
+/// A fleet create's settings from the deployment file's `[fleet.create]`.
+fn create_tuning(
+    create: crate::config::tuning::FleetCreateTuning,
+) -> afd_fleet_lifecycle::tuning::FleetTuning {
+    afd_fleet_lifecycle::tuning::FleetTuning {
+        replay_window: std::time::Duration::from_secs(
+            u64::from(create.replay_window_hours) * 3_600,
+        ),
     }
 }
 

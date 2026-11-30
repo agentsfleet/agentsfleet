@@ -1,102 +1,23 @@
-//! The Rust runner's wire, against the daemon that ships.
+//! A run, end to end, through the Rust runner against the daemon that ships.
 //!
-//! The runner reads the daemon's replies leniently, so a daemon that grows a
-//! field never strands a runner built before it. The other direction stays
-//! closed: what a runner WRITES is refused when it names a key the daemon does
-//! not carry, because a runner believing something about the protocol that is
-//! not true must find out at the first request, not in production.
-//!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite. It starts a
+//! runner, which builds its sandboxes in Firecracker microVMs, so it runs on a
+//! KVM host: the CI kernel job (`make test-integration-kvm`).
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
 use afd_state::sql::{RUN_STATUS_ACTIVE, RUN_STATUS_REPORTED};
+use afr_engine_firecracker::test_util::KvmHost;
 use agentsfleetd::supervisor::Supervisor;
 
 use crate::e2e::scenario;
-use crate::tail::run;
-use crate::wire::report_body;
 
 #[path = "integration_rust_runner_overlap.rs"]
 mod overlap;
 #[path = "integration_rust_runner_tenant.rs"]
 mod tenant;
-
-/// A key no build of the daemon carries.
-const FUTURE: &str = "future";
-
-/// A report naming an unknown key is refused, and the run survives to take
-/// the correct one.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
-async fn test_a_retired_report_route_cannot_settle_a_run() {
-    let mut supervisor = Supervisor::new();
-    let scene = scenario(&mut supervisor).await;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plain client calls the daemon this test booted; a proxy rule and a deadline are not what the test proves"
-    )]
-    let http = reqwest::Client::new();
-    let (run_id, fence) = run(&scene).await;
-    let mut body = report_body(&run_id, &scene.turn_id, fence);
-    let report = body.as_object_mut().expect("a report is a JSON object");
-    report.insert(FUTURE.to_owned(), serde_json::Value::from(1));
-
-    let refused = crate::wire::post(&http, &scene, "/v1/runners/me/reports", &body).await;
-    assert_eq!(
-        refused.status().as_u16(),
-        404,
-        "the retired report endpoint is absent"
-    );
-
-    body.as_object_mut()
-        .expect("a report is a JSON object")
-        .remove(FUTURE);
-    let accepted = crate::wire::report(&scene, &body).await;
-    assert!(accepted.is_ok(), "native report refused: {accepted:?}");
-
-    supervisor.shutdown().await;
-    scene.cleanup().await;
-}
-
-/// Every pull route the stream replaced answers 404 to an enrolled runner,
-/// even for a live run, while the runner's own row still answers.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
-async fn the_retired_runner_routes_answer_404() {
-    let mut supervisor = Supervisor::new();
-    let scene = scenario(&mut supervisor).await;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plain client calls the daemon this test booted; a proxy rule and a deadline are not what the test proves"
-    )]
-    let http = reqwest::Client::new();
-    let (run_id, _) = run(&scene).await;
-    let retired = [
-        "/v1/runners/me/heartbeats".to_owned(),
-        "/v1/runners/me/runs".to_owned(),
-        format!("/v1/runners/me/runs/{run_id}/renew"),
-        format!("/v1/runners/me/runs/{run_id}/activity"),
-        format!("/v1/runners/me/runs/{run_id}/folds"),
-        "/v1/runners/me/reports".to_owned(),
-    ];
-    for path in &retired {
-        let answer = crate::wire::post(&http, &scene, path, &serde_json::json!({})).await;
-        assert_eq!(answer.status().as_u16(), 404, "POST {path} is retired");
-    }
-    let own = crate::wire::get(&http, &scene, "/v1/runners/me").await;
-    assert_eq!(
-        own.status().as_u16(),
-        200,
-        "the runner still reads its own row"
-    );
-
-    supervisor.shutdown().await;
-    scene.cleanup().await;
-}
 
 /// How long the runner is given to take, run and settle the seeded event.
 const SETTLE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
@@ -123,10 +44,9 @@ const ANSWER: &str = "the scripted scene is done";
 
 /// A run, end to end, through the Rust runner: it heartbeats, takes the
 /// seeded event, runs a scripted turn whose tool call executes through the
-/// executor, streams its frames to the fleet's live tail, pushes memory,
+/// guest agent, streams its frames to the fleet's live tail, pushes memory,
 /// settles the report, and leaves no sandbox behind.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_rust_runner_run_roundtrip() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -134,15 +54,17 @@ async fn test_rust_runner_run_roundtrip() {
     let mut tail = crate::tail::tail_of(&scene.fleet).await;
     crate::tail::settle().await;
     let home = tempfile::tempdir().expect("a storage home");
-    let sandboxes = tempfile::tempdir_in("/tmp").expect("a short sandbox base");
     let shutdown = tokio_util::sync::CancellationToken::new();
-    let engine = afr_sandbox::UnsandboxedEngine::new(sandboxes.path().to_owned())
-        .expect("a debug build permits the unsandboxed engine");
+    let KvmHost {
+        engine,
+        probe,
+        lease,
+    } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
         &scene.token,
         home.path(),
-        (Box::new(engine), Box::new(scripted())),
+        (Box::new(engine), Box::new(scripted()), probe),
         shutdown.clone(),
     ));
 
@@ -155,10 +77,17 @@ async fn test_rust_runner_run_roundtrip() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
-    let left = std::fs::read_dir(sandboxes.path())
-        .expect("the engine's sandbox base still exists")
-        .count();
-    assert_eq!(left, 0, "no sandbox outlives its run");
+    assert_eq!(
+        lease.left(),
+        Vec::<std::path::PathBuf>::new(),
+        "no sandbox outlives its run"
+    );
+    assert_eq!(
+        lease.monitors(),
+        Vec::<u32>::new(),
+        "no microVM outlives its run"
+    );
+    lease.close().expect("the toolbox unmounts");
     drop(tail);
     supervisor.shutdown().await;
     // Retired like every other scenario's fleet: left `active` with its run,
@@ -214,19 +143,17 @@ async fn assert_memory_pushed(scene: &crate::e2e::Scenario) {
     );
 }
 
-/// Reassigns the seeded runner a policy with no egress control: this runner
-/// reports none yet, and the daemon rightly withholds runs from a host that
-/// cannot enforce what its assignment demands.
+/// Reassigns the seeded runner `firecracker` with no egress control, so the
+/// run's tools reach what they name.
 pub(crate) async fn allow_all_egress(scene: &crate::e2e::Scenario) {
     use af_wire::runner::{AssignedPolicy, NetworkPolicy, SandboxTier};
     let policy = AssignedPolicy {
         durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
         decision_model_id: None,
-        sandbox_tier: SandboxTier::LandlockFull,
+        sandbox_tier: SandboxTier::Firecracker,
         network_policy: NetworkPolicy::AllowAll,
         registry_allowlist: Vec::new(),
         worker_count: 1,
-        extra_binds: Vec::new(),
     };
     afd_runner::Runners::new(
         scene.booted.database.clone(),
@@ -245,10 +172,12 @@ pub(crate) async fn allow_all_egress(scene: &crate::e2e::Scenario) {
     .expect("an operator may relax a runner's egress");
 }
 
-/// What a runner builds sandboxes with, and what runs its turns.
+/// What a runner builds sandboxes with, what runs its turns, and what its
+/// host's boot measured.
 type Engines = (
-    Box<dyn afr_sandbox::Engine>,
+    Box<dyn afr_engine::Engine>,
     Box<dyn afr_agent::AgentEngine>,
+    afr_engine::HostProbe,
 );
 
 /// The Rust runner's supervisor, pointed at the scenario's daemon as the runner
@@ -257,7 +186,7 @@ fn rust_runner(
     scene: &crate::e2e::Scenario,
     token: &str,
     home: &std::path::Path,
-    (engine, agent): Engines,
+    (engine, agent, probe): Engines,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> impl Future<Output = afr_supervisor::Result<()>> + use<> {
     use afr_supervisor::config::{ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME};
@@ -277,7 +206,7 @@ fn rust_runner(
         (ENV_STORAGE_HOME, home.as_str()),
     ]);
     let (config, home) = afr_supervisor::boot(&env).expect("the scenario's env is valid");
-    async move { afr_supervisor::run(&config, home, engine, agent, capable(), shutdown).await }
+    async move { afr_supervisor::run(&config, home, engine, agent, probe, shutdown).await }
 }
 
 /// A turn that runs one process, says one thing and remembers one item.
@@ -287,7 +216,7 @@ fn scripted() -> afr_agent::scripted::ScriptedEngine {
     ScriptedEngine::new([
         Step::Run {
             tool: TOOL,
-            spawn: afr_executor::Spawn::program("echo").arg("hi"),
+            spawn: afr_guest_client::Spawn::program("echo").arg("hi"),
         },
         Step::Say(ANSWER.to_owned()),
         Step::Remember(af_wire::memory::MemoryDelta {
@@ -297,22 +226,6 @@ fn scripted() -> afr_agent::scripted::ScriptedEngine {
             visibility: af_wire::memory::Visibility::Fleet,
         }),
     ])
-}
-
-/// A host that can enforce everything the reassigned policy asks for.
-fn capable() -> afr_sandbox::HostProbe {
-    afr_sandbox::HostProbe {
-        landlock: true,
-        seccomp: true,
-        cgroup_controllers: afr_sandbox::REQUIRED_CONTROLLERS
-            .map(str::to_owned)
-            .to_vec(),
-        bubblewrap: true,
-        kvm: afr_sandbox::Kvm::Absent,
-        toolbox_filesystem: true,
-        workspace_direct_io: None,
-        egress: false,
-    }
 }
 
 /// The fleet's run status once it leaves `active`, or `None` past the deadline.

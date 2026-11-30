@@ -7,7 +7,6 @@ SELECT r.id AS id, r.host_id, r.sandbox_tier, r.status, r.cordon_reason, r.cordo
        ) AS live_run,
        r.network_policy, r.registry_allowlist::text AS registry_allowlist, r.worker_count,
        r.capability_report::text AS capability_report, r.degraded_reason,
-       r.sandbox_config::text AS sandbox_config,
        r.durable_tasks_enabled,
        r.decision_platform_model_id AS decision_model_id, r.tenant_id,
        r.host_cpu_count, r.host_memory_bytes, r.host_free_disk_bytes

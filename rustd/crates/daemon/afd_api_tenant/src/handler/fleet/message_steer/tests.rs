@@ -184,7 +184,7 @@ async fn should_admit_the_ceiling_and_refuse_one_character_past_it() {
 /// A fleet that takes no work answers 409 `UZ-AGT-012` naming its status.
 #[tokio::test]
 async fn an_archived_fleet_refusal_names_its_status() {
-    let response = super::not_runnable(afd_fleet_lifecycle::FleetStatus::Archived).into_response();
+    let response = super::not_runnable(afd_state::FleetStatus::Archived).into_response();
     assert_eq!(response.status(), StatusCode::CONFLICT);
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await

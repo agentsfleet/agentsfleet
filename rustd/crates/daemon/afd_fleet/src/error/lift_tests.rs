@@ -132,20 +132,16 @@ fn runner_and_setup_failures_keep_their_crates_classification() {
             );
             (kind, decided, Error::from(runner))
         });
-    let setups = afd_db::error::one_of_each_kind()
+    let triggers = afd_db::error::one_of_each_kind()
         .into_iter()
         .map(|(kind, database)| {
-            let setup = afd_setup::Error::from(database);
-            let decided = (
-                setup.code(),
-                setup.detail(),
-                setup.is_datastore_unavailable(),
-            );
-            (kind, decided, Error::from(setup))
+            let rows = afd_ingress::Error::from(database);
+            let decided = (rows.code(), rows.detail(), rows.is_datastore_unavailable());
+            (kind, decided, Error::from(rows))
         });
 
     let mut outages = 0;
-    for (kind, decided, lifted) in runners.chain(setups) {
+    for (kind, decided, lifted) in runners.chain(triggers) {
         let read = (
             lifted.code(),
             lifted.detail(),

@@ -13,7 +13,7 @@ use af_core::id::Uuid7;
 use af_wire::schedule_verb::SchedulePatchRequest;
 use afd_cron::{Change, DesiredStatus, Reconciled, validate};
 use afd_fleet::run::Standing;
-use afd_fleet::run::effect::Effect;
+use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::write_fence::WriteFence;
 use afd_http::handler::schedule::held_or;
 use afd_http::handler::{Refusal, read_strict_body};
@@ -77,11 +77,14 @@ pub(crate) async fn update<D: RunnerPlane>(
         },
     )?;
     let item_id = effect::item_id(&request.item_id)?;
+    let call = afd_fleet::run::effect::asked(&body, &[schedule.as_str()]);
     let item = Effect {
         item_id: &item_id,
         call_number: request.call_number,
         fencing_token: request.fencing_token,
         tool: effect::SCHEDULE_UPDATE,
+        call: &call,
+        landing: Landing::OncePerCall,
     };
     // Before the schedule is read: a retry of a call that changed it answers
     // from its item, even once a person has deleted the schedule since.

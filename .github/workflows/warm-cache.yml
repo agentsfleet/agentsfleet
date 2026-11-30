@@ -37,8 +37,14 @@ jobs:
           shared-key: rustd-unit
           save-if: true
 
+      # make build-test-unit-rust compiles through cargo-nextest, at the
+      # version CARGO_NEXTEST_VERSION in the Makefile names.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Compile the unit shards' test binaries
-        run: make build-test-unit-rustd
+        run: make build-test-unit-rust
 
   # The integration shards and the kernel lane restore only the cargo registry
   # and git checkouts, which their own comments keep out of the target tree.
@@ -91,6 +97,20 @@ jobs:
 
       - name: Restore or build the toolbox image
         uses: ./.github/actions/kernel-toolbox
+
+  # The guest kernel, monitor and jailer, saved under the key every job that
+  # assembles a guest set restores (.github/actions/guest-set). A pull request
+  # cannot read a cache another pull request saved, so without this each new
+  # branch built the kernel on its first run. It builds only when the pinned
+  # manifest, the configuration fragment or the builder changed.
+  warm-guest-pinned:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore or build the pinned guest files
+        uses: ./.github/actions/guest-set
 
   # The musl gate's fast-profile build, saved under the key test.yml restores.
   # It builds the same two binaries and stops there: the static check belongs to

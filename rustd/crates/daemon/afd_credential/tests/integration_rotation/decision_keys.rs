@@ -55,7 +55,6 @@ async fn assert_missing(reader: &Providers, fixture: &Fixture, api: DecisionApi)
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn decision_keys_follow_admin_rotation_and_never_fall_back_to_tenant_keys() {
     let admin = Fixture::create().await;
     let tenant = Fixture::create().await;
@@ -105,7 +104,6 @@ async fn decision_keys_follow_admin_rotation_and_never_fall_back_to_tenant_keys(
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn decision_apis_resolve_distinct_fixed_bags_and_refuse_unusable_bodies() {
     let admin = Fixture::create().await;
     let reader = reader(&admin);
@@ -158,7 +156,6 @@ async fn decision_apis_resolve_distinct_fixed_bags_and_refuse_unusable_bodies() 
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn unreadable_envelopes_and_closed_storage_preserve_failures_without_another_key() {
     let admin = Fixture::create().await;
     admin

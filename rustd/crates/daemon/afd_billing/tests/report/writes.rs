@@ -28,7 +28,6 @@ SELECT tgname::text FROM pg_trigger
 /// day's rollup row, the run counts once on its first runtime slice's day, the
 /// repeat adds nothing, and the report's days sum to the lines.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_report_sums_lines_by_day() {
     let f = Fixture::shared().await;
     let fleet = fixture::id();
@@ -95,7 +94,6 @@ async fn the_report_sums_lines_by_day() {
 /// A line created before a month ends counts in that month, whenever the
 /// report is read.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_line_counts_in_the_month_it_was_written() {
     let f = Fixture::shared().await;
     let mut first = Line::runtime(&f.tenant, &f.fleet, 17);
@@ -126,7 +124,6 @@ async fn a_line_counts_in_the_month_it_was_written() {
 /// opaque identifiers, as the ledger does, so a missing tenant or wallet
 /// cannot refuse the write that logs the line.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_erased_payer_joins_the_rollup() {
     let f = Fixture::shared().await;
     let erased = fixture::id();
@@ -147,7 +144,6 @@ async fn an_erased_payer_joins_the_rollup() {
 /// The wallet is the last row a write locks: Postgres fires a statement's
 /// triggers in name order, and the debit's name must sort after the rollups'.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_wallet_debit_fires_after_the_rollups() {
     let f = Fixture::shared().await;
     let fired: Vec<String> = sqlx::query_scalar(STATEMENT_TRIGGERS)
@@ -170,7 +166,6 @@ async fn the_wallet_debit_fires_after_the_rollups() {
 /// days in the other order. The triggers write rows in key order, so every
 /// write finishes, and each line is charged once.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn opposite_order_writes_on_shared_rows_finish_without_deadlock() {
     let f = Fixture::shared().await;
     let api = TestDatabase::shared()

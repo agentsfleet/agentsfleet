@@ -30,6 +30,7 @@
 pub mod capability;
 pub mod config;
 pub mod error;
+pub mod staging;
 pub mod workspace_clone;
 
 mod activity;
@@ -38,9 +39,9 @@ mod credentials;
 mod downlink;
 mod egress;
 mod halt;
-mod holds;
 mod identity;
 mod memory;
+mod parks;
 mod records;
 mod recovery;
 mod renew;
@@ -67,7 +68,7 @@ use af_core::clock::{Clock, SystemClock};
 use af_core::env::EnvSource;
 use af_egress::SystemResolver;
 use afr_agent::AgentEngine;
-use afr_sandbox::{Engine, HostProbe, Limits};
+use afr_engine::{Engine, HostProbe, Limits};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -79,8 +80,8 @@ pub use self::storage_home::StorageHome;
 use self::client::HttpRunnerApi;
 use self::downlink::policy::{Assignment, Heartbeat};
 use self::halt::Halt;
-use self::holds::Holds;
 use self::identity::Whoami;
+use self::parks::Parks;
 use self::run_loop::Lessee;
 use self::workspace_clone::{GITHUB_ORIGIN, Mirrors};
 
@@ -101,6 +102,8 @@ pub(crate) struct Runner {
     pub(crate) probe: HostProbe,
     /// What every sandbox enforces.
     pub(crate) limits: Limits,
+    /// How long a resumed parked sandbox's guest agent has to answer.
+    pub(crate) park_resume_timeout: std::time::Duration,
     /// The wall clock run deadlines are read against.
     pub(crate) clock: Arc<dyn Clock>,
 }
@@ -184,6 +187,7 @@ fn compose(
         agent,
         probe,
         limits: config.tuning().limits,
+        park_resume_timeout: config.tuning().park_resume_timeout,
         clock: Arc::new(SystemClock),
     })
 }
@@ -204,6 +208,7 @@ async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -
         agent,
         probe,
         limits,
+        park_resume_timeout,
         clock,
     } = runner;
     let recovery = recovery::RecoveryResources::configured(plane.runtime)?;
@@ -214,14 +219,22 @@ async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -
         resolver: Box::new(SystemResolver),
         agent,
         mirrors: Mirrors::new(home.mirrors(), origin),
+        staging: home.staging(),
         limits,
-        holds: Holds::start(Arc::clone(&clock)),
+        park_resume_timeout,
+        parks: Parks::start(Arc::clone(&clock)),
         clock,
         halt: Halt::new(shutdown),
         whoami: Whoami::default(),
         recovery,
     });
-    serve_composed(lessee, downlink, assignments, (&probe, &sandboxes)).await
+    Box::pin(serve_composed(
+        lessee,
+        downlink,
+        assignments,
+        (&probe, &sandboxes),
+    ))
+    .await
 }
 
 async fn serve_composed(
@@ -231,8 +244,20 @@ async fn serve_composed(
     (probe, sandboxes): (&HostProbe, &std::path::Path),
 ) -> Result<()> {
     let (assignment, watching) = watch::channel(Assignment::initial());
-    let heartbeat = Heartbeat::new(&lessee.plane, probe, &lessee.holds, sandboxes)
-        .keep_beating(&assignment, &lessee.halt);
+    let heartbeat = Heartbeat::new(
+        &lessee.plane,
+        probe,
+        lessee.engine.capabilities(),
+        &lessee.parks,
+        sandboxes,
+    )
+    .with_sandboxes_max(
+        lessee
+            .engine
+            .admission_bound()
+            .map(|bound| bound.sandboxes_max),
+    )
+    .keep_beating(&assignment, &lessee.halt);
     let pool = worker_pool::serve(Arc::clone(&lessee), watching, assignments);
     let duties = shutdown::finish(&lessee.halt, async {
         tokio::join!(heartbeat, pool);
@@ -253,7 +278,7 @@ async fn serve_composed(
             connection.await
         }
     };
-    lessee.holds.shutdown().await;
+    lessee.parks.shutdown().await;
     result?;
     if lessee.halt.token_refused() {
         return Err(error::token_refused());

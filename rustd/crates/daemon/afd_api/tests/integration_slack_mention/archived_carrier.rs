@@ -11,7 +11,6 @@ use super::*;
 const REASON_NO_ACTIVE_CARRIER: &str = "no_active_notice_carrier";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_archived_fleets_notice_is_carried_by_an_active_one() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -45,7 +44,6 @@ async fn an_archived_fleets_notice_is_carried_by_an_active_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn an_unaddressed_notice_never_binds_an_archived_fleet() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -76,7 +74,6 @@ async fn an_unaddressed_notice_never_binds_an_archived_fleet() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_channel_with_only_archived_fleets_drops_the_notice_by_name() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

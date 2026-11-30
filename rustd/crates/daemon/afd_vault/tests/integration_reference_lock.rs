@@ -1,7 +1,7 @@
 //! What refuses a write, and the lock a delete is taken under.
 //!
-//! `#[ignore]`d so `make test-unit-all` compiles and lints these without a
-//! datastore; `make test-integration-rustd` runs them against compose Postgres.
+//! Named `integration_*` so `make test-unit` compiles and lints these without a
+//! datastore; `make test-integration` runs them against compose Postgres.
 //!
 //! # What only this lane can prove
 //!
@@ -39,7 +39,6 @@ const REPLACEMENT: &str = r#"{"provider":"openai","api_key":"sk-other"}"#;
 const MODEL_ID: &str = "claude-opus-5";
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_body_that_is_not_a_non_empty_object_never_becomes_a_row() {
     // The half the unit suite cannot state. `SecretBody::parse` refuses before
     // a connection is drawn, so the proof is that the table is untouched.
@@ -56,7 +55,6 @@ async fn a_body_that_is_not_a_non_empty_object_never_becomes_a_row() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_create_on_a_taken_name_refuses_and_leaves_the_held_body_alone() {
     // `ON CONFLICT DO NOTHING`, and the assertion that matters is not the
     // refusal — it is that the credential the operator already had is still the
@@ -83,7 +81,6 @@ async fn a_create_on_a_taken_name_refuses_and_leaves_the_held_body_alone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn two_creates_racing_one_name_resolve_to_one_winner() {
     // The window a read-then-write leaves open, closed by letting Postgres
     // decide. Both tasks find the name free at the same instant; exactly one
@@ -113,7 +110,6 @@ async fn two_creates_racing_one_name_resolve_to_one_winner() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_replace_creates_nothing_when_the_name_is_not_held() {
     // An UPDATE and not an upsert, which is a safety property: a replace racing
     // a delete must not resurrect the credential the operator just removed.
@@ -132,7 +128,6 @@ async fn a_replace_creates_nothing_when_the_name_is_not_held() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn a_delete_is_refused_while_the_model_registry_still_names_the_secret() {
     // The orphan this lock exists to prevent: an entry naming a credential that
     // is gone survives every later read and fails at the point of use, when a
@@ -180,7 +175,6 @@ async fn a_delete_is_refused_while_the_model_registry_still_names_the_secret() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn references_are_counted_against_the_workspaces_owner_not_the_caller() {
     // The bug this signature shape exists to prevent. Whose entries are at
     // stake is a property of the CREDENTIAL — derived from the workspace, whose
@@ -208,7 +202,6 @@ async fn references_are_counted_against_the_workspaces_owner_not_the_caller() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the lane's Postgres"]
 async fn two_deletes_racing_one_secret_both_answer_success() {
     // Serialized by the row lock at step 1. Whichever transaction reaches it
     // first removes the row; the second blocks, then finds nothing and reports

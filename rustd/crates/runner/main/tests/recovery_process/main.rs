@@ -1,4 +1,5 @@
 //! Separate supervisor process for crash tests; only model transport uses the pinned TLS fixture.
+//! Its sandboxes are Firecracker microVMs, so it runs on a KVM host.
 
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode};
 
@@ -52,27 +53,20 @@ async fn serve(arguments: Arguments) -> Result<()> {
         af_providers::Connector::with_client(client),
     );
     // Every run holds a sandbox, so the respawn checkpoint is a workspace
-    // checkpoint: it needs a toolbox both processes name and a freeze.
-    let engine = checked(afr_sandbox::RecoveryDrillEngine::new(home.sandboxes()))?;
-    let probe = afr_sandbox::probe(&afr_sandbox::ProbePaths::default());
+    // checkpoint: it needs the toolbox both processes name, which the same
+    // image gives each, and a freeze.
+    let (engine, probe, held) = kvm()?;
     let shutdown = CancellationToken::new();
     let signal = shutdown.clone();
     let owner = tokio::spawn(async move {
         af_core::signal::shutdown().await;
         signal.cancel();
     });
-    let result = afr_supervisor::run(
-        &config,
-        home,
-        Box::new(engine),
-        Box::new(agent),
-        probe,
-        shutdown,
-    )
-    .await;
+    let result = afr_supervisor::run(&config, home, engine, Box::new(agent), probe, shutdown).await;
     owner.abort();
     let _joined = owner.await;
-    checked(result)
+    checked(result)?;
+    checked(release(held))
 }
 
 fn checked<T>(result: core::result::Result<T, impl std::fmt::Display>) -> Result<T> {
@@ -81,4 +75,40 @@ fn checked<T>(result: core::result::Result<T, impl std::fmt::Display>) -> Result
             error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(), reason = %failure);
         ExitCode::FAILURE
     })
+}
+
+/// What keeps the engine's host standing: its toolbox mount and state.
+#[cfg(target_os = "linux")]
+type Held = afr_engine_firecracker::test_util::Lease;
+/// Firecracker boots on Linux alone, so there is nothing to hold.
+#[cfg(not(target_os = "linux"))]
+type Held = ();
+
+/// The engine, the host its boot measured and what keeps the host standing.
+type Booted = (Box<dyn afr_engine::Engine>, afr_engine::HostProbe, Held);
+
+#[cfg(target_os = "linux")]
+fn kvm() -> Result<Booted> {
+    let host = checked(afr_engine_firecracker::test_util::boot_host())?;
+    Ok((Box::new(host.engine), host.probe, host.lease))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kvm() -> Result<Booted> {
+    checked(Err(
+        "the recovery fixture builds microVMs on a Linux KVM host",
+    ))
+}
+
+/// Unmounts the toolbox once the engine is gone; a killed process leaves it to
+/// the host.
+#[cfg(target_os = "linux")]
+fn release(held: Held) -> core::result::Result<(), afr_engine::Error> {
+    held.close()
+}
+
+/// No host stood, so nothing is released.
+#[cfg(not(target_os = "linux"))]
+fn release((): Held) -> core::result::Result<(), &'static str> {
+    Err("no microVM host stood")
 }

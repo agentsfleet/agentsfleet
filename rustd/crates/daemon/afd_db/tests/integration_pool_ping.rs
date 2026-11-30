@@ -5,7 +5,7 @@
 //! longer, so a backend lost inside that second fails one statement, and one
 //! lost before it is replaced unseen.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -90,7 +90,6 @@ async fn statement(db: &Db) -> Result<i32, sqlx::Error> {
 // fresh dial; why_new=the ping moved behind an idle gate; seam=none;
 // no_claim=which error text sqlx reports for a dead socket.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn backend_lost_inside_the_window_fails_one_statement() {
     let database = TestDatabase::shared();
     let db = pool_of_one(&database).await;
@@ -123,7 +122,6 @@ async fn backend_lost_inside_the_window_fails_one_statement() {
 // checkout; why_new=the counter is new and the gate decides it; seam=none;
 // no_claim=the ping's own latency.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn idle_connection_is_pinged_and_replaced() {
     let metrics = af_observability::test_util::Capture::install();
     let api = [("role", "api")];

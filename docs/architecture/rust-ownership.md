@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-11-27
 product_version: 0.90.0
 executable: false
 ---
@@ -33,7 +33,16 @@ New code calls the owner; it never writes a second copy.
 | HTTP clients that ignore a proxy | `afd_identity::direct(timeout)` | redirect bounds, set by each caller |
 | Hex and entity tags | `hex::encode`; `af_core::lower_hex`; `af_core::etag::compute` | constant-time tag comparison in `af_crypto` |
 | A coded failure's log fields | `Coded::logged()` and `Coded::told()` in `af_core` | which code a line names |
-| Egress slots | `afr_sandbox`'s `Kernel::slots()` | one pool per running kernel; a fake per test |
+| Egress slots | `afr_firewall`'s `Kernel::slots()` | one pool per running kernel; a fake per test |
+| Sandbox engines | `afr_engine`'s `Engine`, `Sandbox` and `Parked` traits | one `afr_engine_*` crate per engine; only the runner binary and `af_e2e` name one |
+| Egress plan read-back | `afr_engine::enforce`, retried through `backon` | each engine's `EgressEnforcer` and the stale-plan refusal |
+| Trees into and out of a sandbox | `af_guest_wire::tree`, over `tar` and `cap-std` | the confinement checks, run by both the guest agent and the host stage |
+| Toolbox and workspace images | `afr_image` | verify, stage, adopt and holds; loop devices and mounts |
+| Cgroup limits | `afr_cgroup` | the memory each engine adds to its guest's: the monitor's overhead and the write cache |
+| Cgroup v2 file names and the freezer | `af_cgroup` | which files the host's run cgroups and the guest's tenant leaf write; only the guest agent freezes, and only its tenant leaf |
+| The guest agent's link | `af_guest_wire`'s messages, framing and refusals; `afr_guest_client` on the host, `afg_agent` in the guest | no other crate speaks the link, and neither end links the other's crate |
+| The inner environment | `afg_entry`'s `confine` module, over `rustix` | the namespaces a tenant process runs in, its entry as the guest user, and the renewal a restore starts from |
+| Available memory | `procfs-core`'s `Meminfo` | the overcommit ratio and the per-microVM reservation |
 | Path-segment and `LIKE` escaping | `af_validate::rules`; `afd_db` | nothing |
 | Approval status words | `afd_api_wire::approval` | nothing |
 | `If-None-Match` | `headers::IfNoneMatch`, through `precondition_passes` | the task read and the model list |

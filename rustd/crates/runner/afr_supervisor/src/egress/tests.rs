@@ -14,7 +14,7 @@ use af_core::error_code::INTERNAL_OPERATION_FAILED;
 use af_egress::SystemResolver;
 use af_wire::policy::{HttpEgress, NetworkPolicy as FleetNetwork, PACKAGE_MANAGER_DOMAINS};
 use af_wire::runner::NetworkPolicy;
-use afr_sandbox::{Allowlist, Network};
+use afr_engine::{Allowlist, Network};
 
 use super::{Bound, Egress, Named};
 use crate::test_support::{FakeResolver, assigned};
@@ -296,4 +296,14 @@ fn should_keep_http_settings_out_of_the_sandbox_allowlist() {
     policy.http_egress = HttpEgress::Public;
     policy.package_manager_domains = true;
     assert_eq!(assigned.hosts(&policy), original);
+}
+
+/// Every plan this process gives out is numbered above the one before, so a
+/// parked sandbox's next plan is never mistaken for an older one.
+#[test]
+fn test_each_plan_is_numbered_above_the_last() {
+    let first = Bound::Isolated.plan().generation;
+    let second = Bound::Host.plan().generation;
+
+    assert!(second > first, "{second:?} after {first:?}");
 }

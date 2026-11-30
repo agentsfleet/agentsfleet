@@ -61,7 +61,7 @@ fn the_repository_match_ignores_case() {
 fn a_malformed_repository_is_refused() {
     let refused = super::resolve(
         &subscription(Some(&["not a repository"])),
-        afd_fleet_lifecycle::FleetStatus::Active.as_str(),
+        afd_state::FleetStatus::Active.as_str(),
     );
 
     refused.expect_err("a repository that is not owner/name binds nothing");

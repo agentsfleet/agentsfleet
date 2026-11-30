@@ -108,7 +108,6 @@ async fn hold_past_deadline(
 }
 
 #[tokio::test]
-#[ignore = "needs the lane's Postgres and NATS"]
 async fn test_expiry_checks_read_clock_after_lock() {
     let lane = CronLane::open().await;
     let (workspace, fleet) = (lane.workspace_id(), lane.fleet_id());

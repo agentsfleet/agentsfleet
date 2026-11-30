@@ -150,7 +150,6 @@ impl Fixture {
             .await
             .expect("the admin workspace seeds");
         InstallSeed::new(Provider::Slack.id(), &self.team, &self.workspace)
-            .scopes(&["app_mentions:read"])
             .insert(&mut *connection)
             .await
             .expect("the install seeds");

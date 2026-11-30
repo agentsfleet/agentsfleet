@@ -95,7 +95,6 @@ fn price(threshold: i32) -> Price {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_catalogue_walk_carries_metadata_prices_and_explicit_advanced_filter()
 -> Result<(), Box<dyn std::error::Error>> {
     let lane = Lane::new().await?;
@@ -139,7 +138,6 @@ async fn test_catalogue_walk_carries_metadata_prices_and_explicit_advanced_filte
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_empty_catalogue_has_no_boundary_or_version() -> Result<(), Box<dyn std::error::Error>>
 {
     let lane = Lane::new().await?;
@@ -153,7 +151,6 @@ async fn test_empty_catalogue_has_no_boundary_or_version() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_catalogue_acquire_failure_keeps_its_cause() -> Result<(), Box<dyn std::error::Error>>
 {
     let lane = Lane::new().await?;
@@ -165,7 +162,6 @@ async fn test_catalogue_acquire_failure_keeps_its_cause() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_unreadable_context_evidence_refuses_the_page()
 -> Result<(), Box<dyn std::error::Error>> {
     let lane = Lane::new().await?;

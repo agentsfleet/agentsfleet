@@ -66,7 +66,7 @@ fn test_run_span_records_existing_segments() {
     );
 }
 
-/// Each of the ten segments lands under its own key: distinct durations make
+/// Each of the eleven segments lands under its own key: distinct durations make
 /// a key paired with the wrong segment fail.
 #[test]
 fn test_each_segment_lands_under_its_own_key() {
@@ -82,8 +82,9 @@ fn test_each_segment_lands_under_its_own_key() {
         sandbox_wait: Some(ms(6)),
         model: Some(ms(7)),
         tools: Some(ms(8)),
-        report: Some(ms(9)),
-        first_token: Some(ms(10)),
+        checkpoint: Some(ms(9)),
+        report: Some(ms(10)),
+        first_token: Some(ms(11)),
     };
 
     segments.record(&span);
@@ -93,7 +94,7 @@ fn test_each_segment_lands_under_its_own_key() {
         .iter()
         .map(|key| recorded.field(key))
         .collect();
-    let expected: Vec<String> = (1..=10).map(|n: u32| n.to_string()).collect();
+    let expected: Vec<String> = (1..=11).map(|n: u32| n.to_string()).collect();
     let expected: Vec<Option<&str>> = expected.iter().map(|n| Some(n.as_str())).collect();
     assert_eq!(read, expected, "segments in RUNNER_SEGMENT_KEYS order");
 }
@@ -119,4 +120,29 @@ async fn test_a_concluded_run_writes_its_segments_onto_its_span() {
         span.field(ATTR_RUNNER_REPORT_MS),
         line.field(LINE_REPORT_MS)
     );
+}
+
+// Value: protects=the run's waits on its saves are reported as their own
+// figure and leave the model's; fails_when=save time stays inside model_ms or
+// is not reported; why_new=model_ms was the run less its tools, saves
+// included; seam=the timeline the run's report and last line read.
+#[test]
+fn save_time_is_reported_apart_from_model_time() {
+    let timeline = super::Timeline::default();
+    let ms = Duration::from_millis;
+    timeline.saving(ms(300));
+    timeline.saving(ms(200));
+    timeline.ran(crate::activity::RunTiming {
+        elapsed: ms(2_000),
+        tools: ms(500),
+        first_chunk: None,
+    });
+
+    let reported = timeline.reported(Duration::ZERO);
+    assert_eq!(
+        reported.model_ms,
+        Some(1_000),
+        "the model's time leaves the saves out"
+    );
+    assert_eq!(reported.checkpoint_ms, Some(500));
 }

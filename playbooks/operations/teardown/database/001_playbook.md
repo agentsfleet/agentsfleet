@@ -14,6 +14,9 @@ executable: false
 
 `teardown.sql` finds user schemas from the catalog and skips PostgreSQL system and `pscale%` schemas.
 Application roles survive, because dropping a schema does not drop roles.
+
+The teardown runs SQL only, so it leaves the checkpoint bucket alone.
+Files stay there that no database row or key can open again, and an operator removes them by hand.
 Each run targets `ENV=dev` or `ENV=prod`; the gate refuses `all`.
 
 🤠 Indy authorizes the target and runs the gate; 🦉 the agent runs the other steps and verifies.

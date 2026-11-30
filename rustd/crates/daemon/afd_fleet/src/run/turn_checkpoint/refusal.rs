@@ -15,6 +15,9 @@ pub enum TurnCheckpointRefusal {
     Unavailable,
     /// A reviewed size, quota or retained-generation bound was reached.
     Limit,
+    /// The deployment configures no checkpoint storage, so no workspace save
+    /// can begin until an operator sets `[checkpoint.storage]`.
+    Unconfigured,
 }
 
 impl TurnCheckpointRefusal {
@@ -26,6 +29,7 @@ impl TurnCheckpointRefusal {
             Self::Conflict => error_code::RUN_CHECKPOINT_CONFLICT,
             Self::Unavailable => error_code::RUN_CHECKPOINT_UNAVAILABLE,
             Self::Limit => error_code::RUN_CHECKPOINT_LIMIT,
+            Self::Unconfigured => error_code::RUN_CHECKPOINT_UNCONFIGURED,
         }
     }
 
@@ -37,6 +41,9 @@ impl TurnCheckpointRefusal {
             Self::Conflict => "the checkpoint operation or expected head changed",
             Self::Unavailable => "checkpoint custody cannot currently be established",
             Self::Limit => "the checkpoint exceeds a size, storage or retention limit",
+            Self::Unconfigured => {
+                "checkpoint storage is not configured: set [checkpoint.storage] on the daemon"
+            }
         }
     }
 }

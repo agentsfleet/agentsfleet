@@ -55,7 +55,6 @@ async fn deliver(
 /// A signed delivery to the URL of a webhook row the fleet added makes one
 /// turn, admitted from the webhook.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_webhook_trigger_admits_a_signed_delivery() {
     let fixture = Fixture::create().await;
     fixture.seed(Runnable::Active, Secret::Stored).await;
@@ -81,7 +80,6 @@ async fn a_webhook_trigger_admits_a_signed_delivery() {
 /// A wrong signature on a trigger's URL is refused with 401 and makes no
 /// turn; a source no row names, and a removed row's, answer 404.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_unsigned_delivery_to_a_trigger_is_refused() {
     let fixture = Fixture::create().await;
     fixture.seed(Runnable::Active, Secret::Stored).await;

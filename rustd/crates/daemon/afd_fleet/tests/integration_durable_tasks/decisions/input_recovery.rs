@@ -26,7 +26,6 @@ fn query(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn human_input_pages_keep_complete_fifo_messages_without_assigning_or_consuming() {
     exercise(async |case| {
         let actor = afd_turns::view::steer_actor("native_durable_task_owner");
@@ -56,7 +55,6 @@ async fn human_input_pages_keep_complete_fifo_messages_without_assigning_or_cons
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn malformed_input_cursor_refuses_without_assigning_a_human_source() {
     exercise(async |case| {
         let source = case
@@ -120,7 +118,6 @@ fn invalid_cursors(id: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn accepted_input_recovery_retains_exact_meaning_and_applied_cursor() {
     exercise(async |case| {
         let fixture = Decisions::create(case).await;

@@ -268,7 +268,7 @@
       "id": 154,
       "title": "Sandbox reuse results",
       "type": "timeseries",
-      "description": "Held sandbox lifecycle, including parked, reused and reasons for release.",
+      "description": "Parked sandbox lifecycle, including parked, reused and reasons for release.",
       "datasource": {
         "type": "prometheus",
         "uid": "__PROMETHEUS_UID__"
@@ -282,7 +282,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (outcome) (rate(agentsfleet_runner_sandbox_holds_total[$__rate_interval]))",
+          "expr": "sum by (outcome) (rate(agentsfleet_runner_sandbox_parks_total[$__rate_interval]))",
           "legendFormat": "{{outcome}}",
           "range": true,
           "datasource": {

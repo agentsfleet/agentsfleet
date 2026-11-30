@@ -1,8 +1,8 @@
 -- Immutable interpretation receipts; they outlive their source turn, so `turn_id` is opaque. An
 -- item also keeps its one reply receipt, NULL together until written and then written once:
--- `queued` or `answered` (`mode`), the retry key and request digest, the run and fence that
--- wrote it, and the private reply. Read by `afd_fleet/src/durable_task/input_receipt/sql/` and
--- the task input recovery reads; the reply goes with the item.
+-- `queued` or `answered` (`mode`), the retry key and request digest, and the private reply. Read
+-- by `afd_fleet/src/durable_task/input_receipt/sql/` and the task input recovery reads; the reply
+-- goes with the item.
 CREATE TABLE fleet.durable_task_items (
     id                  UUID PRIMARY KEY,
     fleet_id            UUID NOT NULL,
@@ -16,8 +16,6 @@ CREATE TABLE fleet.durable_task_items (
     durable_task_id             UUID,
     mode                TEXT,
     operation_id        UUID,
-    run_id              UUID,
-    fencing_token       BIGINT,
     request_digest      TEXT,
     response_text       TEXT,
     created_at          TIMESTAMPTZ(3) NOT NULL,
@@ -27,7 +25,7 @@ CREATE TABLE fleet.durable_task_items (
     CONSTRAINT uq_durable_task_items_source_ordinal UNIQUE (turn_id, ordinal),
     CONSTRAINT uq_durable_task_items_id_scope UNIQUE (id, fleet_id, workspace_id),
     CONSTRAINT ck_durable_task_items_receipt_all_or_none CHECK (
-        num_nulls(mode, operation_id, run_id, fencing_token, request_digest, response_text) IN (0, 6))
+        num_nulls(mode, operation_id, request_digest, response_text) IN (0, 4))
 );
 
 CREATE INDEX idx_durable_task_items_fleet_id ON fleet.durable_task_items (fleet_id);
@@ -51,11 +49,11 @@ CREATE TRIGGER trg_durable_task_items_refuse_update
     FOR EACH ROW EXECUTE FUNCTION fleet.durable_task_items_refuse_update();
 
 CREATE TRIGGER trg_durable_task_items_refuse_receipt
-    BEFORE UPDATE OF mode, operation_id, run_id, fencing_token, request_digest, response_text
+    BEFORE UPDATE OF mode, operation_id, request_digest, response_text
     ON fleet.durable_task_items
     FOR EACH ROW WHEN (OLD.request_digest IS NOT NULL)
     EXECUTE FUNCTION fleet.durable_task_items_refuse_update();
 
 GRANT SELECT, INSERT, DELETE ON fleet.durable_task_items TO api_runtime;
-GRANT UPDATE (mode, operation_id, run_id, fencing_token, request_digest, response_text, updated_at)
+GRANT UPDATE (mode, operation_id, request_digest, response_text, updated_at)
     ON fleet.durable_task_items TO api_runtime;

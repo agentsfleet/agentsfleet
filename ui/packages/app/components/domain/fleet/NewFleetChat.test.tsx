@@ -23,7 +23,7 @@ const MODEL_LIST = `/live/v1/workspaces/${WORKSPACE}/models`;
 const DEFAULT_MODEL = {...MODEL, ref: "platform-default", label: "Default runtime model", is_default: true};
 const MESSAGE = "Watch checkout errors and tell me when the null-cart bug comes back 🦉";
 const CREATED = () => response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID, disposition: "queued"}, replayed: false}, 201);
-const REFUSED = () => response({user_message: "No model is available to this workspace. Choose one in Models.", error_code: "UZ-SETUP-008"}, 409);
+const REFUSED = () => response({user_message: "No model is available to this workspace. Choose one in Models.", error_code: "UZ-FLEET-005"}, 409);
 let models: readonly WorkspaceModel[];
 let modelReads: string[];
 let modelAnswers: (() => Response | Promise<Response>)[];

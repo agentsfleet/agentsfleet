@@ -8,7 +8,6 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_disconnect_whose_routing_delete_fails_keeps_its_handle() {
     let vendor = FakeAtlassian::serving().await;
     let (round, migrator) = Round::create_private(&vendor).await;

@@ -21,7 +21,6 @@ use super::{
 use crate::seed::{MODEL, PROVIDER};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_funding_outage_saves_no_call_and_recovery_reads_a_fresh_key() {
     let capture = Capture::install();
     exercise(async |case| funding(case, &capture).await).await;

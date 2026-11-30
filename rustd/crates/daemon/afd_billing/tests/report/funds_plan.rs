@@ -17,7 +17,6 @@ const HISTORY: [u32; 3] = [1_024, 4_096, 16_384];
 const CHUNK: u32 = HISTORY[0];
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn the_funds_check_reads_the_wallet() {
     // This proof owns ANALYZE statistics; it must not race the shared lane's writers.
     let database = TestDatabase::create().await;

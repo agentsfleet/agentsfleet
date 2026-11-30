@@ -1,11 +1,11 @@
 -- The invitee has no user row until they accept, so an invite is not a membership state.
--- `resolved_at` is NULL while pending and set once, on accept or revoke; `status` says which.
+-- `resolved_at` is NULL while pending and set once, on accept, revoke or retirement as expired;
+-- `accepted_by_user_id` is set only by an accept.
 CREATE TABLE identity.invites (
     id                   UUID PRIMARY KEY,
     tenant_id            UUID NOT NULL REFERENCES identity.tenants(id) ON DELETE CASCADE,
     email                TEXT NOT NULL,
     role                 TEXT NOT NULL,
-    status               TEXT NOT NULL,
     invited_by_user_id   UUID NOT NULL REFERENCES identity.users(id) ON DELETE CASCADE,
     accepted_by_user_id  UUID REFERENCES identity.users(id) ON DELETE SET NULL,
     expires_at           TIMESTAMPTZ(3) NOT NULL,

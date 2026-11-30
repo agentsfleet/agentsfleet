@@ -79,7 +79,7 @@ pub(super) async fn process_survives_deadline(pid: u32, deadline: jiff::Timestam
     tokio::time::sleep(left + std::time::Duration::from_millis(100)).await;
     assert!(
         std::path::Path::new(&format!("/proc/{pid}")).exists(),
-        "the runner consumed the new grant and kept the same physical process alive"
+        "the runner consumed the new grant and kept the same microVM running its tool alive"
     );
 }
 
@@ -128,5 +128,5 @@ pub(super) async fn process_stopped_by(pid: u32, expires_at: jiff::Timestamp) {
         }
     })
     .await
-    .expect("the physical tool process ends before the confirmed run expires");
+    .expect("the microVM running the tool ends before the confirmed run expires");
 }

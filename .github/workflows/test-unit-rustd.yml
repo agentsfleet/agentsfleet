@@ -8,8 +8,9 @@ name: test-unit-rustd
 # instead of their sum. A workflow of its own, as `test-integration-rustd.yml`
 # is, rather than more jobs in `test.yml`.
 #
-# One job per `test-unit-rustd-<shard>` target in make/test-unit.mk, which says
-# what each shard holds. Three named jobs rather than a matrix, so every target
+# One job per `test-unit-rust-<shard>` target in make/test-unit.mk, which says
+# what each shard holds. The job ids keep their old names: they are required
+# check names. Three named jobs rather than a matrix, so every target
 # this file runs is spelled out and `make check-gh-actions-valid` can resolve
 # it.
 #
@@ -46,9 +47,9 @@ name: test-unit-rustd
 # installs its own pinned nightly because Miri is unavailable on stable.
 #
 # No coverage measurement here. These jobs run the unit tier only — the
-# integration tests are `#[ignore]`d and need Postgres and NATS, which this
-# workflow deliberately does not have. `test-integration-rustd.yml` measures
-# both tiers in the runs that execute them.
+# integration tests are named `integration_*` and need Postgres and NATS, which
+# this workflow deliberately does not have. `test-integration-rustd.yml`
+# measures both tiers in the runs that execute them.
 
 # No push-to-main trigger, by owner decision (Indy, Aug 2026): merges are not
 # squashed, so the merged tree is what the pull request already proved.
@@ -80,8 +81,13 @@ jobs:
           workspaces: rustd
           shared-key: rustd-unit
           save-if: false
+      # The unit lane runs through cargo-nextest; the version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Test the runner's crates
-        run: make test-unit-rustd-runner
+        run: make test-unit-rust-runner
 
   test-unit-rustd-daemon:
     runs-on: ubuntu-latest
@@ -95,8 +101,13 @@ jobs:
           workspaces: rustd
           shared-key: rustd-unit
           save-if: false
+      # The unit lane runs through cargo-nextest; the version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Test agentsfleetd
-        run: make test-unit-rustd-daemon
+        run: make test-unit-rust-daemon
 
   test-unit-rustd-daemon-libs:
     runs-on: ubuntu-latest
@@ -114,17 +125,17 @@ jobs:
           workspaces: rustd
           shared-key: rustd-unit
           save-if: false
+      # The unit lane runs through cargo-nextest; the version matches
+      # CARGO_NEXTEST_VERSION in the Makefile.
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-nextest@0.9.152
       # Restored build artifacts can fill the runner when the dependency graph changes.
       # Keep downloaded registry sources, then build this shard from a clean target.
       - name: Clear restored Rust build artifacts
         run: cargo clean --manifest-path rustd/Cargo.toml
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - name: Install local bootstrap test dependencies
-        run: bun install --frozen-lockfile
       - name: Test the daemon's library crates
-        run: make test-unit-rustd-daemon-libs
+        run: make test-unit-rust-daemon-libs
 
   test-miri-secret-wiping:
     runs-on: ubuntu-latest
@@ -135,7 +146,7 @@ jobs:
       - name: Install the pinned Miri toolchain
         run: rustup toolchain install "$MIRI_TOOLCHAIN" --profile minimal --component miri
       - name: Check preview, daemon and runner secret wiping under Miri
-        run: cargo +"$MIRI_TOOLCHAIN" miri test --locked -p afd_setup --test secret_wiping
+        run: cargo +"$MIRI_TOOLCHAIN" miri test --locked -p af_secrets --test secret_wiping
         working-directory: rustd
 
   lint-rustd:

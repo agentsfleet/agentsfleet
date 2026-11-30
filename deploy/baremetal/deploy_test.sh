@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Self-tests for deploy.sh's version-skip equality and its deploy mutex. The
-# drain timeout must equal TimeoutStopSec in agentsfleet-runner.service; no
-# check ties the two, so change them together.
+# Self-tests for deploy.sh's version-skip equality, its deploy mutex, and the
+# runner it stops before the guest set changes. The drain timeout must equal
+# TimeoutStopSec in agentsfleet-runner.service; no check ties the two, so
+# change them together.
 #
 #     bash deploy/baremetal/deploy_test.sh
 #
@@ -220,6 +221,60 @@ test_deploy_syncs_the_unit_then_reloads_systemd() {
   fi
 }
 
+# ── §1c — bubblewrap removal ─────────────────────────────────────────────────
+
+# Runs remove_bubblewrap on a host whose dpkg-query answers `dpkg_status` (empty
+# means the package is unknown and dpkg-query exits 1). Every apt-get call lands
+# in `calls` with the environment's DEBIAN_FRONTEND.
+remove_bubblewrap_calls() {
+  local dpkg_status="$1" calls="$2" bin="$WORK_DIR/bin-$RANDOM"
+  mkdir -p "$bin"
+  cat >"$bin/dpkg-query" <<STUB
+#!/usr/bin/env bash
+[[ -n "$dpkg_status" ]] || exit 1
+printf '%s' "$dpkg_status"
+STUB
+  cat >"$bin/apt-get" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "${DEBIAN_FRONTEND:-}" "$*" >>"$APT_CALLS"
+exit 0
+STUB
+  chmod +x "$bin/dpkg-query" "$bin/apt-get"
+  (
+    export APT_CALLS="$calls" PATH="$bin:$PATH"
+    # shellcheck source=./deploy.sh
+    source "$DEPLOY_SH" >/dev/null 2>&1
+    set +e
+    remove_bubblewrap >/dev/null 2>&1
+  )
+}
+
+test_deploy_purges_bubblewrap_only_when_installed() {
+  local name="test_deploy_purges_bubblewrap_only_when_installed"
+  local calls="$WORK_DIR/apt-installed-$RANDOM"
+
+  remove_bubblewrap_calls "install ok installed" "$calls"
+  if ! grep -qx 'noninteractive purge -y bubblewrap' "$calls" 2>/dev/null; then
+    bad "$name" "a host with bubblewrap installed did not get a noninteractive purge: $(cat "$calls" 2>/dev/null)"
+    return
+  fi
+
+  calls="$WORK_DIR/apt-absent-$RANDOM"
+  remove_bubblewrap_calls "" "$calls"
+  if [[ -e "$calls" ]]; then
+    bad "$name" "a host without bubblewrap made an apt call: $(cat "$calls")"
+    return
+  fi
+
+  calls="$WORK_DIR/apt-removed-$RANDOM"
+  remove_bubblewrap_calls "deinstall ok config-files" "$calls"
+  if [[ -e "$calls" ]]; then
+    bad "$name" "a host whose bubblewrap is already removed made an apt call: $(cat "$calls")"
+    return
+  fi
+  ok "$name"
+}
+
 # ── §2 — deploy mutex ────────────────────────────────────────────────────────
 
 # The holder signals readiness with a marker file rather than the parent probing
@@ -276,6 +331,9 @@ deploy_reaches_install() {
     set +e
     acquire_deploy_lock() { [[ "$lock_status" -eq 0 ]] || exit "$lock_status"; }
     check_deploy_inputs() { :; }
+    # A CI host has bubblewrap installed; its purge is a host write of its own,
+    # proved by test_deploy_purges_bubblewrap_only_when_installed.
+    remove_bubblewrap() { :; }
     main runner v9.9.9 "$binary" "$WORK_DIR/toolbox" >/dev/null 2>&1
   )
   [[ -e "$sentinels/$SENTINEL_INSTALL" ]]
@@ -317,6 +375,56 @@ test_deploy_acquires_lock_when_free() {
   fi
 }
 
+# ── §3 — guest set under a stopped runner ────────────────────────────────────
+
+# The engine copies the guest kernel and initramfs out of the shared directory
+# at every boot and hashes the initramfs once per process, so a guest set
+# replaced under a serving runner boots microVMs from one release while the
+# runner speaks, and records in each checkpoint, another's. main stops the
+# runner before the first guest file changes and starts it after the last.
+test_deploy_stops_the_runner_before_the_guest_set_changes() {
+  local name="test_deploy_stops_the_runner_before_the_guest_set_changes"
+  local calls="$WORK_DIR/order-$RANDOM" binary="$WORK_DIR/order-binary" bin="$WORK_DIR/bin-$RANDOM"
+  : >"$binary"
+  mkdir -p "$bin"
+  # macOS ships no `timeout`; the drain needs only that it runs the stop.
+  printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$bin/timeout"
+  chmod +x "$bin/timeout"
+
+  local status=0
+  (
+    export SENTINEL_DIR="$WORK_DIR" PATH="$bin:$STUB_DIR:$PATH" SYSTEMCTL_CALLS="$calls"
+    # shellcheck source=./deploy.sh
+    source "$DEPLOY_SH" >/dev/null 2>&1
+    set +e
+    acquire_deploy_lock() { :; }
+    check_deploy_inputs() { :; }
+    remove_bubblewrap() { :; }
+    install_toolbox() { :; }
+    install_guest() { printf 'guest-set-installed\n' >>"$calls"; }
+    # A runner host has the unit staged, and the real sync would copy it in.
+    sync_systemd_unit() { :; }
+    verify_healthy() { :; }
+    main runner v9.9.9 "$binary" "$WORK_DIR/toolbox" >/dev/null 2>&1
+  ) || status=$?
+
+  local stopped installed restarted
+  stopped="$(grep -nx "stop $RUNNER_UNIT_FILE" "$calls" 2>/dev/null | head -1 | cut -d: -f1)"
+  installed="$(grep -nx 'guest-set-installed' "$calls" 2>/dev/null | head -1 | cut -d: -f1)"
+  restarted="$(grep -nx "restart $RUNNER_UNIT_FILE" "$calls" 2>/dev/null | head -1 | cut -d: -f1)"
+  if [[ "$status" -ne 0 ]]; then
+    bad "$name" "main exited $status: $(tr '\n' ';' <"$calls" 2>/dev/null)"
+  elif [[ -z "$stopped" || -z "$installed" || -z "$restarted" ]]; then
+    bad "$name" "the deploy did not stop the runner, install the guest set and restart the runner: $(tr '\n' ';' <"$calls" 2>/dev/null)"
+  elif [[ "$stopped" -gt "$installed" ]]; then
+    bad "$name" "the guest set changed while the runner still served: $(tr '\n' ';' <"$calls")"
+  elif [[ "$installed" -gt "$restarted" ]]; then
+    bad "$name" "the runner was restarted before the guest set was installed: $(tr '\n' ';' <"$calls")"
+  else
+    ok "$name"
+  fi
+}
+
 # ── Runner ───────────────────────────────────────────────────────────────────
 
 test_deploy_version_substring_not_equal_reinstalls
@@ -324,7 +432,9 @@ test_deploy_version_exact_match_skips
 test_deploy_malformed_version_reinstalls
 test_deploy_version_match_unhealthy_service_reinstalls
 test_deploy_syncs_the_unit_then_reloads_systemd
+test_deploy_purges_bubblewrap_only_when_installed
 test_deploy_takes_the_lock_before_any_write
+test_deploy_stops_the_runner_before_the_guest_set_changes
 
 if command -v flock >/dev/null 2>&1; then
   test_deploy_lock_refused_while_another_deploy_holds_it

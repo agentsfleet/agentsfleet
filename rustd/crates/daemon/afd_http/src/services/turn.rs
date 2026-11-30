@@ -287,7 +287,7 @@ impl afd_turns::ImageModelLookup for ImageModels {
 }
 
 #[cfg(test)]
-mod tests {
+mod integration_image_models {
     use afd_db::DbRole;
     use afd_db::test_util::{TestDatabase, mint_id};
     use afd_turns::ImageModelLookup as _;
@@ -296,7 +296,6 @@ mod tests {
     use super::ImageModels;
 
     #[tokio::test]
-    #[ignore = "needs live Postgres: make test-integration-rustd"]
     async fn image_admission_distinguishes_a_missing_model_from_a_failed_lookup()
     -> Result<(), Box<dyn std::error::Error>> {
         let database = TestDatabase::shared().open(DbRole::Api, &[]).await;

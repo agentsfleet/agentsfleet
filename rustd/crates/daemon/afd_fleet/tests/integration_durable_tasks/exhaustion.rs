@@ -7,7 +7,6 @@ use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _, Dur
 use super::fixture::{Case, exercise};
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn cumulative_limits_and_wall_expiry_refuse_resume_without_erasing_progress() {
     exercise(exhausted).await;
 }

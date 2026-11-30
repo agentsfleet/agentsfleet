@@ -8,7 +8,6 @@ use super::{BOTH, Fixtures, Reply, Scenario};
 const URL: &str = "https://1.1.1.1/guide";
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_web_call_that_may_not_leave_reaches_no_vendor() {
     let f = Fixtures::create().await;
     let mut s = Scenario::new(&f, BOTH, vec![]).await;
@@ -58,7 +57,6 @@ async fn a_web_call_that_may_not_leave_reaches_no_vendor() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn an_extract_returns_the_pages_markdown() {
     let f = Fixtures::create().await;
     let page = Reply::new(
@@ -119,8 +117,76 @@ async fn an_extract_returns_the_pages_markdown() {
     f.cleanup().await;
 }
 
+// Value: protects=a page the vendor answered is still answered when its receipt
+// cannot be kept, and the lost receipt is said once with the run and the
+// vendor; fails_when=a failed receipt write fails the call the vendor already
+// charged for, or passes without a record; why_new=the unkept-receipt arm had
+// no case; seam=the web verb over a database of its own whose run-web ledger
+// rejects every answer written to it.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
+async fn an_extract_whose_receipt_cannot_be_kept_still_answers_the_page_and_says_so() {
+    let f = Fixtures::create_isolated().await;
+    let page = Reply::new(
+        StatusCode::OK,
+        json!({"results":[{"url":URL,"full_content":"## The page"}],"errors":[]}),
+    );
+    let s = Scenario::new(&f, BOTH, vec![page]).await;
+    let owner = f
+        .shared_lane()
+        .open(afd_db::config::DbRole::Migrator, &[])
+        .await;
+    let mut connection = owner.acquire().await.expect("the lane owner's connection");
+    for statement in [
+        "CREATE FUNCTION thread.refuse_receipt() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'receipt refused' USING ERRCODE = 'P0001'; END $$",
+        "CREATE TRIGGER refuse_receipt BEFORE UPDATE OF response ON thread.run_web_calls \
+         FOR EACH ROW EXECUTE FUNCTION thread.refuse_receipt()",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut *connection)
+            .await
+            .expect("the injected refusal installs");
+    }
+    drop(connection);
+    let capture = af_core::test_util::trace::Capture::install();
+
+    let answered = s
+        .extract(URL)
+        .await
+        .expect("the vendor's page is answered without its receipt");
+
+    assert_eq!(answered.content, "## The page");
+    let unkept: Vec<_> = capture
+        .events()
+        .into_iter()
+        .filter(|event| event.field("event") == Some("web_receipt_unwritten"))
+        .collect();
+    assert_eq!(unkept.len(), 1);
+    let run = s.live.run_id();
+    assert_eq!(
+        unkept.first().and_then(|event| event.field("run_id")),
+        Some(run.as_str())
+    );
+    assert!(
+        unkept
+            .first()
+            .and_then(|event| event.field("error_code"))
+            .is_some()
+    );
+    let kept: bool = sqlx::query_scalar(
+        "SELECT bool_or(response IS NOT NULL) FROM thread.run_web_calls WHERE run_id = $1",
+    )
+    .bind(&run)
+    .fetch_one(&mut *f.database.acquire().await.expect("ledger connection"))
+    .await
+    .expect("the run's ledger");
+    assert!(!kept, "no receipt was stored");
+    drop(capture);
+    owner.close().await;
+    f.cleanup().await;
+}
+
+#[tokio::test]
 async fn extraction_rechecks_fallback_and_counts_only_physical_attempts() {
     let f = Fixtures::create().await;
     let denied = Reply::new(StatusCode::FORBIDDEN, Value::Null);
@@ -173,7 +239,6 @@ async fn extraction_rechecks_fallback_and_counts_only_physical_attempts() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_restricted_during_extraction_cannot_fall_back() {
     let f = Fixtures::create().await;
     let mut restrict = Reply::new(StatusCode::SERVICE_UNAVAILABLE, Value::Null);
@@ -195,7 +260,6 @@ async fn a_fleet_restricted_during_extraction_cannot_fall_back() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_failed_reservation_sends_nothing_and_confers_no_fallback() {
     let f = Fixtures::create_isolated().await;
     let s = Scenario::new(&f, BOTH, vec![]).await;

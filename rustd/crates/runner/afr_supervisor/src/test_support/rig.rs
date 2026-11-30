@@ -8,8 +8,8 @@ use af_egress::Resolve;
 use af_wire::run::RunPayload;
 use af_wire::runner::{AssignedPolicy, NetworkPolicy, SandboxTier};
 use afr_agent::AgentEngine;
-use afr_executor::Unavailable;
-use afr_sandbox::Limits;
+use afr_engine::Limits;
+use afr_guest_client::Unavailable;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -20,8 +20,8 @@ use super::{
 use crate::client::{Call, Verb};
 use crate::egress::Egress;
 use crate::halt::Halt;
-use crate::holds::Holds;
 use crate::identity::Whoami;
+use crate::parks::Parks;
 use crate::run_loop::Lessee;
 use crate::storage_home::StorageHome;
 use crate::test_util::Healthy;
@@ -55,17 +55,17 @@ impl Rig {
         engine: FakeEngine,
         agent: FakeAgent,
     ) -> Self {
-        Self::with_holds(answer, engine, agent, Holds::start(clock()))
+        Self::with_parks(answer, engine, agent, Parks::start(clock()))
     }
 
-    /// [`Rig::new`], keeping its sandboxes in `holds`.
-    pub(crate) fn with_holds(
+    /// [`Rig::new`], keeping its sandboxes in `parks`.
+    pub(crate) fn with_parks(
         answer: impl Fn(&Call) -> Answer + Send + Sync + 'static,
         engine: FakeEngine,
         agent: FakeAgent,
-        holds: Holds,
+        parks: Parks,
     ) -> Self {
-        Self::build(answer, engine, agent, holds, FakeResolver::default())
+        Self::build(answer, engine, agent, parks, FakeResolver::default())
     }
 
     /// [`Rig::new`], resolving each run's egress through `resolver`.
@@ -75,7 +75,7 @@ impl Rig {
         agent: FakeAgent,
         resolver: impl Resolve + 'static,
     ) -> Self {
-        Self::build(answer, engine, agent, Holds::start(clock()), resolver)
+        Self::build(answer, engine, agent, Parks::start(clock()), resolver)
     }
 
     /// [`Rig::new`], running each turn on `agent`, such as the scripted
@@ -91,7 +91,7 @@ impl Rig {
             answer,
             engine,
             (Box::new(agent), runs, peak),
-            Holds::start(clock()),
+            Parks::start(clock()),
             FakeResolver::default(),
         )
     }
@@ -100,7 +100,7 @@ impl Rig {
         answer: impl Fn(&Call) -> Answer + Send + Sync + 'static,
         engine: FakeEngine,
         mut agent: FakeAgent,
-        holds: Holds,
+        parks: Parks,
         resolver: impl Resolve + 'static,
     ) -> Self {
         let runs = Arc::clone(&agent.runs);
@@ -111,7 +111,7 @@ impl Rig {
             answer,
             engine,
             (Box::new(agent), runs, peak),
-            holds,
+            parks,
             resolver,
         );
         rig.lent = lent;
@@ -122,7 +122,7 @@ impl Rig {
         answer: impl Fn(&Call) -> Answer + Send + Sync + 'static,
         engine: FakeEngine,
         (agent, runs, peak): (Box<dyn AgentEngine>, Arc<AtomicUsize>, Arc<AtomicUsize>),
-        holds: Holds,
+        parks: Parks,
         resolver: impl Resolve + 'static,
     ) -> Self {
         let root = tempfile::tempdir().unwrap();
@@ -144,8 +144,10 @@ impl Rig {
                 home.mirrors(),
                 format!("file://{}/", root.path().join(ORIGINS).display()),
             ),
+            staging: home.staging(),
             limits: Limits::default(),
-            holds,
+            park_resume_timeout: crate::config::PARK_RESUME_TIMEOUT,
+            parks,
             clock: clock(),
             halt: Halt::new(shutdown.clone()),
             whoami: Whoami::default(),
@@ -216,11 +218,10 @@ pub(crate) fn daemon(
         assigned: AssignedPolicy {
             durable_tasks_enabled: af_wire::test_util::DURABLE_TASKS_DEFAULT_ENABLED,
             decision_model_id: None,
-            sandbox_tier: SandboxTier::LandlockFull,
+            sandbox_tier: SandboxTier::Firecracker,
             network_policy: NetworkPolicy::AllowAll,
             registry_allowlist: Vec::new(),
             worker_count: 1,
-            extra_binds: Vec::new(),
         },
         interval_ms: INTERVAL_MS,
         granted_until: GRANTED_UNTIL,
@@ -267,9 +268,9 @@ fn acknowledge_report(call: &Call) -> Answer {
     Answer::Reply(
         serde_json::to_vec(&af_wire::report::ReportResponse {
             ok: true,
-            hold: request
-                .held_until
-                .map(|expires_at| af_wire::report::AcceptedHold {
+            park: request
+                .parked_until
+                .map(|expires_at| af_wire::report::AcceptedPark {
                     run_id: request.run_id.to_string(),
                     fencing_token: request.fencing_token,
                     expires_at,

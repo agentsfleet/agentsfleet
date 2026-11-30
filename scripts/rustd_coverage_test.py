@@ -227,11 +227,20 @@ class CommandLine(unittest.TestCase):
     def test_every_run_prints_coverage_by_folder_in_layer_order(self):
         daemon = str(self.root / "rustd/crates/daemon/afd_x/src/lib.rs")
         foundation = str(self.root / "rustd/crates/foundation/af_core/src/lib.rs")
+        runner = str(self.root / "rustd/crates/runner/afr_engine/src/lib.rs")
+        guest = str(self.root / "rustd/crates/guest/afg_entry/src/lib.rs")
         harness = str(self.root / "rustd/guffbolt/src/drive/mod.rs")
-        result = self.judge({daemon: {1: 1, 2: 0}, foundation: {1: 1}, harness: {1: 1, 2: 1, 3: 0, 4: 1}})
+        result = self.judge({
+            daemon: {1: 1, 2: 0},
+            foundation: {1: 1},
+            guest: {1: 0, 2: 0, 3: 1},
+            harness: {1: 1, 2: 1, 3: 0, 4: 1},
+            runner: {1: 1},
+        })
         self.assertEqual(result.returncode, 0, result.stdout)
         rows = [line.split()[-1] for line in result.stdout.splitlines() if line.startswith("    ") and " lines " in line]
-        self.assertEqual(rows, ["foundation", "daemon", "guffbolt"])
+        self.assertEqual(rows, ["foundation", "runner", "guest", "daemon", "guffbolt"])
+        self.assertIn(" 33.3333%       1 of      3 lines      2 missed  guest", result.stdout)
         self.assertIn(" 50.0000%       1 of      2 lines      1 missed  daemon", result.stdout)
         self.assertIn(" 75.0000%       3 of      4 lines      1 missed  guffbolt", result.stdout)
 
@@ -248,6 +257,10 @@ class CommandLine(unittest.TestCase):
 
     def test_an_e2e_crate_is_named_past_its_layer(self):
         self.assertEqual(judge.crate_of("/w/rustd/crates/e2e/af_e2e/src/lib.rs"), "af_e2e")
+
+    def test_a_guest_crate_is_named_past_its_layer(self):
+        self.assertEqual(judge.crate_of("/w/rustd/crates/guest/afg_entry/src/vm/linux.rs"), "afg_entry")
+        self.assertEqual(judge.crate_of("/w/rustd/crates/guest/afg_agent/src/server/mod.rs"), "afg_agent")
 
 
 if __name__ == "__main__":

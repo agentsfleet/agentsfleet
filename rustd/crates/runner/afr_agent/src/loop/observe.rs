@@ -84,6 +84,11 @@ impl Observe<af_providers::Error> for Harness<'_, '_> {
     }
 
     fn call_started(&self, call: &Call) -> (Opened, Span) {
+        if self.selection.runs_in_sandbox(&call.name) {
+            self.shared
+                .touched
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.shared.ledger.open(call)
     }
 

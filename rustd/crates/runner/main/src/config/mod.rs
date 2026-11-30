@@ -1,14 +1,16 @@
 //! Runner-owned profile types over the application-independent TOML loader.
 
+use std::{path::PathBuf, process::ExitCode};
+
 use af_core::env::EnvSource;
 use garde::Validate;
 use serde::Deserialize;
-use std::{path::PathBuf, process::ExitCode};
 
+mod firecracker;
 mod tuning;
 
 use self::tuning::{
-    DaemonTuning, EgressTuning, ExecutorTuning, ProviderTuning, SandboxTuning, TelemetryTuning,
+    DaemonTuning, EgressTuning, GuestTuning, ProviderTuning, SandboxTuning, TelemetryTuning,
     ToolsTuning, carries_a_read,
 };
 
@@ -29,7 +31,7 @@ struct Profile {
     #[garde(dive)]
     tools: ToolsTuning,
     #[garde(dive, custom(carries_a_read(self.tools.max_file_read_mib)))]
-    executor: ExecutorTuning,
+    guest: GuestTuning,
     #[garde(dive)]
     provider: ProviderTuning,
     #[garde(dive)]
@@ -38,6 +40,8 @@ struct Profile {
     daemon: DaemonTuning,
     #[garde(dive)]
     telemetry: TelemetryTuning,
+    #[garde(dive)]
+    firecracker: firecracker::FirecrackerSection,
 }
 
 pub(super) struct Settings {
@@ -46,8 +50,10 @@ pub(super) struct Settings {
     pub(super) supervisor: afr_supervisor::config::RuntimePolicy,
     /// The supervisor's daemon link, decision calls and sandbox limits.
     pub(super) tuning: afr_supervisor::config::Tuning,
-    /// How the engine starts and paces every sandbox.
-    pub(super) engine: afr_sandbox::EngineTuning,
+    /// What our Firecracker engine boots every microVM with.
+    pub(super) firecracker: afr_engine_firecracker::FirecrackerTuning,
+    /// The microVMs our Firecracker engine boots ahead of their runs.
+    pub(super) warm_pool: usize,
     /// What the agent loop holds every run to.
     pub(super) run_limits: afr_agent::RunLimits,
     /// The bounds every egress request is held to.
@@ -59,7 +65,7 @@ pub(super) struct Settings {
 pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
     let profile = load(env).map_err(|error| super::refused(&error))?;
     let inference = af_providers::settings::Timeouts::new(&checked(profile.inference)?);
-    let sizes = tuning::sizes(&profile.tools, profile.executor);
+    let sizes = tuning::sizes(&profile.tools, profile.guest);
     Ok(Settings {
         inference: profile.provider.counting(inference),
         provider_retries: af_providers::settings::RetryPolicy::new(&checked(
@@ -67,7 +73,8 @@ pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
         )?),
         supervisor: afr_supervisor::config::RuntimePolicy::new(&checked(profile.supervisor)?),
         tuning: tuning::supervisor(&profile.sandbox, &profile.provider, &profile.daemon),
-        engine: profile.sandbox.engine(sizes),
+        firecracker: profile.firecracker.tuning(&profile.sandbox, sizes),
+        warm_pool: profile.firecracker.warm_pool(),
         run_limits: profile.tools.run_limits(sizes),
         egress: profile.egress.limits(),
         max_run_spans: profile.telemetry.max_spans_per_run,

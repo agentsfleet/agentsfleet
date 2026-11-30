@@ -16,7 +16,7 @@
 //! polling a table another test may run DDL on while a lock is held is how
 //! fe10062c4's hang happened.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs it.
+//! Named `integration_*`; `make test-integration` runs it.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -52,7 +52,6 @@ const WAIT_LIMIT: Duration = Duration::from_secs(10);
 const REPORT_SLICE: Duration = Duration::from_millis(50);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_report_behind_a_held_renewal_bills_its_own_runtime_line() {
     let held = held().await;
     let run_id = &held.issued.run_id;

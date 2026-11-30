@@ -25,21 +25,32 @@ export enum RunnerLiveness {
   Offline = "offline",
 }
 
+/** The engine that builds a runner's sandboxes, as its heartbeat reports it. */
+export enum SandboxEngine {
+  Firecracker = "firecracker",
+}
+
+/** The wall a runner's engine puts between a sandbox's code and the host. */
+export enum Isolation {
+  HardwareVm = "hardware_vm",
+}
+
+/** What a runner host's virtualization device offers. */
+export enum Kvm {
+  Usable = "usable",
+  Denied = "denied",
+  Absent = "absent",
+}
+
+/** The isolation a runner is assigned, named for the engine that delivers it. */
 export enum SandboxTier {
-  LandlockFull = "landlock_full",
-  ContainerNested = "container_nested",
-  DevNone = "dev_none",
+  Firecracker = "firecracker",
 }
 
 export enum RunnerNetworkPolicy {
   AllowAll = "allow_all",
   DenyAllEgress = "deny_all_egress",
   AllowListEgress = "allow_list_egress",
-}
-
-export enum BindMode {
-  ReadOnly = "read_only",
-  ReadWrite = "read_write",
 }
 
 export enum RunOutcome {

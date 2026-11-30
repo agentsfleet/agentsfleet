@@ -23,7 +23,6 @@ fn request(lane: &Lane) -> IncomingTurn<'_> {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn rollback_removes_staged_turn_without_a_notification() -> Fallible {
     let lane = Lane::seed().await?;
     let (mut rings, turns) = over_bus(&lane).await?;
@@ -51,7 +50,6 @@ async fn rollback_removes_staged_turn_without_a_notification() -> Fallible {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_committed_stage_confirms_without_a_second_queue_record() -> Fallible {
     let lane = Lane::seed().await?;
     let (mut rings, turns) = over_bus(&lane).await?;
@@ -81,7 +79,6 @@ async fn a_committed_stage_confirms_without_a_second_queue_record() -> Fallible 
 /// An unrepeatable turn keys its row by the row's own id: two stages of
 /// the same request are two rows, neither read as a retry of the other.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn an_unrepeatable_stage_is_keyed_by_its_own_row() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
@@ -116,7 +113,6 @@ async fn an_unrepeatable_stage_is_keyed_by_its_own_row() -> Fallible {
 /// A repeated key staged again after its first stage committed is that
 /// stage's retry: the same row comes back and no second row is written.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_repeated_stage_replays_the_committed_row() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;

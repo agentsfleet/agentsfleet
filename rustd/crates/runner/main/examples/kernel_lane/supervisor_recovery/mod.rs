@@ -109,7 +109,7 @@ fn exercise(lane: &Lane, mode: Mode) -> Result<(), Failed> {
             ..Case::default()
         },
     )?;
-    expect(observed.prepared == 1, "actual bubblewrap preparation")?;
+    expect(observed.prepared == 1, "one actual microVM preparation")?;
     expect(
         observed.origin_unchanged,
         "capture does not publish to the source repository",

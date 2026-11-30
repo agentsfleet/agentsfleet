@@ -5,6 +5,7 @@ mod decision;
 mod script;
 
 use af_core::id::Uuid7;
+use afr_engine_firecracker::test_util::KvmHost;
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -18,19 +19,16 @@ use boundaries::{Pages, Vendors};
 use script::{Outcome, SENTINEL, model};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn approving_a_redirected_host_finishes_the_original_read() {
     exercise(Outcome::Retry).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn approving_a_redirected_host_allows_the_agent_to_decline_the_retry() {
     exercise(Outcome::DeclineRetry).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn denying_a_redirected_host_contacts_neither_it_nor_a_vendor() {
     exercise(Outcome::Denied).await;
 }
@@ -43,12 +41,16 @@ async fn exercise(outcome: Outcome) {
     let (network, dns) = pages.network();
     let (model, transcript) = model(outcome);
     let home = tempfile::tempdir().expect("runner home");
-    let sandbox = tempfile::tempdir_in("/tmp").expect("sandbox directory");
+    let KvmHost {
+        engine,
+        probe,
+        lease,
+    } = crate::kvm_host::boot();
     let stop = CancellationToken::new();
     let running = tokio::spawn(runner(
         &scene,
         home.path(),
-        sandbox.path(),
+        (Box::new(engine), probe),
         network,
         (model, None),
         stop.clone(),
@@ -76,6 +78,7 @@ async fn exercise(outcome: Outcome) {
     assert_thread(&scene, &resumed, outcome).await;
     stop.cancel();
     running.await.expect("runner joins").expect("runner stops");
+    lease.close().expect("the toolbox unmounts");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }

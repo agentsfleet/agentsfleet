@@ -142,21 +142,6 @@ impl Refusable for afd_fleet::Error {
     }
 }
 
-impl Refusable for afd_fleet_lifecycle::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
 /// The credential plane: the provider a run dials, and the vault it opens.
 ///
 /// Answers ONE code for the whole provider family by design — which credential

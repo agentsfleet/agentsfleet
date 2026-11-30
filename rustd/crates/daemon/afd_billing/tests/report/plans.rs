@@ -25,7 +25,6 @@ const OLD_USAGE: usize = 4;
 const RUN_SLICES: usize = 1_024;
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn report_reads_bound_rollup_scans_to_tenant_and_period() {
     // This proof owns ANALYZE statistics; it must not race the shared lane's writers.
     let database = TestDatabase::create().await;

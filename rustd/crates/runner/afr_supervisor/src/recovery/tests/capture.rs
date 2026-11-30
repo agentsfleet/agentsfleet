@@ -23,13 +23,17 @@ async fn capture_deduplicates_content_and_commits_only_the_acknowledged_boundary
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
+        taken: &taken(),
         mode: CheckpointMode::Incremental,
         base: None,
         stop: &stop,
+        lineage: None,
     }
     .run(
-        Some(workspace.path().to_owned()),
+        Some(&crate::recovery::Tree::new(
+            workspace.path().to_owned(),
+            stop.clone(),
+        )),
         Zeroizing::new(b"private history".to_vec()),
         vec!["removed".to_owned()],
     )
@@ -57,10 +61,11 @@ async fn cancelled_capture_allocates_nothing_and_never_announces_saved() -> crat
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
+        taken: &taken(),
         mode: CheckpointMode::Incremental,
         base: None,
         stop: &stop,
+        lineage: None,
     }
     .run(None, Zeroizing::new(Vec::new()), vec![])
     .await
@@ -88,10 +93,11 @@ async fn retained_base_replay_does_not_register_or_republish_objects() -> crate:
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
+        taken: &taken(),
         mode: CheckpointMode::RetainBase,
         base: None,
         stop: &CancellationToken::new(),
+        lineage: None,
     }
     .run(None, Zeroizing::new(Vec::new()), vec![])
     .await?;
@@ -133,10 +139,11 @@ async fn incompatible_plan_and_live_writer_refuse_before_publication() -> crate:
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
+            taken: &taken(),
             mode: CheckpointMode::Incremental,
             base: None,
             stop: &CancellationToken::new(),
+            lineage: None,
         }
         .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
         .await
@@ -190,10 +197,11 @@ async fn page_and_commit_acknowledgements_cannot_change_the_saved_boundary() -> 
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
+            taken: &taken(),
             mode: CheckpointMode::Incremental,
             base: None,
             stop: &CancellationToken::new(),
+            lineage: None,
         }
         .run(None, Zeroizing::new(Vec::new()), vec![])
         .await

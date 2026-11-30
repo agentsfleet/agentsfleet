@@ -50,7 +50,6 @@ async fn completion(
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn paid_current_api_only_completion_commits_done_with_its_one_goal_charge() {
     exercise(done).await;
 }

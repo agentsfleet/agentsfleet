@@ -20,13 +20,13 @@ const DELEGATED: &str = "read the build log";
 /// A tool whose every call asks the person a question. The fleet catalog
 /// publishes no question tool, so it stands under another entry's name.
 #[derive(Debug)]
-struct Asks {
+pub(super) struct Asks {
     entry: &'static Entry,
     schema: Schema,
 }
 
 impl Asks {
-    fn boxed(entry: &'static Entry) -> Box<CatalogTool> {
+    pub(super) fn boxed(entry: &'static Entry) -> Box<CatalogTool> {
         Box::new(Self {
             entry,
             schema: Schema::of::<NoArguments>(entry.name()),

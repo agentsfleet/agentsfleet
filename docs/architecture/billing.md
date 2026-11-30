@@ -72,11 +72,8 @@ A renewal's answer names `recorded_through`, and the runner forgets only the lin
 Renewals ride the runner stream as frames, not HTTP requests ([runner protocol](./runner_protocol.md)).
 A renewal and a report carry every unrecorded line, oldest first, with no count cap; the frame size is the only bound.
 
-| Step | What moves | Where |
-|---|---|---|
-| Assign | Nothing; the balance gate reads the wallet | `afd_fleet`'s run `start_check` module |
-| Renew | On a checked tick, the balance must cover one more floor; every tick logs and charges its slice | `afd_fleet`'s run `renew` module |
-| Report | The final slice is logged and charged in the report's transaction | `afd_fleet`'s run `report` module |
+The assignment gate reads the wallet and moves nothing. On a checked renewal tick, the balance must cover one more floor, and every tick logs and charges its slice.
+The final slice is logged and charged in the report's transaction.
 
 A person's **Stop** marks the run and tells it to end.
 It does not undo provider work already started, and the usage already spent is still logged and charged.
@@ -85,11 +82,7 @@ It does not undo provider work already started, and the usage already spent is s
 
 `afd_billing::price::Rater` prices every line from one model's price book.
 
-```rust
-let book = PriceBook::load(executor, provider, model).await?;
-let rated: RatedLine = Rater::new(&book, posture, window).rate(&line)?;
-// RatedLine { usage, price: Option<Uuid7>, charged: Nanos, unpriced_tokens: u64 }
-```
+The rater loads the model's `PriceBook` and returns a `RatedLine` with the charge and any unpriced tokens.
 
 | Part | Platform model | Your own model key |
 |---|---|---|
@@ -97,7 +90,8 @@ let rated: RatedLine = Rater::new(&book, posture, window).rate(&line)?;
 | Tokens | each category at its rate per million, each rounded up on its own | nothing; you pay your provider |
 | Unknown price | tokens counted in `unpriced_token_count`, never charged | not applicable |
 
-The runtime fee covers web search and page extraction for either model posture. Before each paid vendor dispatch, the daemon commits a reservation in `thread.run_web_calls` for the run, vendor and operation. A search that falls back from Parallel to Exa reserves each call separately. A crash after reservation can leave an unused count. These counts bound attempted calls and add no customer billing line.
+The runtime fee covers web search and page extraction for either model posture.
+Each paid vendor call's reservation adds no billing line; [runner protocol](./runner_protocol.md#run-payload-and-fenced-verbs) describes it.
 
 A posture is either `platform` or `self_managed`; [models](./models.md) explains which a fleet gets.
 Token categories are input, cache read, the three cache-write classes and output.
@@ -164,12 +158,8 @@ A line belongs to the Coordinated Universal Time (UTC) day it was created.
 A run counts once, on the UTC day of its first runtime slice.
 The rollups have no foreign keys, so a line for a deleted fleet or payer still lands, and both can be rebuilt from `billing.usage_lines`.
 
-| Route | Scope | What it returns |
-|---|---|---|
-| `GET /v1/tenants/me/billing` | `billing:read` | the wallet snapshot |
-| `GET /v1/tenants/me/billing/reports/current` | `billing:read` | period, bounds, totals, `by_fleet`, `daily` and filter choices, sent `private, no-store` |
-| `GET /v1/tenants/me/billing/charges` | `billing:read` | raw usage lines, newest first, keyset-paged by `(created_at, id)` |
-| `GET /v1/tenants/me/billing/activities/{activity_id}/charges` | `billing:read` | always `410 Gone`, `UZ-REQ-003` |
+`public/openapi.json` lists the four `billing:read` routes: the wallet snapshot, the current report, the raw charges and an activity's charges.
+The report is sent `private, no-store`, raw charges are newest first and keyset-paged by `(created_at, id)`, and an activity's charges always answer `410 Gone` with `UZ-REQ-003`.
 
 The report takes `period` (`month`, `week` or `today`), `fleet_id`, `activity_type` and `through_at`.
 `activity_type` accepts only `runtime`; a `model` parameter is refused rather than ignored.
@@ -186,7 +176,6 @@ Usage on your own model key appears as run time only; your provider bills the to
 - **An outage admits.** An unanswerable funds check lets the run continue, and its lines are still charged as they are logged.
 - **An expired run's last slice is not billed.** A run that ends unreported leaves its time since the last renewal unlogged. That gap is at most one run lifetime.
 - **No purchase flow.** Credits arrive only as the starter grant or a manual grant; the schema has no purchase table.
-- **No key test call.** A bad provider key surfaces at the first turn, when the provider refuses it.
 - **Declared but unrecorded.** `agentsfleet_billing_unpriced_tokens_total` has no caller.
 
 ## Related pages

@@ -3,8 +3,8 @@
 //!
 //! Split from `integration_tool_call_details.rs` at the length cap.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 
 use agentsfleetd::supervisor::Supervisor;
 
@@ -16,7 +16,6 @@ use crate::wire::report_body;
 
 /// Records go with their event.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_event_delete_cascades_tool_call_details() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
@@ -35,7 +34,6 @@ async fn test_event_delete_cascades_tool_call_details() {
 /// The runtime role holds every privilege the verb and the
 /// read use.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_tool_call_details_grants_allow_runtime() {
     let mut supervisor = Supervisor::new();
     let scene = scenario(&mut supervisor).await;
@@ -92,7 +90,6 @@ async fn plant_dead_record(scene: &Scenario, fence: u64) {
 /// runs' records alone, so a later takeover still reads them: a dead run's
 /// record outlives the current run's post and goes only at settlement.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_settle_drops_dead_run_details() {
     let mut supervisor = Supervisor::new();
     let (scene, http, run_id, fence) = held(&mut supervisor).await;

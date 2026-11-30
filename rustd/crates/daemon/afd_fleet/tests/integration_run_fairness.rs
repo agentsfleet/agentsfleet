@@ -29,7 +29,7 @@ async fn enqueue(fixtures: &Fixtures, fleet: &Uuid7, workspace: &Uuid7) {
 
 fn enrolment(fleet: &Uuid7) -> RegisterRequest<'static> {
     requests::enrolment_tagged(
-        SandboxTier::LandlockFull,
+        SandboxTier::Firecracker,
         NetworkPolicy::AllowListEgress,
         1,
         &requests::placement_tag(fleet),
@@ -37,7 +37,6 @@ fn enrolment(fleet: &Uuid7) -> RegisterRequest<'static> {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_ineligible_work_cannot_hide_eligible_fleets() {
     let fixtures = Fixtures::create().await;
     let (base, workspace, tenant) = seed::unique_ids();
@@ -84,7 +83,6 @@ async fn test_ineligible_work_cannot_hide_eligible_fleets() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_one_notification_prioritizes_its_fleet_without_hiding_the_rest() {
     let fixtures = Fixtures::create().await;
     let (first, workspace, tenant) = seed::unique_ids();

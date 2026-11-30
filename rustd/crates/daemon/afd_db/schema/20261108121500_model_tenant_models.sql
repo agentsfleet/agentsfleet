@@ -19,7 +19,6 @@ CREATE TABLE model.tenant_models (
         ON DELETE SET NULL (workspace_id),
     CONSTRAINT uq_tenant_models_tenant_workspace_model_secret
         UNIQUE (tenant_id, workspace_id, model_name, secret_ref),
-    CONSTRAINT uq_tenant_models_id_tenant_id UNIQUE (id, tenant_id),
     CONSTRAINT ex_tenant_models_one_selected
         EXCLUDE USING btree (tenant_id WITH =) WHERE (selected)
         DEFERRABLE INITIALLY IMMEDIATE

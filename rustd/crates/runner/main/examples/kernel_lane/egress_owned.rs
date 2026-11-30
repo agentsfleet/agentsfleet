@@ -1,20 +1,21 @@
 //! An egress table belongs to the runner that built it: no other process on
 //! the host may delete it or flush it away. And a host forward chain that
-//! would drop the sandbox's traffic keeps the probe from reporting
-//! enforcement at all.
+//! would drop a guest's traffic keeps the probe from reporting enforcement
+//! at all.
 
 use std::io;
 
-use afr_sandbox::egress_testing::{
+use afr_engine::{Engine as _, Limits, Network};
+use afr_firewall::far::{
     FAR_GREETING, FAR_PORT, FAR_UNLISTED, Far, delete_from_elsewhere, objects,
     probe_beside_a_dropping_forward_chain,
 };
-use afr_sandbox::{Engine, Limits, Network, SandboxRequest};
 use libtest_mimic::Failed;
 
-use crate::egress::{ERRNO, FAR_NAME, connect};
-use crate::lane::Lane;
-use crate::run::{expect, run, runtime, shell};
+use crate::egress::{ERRNO, connect};
+use crate::lane::{Lane, id_of, spec};
+use crate::run::{expect, run, runtime, shell, within};
+use crate::trials::FAR_NAME;
 
 /// The prefix every scope's table name carries.
 const TABLE_PREFIX: &str = "afegress";
@@ -23,35 +24,38 @@ const NOT_OWNER: i32 = libc::EPERM;
 
 /// A live scope's table survives what another process tries on it — deleting
 /// it by name is refused, a flush passes it by — and goes on holding the
-/// sandbox to its allowlist.
+/// guest to its allowlist.
 pub(crate) fn host_cannot_delete_a_live_table(lane: &Lane) -> Result<(), Failed> {
     let _far = Far::start()?;
     let allowlist = Far::allowlist(FAR_NAME)?;
     let before = objects()?;
-    let scripts = [
-        connect(&FAR_UNLISTED.to_string(), FAR_PORT),
-        connect(FAR_NAME, FAR_PORT),
-    ];
+    let scripts = [connect(FAR_UNLISTED, FAR_PORT), connect(FAR_NAME, FAR_PORT)];
 
     let (answers, survived, said) = runtime().block_on(async {
-        let engine = lane.engine();
-        let request = SandboxRequest::new("egress-owned", Limits::default())
-            .with_network(Network::Allowed(&allowlist));
+        let engine = lane.microvms()?;
+        let id = id_of("egress-owned");
+        let request = spec(
+            &engine,
+            &id,
+            Limits::default(),
+            Network::Allowed(&allowlist),
+        )?;
         let sandbox = engine.prepare(request).await?;
-        let table = objects()?
-            .into_iter()
-            .find(|name| name.starts_with(TABLE_PREFIX) && !before.contains(name))
-            .ok_or("the live scope's table is listed")?;
-        let answers = delete_from_elsewhere(&table)?;
-        let survived = objects()?.contains(&table);
-        let mut said = Vec::with_capacity(scripts.len());
-        for script in &scripts {
-            let outcome = run(sandbox.executor(), shell(script)).await;
-            said.push(outcome.map(|outcome| outcome.output.trim().to_owned()));
-        }
-        sandbox.destroy().await?;
-        let said = said.into_iter().collect::<Result<Vec<_>, Failed>>()?;
-        Ok::<_, Failed>((answers, survived, said))
+        within(sandbox, async |sandbox| {
+            let table = objects()?
+                .into_iter()
+                .find(|name| name.starts_with(TABLE_PREFIX) && !before.contains(name))
+                .ok_or("the live scope's table is listed")?;
+            let answers = delete_from_elsewhere(&table)?;
+            let survived = objects()?.contains(&table);
+            let mut said = Vec::with_capacity(scripts.len());
+            for script in &scripts {
+                let outcome = run(sandbox.agent(), shell(script)).await?;
+                said.push(outcome.output.trim().to_owned());
+            }
+            Ok((answers, survived, said))
+        })
+        .await
     })?;
 
     let [by_name, flushed] = answers;

@@ -107,7 +107,7 @@ async fn install(fixture: &Decisions<'_>, installation: u32) {
         .acquire()
         .await
         .expect("authority fixture");
-    sqlx::query("INSERT INTO connector.installs (id,provider,external_account_id,workspace_id,scopes,created_at,updated_at) VALUES ($1,'github',$2,$3,'{}',now(),now())")
+    sqlx::query("INSERT INTO connector.installs (id,provider,external_account_id,workspace_id,created_at,updated_at) VALUES ($1,'github',$2,$3,now(),now())")
         .bind(mint_id()).bind(installation.to_string()).bind(&case.scope.workspace_id).execute(&mut *connection).await.expect("workspace-owned installation");
     // The fleet's approved GitHub grant, with its scope, is `configured`'s
     // `approve_github`; a fleet holds one grant per service.

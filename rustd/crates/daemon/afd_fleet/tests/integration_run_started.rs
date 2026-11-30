@@ -14,9 +14,9 @@
 //! is that this test's own grant moved the series it should have. The exact
 //! pairing of kind to label is a unit proof beside the mapping itself.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -46,7 +46,6 @@ const REASSIGNED: &str = "reassigned";
 
 /// A fresh grant moves the `fresh` series.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_fresh_grant_counts_one_run() {
     let capture = Capture::install();
     let fixtures = Fixtures::create().await;
@@ -76,7 +75,6 @@ async fn test_fresh_grant_counts_one_run() {
 /// Reaching the reassignment path needs an issued run row, exactly as
 /// `test_a_lapsed_run_is_reassigned_not_re_pulled` sets one up.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_reassignment_counts_as_reassigned() {
     let capture = Capture::install();
     let fixtures = Fixtures::create().await;

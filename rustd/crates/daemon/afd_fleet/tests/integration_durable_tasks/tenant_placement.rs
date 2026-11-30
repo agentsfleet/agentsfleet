@@ -1,7 +1,7 @@
 //! A tenant runner never takes a task run of a fleet on the platform model.
 
 use af_core::id::Uuid7;
-use af_wire::runner::{HeartbeatRequest, HeldFleets, NetworkPolicy, SandboxTier};
+use af_wire::runner::{HeartbeatRequest, NetworkPolicy, ParkedFleets, SandboxTier};
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use afd_fleet::run::{Billed, Refused};
 use afd_runner::RunnerEdit;
@@ -15,7 +15,7 @@ use crate::seed::{MODEL, PROVIDER, select_fleet};
 async fn tenant_runner(case: &Case) -> Uuid7 {
     let fixtures = &case.held.fixtures;
     let request = enrolment_tagged(
-        SandboxTier::LandlockFull,
+        SandboxTier::Firecracker,
         NetworkPolicy::AllowListEgress,
         2,
         &placement_tag(&case.held.fleet),
@@ -36,14 +36,14 @@ async fn tenant_runner(case: &Case) -> Uuid7 {
     let beat = HeartbeatRequest {
         capability_report: Some(capability),
         selftest: None,
-        holds: HeldFleets::default(),
+        parked: ParkedFleets::default(),
         closing: false,
         host: af_wire::runner::HostFacts::default(),
     };
-    let held = afd_runner::heartbeat::holds::prove(beat.holds.clone());
+    let parked = afd_runner::heartbeat::parked::prove(beat.parked.clone());
     fixtures
         .runners()
-        .heartbeat(&runner, &beat, held.as_ref(), jiff::Timestamp::now())
+        .heartbeat(&runner, &beat, parked.as_ref(), jiff::Timestamp::now())
         .await
         .expect("the tenant runner reports");
     let row = fixtures
@@ -129,7 +129,7 @@ async fn lapse(case: &Case) {
     execute(
         case,
         "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second', \
-         hold_expires_at = NULL WHERE fleet_id = $1",
+         park_expires_at = NULL WHERE fleet_id = $1",
         &case.held.fleet,
     )
     .await;
@@ -145,7 +145,6 @@ async fn lapse(case: &Case) {
 // tenant runner; fails_when=the tenant-runner clause stops reading the fleet
 // row's model; seam=an Acquired handed straight to issue.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_platform_model_task_never_runs_on_a_tenant_runner() {
     exercise(async |case| {
         queued_continuation(case).await;

@@ -7,8 +7,8 @@
 //! one honest answer each. The last two prove a key never answers with an
 //! event that belongs to another caller or another fleet.
 //!
-//! Marked `#[ignore]` so `make test-unit-all` still compiles and lints this
-//! without a datastore; `make test-integration-rustd` runs it.
+//! Named `integration_*` so `make test-unit` still compiles and lints this
+//! without a datastore; `make test-integration` runs it.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -32,7 +32,6 @@ const OTHER_ACTOR: &str = "steer:user_other";
 /// Two sends with one id and one payload racing to the insert admit once, and
 /// both are answered with that one event.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_racing_repeats_admit_once() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -50,7 +49,6 @@ async fn test_racing_repeats_admit_once() {
 /// Two sends with one id and different messages racing to the insert: one is
 /// admitted and the other refused, never both answered with one event.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_racing_drift_is_refused() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -90,7 +88,6 @@ async fn test_racing_drift_is_refused() {
 /// Another person reusing an id someone in the workspace already sent, with the
 /// very same message, is refused: the answer would be somebody else's event.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_reused_id_by_another_caller_is_refused() {
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns());
@@ -112,7 +109,6 @@ async fn test_reused_id_by_another_caller_is_refused() {
 /// A row some other fleet holds under the key a steer composes is refused, not
 /// answered: the key string alone never decides whose event comes back.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_key_another_fleet_holds_is_refused() {
     let holder = TurnsLane::open().await;
     let steered = TurnsLane::open().await;
@@ -154,7 +150,6 @@ const RACING_REPEATS: usize = 100;
 /// 64 unkeyed sends released together each land once, with no per-fleet cap to
 /// refuse any.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn sixty_four_concurrent_sends_to_one_fleet_each_land_once() {
     let lane = std::sync::Arc::new(TurnsLane::open().await);
     let steer = std::sync::Arc::new(Steer::new(lane.turns()));
@@ -195,7 +190,6 @@ async fn sixty_four_concurrent_sends_to_one_fleet_each_land_once() {
 /// 100 sends of one key released together leave one row, and every answer
 /// names it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_hundred_racing_repeats_admit_one_row() {
     let lane = std::sync::Arc::new(TurnsLane::open().await);
     let steer = std::sync::Arc::new(Steer::new(lane.turns()));

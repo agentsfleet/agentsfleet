@@ -14,9 +14,7 @@ use af_core::id::Uuid7;
 use afd_db::constraint::violates_unique;
 use jiff::Timestamp;
 
-use super::{
-    Acceptance, EmailStatus, INVITE_TTL, Invitation, InvitationRow, InviteStatus, LockedRow,
-};
+use super::{Acceptance, EmailStatus, INVITE_TTL, Invitation, InvitationRow, LockedRow};
 use crate::error::InviteConflict;
 use crate::sql::invite as sql;
 use crate::team::{Accepted, Invitee, NewInvite, Team, Waiting, email};
@@ -101,7 +99,6 @@ impl Team {
         sqlx::query(sql::RETIRE_EXPIRED_PENDING)
             .bind(new.tenant)
             .bind(new.email.as_str())
-            .bind(InviteStatus::Expired.wire())
             .execute(&mut *transaction)
             .await
             .map_err(&raise)?;
@@ -110,7 +107,6 @@ impl Team {
             .bind(new.tenant)
             .bind(new.email.as_str())
             .bind(Role::Member.wire())
-            .bind(InviteStatus::Pending.wire())
             .bind(new.inviter)
             .bind(INVITE_TTL)
             .fetch_one(&mut *transaction)
@@ -168,7 +164,6 @@ impl Team {
         let revoked = sqlx::query(sql::REVOKE_INVITE)
             .bind(tenant)
             .bind(invitation)
-            .bind(InviteStatus::Revoked.wire())
             .execute(connection.as_mut())
             .await
             .map_err(&raise)?;
@@ -296,7 +291,6 @@ impl Team {
                 sqlx::query(sql::MARK_ACCEPTED)
                     .bind(&invitation.id)
                     .bind(invitee.user)
-                    .bind(InviteStatus::Accepted.wire())
                     .execute(&mut *transaction)
                     .await
                     .map_err(&raise)?;

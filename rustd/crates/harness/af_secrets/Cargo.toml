@@ -34,6 +34,14 @@ thiserror.workspace = true
 # A held token's bytes are overwritten when it drops.
 zeroize.workspace = true
 
+[dev-dependencies]
+# The daemon's secret owners the allocator observer watches beside this crate's.
+af_crypto.workspace = true
+
 [[test]]
 name = "secrets_suite"
 path = "tests/secrets_suite.rs"
+
+[[test]]
+name = "secret_wiping"
+path = "tests/secret_wiping.rs"

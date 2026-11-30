@@ -20,14 +20,43 @@
 
 #[path = "support/e2e_steer_assignments.rs"]
 mod assignments;
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "the suites that run a runner use these helpers, and run on a KVM host"
+    )
+)]
 #[path = "support/definition_code.rs"]
 mod definition_code;
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "the suites that run a runner use these helpers, and run on a KVM host"
+    )
+)]
 #[path = "support/definition_install/mod.rs"]
 mod definition_install;
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "the suites that run a runner use these helpers, and run on a KVM host"
+    )
+)]
 #[path = "support/definition_repair.rs"]
 mod definition_repair;
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "the suites that run a runner use these helpers, and run on a KVM host"
+    )
+)]
 #[path = "support/definition_responder.rs"]
 mod definition_responder;
+#[cfg(target_os = "linux")]
 #[path = "support/definition_run.rs"]
 mod definition_run;
 #[path = "support/e2e.rs"]
@@ -46,6 +75,9 @@ mod e2e_retire;
 mod e2e_seed;
 #[path = "support/e2e_seed_keys.rs"]
 mod e2e_seed_keys;
+#[cfg(target_os = "linux")]
+#[path = "support/kvm_host.rs"]
+mod kvm_host;
 #[path = "support/e2e_steers.rs"]
 mod steers;
 use af_egress::testing::upstream as https;
@@ -55,6 +87,8 @@ mod integration_cluster_outcomes;
 #[path = "integration_fleet_list_name.rs"]
 mod integration_fleet_list_name;
 mod integration_message_images;
+#[cfg(target_os = "linux")]
+mod integration_recovery_process;
 #[path = "integration_runner_access.rs"]
 mod integration_runner_access;
 #[path = "integration_runner_activity/mod.rs"]
@@ -74,6 +108,9 @@ mod integration_runner_frame;
 mod integration_runner_messages;
 #[path = "integration_runner_messages_fence.rs"]
 mod integration_runner_messages_fence;
+#[path = "integration_runner_retired_routes.rs"]
+mod integration_runner_retired_routes;
+#[cfg(target_os = "linux")]
 #[path = "integration_runner_schedule_tool.rs"]
 mod integration_runner_schedule_tool;
 #[path = "integration_runner_schedules.rs"]
@@ -101,18 +138,25 @@ mod integration_runner_stream;
 mod integration_runner_triggers;
 #[path = "integration_runner_web.rs"]
 mod integration_runner_web;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner.rs"]
 mod integration_rust_runner;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_definitions.rs"]
 mod integration_rust_runner_definitions;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_fleet_context.rs"]
 mod integration_rust_runner_fleet_context;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_nested.rs"]
 mod integration_rust_runner_nested;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_repairs.rs"]
 mod integration_rust_runner_repairs;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_reviews.rs"]
 mod integration_rust_runner_reviews;
+#[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_telemetry.rs"]
 mod integration_rust_runner_telemetry;
 #[path = "integration_tenant_registry.rs"]
@@ -127,11 +171,13 @@ mod integration_tool_call_refusals;
 mod integration_tool_trace;
 #[path = "support/e2e_reads.rs"]
 mod reads;
-mod recovery_process;
+#[cfg(target_os = "linux")]
 #[path = "support/repair_continue.rs"]
 mod repair_continue;
+#[cfg(target_os = "linux")]
 #[path = "support/repair_remote.rs"]
 mod repair_remote;
+#[cfg(target_os = "linux")]
 #[path = "support/repair_walk.rs"]
 mod repair_walk;
 #[path = "support/e2e_schedules.rs"]

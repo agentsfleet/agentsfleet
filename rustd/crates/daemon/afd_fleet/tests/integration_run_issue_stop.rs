@@ -4,7 +4,7 @@
 //! issue as delivery does, which reads no task source for a plain turn and so
 //! leaves the insert as the only check.
 //!
-//! Marked `#[ignore]`; `make test-integration-rustd` runs them.
+//! Named `integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -79,7 +79,6 @@ fn billed(tenant: &Uuid7) -> Billed<'_> {
 /// The control for the two refusals below: the same fixture, with nothing
 /// stopped, issues the head.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_head_nothing_stopped_is_issued() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -104,7 +103,6 @@ async fn a_head_nothing_stopped_is_issued() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_head_stopped_after_its_assignment_is_not_issued() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -141,7 +139,6 @@ async fn a_fleet_head_stopped_after_its_assignment_is_not_issued() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_stop_committed_while_the_issue_waits_issues_no_run() {
     let fixtures = Fixtures::create().await;
     let Seeded {
@@ -195,7 +192,6 @@ async fn a_stop_committed_while_the_issue_waits_issues_no_run() {
 }
 
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_fleet_stop_that_waited_behind_an_issue_marks_its_run() {
     let fixtures = Fixtures::create().await;
     let Seeded {

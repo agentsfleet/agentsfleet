@@ -7,7 +7,7 @@ use crate::{
 };
 use af_core::{clock, id::Uuid7};
 use afd_db::test_util::{FleetSeed, mint_id};
-use afd_fleet_lifecycle::FleetStatus;
+use afd_state::FleetStatus;
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 
 pub(super) async fn sibling(scene: &Scenario, name: &str) -> (Uuid7, Uuid7) {

@@ -1,0 +1,26 @@
+id: tests-rust-ignore-lane
+valid:
+  - |
+    #[test]
+    fn a_plain_test() {}
+  - |
+    #[test]
+    #[ignore = "a manual benchmark that prints a table"]
+    fn a_benchmark() {}
+  - |
+    #[test]
+    #[ignore]
+    fn a_test_without_a_reason() {}
+invalid:
+  - |
+    #[test]
+    #[ignore = "needs live Postgres: make test-integration"]
+    fn a_live_test() {}
+  - |
+    #[tokio::test]
+    #[ignore = "needs the lane's Postgres and NATS"]
+    async fn a_lane_test() {}
+  - |
+    #[test]
+    #[ignore = "needs a KVM host"]
+    fn a_host_test() {}

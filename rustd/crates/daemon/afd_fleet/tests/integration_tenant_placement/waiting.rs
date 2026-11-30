@@ -10,7 +10,6 @@ use afd_fleet::run::waiting::waiting;
 // waiting, names a platform runner, or misses an idle tenant runner;
 // why_new=the idle skip; seam=none.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_probe_names_only_the_tenant_runners_with_nothing_waiting() {
     let fixtures = Fixtures::create().await;
     let busy = Owner::new();
@@ -39,7 +38,6 @@ async fn the_probe_names_only_the_tenant_runners_with_nothing_waiting() {
 
 /// An empty runner list asks only whether anything waits: the recovery tick.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn the_probe_without_runners_names_none_idle() {
     let fixtures = Fixtures::create().await;
     Owner::new().fleet(&fixtures, TENANT_MODEL).await;

@@ -34,7 +34,7 @@ impl Routed {
             &runner,
             afd_state::sql::RUNNER_STATUS_ACTIVE,
             RunnerPolicy {
-                sandbox_tier: "dev_none",
+                sandbox_tier: "firecracker",
                 network_policy: "deny_all_egress",
             },
         )
@@ -82,13 +82,13 @@ impl Routed {
 /// or a version no daemon knows is refused at hello with `UZ-RUN-023`: it
 /// owns no connection, so it is assigned no run.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_runner_on_another_protocol_version_is_refused() {
     let enrolled = Routed::create().await;
     let router = enrolled.services().router();
     for version in [
         "agentsfleet.runner.v2",
         "agentsfleet.runner.v3",
+        "agentsfleet.runner.v7",
         "agentsfleet.runner.v9",
     ] {
         let response = Session::opening(&router, &enrolled.token, version).await;
@@ -129,7 +129,6 @@ async fn a_runner_on_another_protocol_version_is_refused() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_stream_past_the_ceiling_is_refused_with_retry() {
     let enrolled = Routed::create().await;
     let bus = harness::bus().await;

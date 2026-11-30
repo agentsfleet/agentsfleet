@@ -63,6 +63,7 @@ pub mod slack;
 
 pub mod error;
 pub mod sql;
+pub mod trigger;
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;

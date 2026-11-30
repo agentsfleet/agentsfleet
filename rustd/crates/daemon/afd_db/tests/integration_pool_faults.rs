@@ -12,8 +12,8 @@
 //! someone to raise `DATABASE_POOL_SIZE` on a database that is not answering,
 //! which adds connections to a server that cannot take the ones it has.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -55,7 +55,6 @@ const TRIVIAL: &[Migration] = &[Migration::for_test(
 /// budget are different promises, and a boot that inherited the acquire one
 /// would hold the process open for a multiple of the time it should.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_handshake_that_never_completes_fails_on_its_own_deadline() {
     install_subscriber();
     let proxy = FaultProxy::swallowing(lane_target()).await;
@@ -93,7 +92,6 @@ async fn test_a_handshake_that_never_completes_fails_on_its_own_deadline() {
 /// proves the rest of the stall's contract: the retry, and the census in the
 /// message.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_losing_the_datastore_after_connect_is_not_reported_as_capacity() {
     install_subscriber();
     let proxy = FaultProxy::to(lane_target()).await;
@@ -144,7 +142,6 @@ async fn test_losing_the_datastore_after_connect_is_not_reported_as_capacity() {
 /// wire and drops the connection rather than forwarding it, so the failure
 /// lands at exactly one call and never earlier.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_a_connection_that_dies_at_begin_reports_the_transaction() {
     install_subscriber();
     let proxy = FaultProxy::cutting_on(lane_target(), b"BEGIN").await;
@@ -191,7 +188,6 @@ async fn test_a_connection_that_dies_at_begin_reports_the_transaction() {
 /// warm test has a live Postgres and reaches the floor, so the give-up arm and
 /// the shortfall it logs never ran.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_warming_a_pool_whose_datastore_went_away_reports_the_shortfall() {
     install_subscriber();
     let proxy = FaultProxy::to(lane_target()).await;

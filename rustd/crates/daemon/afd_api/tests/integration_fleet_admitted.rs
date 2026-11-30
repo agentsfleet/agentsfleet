@@ -76,7 +76,6 @@ fn bob_router(members: &Members, bus: afd_bus::Handle) -> Router {
 
 /// The watcher sees the typed message under the 202's id.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_steer_publishes_admitted_frame() {
     let members = Members::create().await;
     let (mut johns, bus) = watch(&members).await;
@@ -115,7 +114,6 @@ async fn test_steer_publishes_admitted_frame() {
 
 /// A repeat of one operation is answered, never announced again.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_replayed_steer_publishes_nothing() {
     let members = Members::create().await;
     let (mut johns, bus) = watch(&members).await;
@@ -138,7 +136,6 @@ async fn test_replayed_steer_publishes_nothing() {
 /// A bus that refuses the frame costs the steer nothing, and
 /// the publisher's one log line never carries what was typed.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn test_admitted_publish_failure_still_accepts() {
     let members = Members::create().await;
     let bob = bob_router(&members, afd_bus::test_util::unreachable());
@@ -162,7 +159,6 @@ async fn test_admitted_publish_failure_still_accepts() {
 /// A workspace's member list names each member by the actor
 /// their messages record, so a thread can put a name on each one.
 #[tokio::test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_workspace_members_carry_actor() {
     let members = Members::create().await;
     let bob = members.live(&members.bob, owner_scopes()).await;

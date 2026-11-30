@@ -444,7 +444,7 @@ describe("the fleet's own fields", () => {
     fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
     fireEvent.click(await screen.findByRole("option", {name: "Other model"}));
     expect(await screen.findByText("Saving model…")).toBeTruthy();
-    await act(async () => held.resolve(response({user_message: "That model is not available to this workspace.", error_code: "UZ-SETUP-008"}, 409)));
+    await act(async () => held.resolve(response({user_message: "That model is not available to this workspace.", error_code: "UZ-FLEET-005"}, 409)));
     expect(await screen.findByText("That model is not available to this workspace.")).toBeTruthy();
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(MODEL.label);
     expect(screen.queryByRole("alert", {name: /network/i})).toBeNull();

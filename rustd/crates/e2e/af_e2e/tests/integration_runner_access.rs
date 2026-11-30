@@ -7,8 +7,8 @@
 //! repeat while the card is open, and a request the approved grant already
 //! covers, answer 200 and raise none.
 //!
-//! Marked `#[ignore]` like the rest of the live-service suite; run by
-//! `make test-integration-rustd`.
+//! Named `integration_*` like the rest of the live-service suite; run by
+//! `make test-integration`.
 #![expect(
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -119,7 +119,6 @@ async fn refused(held: &Assigned, path: &str, body: &Value) -> (u16, Value) {
 /// A request for a stored secret sets its grant pending and raises one card;
 /// a repeat while that card is open answers it and raises no second.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -149,7 +148,6 @@ async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
 /// A request the fleet's approved grant already covers is answered at once,
 /// with the grant and no card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_a_request_the_approved_grant_covers_raises_no_card() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -177,7 +175,6 @@ async fn test_a_request_the_approved_grant_covers_raises_no_card() {
 /// A name the workspace lacks, an integration it never connected, and a
 /// GitHub request with no scope are each refused, and nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_access_refuses_what_the_workspace_cannot_give() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -201,7 +198,6 @@ async fn test_access_refuses_what_the_workspace_cannot_give() {
 /// A fence the run does not hold, a run that is not this runner's, and a body
 /// the verb cannot read are refused before any grant is touched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn test_access_refuses_a_run_that_is_not_held() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
@@ -235,7 +231,6 @@ async fn test_access_refuses_a_run_that_is_not_held() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 async fn a_host_request_for_an_address_is_refused() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;

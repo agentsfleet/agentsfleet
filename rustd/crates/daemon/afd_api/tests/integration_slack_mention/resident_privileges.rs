@@ -23,7 +23,6 @@ const RUNTIME_ROLE: &str = "SET LOCAL ROLE api_runtime";
 /// A moved team's binding is re-pointed by the runtime role, not only by the
 /// owner the lane connects as.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_moved_teams_binding_is_repointed_as_api_runtime() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

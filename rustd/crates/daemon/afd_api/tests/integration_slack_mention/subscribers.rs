@@ -18,7 +18,6 @@ const OTHER_CHANNEL: &str = "C0987654321";
 /// row names the channel, with whether it can run and whether its approved
 /// GitHub reach makes it addressed-only, and nothing subscribed elsewhere.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn subscribers_are_read_from_their_rows() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
@@ -79,7 +78,6 @@ async fn subscribers_are_read_from_their_rows() {
 /// A mention reaches the one fleet whose row names its channel, not one
 /// subscribed elsewhere; with two fleets on the channel, the named one.
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_mention_reaches_the_fleet_subscribed_to_its_channel() {
     let fixture = Fixture::create().await;
     fixture.seed().await;

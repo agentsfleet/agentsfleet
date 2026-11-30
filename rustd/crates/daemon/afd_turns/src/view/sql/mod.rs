@@ -126,3 +126,10 @@ pub const CLOSE_FOLDED_EVENTS: &str = include_str!("close_folded_events.sql");
 ///
 /// `$1` fleet.
 pub const SELECT_FLEET_COUNTERS: &str = include_str!("select_fleet_counters.sql");
+
+/// Whether the newest size notice of a scope in a fleet's history is a refusal.
+///
+/// `$1` fleet, `$2` the history-only type, `$3` the refusal kind, `$4` the
+/// resumed kind, `$5` scope, `$6` task id, or an empty string for a turn save.
+/// No row means the scope never raised one.
+pub(crate) const LATEST_SAVE_NOTICE: &str = include_str!("latest_save_notice.sql");

@@ -24,7 +24,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Batch:** B1, follows M246_001; ships as its own Pull Request because it moves a security boundary (SPEC-BOUNDARY)
 
-**Depends on:** M246_001, which adds the runner's `tenant_id`, the `runner:tenant` routes, the ownership filter and the platform-model refusal this spec relaxes; M243_001 (done), whose stream re-checks a connection on an interval; for §2, the Linux runner kernel lane (`make test-runner-kernel`)
+**Depends on:** M246_001, which adds the runner's `tenant_id`, the `runner:tenant` routes, the ownership filter and the platform-model refusal this spec relaxes; M243_001 (done), whose stream re-checks a connection on an interval; for §2, the Linux runner kernel lane (`make test-kernel`)
 
 **Provenance:** LLM-drafted (Claude Opus 5.5, Nov 17, 2026), moved out of the Nov 06 M246_001 draft at Indy's request; §2 is the former pending M240_001 audit, written at Indy's explicit audit request (Nov 04, 2026, baseline `1920ff345`)
 
@@ -75,7 +75,7 @@ rotate: current ← new digest, previous ← old digest until now + RUNNER_TOKEN
 1. `docs/architecture/runner_protocol.md` and `playbooks/operations/runner_stream_tls/001_playbook.md`: the listener, its certificate delivery and the private route §1 widens.
 2. `rustd/crates/runner/afr_supervisor/src/config/stream.rs` and `rustd/crates/protocol/af_stream/src/tls/boring.rs`: the runner's trust, OS roots plus an optional CA file.
 3. `rustd/crates/runner/afr_sandbox/src/bubblewrap/mod.rs`, `afr_sandbox/src/harden/` and `rustd/crates/runner/afr_executor/src/server/launch/`: for §2, the PID namespace, sandbox identities, seccomp and Landlock rules, process groups and cgroup placement.
-4. `make test-runner-kernel` in `make/test-unit.mk` and `rustd/crates/runner/afr_sandbox/examples/kernel_lane/`: for §2, the lane's privileges and cleanup ownership.
+4. `make test-kernel` in `make/test-unit.mk` and `rustd/crates/runner/afr_sandbox/examples/kernel_lane/`: for §2, the lane's privileges and cleanup ownership.
 5. `rustd/crates/daemon/afd_runner/src/rotate.rs` and `afd_state/src/credentials/`: rotation and the token lookup §3 changes.
 6. `rustd/crates/daemon/afd_authoring/src/model/capability.rs` and `af_wire/src/authoring/lease.rs` (`ModelAccess`): the proxied capability §5 mirrors.
 
@@ -136,7 +136,7 @@ rotate: current ← new digest, previous ← old digest until now + RUNNER_TOKEN
 | Metrics census and producer tests | yes, one family | census row, declaration and producer in one commit |
 | `docs.language` | yes, `AUTH.md` and six architecture pages | sentences under 25 words, paragraphs of at most three |
 | Vitest coverage lock | yes, new app files | tests land with each component |
-| `make test-runner-kernel` | yes, §2 | the probe runs on a real Linux kernel with root, bubblewrap, Landlock and cgroup v2 |
+| `make test-kernel` | yes, §2 | the probe runs on a real Linux kernel with root, bubblewrap, Landlock and cgroup v2 |
 | File & Function Length | yes, `afd_fleet` lease and the tenant handlers | `model_call/` split into call and meter |
 
 ## Prior-Art / Reference Implementations
@@ -170,11 +170,11 @@ The controlled stop probe runs in five steps:
 
 The host stays outside the target's stoppable group, and a host PID is never substituted into the tenant namespace without a proven mapping. The syscall result, the process state and the connection behaviour are recorded separately. Finally, the lane inventories `kill`, process-group signals, `tkill`, `tgkill` and `pidfd_send_signal`, including capabilities and inherited descriptors. The chosen mechanism keeps ordinary shell jobs, cancellation, process groups, terminals and executor-driven termination.
 
-- **Dimension 2.1** — kernel evidence binds both actors to the intended sandbox → Test `executor_signal_probe_records_trusted_process_identity` (integration, `make test-runner-kernel`): the record names each process's namespace and host PID, user and group IDs, capabilities and cgroup, and a target outside this test's sandbox is refused before any signal.
-- **Dimension 2.2** — a tenant stop attempt has an observed kernel outcome → Test `tenant_stop_of_executor_is_observed_and_always_cleaned_up` (integration, `make test-runner-kernel`): the syscall result, the executor's state and the channel's answer are three separate facts, and the sandbox ends resumed and destroyed.
-- **Dimension 2.3** — an interrupted probe leaves nothing stopped → Test `executor_signal_probe_cleanup_survives_interruption` (integration, `make test-runner-kernel`): a probe cancelled mid-run leaves no stopped executor and no sandbox behind.
-- **Dimension 2.4** — tenant process control still works → Test `tenant_job_control_survives_executor_signal_isolation` (integration, `make test-runner-kernel`): shell jobs, process groups and cancellation still stop and resume the tenant's own processes.
-- **Dimension 2.5** — equivalent routes stay blocked → Test `tenant_signal_variants_cannot_control_the_executor` (integration, `make test-runner-kernel`): `kill`, a process-group signal, `tkill`, `tgkill` and `pidfd_send_signal` from the tenant shell each leave the executor running and its channel answering.
+- **Dimension 2.1** — kernel evidence binds both actors to the intended sandbox → Test `executor_signal_probe_records_trusted_process_identity` (integration, `make test-kernel`): the record names each process's namespace and host PID, user and group IDs, capabilities and cgroup, and a target outside this test's sandbox is refused before any signal.
+- **Dimension 2.2** — a tenant stop attempt has an observed kernel outcome → Test `tenant_stop_of_executor_is_observed_and_always_cleaned_up` (integration, `make test-kernel`): the syscall result, the executor's state and the channel's answer are three separate facts, and the sandbox ends resumed and destroyed.
+- **Dimension 2.3** — an interrupted probe leaves nothing stopped → Test `executor_signal_probe_cleanup_survives_interruption` (integration, `make test-kernel`): a probe cancelled mid-run leaves no stopped executor and no sandbox behind.
+- **Dimension 2.4** — tenant process control still works → Test `tenant_job_control_survives_executor_signal_isolation` (integration, `make test-kernel`): shell jobs, process groups and cancellation still stop and resume the tenant's own processes.
+- **Dimension 2.5** — equivalent routes stay blocked → Test `tenant_signal_variants_cannot_control_the_executor` (integration, `make test-kernel`): `kill`, a process-group signal, `tkill`, `tgkill` and `pidfd_send_signal` from the tenant shell each leave the executor running and its channel answering.
 
 ### §3 — Rotation without a restart
 
@@ -281,12 +281,12 @@ A proxied lease's policy carries `"model_access": {"type": "proxied", "token", "
 | R4 | Rotation overlaps, then the old token gets 401 (§3) | `grep -c "rotation_keeps_the_old_token_for_the_overlap ... ok" .tmp/rustd-integration.log` | `1` | P0 | |
 | R5 | The runner reloads its token on a 401 without a restart (§3) | `grep -c "runner_reloads_its_token_file_on_401 ... ok" .tmp/rustd-unit-runner.log` | `1` | P0 | |
 | R6 | A placement change refuses a platform holder (§4) | `grep -c "placement_change_refuses_the_platform_holder ... ok" .tmp/rustd-integration.log` | `1` | P0 | |
-| R7 | The executor's signal boundary has an observed kernel outcome, with job control kept (§2) | `make test-runner-kernel` | exit 0 | P0 | |
+| R7 | The executor's signal boundary has an observed kernel outcome, with job control kept (§2) | `make test-kernel` | exit 0 | P0 | |
 | R8 | The new page renders and stays first-party (§6) | `make dry-app` | exit 0 | P0 | |
 | R9 | The public stream route refuses a certificate that does not cover its name (§1) | `grep -c "public_route_refuses_an_unmatched_certificate ... ok" .tmp/rustd-integration.log` | `1` | P0 | |
 | S1 | Lint | `make lint-all` | exit 0 | P0 | |
-| S2 | Unit | `make test-unit-all` | exit 0 | P0 | |
-| S3 | Integration | `make test-integration-rustd` | exit 0 | P0 | |
+| S2 | Unit | `make test-unit` | exit 0 | P0 | |
+| S3 | Integration | `make test-integration` | exit 0 | P0 | |
 | S4 | Version | `make check-version` | exit 0 | P0 | |
 
 ## Dead Code Sweep

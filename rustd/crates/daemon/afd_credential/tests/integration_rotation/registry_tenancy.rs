@@ -16,7 +16,6 @@ use super::registry_page::{BODY, CREDENTIAL, add, providers, unique_model, uniqu
 const WHOLE_PAGE: u32 = 50;
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn the_registry_never_answers_for_another_tenants_entry() {
     let owner = Fixture::create().await;
     let other = Fixture::create().await;

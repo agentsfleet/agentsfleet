@@ -12,20 +12,26 @@ source "$RUNNER_LIB_DIR/../../../deploy/baremetal/layout.sh"
 
 readonly CGROUP_ROOT="/sys/fs/cgroup"
 # The runner's host probe refuses to start without each of these
-# (`REQUIRED_CONTROLLERS` in rustd/crates/runner/afr_sandbox/src/probe/mod.rs), and the
-# Delegate= line in deploy/baremetal/agentsfleet-runner.service names the same
-# ones. No test compares the three lists, so a controller the probe gains is
-# added to all three in one change.
-readonly REQUIRED_CGROUP_CONTROLLERS="cpu io memory pids"
+# (`REQUIRED_CONTROLLERS` in rustd/crates/runner/afr_engine/src/probe/mod.rs), and
+# enables only these in its service's subtree, which verification reads back.
+# The Delegate= line in deploy/baremetal/agentsfleet-runner.service names at
+# least these. No test compares the three lists, so a controller the probe
+# gains is added to all three in one change.
+readonly REQUIRED_CGROUP_CONTROLLERS="cpu memory"
 # An allowlisted sandbox reaches its registries through this host: its packets
 # are forwarded from its own link out of the host's. The runner's boot probe
 # reads the setting and reports egress unenforced without it.
 readonly IPV4_FORWARD_PROC="/proc/sys/net/ipv4/ip_forward"
 readonly IPV4_FORWARD_SYSCTL_FILE="/etc/sysctl.d/60-agentsfleet-runner.conf"
-# What a runner host must have on PATH: bubblewrap for each run's sandbox, nft
-# and ip for its egress boundary, and the curl and jq the checks in this
-# directory run on the host. Host preparation installs them.
-readonly RUNNER_HOST_TOOLS="bwrap nft ip curl jq"
+# What a runner host must have on PATH: nft, which the runner collector's unit
+# loads its table with; ip, which `wg-quick` runs on a development host and an
+# operator reads a host's links with; and the curl and jq the checks in this
+# directory run on the host. The runner itself starts none of nft and ip: it
+# writes its tables and links over netlink. Host preparation installs them.
+# Firecracker, its jailer and the guest files are no PATH tools: the engine
+# reads each at a fixed path, and verification probes those
+# (`egress_probe_remote`).
+readonly RUNNER_HOST_TOOLS="nft ip curl jq"
 # Debian omits sbin from non-interactive Tailscale SSH sessions even though
 # nftables installs nft there. Expands on the host, not here.
 # shellcheck disable=SC2016

@@ -1,23 +1,28 @@
 //! `agentsfleet-runner`: the one runner binary.
 //!
-//! Three entries, each only composing library crates:
+//! Two entries, each only composing library crates:
 //!
 //! - `run` supervises this host's runs, as the systemd unit: each run's
-//!   turn runs on the agent loop, its tools in a bubblewrap sandbox of its own
-//!   (`host`). It exports its spans and its own metric families to the runner
-//!   collector when `OTEL_EXPORTER_OTLP_ENDPOINT` names one, and holds no
-//!   credential to do it.
-//! - `probe` prints what this host's kernel can enforce, as a heartbeat would
-//!   carry it.
-//! - `sandbox` is started by the engine inside each sandbox: it hardens itself
-//!   before any thread exists, then serves the executor. The binary is bound
-//!   read-only into every sandbox, so there is no second artifact to ship.
+//!   turn runs on the agent loop, its tools in a Firecracker microVM of its
+//!   own (`host`). It exports its spans and its own metric families to the
+//!   runner collector when `OTEL_EXPORTER_OTLP_ENDPOINT` names one, and holds
+//!   no credential to do it.
+//! - `probe` prints what this host can enforce, as a heartbeat would carry
+//!   it.
+//!
+//! A microVM's first process is not this binary: it is `agentsfleet-guest`,
+//! built only into the guest's initramfs. The runner as shipped links no
+//! guest crate, so nothing here can serve tenant processes.
 
 #![deny(clippy::self_named_module_files)]
 
 mod config;
 mod engine;
 mod host;
+#[cfg(test)]
+#[path = "idle_tests.rs"]
+mod idle;
+mod probe;
 
 use std::process::ExitCode;
 
@@ -25,17 +30,16 @@ use af_core::env::{EnvSource, ProcessEnv};
 use af_core::error_code::{Coded as _, Logged};
 use afr_supervisor::StorageHome;
 use afr_telemetry::{Endpoint, SpanLayer, Telemetry};
-use tokio_util::sync::CancellationToken;
-
-use self::host::{Host, OrExit as _};
-
 use clap::{Parser, Subcommand};
+use tokio_util::sync::CancellationToken;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::Layer as _;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
+
+use self::host::OrExit as _;
 
 /// Where a record goes when nobody chose.
 const DEFAULT_LEVEL: LevelFilter = LevelFilter::INFO;
@@ -56,12 +60,8 @@ struct Cli {
 enum Command {
     /// Supervise this host's runs.
     Run(RunArgs),
-    /// Print what this host's kernel can enforce.
+    /// Print what this host can enforce.
     Probe,
-    /// Harden this process and serve the executor; started inside each sandbox,
-    /// told the descriptors it inherited, the tenant leaf's and its link's,
-    /// and the sizes its executor serves with.
-    Sandbox(afr_sandbox::Entry),
 }
 
 /// How `run` builds each run's sandbox.
@@ -70,70 +70,26 @@ struct RunArgs {
     /// Sandbox engine used for every run on this host.
     #[arg(long, value_enum, default_value_t)]
     engine: engine::EngineChoice,
-    /// Build no sandbox: every run's tools run unconfined in a scratch
-    /// directory under the storage home. A debug build alone has the flag, so
-    /// a suite can drive this binary end to end on a host without bubblewrap.
-    #[cfg(debug_assertions)]
-    #[arg(long, hide = true, conflicts_with = "engine")]
-    unsandboxed: bool,
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        // First and alone: hardening refuses once a second thread exists, so
-        // nothing may start one before it.
-        Command::Sandbox(entry) => sandbox(entry),
-        Command::Probe => probe(),
+        Command::Probe => probe::probe(),
         Command::Run(args) => run(args),
-    }
-}
-
-/// Hardens and serves; any refusal goes to stderr, which the engine reads.
-fn sandbox(entry: afr_sandbox::Entry) -> ExitCode {
-    exited(afr_sandbox::serve_sandboxed(entry))
-}
-
-/// SUCCESS for an entry that ended cleanly, otherwise its refusal.
-fn exited(ended: Result<(), impl std::fmt::Display>) -> ExitCode {
-    match ended {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => refused(&error),
     }
 }
 
 /// Writes a refusal to stderr and fails.
 ///
-/// Stderr rather than a subscriber: inside a sandbox no subscriber may start a
-/// thread before hardening, and the engine quotes this stream when it refuses.
+/// Stderr rather than a subscriber: `probe` answers before any subscriber
+/// exists, and the operator reads its refusal there.
 #[expect(
     clippy::print_stderr,
-    reason = "stderr is the refusal the engine and the operator read"
+    reason = "stderr is the refusal the operator reads"
 )]
 fn refused(error: &impl std::fmt::Display) -> ExitCode {
     eprintln!("{error}");
     ExitCode::FAILURE
-}
-
-/// Prints the host's capability report and self-test checks as JSON.
-fn probe() -> ExitCode {
-    let host = afr_sandbox::probe(&afr_sandbox::ProbePaths::default());
-    answer(&host, &mut std::io::stdout().lock())
-}
-
-/// Writes `host`'s capability report and self-test checks to `out` as JSON.
-///
-/// Succeeds only when the whole answer was written and `host` can build a
-/// sandbox.
-fn answer(host: &afr_sandbox::HostProbe, out: &mut impl std::io::Write) -> ExitCode {
-    let written =
-        serde_json::to_writer_pretty(&mut *out, &afr_supervisor::capability::probe_answer(host))
-            .map_err(std::io::Error::from)
-            .and_then(|()| writeln!(out));
-    match written {
-        Err(error) => refused(&error),
-        Ok(()) if afr_sandbox::BubblewrapRequirements::missing(host).is_none() => ExitCode::SUCCESS,
-        Ok(()) => ExitCode::FAILURE,
-    }
 }
 
 /// Starts the export when an endpoint is configured, serves runs until the
@@ -206,43 +162,44 @@ fn supervise(args: RunArgs, settings: &config::Settings) -> Result<ExitCode, Exi
     let config = config
         .with_runtime(settings.supervisor)
         .with_tuning(settings.tuning);
+    let host = args.engine.boot(&home, settings)?;
+    serve_host(host, &config, home, settings)
+}
+
+/// Serves runs on `host` until the process is asked to stop or the daemon
+/// says stop, then lets go of the engine before the host's resources.
+///
+/// # Errors
+/// The failure, already logged under `run_failed`, as the exit status.
+fn serve_host(
+    host: host::Host,
+    config: &afr_supervisor::Config,
+    home: StorageHome,
+    settings: &config::Settings,
+) -> Result<ExitCode, ExitCode> {
+    host.announce();
     // `resources` outlives the runtime and the engine it is moved into: every
     // sandbox is gone before its toolbox is unmounted.
-    let host = args.host(&home, settings.engine)?;
     let _resources = host.resources;
-    let engine = host.engine;
-    let probe = host.probe;
+    let (engine, probe, warm_pool) = (host.engine, host.probe, host.warm_pool);
     let agent = host::agent(settings)?;
     let runtime = tokio::runtime::Runtime::new().map_err(|error| host::io_failed(&error))?;
     runtime
-        .block_on(serve(&config, home, engine, agent, probe))
+        .block_on(serve(config, home, engine, agent, probe, warm_pool))
         .map(|()| ExitCode::SUCCESS)
         .or_exit()
 }
 
-impl RunArgs {
-    /// The host `run` runs on: no sandbox when a debug build is told so,
-    /// bubblewrap otherwise.
-    ///
-    /// # Errors
-    /// The failure, already logged, as the exit status.
-    fn host(self, home: &StorageHome, tuning: afr_sandbox::EngineTuning) -> Result<Host, ExitCode> {
-        #[cfg(debug_assertions)]
-        if self.unsandboxed {
-            return Host::unsandboxed(home, tuning.sizes);
-        }
-        self.engine.boot(home, tuning)
-    }
-}
-
-/// Serves runs until SIGTERM or SIGINT, or until the daemon says stop.
+/// Serves runs, `warm_pool` sandboxes started ahead, until a signal or the daemon says stop.
 async fn serve(
     config: &afr_supervisor::Config,
     home: StorageHome,
-    engine: Box<dyn afr_sandbox::Engine>,
+    engine: Box<dyn afr_engine::Engine>,
     agent: afr_agent::Loop,
-    probe: afr_sandbox::HostProbe,
+    probe: afr_engine::HostProbe,
+    warm_pool: usize,
 ) -> afr_supervisor::Result<()> {
+    let (engine, pool) = host::pooled(engine, warm_pool, config.tuning().limits);
     let shutdown = CancellationToken::new();
     let stopping = tokio::spawn({
         let shutdown = shutdown.clone();
@@ -268,6 +225,7 @@ async fn serve(
         }
     };
     stopping.abort();
+    host::retire(pool).await;
     served
 }
 

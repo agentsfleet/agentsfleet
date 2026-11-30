@@ -18,13 +18,6 @@ pub const DETAIL_REGISTRY_ALLOWLIST: &str = "registry_allowlist entries must be 
 /// The refusal when the token authenticated and the runner row is gone.
 pub const DETAIL_RUNNER_NOT_FOUND: &str = "runner not found";
 
-/// An admitted event this daemon cannot run.
-///
-/// The caller is a runner asking for work, so what it reads says nothing about
-/// its own request — the missing field goes to the log, where an operator can
-/// correlate it with the producer that wrote the entry.
-pub const DETAIL_EVENT_MALFORMED: &str = "held event malformed";
-
 /// The detail when enrolment could not mint the identifier a client waits on.
 ///
 /// Reached only from the enrolment path: it is the one verb that mints an

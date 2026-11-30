@@ -168,9 +168,9 @@ async fn fetch(
 ///
 /// Extracted and named for the reason [`crate::exchange::Exchange::request`]
 /// is: the HEADERS are a contract with the vendor, and a contract nothing
-/// exercises is a comment. `tests/vendor_contract.rs` sends THIS builder at
-/// the live endpoint, so a header dropped here fails a lane rather than a
-/// person's connect.
+/// exercises is a comment. `tests/integration_vendor_contract.rs` sends THIS
+/// builder at the live endpoint, so a header dropped here fails a lane rather
+/// than a person's connect.
 pub(crate) fn request(
     client: &reqwest::Client,
     endpoint: String,

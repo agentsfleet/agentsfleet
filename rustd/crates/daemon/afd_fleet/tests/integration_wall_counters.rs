@@ -11,9 +11,9 @@
 //! about. Proven against the lane because the assignment is about the trigger's
 //! timing relative to the read, which no stub reproduces.
 //!
-//! Marked `#[ignore]` so `make test-unit-rustd` compiles and lints these
-//! without needing datastores, and `make test-integration-rustd` — which runs
-//! `--ignored` and nothing else — is the only lane that executes them.
+//! Named `integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -118,7 +118,6 @@ async fn next_frame(tail: &mut Subscription) -> serde_json::Value {
 /// no completion follows it: a parked event leaves the tile showing the event
 /// it counted.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_parked_event_still_reports_its_event_count() {
     let mut run = parked().await;
 
@@ -154,7 +153,6 @@ async fn a_parked_event_still_reports_its_event_count() {
 /// The park writes no usage line and moves no budget — it is
 /// durably a retry, not a charge — and the row it leaves is still open.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_parked_event_moves_no_budget() {
     let run = parked().await;
     let fleet = run.fleet.clone();
@@ -202,7 +200,6 @@ async fn a_parked_event_moves_no_budget() {
 /// A redelivery finds the row already there: it answers no counters, and the
 /// pull publishes nothing for it — the tail heard the opening once.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_redelivery_answers_no_counters_and_the_tail_stays_quiet() {
     let mut run = parked().await;
     let _opening = next_frame(&mut run.tail).await;

@@ -15,7 +15,6 @@ use crate::report_seed::held;
 /// its own closed event carrying the run's answer and naming the run; a
 /// message assigned but never read stays for the next run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_succeeded_report_settles_what_the_run_read() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -48,7 +47,6 @@ async fn test_a_succeeded_report_settles_what_the_run_read() -> Checked {
 /// A second message arrives while the run works and the run reads it: the
 /// run's one report answers both turns, the second resuming the first.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn a_run_serving_two_turns_answers_both() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -94,7 +92,6 @@ async fn a_run_serving_two_turns_answers_both() -> Checked {
 
 /// A failed run's folds settle nothing: each message runs again, in order.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_failed_report_settles_no_fold() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -114,7 +111,6 @@ async fn test_a_failed_report_settles_no_fold() -> Checked {
 /// A run whose calls read none of the messages it assigned settles none of
 /// them, and still answers how far it read: they stay for the next run.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_report_that_read_before_its_assignments_settles_none() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
@@ -132,7 +128,6 @@ async fn test_a_report_that_read_before_its_assignments_settles_none() -> Checke
 /// A burst settles in the same three statements as one message: every
 /// message the run read gets its own closed event, however many there are.
 #[tokio::test]
-#[ignore = "needs live datastores: make test-integration-rustd"]
 async fn test_a_burst_past_one_assignment_settles_whole() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;

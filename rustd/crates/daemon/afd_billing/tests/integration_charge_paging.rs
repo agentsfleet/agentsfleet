@@ -23,7 +23,6 @@ const HISTORY_SIZES: [i64; 4] = [128, 256, 512, 1024];
 const PAGING_INDEX: &str = "idx_usage_lines_tenant_id_created_at_id";
 
 #[tokio::test]
-#[ignore = "requires live Postgres: make test-integration-rustd"]
 async fn charge_pages_bound_usage_history_to_one_page() {
     // The plan proof owns schema statistics; concurrent tests must not change them.
     let database = TestDatabase::create().await;

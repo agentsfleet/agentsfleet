@@ -4,65 +4,55 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use af_core::error_code;
+use afr_engine::Limits;
 use afr_supervisor::StorageHome;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 
 use super::{
-    EVENT_RUN_FAILED, EXIT_FAILED, EXIT_TOKEN_REFUSED, OrExit as _, exit_status, io_failed,
+    EVENT_ENGINE_BOOTED, EVENT_RUN_FAILED, EXIT_FAILED, EXIT_TOKEN_REFUSED, Host, OrExit as _,
+    booted, exit_status, io_failed, pooled, retire,
 };
+use crate::idle::{Idle, bound};
 
 /// The field every runner log line names its event in.
 const EVENT_FIELD: &str = "event";
 
-#[cfg(debug_assertions)]
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 struct Held(Arc<std::sync::atomic::AtomicBool>);
 
-#[cfg(debug_assertions)]
+#[cfg(target_os = "linux")]
 impl Drop for Held {
     fn drop(&mut self) {
         self.0.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
-#[cfg(debug_assertions)]
-impl afr_sandbox::Resources for Held {
-    fn close(self: Box<Self>) -> afr_sandbox::Result<()> {
+#[cfg(target_os = "linux")]
+impl afr_engine::Resources for Held {
+    fn close(self: Box<Self>) -> afr_engine::Result<()> {
         Ok(())
     }
 }
 
-#[cfg(debug_assertions)]
-#[tokio::test]
-#[expect(clippy::unwrap_used, reason = "test setup and assertions")]
-async fn test_booted_host_retains_resources_while_its_engine_serves() {
+#[cfg(target_os = "linux")]
+#[test]
+fn test_booted_host_retains_resources_while_its_engine_serves() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use afr_sandbox::{Booted, Limits, ProbePaths, SandboxRequest, Started, UnsandboxedEngine};
+    use afr_engine::{Booted, Started};
 
-    let dir = tempfile::tempdir_in("/tmp").unwrap();
     let released = Arc::new(AtomicBool::new(false));
-    let probe = afr_sandbox::probe(&ProbePaths::default());
-    let host = super::Host::from(Booted {
+    let probe = crate::probe::host();
+    let host = Host::from(Booted {
         started: Started {
-            engine: UnsandboxedEngine::new(dir.path().to_owned()).unwrap(),
+            engine: Idle(None),
             resources: Box::new(Held(Arc::clone(&released))),
         },
         probe: probe.clone(),
     });
     assert_eq!(host.probe, probe);
-    assert!(!released.load(Ordering::SeqCst));
-    let sandbox = host
-        .engine
-        .prepare(SandboxRequest::new("host-transfer", Limits::default()))
-        .await
-        .unwrap();
-    assert_eq!(
-        sandbox.workspace().unwrap().root,
-        dir.path().join("host-transfer/workspace")
-    );
-    sandbox.destroy().await.unwrap();
     assert!(!released.load(Ordering::SeqCst));
     drop(host);
     assert!(released.load(Ordering::SeqCst));
@@ -129,6 +119,78 @@ fn test_an_io_failure_is_logged_as_the_system_tells_it() {
         Some("the runtime would not start")
     );
     assert_eq!(status, ExitCode::from(EXIT_FAILED));
+}
+
+/// The engine a host admitted is logged once, by its name, what `/dev/kvm`
+/// allows and the sandboxes its memory and disk admit, never a worker count,
+/// which is the daemon's.
+#[test]
+fn test_the_admitted_engine_is_logged_with_its_bound() {
+    use af_wire::runner::Kvm;
+    use afr_engine_firecracker::FIRECRACKER_CAPABILITIES;
+
+    let mut probe = crate::probe::host();
+    probe.kvm = Kvm::Usable;
+    let microvms = Lines::default();
+    let journal = tracing_subscriber::registry().with(microvms.clone());
+    tracing::subscriber::with_default(journal, || {
+        booted(FIRECRACKER_CAPABILITIES, Some(bound()), &probe);
+    });
+
+    let line = microvms.only(EVENT_ENGINE_BOOTED);
+    assert_eq!(line.get("engine").map(String::as_str), Some("firecracker"));
+    assert_eq!(line.get("kvm").map(String::as_str), Some("usable"));
+    assert_eq!(line.get("sandboxes_max").map(String::as_str), Some("55"));
+    assert_eq!(line.get("worker_count"), None, "the daemon's, after boot");
+}
+
+/// A host announces the engine it holds, from the engine itself: what it
+/// states and the bound it reports, beside what this kernel allows.
+#[test]
+fn test_a_host_announces_the_engine_it_holds() {
+    let mut probe = crate::probe::host();
+    probe.kvm = af_wire::runner::Kvm::Usable;
+    let host = Host {
+        engine: Box::new(Idle(Some(bound()))),
+        probe,
+        resources: None,
+        warm_pool: 0,
+    };
+    let lines = Lines::default();
+    let journal = tracing_subscriber::registry().with(lines.clone());
+
+    tracing::subscriber::with_default(journal, || host.announce());
+
+    let line = lines.only(EVENT_ENGINE_BOOTED);
+    assert_eq!(line.get("engine").map(String::as_str), Some("firecracker"));
+    assert_eq!(line.get("kvm").map(String::as_str), Some("usable"));
+    assert_eq!(line.get("sandboxes_max").map(String::as_str), Some("55"));
+}
+
+/// No pool leaves the engine as it is, and nothing to retire; a pool of
+/// `slots` takes its sandboxes' share off the engine's bound, and is shut
+/// down once the supervisor has let go of the engine that holds it.
+#[tokio::test]
+async fn test_a_pool_takes_its_share_of_the_bound_and_is_retired_after_its_engine() {
+    let limits = Limits::DEFAULT;
+
+    let (unpooled, none) = pooled(Box::new(Idle(Some(bound()))), 0, limits);
+    let (engine, pool) = pooled(Box::new(Idle(Some(bound()))), 3, limits);
+
+    assert!(none.is_none());
+    assert_eq!(
+        unpooled.admission_bound().map(|b| b.sandboxes_max),
+        Some(55)
+    );
+    assert_eq!(engine.admission_bound().map(|b| b.sandboxes_max), Some(52));
+    retire(none).await;
+    // While the engine holds the pool, it is not the last owner: nothing
+    // shuts down, and the pool keeps serving.
+    retire(pool.clone()).await;
+    assert_eq!(engine.admission_bound().map(|b| b.sandboxes_max), Some(52));
+    drop(engine);
+    let retired = tokio::time::timeout(std::time::Duration::from_secs(10), retire(pool)).await;
+    assert!(retired.is_ok(), "the last owner shuts the pool down");
 }
 
 /// Every line logged while it is the scoped subscriber, each field by name.

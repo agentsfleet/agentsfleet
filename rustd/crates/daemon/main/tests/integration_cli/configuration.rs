@@ -7,7 +7,6 @@ use std::time::Duration;
 use super::{a_free_port, lane_knobs, spawn, stop_with, wait_until_ready};
 
 #[test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 fn a_selected_file_drives_the_serving_daemon() {
     let port = a_free_port();
     let mut file = tempfile::NamedTempFile::new().expect("application file");
@@ -34,7 +33,6 @@ fn a_selected_file_drives_the_serving_daemon() {
 }
 
 #[test]
-#[ignore = "needs live Postgres and NATS: make test-integration-rustd"]
 fn an_explicit_port_overrides_the_file_before_typed_startup() {
     let port = a_free_port();
     let ignored = a_free_port();
@@ -62,7 +60,6 @@ fn an_explicit_port_overrides_the_file_before_typed_startup() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn a_selected_file_bounds_migration_lock_contention() {
     use afd_db::config::DbRole;
     use afd_db::migrate::lock::{MigrationLock, RetryPolicy};

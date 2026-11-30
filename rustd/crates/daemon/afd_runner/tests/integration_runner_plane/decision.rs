@@ -4,7 +4,7 @@ use afd_admin::test_util::DecisionModelFixture;
 use std::{borrow::Cow, time::Duration};
 
 use af_core::{clock, error_code, id::Uuid7};
-use af_wire::runner::{AssignedPolicy, BindMode, ExtraBind};
+use af_wire::runner::AssignedPolicy;
 use afd_admin::DeleteModel;
 use afd_db::test_util::mint_id;
 use afd_runner::{KeysetCursor, NO_REPORT, RunnerEdit};
@@ -12,7 +12,6 @@ use afd_runner::{KeysetCursor, NO_REPORT, RunnerEdit};
 use super::{Fixture, enrolment};
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn selection_round_trips_and_clearing_releases_the_catalogue_reference() {
     let mut fixture = Fixture::create().await;
     let model = DecisionModelFixture::create(&fixture.database)
@@ -20,11 +19,6 @@ async fn selection_round_trips_and_clearing_releases_the_catalogue_reference() {
         .expect("reviewed decision model fixture");
     let mut request = enrolment();
     request.assigned_policy.decision_model_id = Some(Cow::Borrowed(model.model.id.as_str()));
-    request.assigned_policy.extra_binds.push(ExtraBind {
-        path: Cow::Borrowed("/srv/models"),
-        mode: BindMode::ReadOnly,
-        note: Cow::Borrowed("shared model cache"),
-    });
     let enrolled = fixture
         .runners
         .register(&request, "user_operator", clock::now())
@@ -59,7 +53,6 @@ async fn selection_round_trips_and_clearing_releases_the_catalogue_reference() {
 }
 
 #[tokio::test]
-#[ignore = "needs live Postgres: make test-integration-rustd"]
 async fn unavailable_selections_cannot_partially_edit_a_runner() {
     let mut fixture = Fixture::create().await;
     let mut model = DecisionModelFixture::create(&fixture.database)
@@ -249,12 +242,8 @@ async fn assert_enrollment(
         .await
         .expect("complete enrollment policy");
     assert_eq!(
-        stored
-            .assignment
-            .decode()
-            .expect("enrollment binds")
-            .extra_binds,
-        policy.extra_binds
+        stored.assignment.decode().expect("enrollment policy"),
+        *policy
     );
     before
 }
