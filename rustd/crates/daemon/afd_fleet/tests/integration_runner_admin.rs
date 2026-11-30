@@ -367,7 +367,10 @@ async fn uncordon_leaves_a_revoked_or_active_runner_unchanged() {
         "the caller is told the state the runner stayed in"
     );
 
-    assert_eq!(fixtures.events(&active).await, vec!["runner_registered".to_owned()]);
+    assert_eq!(
+        fixtures.events(&active).await,
+        vec!["runner_registered".to_owned()]
+    );
     assert_eq!(
         fixtures.events(&revoked).await,
         vec!["runner_registered".to_owned(), "runner_revoked".to_owned()]

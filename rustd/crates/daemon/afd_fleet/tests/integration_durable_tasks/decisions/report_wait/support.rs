@@ -121,10 +121,8 @@ pub(super) fn observe(server: &Server, observation: Observation) {
         } else {
             ("test", "github-actions")
         };
-        vec![
-            json!({"id":100,"name":name,"app":{"slug":app},
-            "head_sha":head,"status":status,"conclusion":conclusion}),
-        ]
+        vec![json!({"id":100,"name":name,"app":{"slug":app},
+            "head_sha":head,"status":status,"conclusion":conclusion})]
     };
     server.push(json!({"fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
         "response":{"total_count":runs.len(),"check_runs":runs}}));

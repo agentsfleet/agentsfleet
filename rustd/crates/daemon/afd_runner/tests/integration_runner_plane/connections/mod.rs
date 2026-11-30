@@ -207,7 +207,12 @@ async fn a_revoked_runner_still_stops() -> TestResult {
     fixture
         .runners
         .platform()
-        .transition(&runner, RunnerAdminAction::Revoke, "connection-test", clock::now())
+        .transition(
+            &runner,
+            RunnerAdminAction::Revoke,
+            "connection-test",
+            clock::now(),
+        )
         .await?;
     assert_eq!(
         fixture.runners.check_connection(&authority).await?,

@@ -105,7 +105,12 @@ impl RunnerScope<'_> {
             .bind(actor_id)
             .bind(self.owner.tenant())
             .bind(self.owner.platform())
-            .bind(from.map(|states| states.iter().map(|state| state_wire(*state)).collect::<Vec<_>>()))
+            .bind(from.map(|states| {
+                states
+                    .iter()
+                    .map(|state| state_wire(*state))
+                    .collect::<Vec<_>>()
+            }))
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_TRANSITION))?
@@ -242,7 +247,10 @@ mod tests {
             target(RunnerAdminAction::Cordon),
             Some(AdminState::Cordoned)
         );
-        assert_eq!(target(RunnerAdminAction::Uncordon), Some(AdminState::Active));
+        assert_eq!(
+            target(RunnerAdminAction::Uncordon),
+            Some(AdminState::Active)
+        );
         assert_eq!(target(RunnerAdminAction::Drain), Some(AdminState::Draining));
         assert_eq!(target(RunnerAdminAction::Undrain), Some(AdminState::Active));
         assert_eq!(target(RunnerAdminAction::Revoke), Some(AdminState::Revoked));
@@ -256,7 +264,10 @@ mod tests {
     fn each_transition_appends_the_event_its_history_filter_names() {
         for (action, tag) in [
             (RunnerAdminAction::Cordon, RunnerEventType::RunnerCordoned),
-            (RunnerAdminAction::Uncordon, RunnerEventType::RunnerUncordoned),
+            (
+                RunnerAdminAction::Uncordon,
+                RunnerEventType::RunnerUncordoned,
+            ),
             (RunnerAdminAction::Drain, RunnerEventType::RunnerDraining),
             (RunnerAdminAction::Undrain, RunnerEventType::RunnerUndrained),
             (RunnerAdminAction::Revoke, RunnerEventType::RunnerRevoked),

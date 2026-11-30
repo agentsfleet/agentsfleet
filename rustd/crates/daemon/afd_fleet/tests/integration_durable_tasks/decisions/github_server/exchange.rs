@@ -64,7 +64,8 @@ impl Exchange {
             .as_str()
             .expect("contents permission");
         assert!(access == "read" || (self.write && access == "write"));
-        let mut permissions = json!({"contents":access,"pull_requests":access,"actions":"read","checks":"read"});
+        let mut permissions =
+            json!({"contents":access,"pull_requests":access,"actions":"read","checks":"read"});
         if access == "write" {
             permissions["workflows"] = json!("write");
         }

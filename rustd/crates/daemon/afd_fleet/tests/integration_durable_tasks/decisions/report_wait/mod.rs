@@ -220,7 +220,11 @@ async fn held_statements_end_a_bound_task_done_whatever_its_checks() {
                 DurableTaskState::Done,
                 "reader configured: {reader}"
             );
-            assert_eq!(counts(case, &durable_task_id).await.2, 0, "no wait is armed");
+            assert_eq!(
+                counts(case, &durable_task_id).await.2,
+                0,
+                "no wait is armed"
+            );
             // Nothing was scripted and nothing was read, so the App exchange
             // was never reached to finish.
             drop(server);
