@@ -60,7 +60,6 @@ async fn a_repository_durable_task_without_a_ready_sandbox_stops_the_run_before_
             head: "a".repeat(40),
             tree: "b".repeat(40),
             url: "https://github.com/acme/widget/pull/3".to_owned(),
-            workflows: vec![],
         };
     }
 

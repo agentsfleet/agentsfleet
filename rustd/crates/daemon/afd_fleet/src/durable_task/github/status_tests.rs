@@ -109,7 +109,7 @@ fn checks_finish_when_every_run_on_the_open_head_completed_whatever_its_conclusi
         snapshot(
             true,
             "4444444444444444444444444444444444444444",
-            finished.checks.clone(),
+            finished.checks,
         ),
         snapshot(true, HEAD, Vec::new()),
     ] {

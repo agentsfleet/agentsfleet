@@ -91,7 +91,6 @@ async fn waiting_on(fixture: &Fixture, head: &str) -> Uuid7 {
         "installation_id": fixture.installation().parse::<u64>().expect("numeric installation"),
         "number": 7, "branch": "fix-pricing", "base": "main", "head": head,
         "tree": "2".repeat(40), "url": "https://github.com/example/platform/pull/7",
-        "workflows": [],
     });
     let mut connection = fixture.database.acquire().await.expect("seed connection");
     let mut transaction = sqlx::Acquire::begin(&mut *connection)

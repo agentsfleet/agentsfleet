@@ -66,8 +66,10 @@ impl Exchange {
         assert!(access == "read" || (self.write && access == "write"));
         let mut permissions =
             json!({"contents":access,"pull_requests":access,"actions":"read","checks":"read"});
-        if access == "write" {
-            permissions["workflows"] = json!("write");
+        if access == "write"
+            && let Some(map) = permissions.as_object_mut()
+        {
+            map.insert("workflows".to_owned(), json!("write"));
         }
         assert_eq!(
             body,

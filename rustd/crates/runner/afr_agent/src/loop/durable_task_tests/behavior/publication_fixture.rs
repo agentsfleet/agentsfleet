@@ -104,7 +104,6 @@ pub(super) fn publisher() -> Publisher {
         head: "a".repeat(40),
         tree: "d".repeat(40),
         url: "https://github.com/example/project/pull/7".to_owned(),
-        workflows: vec![],
     };
     Publisher {
         goals,

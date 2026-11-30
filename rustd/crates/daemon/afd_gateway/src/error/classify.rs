@@ -94,12 +94,9 @@ impl Error {
     pub fn retryable(&self) -> bool {
         match self.kind() {
             // A cordon or drain is lifted by an operator, so the runner keeps
-            // reconnecting rather than exiting.
-            ErrorKind::Authority {
-                refusal: Refusal::Paused,
-            } => true,
-            ErrorKind::Authority { .. }
-            | ErrorKind::Protocol
+            // reconnecting rather than exiting; every other refusal is terminal.
+            ErrorKind::Authority { refusal } => *refusal == Refusal::Paused,
+            ErrorKind::Protocol
             | ErrorKind::Conversion { .. }
             | ErrorKind::UnsupportedVersion
             | ErrorKind::MissingHeader { .. }

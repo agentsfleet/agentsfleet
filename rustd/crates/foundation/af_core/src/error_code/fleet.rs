@@ -122,7 +122,7 @@ pub const RUN_CHECKPOINT_UNCONFIGURED: ErrorCode = ErrorCode::declare("UZ-RUN-03
 
 /// An operator cordoned or drained this runner. Retryable: the runner keeps
 /// its process, takes no runs, and reconnects at its backoff until an operator
-/// runs `uncordon` or `undrain` (M261_001 §7).
+/// runs `uncordon` or `undrain` (`M261_001` §7).
 pub const RUN_ADMIN_PAUSED: ErrorCode = ErrorCode::declare("UZ-RUN-035");
 
 /// A run's assignment would not fit the runner protocol's frame

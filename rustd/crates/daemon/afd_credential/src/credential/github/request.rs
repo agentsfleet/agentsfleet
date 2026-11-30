@@ -25,7 +25,7 @@ const DURABLE_TASK_READ_REACH: [(GithubPermission, Permission); 2] = [
 
 /// What a repair needs: the Git objects and ref it pushes, the draft Pull
 /// Request it opens, and the workflow files it may change, which the fleet's
-/// owner granted with write access (M261_001).
+/// owner granted with write access (`M261_001`).
 const WRITE_REACH: [(GithubPermission, Permission); 3] = [
     (GithubPermission::Contents, Permission::Write),
     (GithubPermission::PullRequests, Permission::Write),
