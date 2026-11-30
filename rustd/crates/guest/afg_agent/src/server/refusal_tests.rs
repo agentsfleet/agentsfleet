@@ -103,8 +103,17 @@ async fn a_transfer_the_session_does_not_hold_is_refused_whatever_call_names_it(
 #[tokio::test]
 async fn a_transfer_of_the_other_kind_is_refused_and_kept() {
     let scratch = tempfile::tempdir().unwrap();
+    // The export packs a tree of its own: the import's spool is made in the
+    // workspace root, where a platform without unnamed files shows it as a
+    // transient entry that a pack of the root meets and fails on.
+    std::fs::create_dir(scratch.path().join("source")).unwrap();
+    std::fs::write(scratch.path().join("source/a.txt"), "a").unwrap();
     let (mut host, serving) = served(scratch.path(), scratch.path()).await;
-    let export = opened(&host.ask(METHOD_EXPORT_OPEN, &json!({"paths": ["."]})).await);
+    let export = opened(
+        &host
+            .ask(METHOD_EXPORT_OPEN, &json!({"paths": ["source"]}))
+            .await,
+    );
     let import = opened(&host.ask(METHOD_IMPORT_OPEN, &json!({"at": "landed"})).await);
 
     let committed = host
