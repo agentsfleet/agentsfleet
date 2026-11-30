@@ -141,7 +141,7 @@
       [
         "bash",
         "-c",
-        "modprobe erofs && modprobe loop && grep -qw erofs /proc/filesystems && grep -qw securityfs /proc/filesystems && test -e /dev/loop-control && test -b /dev/loop0 && docker run --rm --privileged mirror.gcr.io/library/debian:trixie-slim true"
+        "modprobe erofs && modprobe loop && grep -qw erofs /proc/filesystems && test -e /dev/loop-control && test -b /dev/loop0 && docker run --rm --privileged mirror.gcr.io/library/debian:trixie-slim true"
       ],
       [
         "bash",
