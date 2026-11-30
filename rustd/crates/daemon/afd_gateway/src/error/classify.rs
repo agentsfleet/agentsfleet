@@ -75,6 +75,7 @@ impl Error {
             ErrorKind::Json { .. } => "The message is not valid JSON for this runner protocol.".into(),
             ErrorKind::Authority { refusal: Refusal::Credential } => "The runner credential is no longer valid. Update it before reconnecting.".into(),
             ErrorKind::Authority { refusal: Refusal::Revoked } => "This runner is no longer active. Check its administrative status.".into(),
+            ErrorKind::Authority { refusal: Refusal::Paused } => "An operator cordoned or drained this runner. It takes no work until uncordoned or undrained; keep reconnecting.".into(),
             ErrorKind::Authority { refusal: Refusal::Superseded } => "Another connection owns this runner. Stop this process to avoid competing connections.".into(),
             ErrorKind::Capacity { .. } => "This daemon has no available stream slots. Retry after the advertised delay.".into(),
             ErrorKind::Timeout { operation, .. } => format!("The stream timed out while {operation}. Retain the last confirmed run deadline.").into(),
@@ -92,6 +93,11 @@ impl Error {
     #[must_use]
     pub fn retryable(&self) -> bool {
         match self.kind() {
+            // A cordon or drain is lifted by an operator, so the runner keeps
+            // reconnecting rather than exiting.
+            ErrorKind::Authority {
+                refusal: Refusal::Paused,
+            } => true,
             ErrorKind::Authority { .. }
             | ErrorKind::Protocol
             | ErrorKind::Conversion { .. }
@@ -157,6 +163,9 @@ impl Error {
             ErrorKind::Authority {
                 refusal: Refusal::Revoked,
             } => "revoked",
+            ErrorKind::Authority {
+                refusal: Refusal::Paused,
+            } => "paused",
             ErrorKind::Authority {
                 refusal: Refusal::Superseded,
             } => "superseded",

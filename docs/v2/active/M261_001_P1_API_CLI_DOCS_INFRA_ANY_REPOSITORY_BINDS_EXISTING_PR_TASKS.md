@@ -103,7 +103,10 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api_wire/src/admin/mod.rs` | EDIT | `RunnerAdminAction` gains `uncordon` and `undrain` |
 | `rustd/crates/daemon/afd_runner/src/admin.rs`, `rustd/crates/daemon/afd_runner/src/sql/runner_admin/transition_runner_status.sql` | EDIT | the two transitions back to `active`, guarded by their from-states, and their history events |
 | `rustd/crates/daemon/afd_api_operator/src/handler/operator/runner_patch.rs` | EDIT | routes the new actions |
-| `rustd/crates/runner/afr_supervisor/src/halt/mod.rs` | EDIT | a cordon or drain refusal stops taking runs and keeps the process |
+| `rustd/crates/daemon/afd_runner/src/capacity/authority/{mod.rs,sql/acquire.sql,sql/check.sql,sql/prepare.sql}`, `rustd/crates/daemon/afd_runner/src/heartbeat/policy.rs`, `rustd/crates/daemon/afd_runner/src/sql/runner/select_runner_assigned_policy.sql` | EDIT | the authority reads return the status and refuse a cordon or drain as `Paused` |
+| `rustd/crates/daemon/afd_gateway/src/error/{classify.rs,tests.rs}` | EDIT | `Paused` is answered retryable |
+| `rustd/crates/daemon/afd_runner/tests/integration_runner_plane/connections/mod.rs` | EDIT | §7 tests |
+| `rustd/crates/foundation/af_core/tests/{error_code.rs,problem/statuses.rs}` | EDIT | the new code's registry and status rows |
 | `rustd/crates/foundation/af_core/src/error_code/**` | EDIT | the cordon or drain refusal code, its `REGISTRY` row and `problem/` entry |
 | `cli/src/commands/platform/runners.ts`, `cli/src/commands/platform/runner-vocabulary.ts`, `cli/src/program/tree/platform-runners.command.ts` | EDIT | `uncordon` and `undrain` commands |
 | `cli/src/commands/fleet/steer.ts`, `cli/src/commands/fleet/steer-turns.ts` | EDIT | the queued notice when no runner can take the turn |
@@ -184,10 +187,11 @@ The admin patch gains `uncordon` and `undrain` beside `cordon` and `drain`; each
 
 ### §7 — A refused runner waits instead of exiting
 
-When the daemon refuses the runner's token because the runner is cordoned or draining, the runner stops taking runs and keeps retrying authentication at its heartbeat interval, without exiting; a revoked token still stops the process. `afr_supervisor/src/halt/mod.rs` decides it with a reversible pause beside its three depths: `stop_running` cancels `taking_runs` for good, so it cannot serve here. The pause is a state the worker loops read before each claim, set on a cordon or drain refusal and cleared on the first accepted authentication, so workers resume without a restart; `stop_running`, `shutdown` and `stop` keep their meanings. **Implementation default:** the daemon tells the two apart by error code, a cordon or drain refusal distinct from `UZ-RUN-009`, because the runner cannot read its status any other way while refused.
+The daemon tells a paused host from a stopped one. The connection and heartbeat authority reads (`afd_runner/src/capacity/authority/{mod.rs,sql/*}`, `afd_runner/src/heartbeat/policy.rs` and its SQL) return the runner's status; a cordoned, draining or drained runner is refused as `Paused` with the new code `UZ-RUN-035` (`RUN_ADMIN_PAUSED`, 503), and a revoked or deleted one keeps `Revoked` with `UZ-RUN-009`. The gateway answers `Paused` as retryable and sends no `GoAway` (`afd_gateway/src/error/classify.rs`). The runner needs no change: a retryable refusal already makes its downlink reconnect, with a backoff built `without_max_times()` and clamped at 30 seconds (`afr_supervisor/src/downlink/reconnect.rs`), and runs reach it only over that stream, so a paused runner takes no work and keeps one process; the first accepted connection after `uncordon` or `undrain` resumes it. **Implementation default:** no runner-side pause state, because the existing reconnect loop already is one and adds no state that could stick.
 
-- **Dimension 7.1** — a cordoned runner stays up and resumes when lifted → Test `a_cordoned_runner_waits_and_resumes_on_uncordon` (integration): a runner cordoned for 30 s keeps one process, takes no run, and takes the next run within one heartbeat of `uncordon`.
-- **Dimension 7.2** — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation ends the process with the refused-token event.
+- **Dimension 7.1** — a cordoned or drained runner is paused and resumes when lifted → Test `a_cordoned_runner_waits_and_resumes_on_uncordon` (integration): after `cordon` or `drain`, the connection check and a new opening are refused as `Paused` (`UZ-RUN-035`) and the host gets no work; after `uncordon` or `undrain` the same credential opens and gets work.
+- **Dimension 7.2** — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation is refused as `Revoked` (`UZ-RUN-009`), and after deletion the credential is unknown.
+- **Dimension 7.3** — DONE — the gateway tells the runner to retry only when paused → Test `a_paused_runner_retries_and_a_revoked_one_stops` (unit): `Paused` is retryable with reason `paused`; `Revoked` is not.
 
 ### §8 — `fleet steer` says when no runner can take the turn
 

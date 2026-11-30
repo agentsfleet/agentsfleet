@@ -1,5 +1,5 @@
 WITH locked AS MATERIALIZED (
-    SELECT id, token_hash = $2 AS credential_matches, status = $4 AS active
+    SELECT id, token_hash = $2 AS credential_matches, status = $4 AS active, status
     FROM runner.runners
     WHERE id = $1
     FOR UPDATE
@@ -12,5 +12,5 @@ WITH locked AS MATERIALIZED (
       AND r.connection_id IS NOT DISTINCT FROM $5
     RETURNING r.id
 )
-SELECT credential_matches, active, EXISTS (SELECT 1 FROM acquired) AS owned
+SELECT credential_matches, active, status, EXISTS (SELECT 1 FROM acquired) AS owned
 FROM locked

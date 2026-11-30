@@ -40,7 +40,14 @@ pub(super) const FLEET: &[Problem] = &[
         code: error_code::RUN_ADMIN_STATE_BLOCKED,
         status: 401,
         title: "Runner admin state blocks access",
-        hint: "This runner is cordoned, draining, drained, or revoked and cannot call the runner plane. Re-enroll the host to mint a fresh runner token.",
+        hint: "This runner is revoked or deleted and cannot call the runner plane. Re-enroll the host to mint a fresh runner token.",
+        user_message: None,
+    },
+    Problem {
+        code: error_code::RUN_ADMIN_PAUSED,
+        status: 503,
+        title: "Runner paused by an operator",
+        hint: "This runner is cordoned or draining. It keeps running and reconnecting, takes no new work, and resumes after `agentsfleet platform runners uncordon` or `undrain`.",
         user_message: None,
     },
     Problem {

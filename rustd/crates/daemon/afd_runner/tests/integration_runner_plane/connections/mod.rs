@@ -153,42 +153,79 @@ async fn a_connection_proof_never_authorizes_another_host_and_debug_omits_its_di
     Ok(())
 }
 
+// Value: protects=an operator's cordon or drain pauses a host instead of
+// stopping it, and lifting it lets the same credential reconnect and take work;
+// fails_when=cordon or drain is refused as revoked, or the lifted host stays
+// refused; seam=the connection authority over live Postgres.
 #[tokio::test]
-async fn stopped_and_removed_hosts_return_terminal_classified_decisions() -> TestResult {
+async fn a_cordoned_runner_waits_and_resumes_on_uncordon() -> TestResult {
     use afd_api_wire::admin::RunnerAdminAction;
     let mut fixture = Fixture::create().await;
-    for action in [
-        RunnerAdminAction::Cordon,
-        RunnerAdminAction::Drain,
-        RunnerAdminAction::Revoke,
+    for (pause, lift) in [
+        (RunnerAdminAction::Cordon, RunnerAdminAction::Uncordon),
+        (RunnerAdminAction::Drain, RunnerAdminAction::Undrain),
     ] {
         let (runner, digest) = enrol(&mut fixture).await?;
         let authority = acquire(&fixture, &runner, &digest, None).await?;
-        fixture
-            .runners
-            .platform()
-            .transition(&runner, action, "connection-test", clock::now())
+        let operator = fixture.runners.platform();
+        operator
+            .transition(&runner, pause, "connection-test", clock::now())
             .await?;
         assert_eq!(
             fixture.runners.check_connection(&authority).await?,
-            Decision::Refused(Refusal::Revoked)
+            Decision::Refused(Refusal::Paused)
         );
         assert_eq!(
             fixture
                 .runners
-                .acquire_connection(&runner, digest, None, clock::now())
+                .acquire_connection(&runner, digest.clone(), None, clock::now())
                 .await?,
-            Decision::Refused(Refusal::Revoked)
+            Decision::Refused(Refusal::Paused),
+            "{pause:?}"
         );
         assert!(!can_assign(&fixture, &authority).await?);
-        if action == RunnerAdminAction::Revoke {
-            fixture.runners.platform().delete_revoked(&runner).await?;
-            assert_eq!(
-                fixture.runners.check_connection(&authority).await?,
-                Decision::Refused(Refusal::Credential)
-            );
-        }
+        operator
+            .transition(&runner, lift, "connection-test", clock::now())
+            .await?;
+        let resumed = acquire(&fixture, &runner, &digest, None).await?;
+        assert!(can_assign(&fixture, &resumed).await?, "{lift:?}");
     }
+    assert_eq!(Refusal::Paused.code(), error_code::RUN_ADMIN_PAUSED);
+    fixture.cleanup().await;
+    Ok(())
+}
+
+// Value: protects=a revoked or deleted host still stops: revocation is terminal
+// and deletion leaves its credential unknown; fails_when=revoke is treated as a
+// pause; seam=the connection authority over live Postgres.
+#[tokio::test]
+async fn a_revoked_runner_still_stops() -> TestResult {
+    use afd_api_wire::admin::RunnerAdminAction;
+    let mut fixture = Fixture::create().await;
+    let (runner, digest) = enrol(&mut fixture).await?;
+    let authority = acquire(&fixture, &runner, &digest, None).await?;
+    fixture
+        .runners
+        .platform()
+        .transition(&runner, RunnerAdminAction::Revoke, "connection-test", clock::now())
+        .await?;
+    assert_eq!(
+        fixture.runners.check_connection(&authority).await?,
+        Decision::Refused(Refusal::Revoked)
+    );
+    assert_eq!(
+        fixture
+            .runners
+            .acquire_connection(&runner, digest, None, clock::now())
+            .await?,
+        Decision::Refused(Refusal::Revoked)
+    );
+    assert!(!can_assign(&fixture, &authority).await?);
+    fixture.runners.platform().delete_revoked(&runner).await?;
+    assert_eq!(
+        fixture.runners.check_connection(&authority).await?,
+        Decision::Refused(Refusal::Credential)
+    );
     let absent = afd_db::test_util::mint_id();
     let digest = Digest::of_minted("absent-connection-fixture");
     assert_eq!(
