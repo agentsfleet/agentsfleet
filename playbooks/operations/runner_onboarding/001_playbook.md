@@ -91,6 +91,7 @@ Indy creates external state, the agent prepares the host, and the deployment pip
 - `agentsfleet platform runners list` shows the runner `online`.
 - `agentsfleet platform runners show <RUNNER_ID>` shows the engine `firecracker` and the isolation tier `firecracker`.
   In `--json` they are `achievable.engine` and `assigned_policy.sandbox_tier`.
+
   The health `Ready` proves only that the runner is not degraded. It does not prove that a microVM boots, and a runner that has never booted one still reads `Ready`.
 - The self-test proves the tier. The agent requests it, then reads the report:
 
@@ -101,6 +102,10 @@ Indy creates external state, the agent prepares the host, and the deployment pip
 
   `Self-test` reads `Pending` until the runner reports, then `Passed`.
   `Not reported`, `Stale (previous assignment)` and `Failed` each mean the tier is not proven; rerun the request after the cause is repaired.
-  With `--json`, the report is `selftest`: `all_ok` is `true`, `sandbox_tier` equals the assigned tier, and exactly these five checks are present, each with `ok: true`: `cgroup_controllers`, `kvm`, `nftables`, `toolbox_filesystem` and `workspace_direct_io`.
+
+  With `--json`, the report is `selftest`, where `all_ok` is `true` and `sandbox_tier` equals the assigned tier.
+  It carries exactly five checks, each with `ok: true`.
+  They are `cgroup_controllers`, `kvm`, `nftables`, `toolbox_filesystem` and `workspace_direct_io`.
+
   In a terminal, `show` prints each check as a `✓` or `✕` line with its detail.
   A `✕ kvm` or a missing guest file is repaired as the [development deploy playbook](../../deploy/dev/001_playbook.md#common-problems) describes.

@@ -92,6 +92,7 @@ Every value comes from 1Password at runtime; nothing is pasted.
 
 The founding route splits this list.
 Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08](../founding/08_runner_bootstrap_prod/001_playbook.md) run steps 2 to 6 here, then enroll the runner and redeploy in their own steps.
+
 Step 9 runs in founding step 05, after the redeploy.
 Steps 10 and 11 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
 
@@ -103,10 +104,14 @@ A provider registered earlier keeps its 1Password item, so a wipe needs only ste
 
 A wipe deletes every Slack and GitHub connection row.
 A connection ends on the provider's own consent screen, so no fixture can recreate it; the Human connects each app once.
-The acceptance journeys that need an app read these connections from the workspaces of the fixture person: the regular fixture user, whose address is `regular-fixture@e2e.agentsfleet.net` unless `AUTH_E2E_REGULAR_EMAIL` names another (the pipeline reads it from the `regular` field of the `e2e-fixtures-email` item).
+
+The acceptance tests that need an app read these connections from the workspaces of the fixture person.
+That person is the regular fixture user, `regular-fixture@e2e.agentsfleet.net`, unless `AUTH_E2E_REGULAR_EMAIL` names another.
+The pipeline reads that address from the `regular` field of the `e2e-fixtures-email` item.
 
 Both acceptance lanes failing with these messages means the connections were not restored.
-It does not mean the product is broken, and the suites stay strict on purpose: a journey cannot run without the connection.
+It does not mean the product is broken.
+The suites stay strict on purpose, because a test cannot run without the connection.
 
 | Lane | Message |
 |---|---|
@@ -118,9 +123,13 @@ After a wipe, the first lane run is therefore the one that creates them, and it 
 Run it, then:
 
 1. Sign in to the dashboard as the fixture person.
-   The harness mints its sessions through Clerk with a random password that it never stores, so set a new password for that user in the Clerk dashboard first.
-2. Open **Connected apps** in any workspace the fixture person belongs to, then press **Connect** for Slack and for GitHub and finish each provider's consent screen.
-   Each journey takes the first workspace of the person whose connector list shows its provider as connected, so one workspace for both apps is enough, and it need not be the person's own.
+   The harness mints its sessions through Clerk with a random password it never stores.
+   Set a new password for that user in the Clerk dashboard first.
+2. Open **Connected apps** in any workspace the fixture person belongs to.
+   Press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+
+   Each test takes the first of the person's workspaces whose connector list shows its provider as connected.
+   One workspace for both apps is enough, and it need not be the person's own.
 3. Rerun the failed acceptance jobs.
    The two lanes pass once each app shows **Connected**.
 

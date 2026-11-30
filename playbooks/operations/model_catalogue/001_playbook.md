@@ -32,8 +32,10 @@ It uses Bun's native Postgres client.
    An identity without one is reported as `NOT SEEDED` and left out.
 6. Keep every supplied cache-write rate: unspecified-lifetime, five-minute and one-hour.
 7. Confirm [IP allowlisting](../ip_allowlisting/001_playbook.md) is not yet applied to the environment.
-   The gate and its verify step connect to PlanetScale directly from the machine the agent runs on, with the `migrator-connection-string`, so a workstation cannot connect once the restriction applies.
-   The founding route already orders it so: the catalogue is primed in founding steps 05 and 08, and the allowlist applies in steps 06 and 09.
+   The gate and its verify step connect to PlanetScale directly from the agent's machine, with the `migrator-connection-string`.
+   A workstation cannot connect once the restriction applies.
+
+   The founding route already keeps this order, priming the catalogue in founding steps 05 and 08 and applying the allowlist in steps 06 and 09.
    A catalogue change after the restriction has no approved path yet; stop and ask Indy.
 
 ## Steps

@@ -139,7 +139,7 @@ A counter that makes an identifier unique also restarts in every process, so the
 The Rust lane measures the unit and live-datastore tiers together, in eight shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
 `e2e` skips, by test name, the `af_e2e` suites that start a runner, because the kernel job runs them.
 
-A runner builds each sandbox as a Firecracker microVM, so those suites run in CI's `kernel-kvm` job (`make test-integration-kvm`, under `make test-coverage-kernel-kvm`), beside the `kernel` job that runs the engine's own lane. Each job's host has root, `/dev/kvm`, the toolbox image and the guest kernel and initramfs.
+A runner builds each sandbox as a Firecracker microVM, so those suites run in CI's `kernel-kvm` job, under `make test-coverage-kernel-kvm`. The `kernel` job beside it runs the engine's own lane. Each job's host has root, `/dev/kvm`, the toolbox image and the guest kernel and initramfs.
 
 Each shard resets its lane, runs its crates' tests under `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`.
 The shards run under libtest, not nextest: a process per test would write a coverage profile for every test.

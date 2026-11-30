@@ -96,7 +96,9 @@ Record each stale registration as a defect row in the verdict.
 
 Registration above proves the provider's side.
 Separately, a database wipe deletes the fixture person's Slack and GitHub connections, and both acceptance lanes then fail on that alone.
-When `acceptance-e2e` or `acceptance-cli` reports that no workspace of the fixture person has connected Slack or GitHub, the connections were not restored; do not sign off the build and do not treat it as a product defect.
+
+A report from `acceptance-e2e` or `acceptance-cli` that no workspace of the fixture person has connected Slack or GitHub means the connections were not restored.
+Do not sign off the build, and do not treat it as a product defect.
 The Human reconnects them as [Restore the fixture connections](../../hosted/README.md#restore-the-fixture-connections) describes, and the lanes rerun.
 
 ## Verify it works
