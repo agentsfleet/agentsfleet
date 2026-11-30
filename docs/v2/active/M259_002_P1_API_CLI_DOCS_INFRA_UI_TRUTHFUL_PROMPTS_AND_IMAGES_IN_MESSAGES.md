@@ -18,7 +18,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Status:** IN_PROGRESS
 
-**Progress:** 26 of 30 dimensions complete. The image message, model refusal, API bounds, dashboard and command-line paths passed. The hosted Messages model identified the attached image's colour. Dimensions 3.4 and 5.2–5.4 depend on M258 and the M259_001 Firecracker spike. [Implementation PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [Hosted image evidence](https://github.com/agentsfleet/agentsfleet/actions/runs/46129180070/artifacts/15257104912)
+**Progress:** 26 of 30 dimensions complete. The image message, model refusal, API bounds, dashboard and command-line paths passed. The hosted Messages model identified the attached image's colour. Dimensions 3.4 and 5.2–5.4 await M259_001's Firecracker spike on merged M258. [Implementation PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [Hosted image evidence](https://github.com/agentsfleet/agentsfleet/actions/runs/46129180070/artifacts/15257104912)
 
 **Priority:** P1, every run is told about tools it may not hold, and a webhook body reads as the person's own message
 
@@ -62,7 +62,7 @@ A **loop** is the root agent or one child it spawned. **Guidance** is the prompt
 - **Descriptions in one shape,** each with its sibling and an example a test parses, plus three harness-fact sentences.
 - **The two approved tool fixes**, and **images in a message** through the API, the web app and the CLI.
 
-**What is unverified.** Whether a daemon verb refuses a side effect by the turn's sender is unread. Whether any wording makes a model choose better needs a model evaluation, which this spec does not run. Which field states that a run has a browser is `[?]`: M258_001's `Capabilities` hold none.
+**What is unverified.** Whether a daemon verb refuses a side effect by the turn's sender is unread. Whether any wording makes a model choose better needs a model evaluation, which this spec does not run. The M259_001 spike must establish when a run can hold a browser source. The merged engine `Capabilities` describe isolation, resources, parking and snapshots. [Engine capabilities](../../../rustd/crates/runner/afr_engine/src/engine/facts/mod.rs)
 
 **Design flow:**
 
@@ -194,7 +194,7 @@ A history `Turn` (`af_wire/src/run/payload.rs:18-33`) gains both fields, so an e
 
 One `## Environment` block follows the guidance. It names the working directory and that commands run through `sh -c` (`guffbolt/src/tools/process/shell.rs:21`) when the run holds a sandbox tool. It states the fleet's network from `http_egress` (`af_wire/src/policy/mod.rs:35`): search on, or search off with "Allow all" named.
 
-Outbound network from commands comes from M258_001's `EgressFacts`; a browser or none comes from M259_001's browser source `[?]`. The prompt renders them, so a changed engine changes one source, not a sentence.
+Outbound network from commands comes from M258's `EgressFacts`. The prompt and offered tools use the run's browser source once the Firecracker spike establishes which image and network policy combinations can provide one.
 
 The date line reads "Today is Thursday, November 26, 2026 (UTC).", from the turn's `created_at` (`af_wire/src/turn/mod.rs:114`). It is day-grained and sits outside the fixed text, so the prefix changes at most once a day and a test needs no clock.
 
@@ -392,7 +392,7 @@ The first phrase has one production hit at `679002666`, `afr_agent/src/prompt/mo
   - Whether "like opencode" includes per-model prompts. This spec builds none until a measurement shows one model family failing one behaviour.
   - How strongly the source line words a delivery. Too strong, and a webhook-fed fleet refuses its own job.
   - The composer attaches images to the message and keeps the preview upload for other files.
-  - Where a run's browser fact lives: M259_001's browser source, or a field M258_001's `Capabilities` gains.
+  - Which Firecracker image and network policy combinations can provide the run's browser source. M259_001 §6 measures them.
 - **Unverified (`[?]`), each settled by a named step:**
   - Whether `trigger_add`, `cron_add` or `task_start` refuse by the turn's sender; reading their daemon handlers settles it.
   - The serialised size of the offered specs; Dimension 6.3 prints it.
@@ -402,7 +402,7 @@ The first phrase has one production hit at `679002666`, `afr_agent/src/prompt/mo
 - **Consults** — the prompts research (Nov 26, 2026) read opencode at `44344bd22d`, Codex at `af719423` and pi at `db7971285`. Borrowed: guidance per held tool, ordered sources, a speaker mark and an environment block. Copied: nothing, so no licence notice is owed and no code names another harness.
 - **Restructure record** — §1 to §5 and §7 carry the research's items 1 to 7. §8 and §9 are §7 and §9 of the web search spec drafted on Nov 26, 2026, which the Pull Request adding this spec removes. Its §6 folds into §1 and §3, with the turn's `created_at` in place of a clock.
 - **Model reviews** — none yet.
-- **Initial implementation evidence, Nov 28.** The agent, runner tool and standalone guffbolt library suites passed 775 tests. Another 59 file-tool API cases passed. The suites exercised the root and narrowed child request, stable summary identity, source labels on real continuations and child task messages, eight default matches, Unicode line shortening, and grep context through one executor call.
+- **Initial implementation evidence, Nov 28.** The agent, runner tool and standalone guffbolt library suites passed 775 tests. Another 59 file-tool API cases passed. The suites exercised the root and narrowed child request, stable summary identity, source labels on real continuations and child task messages, eight default matches, Unicode line shortening, and grep context through one command call.
 - **Opening decision, Nov 28.** The owner requested this workstream start once M259_001 Dimensions 1.7, 9.1, 9.3 and 9.4 were complete. All four passed on the web-tools branch. The independent prompt and tool changes can proceed there. The engine-dependent dimensions still need merged M258 and the browser capability evidence. [Web-tools PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [Dashboard acceptance](https://github.com/agentsfleet/agentsfleet/actions/runs/46114949902/job/140886570326)
 - **Sender, environment and task input evidence, Nov 28.** 263 runner agent tests, 15 daemon history unit tests, five PostgreSQL history cases and seven task tool tests passed. The delegation journey also passed on the consolidated branch. A later run presents the same webhook message it presented on delivery. The date stays outside the saved summary digest. A judged follow-up preserves its instructions and fills a missing task span from the latest human message.
 - **Tool description evidence, Nov 28.** The tool library passed 268 tests. Examples parsed against the tools’ argument types, including the patch grammar. The golden render matched 45 offered tools and measured 33,628 JSON bytes.

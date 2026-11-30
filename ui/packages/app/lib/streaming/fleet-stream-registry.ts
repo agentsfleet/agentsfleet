@@ -38,7 +38,7 @@ export {
 // the caller (no client-side backfill GET, no bearer token in the
 // browser); live updates ride the cookie-authed SSE route handler. A
 // reconnect open — never the initial one — additionally backfills the
-// frames published during the outage via the same-origin turns proxy,
+// frames published during the outage via the same-origin message history,
 // merged through the id-deduping mergeBackfill.
 
 

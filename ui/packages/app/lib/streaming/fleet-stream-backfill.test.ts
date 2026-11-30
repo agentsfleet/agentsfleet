@@ -107,6 +107,6 @@ describe("the recovery walk's page size", () => {
     const { outcome } = walk();
     await expect(outcome).resolves.toEqual({ ok: true, watermark: OUTAGE_NEWEST_MS });
     expect([0, 1, 2].map((call) => queryOf(call).has("limit"))).toEqual([false, false, false]);
-    expect([0, 1, 2].map((call) => queryOf(call).get("cursor"))).toEqual([null, PAGE_TWO, PAGE_THREE]);
+    expect([0, 1, 2].map((call) => queryOf(call).get("starting_after"))).toEqual([null, PAGE_TWO, PAGE_THREE]);
   });
 });

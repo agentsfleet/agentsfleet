@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type TurnRow, type LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { HEADLINE, OUTCOME, THREAD_STATUS } from "@/lib/turns/turn-summary";
-import { maxServerCreatedAt, mergeBackfill, rfc3339Seconds } from "./fleet-stream-frames";
+import { maxServerCreatedAt, mergeBackfill } from "./fleet-stream-frames";
 import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet-stream-row";
 import { MS_PER_SECOND, evt, row } from "@/tests/helpers/fleet-stream-fixtures";
 
@@ -235,12 +235,5 @@ describe("maxServerCreatedAt", () => {
     expect(
       maxServerCreatedAt(null, [row({ created_at: "bogus" })]),
     ).toBeNull();
-  });
-});
-
-describe("rfc3339Seconds", () => {
-  it("truncates to the 20-char second-granular shape and clamps negatives", () => {
-    expect(rfc3339Seconds(Date.UTC(2026, 4, 15, 18, 29, 58, 789))).toBe("2026-05-15T18:29:58Z");
-    expect(rfc3339Seconds(-5)).toBe("1970-01-01T00:00:00Z");
   });
 });

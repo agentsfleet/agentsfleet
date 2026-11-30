@@ -1,16 +1,15 @@
 import { type TurnRow, type TurnsPage } from "@/lib/api/turns";
-import { backfillFleetTurnsUrl } from "@/lib/api/turns-types";
+import { steerMessagesUrl } from "@/lib/api/fleets-types";
 import type { Entry } from "./fleet-stream-entry";
-import { maxServerCreatedAt, rfc3339Seconds } from "./fleet-stream-frames";
+import { maxServerCreatedAt } from "./fleet-stream-frames";
 import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
 
 // The reconnect gap-recovery walk. Split out of the registry's lifecycle file
 // so that file stays under the LENGTH GATE and the walk is testable without a
 // live Entry — it reaches the registry only through the callbacks below.
 
-// Re-fetches a window behind the anchor because upstream's `since` param is
-// second-granular RFC 3339: a frame sharing the truncated second must not be
-// skipped. mergeBackfill's id-dedupe absorbs the overlap (RULE KYS boundary).
+// A receipt can share a timestamp with the anchor. Read a small overlap and
+// let mergeBackfill deduplicate by the stored row's ID.
 const BACKFILL_OVERLAP_MS = 2_000;
 
 // A backfill failure is deliberately swallowed (live frames have already
@@ -38,9 +37,8 @@ export type BackfillRequest = {
   onPage: (rows: TurnRow[]) => void;
 };
 
-// One page of the backfill list, or null when the fetch failed (already
-// diagnosed). Upstream rejects `cursor` together with `since`, so the caller
-// sends exactly one of them.
+// One page of the same message history the initial chat reads. Its rows carry
+// the recorded activity and replies needed to recover from a stream gap.
 async function fetchBackfillPage(
   url: string,
 ): Promise<TurnsPage | null> {
@@ -63,12 +61,8 @@ function oldestCreatedAt(rows: TurnRow[]): number | null {
   return last === undefined ? null : Date.parse(last.created_at);
 }
 
-// Recover the frames published while the EventSource was down. Page 1 is keyed
-// `since` the anchor minus the overlap; because upstream returns the NEWEST
-// page of that window, a burst longer than one page would otherwise strand the
-// oldest missed frames in a permanent mid-timeline hole — so we follow
-// `next_cursor` backwards (cursor-only, no `since`: upstream rejects both
-// together) until a page's oldest row reaches the anchor.
+// Recover the frames published while the EventSource was down. Follow the
+// message history cursor backwards until the page crosses the overlap.
 //
 // A never-seeded fleet has no anchor to walk back to, so it takes exactly one
 // most-recent page — following the cursor there would drag in all of history.
@@ -86,6 +80,7 @@ export async function runBackfill(req: BackfillRequest): Promise<BackfillOutcome
 async function walkPages(req: BackfillRequest, fetched: TurnRow[]): Promise<BackfillOutcome> {
   const { anchorMs, stillCurrent, workspaceId, fleetId } = req;
   const floorMs = anchorMs === null ? null : Math.max(anchorMs - BACKFILL_OVERLAP_MS, 0);
+  const messages = steerMessagesUrl(workspaceId, fleetId);
   let watermark = req.watermarkMs === undefined ? anchorMs : req.watermarkMs;
   let cursor: string | undefined;
   // The walk ends when the server reports no next page or the anchor is
@@ -94,20 +89,16 @@ async function walkPages(req: BackfillRequest, fetched: TurnRow[]): Promise<Back
   const followed = new Set<string>();
 
   for (;;) {
-    const query =
-      cursor === undefined
-        ? { since: floorMs === null ? undefined : rfc3339Seconds(floorMs) }
-        : { cursor };
-
-    const body = await fetchBackfillPage(backfillFleetTurnsUrl(workspaceId, fleetId, query));
+    const url = cursor === undefined ? messages : `${messages}?${new URLSearchParams({starting_after: cursor})}`;
+    const body = await fetchBackfillPage(url);
     if (body === null) return { ok: false };
     if (!stillCurrent()) return { ok: false };
 
     watermark = maxServerCreatedAt(watermark, body.items);
-    fetched.push(...body.items);
+    fetched.push(...(floorMs === null ? body.items : body.items.filter(row => Date.parse(row.created_at) >= floorMs)));
 
     const oldest = oldestCreatedAt(body.items);
-    if (!body.next_cursor || floorMs === null || oldest === null || oldest <= floorMs) {
+    if (!body.next_cursor || floorMs === null || oldest === null || oldest < floorMs) {
       return { ok: true, watermark };
     }
     if (followed.has(body.next_cursor)) {

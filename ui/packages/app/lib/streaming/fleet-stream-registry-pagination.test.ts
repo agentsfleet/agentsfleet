@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { getSnapshot, subscribe } from "@/tests/helpers/fleet-streams";
 import { setupRegistryTests, row, WS, Z_A, NO_SEED } from "@/tests/helpers/fleet-stream-registry-fixtures";
-import { setupBackfillTests, SEED_AT_MS, MISSED_AT_MS, OUTAGE_NEWEST_MS, OUTAGE_UNREACHABLE_MS, SEED_SINCE_PARAM, fetchSpy, pageWith, descRows, queryOf, flushBackfill, reconnect, reconnectAgain } from "@/tests/helpers/fleet-stream-backfill-fixtures";
+import { setupBackfillTests, SEED_AT_MS, MISSED_AT_MS, OUTAGE_NEWEST_MS, OUTAGE_UNREACHABLE_MS, SEED_OVERLAP_ROW, fetchSpy, pageWith, descRows, queryOf, flushBackfill, reconnect, reconnectAgain } from "@/tests/helpers/fleet-stream-backfill-fixtures";
 
 setupRegistryTests();
 setupBackfillTests();
@@ -30,7 +30,7 @@ describe("fleet-stream-registry — pagination", () => {
     a();
   });
 
-  it("test_registry_backfill_page_two_uses_cursor_only — page 1 sends since, page 2 sends cursor (upstream rejects both together)", async () => {
+  it("starts at the newest message page and follows its cursor", async () => {
     fetchSpy.mockResolvedValueOnce(
       pageWith(descRows(["evt_a", "evt_b"], OUTAGE_NEWEST_MS), "cursor_page2"),
     );
@@ -40,12 +40,8 @@ describe("fleet-stream-registry — pagination", () => {
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     reconnect();
     await flushBackfill();
-    const first = queryOf(0);
-    expect(first.get("since")).toBe(SEED_SINCE_PARAM);
-    expect(first.get("cursor")).toBeNull();
-    const second = queryOf(1);
-    expect(second.get("cursor")).toBe("cursor_page2");
-    expect(second.get("since")).toBeNull();
+    expect([...queryOf(0)]).toEqual([]);
+    expect([...queryOf(1)]).toEqual([["starting_after", "cursor_page2"]]);
     a();
   });
 
@@ -92,7 +88,7 @@ describe("fleet-stream-registry — pagination", () => {
       pageWith(descRows(["evt_newest"], OUTAGE_NEWEST_MS), "cursor_page2"),
     );
     fetchSpy.mockResolvedValueOnce({ ok: false, status: 503 });
-    fetchSpy.mockResolvedValueOnce(pageWith([], null));
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     const es1 = reconnect();
     await flushBackfill();
@@ -101,7 +97,8 @@ describe("fleet-stream-registry — pagination", () => {
     expect(getSnapshot(Z_A).turns.map((e) => e.id)).toContain("evt_newest");
     reconnectAgain(es1);
     await flushBackfill();
-    expect(queryOf(2).get("since")).toBe(SEED_SINCE_PARAM);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
     warnSpy.mockRestore();
     a();
   });
@@ -116,7 +113,7 @@ describe("fleet-stream-registry — pagination", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const url = String(fetchSpy.mock.calls[0]?.[0]);
     expect(url).not.toContain("since=");
-    expect(url).not.toContain("cursor=");
+    expect(url).not.toContain("starting_after=");
     expect(url).not.toContain("limit=");
     expect(getSnapshot(Z_A).turns.map((e) => e.id)).toEqual(["evt_first_ever"]);
     a();

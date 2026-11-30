@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 
 import { ENTRY_KIND, groupThreadTurns, type ThreadEntry } from "@/lib/turns/turn-grouping";
+import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { toReplyMessage } from "../../activity/replies/fleetReplyMessage";
 
@@ -77,11 +78,13 @@ export function useFleetThreadEntries(
     (entry: FleetThreadEntry): ThreadMessageLike => {
       switch (entry.kind) {
         case SPLIT.TRIGGER:
-          return withRenderKind(convertTurn(entry.turn), RENDER_KIND.TRIGGER);
+          return withCustom(convertTurn(entry.turn), {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER});
         case SPLIT.REPLY:
           return toReplyMessage(convertTurn(entry.turn), entry.turn, entry.requestActor);
         case ENTRY_KIND.GROUP:
           return groupMessage(entry.turns, entry.key, convertTurn);
+        case ENTRY_KIND.SAVE_NOTICE:
+          return withCustom(convertTurn(entry.turn), {[SAVE_NOTICE_RESUMED_META]: entry.resumed});
         default:
           // A row the fleet itself wrote is already its own reply.
           return entry.turn.role === "assistant"
@@ -119,7 +122,7 @@ function expandEntry(
   previous: TriggerEntry | undefined,
   convertTurn: (turn: FleetTurn) => ThreadMessageLike,
 ): FleetThreadEntry[] {
-  if (entry.kind === ENTRY_KIND.GROUP || !hasReplyRow(entry.turn)) return [entry];
+  if (entry.kind !== ENTRY_KIND.SINGLE || !hasReplyRow(entry.turn)) return [entry];
   const { turn } = entry;
   // Compared on what `convertTurn` renders, never on a list of the fields it
   // reads: a field it starts reading is compared from that day on.
@@ -168,18 +171,12 @@ function hasReplyRow(turn: FleetTurn): boolean {
     || (turn.tools?.length ?? 0) > 0;
 }
 
-function withRenderKind(
-  message: ThreadMessageLike,
-  renderKind: (typeof RENDER_KIND)[keyof typeof RENDER_KIND],
-): ThreadMessageLike {
+function withCustom(message: ThreadMessageLike, custom: Record<string, unknown>): ThreadMessageLike {
   return {
     ...message,
     metadata: {
       ...message.metadata,
-      custom: {
-        ...message.metadata?.custom,
-        [RENDER_KIND_KEY]: renderKind,
-      },
+      custom: {...message.metadata?.custom, ...custom},
     },
   };
 }

@@ -1,34 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
-import { subscribe } from "@/tests/helpers/fleet-streams";
+import { getSnapshot, subscribe } from "@/tests/helpers/fleet-streams";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { setupRegistryTests, row, WS, Z_A, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
-import { setupBackfillTests, RECONNECT_ADVANCE_MS, SEED_AT_MS, MISSED_AT_MS, SEED_SINCE_PARAM, MISSED_SINCE_PARAM, fetchSpy, pageWith, flushBackfill, reconnect, reconnectAgain } from "@/tests/helpers/fleet-stream-backfill-fixtures";
+import { setupBackfillTests, RECONNECT_ADVANCE_MS, SEED_AT_MS, MISSED_AT_MS, SEED_OVERLAP_ROW, fetchSpy, pageWith, flushBackfill, reconnect, reconnectAgain } from "@/tests/helpers/fleet-stream-backfill-fixtures";
 
 setupRegistryTests();
 setupBackfillTests();
 
 describe("fleet-stream-registry — watermark", () => {
-  it("advances the since watermark only via successful backfill pages", async () => {
+  it("advances the watermark only via successful backfill pages", async () => {
     fetchSpy.mockResolvedValueOnce(
       pageWith([row({ turn_id: "evt_missed", created_at: new Date(MISSED_AT_MS).toISOString() })]),
     );
-    fetchSpy.mockResolvedValueOnce(pageWith([]));
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     const es1 = reconnect();
     await flushBackfill();
     reconnectAgain(es1);
     await flushBackfill();
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(String(fetchSpy.mock.calls[1]?.[0])).toContain(
-      `since=${encodeURIComponent(MISSED_SINCE_PARAM)}`,
-    );
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toEqual(["evt_seed", "evt_missed"]);
     a();
   });
 
-  it("a live client-stamped frame never advances the since watermark", async () => {
-    // Live frames are stamped with the client clock; a skewed clock keying
-    // the cursor would push `since` past frames published in the outage.
-    fetchSpy.mockResolvedValueOnce(pageWith([]));
+  it("a live client-stamped frame never advances the watermark", async () => {
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     const es0 = sourceAt(0);
     es0.open();
@@ -44,25 +40,21 @@ describe("fleet-stream-registry — watermark", () => {
     es1.open();
     es1.heartbeat();
     await flushBackfill();
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
-      `since=${encodeURIComponent(SEED_SINCE_PARAM)}`,
-    );
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
     a();
   });
 
   it("a failed backfill does not advance the watermark — the next reconnect retries the same window", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     fetchSpy.mockRejectedValueOnce(new Error("network drop"));
-    fetchSpy.mockResolvedValueOnce(pageWith([]));
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     const es1 = reconnect();
     await flushBackfill();
     reconnectAgain(es1);
     await flushBackfill();
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    for (const call of fetchSpy.mock.calls) {
-      expect(String(call[0])).toContain(`since=${encodeURIComponent(SEED_SINCE_PARAM)}`);
-    }
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
     warnSpy.mockRestore();
     a();
   });

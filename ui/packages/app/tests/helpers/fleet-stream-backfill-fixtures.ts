@@ -15,10 +15,8 @@ const ROW_SPACING_MS = 1_000;
 export const OUTAGE_NEWEST_MS = SEED_AT_MS + 3 * ROW_SPACING_MS;
 // Every row of a budget-exhausting walk stays newer than the anchor.
 export const OUTAGE_UNREACHABLE_MS = SEED_AT_MS + 5 * ROW_SPACING_MS;
-// SEED_AT_MS minus the 2s overlap, second-truncated ("since" is 20-char RFC 3339).
-export const SEED_SINCE_PARAM = "2026-05-15T18:29:58Z";
-// MISSED_AT_MS minus the same overlap — the watermark after a successful backfill.
-export const MISSED_SINCE_PARAM = "2026-05-15T18:29:59Z";
+// This row is in the seed's overlap and outside the overlap after recovery.
+export const SEED_OVERLAP_ROW = row({turn_id: "evt_in_seed_overlap", created_at: "2026-05-15T18:29:58.500Z"});
 
 export const fetchSpy = vi.fn();
 const BACKFILL_MICROTASK_HOPS = 200;
@@ -47,9 +45,7 @@ export function queryOf(callIndex: number): URLSearchParams {
   return new URL(String(fetchSpy.mock.calls[callIndex]?.[0]), "http://localhost").searchParams;
 }
 
-// The backfill path awaits fetch → json → merge per page; drain enough
-// microtask hops for a full BACKFILL_MAX_PAGES cursor walk (fake timers stay
-// untouched — nothing here rides a timer).
+// Drain the fetch, JSON and merge microtasks while keeping fake timers fixed.
 export async function flushBackfill(): Promise<void> {
   for (let i = 0; i < BACKFILL_MICROTASK_HOPS; i += 1) await Promise.resolve();
 }
