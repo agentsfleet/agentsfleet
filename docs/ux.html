@@ -2148,13 +2148,13 @@ function terminalView() {
       </div>
     </div>
     <section class="terminal-signoff" aria-labelledby="terminal-signoff-title">
-      <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Awaiting sign-off from Indy</p></div></div>
+      <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Awaiting sign-off from Indy on arguments, the spinner and other output changes.</p></div></div>
       <div class="table-wrap"><table>
         <thead><tr><th scope="col">Change</th><th scope="col">Proposal</th></tr></thead>
         <tbody>
           <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
           <tr><th scope="row">Progress</th><td>Animate the mint Braille dots inside one fixed square. Keep a plain status such as <strong>Fetching runners…</strong> available for reduced motion and CI logs.</td></tr>
-          <tr><th scope="row">Theme</th><td>Lead with the runner name and connection. Use italics for the result count and dim the ID. <span class="online">Online</span> is green, <span class="attention">needs attention</span> is amber, and <span class="offline">offline</span> is red.</td></tr>
+          <tr><th scope="row">Theme</th><td><strong>Approved.</strong> Lead with the runner name and connection. Use italics for the result count and dim the ID. <span class="online">Online</span> is green, <span class="attention">needs attention</span> is amber, and <span class="offline">offline</span> is red.</td></tr>
           <tr><th scope="row">Shared output</th><td>Reuse the output service and palette. Use the runtime’s terminal-width measurement for tables, with one record per block on narrow screens.</td></tr>
           <tr><th scope="row">Agent use</th><td>Print the result and next cursor as JSON when requested. Send progress to stderr and preserve structured errors and exit codes.</td></tr>
         </tbody>

@@ -1,9 +1,7 @@
 // `agentsfleet secrets list` — the workspace vault's index.
 //
-// Split from fleet_secret.ts to keep that file inside the 350-line cap once the
-// list grew a real table. It renders names, kinds and creation times only; the
-// stored bytes never reach this module, which is what makes the "never echoes
-// secret bytes" claim checkable by reading one short file.
+// Both output registers project vault metadata. The table shows names, kinds
+// and ages, and JSON includes the endpoint and access metadata when present.
 
 import { Effect } from "effect";
 import { CliConfig } from "../../services/config.ts";
@@ -22,6 +20,9 @@ interface SecretRow {
   readonly name?: string;
   readonly created_at?: string | number | null;
   readonly kind?: string | null;
+  readonly provider?: string;
+  readonly base_url?: string;
+  readonly available_to?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
 interface SecretsListResponse {
@@ -50,9 +51,12 @@ export const secretListEffect: Effect.Effect<
   });
 
   if (output.format !== OUTPUT_FORMAT.text) {
-    // Names, kinds and stamps only — the same rows the table shows. The stored
-    // bytes never reach this module in either register.
-    yield* output.success(SECRETS_LISTED, { ...res });
+    yield* output.success(SECRETS_LISTED, {
+      secrets: res.secrets?.map(({name, created_at, kind, provider, base_url, available_to}) => ({
+        name, created_at, kind, provider, base_url,
+        available_to: available_to?.map(({id, name}) => ({id, name})),
+      })),
+    });
     return;
   }
   const secrets = res.secrets ?? [];
@@ -60,10 +64,6 @@ export const secretListEffect: Effect.Effect<
     yield* output.info(EMPTY_VAULT);
     return;
   }
-  // A header and aligned columns, matching `api-key list` and `grant list`.
-  // This printed two space-separated fields and a raw epoch integer, so the one
-  // list a person reads while handling credentials was the one that did not
-  // look like the others.
   yield* output.printEntityTable(
     {
       name: { key: FIELD_NAME, label: "NAME" },

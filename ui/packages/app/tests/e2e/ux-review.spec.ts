@@ -326,6 +326,7 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(inspect).toContainText("agentsfleet platform runners show");
   const signoff = page.getByRole("region", {name: "CLI changes for sign-off"});
   await expect(signoff.getByText("Awaiting sign-off from Indy")).toBeVisible();
+  await expect(signoff.getByRole("row", {name: /^Theme/})).toContainText("Approved");
   await expect(signoff.getByText("fleet logs <fleet_id>")).toBeVisible();
 
   await page.emulateMedia({reducedMotion: "no-preference"});
