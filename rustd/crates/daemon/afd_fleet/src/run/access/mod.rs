@@ -63,7 +63,7 @@ struct Asked {
     kind: GrantKind,
     scope: Option<String>,
     /// Whether the workspace's own connection may answer the card: an
-    /// integration the workspace connected, whose scope a run can be held to.
+    /// integration the workspace connected.
     connected: bool,
 }
 
@@ -217,18 +217,17 @@ impl RunService {
         }
         self.require_connected(&standing.workspace_id, name, &stored)
             .await?;
-        let (scope, connected) = if name == GITHUB {
-            let (scope, enforceable) = self.github_scope(standing, scope).await?;
-            (Some(scope), enforceable)
+        let scope = if name == GITHUB {
+            Some(self.github_scope(standing, scope).await?)
         } else if scope.is_some() {
             return Err(rejected(DETAIL_SCOPE_REFUSED));
         } else {
-            (None, true)
+            None
         };
         Ok(Asked {
             kind: GrantKind::Integration,
             scope,
-            connected,
+            connected: true,
         })
     }
 
@@ -258,7 +257,7 @@ impl RunService {
         &self,
         standing: &Standing,
         scope: Option<&serde_json::Map<String, Value>>,
-    ) -> Result<(String, bool)> {
+    ) -> Result<String> {
         let scope = scope.ok_or_else(|| rejected(DETAIL_SCOPE_NEEDED))?;
         let document = serde_json::to_string(scope).map_err(af_core::json::Unreadable::from)?;
         let asked = RepositoryBinding::parse(&document)
@@ -280,10 +279,7 @@ impl RunService {
             (None, None) => asked,
         };
         let recorded = wanted.recorded();
-        Ok((
-            serde_json::to_string(&recorded).map_err(af_core::json::Unreadable::from)?,
-            wanted.enforceable(),
-        ))
+        Ok(serde_json::to_string(&recorded).map_err(af_core::json::Unreadable::from)?)
     }
 }
 

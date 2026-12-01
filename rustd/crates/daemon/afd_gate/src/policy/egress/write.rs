@@ -7,7 +7,7 @@
 //! A minted GitHub token scoped to one repository can force-push to `main` as
 //! easily as it can open a draft Pull Request. These rules are the second
 //! boundary, and they are where the approval a human gave becomes enforceable:
-//! the card said "one branch, one draft Pull Request in the bound repository",
+//! the grant says "one branch, one draft Pull Request in each bound repository",
 //! and the only way that sentence is true is if no other request is admitted.
 //!
 //! # Blobs and trees are open; the ref is not
@@ -37,7 +37,7 @@ use af_wire::policy::repository::{
 };
 use af_wire::policy::{HttpJsonFieldRule, HttpMethod, HttpPathMatch, HttpRequestRule};
 
-use super::{DETAIL_NO_REPAIR_BRANCH, DETAIL_NOT_EXACTLY_ONE_REPOSITORY};
+use super::DETAIL_NO_REPAIR_BRANCH;
 use crate::error::{Result, rejected};
 
 /// The endpoints a write binding may POST to with nothing locked.
@@ -56,11 +56,12 @@ const REF_FIELDS: [&str; 1] = [FIELD_SHA];
 /// What a Pull Request may carry beside its three locked fields.
 const PULL_FIELDS: [&str; 3] = [FIELD_TITLE, FIELD_BODY, FIELD_MAINTAINER_CAN_MODIFY];
 
-/// The requests a write binding admits, beyond its reads.
+/// The requests a write binding admits, beyond its reads: the same locked set
+/// for each bound repository.
 ///
 /// # Errors
-/// A rejection when the binding cannot be bounded — every available default
-/// would be a widening, so both refuse. `base` comes from the binding's
+/// A rejection when the binding names no branch for its run to write on:
+/// the only default would be any branch. `base` comes from the binding's
 /// `Reach::Write`, which cannot exist without one.
 pub(super) fn rules<'a>(
     binding: &RepositoryBinding,
@@ -68,13 +69,18 @@ pub(super) fn rules<'a>(
     repair_branch: Option<&str>,
 ) -> Result<Vec<HttpRequestRule<'a>>> {
     let branch = repair_branch.ok_or_else(|| rejected(DETAIL_NO_REPAIR_BRANCH))?;
-    // The locked rules below name ONE repository. Several would mean they bound
-    // the first and left the rest reachable — safe by accident rather than by
-    // construction, and no longer safe the moment someone extends this.
-    let [repository] = binding.repositories() else {
-        return Err(rejected(DETAIL_NOT_EXACTLY_ONE_REPOSITORY));
-    };
+    // Every rule names its repository in its path, so each bound repository
+    // gets its own locked set and no request reaches one outside the binding.
+    Ok(binding
+        .repositories()
+        .iter()
+        .flat_map(|repository| repository_rules(repository, base, branch))
+        .collect())
+}
 
+/// One repository's locked set: its objects, the run's branch, and one draft
+/// Pull Request from that branch into `base`.
+fn repository_rules<'a>(repository: &str, base: &str, branch: &str) -> Vec<HttpRequestRule<'a>> {
     let mut rules: Vec<HttpRequestRule<'a>> = OPEN_OBJECT_PATHS
         .iter()
         .map(|suffix| exact_post(repository, suffix, Vec::new(), None))
@@ -107,7 +113,7 @@ pub(super) fn rules<'a>(
         Some(&PULL_FIELDS),
     ));
     rules.push(ref_update(repository, branch));
-    Ok(rules)
+    rules
 }
 
 /// One POST admitted at an exact path, with `fields` locked and `permitted`

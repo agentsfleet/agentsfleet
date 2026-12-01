@@ -36,9 +36,6 @@ pub const CREDENTIAL_GITHUB: &str = "github";
 /// Why a write binding names no branch for its run to write on.
 pub const DETAIL_NO_REPAIR_BRANCH: &str = "a write binding needs the branch its run authorised";
 
-/// Why a write binding names none, or several, where the locked rules bound one.
-pub const DETAIL_NOT_EXACTLY_ONE_REPOSITORY: &str = "a write binding bounds exactly one repository";
-
 /// The rules a run's repository binding authorises.
 ///
 /// One origin policy, for [`API_HOST`], carrying every admitted request. A read

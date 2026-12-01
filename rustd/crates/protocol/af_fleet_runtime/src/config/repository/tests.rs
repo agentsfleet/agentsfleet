@@ -233,21 +233,3 @@ fn a_widened_binding_adds_repositories_and_never_drops_write_or_publication() {
     assert_eq!(both.reach().base(), Some("main"));
     assert_eq!(both.publication(), RepositoryPublication::EventDraft);
 }
-
-/// The firewall bounds an event draft's write to one repository, so a write
-/// over several is deliverable only as existing-PR publication; a read over
-/// several always is.
-#[test]
-fn only_a_single_repository_event_draft_write_is_enforceable() {
-    let parse = |scope: &str| RepositoryBinding::parse(scope).expect("the scope parses");
-    assert!(parse(r#"{"repositories":["a/one"],"access":"write","base":"main"}"#).enforceable());
-    assert!(
-        !parse(r#"{"repositories":["a/one","a/two"],"access":"write","base":"main"}"#)
-            .enforceable()
-    );
-    assert!(
-        parse(r#"{"repositories":["a/one","a/two"],"access":"write","base":"main","publication":"existing_pr"}"#)
-            .enforceable()
-    );
-    assert!(parse(r#"{"repositories":["a/one","a/two"],"access":"read"}"#).enforceable());
-}

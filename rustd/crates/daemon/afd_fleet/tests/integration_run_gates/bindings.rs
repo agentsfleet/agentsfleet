@@ -30,24 +30,13 @@
 use super::seed::seed_provider_resolution;
 use super::*;
 
-use af_core::turn::label;
-use af_observability::verb_span::{AssignStage, VerbClock};
-use afd_fleet::run::AssignRequest;
 use afd_gate::policy::repair;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_a_write_binding_it_cannot_enforce_ends_the_event() {
-    // The egress build cannot lock its rules to two repositories, so it refuses
-    // the binding outright. The event must END: the config cannot be enforced,
-    // and nothing about the next poll changes that, so parking it would be the
-    // redelivery loop this milestone exists to close.
-    //
-    // The trigger used to be a missing approved write gate. M202 deleted that
-    // gate — authority is the standing grant, read at the mint — so a write
-    // binding always resolves a branch now and cannot reach this arm that way.
-    // The authority half is proven where it moved to, in
-    // `integration_credential_mint/write_gate.rs`. What is proven here is the
-    // half that did not move: an unenforceable config ends rather than parks.
+async fn test_a_write_binding_over_several_repositories_is_delivered() {
+    // The egress build writes its locked set once for each bound repository,
+    // so a write over several is enforceable and its event is delivered with
+    // this gate's branch, as a single-repository write is.
     crate::support::install_subscriber();
     let fixtures = Fixtures::create().await;
     let seeded = ready(&fixtures).await;
@@ -57,70 +46,20 @@ async fn test_a_write_binding_it_cannot_enforce_ends_the_event() {
     let assigned = assign(&fixtures, &seeded).await;
     let answer = drive(&fixtures, &seeded, assigned).await;
 
-    assert!(
-        answer.is_none(),
-        "an unenforceable binding issued a run: {answer:?}"
-    );
-    let (status, failure) = terminal_of(&fixtures, &seeded.fleet, &seeded.turn_id)
-        .await
-        .expect("an unenforceable binding opens a narrative row");
+    let branch = repair::branch_for(seeded.turn_id.as_str());
+    let delivered = answer
+        .as_ref()
+        .map_or_else(String::new, ToString::to_string);
+    for expected in [branch.as_str(), "agentsfleet/probe", "agentsfleet/second"] {
+        assert!(
+            delivered.contains(expected),
+            "the delivery names no {expected}: {answer:?}"
+        );
+    }
     assert_eq!(
-        status, STATUS_GATE_BLOCKED,
-        "the row must be terminal; a parked binding redelivers forever"
-    );
-    assert_eq!(
-        failure,
-        label::BINDING_UNENFORCEABLE,
-        "an unenforceable binding must not be recorded as some other refusal"
-    );
-
-    fixtures.cleanup().await;
-}
-
-/// A delivery that ends without an assignment frame still marks `issue`: the stage
-/// runs to where the delivery returns, so a refusal's writes are not left
-/// unexplained, and `encode` and `send` stay unreached. The same unenforceable
-/// binding as above, entered through the assignment's own selection so the clock is the
-/// one the gateway passes.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_a_refused_delivery_marks_the_issue_stage_and_none_after_it() {
-    crate::support::install_subscriber();
-    let fixtures = Fixtures::create().await;
-    let seeded = ready(&fixtures).await;
-    bind(&fixtures, &seeded.fleet, multi_repository_write()).await;
-    let _default = seed_provider_resolution(&fixtures, &seeded.fleet).await;
-
-    let mut clock = VerbClock::<AssignStage>::start();
-    let mut assigned = 0;
-    let answer = fixtures
-        .plane()
-        .assign_fleet_with(
-            &mut AssignRequest {
-                runner: &seeded.runner,
-                parked: std::slice::from_ref(&seeded.fleet),
-                degraded: false,
-                credits: 1,
-                now: fixtures.enrolled_at(),
-                recovery: None,
-            },
-            None,
-            &mut clock,
-            |_run, _metadata| {
-                assigned += 1;
-            },
-        )
-        .await
-        .expect("a refusal is a decision, not a fault");
-
-    assert!(
-        answer.is_none(),
-        "an unenforceable binding issued a run: {answer:?}"
-    );
-    assert_eq!(assigned, 0, "a refused delivery built an assignment");
-    assert_eq!(
-        clock.reached(),
-        [AssignStage::Select, AssignStage::Admit, AssignStage::Issue],
-        "a refusal ends the issue stage where the delivery returns"
+        terminal_of(&fixtures, &seeded.fleet, &seeded.turn_id).await,
+        Some((STATUS_RECEIVED.to_owned(), String::new())),
+        "a delivered event has not failed"
     );
 
     fixtures.cleanup().await;

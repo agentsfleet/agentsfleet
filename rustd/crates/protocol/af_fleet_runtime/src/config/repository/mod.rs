@@ -266,16 +266,6 @@ impl RepositoryBinding {
         }
     }
 
-    /// Whether a run's firewall can bound this binding's writes: an event
-    /// draft write is locked to one repository's branch, so one that names
-    /// several cannot be delivered at all.
-    #[must_use]
-    pub fn enforceable(&self) -> bool {
-        !(matches!(self.reach, Reach::Write { .. })
-            && self.publication == RepositoryPublication::EventDraft
-            && self.repositories.len() != 1)
-    }
-
     /// This binding in the one shape a grant stores it in.
     ///
     /// Borrowed, so recording costs no copy of the repository list — the row

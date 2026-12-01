@@ -6,9 +6,7 @@
     clippy::panic,
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
-use super::{
-    API_HOST, CREDENTIAL_GITHUB, DETAIL_NO_REPAIR_BRANCH, DETAIL_NOT_EXACTLY_ONE_REPOSITORY, build,
-};
+use super::{API_HOST, CREDENTIAL_GITHUB, DETAIL_NO_REPAIR_BRANCH, build};
 use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::policy::{HttpMethod, HttpPathMatch, HttpRequestRule};
 
@@ -250,27 +248,38 @@ fn a_write_binding_keeps_its_read_rules_too() {
 #[test]
 fn a_write_binding_this_cannot_bound_is_refused_by_kind() {
     // Typed, so the caller tells a fleet author's mistake from a datastore
-    // fault without reading a message. Every available default here is a
-    // WIDENING — no branch would mean any branch, several repositories any of
-    // them — which is why both refuse. A write binding with no base never
+    // fault without reading a message. The only default here would be a
+    // WIDENING: no branch would mean any branch. A write binding with no base never
     // reaches this builder: the scope parser refuses it, and `Reach::Write`
     // cannot be built without one.
     RepositoryBinding::parse(&scope(&["acme/payments"], "write", None))
         .expect_err("a write binding without a base never becomes a binding");
     let bounded = binding(&["acme/payments"], "write", Some("main"));
-    let several = binding(&["acme/payments", "acme/widgets"], "write", Some("main"));
-    let refusals = [
-        (build(&bounded, None), DETAIL_NO_REPAIR_BRANCH),
-        (
-            build(&several, Some(BRANCH)),
-            DETAIL_NOT_EXACTLY_ONE_REPOSITORY,
-        ),
-    ];
+    let refused = build(&bounded, None).expect_err("a binding this cannot bound is refused");
+    assert!(
+        refused.is_rejected(),
+        "{DETAIL_NO_REPAIR_BRANCH} reads as a fault"
+    );
+    assert_eq!(refused.detail(), DETAIL_NO_REPAIR_BRANCH);
+}
 
-    for (built, expected) in refusals {
-        let refused = built.expect_err("a binding this cannot bound is refused");
-        assert!(refused.is_rejected(), "{expected} reads as a fault");
-        assert_eq!(refused.detail(), expected);
+/// A write over several repositories locks the same set in each: every rule
+/// names its repository, so the run writes its branch in any bound one and
+/// nowhere else.
+#[test]
+fn a_write_binding_over_several_repositories_locks_each_one() {
+    let several = binding(&["acme/payments", "acme/widgets"], "write", Some("main"));
+    let rules = rules(&several, Some(BRANCH));
+
+    // The single-repository set, once for each: two reads, five creations and
+    // one bounded update.
+    assert_eq!(rules.len(), 16);
+    for repository in ["acme/payments", "acme/widgets"] {
+        let named = rules
+            .iter()
+            .filter(|rule| rule.path.contains(repository))
+            .count();
+        assert_eq!(named, 8, "{repository}");
     }
 }
 
