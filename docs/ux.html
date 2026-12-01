@@ -570,12 +570,12 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-signoff tbody th { width: 9rem; font-weight: 600; }
 .terminal-braille { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .terminal-braille { display: inline-flex; align-items: center; gap: 1ch; color: var(--accent); white-space: pre; }
-  .terminal-braille::before { content: "⡱⠶⢎"; min-width: 3ch; animation: terminal-dots 1.08s step-end infinite; }
+  .terminal-braille { display: inline-grid; width: 1.25em; height: 1.25em; flex: none; place-items: center; color: var(--accent); line-height: 1; }
+  .terminal-braille::before { content: "⣉"; animation: terminal-dots 1.08s step-end infinite; }
 }
 @keyframes terminal-dots {
-  25%, 75% { content: "⠐⠶⠂"; }
-  50% { content: "⠀⠶⠀"; }
+  25%, 75% { content: "⠶"; }
+  50% { content: "⠒"; }
 }
 @media (max-width: 680px) {
   .expanded .rail .credit-link { display: none; }
@@ -2110,7 +2110,7 @@ function retryHealthCheck() {
 function terminalView() {
   return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<div class="terminal-controls"><button class="secondary" data-action="replay-runner-list">Replay a slow request</button><button class="secondary" data-action="replay-runner-proposal">Replay proposed spinner</button></div>')}
     <pre class="terminal-output" tabindex="0" aria-label="Sample command output"><span class="command-line">$ agentsfleet platform runners list</span>
-<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span class="runner-wait" id="runner-proposal-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet in Braille">⠁⠛⠑⠝⠞⠎⠋⠇⠑⠑⠞</span><span>Fetching runners…</span></span><span id="runner-list-output">ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE
+<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span class="runner-wait" id="runner-proposal-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet loading mark"></span><span>Fetching runners…</span></span><span id="runner-list-output">ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE
 <span class="table-rule">────────────────────────────────────  ───────────────────  ────────  ──────  ──────────  ───────────  ───────────</span>
 018dc937-0220-7c01-8f02-ff0000000001  example-runner       Platform  <span class="active">active</span>  <span class="online">online</span>      None         firecracker
 018dc937-0220-7c01-8f02-ff0000000002  example-runner-west  Platform  <span class="active">active</span>  <span class="offline">offline</span>     None         firecracker</span></pre>
@@ -2120,7 +2120,7 @@ function terminalView() {
         <thead><tr><th scope="col">Change</th><th scope="col">Proposal</th></tr></thead>
         <tbody>
           <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
-          <tr><th scope="row">Progress</th><td>Bring mint Braille dots toward the center like the app’s loading mark, beside <code>⠁⠛⠑⠝⠞⠎⠋⠇⠑⠑⠞</code> (agentsfleet). Keep a readable action such as <strong>Fetching runners…</strong> in all modes.</td></tr>
+          <tr><th scope="row">Progress</th><td>Bring mint Braille dots toward the center of one fixed square, like the app’s loading mark. Keep a readable action such as <strong>Fetching runners…</strong> in all modes.</td></tr>
           <tr><th scope="row">Theme</th><td>Use neutral headings and name each state. <span class="online">Online</span> is green, <span class="active">Needs attention</span> is amber, and <span class="offline">Offline</span> is red.</td></tr>
           <tr><th scope="row">Shared output</th><td>Reuse the output service and palette. Use the runtime’s terminal-width measurement for tables, with one record per block on narrow screens.</td></tr>
           <tr><th scope="row">Agent use</th><td>Print the result and next cursor as JSON when requested. Send progress to stderr and preserve structured errors and exit codes.</td></tr>

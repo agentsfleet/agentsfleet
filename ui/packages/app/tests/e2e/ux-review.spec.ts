@@ -328,7 +328,12 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await page.clock.fastForward(400);
   const proposal = page.getByRole("status").filter({hasText: "Fetching runners"});
   await expect(proposal).toBeVisible();
-  await expect(proposal.locator(".terminal-braille")).toHaveText("⠁⠛⠑⠝⠞⠎⠋⠇⠑⠑⠞");
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  const mark = proposal.locator(".terminal-braille");
+  await expect(mark).toBeVisible();
+  const square = await mark.boundingBox();
+  expect(square?.width).toBe(square?.height);
+  expect(await mark.evaluate(node => getComputedStyle(node, "::before").content)).toMatch(/^"[⣉⠶⠒]"$/u);
   await expect(page.locator("#runner-list-output")).toBeHidden();
   await page.clock.fastForward(1_050);
   await expect(proposal).toBeHidden();
