@@ -13,7 +13,7 @@ use af_core::id::Uuid7;
 use af_fleet_runtime::config::{Reach, RepositoryBinding};
 use af_wire::access_verb::AccessRequest;
 use afd_api_wire::grant::grant_type;
-use afd_approval::{GrantKind, Requested, Wanted};
+use afd_approval::{Decision, GrantKind, Requested, Wanted};
 use afd_credential::secrets::connector;
 use afd_gate::policy::approved::Approved;
 use jiff::Timestamp;
@@ -62,6 +62,9 @@ pub struct AccessAsked {
 struct Asked {
     kind: GrantKind,
     scope: Option<String>,
+    /// Whether the workspace's own connection may answer the card: an
+    /// integration the workspace connected, whose scope a run can be held to.
+    connected: bool,
 }
 
 impl RunService {
@@ -91,6 +94,7 @@ impl RunService {
                 Asked {
                     kind: GrantKind::Host,
                     scope: None,
+                    connected: false,
                 },
             ),
             (None, Some(name)) => (
@@ -99,6 +103,9 @@ impl RunService {
             ),
             _ => return Err(rejected("provide one credential name or one host")),
         };
+        // Read before the request, which moves a revoked grant back to
+        // pending: a person's refusal outranks the connection's approval.
+        let refused = asked.connected && self.refused_by_a_person(&standing, name).await?;
         let requested = self
             .grants
             .request(
@@ -114,11 +121,68 @@ impl RunService {
                 now,
             )
             .await?;
+        if asked.connected && !refused && !afd_turns::view::is_fleet_actor(&standing.actor) {
+            self.approve_by_connection(&standing, name, &requested)
+                .await?;
+        }
         Ok(AccessAsked {
             fleet: standing.fleet_id,
             requested,
             kind: asked.kind,
         })
+    }
+
+    /// Answers the card a connected integration's request raised, as the
+    /// workspace's connection: the person consented when they connected it,
+    /// so asking them again adds nothing. The answer goes through the same
+    /// call a person's Approve makes, so the run that asked ends waiting and
+    /// resumes with the access. A turn another fleet started leaves its card
+    /// to a person, and so does a deployment that wired no approval queue.
+    async fn approve_by_connection(
+        &self,
+        standing: &Standing,
+        name: &str,
+        requested: &Requested,
+    ) -> Result<()> {
+        // Only the card this request raised: an older open card holds the
+        // scope of whoever asked then, which this request did not ask for.
+        let (Some(approvals), Requested::Raised { gate, .. }) = (self.runs.approvals(), requested)
+        else {
+            return Ok(());
+        };
+        let Some(card) = approvals.one(&standing.workspace_id, gate).await? else {
+            return Ok(());
+        };
+        let by = format!("connection:{name}");
+        let resolution = approvals
+            .resolve(
+                card.action_id.as_str(),
+                Decision::Approved,
+                &by,
+                "",
+                Some(standing.fleet_id.as_str()),
+            )
+            .await?;
+        let (event, fleet_id, resolved) = (
+            &"access_approved_by_connection",
+            standing.fleet_id.as_str(),
+            matches!(resolution, afd_approval::Resolution::Resolved(_)),
+        );
+        tracing::info!(event, fleet_id, connection = name, resolved);
+        Ok(())
+    }
+
+    /// Whether a person revoked the fleet's grant for `name`, by revoking it or
+    /// by denying its card. Only a person lifts their own refusal.
+    async fn refused_by_a_person(&self, standing: &Standing, name: &str) -> Result<bool> {
+        let grants = self
+            .grants
+            .page(&standing.workspace_id, &standing.fleet_id)
+            .await?
+            .unwrap_or_default();
+        Ok(grants.iter().any(|grant| {
+            grant.service == name && grant.status == afd_api_wire::grant::status::REVOKED
+        }))
     }
 
     /// The grant's kind and the scope to ask for, from the vault entry `name`.
@@ -148,20 +212,23 @@ impl RunService {
             return Ok(Asked {
                 kind: GrantKind::Secret,
                 scope: None,
+                connected: false,
             });
         }
         self.require_connected(&standing.workspace_id, name, &stored)
             .await?;
-        let scope = if name == GITHUB {
-            Some(self.github_scope(standing, scope).await?)
+        let (scope, connected) = if name == GITHUB {
+            let (scope, enforceable) = self.github_scope(standing, scope).await?;
+            (Some(scope), enforceable)
         } else if scope.is_some() {
             return Err(rejected(DETAIL_SCOPE_REFUSED));
         } else {
-            None
+            (None, true)
         };
         Ok(Asked {
             kind: GrantKind::Integration,
             scope,
+            connected,
         })
     }
 
@@ -191,7 +258,7 @@ impl RunService {
         &self,
         standing: &Standing,
         scope: Option<&serde_json::Map<String, Value>>,
-    ) -> Result<String> {
+    ) -> Result<(String, bool)> {
         let scope = scope.ok_or_else(|| rejected(DETAIL_SCOPE_NEEDED))?;
         let document = serde_json::to_string(scope).map_err(af_core::json::Unreadable::from)?;
         let asked = RepositoryBinding::parse(&document)
@@ -200,15 +267,23 @@ impl RunService {
             let mut connection = self.runs.pool().acquire().await?;
             Approved::read_on(&mut connection, &standing.fleet_id).await?
         };
-        let held = approved
+        let approved_binding = approved
             .holds(GITHUB, grant_type::INTEGRATION)
             .then(|| approved.repository_binding().ok().flatten())
-            .flatten()
-            .filter(|held| covers(held, &asked));
-        let recorded = held
-            .as_ref()
-            .map_or_else(|| asked.recorded(), RepositoryBinding::recorded);
-        Ok(serde_json::to_string(&recorded).map_err(af_core::json::Unreadable::from)?)
+            .flatten();
+        let held = approved_binding.clone().filter(|held| covers(held, &asked));
+        // Asked beyond what is held: ask for both, so an approval widens the
+        // grant and never narrows it.
+        let wanted = match (held, approved_binding) {
+            (Some(held), _) => held,
+            (None, Some(current)) => current.widened(&asked),
+            (None, None) => asked,
+        };
+        let recorded = wanted.recorded();
+        Ok((
+            serde_json::to_string(&recorded).map_err(af_core::json::Unreadable::from)?,
+            wanted.enforceable(),
+        ))
     }
 }
 

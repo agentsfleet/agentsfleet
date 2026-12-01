@@ -54,9 +54,10 @@ fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
 }
 
 // Value: protects=a target is published only while the fleet still binds its
-// repository and base; fails_when=either check is
-// dropped from `within`; why_new=the refusal had no case; seam=the target's own
-// check against a stored fleet definition; no_claim=the remote re-read.
+// repository, at the pull request's own base whatever base the binding names;
+// fails_when=the repository check is dropped from `within`, or a binding's
+// base refuses a pull request into another; seam=the target's own check
+// against a stored fleet definition; no_claim=the remote re-read.
 #[test]
 fn a_target_outside_the_fleets_repository_binding_is_refused() {
     let target = target();
@@ -66,15 +67,16 @@ fn a_target_outside_the_fleets_repository_binding_is_refused() {
             .is_ok(),
         "the bound repository matches without regard to case"
     );
-    for (refused, config) in [
-        (&target, config("example/other", "main")),
-        (&target, config("example/linkwarden", "release")),
-    ] {
-        assert_eq!(
-            refusal(refused.within(Some(&config))),
-            Some(DurableTaskRefusal::InvalidTarget)
-        );
-    }
+    assert!(
+        target
+            .within(Some(&config("example/linkwarden", "release")))
+            .is_ok(),
+        "a task keeps its pull request's own base, whatever base the binding names"
+    );
+    assert_eq!(
+        refusal(target.within(Some(&config("example/other", "main")))),
+        Some(DurableTaskRefusal::InvalidTarget)
+    );
 }
 
 /// The open pull request from `repair` into `main` at `head`.

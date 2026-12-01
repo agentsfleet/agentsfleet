@@ -46,7 +46,6 @@ impl Github {
         binding: Option<&RepositoryBinding>,
         repository: &str,
         number: u32,
-        human_message: &str,
     ) -> Result<BoundPr> {
         let binding = binding.ok_or(DurableTaskRefusal::InvalidTarget)?;
         if binding.publication() != RepositoryPublication::ExistingPr
@@ -59,11 +58,6 @@ impl Github {
             return Err(DurableTaskRefusal::InvalidTarget.into());
         }
         let url = format!("https://github.com/{repository}/pull/{number}");
-        if !human_message.split_whitespace().any(|word| {
-            word.trim_matches(|c: char| matches!(c, '(' | ')' | '<' | '>' | ',' | '.')) == url
-        }) {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
-        }
         let session = self.read_session(run, repository).await?;
         let (owner, name) = repository
             .split_once('/')
@@ -77,14 +71,9 @@ impl Github {
                 &number.to_string(),
             ])?)
             .await?;
-        check(
-            &pr,
-            repository,
-            binding
-                .reach()
-                .base()
-                .ok_or(DurableTaskRefusal::InvalidTarget)?,
-        )?;
+        // The pull request's own base: the person named the pull request, and
+        // its base is part of it.
+        check(&pr, repository, None)?;
         let branch: Branch = session
             .get(&path(&["repos", owner, name, "branches", &pr.head.name])?)
             .await?;
@@ -118,13 +107,15 @@ impl Github {
     }
 }
 
-fn check(pr: &PullRequest, repository: &str, base: &str) -> Result<()> {
+/// Refuses a pull request that is not an open, same-repository one with a
+/// head of its own; `base`, once bound, refuses a retargeted pull request.
+fn check(pr: &PullRequest, repository: &str, base: Option<&str>) -> Result<()> {
     if pr.number == 0
         || pr.state != "open"
         || pr.merged
         || pr.head.repo.id != pr.base.repo.id
         || !pr.base.repo.full_name.eq_ignore_ascii_case(repository)
-        || pr.base.name != base
+        || base.is_some_and(|bound| pr.base.name != bound)
         || pr.head.name == pr.base.name
         || pr.head.name == pr.base.repo.default_branch
     {
@@ -143,7 +134,6 @@ impl BoundPr {
         let binding = binding.ok_or(DurableTaskRefusal::InvalidTarget)?;
         if binding.publication() != RepositoryPublication::ExistingPr
             || binding.access() != Access::Write
-            || binding.reach().base() != Some(self.base.as_str())
             || !binding
                 .repositories()
                 .iter()
@@ -168,7 +158,7 @@ impl BoundPr {
                 &self.number.to_string(),
             ])?)
             .await?;
-        check(&pr, &self.repository, &self.base)?;
+        check(&pr, &self.repository, Some(&self.base))?;
         let branch: Branch = session
             .get(&path(&["repos", owner, name, "branches", &self.branch])?)
             .await?;

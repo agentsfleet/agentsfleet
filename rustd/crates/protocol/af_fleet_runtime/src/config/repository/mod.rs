@@ -230,6 +230,52 @@ pub struct Recorded<'a> {
 }
 
 impl RepositoryBinding {
+    /// This binding widened by `asked`, never narrowed: every repository of
+    /// either, write when either writes (at `asked`'s base when it writes,
+    /// the held base otherwise), and existing-PR publication when either
+    /// holds it and the result writes. A request the workspace's connection
+    /// authorizes adds to what a fleet holds and takes nothing away.
+    #[must_use]
+    pub fn widened(&self, asked: &Self) -> Self {
+        let mut repositories: Vec<Box<str>> = self.repositories.to_vec();
+        for wanted in &asked.repositories {
+            if !repositories
+                .iter()
+                .any(|have| have.eq_ignore_ascii_case(wanted))
+            {
+                repositories.push(wanted.clone());
+            }
+        }
+        let reach = match (&asked.reach, &self.reach) {
+            (Reach::Write { base }, _) | (Reach::Read, Reach::Write { base }) => {
+                Reach::Write { base: base.clone() }
+            }
+            (Reach::Read, Reach::Read) => Reach::Read,
+        };
+        let existing_pr = self.publication == RepositoryPublication::ExistingPr
+            || asked.publication == RepositoryPublication::ExistingPr;
+        let publication = if existing_pr && matches!(reach, Reach::Write { .. }) {
+            RepositoryPublication::ExistingPr
+        } else {
+            RepositoryPublication::EventDraft
+        };
+        Self {
+            repositories: repositories.into(),
+            reach,
+            publication,
+        }
+    }
+
+    /// Whether a run's firewall can bound this binding's writes: an event
+    /// draft write is locked to one repository's branch, so one that names
+    /// several cannot be delivered at all.
+    #[must_use]
+    pub fn enforceable(&self) -> bool {
+        !(matches!(self.reach, Reach::Write { .. })
+            && self.publication == RepositoryPublication::EventDraft
+            && self.repositories.len() != 1)
+    }
+
     /// This binding in the one shape a grant stores it in.
     ///
     /// Borrowed, so recording costs no copy of the repository list — the row

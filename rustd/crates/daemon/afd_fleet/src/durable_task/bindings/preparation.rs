@@ -37,7 +37,7 @@ pub(super) async fn prepare(
                 .new_work(title, objective, &parsed)?;
             let questions = decision::compile::questions(&parsed)?;
             let binding = approved_binding(tasks, run).await?;
-            let target = self::target(tasks, run, target, binding.as_ref(), objective).await?;
+            let target = self::target(tasks, run, target, binding.as_ref()).await?;
             let goal_digest = af_core::etag::sha256_hex(
                 &serde_json::to_vec(&(objective, &questions))
                     .map_err(af_core::json::Unreadable::from)?,
@@ -87,7 +87,6 @@ async fn target(
     run: DurableTaskRun<'_>,
     target: &DurableTaskRequestedTarget,
     binding: Option<&RepositoryBinding>,
-    objective: &str,
 ) -> Result<serde_json::Value> {
     match target {
         DurableTaskRequestedTarget::ApiOnly => {
@@ -114,12 +113,8 @@ async fn target(
                 .github
                 .as_ref()
                 .ok_or(DurableTaskRefusal::InvalidTarget)?;
-            serde_json::to_value(
-                github
-                    .prepare(run, binding, repository, *number, objective)
-                    .await?,
-            )
-            .map_err(|source| af_core::json::Unreadable::from(source).into())
+            serde_json::to_value(github.prepare(run, binding, repository, *number).await?)
+                .map_err(|source| af_core::json::Unreadable::from(source).into())
         }
     }
 }

@@ -109,7 +109,14 @@ impl NativeInputs<'_> {
             .with_clock(self.runtime.clock)
             .with_checkpoint_resume(self.runtime.resume_from_checkpoint)
             .with_limits(run_limits(&self.runtime.operations.tuning))
-            .with_web_workspace(self.admin_workspace.clone());
+            .with_web_workspace(self.admin_workspace.clone())
+            // The same queue the approvals API answers through, so a
+            // connection's approval resumes a run exactly as a person's does.
+            .with_approvals(afd_approval::Inbox::new(
+                self.database.clone(),
+                self.turns.streams(),
+                self.turns.clone(),
+            ));
         runs.thread = Arc::new(
             afd_fleet::run::history::Conversations::new(self.database.clone()).with_page_turns(
                 i64::from(self.runtime.operations.tuning.turns.history_turns_per_page),
