@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Nov 30, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, no repository the organisation owns can bind an existing-PR task today, so a fleet cannot fix a failing pull request anywhere
 
@@ -115,7 +115,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/guest/afg_entry/Cargo.toml` | EDIT | `afg_agent` moves to the Linux-only table, where its one user `confine::inner` lives; an unused-dependency warning off Linux, approved by Indy on Nov 30, 2026 as outside this spec's own scope |
 | `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
 | `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | the App also declares Workflows read and write and the Check run event |
-| `docs/v2/active/M261_001_P1_API_CLI_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec; moves to `done/` at close |
+| `docs/v2/done/M261_001_P1_API_CLI_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec, closed |
 | `~/Projects/docs` changelog entry | EDIT | the public durable-task target shape changes; committed on the docs repository's own branch after merge |
 
 ## Applicable Rules
@@ -152,16 +152,16 @@ The GitHub grant's scope keeps `repositories`, `access`, `base` and `publication
 
 `Github::prepare` keeps: the grant is existing-PR write on the repository with the PR's base; the person's message carries the exact PR link; the PR is open, unmerged, same-repository, its base equals the grant's base, its head is neither the base nor the default branch; the head branch is unprotected and its tip is the PR head; the head commit reads back. It drops `workflow::review` and `verify_default`. `BoundPr::verify`, run before every push, keeps the open, same-head and unprotected checks and drops the workflow re-verification. The state authority is GitHub's pull request and branch at read time; the guarded transition is the existing publication fence on `expectedHeadOid`, which refuses a head a person advanced.
 
-- **Dimension 2.1** — a repository with workflows the old rules refused now binds → Test `a_repository_with_any_workflows_binds_an_open_pull_request` (integration): the scripted GitHub answers only the pull request, its branch and its head commit, in that order, and the task binds; any read of `actions/workflows` or `contents/.github/workflows` would find no scripted reply and fail the binding.
-- **Dimension 2.2** — a merged pull request is still refused → Test `a_merged_pull_request_is_an_invalid_target` (unit): `state: closed, merged: true` returns `InvalidTarget` and writes nothing.
-- **Dimension 2.3** — a head branch protected or moved since binding is still stale → Test `a_branch_protected_or_moved_since_binding_is_stale` (unit, existing): a protected branch or a tip differing from the bound head returns `StaleState` before any push.
+- **Dimension 2.1** — DONE — a repository with workflows the old rules refused now binds → Test `a_repository_with_any_workflows_binds_an_open_pull_request` (integration): the scripted GitHub answers only the pull request, its branch and its head commit, in that order, and the task binds; any read of `actions/workflows` or `contents/.github/workflows` would find no scripted reply and fail the binding.
+- **Dimension 2.2** — DONE — a merged pull request is still refused → Test `a_merged_pull_request_is_an_invalid_target` (unit): `state: closed, merged: true` returns `InvalidTarget` and writes nothing.
+- **Dimension 2.3** — DONE — a head branch protected or moved since binding is still stale → Test `a_branch_protected_or_moved_since_binding_is_stale` (unit, existing): a protected branch or a tip differing from the bound head returns `StaleState` before any push.
 
 ### §3 — Done is the task's statements, and the daemon gates nothing on GitHub checks
 
 A held-statement report ends a task done, bound pull request or not, and reads no check (`report/settle.rs`, `report/prepare.rs`): the statements are the task's completion checks, written by the model from the person's words, and when the person asks for checks to pass, including other apps' checks such as Vercel or Greptile, the model writes a statement for it and reads those checks with its tools. The decision prompt for a bound pull request says so and no longer adds "Required checks must finish successfully before completion" (`decision/compile.rs`). Only a WAIT reads the head, to arm its wait on what it shows: the head's check runs from every app (`GET /repos/{owner}/{repo}/commits/{sha}/check-runs?filter=latest`), each recorded with its name and app. If every one has already finished, the task continues at once, so no result is missed; otherwise it waits, and `report/mod.rs`'s `recheck` reads the head once more after the arming commit and wakes the task when every check run on it has finished. The wake's state authority is the task row's wait columns; the guarded transition is the existing fenced wait-to-ready update in `waits/wake.rs`.
 
-- **Dimension 3.1** — held statements end a pull-request task done whatever its checks → Test `held_statements_end_a_bound_task_done_whatever_its_checks` (integration): a report with every statement held settles `done` with no wait armed, with or without a GitHub reader configured, and reads nothing from GitHub.
-- **Dimension 3.2** — a check another app posted that finishes before the wait arms still wakes the task → Test `a_check_finished_before_arming_wakes_the_task` (integration): the report reads a running check, the post-arming read sees a finished check run posted by `vercel`, and the task moves to ready once with no wait left armed.
+- **Dimension 3.1** — DONE — held statements end a pull-request task done whatever its checks → Test `held_statements_end_a_bound_task_done_whatever_its_checks` (integration): a report with every statement held settles `done` with no wait armed, with or without a GitHub reader configured, and reads nothing from GitHub.
+- **Dimension 3.2** — DONE — a check another app posted that finishes before the wait arms still wakes the task → Test `a_check_finished_before_arming_wakes_the_task` (integration): the report reads a running check, the post-arming read sees a finished check run posted by `vercel`, and the task moves to ready once with no wait left armed.
 
 ### §4 — The write token may change workflows, and the App can read and announce checks
 
@@ -182,16 +182,16 @@ The write reach asks for contents write, pull requests write and workflows write
 
 The admin patch gains `uncordon` and `undrain` beside `cordon` and `drain`; each moves `runner.runners.status` back to `active` only from its own state (`cordoned`, or `draining` or `drained`), writes `runner_uncordoned` or `runner_undrained` to `runner.history`, and is a no-op on any other state. `revoke` stays one-way. The CLI gains `agentsfleet platform runners uncordon <RUNNER_ID>` and `undrain <RUNNER_ID>`. The state authority is the `status` column; the guarded transition is the existing conditional update in `afd_runner/src/admin.rs`'s `transition`, which commits before the response.
 
-- **Dimension 6.1** — uncordon returns a cordoned runner to active and logs it → Test `uncordon_returns_a_cordoned_runner_to_active` (integration): cordon then uncordon leaves `status = active` and one `runner_uncordoned` history row.
-- **Dimension 6.2** — uncordon touches nothing else → Test `uncordon_leaves_a_revoked_or_active_runner_unchanged` (integration): on `revoked` and on `active` it changes no row and writes no history.
-- **Dimension 6.3** — the CLI command reaches the route → Test `platform_runners_uncordon_calls_the_admin_patch` (e2e): `cli/test/acceptance/platform-operator-live.spec.ts` runs the built CLI against a live daemon through `cordon`, `uncordon`, `drain`, `undrain` and `revoke`; `cli/test/platform-runners.unit.test.ts` proves each command sends its action.
+- **Dimension 6.1** — DONE — uncordon returns a cordoned runner to active and logs it → Test `uncordon_returns_a_cordoned_runner_to_active` (integration): cordon then uncordon leaves `status = active` and one `runner_uncordoned` history row.
+- **Dimension 6.2** — DONE — uncordon touches nothing else → Test `uncordon_leaves_a_revoked_or_active_runner_unchanged` (integration): on `revoked` and on `active` it changes no row and writes no history.
+- **Dimension 6.3** — DONE — the CLI command reaches the route → Test `platform_runners_uncordon_calls_the_admin_patch` (e2e): `cli/test/acceptance/platform-operator-live.spec.ts` runs the built CLI against a live daemon through `cordon`, `uncordon`, `drain`, `undrain` and `revoke`; `cli/test/platform-runners.unit.test.ts` proves each command sends its action.
 
 ### §7 — A refused runner waits instead of exiting
 
 The daemon tells a paused host from a stopped one. The connection and heartbeat authority reads (`afd_runner/src/capacity/authority/{mod.rs,sql/*}`, `afd_runner/src/heartbeat/policy.rs` and its SQL) return the runner's status; a cordoned, draining or drained runner is refused as `Paused` with the new code `UZ-RUN-035` (`RUN_ADMIN_PAUSED`, 503), and a revoked or deleted one keeps `Revoked` with `UZ-RUN-009`. The gateway answers `Paused` as retryable and sends no `GoAway` (`afd_gateway/src/error/classify.rs`). The runner needs no change: a retryable refusal already makes its downlink reconnect, with a backoff built `without_max_times()` and clamped at 30 seconds (`afr_supervisor/src/downlink/reconnect.rs`), and runs reach it only over that stream, so a paused runner takes no work and keeps one process; the first accepted connection after `uncordon` or `undrain` resumes it. **Implementation default:** no runner-side pause state, because the existing reconnect loop already is one and adds no state that could stick.
 
-- **Dimension 7.1** — a cordoned or drained runner is paused and resumes when lifted → Test `a_cordoned_runner_waits_and_resumes_on_uncordon` (integration): after `cordon` or `drain`, the connection check and a new opening are refused as `Paused` (`UZ-RUN-035`) and the host gets no work; after `uncordon` or `undrain` the same credential opens and gets work.
-- **Dimension 7.2** — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation is refused as `Revoked` (`UZ-RUN-009`), and after deletion the credential is unknown.
+- **Dimension 7.1** — DONE — a cordoned or drained runner is paused and resumes when lifted → Test `a_cordoned_runner_waits_and_resumes_on_uncordon` (integration): after `cordon` or `drain`, the connection check and a new opening are refused as `Paused` (`UZ-RUN-035`) and the host gets no work; after `uncordon` or `undrain` the same credential opens and gets work.
+- **Dimension 7.2** — DONE — a revoked runner still stops → Test `a_revoked_runner_still_stops` (integration): revocation is refused as `Revoked` (`UZ-RUN-009`), and after deletion the credential is unknown.
 - **Dimension 7.3** — DONE — the gateway tells the runner to retry only when paused → Test `a_paused_runner_retries_and_a_revoked_one_stops` (unit): `Paused` is retryable with reason `paused`; `Revoked` is not.
 
 ### §8 — `fleet steer` says what it is waiting for
@@ -242,17 +242,17 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | Binding, completion and mint tests pass (§1-§4) | `make test-unit` | exit 0 | P0 | |
-| R2 | Live-Postgres binding and access tests pass (§1, §2) | `make test-integration` | exit 0 | P0 | |
-| R3 | No static workflow list survives (§1, §2) | `git grep -n -w -E "validation_workflows|ValidationWorkflow|DurableTaskWorkflow" -- rustd public ui` | no output | P0 | |
-| R4 | The workflow module is gone (§2) | `git ls-files rustd/crates/daemon/afd_fleet/src/durable_task/github/workflow.rs` | no output | P0 | |
-| R5 | The dev App declares the permissions (§4) | `gh api apps/agentsfleet-dev --jq .permissions.workflows` | `write` | P0 | |
-| R6 | The dev App announces check results (§4) | `gh api apps/agentsfleet-dev --jq .events` | contains `workflow_run` and `check_run` | P0 | |
-| R7 | An operator can lift a cordon from the CLI (§6) | `make test-integration` | exit 0 | P0 | |
-| R8 | A cordoned runner keeps one process (§7) | `make test-integration` | exit 0 | P0 | |
-| R9 | The live rerun passes on the unmodified fork (§5) | manual: M258_002 Dimension 5.7 record | task ends done on runner B | P1 | |
-| S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 | P0 | |
-| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | Binding, completion and mint tests pass (§1-§4) | `make test-unit` | exit 0 | P0 || ✅ `make test-unit`: rustd 2603 + 257 + 3585 passed; app 3868 passed after `bun install`; cli 2237 passed |
+| R2 | Live-Postgres binding and access tests pass (§1, §2) | `make test-integration` | exit 0 | P0 || ✅ `make test-integration`: 1713 passed (3 slow), exclusive 3 passed |
+| R3 | No static workflow list survives (§1, §2) | `git grep -n -w -E "validation_workflows|ValidationWorkflow|DurableTaskWorkflow" -- rustd public ui` | only the §1 negative test that sends the old key | P0 || ✅ 2 matches, both the negative test `a_scope_naming_validation_workflows_is_refused`, which must send the old key |
+| R4 | The workflow module is gone (§2) | `git ls-files rustd/crates/daemon/afd_fleet/src/durable_task/github/workflow.rs` | no output | P0 || ✅ no output |
+| R5 | The dev App declares the permissions (§4) | `gh api apps/agentsfleet-dev --jq .permissions.workflows` | `write` | P0 || ✅ `write` |
+| R6 | The dev App announces check results (§4) | `gh api apps/agentsfleet-dev --jq .events` | contains `workflow_run` and `check_run` | P0 || ✅ `check_run,deployment_status,pull_request,workflow_run` |
+| R7 | An operator can lift a cordon from the CLI (§6) | `make test-integration` | exit 0 | P0 || ✅ in `make test-integration`: `uncordon_returns_a_cordoned_runner_to_active` passed |
+| R8 | A cordoned runner keeps one process (§7) | `make test-integration` | exit 0 | P0 || ✅ in `make test-integration`: `a_cordoned_runner_waits_and_resumes_on_uncordon` passed |
+| R9 | The live rerun passes on the unmodified fork (§5) | manual: M258_002 Dimension 5.7 record | task ends done on runner B | P1 || MOVED post-deploy (owner-approved, Discovery): runs after #881 deploys, recorded in M258_002 Dimension 5.7 |
+| S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 | P0 || ✅ `make lint-all` exit 0; `make test-unit` and `make test-integration` as R1/R2; `make check-version` "all versions match 0.90.0" |
+| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 || ✅ `gitleaks detect --redact --no-banner --log-opts=origin/main..HEAD`: no leaks found; the full-history scan reports 13 that `origin/main` already holds |
 
 ## Dead Code Sweep
 
@@ -305,4 +305,6 @@ N/A: no product or operator signal changes; the existing durable-task refusal an
 - **Dimension 4.3 evidence** — `gh api orgs/agentsfleet/installations` on Nov 30, 2026 at 22:56 IST (17:26 UTC), installation 147781368 of `agentsfleet-dev`: events `check_run`, `deployment_status`, `pull_request`, `workflow_run`; permissions `actions: read`, `checks: read`, `contents: write`, `deployments: read`, `metadata: read`, `pull_requests: write`, `workflows: write`. Indy saved the App and accepted it on the installation.
 - **Model reviews** — Greptile on #881: 4 findings (3 P2, 1 P1), all valid and fixed: per-workflow latest attempt hid separate runs (removed with the check gate); the removal searches matched this spec; `recheck` missed other apps' check runs; §7's `stop_running` could not resume. The EGM review runs before this leaves `pending/`.
 - **Open blockers** — none.
-- **Deferrals and transfers** — none.
+- **Deferrals and transfers** — R9, the M258_002 Dimension 5.7 rerun, moves to after #881 deploys, because it runs against the deployed daemon.
+  > Owner (Indy, Nov 30, 2026): "Yes, defer R9 to post-deploy and merge (Recommended)" — context: answering whether R9 may be marked post-deploy and the spec closed before the merge.
+  > Owner (Indy, Nov 30, 2026): "so then merge and continue to verify the  M258_002 Dimension 5.7 rerun on the linkwarden fork" — context: R9 runs after the merge.
