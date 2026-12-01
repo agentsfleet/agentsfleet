@@ -551,9 +551,10 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .sign-in-code { display: block; margin: var(--s5) 0; font-size: 27px; letter-spacing: .14em; color: var(--text); }
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .terminal-preview .terminal-output { display: block; overflow: auto; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); line-height: 1.7; min-height: 8.5em; }
-.terminal-output .command-line, .terminal-output .table-rule { color: var(--secondary); }
+.terminal-output :is(.command-line, .table-rule, .terminal-meta, .terminal-id) { color: var(--secondary); }
+.terminal-output strong { color: var(--text); font-weight: 700; }
 .terminal-preview .online { color: var(--success); }
-.terminal-preview .active { color: var(--warning); }
+.terminal-preview .attention { color: var(--warning); }
 .terminal-preview .offline { color: var(--error); }
 .runner-wait { display: inline-flex; align-items: center; gap: var(--s3); padding-top: var(--s2); }
 @media (prefers-reduced-motion: no-preference) {
@@ -571,11 +572,16 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-braille { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .terminal-braille { display: inline-grid; width: 1.25em; height: 1.25em; flex: none; place-items: center; color: var(--accent); line-height: 1; }
-  .terminal-braille::before { content: "⣉"; animation: terminal-dots 1.08s step-end infinite; }
+  .terminal-braille::before { content: "⣉"; animation: terminal-dots 1.6s step-end infinite; }
 }
 @keyframes terminal-dots {
-  25%, 75% { content: "⠶"; }
+  12.5% { content: "⢕"; }
+  25% { content: "⠶"; }
+  37.5% { content: "⠔"; }
   50% { content: "⠒"; }
+  62.5% { content: "⠢"; }
+  75% { content: "⠤"; }
+  87.5% { content: "⡪"; }
 }
 @media (max-width: 680px) {
   .expanded .rail .credit-link { display: none; }
@@ -2109,19 +2115,25 @@ function retryHealthCheck() {
 
 function terminalView() {
   return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<div class="terminal-controls"><button class="secondary" data-action="replay-runner-list">Replay a slow request</button><button class="secondary" data-action="replay-runner-proposal">Replay proposed spinner</button></div>')}
-    <pre class="terminal-output" tabindex="0" aria-label="Sample command output"><span class="command-line">$ agentsfleet platform runners list</span>
-<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span class="runner-wait" id="runner-proposal-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet loading mark"></span><span>Fetching runners…</span></span><span id="runner-list-output">ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE
+    <pre class="terminal-output" tabindex="0" aria-label="Sample command output"><span class="command-line">$ <strong>agentsfleet platform runners list</strong></span>
+<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span class="runner-wait" id="runner-proposal-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet loading mark"></span><span>Fetching runners…</span></span><span id="runner-list-output">
+<strong>Runners</strong>  <em class="terminal-meta">2 shown · <span class="attention">1 offline</span></em>
+
+<strong>ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE</strong>
 <span class="table-rule">────────────────────────────────────  ───────────────────  ────────  ──────  ──────────  ───────────  ───────────</span>
-018dc937-0220-7c01-8f02-ff0000000001  example-runner       Platform  <span class="active">active</span>  <span class="online">online</span>      None         firecracker
-018dc937-0220-7c01-8f02-ff0000000002  example-runner-west  Platform  <span class="active">active</span>  <span class="offline">offline</span>     None         firecracker</span></pre>
+<span class="terminal-id">018dc937-0220-7c01-8f02-ff0000000001</span>  <strong>example-runner</strong>       Platform  <span>active</span>  <span class="online">online</span>      None         firecracker
+<span class="terminal-id">018dc937-0220-7c01-8f02-ff0000000002</span>  <strong>example-runner-west</strong>  Platform  <span>active</span>  <span class="offline">offline</span>     None         firecracker
+
+<strong>Inspect the offline runner</strong>
+<span class="terminal-meta">agentsfleet platform runners show 018dc937-0220-7c01-8f02-ff0000000002</span></span></pre>
     <section class="terminal-signoff" aria-labelledby="terminal-signoff-title">
       <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Awaiting sign-off from Indy</p></div></div>
       <div class="table-wrap"><table>
         <thead><tr><th scope="col">Change</th><th scope="col">Proposal</th></tr></thead>
         <tbody>
           <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
-          <tr><th scope="row">Progress</th><td>Bring mint Braille dots toward the center of one fixed square, like the app’s loading mark. Keep a readable action such as <strong>Fetching runners…</strong> in all modes.</td></tr>
-          <tr><th scope="row">Theme</th><td>Use neutral headings and name each state. <span class="online">Online</span> is green, <span class="active">Needs attention</span> is amber, and <span class="offline">Offline</span> is red.</td></tr>
+          <tr><th scope="row">Progress</th><td>Animate the mint Braille dots inside one fixed square. Keep a plain status such as <strong>Fetching runners…</strong> available for reduced motion and CI logs.</td></tr>
+          <tr><th scope="row">Theme</th><td>Bold headings and runner names. Dim IDs and rules. Use italics for the result count. <span class="online">Online</span> is green, <span class="attention">needs attention</span> is amber, and <span class="offline">offline</span> is red.</td></tr>
           <tr><th scope="row">Shared output</th><td>Reuse the output service and palette. Use the runtime’s terminal-width measurement for tables, with one record per block on narrow screens.</td></tr>
           <tr><th scope="row">Agent use</th><td>Print the result and next cursor as JSON when requested. Send progress to stderr and preserve structured errors and exit codes.</td></tr>
         </tbody>
@@ -2140,7 +2152,7 @@ function replayRunnerList(proposed=false) {
       progress.hidden=true;
       $('#runner-list-output').hidden=false;
       controls.forEach(control=>control.disabled=false);
-    },1050);
+    },proposed ? 2160 : 1050);
   },400);
 }
 $('#action-notice').addEventListener('mouseenter',pauseActionNotice);

@@ -320,7 +320,8 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(page.locator("#runner-list-output")).toBeVisible();
   await expect(page.getByRole("status").filter({hasText: "Waiting for agentsfleet"})).toBeHidden();
   const color = (state: string) => page.locator(`#runner-list-output .${state}`).first().evaluate(node => getComputedStyle(node).color);
-  expect(new Set(await Promise.all(["active", "online", "offline"].map(color))).size).toBe(3);
+  expect(new Set(await Promise.all(["attention", "online", "offline"].map(color))).size).toBe(3);
+  await expect(page.locator("#runner-list-output").getByText("Inspect the offline runner")).toBeVisible();
   const signoff = page.getByRole("region", {name: "CLI changes for sign-off"});
   await expect(signoff.getByText("Awaiting sign-off from Indy")).toBeVisible();
   await expect(signoff.getByText("fleet logs <fleet_id>")).toBeVisible();
@@ -333,9 +334,9 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(mark).toBeVisible();
   const square = await mark.boundingBox();
   expect(square?.width).toBe(square?.height);
-  expect(await mark.evaluate(node => getComputedStyle(node, "::before").content)).toMatch(/^"[⣉⠶⠒]"$/u);
+  expect(await mark.evaluate(node => getComputedStyle(node, "::before").content)).toMatch(/^"[⣉⢕⠶⠔⠒⠢⠤⡪]"$/u);
   await expect(page.locator("#runner-list-output")).toBeHidden();
-  await page.clock.fastForward(1_050);
+  await page.clock.fastForward(2_160);
   await expect(proposal).toBeHidden();
   await expect(page.locator("#runner-list-output")).toBeVisible();
 });
