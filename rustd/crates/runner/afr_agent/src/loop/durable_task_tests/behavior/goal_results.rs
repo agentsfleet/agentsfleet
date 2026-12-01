@@ -1,6 +1,6 @@
 //! Which goal results authorize a task report: held statements complete the
-//! task whatever the next action says, an untrusted record reports nothing,
-//! and a next action the check is unsure of blocks the task with a question.
+//! task whatever the next action says, and an untrusted record or a next
+//! action below its threshold reports nothing.
 
 use super::*;
 
@@ -12,8 +12,9 @@ fn recorded(evaluation: &mut DecisionEvaluation) -> &mut DecisionRecorded {
         .expect("the fixture's evaluation is recorded")
 }
 
-/// Results that authorize no report: a record nobody may trust, or an answer
-/// without a next-action choice, even with every statement held.
+/// Results that authorize no report. A statement below the bar leaves the next
+/// action to decide, so those cases test its thresholds; a record nobody may
+/// trust authorizes nothing, even with every statement held.
 fn refused_goals() -> Vec<DecisionEvaluation> {
     let mut stale = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut stale).disposition = DecisionRecordDisposition::Stale;
@@ -21,20 +22,6 @@ fn refused_goals() -> Vec<DecisionEvaluation> {
     unknown.recorded = None;
     let mut refused = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut refused).result.result = DecisionOutcome::Refused;
-    let mut unchosen = evaluation("WAIT", Some(1.0), 0.0);
-    recorded(&mut unchosen).result.result = DecisionOutcome::Answered {
-        answers: BTreeMap::from([
-            ("next_action".to_owned(), DecisionAnswer::Noul { noul: 1.0 }),
-            ("verified".to_owned(), DecisionAnswer::Noul { noul: 0.0 }),
-        ]),
-    };
-    vec![stale, unknown, refused, unchosen]
-}
-
-/// Results whose statement falls short while the next action is unsure: below
-/// its confidence or probability bar, without a confidence, `DONE` despite the
-/// statement, or an action the task has no rule for.
-fn unsure_goals() -> Vec<DecisionEvaluation> {
     let mut improbable = evaluation("WAIT", Some(1.0), 0.0);
     recorded(&mut improbable).result.result = DecisionOutcome::Answered {
         answers: BTreeMap::from([
@@ -53,41 +40,25 @@ fn unsure_goals() -> Vec<DecisionEvaluation> {
             ("verified".to_owned(), DecisionAnswer::Noul { noul: 0.0 }),
         ]),
     };
+    let mut unchosen = evaluation("WAIT", Some(1.0), 0.0);
+    recorded(&mut unchosen).result.result = DecisionOutcome::Answered {
+        answers: BTreeMap::from([
+            ("next_action".to_owned(), DecisionAnswer::Noul { noul: 1.0 }),
+            ("verified".to_owned(), DecisionAnswer::Noul { noul: 0.0 }),
+        ]),
+    };
     vec![
         evaluation("WAIT", None, 0.0),
         evaluation("WAIT", Some(0.89), 0.0),
         evaluation("ESCALATE", Some(1.0), 0.0),
-        // DONE is not completion once a statement falls below the bar.
+        unchosen,
+        // DONE settles nothing once a statement falls below the bar.
         evaluation("DONE", Some(1.0), 0.89),
+        stale,
+        unknown,
+        refused,
         improbable,
     ]
-}
-
-#[tokio::test]
-async fn an_unsure_next_action_blocks_the_task_and_asks_the_person() -> crate::Result<()> {
-    for (case, result) in unsure_goals().into_iter().enumerate() {
-        let script = Script::new([vec![say("Ran the test."), ended(false)]]);
-        let engine = super::super::super::tests::engine(vec![], &script);
-        let this_run = assigned_run(&[], 16_384);
-        let native = goals([result]);
-        let prepared = PreparedDurableTask {
-            execution_deadline: native.inputs.execution_deadline,
-            inputs: native.inputs.clone(),
-        };
-        let output = run(&engine, &this_run, &native, &prepared).await?;
-        let report = output.task.ok_or_else(crate::decision::unavailable)?;
-        assert_eq!(
-            report.disposition,
-            DurableTaskDisposition::Blocked,
-            "case {case}"
-        );
-        assert!(
-            output.result.content.contains("Reply with how to proceed"),
-            "{}",
-            output.result.content
-        );
-    }
-    Ok(())
 }
 
 #[tokio::test]

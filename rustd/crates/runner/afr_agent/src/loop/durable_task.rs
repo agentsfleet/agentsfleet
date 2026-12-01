@@ -97,9 +97,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     }
 }
 
-/// What a task blocked for want of a confident next step tells the person.
-const PAUSED: &str = "The task paused because I couldn't confirm its next step. Reply with how to proceed, for example \"continue\", and it resumes.";
-
 impl Harness<'_, '_> {
     pub(super) async fn assess_durable_task(&mut self, answer: &str) -> Option<Ending> {
         self.task.as_ref()?;
@@ -128,17 +125,11 @@ impl Harness<'_, '_> {
             DurableTaskDisposition::Continue if self.durable_task_yield_due() =>
                 Some(Ending::Answered("The task remains in progress. Its state will be saved before the next execution slice.".to_owned())),
             DurableTaskDisposition::Continue => None,
-            // A blocked task always tells the person how to resume it, after
-            // whatever the model said.
-            DurableTaskDisposition::Blocked => Some(Ending::Answered(if answer.trim().is_empty() {
-                PAUSED.to_owned()
-            } else {
-                format!("{answer}\n\n{PAUSED}")
-            })),
-            DurableTaskDisposition::Complete | DurableTaskDisposition::Waiting =>
+            DurableTaskDisposition::Complete | DurableTaskDisposition::Waiting | DurableTaskDisposition::Blocked =>
                 Some(Ending::Answered(if answer.trim().is_empty() { match disposition {
                     DurableTaskDisposition::Complete => "The action group finished and the goal assessment requested completion. Native publication and validation checks will confirm the final task status.",
-                    _ => "The action group finished. The task is waiting for its recorded dependency to complete.",
+                    DurableTaskDisposition::Waiting => "The action group finished. The task is waiting for its recorded dependency to complete.",
+                    DurableTaskDisposition::Blocked | DurableTaskDisposition::Continue => "The task is blocked; its current progress will be saved.",
                 }.to_owned() } else { answer.to_owned() })),
         }
     }

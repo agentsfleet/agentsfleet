@@ -61,7 +61,7 @@ pub(crate) async fn apply(
             Some("completion_unverified"),
         )
         .await?;
-        return Ok(Some(NO_REPORT));
+        return Ok(Some(UNVERIFIED));
     };
     if !current.within_limits {
         transition(
@@ -81,7 +81,7 @@ pub(crate) async fn apply(
             Some("goal_evidence_changed"),
         )
         .await?;
-        return Ok(Some(CHANGED));
+        return Ok(Some(UNVERIFIED));
     }
     if !current.can_resume
         && matches!(
@@ -111,7 +111,7 @@ pub(crate) async fn apply(
             Some("recovery_or_completion_unverified"),
         )
         .await?;
-        return Ok(Some(UNPREPARED));
+        return Ok(Some(UNVERIFIED));
     };
     if state == DurableTaskState::Ready
         && let Some(turn) = settlement.turn
@@ -269,15 +269,8 @@ async fn transition(
 
 const STALE: &str =
     "This task changed while the run was finishing. Its current state is preserved.";
-// Each blocked notice says what happened and how to resume: a reply to the
-// task is its `task_input`, which wakes a blocked task.
-const NO_REPORT: &str = "The task's run ended before its progress could be checked, so the task is paused. Reply to retry.";
-const CHANGED: &str =
-    "The task changed while its progress was being checked, so the task is paused. Reply to retry.";
-const UNPREPARED: &str =
-    "The task's next step could not be prepared, so the task is paused. Reply to retry.";
-const UNQUEUED: &str =
-    "The task's next run could not be queued, so the task is paused. Reply to retry.";
+const UNVERIFIED: &str =
+    "Work is blocked because its completion or recovery evidence could not be verified.";
 
 const LIMIT: &str = "Work stopped at the task limit. No further execution was admitted.";
 
@@ -306,7 +299,7 @@ async fn continue_ready(
                 Some("continuation_unavailable"),
             )
             .await?;
-            return Ok(Some(UNQUEUED));
+            return Ok(Some(UNVERIFIED));
         }
         Err(fault) => return Err(fault.into()),
     };
