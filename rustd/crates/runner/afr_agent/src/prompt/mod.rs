@@ -38,6 +38,7 @@ const DURABLE_TASKS: &str = "## Durable tasks";
 const DEFAULT_BRANCH: &str = "its default branch";
 /// What separates two blocks of the system prompt.
 const BLOCK_BREAK: &str = "\n\n";
+const ENVIRONMENT: &str = "## Environment";
 
 /// The text every run's system prompt opens with, the fleet's name filled in.
 fn fixed(name: &str) -> String {
@@ -121,6 +122,18 @@ impl Prompt {
     }
 }
 
+pub(crate) fn with_browser_line(instructions: &str, available: bool) -> String {
+    let line = if available {
+        "Browser tools are available for this turn."
+    } else {
+        "No browser is available for this turn."
+    };
+    instructions.split_once(ENVIRONMENT).map_or_else(
+        || format!("{instructions}\n\n{ENVIRONMENT}\n{line}"),
+        |(prefix, rest)| format!("{prefix}{ENVIRONMENT}\n{line}{rest}"),
+    )
+}
+
 fn environment(egress: HttpEgress, sandbox: bool, image_input: bool) -> String {
     let network = match egress {
         HttpEgress::Public => "Network policy allows public web search.",
@@ -128,7 +141,7 @@ fn environment(egress: HttpEgress, sandbox: bool, image_input: bool) -> String {
             "Web search is off. A person can enable it with Allow all in Network."
         }
     };
-    let mut block = format!("## Environment\n{network}");
+    let mut block = format!("{ENVIRONMENT}\n{network}");
     if sandbox {
         block.push_str("\nThe working directory is ");
         block.push_str(af_guest_wire::WORKSPACE_ROOT);
@@ -263,9 +276,7 @@ struct Tasks<'p>(&'p [DurableTaskInputCandidate]);
 impl<'p> Tasks<'p> {
     /// The block for `run`; `None` when it is not offered the task tools.
     fn of(run: &'p RunPayload<'_>) -> Option<Self> {
-        crate::offer::names(run)
-            .into_iter()
-            .any(is_task_tool)
+        (run.decision.is_some() && run.policy.tools.iter().any(|name| is_task_tool(name)))
             .then_some(Self(&run.unfinished_tasks))
     }
 }

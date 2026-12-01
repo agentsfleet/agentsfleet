@@ -131,7 +131,7 @@ async fn test_code_running_definition_roundtrip() {
 fn assert_code_results(asked: &[Asked]) {
     let mut offered = asked[0].tools.clone();
     offered.sort_unstable();
-    assert_eq!(offered, offered_catalog());
+    assert_eq!(offered, offered_catalog(false));
     let checked_out = format!("{REPOSITORY} is checked out at ./greeter on its default branch");
     assert!(
         asked[0].instructions.contains(&checked_out),

@@ -98,7 +98,8 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
     let network = join(namespace, &kept.plan.reach, owner, &mut parts.scope)?;
     let granted = kept.granted.limits();
     let entry = guest_entry(granted, config.tuning.sizes).arguments();
-    let names = names(&kept.plan.reach);
+    let browser = super::toolbox_browser::installed(config.toolbox.root());
+    let names = names(&kept.plan.reach, browser);
     let boot = Boot {
         granted: &kept.granted,
         entry: &entry,
@@ -170,11 +171,12 @@ fn join(
 }
 
 /// The names drive's text for `reach`: its hosts file, a NUL, and the
-/// resolver-less resolver file. A public plan keeps the toolbox's own.
-fn names(reach: &Reach) -> Option<String> {
+/// resolver-less resolver file. A browser-capable public guest starts with
+/// a hosts mount the supervisor can replace after admitting a name.
+fn names(reach: &Reach, browser: bool) -> Option<String> {
     let hosts = match reach {
-        Reach::Public => return None,
-        Reach::Isolated => Allowlist::new(Vec::new()).ok()?.hosts_file(),
+        Reach::Public if !browser => return None,
+        Reach::Public | Reach::Isolated => Allowlist::default().hosts_file(),
         Reach::Allowed(allowlist) => allowlist.hosts_file(),
     };
     Some(format!("{hosts}\0{RESOLV_CONF}"))

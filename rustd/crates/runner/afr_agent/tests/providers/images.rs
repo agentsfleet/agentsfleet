@@ -9,12 +9,13 @@ use af_wire::tool_trace::ToolCallStatus;
 use afr_agent::Loop;
 use afr_agent::ResultOutcome;
 use afr_tools::Catalog;
-use afr_tools::catalog::IMAGE;
+use afr_tools::catalog::{BROWSER, BROWSER_OPEN, IMAGE, SCREENSHOT};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
 use serde_json::json;
 
 use super::support::wires::Wire;
-use super::support::{Fake, engine_hosting, payload, run_with};
+use super::support::{Fake, engine_hosting, payload, run_with, run_with_browser};
 use super::{ANSWER, CALL_ID};
 
 /// The screenshot the image suite's workspace holds, forty kibibytes of PNG.
@@ -103,6 +104,79 @@ async fn test_image_attaches_to_next_turn() {
             "{wire:?}: the first request carried none"
         );
     }
+}
+
+#[derive(Debug)]
+struct PageBrowser;
+
+impl Browser for PageBrowser {
+    fn open<'a>(&'a self, url: &'a str) -> BrowserFuture<'a, Snapshot> {
+        Box::pin(async move { Ok(page_snapshot(url)) })
+    }
+
+    fn act(&self, _action: Action) -> BrowserFuture<'_, Snapshot> {
+        Box::pin(async { Ok(page_snapshot("https://example.org/")) })
+    }
+
+    fn screenshot(&self) -> BrowserFuture<'_, bytes::Bytes> {
+        Box::pin(async { Ok(real_image(image::ImageFormat::Png, 0).into()) })
+    }
+}
+
+fn page_snapshot(url: &str) -> Snapshot {
+    Snapshot {
+        text: "Example Domains\nlink Documentation [e1]".into(),
+        source: guffbolt::Source {
+            url: url.into(),
+            title: Some("Example Domains".into()),
+        },
+    }
+}
+
+#[tokio::test]
+async fn no_offered_tool_refuses_every_call() {
+    let (_scratch, client) = workspace_with_shot().await;
+    let wire = Wire::Messages;
+    let mut fake = Fake::serve(vec![
+        wire.call(
+            "open",
+            BROWSER_OPEN.name(),
+            &json!({"url":"https://example.org/"}),
+        ),
+        wire.call("read", BROWSER.name(), &json!({"action":"read"})),
+        wire.call("capture", SCREENSHOT.name(), &json!({})),
+        wire.answer(ANSWER),
+    ])
+    .await;
+    let names = [BROWSER_OPEN.name(), BROWSER.name(), SCREENSHOT.name()];
+    let assigned = payload(
+        &wire.provider(),
+        &names,
+        "read the page and take a screenshot",
+    );
+    let (output, _frames) =
+        run_with_browser(&hosting(&fake), &assigned, Some(&client), &PageBrowser).await;
+
+    assert!(matches!(output.result.outcome, ResultOutcome::Completed(_)));
+    let trace = output.trace.unwrap();
+    let completed: Vec<_> = trace
+        .calls
+        .iter()
+        .map(|call| (call.name.as_ref(), call.status))
+        .collect();
+    assert_eq!(
+        completed,
+        names.map(|name| (name, ToolCallStatus::Succeeded))
+    );
+    assert!(
+        trace.calls[2]
+            .output_head
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with("Attached a screenshot")
+    );
+    let seen = fake.seen();
+    assert_eq!(wire.images(&seen[3].body), ["image/png"]);
 }
 
 /// The runner withholds image tools from text-only models.

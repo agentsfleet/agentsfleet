@@ -100,6 +100,47 @@ fn signed_redirects_and_titles_are_absent_from_every_disclosure() {
 }
 
 #[test]
+fn a_browser_click_keeps_its_committed_source_in_live_and_saved_history() {
+    let frames = Frames::default();
+    let sink = frames.sink();
+    let scrub = scrub();
+    let ledger = Ledger::new(RUN_ID, TURN, &sink, &scrub);
+    let call = Call {
+        name: "browser".into(),
+        arguments: json!({"action":"click", "target":"e1"}),
+        ..planned()
+    };
+    let committed = "https://docs.test/next";
+    let protected = "https://support.test/private-path?signature=private-token";
+    for (url, title) in [(committed, "Next page"), (protected, "Protected")] {
+        let output =
+            ToolOutput::succeeded(format!("Read {url}")).with_sources(vec![source(url, title)]);
+        ran(&ledger, &call, Some(output));
+    }
+
+    let (trace, records) = ledger.finish();
+    let sources = &trace.calls[0].sources;
+    assert_eq!(
+        json!(sources),
+        json!([{"url":committed,"title":"Next page"}])
+    );
+    assert_eq!(*sources, records[0].sources);
+    assert_eq!(
+        json!(trace.calls[1].sources),
+        json!([{"url":"https://support.test"}])
+    );
+    let live = frames.taken();
+    assert!(live.iter().any(
+        |frame| matches!(frame, ActivityFrame::ToolCallCompleted(body) if &body.sources == sources)
+    ));
+    assert!(
+        !json!([trace, records, live])
+            .to_string()
+            .contains("private")
+    );
+}
+
+#[test]
 fn a_fetch_without_room_for_its_request_cannot_publish_an_uncorroborated_source() {
     let frames = Frames::default();
     let sink = frames.sink();

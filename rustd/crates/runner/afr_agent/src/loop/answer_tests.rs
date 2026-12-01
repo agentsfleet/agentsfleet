@@ -154,6 +154,7 @@ async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_resul
 
     engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: Some(&recovered),

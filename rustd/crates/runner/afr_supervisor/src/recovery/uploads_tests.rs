@@ -11,7 +11,8 @@ use std::fs::{self, File};
 use std::sync::Arc;
 
 use af_wire::durable_task::{
-    CheckpointCipher, CheckpointObject, CheckpointObjectStatus, CheckpointPlaintext,
+    CHECKPOINT_BATCH, CheckpointCipher, CheckpointObject, CheckpointObjectStatus,
+    CheckpointPlaintext,
 };
 use futures_util::StreamExt as _;
 use futures_util::stream::{self, BoxStream};
@@ -116,6 +117,28 @@ async fn chunks_past_one_batch_of_stored_bytes_go_in_the_next() {
 
     assert_eq!(daemon.batches, [4, 1], "four fill a batch; the fifth waits");
     assert_eq!(published.uploaded.len(), 5);
+}
+
+#[tokio::test]
+async fn small_chunks_past_the_daemons_count_go_in_the_next_batch() {
+    let root = tempfile::tempdir().unwrap();
+    // Three hundred one-line files, each its own chunk and far under one
+    // batch of stored bytes: only the count bounds them.
+    for index in 0..300_u16 {
+        fs::write(root.path().join(format!("file-{index}")), index.to_string()).unwrap();
+    }
+    let catalog = catalog_of(root.path());
+    let tree = Tree::new(root.path().to_owned(), CancellationToken::new());
+    let mut daemon = Empty::default();
+
+    let published = publish(&mut daemon, &catalog, Some(&tree)).await.unwrap();
+
+    assert_eq!(
+        daemon.batches,
+        [CHECKPOINT_BATCH, 300 - CHECKPOINT_BATCH],
+        "a batch never carries more chunks than the daemon accepts in one upload"
+    );
+    assert_eq!(published.uploaded.len(), 300);
 }
 
 #[tokio::test]

@@ -2,6 +2,8 @@ import { readFleetHandoff } from "@/lib/chat-address";
 import type { AssistantState } from "@assistant-ui/react";
 import { ACTOR, baseActorOf, turnLinkFrom, turnReferenceFrom, parsePayload, senderLabelFor, SENDER, steerMessageFrom } from "@/lib/turns/turn-summary";
 import { ACTIVITY_KIND, FLEET_ACTIVITY, readFleetActivity } from "@/lib/turns/fleet-activity";
+import { SAVE_ACTIVITY } from "@/lib/turns/save-activity";
+import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { turnOutcome, messageOutcome } from "../../activity/messages/fleetFailureCopy";
 import { hasOwnContent, readActor, readCustomStatus, readGroupMembers, readRenderKind, readRequestJson, readText, type RecordedActivity } from "../../activity/messages/fleetMessageReaders";
@@ -21,6 +23,8 @@ export function fleetChatElements(message: MessageState): readonly FleetChatElem
     return [{kind: CHAT_ELEMENT.GROUP, data: {members: [recordedActivityElement(first), ...rest.map(recordedActivityElement)]}}];
   }
   const status = readCustomStatus(message);
+  const saveNotice = saveNoticeElement(message, status);
+  if (saveNotice) return [saveNotice];
   switch (message.role) {
     case "system": return [activityElement({
       turnId: message.id, actor: readActor(message), status, createdAt: message.createdAt,
@@ -30,6 +34,14 @@ export function fleetChatElements(message: MessageState): readonly FleetChatElem
     case "assistant": return [{kind: CHAT_ELEMENT.REPLY, data: {message, status}}];
     case "user": return operatorElements(message, status);
   }
+}
+
+function saveNoticeElement(message: MessageState, status: string): FleetChatElement<"save-notice"> | null {
+  const resumed = message.metadata.custom[SAVE_NOTICE_RESUMED_META];
+  const payload = readRequestJson(message);
+  if (status !== FLEET_ACTIVITY.status || typeof resumed !== "boolean" || !payload) return null;
+  const refusal = readFleetActivity(payload);
+  return refusal?.kind === SAVE_ACTIVITY.refused ? {kind: CHAT_ELEMENT.SAVE_NOTICE, data: {refusal, resumed}} : null;
 }
 
 function defaultElement(message: MessageState, notice: string | null): FleetChatElement<"default-activity"> {

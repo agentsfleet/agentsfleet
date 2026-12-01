@@ -16,7 +16,14 @@ let state: string;
 beforeEach(() => {state = mkdtempSync(join(tmpdir(), "agentsfleet-pet-"));});
 afterEach(() => rmSync(state, {recursive: true, force: true}));
 
-function harness(args: readonly string[], {tty = false, interactive = false, term = "xterm-256color", columns = 80, noColor = ""} = {}) {
+const DEVICE_QUERY = "\x1b[c";
+const DEVICE_ATTRIBUTES = "\x1b[?65;1;9c";
+const GRAPHICS_OK = "\x1b_Gi=31;OK\x1b\\";
+
+function harness(args: readonly string[], {
+  tty = false, interactive = false, term = "xterm-256color", columns = 80, noColor = "",
+  reply = DEVICE_ATTRIBUTES,
+} = {}) {
   let stdout = "";
   let stderr = "";
   let requests = 0;
@@ -24,7 +31,11 @@ function harness(args: readonly string[], {tty = false, interactive = false, ter
   const fetchImpl = async () => {requests += 1; throw new Error("Orbit must stay local");};
   fetchImpl.preconnect = () => undefined;
   const input = Object.assign(new PassThrough(), {isTTY: interactive, isRaw: false, setRawMode: (mode: boolean) => raw.push(mode)});
-  const screen = {isTTY: tty, columns, rows: 24, write: (text: string) => {stdout += text; return true;}};
+  const screen = {isTTY: tty, columns, rows: 24, write: (text: string) => {
+    stdout += text;
+    if (text.endsWith(DEVICE_QUERY)) input.write(reply);
+    return true;
+  }};
   const code = runCli(args, {
     env: {AGENTSFLEET_STATE_DIR: state, TERM: term, NO_COLOR: noColor},
     stdin: input,
@@ -87,7 +98,7 @@ test("plays, scores, restarts and restores the terminal on Q", async () => {
 });
 
 test("keeps the game readable in a terminal with color disabled", async () => {
-  const game = harness(["pet"], {tty: true, interactive: true, term: "xterm-kitty", noColor: "1"});
+  const game = harness(["pet"], {tty: true, interactive: true, noColor: "1"});
   await appeared(game.read, "Orbit  Score 00000 Best 00000");
   game.input.write("q");
   const result = await game.result();
@@ -96,14 +107,14 @@ test("keeps the game readable in a terminal with color disabled", async () => {
   expect(result.stdout).not.toContain("\x1b_G");
 });
 
-test("draws and removes a pixel court in Kitty", async () => {
-  const game = harness(["pet"], {tty: true, interactive: true, term: "xterm-kitty"});
+test("draws and removes a pixel court after a graphics acknowledgement", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, reply: GRAPHICS_OK + DEVICE_ATTRIBUTES});
   try {
     await appeared(game.read, "\x1b_Ga=T");
     const match = /\x1b_Ga=T,i=(\d+),f=24,[^;]+;([^\x1b]+)\x1b\\/u.exec(game.read());
     const id = match?.[1];
     const pixels = match?.[2];
-    if (!id || !pixels) throw new Error("Kitty frame was not transmitted");
+    if (!id || !pixels) throw new Error("Pixel frame was not transmitted");
     expect(inflateSync(Buffer.from(pixels, "base64"))).toHaveLength(ORBIT_PIXEL_WIDTH * ORBIT_PIXEL_HEIGHT * 3);
     game.input.write(" ");
     await appeared(game.read, "Rally x1");
@@ -114,6 +125,26 @@ test("draws and removes a pixel court in Kitty", async () => {
     game.input.write("q");
     await game.result();
   }
+});
+
+test("quits while the device attributes reply is pending", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, reply: ""});
+  await appeared(game.read, DEVICE_QUERY);
+  game.input.write("q");
+  expect(await game.result()).toMatchObject({code: 0, requests: 0, stderr: ""});
+  expect(game.read()).not.toContain("Space serve");
+  expect(game.raw).toEqual([true, false]);
+});
+
+test("plays the text court when raw mode is refused", async () => {
+  const input = Object.assign(new PassThrough(), {isTTY: true, setRawMode: () => {throw new Error("Raw mode refused");}});
+  let text = "";
+  const screen = {isTTY: true, columns: 80, rows: 24, write: (chunk: string) => {text += chunk;}};
+  const result = playOrbit(input, screen, new AbortController().signal, {env: {TERM: "xterm-256color"}});
+  await appeared(() => text, "Space serve");
+  input.write("q\n");
+  expect(await result).toBe("quit");
+  expect(text).not.toContain(DEVICE_QUERY);
 });
 
 test("starts muted and plays a star effect after sound is enabled", async () => {

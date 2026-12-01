@@ -36,9 +36,8 @@ export function recoverGap(entry: LiveEntry, fleetId: string): void {
     stillCurrent: entry.isCurrent,
     onComplete: () => recoverRunningReplies(entry, fleetId, entry.apply, entry.isCurrent),
     onPage: (rows) => {
-      // A held turn the page settles lands its live frames first, as if never
-      // held: the durable row then settles it and keeps the tools and text
-      // they carried, which the list itself never has.
+      // A held turn the page settles lands its live frames first. The durable
+      // row then settles it with the saved reply and trace.
       landFrames(entry, fleetId, entry.held.releaseTurns(new Set(rows.map((row) => row.turn_id))));
       setTurns(entry, (prev) => mergeBackfill(prev, rows));
       watchRunningRows(entry, rows);

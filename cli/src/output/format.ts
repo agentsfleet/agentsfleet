@@ -73,8 +73,8 @@ const AGE_COLUMN_IS_APPENDED =
   "the age column is appended by entityColumns — a domain column cannot claim it";
 
 /**
- * One table shape: the thing's identifier, then its name, then what it is,
- * then how old it is.
+ * A record's name, identifier, domain fields and age. Terminal displays
+ * lead with the name and domain fields when the record has a name.
  *
  * The groups are separate fields rather than one array because that is what
  * removes the choice: a caller has no position to place, so thirteen tables
@@ -120,6 +120,7 @@ export interface TableColumn {
   readonly label: string;
   readonly align?: typeof ALIGN_LEFT | typeof ALIGN_RIGHT;
   readonly tones?: ValueTones;
+  readonly emphasis?: "bold" | "subtle" | "italic";
 }
 
 export type ValueTones = Readonly<Record<string, Token>>;
@@ -127,7 +128,6 @@ export type FieldTones = Readonly<Record<string, ValueTones>>;
 
 /** Shared by table and detail status fields. Unmapped states use normal text. */
 export const STATUS_TONES = {
-  active: "evidence",
   online: "success",
   offline: "error",
   connected: "success",
@@ -158,8 +158,9 @@ function isAllNumeric(values: ReadonlyArray<unknown>): boolean {
 // Section titles render in bold default text — they're chrome, not
 // live signals. Pulse is reserved for the version dot and live-glyph dots.
 export function formatSection(title: string, opts?: FormatOpts): string {
-  const head = palette.bold(title, opts);
-  const rule = palette.subtle(HORIZONTAL_RULE.repeat(title.length), opts);
+  const label = safeCell(title);
+  const head = palette.bold(label, opts);
+  const rule = palette.subtle(HORIZONTAL_RULE.repeat(Bun.stringWidth(label)), opts);
   return `\n${head}\n${rule}\n`;
 }
 
@@ -182,13 +183,17 @@ export function formatKeyValue(rows: KeyValueRows, opts?: FormatOpts, tones?: Fi
     ? (rows as ReadonlyArray<readonly [string, unknown]>)
     : Object.entries(rows as Record<string, unknown>);
   if (entries.length === 0) return "";
-  const width = Math.max(...entries.map(([k]) => safeCell(k).length), 0);
+  const width = Math.max(...entries.map(([k]) => Bun.stringWidth(safeCell(k))), 0);
   const sep = palette.subtle("  ·  ", opts);
   const lines = entries.map(([key, value]) => {
-    const label = palette.subtle(safeCell(key).padEnd(width), opts);
+    const label = palette.subtle(padCell(safeCell(key), width), opts);
     return `  ${label}${sep}${paintValue(safeCell(value), tones?.[key], opts)}`;
   });
   return `${lines.join(LITERAL)}\n`;
+}
+
+function padCell(value: string, width: number): string {
+  return value + " ".repeat(width - Bun.stringWidth(value));
 }
 
 function renderHeader(
@@ -197,7 +202,7 @@ function renderHeader(
   opts: FormatOpts | undefined,
 ): string {
   const cells = columns
-    .map((c, i) => c.label.padEnd(widths[i] ?? 0))
+    .map((c, i) => padCell(c.label, widths[i] ?? 0))
     .join(COLUMN_GAP);
   // Table headers are chrome, not currency — bold default, not pulse.
   return palette.bold(cells, opts);
@@ -221,8 +226,8 @@ function renderRow(
   return columns
     .map((c, i) => {
       const value = safeCell(row[c.key]);
-      const styled = paintValue(value, c.tones, opts);
-      const padding = " ".repeat((widths[i] ?? 0) - value.length);
+      const styled = paintValue(value, c.tones, opts, c.emphasis);
+      const padding = " ".repeat((widths[i] ?? 0) - Bun.stringWidth(value));
       return alignments[i] === ALIGN_RIGHT
         ? padding + styled
         : styled + padding;
@@ -257,11 +262,11 @@ function renderVertical(
   rows: ReadonlyArray<TableRow>,
   opts: FormatOpts | undefined,
 ): string {
-  const labelWidth = Math.max(...columns.map((c) => c.label.length));
+  const labelWidth = Math.max(...columns.map((c) => Bun.stringWidth(c.label)));
   const blocks = rows.map((row) => {
     const lines = columns.map((c) => {
-      const label = palette.subtle(c.label.padEnd(labelWidth), opts);
-      const value = paintValue(safeCell(row[c.key]), c.tones, opts);
+      const label = palette.subtle(padCell(c.label, labelWidth), opts);
+      const value = paintValue(safeCell(row[c.key]), c.tones, opts, c.emphasis);
       return `  ${label}  ${value}`;
     });
     return lines.join(LITERAL);
@@ -275,9 +280,8 @@ export function formatTable(
   opts?: FormatOpts,
 ): string {
   if (rows.length === 0) return `${palette.subtle("(none)", opts)}\n`;
-  const widths = columns.map((column) =>
-    Math.max(column.label.length, ...rows.map((row) => safeCell(row[column.key]).length)),
-  );
+  const widths = columns.map((column) => rows.reduce((width, row) =>
+    Math.max(width, Bun.stringWidth(safeCell(row[column.key]))), Bun.stringWidth(column.label)));
   const width = resolveWidth(opts);
   const tableWidth = widths.reduce((total, columnWidth) => total + columnWidth, 0)
     + Math.max(0, columns.length - 1) * COLUMN_GAP.length;
@@ -285,21 +289,22 @@ export function formatTable(
     ? renderVertical(columns, rows, opts)
     : renderHorizontal(columns, rows, widths, opts);
 }
-export function entityColumns(spec: EntityTableSpec): ReadonlyArray<TableColumn> {
+export function entityColumns(spec: EntityTableSpec, terminal = false): ReadonlyArray<TableColumn> {
   for (const column of spec.domain)
     if (column.key === AGE_KEY || column.label === AGE_LABEL)
       throw new Error(AGE_COLUMN_IS_APPENDED);
-  return [
-    ...(spec.id === undefined ? [] : [{...spec.id, label: "ID"}]),
-    ...(spec.name === undefined ? [] : [spec.name]),
-    ...spec.domain,
-    ...(spec.ageKey === null ? [] : [{ key: AGE_KEY, label: AGE_LABEL }]),
-  ];
+  const id: TableColumn[] = spec.id === undefined ? [] :
+    [{...spec.id, label: "ID", emphasis: spec.name === undefined ? "bold" : "subtle"}];
+  const name: TableColumn[] = spec.name === undefined ? [] : [{...spec.name, emphasis: "bold"}];
+  const fields = [...name, ...spec.domain];
+  const ordered = terminal && name.length > 0 ? [...fields, ...id] : [...id, ...fields];
+  return spec.ageKey === null ? ordered : [...ordered, {key: AGE_KEY, label: AGE_LABEL, emphasis: "italic"}];
 }
 
-function paintValue(value: string, tones: ValueTones | undefined, opts: FormatOpts | undefined): string {
+function paintValue(value: string, tones: ValueTones | undefined, opts: FormatOpts | undefined, emphasis?: TableColumn["emphasis"]): string {
   const tone = tones && Object.hasOwn(tones, value) ? tones[value] : undefined;
-  return tone ? palette[tone](value, opts) : value;
+  if (tone) return palette.bold(palette[tone](value, opts), opts);
+  return emphasis ? palette[emphasis](value, opts) : value;
 }
 
 /** [`formatTable`] over [`entityColumns`], with the age rendered per row. */
@@ -308,10 +313,11 @@ export function entityTable(
   rows: ReadonlyArray<TableRow>,
   opts?: FormatOpts,
 ): string {
-  if (spec.ageKey === null) return formatTable(entityColumns(spec), rows, opts);
+  const terminal = opts?.stream?.isTTY === true;
   const source = spec.ageKey ?? AGE_KEY;
-  const aged = rows.map((row) => ({ ...row, [AGE_KEY]: ago(row[source]) }));
-  return formatTable(entityColumns(spec), aged, opts);
+  const aged = spec.ageKey === null ? rows : rows.map((row) => ({ ...row, [AGE_KEY]: ago(row[source]) }));
+  const table = formatTable(entityColumns(spec, terminal), aged, opts);
+  return terminal && rows.length > 0 ? `${palette.italic(`${rows.length} shown`, opts)}\n\n${table}` : table;
 }
 
 const LITERAL = "\n" as const;

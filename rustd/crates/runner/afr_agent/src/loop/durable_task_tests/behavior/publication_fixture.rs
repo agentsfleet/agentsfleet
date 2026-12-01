@@ -129,6 +129,7 @@ pub(super) async fn publish(
     };
     engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             run: &this_run,
             prepared_durable_task: Some(&prepared),

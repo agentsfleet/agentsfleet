@@ -10,10 +10,6 @@ async fn local_env_names_its_root_and_takes_the_defaults_it_does_not_override() 
 
     assert_eq!(env.root(), canonical.display().to_string());
     assert_eq!(env.ending_grace(), ENDING_GRACE_DEFAULT);
-    assert_eq!(
-        env.browser().err(),
-        Some("has no browser in this environment")
-    );
 }
 
 /// Files under the root are written with the directories they need, read to

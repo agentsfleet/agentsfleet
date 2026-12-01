@@ -34,6 +34,7 @@ pub mod staging;
 pub mod workspace_clone;
 
 mod activity;
+mod browser;
 mod client;
 mod credentials;
 mod downlink;

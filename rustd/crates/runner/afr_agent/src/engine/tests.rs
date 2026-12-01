@@ -11,6 +11,7 @@ fn a_run_debugs_without_the_runs_secrets() {
     let this_run = payload(&[], unbounded());
     let sink = |_frame: ActivityFrame<'static>| {};
     let run = AgentRun {
+        browser: None,
         recovery: None,
         recovered_durable_task: None,
         recovered_turn: None,

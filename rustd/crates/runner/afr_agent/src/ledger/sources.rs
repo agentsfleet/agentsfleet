@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_secrets::{Clean, Scrub};
 
 use af_wire::tool_trace::{ToolCallStatus, WebSource, encoded_len};
-use afr_tools::catalog::{WEB_FETCH, WEB_SEARCH};
+use afr_tools::catalog::{BROWSER, BROWSER_OPEN, WEB_FETCH, WEB_SEARCH};
 use guffbolt::{Call, ToolOutput};
 use serde_json::Value;
 use url::Url;
@@ -61,13 +61,13 @@ fn display_url(raw: &str, scrub: &Disclosure<'_>) -> Option<Url> {
 /// Redact the requested URL before the starting frame or full item sees it.
 pub(super) fn arguments(call: &Call, scrub: &Disclosure<'_>) -> Clean<Value> {
     let mut arguments = call.arguments.clone();
-    if call.name == WEB_FETCH.name()
+    if [WEB_FETCH.name(), BROWSER_OPEN.name()].contains(&call.name.as_str())
         && let Some(field) = arguments.get_mut("url")
     {
         *field = field
             .as_str()
-            .and_then(|raw| display_url(raw, scrub))
-            .map_or(Value::Null, |url| Value::String(url.into()));
+            .and_then(|raw| disclosed_request(raw, scrub, call.name == BROWSER_OPEN.name()))
+            .map_or(Value::Null, Value::String);
     }
     scrub.clean_json(arguments)
 }
@@ -82,18 +82,25 @@ pub(super) fn returned(
 ) -> Vec<WebSource> {
     let fetched = call.name == WEB_FETCH.name();
     let searched = call.name == WEB_SEARCH.name();
+    let browser_page = [BROWSER_OPEN.name(), BROWSER.name()].contains(&call.name.as_str());
     let requested = call.arguments.get("url").and_then(Value::as_str);
     let requested_page = requested.and_then(|raw| display_url(raw, scrub));
-    if fetched && let Some(raw) = requested.filter(|raw| !raw.is_empty()) {
-        let safe = requested_page.as_ref().map(Url::as_str);
-        if safe != Some(raw) {
-            output.text = output.text.replace(raw, safe.unwrap_or("[redacted URL]"));
+    if (fetched || browser_page)
+        && let Some(raw) = requested.filter(|raw| !raw.is_empty())
+    {
+        let safe = disclosed_request(raw, scrub, browser_page);
+        if safe.as_deref() != Some(raw) {
+            output.text = output
+                .text
+                .replace(raw, safe.as_deref().unwrap_or("[redacted URL]"));
         }
     }
     let mut sources = Vec::new();
     for (index, raw) in output.take_sources().into_iter().enumerate() {
         let shown = display_url(&raw.url, scrub).map(|url| {
-            if fetched && (index != 0 || requested_page.as_ref() != Some(&url)) {
+            if (fetched && (index != 0 || requested_page.as_ref() != Some(&url)))
+                || (browser_page && raw.url.contains(['?', '#']))
+            {
                 url.origin().ascii_serialization()
             } else {
                 url.to_string()
@@ -118,12 +125,22 @@ pub(super) fn returned(
         });
         if let Some(url) = shown
             && status == ToolCallStatus::Succeeded
-            && (fetched || searched)
+            && (fetched || searched || browser_page)
         {
             sources.push(WebSource { url, title });
         }
     }
     sources
+}
+
+fn disclosed_request(raw: &str, scrub: &Disclosure<'_>, browser: bool) -> Option<String> {
+    display_url(raw, scrub).map(|url| {
+        if browser && raw.contains(['?', '#']) {
+            url.origin().ascii_serialization()
+        } else {
+            url.into()
+        }
+    })
 }
 
 /// Fit whole entries. The field is omitted while empty; the first source

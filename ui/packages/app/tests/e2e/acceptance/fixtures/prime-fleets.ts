@@ -20,6 +20,7 @@ export const PRIME_FLEET = {
   carefulSquirrel: "careful-squirrel",
   curiousOtter: "curious-otter",
   keenHawk: "keen-hawk",
+  nosyMagpie: "nosy-magpie",
   nightOwl: "night-owl",
   queenBee: "queen-bee",
   busyBee: "busy-bee",

@@ -1,14 +1,11 @@
 import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfleet/design-system";
-import { ClockIcon } from "@phosphor-icons/react/dist/ssr/Clock";
-import { KeyIcon } from "@phosphor-icons/react/dist/ssr/Key";
 
 export function FleetSummary({ approved }: { approved: boolean }) {
   return (
-    <aside aria-label="Fleet summary" className="rounded-b-lg border-t border-border px-xl py-lg sm:px-2xl">
+    <aside aria-label="Fleet summary" className="rounded-b-lg border-t border-border px-xl py-lg">
       <DescriptionList layout="stacked" className="grid space-y-0 grid-cols-2 gap-xl text-label">
         <div className="grid gap-sm">
-          <DescriptionTerm className="flex items-center gap-md font-semibold text-text">
-            <ClockIcon aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
+          <DescriptionTerm className="font-semibold text-text">
             Wakes on
           </DescriptionTerm>
           <DescriptionDetails className="text-text-muted">
@@ -16,8 +13,7 @@ export function FleetSummary({ approved }: { approved: boolean }) {
           </DescriptionDetails>
         </div>
         <div className="grid gap-sm">
-          <DescriptionTerm className="flex items-center gap-md font-semibold text-text">
-            <KeyIcon aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
+          <DescriptionTerm className="font-semibold text-text">
             Can access
           </DescriptionTerm>
           <DescriptionDetails className="text-text-muted">

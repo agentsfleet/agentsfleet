@@ -14,11 +14,10 @@ use crate::run::expect;
 use crate::tools::{answers, shell, shell_calls};
 use crate::trials::Body;
 
-/// The most bytes the image may be: under 160 MB, decimal, which is Indy's
-/// number (Indy, Nov 27, 2026: "bring the toolbox cap to 160mb"), ruled once
-/// Node.js left the toolbox. CI's build refuses past the same number
+/// The toolbox with Chromium may occupy up to 425 MB, decimal, on Indy's
+/// Nov 30, 2026 decision. CI's build refuses past the same number
 /// (`.github/actions/build-toolbox/action.yml`).
-const IMAGE_CAP_BYTES: u64 = 159_999_999;
+const IMAGE_CAP_BYTES: u64 = 425_000_000;
 /// The installed tree must retain licences while excluding the other payloads.
 const LICENCES: &str = r"
 python3 -I - EXPECTED_PACKAGES <<'PY'

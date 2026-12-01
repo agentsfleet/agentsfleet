@@ -340,9 +340,3 @@ export function maxServerCreatedAt(
   }
   return max;
 }
-
-// Epoch ms → the 20-char `YYYY-MM-DDTHH:MM:SSZ` shape the upstream `since`
-// parser accepts (no fractional seconds).
-export function rfc3339Seconds(ms: number): string {
-  return `${new Date(Math.max(ms, 0)).toISOString().slice(0, 19)}Z`;
-}

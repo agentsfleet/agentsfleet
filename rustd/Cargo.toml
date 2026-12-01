@@ -469,6 +469,11 @@ lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "s
 # than a new dependency.
 url = { version = "2.5.9", default-features = false }
 
+# Chromium's command and event types over the guest's existing byte route.
+chromiumoxide_cdp = "=0.9.1"
+chromiumoxide_types = "=0.9.1"
+async-tungstenite = { version = "0.32.1", default-features = false, features = ["tokio-runtime"] }
+
 # Return completed SQL sessions to the pool; detach cancelled task transactions.
 scopeguard = "1.2.0"
 
