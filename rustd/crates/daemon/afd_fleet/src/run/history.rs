@@ -37,7 +37,7 @@ use crate::run::sql::history::{SELECT_CALLS_OF, SELECT_FINISHED_BEFORE};
 
 #[path = "history_assignment.rs"]
 mod assignment;
-pub use assignment::turns_before;
+pub use assignment::{carries_history, turns_before};
 
 /// The event a chat run issued without its turns is logged under.
 pub(super) const EVENT_HISTORY_UNAVAILABLE: &str = "run_history_unavailable";

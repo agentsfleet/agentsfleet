@@ -56,7 +56,11 @@ pub(crate) fn turn_message(message: &str, kind: Option<TurnKind>, actor: &str) -
     let source = match kind {
         Some(TurnKind::Webhook) => "[Source: webhook]",
         Some(TurnKind::Cron) => "[Source: schedule]",
-        Some(TurnKind::Continuation) if actor.starts_with("durable_task:") => guffbolt::HARNESS_TAG,
+        // The harness's own instruction to continue a task: no outside body
+        // to hold at arm's length, so it reads as an instruction.
+        Some(TurnKind::Continuation) if actor.starts_with("durable_task:") => {
+            return format!("{} {message}", guffbolt::HARNESS_TAG);
+        }
         Some(TurnKind::Chat) if actor.starts_with("fleet:") => "[Source: another fleet]",
         Some(TurnKind::Chat | TurnKind::Continuation) | None => return message.to_owned(),
     };

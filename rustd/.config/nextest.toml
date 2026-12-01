@@ -56,13 +56,17 @@ failure-output = "immediate-final"
 #     holders per process;
 #   - a contention proof that releases a hundred callers on one row is bounded
 #     by the API role's two-second `lock_timeout`, so the load of the other
-#     tests in the lane decides whether the last caller waits that long.
+#     tests in the lane decides whether the last caller waits that long;
+#   - a cron health snapshot counts every schedule in the deployment, so a
+#     test that measures its own change against one reads every other test's
+#     schedules.
 # The rest of the lane has no deployment-wide row or name and runs in parallel.
 [[profile.default.overrides]]
 filter = '''
 (package(af_e2e) & not binary(layers))
 | (package(agentsfleetd) & (binary(/^integration_/) | test(/(^|::)integration_/)))
 | binary_id(afd_credential::integration_rotation)
+| binary_id(afd_cron::integration_health)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)
 | test(/^integration_ledger_queue::(lost_rings|ordering)::/)

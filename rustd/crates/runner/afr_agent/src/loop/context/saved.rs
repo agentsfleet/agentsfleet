@@ -108,6 +108,13 @@ impl Saved {
     }
 
     /// The saved notes, when this run can place them.
+    /// This load for a run that reads the summary and saves none.
+    #[must_use]
+    pub(crate) const fn read_only(mut self) -> Self {
+        self.saving = false;
+        self
+    }
+
     pub(crate) const fn summary(&self) -> Option<&Summary> {
         self.summary.as_ref()
     }
