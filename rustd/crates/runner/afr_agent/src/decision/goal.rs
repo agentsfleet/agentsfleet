@@ -87,17 +87,20 @@ pub(crate) async fn assess(
                 next_action_confidence,
                 next_action_probability,
             );
-            let (disposition, threshold) = match next.as_str() {
-                "WAIT" => (DurableTaskDisposition::Waiting, assignment.goal.wait),
-                "CONTINUE" => (
-                    DurableTaskDisposition::Continue,
-                    assignment.goal.continue_action,
-                ),
-                // `DONE` without its statements, `BLOCKED` or anything else.
-                _ => return Err(unavailable()),
-            };
-            choice(answers, "next_action", threshold)?;
-            disposition
+            // A next action the check is unsure of, `DONE` without its
+            // statements, `BLOCKED` or anything else asks the person: the task
+            // blocks with a question rather than stopping without a report.
+            match next.as_str() {
+                "WAIT" if choice(answers, "next_action", assignment.goal.wait).is_ok() => {
+                    DurableTaskDisposition::Waiting
+                }
+                "CONTINUE"
+                    if choice(answers, "next_action", assignment.goal.continue_action).is_ok() =>
+                {
+                    DurableTaskDisposition::Continue
+                }
+                _ => DurableTaskDisposition::Blocked,
+            }
         };
     Ok(DurableTaskReport {
         durable_task: version(task),

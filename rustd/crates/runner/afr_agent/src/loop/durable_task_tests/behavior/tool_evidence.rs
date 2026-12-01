@@ -130,7 +130,11 @@ async fn a_failed_tool_keeps_its_observed_output_under_its_own_name() -> crate::
         execution_deadline: native.inputs.execution_deadline,
     };
     let output = run(&engine, &this_run, &native, &prepared).await?;
-    assert!(output.task.is_none());
+    // DONE while its statement fails is unsure: the task blocks and asks.
+    assert_eq!(
+        output.task.as_ref().map(|report| report.disposition),
+        Some(DurableTaskDisposition::Blocked)
+    );
     let observed = output
         .records
         .first()
