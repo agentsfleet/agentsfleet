@@ -41,6 +41,7 @@ it("keeps absent and incomplete repository evidence explicit", () => {
   task.dependency = {active: false, head: HEAD, updated_at: INSTANT, checks: [
     {id: 1, name: "check-1", app: "github-actions", status: "queued", conclusion: null},
     {id: 2, name: "check-2", app: "github-actions", status: "in_progress", conclusion: null},
+    {id: 3, name: "check-3", app: "", status: "queued", conclusion: null},
   ]};
   task.publication = {effect_id: DURABLE_TASK_IDS[0], ordinal: 1, state: "confirmed", expected_head: HEAD,
     tested_tree: HEAD, commit: null, pull_request_url: task.context.target.url};
@@ -48,5 +49,6 @@ it("keeps absent and incomplete repository evidence explicit", () => {
   expect(screen.getByText(/Publication confirmed · no confirmed published head/)).toBeTruthy();
   expect(screen.getByText("check-1")).toBeTruthy();
   expect(screen.getAllByText(/github-actions/)).toHaveLength(2);
-  expect(screen.getAllByText(/no conclusion/)).toHaveLength(2);
+  expect(screen.getByText("check-3")).toBeTruthy();
+  expect(screen.getAllByText(/no conclusion/)).toHaveLength(3);
 });
