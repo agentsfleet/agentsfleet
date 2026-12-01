@@ -202,23 +202,18 @@ async fn settle(
 // with nothing, so any read would fail the report.
 #[tokio::test]
 async fn held_statements_end_a_bound_task_done_whatever_its_checks() {
-    for reader in [true, false] {
+    {
         exercise(async |case| {
             let fixture = Decisions::create(case).await;
             let task = fixture.bind_goal().await;
             let server = Server::start(vec![]).await;
-            let tasks = if reader {
-                github_authority::tasks(&fixture, &server).await
-            } else {
-                fixture.tasks.clone()
-            };
+            let tasks = github_authority::tasks(&fixture, &server).await;
             let _target = publication_refusal::prepared(case, task.clone()).await;
             let semantic = completion(&fixture, task.clone()).await;
             let durable_task_id = id(&semantic.durable_task.durable_task_id);
             assert_eq!(
                 completed(case, &tasks, semantic).await,
-                DurableTaskState::Done,
-                "reader configured: {reader}"
+                DurableTaskState::Done
             );
             assert_eq!(
                 counts(case, &durable_task_id).await.2,

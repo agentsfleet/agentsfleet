@@ -230,15 +230,13 @@ async fn action(
                 .as_ref()
                 .zip(plan.target.as_ref())
                 .filter(|(status, target)| status.open && status.head == target.head)
-                .and_then(|(status, target)| {
+                // Every check run on the head already finished: continue at once.
+                // Otherwise wait, including on a head no check has reached yet.
+                .map(|(status, target)| {
                     if status.checks_finished(target) {
-                        Some((DurableTaskState::Ready, Some("validation_changed")))
+                        (DurableTaskState::Ready, Some("validation_changed"))
                     } else {
-                        status
-                            .checks
-                            .iter()
-                            .any(|check| check.status != "completed")
-                            .then_some((DurableTaskState::Waiting, Some("validation_pending")))
+                        (DurableTaskState::Waiting, Some("validation_pending"))
                     }
                 }))
         }
