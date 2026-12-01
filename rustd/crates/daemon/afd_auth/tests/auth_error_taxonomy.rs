@@ -15,7 +15,7 @@ use afd_auth::error::{Error, Unavailable};
 fn test_every_refusal_has_exactly_one_code_and_one_sentence() {
     assert_eq!(
         Error::ALL.len(),
-        7,
+        8,
         "a new variant must be added to ALL or every walk here silently skips it"
     );
 
@@ -48,23 +48,27 @@ fn test_each_refusal_answers_the_documented_registry_code() {
         (Error::CliCredentialRevoked, "UZ-AUTH-023"),
         (Error::InvalidRunnerToken, "UZ-RUN-001"),
         (Error::RunnerStateBlocked, "UZ-RUN-009"),
+        (Error::RunnerPaused, "UZ-RUN-035"),
     ] {
         assert_eq!(err.code().as_str(), code, "{err:?}");
     }
 }
 
-/// Exactly one refusal is not a verdict on the caller.
+/// An outage and a paused runner are not verdicts on the caller.
 ///
 /// The runner client counts consecutive REJECTIONS toward a self-termination
 /// ceiling and resets that counter on anything else, so this partition is the
 /// difference between a Postgres blip and a fleet walking itself to shutdown.
 #[test]
-fn test_only_an_outage_is_not_a_rejection() {
+fn test_only_an_outage_or_a_pause_is_not_a_rejection() {
     let not_rejections: Vec<_> = Error::ALL
         .into_iter()
         .filter(|err| !err.is_rejection())
         .collect();
-    assert_eq!(not_rejections, vec![Error::Unavailable]);
+    assert_eq!(
+        not_rejections,
+        vec![Error::Unavailable, Error::RunnerPaused]
+    );
 }
 
 /// A dependency's own reason never reaches the decision — every unreachable

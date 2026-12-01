@@ -113,6 +113,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/architecture/runner_fleet.md` | EDIT | the new actions and the waiting refused runner |
 | `playbooks/operations/runner_onboarding/001_playbook.md` | EDIT | a test runner runs on-demand, not spot |
 | `rustd/crates/guest/afg_entry/Cargo.toml` | EDIT | `afg_agent` moves to the Linux-only table, where its one user `confine::inner` lives; an unused-dependency warning off Linux, approved by Indy on Nov 30, 2026 as outside this spec's own scope |
+| `rustd/crates/daemon/afd_auth/src/{authenticate.rs,directory.rs,error.rs}`, `afd_auth/tests/{auth_error_taxonomy.rs,bearer_prefix_routing/resolution.rs}`, `rustd/crates/daemon/afd_state/src/{credentials/rows.rs,sql/mod.rs}`, `afd_state/tests/directory/runners.rs` | EDIT | §7: authentication answers a cordoned or drained runner `UZ-RUN-035` rather than `UZ-RUN-009`, so a reconnect retries (Greptile on #881; Indy: "there are two greptile fixes to solve too") |
 | `.github/actions/toolbox-tools/action.yml` | EDIT | release downloads retry; the CDN refused CI runners with HTTP 618 on two runs; approved by Indy on Dec 1, 2026 ("fix this failure too") |
 | `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
 | `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | the App also declares Workflows read and write and the Check run event |

@@ -126,7 +126,8 @@ A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the he
 Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
 
 If every one had already finished, the task continues at once.
-Otherwise the daemon reads the head again after the arming commit, and wakes the task when they finish.
+Otherwise the task wakes on the next check that finishes on that head.
+The daemon reads the head again after the arming commit, so a check that finished meanwhile wakes it too.
 A `task_input` from a person cancels the wait and queues the next attempt.
 
 So does a finished `workflow_run` or `check_run`, whatever its conclusion.

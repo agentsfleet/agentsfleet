@@ -255,8 +255,10 @@ where
                 degraded,
                 live,
             } => {
-                if live == Liveness::Revoked {
-                    return Err(class.revoked);
+                match live {
+                    Liveness::Live => {}
+                    Liveness::Paused => return Err(Error::RunnerPaused),
+                    Liveness::Revoked => return Err(class.revoked),
                 }
                 // A machine's capabilities are DERIVED from the variant, so
                 // there is no provider to ask and no assignment to widen.
@@ -273,7 +275,7 @@ where
                 subject,
                 live,
             } => {
-                if live == Liveness::Revoked {
+                if live != Liveness::Live {
                     return Err(class.revoked);
                 }
                 let credential = class.person_credential.ok_or(class.unknown)?.into_person();

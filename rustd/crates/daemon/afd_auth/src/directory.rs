@@ -101,8 +101,11 @@ impl std::fmt::Display for Digest {
 pub enum Liveness {
     /// The row is active and the credential may be honoured.
     Live,
-    /// The row exists and has been revoked, cordoned, drained or deleted.
+    /// The row exists and has been revoked or deleted.
     Revoked,
+    /// A runner an operator cordoned or drained: refused until the operator
+    /// lifts it, so the runner keeps retrying rather than stopping.
+    Paused,
 }
 
 /// What a directory found.

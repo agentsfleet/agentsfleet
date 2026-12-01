@@ -117,6 +117,50 @@ fn checks_finish_when_every_run_on_the_open_head_completed_whatever_its_conclusi
     }
 }
 
+#[test]
+fn a_check_that_finished_since_the_saved_read_wakes_whatever_still_runs() {
+    let target = target();
+    let saved = snapshot(
+        true,
+        HEAD,
+        vec![
+            check(1, "github-actions", "in_progress", None),
+            check(2, "vercel", "in_progress", None),
+            check(3, "greptile-apps", "completed", Some("success")),
+        ],
+    );
+    let vercel_done = snapshot(
+        true,
+        HEAD,
+        vec![
+            check(1, "github-actions", "in_progress", None),
+            check(2, "vercel", "completed", Some("success")),
+            check(3, "greptile-apps", "completed", Some("success")),
+        ],
+    );
+    assert!(vercel_done.finished_since(&saved, &target));
+    let mut arrived = saved.clone();
+    arrived
+        .checks
+        .push(check(4, "github-actions", "completed", Some("failure")));
+    assert!(
+        arrived.finished_since(&saved, &target),
+        "a new run that already finished"
+    );
+
+    for unchanged in [
+        saved.clone(),
+        snapshot(false, HEAD, vercel_done.checks.clone()),
+        snapshot(
+            true,
+            "4444444444444444444444444444444444444444",
+            vercel_done.checks,
+        ),
+    ] {
+        assert!(!unchanged.finished_since(&saved, &target), "{unchanged:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_session_for_another_installation_or_a_publisher_reads_nothing() {
     let origin = Origin::start(Vec::new()).await;

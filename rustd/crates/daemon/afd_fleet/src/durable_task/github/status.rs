@@ -27,6 +27,21 @@ impl Snapshot {
             && !self.checks.is_empty()
             && self.checks.iter().all(|check| check.status == "completed")
     }
+
+    /// Whether a check on the bound head finished after `saved` was read: one
+    /// `saved` lacked or showed unfinished. Its delivery came while no wait was
+    /// armed, and a delivery wakes on any finished check, so this read does too.
+    pub(in crate::durable_task) fn finished_since(&self, saved: &Self, target: &BoundPr) -> bool {
+        self.open
+            && self.head == target.head
+            && self.checks.iter().any(|check| {
+                check.status == "completed"
+                    && !saved
+                        .checks
+                        .iter()
+                        .any(|before| before.id == check.id && before.status == "completed")
+            })
+    }
 }
 
 #[derive(Deserialize)]

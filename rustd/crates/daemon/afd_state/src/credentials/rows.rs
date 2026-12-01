@@ -66,11 +66,21 @@ pub(super) struct RunnerTokenRow {
 }
 
 impl RunnerTokenRow {
-    /// Equal to active, rather than "not one of these five": a status added to
-    /// the schema is then refused until somebody decides otherwise, which is
-    /// the safe direction for an authority check.
+    /// Live only when active; cordoned, draining and drained are paused, which
+    /// an operator lifts. Any other status, including one added to the schema
+    /// later, is refused as revoked until somebody decides otherwise.
     pub(super) fn live(&self) -> Liveness {
-        liveness(self.status == crate::sql::RUNNER_STATUS_ACTIVE)
+        use crate::sql::{
+            RUNNER_STATUS_ACTIVE, RUNNER_STATUS_CORDONED, RUNNER_STATUS_DRAINED,
+            RUNNER_STATUS_DRAINING,
+        };
+        match self.status.as_str() {
+            RUNNER_STATUS_ACTIVE => Liveness::Live,
+            RUNNER_STATUS_CORDONED | RUNNER_STATUS_DRAINING | RUNNER_STATUS_DRAINED => {
+                Liveness::Paused
+            }
+            _ => Liveness::Revoked,
+        }
     }
 }
 
