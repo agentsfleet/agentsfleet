@@ -131,8 +131,23 @@ async fn small_chunks_past_the_daemons_count_go_in_the_next_batch() {
     let tree = Tree::new(root.path().to_owned(), CancellationToken::new());
     let mut daemon = Empty::default();
 
+    let capture = af_core::test_util::trace::Capture::install();
     let published = publish(&mut daemon, &catalog, Some(&tree)).await.unwrap();
 
+    let events = capture.events();
+    let measured = events
+        .iter()
+        .find(|seen| seen.field("event") == Some("checkpoint_upload_measured"))
+        .unwrap();
+    for (field, value) in [
+        ("objects", "300"),
+        ("uploaded", "300"),
+        ("reused", "0"),
+        ("batches", "2"),
+    ] {
+        assert_eq!(measured.field(field), Some(value), "{field}");
+    }
+    drop(capture);
     assert_eq!(
         daemon.batches,
         [CHECKPOINT_BATCH, 300 - CHECKPOINT_BATCH],

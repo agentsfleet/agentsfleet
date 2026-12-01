@@ -87,7 +87,10 @@ pub(super) async fn publish(
     catalog: &Catalog,
     source: Option<&dyn ChangeSource>,
 ) -> Result<Published> {
+    let started = tokio::time::Instant::now();
     let (ids, mut missing) = register(publisher, catalog).await?;
+    let register_ms = millis(started.elapsed());
+    let to_upload = missing.len();
     let mut pending = Pending::default();
     for (key, bytes) in catalog.history() {
         if let Some(object) = missing.remove(key) {
@@ -119,10 +122,27 @@ pub(super) async fn publish(
         return Err(error::config("checkpoint chunk vanished before its upload"));
     }
     pending.flush(publisher).await?;
+    // Where a save's time goes, so its cost is measured before it is tuned.
+    tracing::info!(
+        event = "checkpoint_upload_measured",
+        objects = ids.len(),
+        reused = ids.len().saturating_sub(to_upload),
+        uploaded = pending.uploaded.len(),
+        uploaded_bytes = pending.sent_bytes,
+        batches = pending.batches,
+        concurrent_puts = CONCURRENT_PUTS,
+        register_ms,
+        put_ms = millis(pending.put),
+        total_ms = millis(started.elapsed()),
+    );
     Ok(Published {
         ids,
         uploaded: pending.uploaded,
     })
+}
+
+fn millis(elapsed: std::time::Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Each distinct chunk's object, and the objects still missing their bytes.
@@ -165,6 +185,11 @@ struct Pending {
     batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
     bytes: u64,
     uploaded: Vec<String>,
+    /// Stored bytes, batches and time spent sealing and uploading, for the
+    /// save's measurement.
+    sent_bytes: u64,
+    batches: u64,
+    put: std::time::Duration,
 }
 
 impl Pending {
@@ -191,10 +216,14 @@ impl Pending {
         if self.batch.is_empty() {
             return Ok(());
         }
+        self.sent_bytes = self.sent_bytes.saturating_add(self.bytes);
+        self.batches += 1;
         self.bytes = 0;
+        let started = tokio::time::Instant::now();
         let accepted = publisher
             .upload_batch(std::mem::take(&mut self.batch))
             .await?;
+        self.put += started.elapsed();
         self.uploaded.extend(accepted);
         Ok(())
     }
