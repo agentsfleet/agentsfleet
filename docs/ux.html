@@ -551,8 +551,9 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .sign-in-code { display: block; margin: var(--s5) 0; font-size: 27px; letter-spacing: .14em; color: var(--text); }
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .terminal-preview .terminal-output { container-type: inline-size; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: 13px/1.7 "Commit Mono",ui-monospace,SFMono-Regular,Consolas,monospace; min-height: 8.5em; overflow-wrap: anywhere; }
-.terminal-output :is(.command-line, .terminal-meta, .terminal-id) { color: var(--secondary); }
+.terminal-output :is(.terminal-meta, .terminal-id) { color: var(--secondary); }
 .terminal-output strong { color: var(--text); font-weight: 700; }
+.terminal-output .terminal-prompt { color: var(--accent); }
 .terminal-output .terminal-summary { margin: var(--s4) 0 var(--s2); }
 .terminal-runners { width: 100%; margin-bottom: var(--s4); border-collapse: collapse; white-space: nowrap; }
 .terminal-runners :is(th, td) { text-align: left; padding: var(--s1) var(--s2); }
@@ -560,6 +561,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-runners :is(th, td):first-child { padding-left: 0; }
 .terminal-runners :is(th, td):last-child { padding-right: 0; }
 .terminal-compact-runners { display: none; }
+.terminal-inspect { border-inline-start: 2px solid var(--warning); padding-inline-start: var(--s3); }
 @container (max-width: 57rem) {
   .terminal-runners { display: none; }
   .terminal-compact-runners { display: block; margin-bottom: var(--s4); }
@@ -572,16 +574,9 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-preview .attention { color: var(--warning); }
 .terminal-preview .offline { color: var(--error); }
 .runner-wait { display: inline-flex; align-items: center; gap: var(--s3); padding-top: var(--s2); }
-.orbit-track { white-space: pre; }
-@media (prefers-reduced-motion: no-preference) {
-  .orbit-ball { animation: orbit-roll .8s steps(6) infinite alternate; }
-}
-.orbit-ball { display: inline-block; color: var(--accent); }
-@keyframes orbit-roll { to { transform: translateX(6ch); } }
 .terminal-signoff { margin-top: var(--s6); }
 .terminal-signoff .section-title { align-items: flex-start; }
 .terminal-signoff code { overflow-wrap: anywhere; }
-.terminal-controls { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .terminal-signoff table { width: 100%; border-collapse: collapse; }
 .terminal-signoff :is(th, td) { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--soft-line); text-align: left; vertical-align: top; }
 .terminal-signoff tbody th { width: 9rem; font-weight: 600; }
@@ -1852,7 +1847,6 @@ Waiting for requests…</pre></div>`+previewNote('This is a sample process, not 
     case 'deny-cli':finishCliSignIn(false);break;
     case 'restart-cli-sign-in':showView('cli-sign-in',true);break;
     case 'replay-runner-list':replayRunnerList();break;
-    case 'replay-runner-proposal':replayRunnerList(true);break;
     case 'archive':case 'delete':appState.pendingFleet=appState.view;confirmLocal(action==='delete'?'Permanently delete this fleet?':'Archive this fleet?',action==='delete'?'Stop this fleet and permanently remove its conversation history. This cannot be undone. Usage history is retained.':'Permanently stop this fleet and keep its conversation history. It cannot resume or be restored.',action==='delete'?'confirm-delete':'confirm-archive',action==='delete'?'Permanently Delete':'Archive');break;
     case 'confirm-delete':case 'confirm-archive':{const view=appState.pendingFleet;const deleted=action==='confirm-delete';appState.lifecycle[view]=deleted?'deleted':'archived';$('#modal').close();showView('empty',true);showActionNotice(deleted?'Fleet permanently deleted':'Fleet archived',view,deleted);break;}
     case 'dismiss-notice':dismissActionNotice();break;
@@ -2131,25 +2125,26 @@ function retryHealthCheck() {
 
 function terminalView() {
   const offlineRunnerId='018dc937-0220-7c01-8f02-ff0000000002';
-  const columns=['ID','Host','Owner','State','Connection','Auto cordon','Engine'];
+  const columns=['Runner','Connection','State','Auto cordon','Owner','Engine','ID'];
   const runners=[
-    ['<span class="terminal-id">018dc937-0220-7c01-8f02-ff0000000001</span>','<strong>example-runner</strong>','Platform','active','<span class="online">online</span>','None','firecracker'],
-    [`<span class="terminal-id">${offlineRunnerId}</span>`,'<strong>example-runner-west</strong>','Platform','active','<span class="offline">offline</span>','None','firecracker']
+    ['<strong>example-runner</strong>','<strong class="online">online</strong>','active','None','Platform','firecracker','<span class="terminal-id">018dc937-0220-7c01-8f02-ff0000000001</span>'],
+    ['<strong>example-runner-west</strong>','<strong class="offline">offline</strong>','active','None','Platform','firecracker',`<span class="terminal-id">${offlineRunnerId}</span>`]
   ];
-  return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<div class="terminal-controls"><button class="secondary" data-action="replay-runner-list">Replay a slow request</button><button class="secondary" data-action="replay-runner-proposal">Replay proposed spinner</button></div>')}
+  return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<button class="secondary" data-action="replay-runner-list">Replay slow request</button>')}
     <div class="terminal-output" role="group" tabindex="0" aria-label="Sample command output">
-      <div class="command-line">$ <strong>agentsfleet platform runners list</strong></div>
-      <div class="runner-wait" id="runner-list-progress" role="status" hidden><span class="orbit-track" aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></div>
-      <div class="runner-wait" id="runner-proposal-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet loading mark"></span><span>Fetching runners…</span></div>
+      <div><span class="terminal-prompt" aria-hidden="true">$</span> <strong>agentsfleet platform runners list</strong></div>
+      <div class="runner-wait" id="runner-list-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet loading mark"></span><span>Fetching runners…</span></div>
       <div id="runner-list-output">
-        <p class="terminal-summary"><strong>Runners</strong> <em class="terminal-meta">2 shown · <span class="attention">1 offline</span></em></p>
+        <p class="terminal-summary"><strong>Runners</strong> <em class="terminal-meta">2 shown</em> · <strong class="attention">1 offline</strong></p>
         <table class="terminal-runners" aria-label="Runner records">
           <thead><tr>${columns.map(label=>`<th scope="col">${label.toUpperCase()}</th>`).join('')}</tr></thead>
           <tbody>${runners.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
         <div class="terminal-compact-runners">${runners.map(row=>`<dl>${row.map((cell,index)=>`<div><dt>${columns[index]}</dt><dd>${cell}</dd></div>`).join('')}</dl>`).join('')}</div>
-        <strong>Inspect the offline runner</strong>
-        <div class="terminal-meta">agentsfleet platform runners show ${offlineRunnerId}</div>
+        <div class="terminal-inspect">
+          <strong class="attention">Inspect the offline runner</strong>
+          <div>agentsfleet platform runners show ${offlineRunnerId}</div>
+        </div>
       </div>
     </div>
     <section class="terminal-signoff" aria-labelledby="terminal-signoff-title">
@@ -2159,7 +2154,7 @@ function terminalView() {
         <tbody>
           <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
           <tr><th scope="row">Progress</th><td>Animate the mint Braille dots inside one fixed square. Keep a plain status such as <strong>Fetching runners…</strong> available for reduced motion and CI logs.</td></tr>
-          <tr><th scope="row">Theme</th><td>Bold headings and runner names. Dim IDs and rules. Use italics for the result count. <span class="online">Online</span> is green, <span class="attention">needs attention</span> is amber, and <span class="offline">offline</span> is red.</td></tr>
+          <tr><th scope="row">Theme</th><td>Lead with the runner name and connection. Use italics for the result count and dim the ID. <span class="online">Online</span> is green, <span class="attention">needs attention</span> is amber, and <span class="offline">offline</span> is red.</td></tr>
           <tr><th scope="row">Shared output</th><td>Reuse the output service and palette. Use the runtime’s terminal-width measurement for tables, with one record per block on narrow screens.</td></tr>
           <tr><th scope="row">Agent use</th><td>Print the result and next cursor as JSON when requested. Send progress to stderr and preserve structured errors and exit codes.</td></tr>
         </tbody>
@@ -2167,18 +2162,19 @@ function terminalView() {
     </section></div>`;
 }
 
-function replayRunnerList(proposed=false) {
-  const controls=$$('[data-action=replay-runner-list], [data-action=replay-runner-proposal]');
-  const progress=$(proposed ? '#runner-proposal-progress' : '#runner-list-progress');
-  controls.forEach(control=>control.disabled=true);
-  $('#runner-list-output').hidden=true;
+function replayRunnerList() {
+  const replay=$('[data-action=replay-runner-list]');
+  const progress=$('#runner-list-progress');
+  const results=$('#runner-list-output');
+  replay.disabled=true;
+  results.hidden=true;
   terminalTimer=setTimeout(()=>{
     progress.hidden=false;
     terminalTimer=setTimeout(()=>{
       progress.hidden=true;
-      $('#runner-list-output').hidden=false;
-      controls.forEach(control=>control.disabled=false);
-    },proposed ? 2160 : 1050);
+      results.hidden=false;
+      replay.disabled=false;
+    },2160);
   },400);
 }
 $('#action-notice').addEventListener('mouseenter',pauseActionNotice);
