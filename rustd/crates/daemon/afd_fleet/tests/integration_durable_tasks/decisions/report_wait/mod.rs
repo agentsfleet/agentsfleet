@@ -297,7 +297,9 @@ async fn a_wait_without_a_pull_request_blocks_and_arms_nothing() {
     exercise(async |case| {
         let fixture = Decisions::create(case).await;
         let task = fixture.bind_api_only_goal().await;
-        let (checkpoint, _saved) = capture(&fixture, &task).await;
+        // No checkpoint can be allocated for an API-only task, and the report
+        // refuses the WAIT before it reads one, so any id stands in.
+        let checkpoint = afd_db::test_util::mint_id().to_string();
         let semantic = decision(&fixture, task.clone(), &checkpoint).await;
         let durable_task_id = id(&semantic.durable_task.durable_task_id);
         assert_eq!(
