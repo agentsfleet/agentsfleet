@@ -175,7 +175,11 @@ impl Pending {
         bytes: Zeroizing<Vec<u8>>,
     ) -> Result<()> {
         let size = ciphertext_size(&object);
-        if !self.batch.is_empty() && self.bytes + size > BATCH_BYTES {
+        // A batch is sealed at whichever bound it reaches first: the bytes it
+        // stores as, or the daemon's per-upload count, `CHECKPOINT_BATCH`.
+        if !self.batch.is_empty()
+            && (self.bytes + size > BATCH_BYTES || self.batch.len() >= CHECKPOINT_BATCH)
+        {
             self.flush(publisher).await?;
         }
         self.batch.push((object, bytes));
