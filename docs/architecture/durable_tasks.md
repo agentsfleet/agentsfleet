@@ -128,6 +128,7 @@ Those are every app's latest check runs on that head: Actions, Vercel or Greptil
 If every one had already finished, the task continues at once.
 Otherwise the task wakes on the next check that finishes on that head.
 The daemon reads the head again after the arming commit, so a check that finished meanwhile wakes it too.
+
 A `task_input` from a person cancels the wait and queues the next attempt.
 
 So does a finished `workflow_run` or `check_run`, whatever its conclusion.
