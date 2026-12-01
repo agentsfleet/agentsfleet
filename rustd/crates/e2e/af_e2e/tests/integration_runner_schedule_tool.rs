@@ -51,7 +51,11 @@ async fn a_fleet_runs_cron_add_creates_its_schedule() {
     let asked = transcript.asked();
     let mut offered = asked[0].tools.clone();
     offered.sort_unstable();
-    assert_eq!(offered, offered_catalog(), "the run is offered the catalog");
+    assert_eq!(
+        offered,
+        offered_catalog(false),
+        "the restricted fleet receives its full tool offer"
+    );
     let result = &asked[1].results[0];
     assert!(result.contains(r#""source":"fleet""#), "{result}");
     assert_eq!(schedules_held(&scene, Some(Source::Fleet)).await, 1);
