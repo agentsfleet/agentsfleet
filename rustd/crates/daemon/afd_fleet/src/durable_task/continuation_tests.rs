@@ -103,10 +103,7 @@ fn a_continuation_turn_asks_the_model_to_continue_its_objective() {
     let turn = continuation.turn();
     let body: serde_json::Value = serde_json::from_str(turn.request_json).expect("a JSON body");
 
-    assert_eq!(
-        af_wire::turn::message_of(turn.request_json),
-        format!("Continue the accepted task. Its objective: {OBJECTIVE}")
-    );
+    assert_eq!(af_wire::turn::message_of(turn.request_json), OBJECTIVE);
     assert_eq!(
         body.get("kind"),
         Some(&serde_json::json!("durable_task_continuation"))

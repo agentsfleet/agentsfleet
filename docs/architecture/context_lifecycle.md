@@ -98,7 +98,7 @@ Image blocks in retained tool results stay; native replay recorded before the ne
 
 A fresh chat run and a fresh task run load the thread's row with `context_load` before their first model call.
 Each skips the turns that row covers.
-A task's run then sends its message, `Continue the accepted task. Its objective: …`.
+A task's run then sends its objective, the person's own words, as its message.
 
 Only a fleet chat's root run saves: a `chat` turn not bound to a durable task or a recovery.
 Each later compaction that covers earlier turns whole saves the next row with `context_save`.

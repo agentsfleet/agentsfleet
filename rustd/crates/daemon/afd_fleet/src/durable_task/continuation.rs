@@ -1,6 +1,6 @@
-//! Native continuations are ordinary turns: their `message` asks the model to
-//! continue the task's objective, as a chat turn's message carries the person's
-//! words, beside the immutable task payload.
+//! Native continuations are ordinary turns: their `message` is the task's
+//! accepted objective, the person's own words, as a chat turn's message is,
+//! beside the immutable task payload.
 
 use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
@@ -82,7 +82,7 @@ impl Continuation {
             actor: format!("durable_task:{}", durable_task_id.as_str()),
             key: format!("{}:{generation}", durable_task_id.as_str()),
             payload: serde_json::json!({
-                "message": message(objective),
+                "message": objective,
                 "kind": "durable_task_continuation",
                 "durable_task_id": durable_task_id,
                 "generation": generation,
@@ -170,9 +170,3 @@ pub(super) async fn retire(connection: &mut sqlx::PgConnection, task: &Uuid7) ->
 #[cfg(test)]
 #[path = "continuation_tests.rs"]
 mod tests;
-
-/// The words a continuation turn sends the model: the task's accepted
-/// objective as an instruction, as a chat turn sends the person's message.
-pub(super) fn message(objective: &str) -> String {
-    format!("Continue the accepted task. Its objective: {objective}")
-}
