@@ -321,6 +321,18 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(page.getByRole("status").filter({hasText: "Waiting for agentsfleet"})).toBeHidden();
   const color = (state: string) => page.locator(`#runner-list-output .${state}`).first().evaluate(node => getComputedStyle(node).color);
   expect(new Set(await Promise.all(["active", "online", "offline"].map(color))).size).toBe(3);
+  const signoff = page.getByRole("region", {name: "CLI changes for sign-off"});
+  await expect(signoff.getByText("Awaiting sign-off from Indy")).toBeVisible();
+  await expect(signoff.getByText("fleet logs <fleet_id>")).toBeVisible();
+  await page.getByRole("button", {name: "Replay proposed spinner"}).click();
+  await page.clock.fastForward(400);
+  const proposal = page.getByRole("status").filter({hasText: "Fetching runners"});
+  await expect(proposal).toBeVisible();
+  await expect(proposal.locator(".terminal-braille")).toHaveText("⠁⠛⠑⠝⠞⠎⠋⠇⠑⠑⠞");
+  await expect(page.locator("#runner-list-output")).toBeHidden();
+  await page.clock.fastForward(1_050);
+  await expect(proposal).toBeHidden();
+  await expect(page.locator("#runner-list-output")).toBeVisible();
 });
 
 test("the reference shows requested scope and lets the user revoke approved access", async ({page}) => {

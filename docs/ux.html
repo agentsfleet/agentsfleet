@@ -552,15 +552,31 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .terminal-preview .terminal-output { display: block; overflow: auto; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); line-height: 1.7; min-height: 8.5em; }
 .terminal-output .command-line, .terminal-output .table-rule { color: var(--secondary); }
-.terminal-output .online { color: var(--success); }
-.terminal-output .active { color: var(--warning); }
-.terminal-output .offline { color: var(--error); }
+.terminal-preview .online { color: var(--success); }
+.terminal-preview .active { color: var(--warning); }
+.terminal-preview .offline { color: var(--error); }
 .runner-wait { display: inline-flex; align-items: center; gap: var(--s3); padding-top: var(--s2); }
 @media (prefers-reduced-motion: no-preference) {
   .orbit-ball { animation: orbit-roll .8s steps(6) infinite alternate; }
 }
 .orbit-ball { display: inline-block; color: var(--accent); }
 @keyframes orbit-roll { to { transform: translateX(6ch); } }
+.terminal-signoff { margin-top: var(--s6); }
+.terminal-signoff .section-title { align-items: flex-start; }
+.terminal-signoff code { overflow-wrap: anywhere; }
+.terminal-controls { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.terminal-signoff table { width: 100%; border-collapse: collapse; }
+.terminal-signoff :is(th, td) { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--soft-line); text-align: left; vertical-align: top; }
+.terminal-signoff tbody th { width: 9rem; font-weight: 600; }
+.terminal-braille { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-braille { display: inline-flex; align-items: center; gap: 1ch; color: var(--accent); white-space: pre; }
+  .terminal-braille::before { content: "⡱⠶⢎"; min-width: 3ch; animation: terminal-dots 1.08s step-end infinite; }
+}
+@keyframes terminal-dots {
+  25%, 75% { content: "⠐⠶⠂"; }
+  50% { content: "⠀⠶⠀"; }
+}
 @media (max-width: 680px) {
   .expanded .rail .credit-link { display: none; }
 }
@@ -1814,6 +1830,7 @@ Waiting for requests…</pre></div>`+previewNote('This is a sample process, not 
     case 'deny-cli':finishCliSignIn(false);break;
     case 'restart-cli-sign-in':showView('cli-sign-in',true);break;
     case 'replay-runner-list':replayRunnerList();break;
+    case 'replay-runner-proposal':replayRunnerList(true);break;
     case 'archive':case 'delete':appState.pendingFleet=appState.view;confirmLocal(action==='delete'?'Permanently delete this fleet?':'Archive this fleet?',action==='delete'?'Stop this fleet and permanently remove its conversation history. This cannot be undone. Usage history is retained.':'Permanently stop this fleet and keep its conversation history. It cannot resume or be restored.',action==='delete'?'confirm-delete':'confirm-archive',action==='delete'?'Permanently Delete':'Archive');break;
     case 'confirm-delete':case 'confirm-archive':{const view=appState.pendingFleet;const deleted=action==='confirm-delete';appState.lifecycle[view]=deleted?'deleted':'archived';$('#modal').close();showView('empty',true);showActionNotice(deleted?'Fleet permanently deleted':'Fleet archived',view,deleted);break;}
     case 'dismiss-notice':dismissActionNotice();break;
@@ -2091,24 +2108,38 @@ function retryHealthCheck() {
 }
 
 function terminalView() {
-  return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<button class="secondary" data-action="replay-runner-list">Replay a slow request</button>')}
+  return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<div class="terminal-controls"><button class="secondary" data-action="replay-runner-list">Replay a slow request</button><button class="secondary" data-action="replay-runner-proposal">Replay proposed spinner</button></div>')}
     <pre class="terminal-output" tabindex="0" aria-label="Sample command output"><span class="command-line">$ agentsfleet platform runners list</span>
-<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span id="runner-list-output">ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE
+<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span class="runner-wait" id="runner-proposal-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet in Braille">⠁⠛⠑⠝⠞⠎⠋⠇⠑⠑⠞</span><span>Fetching runners…</span></span><span id="runner-list-output">ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE
 <span class="table-rule">────────────────────────────────────  ───────────────────  ────────  ──────  ──────────  ───────────  ───────────</span>
 018dc937-0220-7c01-8f02-ff0000000001  example-runner       Platform  <span class="active">active</span>  <span class="online">online</span>      None         firecracker
-018dc937-0220-7c01-8f02-ff0000000002  example-runner-west  Platform  <span class="active">active</span>  <span class="offline">offline</span>     None         firecracker</span></pre></div>`;
+018dc937-0220-7c01-8f02-ff0000000002  example-runner-west  Platform  <span class="active">active</span>  <span class="offline">offline</span>     None         firecracker</span></pre>
+    <section class="terminal-signoff" aria-labelledby="terminal-signoff-title">
+      <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Awaiting sign-off from Indy</p></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Change</th><th scope="col">Proposal</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
+          <tr><th scope="row">Progress</th><td>Bring mint Braille dots toward the center like the app’s loading mark, beside <code>⠁⠛⠑⠝⠞⠎⠋⠇⠑⠑⠞</code> (agentsfleet). Keep a readable action such as <strong>Fetching runners…</strong> in all modes.</td></tr>
+          <tr><th scope="row">Theme</th><td>Use neutral headings and name each state. <span class="online">Online</span> is green, <span class="active">Needs attention</span> is amber, and <span class="offline">Offline</span> is red.</td></tr>
+          <tr><th scope="row">Shared output</th><td>Reuse the output service and palette. Use the runtime’s terminal-width measurement for tables, with one record per block on narrow screens.</td></tr>
+          <tr><th scope="row">Agent use</th><td>Print the result and next cursor as JSON when requested. Send progress to stderr and preserve structured errors and exit codes.</td></tr>
+        </tbody>
+      </table></div>
+    </section></div>`;
 }
 
-function replayRunnerList() {
-  const control=$('[data-action=replay-runner-list]');
-  control.disabled=true;
+function replayRunnerList(proposed=false) {
+  const controls=$$('[data-action=replay-runner-list], [data-action=replay-runner-proposal]');
+  const progress=$(proposed ? '#runner-proposal-progress' : '#runner-list-progress');
+  controls.forEach(control=>control.disabled=true);
   $('#runner-list-output').hidden=true;
   terminalTimer=setTimeout(()=>{
-    $('#runner-list-progress').hidden=false;
+    progress.hidden=false;
     terminalTimer=setTimeout(()=>{
-      $('#runner-list-progress').hidden=true;
+      progress.hidden=true;
       $('#runner-list-output').hidden=false;
-      control.disabled=false;
+      controls.forEach(control=>control.disabled=false);
     },1050);
   },400);
 }
