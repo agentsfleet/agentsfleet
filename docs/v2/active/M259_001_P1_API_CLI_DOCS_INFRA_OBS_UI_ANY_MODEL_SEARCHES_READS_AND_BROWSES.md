@@ -300,7 +300,7 @@ After M258 merges, run the spike on our Firecracker guest before building browse
 Repeat §8 under `allow_all`, `deny_all_egress` and `allow_list_egress`. For restricted fleets offer browser actions only where the effective engine policy proves enforcement of fleet destinations even when interception is unavailable. Withhold the browser when that proof is absent. Check name resolution and the browser’s real memory grant on the merged guest.
 Record `Browser.getVersion`, the ten-page memory measurement against the actual VM grant, transport integrity and save/restore results. Before shipping actions also pass §8’s origin-policy trial and §9.2 on Firecracker.
 
-- **Dimension 6.1** — the spike is recorded → Test `browser_spike_recorded` (manual): Indy reads the record. Expected: Discovery answers checks 1 to 7, and this line reads `DONE`. Evidence: this spec, in the Pull Request.
+- **Dimension 6.1** — DONE. Discovery records checks 1 to 7 and the packaged renderer trial. Indy approved the tested sandbox configuration on Dec 1. [Discovery](#discovery-consult-log)
 
 ### §7 — The browser is our tool: typed verbs over a snapshot with references
 
@@ -638,5 +638,6 @@ Same spelling, other meaning, kept: `afd_http/src/openapi/mod.rs` ("Hosted sched
 - **Source ledger, Dimension 5.3.** Five tests passed at `6abed4a7` with `cargo test --locked -p afr_agent --lib ledger::source_tests::`. They cover signed redirect and title redaction, matching live and saved sources, and whole-link omission at the frame limit. [Ledger tests](../../../rustd/crates/runner/afr_agent/src/ledger/source_tests.rs)
 
   All seven `integration_tool_trace` cases passed on PostgreSQL and NATS. The redirected-fetch fixture posted safe URLs, then read the same sources from the saved turn and item APIs. Browser click sources still need an end-to-end reload check. [Integration tests](../../../rustd/crates/e2e/af_e2e/tests/integration_tool_trace.rs)
-- **Browser acceptance pending.** Dimension 6.1 requires Indy's review of the renderer configuration. The application still uses the browser refusal in `SandboxEnv`. The BrowserSource, reference actions, screenshot offer and `prime-nosy-magpie` journey remain open.
+- **Renderer approval, Dec 1.** Indy wrote “Okay signed off approved” for the packaged `chrome-sandbox` helper with Chromium 156.0.8078.114 on the pinned Firecracker guest. The launch requires renderer sandboxing.
+- **Browser acceptance pending.** The application still uses the browser refusal in `SandboxEnv`. The BrowserSource, reference actions, screenshot offer and `prime-nosy-magpie` journey remain open.
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
