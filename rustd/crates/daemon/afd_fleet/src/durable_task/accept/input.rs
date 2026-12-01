@@ -15,6 +15,7 @@ use sqlx::PgConnection;
 #[derive(sqlx::FromRow)]
 struct Origin {
     source: Uuid7,
+    objective: String,
     generation: i64,
     state: String,
     queued: bool,
@@ -64,6 +65,7 @@ pub(super) async fn wake(
                 .checked_add(1)
                 .ok_or(DurableTaskRefusal::LimitExhausted)?,
             &origin.source,
+            &origin.objective,
         )
         .with_reply(
             origin.reply_provider.as_deref(),

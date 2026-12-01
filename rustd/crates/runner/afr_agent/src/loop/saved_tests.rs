@@ -528,3 +528,50 @@ async fn a_failed_fleet_context_load_saves_nothing() {
         "it still compacts"
     );
 }
+
+/// A task's run opens on the thread's saved summary as a chat run does, and
+/// never saves one: a compaction past the trigger keeps its summary in memory.
+#[tokio::test]
+async fn a_task_run_opens_on_the_chat_summary_and_saves_none() {
+    let task = |count| {
+        let mut run = chat(count);
+        run.event.event_type = af_wire::turn::TurnKind::Continuation;
+        run.durable_task = Some(crate::engine::recovery_tests::task());
+        run
+    };
+
+    // A window too wide to compact in: a summary in the request can only be
+    // the stored one.
+    let mut short = task(4);
+    short.policy.model_context_tokens = WINDOW * 8;
+    short.policy.context.context_cap_tokens = WINDOW * 8;
+    let thread = Thread::stored(STORED, Some(checkpoint(&short, 2)));
+    let model = Sized::default();
+    drive(&model, &short, &thread).await;
+    assert_eq!(
+        model.summaries.load(Ordering::SeqCst),
+        0,
+        "nothing compacted"
+    );
+    let first = &model.answering()[0];
+    let sent = texts(first);
+    assert!(sent[0].starts_with(SUMMARY_PREFIX), "{sent:?}");
+    assert!(sent[0].contains(GOAL), "{sent:?}");
+    assert!(
+        !sent.contains(&"message 1"),
+        "a covered turn was sent: {sent:?}"
+    );
+
+    // Past the trigger: it compacts, as a chat run does, and saves nothing.
+    let long = task(6);
+    let thread = Thread::stored(0, None);
+    let model = Sized::default();
+    let output = drive(&model, &long, &thread).await;
+    assert_eq!(output.result.content, ANSWER);
+    assert_eq!(
+        model.summaries.load(Ordering::SeqCst),
+        1,
+        "it still compacts"
+    );
+    assert!(thread.saved().is_empty(), "{:?}", thread.saved());
+}

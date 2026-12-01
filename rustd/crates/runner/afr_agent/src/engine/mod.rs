@@ -17,7 +17,7 @@ pub use turn_recovery::{TurnRecovery, TurnSnapshot};
 #[cfg(test)]
 mod boundary_tests;
 #[cfg(test)]
-mod recovery_tests;
+pub(crate) mod recovery_tests;
 #[cfg(test)]
 mod turn_recovery_tests;
 pub use recovery::DurableTaskRecovery;
