@@ -1,8 +1,8 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-18
-product_version: 0.77.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -83,18 +83,57 @@ Every value comes from 1Password at runtime; nothing is pasted.
 7. [Enroll the runner](../operations/runner_onboarding/001_playbook.md) with the decision model.
 8. Redeploy; the restart also loads the startup-read bags.
    Proof: `agentsfleet platform runners list` shows the runner online.
-9. [Configure observability](../operations/observability/001_playbook.md).
-   Proof: runtime series arrive.
-10. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
+9. Connect Slack and GitHub for the fixture person, once per wipe: the [fixture connections](#restore-the-fixture-connections) below.
+   Proof: the dashboard's **Connected apps** page reads **Connected** for both, and the acceptance lanes rerun green.
+10. [Configure observability](../operations/observability/001_playbook.md).
+    Proof: runtime series arrive.
+11. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
     Proof: the named lanes pass.
 
 The founding route splits this list.
 Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08](../founding/08_runner_bootstrap_prod/001_playbook.md) run steps 2 to 6 here, then enroll the runner and redeploy in their own steps.
-Steps 9 and 10 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
+
+Step 9 runs in founding step 05, after the redeploy.
+Steps 10 and 11 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
 
 After a database wipe, an existing Clerk user needs its signed `user.created` event resent; signing in creates no rows.
 A green health check proves neither credentials nor inference.
 A provider registered earlier keeps its 1Password item, so a wipe needs only step 3; a new provider starts at its registration page.
+
+### Restore the fixture connections
+
+A wipe deletes every Slack and GitHub connection row.
+A connection ends on the provider's own consent screen, so no fixture can recreate it; the Human connects each app once.
+
+The acceptance tests that need an app read these connections from the workspaces of the fixture person.
+That person is the regular fixture user, `regular-fixture@e2e.agentsfleet.net`, unless `AUTH_E2E_REGULAR_EMAIL` names another.
+The pipeline reads that address from the `regular` field of the `e2e-fixtures-email` item.
+
+Both acceptance lanes failing with these messages means the connections were not restored.
+It does not mean the product is broken.
+The suites stay strict on purpose, because a test cannot run without the connection.
+
+| Lane | Message |
+|---|---|
+| `acceptance-e2e` | `No workspace of the fixture person has connected Slack.` (and the same for GitHub) |
+| `acceptance-cli` | `no workspace of the fixture person has connected slack (<workspace id>: not_connected; ...)` (and the same for github) |
+
+The acceptance harness creates the fixture person's tenant and workspaces itself at the start of a run, and signing in creates no rows.
+After a wipe, the first lane run is therefore the one that creates them, and it fails with the messages above.
+Run it, then:
+
+1. Sign in to the dashboard as the fixture person.
+   The harness mints its sessions through Clerk with a random password it never stores.
+   Set a new password for that user in the Clerk dashboard first.
+2. Open **Connected apps** in any workspace the fixture person belongs to.
+   Press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+
+   Each test takes the first of the person's workspaces whose connector list shows its provider as connected.
+   One workspace for both apps is enough, and it need not be the person's own.
+3. Rerun the failed acceptance jobs.
+   The two lanes pass once each app shows **Connected**.
+
+The [acceptance visual pass](../operations/acceptance/001_playbook.md#restore-the-fixture-connections-after-a-wipe) points back here.
 
 ### Recovery routes
 

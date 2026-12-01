@@ -88,9 +88,10 @@ _RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERA
 #   foundation  the foundation/ and protocol/ layers
 #   harness     the harness/ layer
 #   runner      the runner/ and guest/ layers
-#   daemon-api  the daemon/ layer's two heaviest suites: afd_api* and afd_fleet*
+#   daemon-api  the daemon/ layer's API crates: afd_api*
+#   daemon-fleet the daemon/ layer's fleet crates: afd_fleet*
 #   daemon      the rest of the daemon/ layer (its _EXCEPT line names what it
-#               hands to daemon-api), then the suites that need the cluster
+#               hands to daemon-api and daemon-fleet), then the suites that need the cluster
 #               alone (afd_bus holds them)
 #   e2e         the daemon-and-runner suites (af_e2e) that start no runner;
 #               the ones that do run on a Kernel-based Virtual Machine (KVM)
@@ -105,17 +106,18 @@ _RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERA
 RUSTD_COVER_FOUNDATION_DIRS := crates/foundation/* crates/protocol/*
 RUSTD_COVER_HARNESS_DIRS := crates/harness/*
 RUSTD_COVER_RUNNER_DIRS := crates/runner/* crates/guest/*
-RUSTD_COVER_DAEMON_API_DIRS := crates/daemon/afd_api* crates/daemon/afd_fleet*
+RUSTD_COVER_DAEMON_API_DIRS := crates/daemon/afd_api*
+RUSTD_COVER_DAEMON_FLEET_DIRS := crates/daemon/afd_fleet*
 RUSTD_COVER_DAEMON_DIRS := crates/daemon/*
-RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS)
+RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS) $(RUSTD_COVER_DAEMON_FLEET_DIRS)
 RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
-RUSTD_SHARDS := foundation harness runner daemon-api daemon e2e guffbolt
+RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon e2e guffbolt
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
-# Plus the kernel lane's report (test-coverage-kernel), which runs the
-# suites that start a runner too: not a shard, because it needs root and a real
-# kernel.
-RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel
+# Plus the kernel lane's two reports (test-coverage-kernel, and
+# test-coverage-kernel-kvm for the suites that start a runner): not shards,
+# because they need root and a real kernel.
+RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel kernel-kvm
 
 # The coverage shards run under libtest, one process per test binary, as they
 # always did: nextest's process per test would write one profile per test (about
@@ -167,8 +169,12 @@ ifneq ($(filter runner,$(RUSTD_SHARD)),)
 	$(call _rustd_shard_lane,RUNNER,runner,runner)
 endif
 ifneq ($(filter daemon-api,$(RUSTD_SHARD)),)
-	@echo "→ [rustd] Shard daemon-api: the daemon layer's API and fleet suites..."; \
-	$(call _rustd_shard_lane,DAEMON_API,daemon-api,daemon API and fleet)
+	@echo "→ [rustd] Shard daemon-api: the daemon layer's API suites..."; \
+	$(call _rustd_shard_lane,DAEMON_API,daemon-api,daemon API)
+endif
+ifneq ($(filter daemon-fleet,$(RUSTD_SHARD)),)
+	@echo "→ [rustd] Shard daemon-fleet: the daemon layer's fleet suites..."; \
+	$(call _rustd_shard_lane,DAEMON_FLEET,daemon-fleet,daemon fleet)
 endif
 ifneq ($(filter daemon,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard daemon: the daemon layer, then the suites that need the cluster alone..."; \

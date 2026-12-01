@@ -11,6 +11,9 @@ import { useFleetSteerQueue } from "@/components/domain/conversation/delivery/us
 import { CONNECTION_STATUS, convertTurn } from "@/components/domain/conversation/stream/useFleetTurnStream";
 import { RENDER_KIND, RENDER_KIND_KEY, useFleetThreadEntries } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { FleetThreadViewport } from "@/components/domain/conversation/thread/FleetThreadViewport";
+import { useFleetUploadPreviews } from "@/components/domain/conversation/composer/useFleetUploadPreviews";
+import { FleetModelContext } from "@/components/domain/models/FleetModelContext";
+import { ShellFrame } from "@/components/layout/ShellFrame";
 import { SenderNamesProvider } from "@/components/domain/shared/identity/SenderNames";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { senderNamesFrom } from "@/lib/turns/sender-names";
@@ -21,7 +24,8 @@ import { useTurnStop } from "@/components/domain/conversation/composer/useTurnSt
 import type { TurnRow } from "@/lib/api/turns";
 import { STOP_TURNS } from "./fleet-stop-data";
 import { SCHEDULE_TURN } from "@/tests/helpers/schedule-activity";
-import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { OWN_ACCOUNT } from "@/tests/helpers/workspace-fixtures";
 
 const VIEWER = "fixture-owner";
 const OPEN_FLEET = "support-triage";
@@ -134,24 +138,33 @@ export function FleetStopFixture() {
   const turnStop = useTurnStop(WORKSPACE, FLEET_ID, turns, reconcile);
   const grouped = useFleetThreadEntries(turns, convertTurn);
   const messages = useMemo(() => grouped.entries.map(grouped.convertEntry), [grouped]);
-  const runtime = useExternalStoreRuntime({messages, convertMessage: (row: ThreadMessageLike) => row, onNew: async () => {}});
-  return <FixtureShell fleetName={OPEN_FLEET}>
+  const previews = useFleetUploadPreviews({workspaceId: WORKSPACE, fleetId: FLEET_ID, subject: VIEWER, turns, onNew: async () => {}});
+  const runtime = useExternalStoreRuntime({messages, convertMessage: (row: ThreadMessageLike) => row,
+    onNew: previews.onNew, adapters: {attachments: previews.attachments}});
+  return <FixtureShell fleetName={OPEN_FLEET} withRail>
     <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
-      <FleetThreadViewport modelLabel="MiniMax M3" turnsCount={turns.length} connectionStatus={CONNECTION_STATUS.LIVE} pending={[]}
-        onRetry={ignore} onResend={ignore} onDismiss={ignore} onRestored={ignore} onDraft={ignore} turnStop={turnStop} />
+      <FleetModelContext value={{models: [STOP_MODEL], selected: STOP_MODEL.ref, label: STOP_MODEL.label, changing: false, error: null, select: ignore}}>
+        <FleetThreadViewport modelLabel={STOP_MODEL.label} turnsCount={turns.length} connectionStatus={CONNECTION_STATUS.LIVE} pending={[]}
+          onRetry={ignore} onResend={ignore} onDismiss={ignore} onRestored={ignore} onDraft={ignore} turnStop={turnStop} />
+      </FleetModelContext>
     </AssistantRuntimeProvider>
   </FixtureShell>;
 }
+
+const STOP_MODEL = {...MODEL, label: "Claude Sonnet 4.7 Extended Thinking"};
+const STOP_WORKSPACE = {id: WORKSPACE, name: "Test workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT};
 
 function stopRow(turn_id: string, status: string, message: string) {
   return {...SCHEDULE_TURN, workspace_id: WORKSPACE, fleet_id: FLEET_ID, turn_id, actor: `${ACTOR.STEER_PREFIX}${VIEWER}`,
     event_type: "chat", status, request_json: JSON.stringify({message}), created_at: new Date().toISOString(), updated_at: new Date().toISOString()};
 }
 
-function FixtureShell({fleetName, fleetId = FLEET_ID, workspaceId = WORKSPACE, children}: FleetLocation & {fleetName: string; children: ReactNode}) {
+function FixtureShell({fleetName, fleetId = FLEET_ID, workspaceId = WORKSPACE, children, withRail}: FleetLocation & {fleetName: string; children: ReactNode; withRail?: boolean}) {
   return <AppRouterContext value={router}><PathnameContext value={`/w/${workspaceId}/fleets/${fleetId}`}><SearchParamsContext value={new URLSearchParams()}>
     <TooltipProvider><SenderLabelProvider senderLabel={fleetName}><SenderNamesProvider names={senderNamesFrom(VIEWER, [])}>
-      <main className="flex h-dvh flex-col bg-background text-foreground">{children}</main>
+      {withRail ? <ShellFrame workspaces={[STOP_WORKSPACE]}>
+        <div data-fleet-workspace="" className="flex min-h-0 flex-1 flex-col">{children}</div>
+      </ShellFrame> : <main className="flex h-dvh flex-col bg-background text-foreground">{children}</main>}
     </SenderNamesProvider></SenderLabelProvider></TooltipProvider>
   </SearchParamsContext></PathnameContext></AppRouterContext>;
 }

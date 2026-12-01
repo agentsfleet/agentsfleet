@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
-product_version: 0.75.0
+verified: 2026-11-30
+product_version: 0.90.0
 executable: false
 ---
 
@@ -91,6 +91,15 @@ The `redirect_uri` parameter in the address bar is the value under test.
 | Nothing happens, and the row still reads **Not connected** | A dashboard defect, not a registration one; record the provider as unclassified. |
 
 Record each stale registration as a defect row in the verdict.
+
+## Restore the fixture connections after a wipe
+
+Registration above proves the provider's side.
+Separately, a database wipe deletes the fixture person's Slack and GitHub connections, and both acceptance lanes then fail on that alone.
+
+A report from `acceptance-e2e` or `acceptance-cli` that no workspace of the fixture person has connected Slack or GitHub means the connections were not restored.
+Do not sign off the build, and do not treat it as a product defect.
+The Human reconnects them as [Restore the fixture connections](../../hosted/README.md#restore-the-fixture-connections) describes, and the lanes rerun.
 
 ## Verify it works
 
