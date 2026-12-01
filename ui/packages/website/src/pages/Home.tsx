@@ -1,13 +1,14 @@
 import { useId } from "react";
-import { Button, DisplayLG, DisplayXL, List, ListItem, Section, cn } from "@agentsfleet/design-system";
+import { Button, CopyButton, DisplayLG, DisplayXL, List, ListItem, Section, cn } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { linkTracking } from "../analytics/link-tracking";
+import { trackInteractionClicked } from "../analytics/posthog";
 import { Pricing } from "../components/Pricing";
 import { SiteLayout } from "../components/SiteLayout";
 import { SECTION_SPACING, SITE_CONTAINER, TEXT_LINK } from "../components/site-classes";
 import { CommonQuestions } from "../landing/CommonQuestions";
 import { ProductDemo } from "../landing/ProductDemo";
-import { FIRST_MESSAGE_FLOW, LOOP_ANCHOR_ID } from "../lib/marketing-copy";
+import { FIRST_MESSAGE_FLOW, FLEET_DEFINITION, FLEET_RESULT, LOOP_ANCHOR_ID, RELEASE_WATCH_TASK } from "../lib/marketing-copy";
 
 type HomeProps = { waitlistUrl: string };
 
@@ -26,15 +27,16 @@ function Hero({ waitlistUrl }: HomeProps) {
   const heading = useId();
   return (
     <Section className="landing-hero block" aria-labelledby={heading}>
-      <div className={cn(SITE_CONTAINER, "grid justify-items-center gap-2xl py-3xl sm:gap-4xl sm:py-5xl")}>
-        <div className="grid justify-items-center gap-xl text-center">
+      <div className={cn(SITE_CONTAINER, "grid gap-2xl py-3xl sm:gap-3xl sm:py-5xl lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-center lg:gap-5xl")}>
+        <div className="grid justify-items-start gap-xl">
           <DisplayXL id={heading} className="max-w-measure text-balance font-title">
-            Start a fleet with one message.
+            Give an agent a job it can keep doing.
           </DisplayXL>
           <p className="max-w-[32rem] text-pretty text-heading leading-heading text-text-muted">
-            A fleet is an AI agent. Give it a task to run now, on a schedule, or when something changes.
+            <strong className="block text-balance font-semibold text-text">{FLEET_DEFINITION}</strong>
+            <span className="mt-sm block">{FLEET_RESULT}</span>
           </p>
-          <div className="flex flex-wrap justify-center gap-md">
+          <div className="flex flex-wrap items-center gap-md">
             <Button asChild wrap className="min-h-11">
               <a
                 href={waitlistUrl}
@@ -45,11 +47,13 @@ function Hero({ waitlistUrl }: HomeProps) {
                 Join waitlist <ArrowRightIcon aria-hidden="true" />
               </a>
             </Button>
-            <Button asChild wrap variant="ghost" className="min-h-11">
-              <a href="/examples" {...linkTracking("hero_examples", "hero", "examples")}>
-                See examples
-              </a>
-            </Button>
+            <CopyButton
+              value={RELEASE_WATCH_TASK}
+              label="Copy this task"
+              showLabel
+              className="min-h-11"
+              onClick={() => trackInteractionClicked({ source: "release_watch_copy", surface: "hero", target: "release_watch" })}
+            />
           </div>
         </div>
         <ProductDemo />

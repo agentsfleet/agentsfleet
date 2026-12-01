@@ -1,15 +1,15 @@
 import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfleet/design-system";
 
-export function FleetSummary({ approved }: { approved: boolean }) {
+export function FleetSummary() {
   return (
-    <aside aria-label="Fleet summary" className="rounded-b-lg border-t border-border px-xl py-lg">
+    <aside aria-label="Fleet summary" className="border-t border-border px-xl py-md">
       <DescriptionList layout="stacked" className="grid space-y-0 grid-cols-2 gap-xl text-label">
         <div className="grid gap-sm">
           <DescriptionTerm className="font-semibold text-text">
-            Wakes on
+            Runs when
           </DescriptionTerm>
           <DescriptionDetails className="text-text-muted">
-            {approved ? "Pull request merges" : "No triggers yet"}
+            Pull request merges
           </DescriptionDetails>
         </div>
         <div className="grid gap-sm">
@@ -17,7 +17,7 @@ export function FleetSummary({ approved }: { approved: boolean }) {
             Can access
           </DescriptionTerm>
           <DescriptionDetails className="text-text-muted">
-            {approved ? "GitHub · acme/web" : "No access yet"}
+            GitHub · Read only
           </DescriptionDetails>
         </div>
       </DescriptionList>

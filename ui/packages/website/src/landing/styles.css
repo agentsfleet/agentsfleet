@@ -10,7 +10,7 @@
 @source "../components/SiteLayout.tsx";
 @source "../components/SiteNavigation.tsx";
 @source "../components/site-classes.ts";
-@source "../../../design-system/src/design-system/{BrandMark,Button,Card,DescriptionList,Display,List,Nav,Section}.tsx";
+@source "../../../design-system/src/design-system/{BrandMark,Button,Card,CopyButton,DescriptionList,Display,List,Nav,Section}.tsx";
 
 @layer base {
   body { @apply bg-background; }
@@ -22,8 +22,8 @@
     isolation: isolate;
     background:
       linear-gradient(to top, var(--bg), transparent 14%),
-      radial-gradient(ellipse 78% 82% at 14% 96%, color-mix(in srgb, var(--info) 24%, transparent), transparent 74%),
-      radial-gradient(ellipse 78% 85% at 83% 98%, color-mix(in srgb, var(--pulse) 22%, transparent), transparent 75%),
+      radial-gradient(ellipse 74% 80% at 48% 105%, color-mix(in srgb, var(--info) 19%, transparent), transparent 74%),
+      radial-gradient(ellipse 64% 86% at 90% 95%, color-mix(in srgb, var(--pulse) 22%, transparent), transparent 75%),
       var(--bg);
   }
 

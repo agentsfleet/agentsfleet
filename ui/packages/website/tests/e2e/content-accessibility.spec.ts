@@ -64,17 +64,18 @@ test("captures desktop, tablet, and mobile evidence", async ({ page }) => {
 });
 
 for (const colorScheme of ["dark", "light"] as const) {
-  test(`the phone access example keeps keyboard focus in ${colorScheme} mode`, async ({ page }) => {
+  test(`the release watch example works with a keyboard on a phone in ${colorScheme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.goto("/");
-    const demo = page.getByRole("figure", { name: "Example fleet conversation" });
-    const deny = demo.getByRole("button", { name: "Deny" });
-    await deny.focus();
+    const demo = page.getByRole("figure", { name: "Release watch example" });
+    const runDetails = demo.getByText("How this ran", { exact: true });
+    await runDetails.focus();
     await page.keyboard.press("Enter");
-    await expect(demo.getByRole("status")).toHaveText("GitHub access denied");
-    await expect(demo.getByRole("button", { name: "Reset example" })).toBeFocused();
-    await expect(demo.getByRole("complementary")).toContainText("No access yet");
+    await expect(runDetails).toBeFocused();
+    await expect(demo.getByText(/approved read access/)).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(demo.getByRole("link", { name: "How to start a fleet" })).toBeFocused();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }

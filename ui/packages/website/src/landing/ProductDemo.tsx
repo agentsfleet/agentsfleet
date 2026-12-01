@@ -1,80 +1,59 @@
-import { useRef, useState } from "react";
-import { Button, Card } from "@agentsfleet/design-system";
-import { GithubLogoIcon } from "@phosphor-icons/react/dist/ssr/GithubLogo";
+import { Card } from "@agentsfleet/design-system";
+import { ArrowUpRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/ssr/CaretDown";
+import { CheckCircleIcon } from "@phosphor-icons/react/dist/ssr/CheckCircle";
 import { StackIcon } from "@phosphor-icons/react/dist/ssr/Stack";
+import { linkTracking } from "../analytics/link-tracking";
+import { TEXT_LINK } from "../components/site-classes";
+import { DOCS_URL } from "../config";
+import { RELEASE_WATCH_TASK } from "../lib/marketing-copy";
 import { FleetSummary } from "./FleetSummary";
 
-type Access = "pending" | "approved" | "denied";
-
-const ACCESS_STATUS: Record<Access, string> = {
-  pending: "GitHub access requested",
-  approved: "GitHub access approved",
-  denied: "GitHub access denied",
-};
+const PULL_REQUEST = "https://github.com/agentsfleet/linkwarden/pull/5";
 
 export function ProductDemo() {
-  const [access, setAccess] = useState<Access>("pending");
-
   return (
-    <Card asChild className="w-full max-w-[28rem] rounded-lg p-0">
-      <figure aria-label="Example fleet conversation">
-        <figcaption className="flex items-center gap-md border-b border-border px-xl py-lg text-label font-semibold">
-          <StackIcon aria-hidden="true" className="size-4 shrink-0 text-pulse" />
-          Release watch example
+    <Card asChild className="w-full max-w-[24rem] rounded-lg p-0">
+      <figure aria-label="Release watch example">
+        <figcaption className="flex flex-wrap items-center justify-between gap-sm border-b border-border px-xl py-lg text-label">
+          <span className="flex items-center gap-sm font-semibold">
+            <StackIcon aria-hidden="true" className="size-4 shrink-0 text-pulse" />
+            Release watch example
+          </span>
+          <span className="flex items-center gap-xs text-success">
+            <CheckCircleIcon aria-hidden="true" className="size-4 shrink-0" />
+            Complete
+          </span>
         </figcaption>
-        <div className="grid gap-lg bg-background p-xl">
-          <p className="justify-self-end rounded-md bg-muted px-lg py-md text-conversation leading-conversation">
-            <span className="sr-only">You: </span>
-            Tell me when a pull request merges in acme/web.
+
+        <div className="grid gap-md bg-background px-xl py-lg">
+          <p className="text-heading font-semibold leading-heading">Pull request #5 merged</p>
+          <p className="text-conversation leading-conversation text-text-muted">
+            The change adds a test to check that pull request titles display correctly.
           </p>
-          <p className="text-label text-text-muted">
-            <span className="sr-only">Release watch: </span>
-            I’ll need access to the repository.
-          </p>
-          <AccessRequest access={access} onAccess={setAccess} />
+          <a className={`${TEXT_LINK} inline-flex w-fit items-center gap-xs text-label font-semibold text-pulse`}
+            href={PULL_REQUEST} {...linkTracking("release_watch_source", "hero", "github")}>
+            View pull request <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+          </a>
         </div>
-        <FleetSummary approved={access === "approved"} />
+
+        <FleetSummary />
+
+        <details className="group border-t border-border px-xl">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-md rounded-sm text-label font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            How this ran
+            <CaretDownIcon aria-hidden="true" className="size-4 shrink-0 text-text-muted group-open:rotate-180" />
+          </summary>
+          <div className="grid gap-md pb-lg text-label leading-conversation text-text-muted">
+            <p>{RELEASE_WATCH_TASK.replace("[your GitHub repository]", "agentsfleet/linkwarden")}</p>
+            <p>The person who set up Release watch approved read access to this repository.</p>
+            <a className={`${TEXT_LINK} w-fit text-pulse`} href={`${DOCS_URL}/quickstart`}
+              {...linkTracking("release_watch_quickstart", "hero", "docs")}>
+              How to start a fleet
+            </a>
+          </div>
+        </details>
       </figure>
     </Card>
-  );
-}
-
-function AccessRequest({ access, onAccess }: { access: Access; onAccess: (access: Access) => void }) {
-  const primary = useRef<HTMLButtonElement>(null);
-  const pending = access === "pending";
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-md border-t border-border pt-lg">
-      <div className="flex min-w-0 items-center gap-md">
-        <GithubLogoIcon aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
-        <div>
-          <output className="block text-label font-semibold">{ACCESS_STATUS[access]}</output>
-          <p className="text-label text-text-muted">
-            <span className="font-mono">acme/web</span> · Read access
-          </p>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-md">
-        <Button
-          ref={primary}
-          variant={pending ? "default" : "outline"}
-          size="compact"
-          onClick={() => onAccess(pending ? "approved" : "pending")}
-        >
-          {pending ? "Approve" : "Reset example"}
-        </Button>
-        {pending && (
-          <Button
-            variant="outline"
-            size="compact"
-            onClick={() => {
-              primary.current?.focus({ preventScroll: true });
-              onAccess("denied");
-            }}
-          >
-            Deny
-          </Button>
-        )}
-      </div>
-    </div>
   );
 }

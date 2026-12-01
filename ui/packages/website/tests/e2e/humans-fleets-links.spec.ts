@@ -36,16 +36,16 @@ async function assertFooterLinks(page: Page) {
 test.describe("Cross-page link coverage", () => {
   test("Home page exposes expected internal and external links", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Start a fleet with one message.");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Give an agent a job it can keep doing.");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await nav.getByRole("link", { name: "Product" }).click();
     await expect(page).toHaveURL(/\/#how-it-works$/);
     await expect(page.getByRole("heading", { name: /How fleets work/ })).toBeInViewport();
     await expect(nav.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "https://docs.agentsfleet.net");
-    const heroLinks = page.getByRole("region", { name: /Start a fleet with one message\./ }).getByRole("link");
-    await expect(heroLinks).toHaveText(["Join waitlist", "See examples"]);
-    await expect(heroLinks.first()).toHaveAttribute("href", WAITLIST);
-    await expect(heroLinks.last()).toHaveAttribute("href", "/examples");
+    const hero = page.getByRole("region", { name: "Give an agent a job it can keep doing." });
+    await expect(hero.getByRole("link", { name: "Join waitlist" })).toHaveAttribute("href", WAITLIST);
+    await expect(hero.getByRole("button", { name: "Copy this task" })).toBeVisible();
+    await expect(hero.getByRole("link", { name: "View pull request" })).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden/pull/5");
     await expect(page.getByTestId("header-install-cta")).toHaveAttribute("href", WAITLIST);
     await expect(page.getByTestId("pricing-cta-early-access")).toHaveAttribute("href", WAITLIST);
     const footer = page.getByRole("contentinfo");
