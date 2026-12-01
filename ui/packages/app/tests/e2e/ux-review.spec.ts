@@ -44,6 +44,7 @@ test("the Conversation tab covers every sample fleet chat", async ({page}) => {
     ["failure", "Deploy monitor"],
     ["scheduled", "Merge watch"],
     ["curious-otter", "curious-otter"],
+    ["nosy-magpie", "nosy-magpie"],
     ["conversation", "Release watch"],
   ] as const) {
     if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
@@ -90,6 +91,33 @@ test("the public search conversation keeps the page read and the other search re
   await expect(links.nth(0)).toHaveAttribute("href", firstPage);
   await expect(links.nth(1)).toHaveAttribute("href", "https://www.iana.org/domains/reserved");
   await expect(page.getByRole("switch", {name: "Allow all"})).toBeChecked();
+});
+
+test("the browser conversation opens a screenshot and keeps the search links", async ({page}) => {
+  await page.goto(review("nosy-magpie"));
+  await expect(page.getByRole("button", {name: "Conversation", exact: true})).toHaveAttribute("aria-current", "page");
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const destination = "IANA-managed Reserved Domains";
+  const thumbnail = chat.getByRole("button", {name: `Open screenshot of ${destination}`});
+  const sources = page.getByRole("region", {name: "Sources", exact: true});
+  const destinationUrl = "https://www.iana.org/domains/reserved";
+  await expect(thumbnail.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
+  const results = chat.getByRole("list", {name: "Search results"});
+  await expect(results.getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", "https://www.iana.org/help/example-domains");
+  await expect(results.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
+  await thumbnail.click();
+  const viewer = page.getByRole("dialog", {name: destination});
+  const image = viewer.getByRole("img", {name: "Captured browser page"});
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute("src", (await thumbnail.locator("img").getAttribute("src"))!);
+  expect((await image.boundingBox())!.width).toBeGreaterThan((await thumbnail.locator("img").boundingBox())!.width);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(thumbnail).toBeFocused();
+  await page.reload();
+  await expect(thumbnail).toBeVisible();
+  await expect(sources.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
 });
 
 test("the reference opens a fleet chat from its first message", async ({page}) => {

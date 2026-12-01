@@ -236,6 +236,12 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .web-step>summary>i:last-child{margin-left:auto;opacity:1}
 .web-sources a{color:inherit;text-decoration:none}
 .web-sources a:hover span,.web-sources a:focus-visible span{text-decoration:underline}
+.browser-capture{display:grid;grid-template-columns:minmax(76px,35%) minmax(0,1fr) 16px;align-items:center;gap:var(--s3);width:min(100%,408px);margin:var(--s4) 0;padding:var(--s2) var(--s3) var(--s2) var(--s2);border:1px solid var(--soft-line);border-radius:var(--radius);background:var(--panel);text-align:left}
+.browser-capture:hover{background:var(--raised)}
+.browser-capture img{width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:var(--radius-sm);background:#fff}
+.browser-capture small{display:block;margin-top:var(--s1);color:var(--secondary);font-size:12px;font-weight:500}
+#modal:has(.browser-screenshot){width:min(1000px,calc(100% - 32px))}
+.browser-screenshot{display:block;width:100%;height:auto;border-radius:var(--radius-sm)}
 .reply-citation{color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .user-turn{width:fit-content}.user-bubble{overflow-wrap:anywhere}
 .compact-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
@@ -950,7 +956,7 @@ const icon = name => `<i data-icon="${name}"></i>`;
 const appState = {
   view: 'conversation', approved: false, retrying: false, retried: false, schedules: {scheduled:{state:'active',wake:'12:30'}},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
-  inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false}}, statements: {},
+  inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false},'nosy-magpie': {public:true, packages:false}}, statements: {},
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true},
   secrets: [
@@ -970,6 +976,7 @@ const workspaceFleets = [
   {view:'conversation', name:'Release watch', address:'release-watch'},
   {view:'activity', name:'Launch review', address:'launch-review'},
   {view:'curious-otter', name:'curious-otter', address:'curious-otter'},
+  {view:'nosy-magpie', name:'nosy-magpie', address:'nosy-magpie'},
   {view:'failure', name:'Deploy monitor', address:'deploy-monitor'},
   {view:'scheduled', name:'Merge watch', address:'merge-watch'},
 ];
@@ -1164,7 +1171,8 @@ function showView(view, focus=false) {
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetNames[view] || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'key',connections:'plugs-connected',review:'check-circle',empty:'note-pencil','cli-sign-in':'key',terminal:'terminal-window'})[view] || 'stack';
-  $('#fleet-more').hidden=!isChat; $('#header-state').hidden=!isChat||view==='curious-otter'; $('#run-cost').hidden=!isChat||view==='curious-otter';
+  const webChat=view==='curious-otter'||view==='nosy-magpie';
+  $('#fleet-more').hidden=!isChat; $('#header-state').hidden=!isChat||webChat; $('#run-cost').hidden=!isChat||webChat;
   $('#header-state').textContent=view==='activity'?'Ready to review':view==='failure'?(appState.retried?'Connection restored':appState.retrying?'Retrying':'Needs attention'):view==='scheduled'?(scheduleFor().state==='active'?'Scheduled':'Schedule '+scheduleFor().state):view==='conversation' ? (appState.approved ? 'Access approved' : appState.accessDenied ? 'Access denied' : 'Needs approval') : 'Active';
   $('#header-state').classList.toggle('neutral',view==='scheduled'||view==='activity'||appState.approved);
   $('#run-cost').textContent=view==='failure'?'$0.08 this run':view==='scheduled'?'$0.12 this run':'$0.34 this run';
@@ -1231,15 +1239,22 @@ const exampleDomainPages = [
   {title:'Example Domains', url:'https://www.iana.org/help/example-domains'},
   {title:'IANA-managed Reserved Domains', url:'https://www.iana.org/domains/reserved'},
 ];
+const exampleDomainScreenshot = './ux-assets/iana-reserved-domains.png';
+function webSourceRows(pages) {
+  return pages.map(page => `<li><a class="summary-row" href="${esc(page.url)}" target="_blank" rel="noopener noreferrer">${icon('globe')}<span>${esc(page.title)}</span>${icon('arrow-up-right')}</a></li>`).join('');
+}
+function webStep(glyph, label, target, detail) {
+  return `<li><details class="trace web-step">
+    <summary>${icon(glyph)}<span>${esc(label)} <span class="web-target">${esc(target)}</span></span>${icon('caret-down')}</summary>
+    <div class="trace-detail">${detail}</div>
+  </details></li>`;
+}
 function searchConversation(view) {
   const page = exampleDomainPages[0];
   const answer = 'IANA reserves example.com for documentation, so you can use it in a guide without registering it.';
   const reply = `${answer}\n\n[${page.title}](${page.url})`;
   const query = 'IANA example domains documentation';
-  const step = (glyph, label, target, argument) => `<li><details class="trace web-step">
-    <summary>${icon(glyph)}<span>${label} <span class="web-target">${esc(target)}</span></span>${icon('caret-down')}</summary>
-    <div class="trace-detail"><code>${esc(JSON.stringify({[argument]:target}))}</code></div>
-  </details></li>`;
+  const step = (glyph, label, target, argument) => webStep(glyph,label,target,`<code>${esc(JSON.stringify({[argument]:target}))}</code>`);
   const question = 'Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.';
   return `<div class="day-marker">Today · Sample conversation</div>
     ${userTurn(question,'You · 11:42')}
@@ -1256,8 +1271,34 @@ function searchConversation(view) {
       ${actions()}
     </article>${localMessages(view)}`;
 }
+function browserConversation(view) {
+  const [page,destination] = exampleDomainPages;
+  const answer = `The destination is ${destination.title}. The symbol beside the IANA logo is blue and green.`;
+  const reply = `${answer}\n\n[${destination.title}](${destination.url})`;
+  const results = `<ul class="web-sources" aria-label="Search results">${webSourceRows(exampleDomainPages)}</ul>`;
+  return `<div class="day-marker">Today · Sample conversation</div>
+    ${userTurn('Find IANA’s page about example domains. Follow the Reserved Domains link and show me what the destination looks like.','You · 11:42')}
+    <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'11:42')}
+      <details class="work-group" open>
+        <summary>${icon('check-circle')}<span>Searched and browsed the web</span>${icon('caret-down')}</summary>
+        <ul class="work-content web-steps" aria-label="Tool activity">
+          ${webStep('globe','Searched the web','IANA example domains',results)}
+          ${webStep('book-open','Opened page',page.title,`<p>${esc(page.title)}</p><p>IANA maintains example domains for documentation and illustrative use.</p><code>link IANA-managed Reserved Domains [e1]</code>`)}
+          ${webStep('book-open','Followed link',destination.title,`<p>${esc(destination.title)}</p><p>Domains reserved for documentation, testing and examples.</p>`)}
+          <li><button class="browser-capture" data-action="open-browser-screenshot" aria-label="Open screenshot of ${esc(destination.title)}">
+            <img src="${exampleDomainScreenshot}" alt="" width="960" height="640">
+            <span><strong>Took screenshot</strong><small>${esc(destination.title)}</small></span>${icon('arrow-up-right')}
+          </button></li>
+        </ul>
+      </details>
+      <p>${esc(answer)}</p>
+      <p><a class="reply-citation" href="${destination.url}" target="_blank" rel="noopener noreferrer">${esc(destination.title)}</a></p>
+      ${actions()}
+    </article>${localMessages(view)}`;
+}
 function conversation(view) {
   if(view==='curious-otter') return searchConversation(view);
+  if(view==='nosy-magpie') return browserConversation(view);
   if(view==='chief'||view==='bob')return handoffConversation(view);
   if(view==='activity') return activityConversation();
   if(view==='failure') return retryConversation();
@@ -1454,8 +1495,8 @@ function fleetLists(view) {
     </section>`;
 }
 function summary(view) {
-  if(view==='curious-otter'){
-    const links = exampleDomainPages.map(page => `<li><a class="summary-row" href="${page.url}" target="_blank" rel="noopener noreferrer">${icon('globe')}<span>${esc(page.title)}</span>${icon('arrow-up-right')}</a></li>`).join('');
+  if(view==='curious-otter'||view==='nosy-magpie'){
+    const links = webSourceRows(exampleDomainPages);
     return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
       <section class="summary-section" aria-label="Sources"><h3 class="summary-label">Sources</h3><ul class="web-sources">${links}</ul></section>
       ${fleetLists(view)}</aside>`;
@@ -1477,7 +1518,7 @@ function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLas
 function turnRuns(view) {return !!pendingPreviewReply(view);}
 function composerModel(view) {
   const platform = 'MiniMax M3.1 Flash';
-  const workspaceDefault = view === 'empty' || view === 'curious-otter';
+  const workspaceDefault = view === 'empty' || view === 'curious-otter' || view === 'nosy-magpie';
   const selected = appState.models[view] || (workspaceDefault ? '' : platform);
   const options = [...new Set([platform,...modelPreview.entries.map(entry=>entry.model)])];
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model">
@@ -1751,6 +1792,7 @@ launch-checklist.md</pre></div>${previewNote('Illustrative changes for the activ
 Serving the launch page
 Waiting for requests…</pre></div>`+previewNote('This is a sample process, not a live terminal.'));break;
     case 'activity-sources':dialog('Sources','<p>2 files attached to Launch review.</p><div class="file-chip">launch-brief.md</div><div class="file-chip">mobile-reference.png</div>');break;
+    case 'open-browser-screenshot':dialog(exampleDomainPages[1].title,`<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page">`);break;
     case 'changes':dialog('3 files changed',`<p>platform-images · Runner update</p><div class="tool-output"><header>Dockerfile</header><pre><span class="diff-remove">− FROM rust:1.97</span>\n<span class="diff-add">+ FROM rust:1.98</span></pre></div><p class="preview-note">Also changed: release.yml and README.md. Illustrative diff.</p>`);break;
     case 'output':dialog('Update runner image',`<p>Pull request #58 · platform-images</p><p>3 files changed. Build and security scans passed.</p>${previewNote('This is an illustrative pull request; it has no external destination.')}`);break;
     case 'reconnect':retryHealthCheck();break;
