@@ -13,11 +13,10 @@ const oid = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
 const target = Schema.Union([
   Schema.Struct({kind: Schema.Literal("api_only")}),
   Schema.Struct({kind: Schema.Literal("existing_pr"), repository: Schema.String, number: count, branch: Schema.String,
-    head: oid, tree: oid, url: Schema.String, workflows: Schema.Array(Schema.Struct({id: count, path: Schema.String, digest: Schema.String}))}),
+    head: oid, tree: oid, url: Schema.String}),
 ]);
 const dependency = Schema.Struct({active: Schema.Boolean, head: oid, updated_at: instant, checks: Schema.Array(Schema.Struct({
-  workflow_id: count, run_id: Schema.NullOr(count), run_number: Schema.NullOr(count), run_attempt: Schema.NullOr(count),
-  status: Schema.String, conclusion: Schema.NullOr(Schema.String),
+  id: count, name: Schema.String, app: Schema.String, status: Schema.String, conclusion: Schema.NullOr(Schema.String),
 }))});
 const question = Schema.Struct({name: Schema.String, question: Schema.Struct({
   type: Schema.Literal("noul"), instructions: Schema.String,

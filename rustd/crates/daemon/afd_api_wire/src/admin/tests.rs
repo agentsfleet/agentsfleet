@@ -17,6 +17,7 @@ fn every_runner_history_value_serializes_as_the_spelling_postgres_stores() {
         (RunnerEventType::RunnerUncordoned, "runner_uncordoned"),
         (RunnerEventType::RunnerDraining, "runner_draining"),
         (RunnerEventType::RunnerDrained, "runner_drained"),
+        (RunnerEventType::RunnerUndrained, "runner_undrained"),
         (RunnerEventType::RunnerRevoked, "runner_revoked"),
         (RunnerEventType::RunnerTokenRotated, "runner_token_rotated"),
         (

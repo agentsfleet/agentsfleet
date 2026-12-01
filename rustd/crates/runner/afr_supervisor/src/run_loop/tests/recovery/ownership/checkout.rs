@@ -34,7 +34,6 @@ fn pull_request(repository: &str) -> DurableTaskTarget {
         head: "a".repeat(40),
         tree: "b".repeat(40),
         url: format!("https://github.com/{repository}/pull/3"),
-        workflows: vec![],
     }
 }
 

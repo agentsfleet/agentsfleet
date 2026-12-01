@@ -22829,55 +22829,38 @@
       },
       "DurableTaskCheck": {
         "type": "object",
-        "description": "One reviewed workflow's last recorded exact-head observation.",
+        "description": "One check run on the observed head, from any app (Actions, Vercel, Greptile).",
         "required": [
-          "workflow_id",
+          "id",
+          "name",
+          "app",
           "status"
         ],
         "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app that posted it, by slug, such as `github-actions` or `vercel`."
+          },
           "conclusion": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Recorded provider conclusion; absent until known."
+            "description": "Recorded provider conclusion; absent until completed."
           },
-          "run_attempt": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Observed attempt within the run.",
-            "minimum": 0
-          },
-          "run_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
+          "id": {
+            "type": "integer",
             "format": "int64",
-            "description": "Observed workflow run, absent when none exists.",
+            "description": "GitHub's check run identity.",
             "minimum": 0
           },
-          "run_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Observed workflow run number.",
-            "minimum": 0
+          "name": {
+            "type": "string",
+            "description": "The check's name as GitHub shows it."
           },
           "status": {
             "type": "string",
-            "description": "Recorded provider status; absence of a run is pending."
-          },
-          "workflow_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Reviewed GitHub workflow identity.",
-            "minimum": 0
+            "description": "Recorded provider status: `queued`, `in_progress` or `completed`."
           }
         }
       },
@@ -23029,7 +23012,7 @@
             "items": {
               "$ref": "#/components/schemas/DurableTaskCheck"
             },
-            "description": "Saved observations of the reviewed workflows."
+            "description": "Check runs observed on the head when the wait was armed."
           },
           "head": {
             "type": "string",
@@ -23195,7 +23178,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Canonical relative Git path; no Git metadata or workflow changes."
+            "description": "Canonical relative Git path; no Git metadata."
           }
         },
         "additionalProperties": false
@@ -23800,7 +23783,6 @@
               "head",
               "tree",
               "url",
-              "workflows",
               "kind"
             ],
             "properties": {
@@ -23845,13 +23827,6 @@
               "url": {
                 "type": "string",
                 "description": "Confirmed pull request link."
-              },
-              "workflows": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/DurableTaskWorkflow"
-                },
-                "description": "Owner-reviewed validation identities, never arbitrary workflow names."
               }
             }
           }
@@ -23929,31 +23904,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "DurableTaskWorkflow": {
-        "type": "object",
-        "description": "Frozen owner-reviewed validation identity.",
-        "required": [
-          "id",
-          "path",
-          "digest"
-        ],
-        "properties": {
-          "digest": {
-            "type": "string",
-            "description": "Owner-reviewed exact bytes."
-          },
-          "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Native GitHub workflow identity.",
-            "minimum": 0
-          },
-          "path": {
-            "type": "string",
-            "description": "Owner-reviewed path."
-          }
-        }
       },
       "DurableTasksResponse": {
         "type": "object",
@@ -27391,7 +27341,9 @@
         "description": "Platform-operator mutation actions.\n\nRotation and self-test are operations rather than state transitions. They\nride the same endpoint because they share the operator scope and the\nexactly-one-of body guard with the transition actions.",
         "enum": [
           "cordon",
+          "uncordon",
           "drain",
+          "undrain",
           "revoke",
           "rotate",
           "self_test"
@@ -27605,6 +27557,7 @@
           "runner_uncordoned",
           "runner_draining",
           "runner_drained",
+          "runner_undrained",
           "runner_revoked",
           "runner_token_rotated",
           "runner_policy_assigned"

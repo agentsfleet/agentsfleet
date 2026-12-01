@@ -213,8 +213,8 @@ impl RunService {
 }
 
 /// Whether the approved `held` scope already reaches everything `asked`
-/// asks for: every repository, and a write only at the base, publication
-/// and validation workflows held.
+/// asks for: every repository, and a write only at the base and publication
+/// held.
 fn covers(held: &RepositoryBinding, asked: &RepositoryBinding) -> bool {
     let repositories = asked.repositories().iter().all(|wanted| {
         held.repositories()
@@ -224,12 +224,7 @@ fn covers(held: &RepositoryBinding, asked: &RepositoryBinding) -> bool {
     let reach = match asked.reach() {
         Reach::Read => true,
         Reach::Write { .. } => {
-            held.reach() == asked.reach()
-                && held.publication() == asked.publication()
-                && asked
-                    .validation_workflows()
-                    .iter()
-                    .all(|workflow| held.validation_workflows().contains(workflow))
+            held.reach() == asked.reach() && held.publication() == asked.publication()
         }
     };
     repositories && reach

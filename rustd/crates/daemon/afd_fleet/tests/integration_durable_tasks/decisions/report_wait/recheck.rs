@@ -23,10 +23,22 @@ use super::{
 // GitHub fixture answering pending checks, then finished ones.
 #[tokio::test]
 async fn a_check_that_finishes_while_the_wait_is_armed_still_wakes_the_task() {
-    exercise(async |case| Box::pin(finished_while_arming(case)).await).await;
+    exercise(async |case| Box::pin(finished_while_arming(case, Observation::Success)).await).await;
 }
 
-async fn finished_while_arming(case: &Case) {
+// Value: protects=a check another app posts (Vercel, Greptile) that finishes
+// while the wait is armed wakes the task as an Actions run does; fails_when=the
+// post-arming read counts only Actions runs; seam=as above, the finished check
+// posted by `vercel`.
+#[tokio::test]
+async fn a_check_finished_before_arming_wakes_the_task() {
+    exercise(async |case| {
+        Box::pin(finished_while_arming(case, Observation::ExternalSuccess)).await;
+    })
+    .await;
+}
+
+async fn finished_while_arming(case: &Case, finished: Observation) {
     let fixture = Decisions::create(case).await;
     let task = fixture.bind_goal().await;
     let server = Server::start(vec![]).await;
@@ -37,7 +49,7 @@ async fn finished_while_arming(case: &Case) {
     let durable_task_id = id(&semantic.durable_task.durable_task_id);
     // The report reads the checks running; they finish before the wait is armed.
     observe(&server, Observation::Pending);
-    observe(&server, Observation::Success);
+    observe(&server, finished);
     assert_eq!(
         completed(case, &tasks, semantic).await,
         DurableTaskState::Ready

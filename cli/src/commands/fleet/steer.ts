@@ -171,7 +171,13 @@ const settleTurn = (
   signal?: AbortSignal,
 ): Effect.Effect<void, CliError, TurnServices> =>
   Effect.gen(function* () {
-    const outcome = yield* resolveSteerOutcome(tail, readiness, wsId, fleetId, turn.turn_id, token, signal);
+    const output = yield* Output;
+    // A turn no runner can take waits here, so the person sees what it waits
+    // for instead of a silent terminal; the spinner clears before the reply prints.
+    const outcome = yield* Effect.scoped(Effect.gen(function* () {
+      yield* output.progress(`Waiting for a runner to answer turn ${turn.turn_id}`);
+      return yield* resolveSteerOutcome(tail, readiness, wsId, fleetId, turn.turn_id, token, signal);
+    }));
     if (signal?.aborted || outcome.kind !== STATUS_COMPLETE) {
       return yield* failSteerInterrupted();
     }

@@ -1027,11 +1027,21 @@ Coalesce attached transfer updates to at most once per second; confirm saved wor
 ### Terminal progress
 
 Platform requests show a nine-column ASCII owl in the existing pulse color that flaps and blinks while waiting.
-`agentsfleet pet` plays a five-second preview without signing in or contacting the API.
 The shared progress renderer uses an Effect scope to stop the animation and clear the line before a result or error.
 
 JSON and redirected output contain no animation.
 Set `AGENTSFLEET_REDUCED_MOTION=1` for a static status; continuous integration, `TERM=dumb`, and terminals too narrow for the status also use static text.
+
+### Orbit
+
+`agentsfleet pet` starts a local paddle game. Kitty draws a pixel court with
+slate walls, copper bands, and a blue paddle level with the lowest band.
+Other terminals, terminal multiplexers, and sessions with `NO_COLOR` use
+the text court.
+
+The court flashes at the point of a ceiling or paddle hit before showing
+the rebound. A missed ball turns coral and drops past the paddle before
+the life counter changes.
 
 ### Active chat status motion
 

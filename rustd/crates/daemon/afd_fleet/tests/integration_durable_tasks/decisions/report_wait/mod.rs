@@ -195,19 +195,14 @@ async fn settle(
     );
 }
 
-// Value: protects=held statements against a bound pull request finish on green
-// checks at its head, wait re-armed while they run, and block on red ones;
-// fails_when=a completion settles Done without its checks, blocks while they
-// run, or completes on a red one; seam=the production report over live
-// Postgres, the GitHub fixture answering the head and its checks.
+// Value: protects=held statements end a pull-request task done whatever its
+// checks show, and the report reads no check to decide it; fails_when=a
+// completion reads the head, waits on its checks or blocks without a reader;
+// seam=the production report over live Postgres, the GitHub fixture scripted
+// with nothing, so any read would fail the report.
 #[tokio::test]
-async fn a_pull_request_completion_waits_for_running_checks_and_finishes_only_on_green() {
-    for (observation, expected, armed) in [
-        (Observation::Success, DurableTaskState::Done, 0),
-        (Observation::Pending, DurableTaskState::Waiting, 1),
-        (Observation::Missing, DurableTaskState::Waiting, 1),
-        (Observation::Failure, DurableTaskState::Blocked, 0),
-    ] {
+async fn held_statements_end_a_bound_task_done_whatever_its_checks() {
+    {
         exercise(async |case| {
             let fixture = Decisions::create(case).await;
             let task = fixture.bind_goal().await;
@@ -216,59 +211,18 @@ async fn a_pull_request_completion_waits_for_running_checks_and_finishes_only_on
             let _target = publication_refusal::prepared(case, task.clone()).await;
             let semantic = completion(&fixture, task.clone()).await;
             let durable_task_id = id(&semantic.durable_task.durable_task_id);
-            observe(&server, observation);
-            if armed == 1 {
-                // The read after the wait is armed sees the same checks.
-                observe(&server, observation);
-            }
-            assert_eq!(completed(case, &tasks, semantic).await, expected);
-            assert_eq!(
-                counts(case, &durable_task_id).await.2,
-                armed,
-                "a running check re-arms the wait: {expected:?}"
-            );
-            server.finish().await;
-            fixture.model.finish().await.expect("model cleanup");
-        })
-        .await;
-    }
-}
-
-// Value: protects=a completion whose head cannot be read, or whose deployment
-// holds no GitHub reader, is never prepared and blocks as unverified;
-// fails_when=an unread dependency lets the completion settle Done;
-// why_new=the unread-dependency arms of report preparation had no case;
-// seam=the production report over live Postgres, the GitHub fixture failing
-// the head read.
-#[tokio::test]
-async fn a_pull_request_completion_without_readable_checks_blocks() {
-    for reader in [true, false] {
-        exercise(async |case| {
-            let fixture = Decisions::create(case).await;
-            let task = fixture.bind_goal().await;
-            let server = Server::start(vec![]).await;
-            let configured = github_authority::tasks(&fixture, &server).await;
-            let _target = publication_refusal::prepared(case, task.clone()).await;
-            let semantic = completion(&fixture, task.clone()).await;
-            let tasks = if reader {
-                server.push(serde_json::json!({
-                    "fixture_request":{"method":"GET","path":"/repos/example/linkwarden/pulls/101"},
-                    "response":{"fixture_http_status":500,"fixture_http_body":{"message":"unavailable"}}}));
-                configured
-            } else {
-                fixture.tasks.clone()
-            };
             assert_eq!(
                 completed(case, &tasks, semantic).await,
-                DurableTaskState::Blocked,
-                "reader configured: {reader}"
+                DurableTaskState::Done
             );
-            if reader {
-                server.finish().await;
-            } else {
-                // No reader, so the App exchange was never reached to finish.
-                drop(server);
-            }
+            assert_eq!(
+                counts(case, &durable_task_id).await.2,
+                0,
+                "no wait is armed"
+            );
+            // Nothing was scripted and nothing was read, so the App exchange
+            // was never reached to finish.
+            drop(server);
             fixture.model.finish().await.expect("model cleanup");
         })
         .await;
@@ -329,6 +283,34 @@ async fn a_paid_continue_from_its_checkpoint_queues_one_continuation() {
         .await;
         // A continuation reads no check, so the App exchange is never reached.
         drop(server);
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+}
+
+// Value: protects=a WAIT with no bound pull request has no head to wait on,
+// so it arms nothing and blocks instead of waiting forever; fails_when=an
+// API-only WAIT arms a wait or settles as ready; seam=the production report
+// over live Postgres, an API-only task.
+#[tokio::test]
+async fn a_wait_without_a_pull_request_blocks_and_arms_nothing() {
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = fixture.bind_api_only_goal().await;
+        // No checkpoint can be allocated for an API-only task, and the report
+        // refuses the WAIT before it reads one, so any id stands in.
+        let checkpoint = afd_db::test_util::mint_id().to_string();
+        let semantic = decision(&fixture, task.clone(), &checkpoint).await;
+        let durable_task_id = id(&semantic.durable_task.durable_task_id);
+        assert_eq!(
+            completed(case, &fixture.tasks, semantic).await,
+            DurableTaskState::Blocked
+        );
+        assert_eq!(
+            counts(case, &durable_task_id).await.2,
+            0,
+            "no wait is armed"
+        );
         fixture.model.finish().await.expect("model cleanup");
     })
     .await;

@@ -19,8 +19,11 @@ use crate::{Result, Runners, error::query};
 pub enum Refusal {
     /// The credential no longer identifies an enrolled host.
     Credential,
-    /// The operator stopped this host.
+    /// The operator stopped this host for good: revoked or deleted.
     Revoked,
+    /// The operator cordoned or drained this host; it may reconnect and
+    /// resumes when lifted.
+    Paused,
     /// Another connection acquired ownership after this one.
     Superseded,
 }
@@ -32,6 +35,7 @@ impl Refusal {
         match self {
             Self::Credential => error_code::RUN_INVALID_RUNNER_TOKEN,
             Self::Revoked => error_code::RUN_ADMIN_STATE_BLOCKED,
+            Self::Paused => error_code::RUN_ADMIN_PAUSED,
             Self::Superseded => error_code::RUN_STREAM_SUPERSEDED,
         }
     }
@@ -92,6 +96,7 @@ struct Preparatory {
     connection_id: Option<Uuid7>,
     credential_matches: bool,
     active: bool,
+    status: String,
     can_resume: bool,
 }
 
@@ -130,10 +135,24 @@ impl Authority {
     }
 }
 
+/// The refusal an inactive row earns: a cordon or drain pauses the host, and
+/// any other state (revoked, or one this build cannot read) stops it.
+pub(crate) fn inactive(status: &str) -> Refusal {
+    match crate::admin::stored_state(status) {
+        Ok(
+            afd_api_wire::admin::AdminState::Cordoned
+            | afd_api_wire::admin::AdminState::Draining
+            | afd_api_wire::admin::AdminState::Drained,
+        ) => Refusal::Paused,
+        _ => Refusal::Revoked,
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct Checked {
     credential_matches: bool,
     active: bool,
+    status: String,
     owned: bool,
 }
 
@@ -141,7 +160,7 @@ impl Checked {
     fn decision(self) -> Decision<()> {
         match (self.credential_matches, self.active, self.owned) {
             (false, _, _) => Decision::Refused(Refusal::Credential),
-            (true, false, _) => Decision::Refused(Refusal::Revoked),
+            (true, false, _) => Decision::Refused(inactive(&self.status)),
             (true, true, false) => Decision::Refused(Refusal::Superseded),
             (true, true, true) => Decision::Allowed(()),
         }
@@ -200,7 +219,11 @@ impl Runners {
                 credential_matches: false,
                 ..
             }) => Decision::Refused(Refusal::Credential),
-            Some(Preparatory { active: false, .. }) => Decision::Refused(Refusal::Revoked),
+            Some(Preparatory {
+                active: false,
+                status,
+                ..
+            }) => Decision::Refused(inactive(&status)),
             Some(Preparatory {
                 can_resume: false, ..
             }) => Decision::Refused(Refusal::Superseded),

@@ -94,6 +94,9 @@ pub const RUNNER_STATUS_DRAINING: &str = "draining";
 /// The status a drain completes into, once the runner's last run is gone.
 pub const RUNNER_STATUS_DRAINED: &str = "drained";
 
+/// The status an operator's cordon puts a runner into.
+pub const RUNNER_STATUS_CORDONED: &str = "cordoned";
+
 #[cfg(test)]
 mod tests {
     use afd_api_wire::admin::AdminState;
@@ -115,6 +118,7 @@ mod tests {
             (super::RUNNER_STATUS_ACTIVE, AdminState::Active),
             (super::RUNNER_STATUS_DRAINING, AdminState::Draining),
             (super::RUNNER_STATUS_DRAINED, AdminState::Drained),
+            (super::RUNNER_STATUS_CORDONED, AdminState::Cordoned),
         ] {
             assert_eq!(
                 af_core::spelling::from_spelling::<AdminState>(bind),

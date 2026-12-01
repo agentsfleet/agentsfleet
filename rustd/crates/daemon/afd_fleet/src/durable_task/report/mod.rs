@@ -107,16 +107,17 @@ impl PreparedReport {
     /// was delivered while no wait was armed, so this read stands in for that
     /// delivery and wakes the task.
     async fn recheck(&self, generation: u64) {
-        let (Some(github), Some(reader), Some(target)) = (
+        let (Some(github), Some(reader), Some(target), Some(saved)) = (
             self.tasks.dependencies.github.as_ref(),
             self.reader.clone(),
             self.target.as_ref(),
+            self.dependency.as_ref(),
         ) else {
             return;
         };
         let id = &self.durable_task_id;
         let woke = match github.resumed_read(reader).status(target).await {
-            Ok(status) if status.checks_finished(target) => {
+            Ok(status) if status.finished_since(saved, target) => {
                 super::waits::on_recheck(&self.tasks, &self.scope, id, target, generation).await
             }
             Ok(_) => Ok(false),

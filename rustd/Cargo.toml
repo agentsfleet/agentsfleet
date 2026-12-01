@@ -544,7 +544,6 @@ jiff-sqlx = { version = "1.0.0", default-features = false, features = ["postgres
 # twice a day — there is no throughput here to trade the posture for.
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # Bounded YAML decoding for native GitHub validation-workflow inspection.
-serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"] }
 # Immutable private checkpoint objects and native SigV4 transfer authorizations.
 object_store = { version = "0.14.2", default-features = false, features = ["aws"] }
 aws-sigv4 = "=1.6.6"

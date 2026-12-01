@@ -120,8 +120,7 @@ fn manifest_byte_bound_applies_even_when_individual_entries_are_valid() -> serde
 }
 
 #[test]
-fn publication_rejects_case_variant_workflow_paths_without_rejecting_adjacent_files()
--> serde_json::Result<()> {
+fn publication_accepts_workflow_paths() -> serde_json::Result<()> {
     let mut input: DurableTaskEffectInput = serde_json::from_value(
         json!({"operation_id":ID,"fencing_token":7,
         "durable_task":{"durable_task_id":ID,"generation":2},"source_item_id":ID,"covered_input_sequence":3,
@@ -131,12 +130,17 @@ fn publication_rejects_case_variant_workflow_paths_without_rejecting_adjacent_fi
     assert_eq!(errors(input.validate()), vec![]);
     for path in [".GiThUb/WORKFLOWS/check.yml", ".github/workflows/check.yml"] {
         path.clone_into(&mut required(input.changes.first_mut())?.path);
+        assert_eq!(errors(input.validate()), vec![], "{path}");
+    }
+    for path in [".git/config", ".gitmodules", "a/../b"] {
+        path.clone_into(&mut required(input.changes.first_mut())?.path);
         assert_eq!(
             errors(input.validate()),
             vec![(
                 "changes[0].path".into(),
                 "unsupported publication path".into()
-            )]
+            )],
+            "{path}"
         );
     }
     Ok(())

@@ -10,6 +10,7 @@ facts.
 
 - Write the product as `agentsfleet`; binaries are `agentsfleetd` and
   `agentsfleet-runner`. API entities use `fleet`, `fleet_id`, and `/fleets`.
+- Times for Indy are IST (UTC+5:30), with UTC in brackets (Indy, Nov 30, 2026).
 - Postgres holds every durable fact; the message bus is core NATS and holds
   none, per [the datastore requirements](../docs/architecture/datastore_scaling.md)
   (Indy, Nov 06, 2026, M244_001 Discovery). Production runs two NATS nodes

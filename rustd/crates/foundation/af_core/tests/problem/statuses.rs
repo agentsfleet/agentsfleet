@@ -17,6 +17,7 @@ fn test_the_auth_planes_statuses_are_the_documented_ones() {
         (error_code::APIKEY_REVOKED, 401),
         (error_code::RUN_INVALID_RUNNER_TOKEN, 401),
         (error_code::RUN_ADMIN_STATE_BLOCKED, 401),
+        (error_code::RUN_ADMIN_PAUSED, 503),
     ] {
         assert_eq!(Problem::of(code).status(), status, "{}", code.as_str());
     }

@@ -111,7 +111,6 @@ pub(super) fn pull_request(fixture: &mut Fixture, head: &str) -> Result<()> {
         head: head.to_owned(),
         tree: "b".repeat(40),
         url: "https://github.com/acme/widget/pull/3".to_owned(),
-        workflows: vec![],
     };
     Ok(())
 }

@@ -142,15 +142,6 @@ fn target(encoded: &str) -> Result<af_wire::durable_task::DurableTaskTarget> {
         head: target.head,
         tree: target.tree,
         url: target.url,
-        workflows: target
-            .workflows
-            .into_iter()
-            .map(|workflow| af_wire::durable_task::DurableTaskWorkflow {
-                id: workflow.id,
-                path: workflow.path,
-                digest: workflow.digest,
-            })
-            .collect(),
     })
 }
 

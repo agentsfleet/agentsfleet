@@ -15,7 +15,8 @@ runs:
         mkdir -p "$bin"
         fetch() {
           local url="$1" file="$2"
-          curl -fsSL -o "$file" "$url"
+          # GitHub's release CDN has refused CI runners transiently (HTTP 618).
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o "$file" "$url"
         }
         pushd "$RUNNER_TEMP" >/dev/null
         fetch "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" syft.tar.gz

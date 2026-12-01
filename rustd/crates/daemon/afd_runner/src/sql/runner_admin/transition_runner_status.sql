@@ -10,6 +10,7 @@ WITH current_state AS (
   WHERE r.id = c.id
     AND ($3::bool OR c.from_status <> $4::text)
     AND c.from_status <> $2::text
+    AND ($13::text[] IS NULL OR c.from_status = ANY($13::text[]))
   RETURNING r.id
 ), event AS (
   INSERT INTO runner.history (id, runner_id, event_type, metadata, last_seen_at, created_at)

@@ -60,6 +60,7 @@ const S_CLI_CREDENTIAL_REVOKED: &str = "Command-line credential has been revoked
 const S_INVALID_RUNNER_TOKEN: &str = "Invalid or missing runner token";
 /// The detail when a known runner's administrative state bars the plane.
 const S_RUNNER_STATE_BLOCKED: &str = "Runner admin state blocks runner-plane access";
+const S_RUNNER_PAUSED: &str = "An operator cordoned or drained this runner; keep reconnecting";
 
 /// A credential was not accepted, and why.
 ///
@@ -99,6 +100,10 @@ pub enum Error {
     /// The runner is known and its administrative state bars the plane.
     #[error("{S_RUNNER_STATE_BLOCKED}")]
     RunnerStateBlocked,
+
+    /// The runner is cordoned or drained; an operator may lift it.
+    #[error("{S_RUNNER_PAUSED}")]
+    RunnerPaused,
 }
 
 impl Error {
@@ -117,6 +122,7 @@ impl Error {
             Self::CliCredentialRevoked => error_code::AUTH_CLI_CREDENTIAL_REVOKED,
             Self::InvalidRunnerToken => error_code::RUN_INVALID_RUNNER_TOKEN,
             Self::RunnerStateBlocked => error_code::RUN_ADMIN_STATE_BLOCKED,
+            Self::RunnerPaused => error_code::RUN_ADMIN_PAUSED,
         }
     }
 
@@ -136,6 +142,7 @@ impl Error {
             Self::CliCredentialRevoked => S_CLI_CREDENTIAL_REVOKED,
             Self::InvalidRunnerToken => S_INVALID_RUNNER_TOKEN,
             Self::RunnerStateBlocked => S_RUNNER_STATE_BLOCKED,
+            Self::RunnerPaused => S_RUNNER_PAUSED,
         }
     }
 
@@ -148,14 +155,14 @@ impl Error {
     /// from its code at each call site.
     #[must_use]
     pub const fn is_rejection(self) -> bool {
-        !matches!(self, Self::Unavailable)
+        !matches!(self, Self::Unavailable | Self::RunnerPaused)
     }
 
     /// Every variant, for the exhaustive walks the tests do.
     ///
     /// Totality is proven by `test_every_variant_is_listed`, which counts this
     /// against the distinct codes and details it produces.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::InvalidOrMissingToken,
         Self::TokenExpired,
         Self::Unavailable,
@@ -163,6 +170,7 @@ impl Error {
         Self::CliCredentialRevoked,
         Self::InvalidRunnerToken,
         Self::RunnerStateBlocked,
+        Self::RunnerPaused,
     ];
 }
 

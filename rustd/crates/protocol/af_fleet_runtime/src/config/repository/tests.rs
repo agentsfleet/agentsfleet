@@ -117,36 +117,36 @@ fn a_repository_that_is_not_owner_and_name_is_refused() {
 }
 
 #[test]
-fn existing_pr_publication_needs_write_and_its_workflows() {
-    let workflow = r#"{"path": ".github/workflows/ci.yml", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}"#;
-    let read = format!(
-        r#"{{"repositories": ["a/b"], "access": "read", "publication": "existing_pr", "validation_workflows": [{workflow}]}}"#
-    );
+fn existing_pr_publication_needs_write_and_a_base() {
+    let read = r#"{"repositories": ["a/b"], "access": "read", "publication": "existing_pr"}"#;
     assert!(matches!(
-        refused(&read).kind(),
+        refused(read).kind(),
         ErrorKind::InvalidRepositoryBinding { .. }
     ));
 
-    let bare = r#"{"repositories": ["a/b"], "access": "write", "base": "main", "publication": "existing_pr"}"#;
-    assert!(matches!(
-        refused(bare).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-
-    let twice = format!(
-        r#"{{"repositories": ["a/b"], "access": "write", "base": "main", "publication": "existing_pr", "validation_workflows": [{workflow}, {workflow}]}}"#
-    );
-    assert!(matches!(
-        refused(&twice).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-
-    let once = format!(
-        r#"{{"repositories": ["a/b"], "access": "write", "base": "main", "publication": "existing_pr", "validation_workflows": [{workflow}]}}"#
-    );
-    let binding = RepositoryBinding::parse(&once).expect("a complete existing-PR scope");
+    let write = r#"{"repositories": ["acme/widgets"], "access": "write", "base": "main", "publication": "existing_pr"}"#;
+    let binding = RepositoryBinding::parse(write).expect("write and a base are the whole scope");
     assert_eq!(binding.publication(), RepositoryPublication::ExistingPr);
-    assert_eq!(binding.validation_workflows().len(), 1);
+    let recorded = serde_json::to_string(&binding.recorded()).expect("a record serializes");
+    assert_eq!(
+        recorded,
+        r#"{"repositories":["acme/widgets"],"access":"write","base":"main","publication":"existing_pr"}"#
+    );
+    assert_eq!(
+        RepositoryBinding::parse(&recorded).expect("a stored scope reads back"),
+        binding
+    );
+}
+
+#[test]
+fn a_scope_naming_validation_workflows_is_refused() {
+    let failure = refused(
+        r#"{"repositories": ["a/b"], "access": "write", "base": "main", "publication": "existing_pr", "validation_workflows": [{"path": ".github/workflows/ci.yml", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}]}"#,
+    );
+    assert!(
+        matches!(failure.kind(), ErrorKind::UnsupportedKey { path } if &**path == "validation_workflows"),
+        "{failure:?}"
+    );
 }
 
 #[test]

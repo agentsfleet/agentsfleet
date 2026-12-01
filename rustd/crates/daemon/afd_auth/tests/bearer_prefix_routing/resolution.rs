@@ -90,9 +90,9 @@ fn test_each_class_answers_its_own_revocation_code() {
         assert_eq!(refused.code().as_str(), code);
     }
 
-    // The runner's counterpart: cordon, drain, revoke and delete all land here,
-    // and this rejection is the only channel by which a runner learns it is out
-    // of service.
+    // The runner's counterpart: revoke and delete land here, and this
+    // rejection is how a runner learns it is out of service for good; a
+    // cordon or drain answers the retryable pause instead.
     let token = present(&format!("{RUNNER_TOKEN_PREFIX}{BODY}"));
     let registry = Registry::new(
         Plane::Runner,
@@ -108,9 +108,31 @@ fn test_each_class_answers_its_own_revocation_code() {
         NoCapabilitySource,
         NoVerifier,
     );
-    let refused = block_on(registry.authenticate(&token)).expect_err("a cordoned runner");
+    let refused = block_on(registry.authenticate(&token)).expect_err("a revoked runner");
     assert_eq!(refused, Error::RunnerStateBlocked);
     assert_eq!(refused.code().as_str(), "UZ-RUN-009");
+
+    let registry = Registry::new(
+        Plane::Runner,
+        MockDirectory::new().with(
+            CredentialKind::RunnerToken,
+            &token,
+            CredentialRecord::Machine {
+                runner: uuid(RUNNER),
+                degraded: false,
+                live: Liveness::Paused,
+            },
+        ),
+        NoCapabilitySource,
+        NoVerifier,
+    );
+    let refused = block_on(registry.authenticate(&token)).expect_err("a cordoned runner");
+    assert_eq!(refused, Error::RunnerPaused);
+    assert_eq!(refused.code().as_str(), "UZ-RUN-035");
+    assert!(
+        !refused.is_rejection(),
+        "a pause never counts toward self-termination"
+    );
 }
 
 /// A runner authenticates to `runner:self` and nothing else, and its degraded

@@ -1,5 +1,5 @@
 //! A report that cannot read a pull request's checks says so, and never settles
-//! as though it had: its completion blocks, and its armed wait stays armed.
+//! as though it had: its WAIT blocks, and its armed wait stays armed.
 
 use af_core::test_util::trace::Capture;
 use af_wire::durable_task::DurableTaskState;
@@ -12,8 +12,8 @@ use super::{
         github_server::Server,
         publication_refusal,
     },
-    completed,
-    support::{Observation, completion, counts, observe},
+    capture, completed,
+    support::{Observation, counts, decision, observe},
 };
 
 /// How many records of `event` the capture holds.
@@ -25,14 +25,14 @@ fn said(capture: &Capture, event: &str) -> usize {
         .count()
 }
 
-// Value: protects=a completion whose workspace no longer holds the handle of
+// Value: protects=a WAIT whose workspace no longer holds the handle of
 // its GitHub installation reads nothing, blocks as unverified and says whose
 // authority was refused; fails_when=a missing handle still reads the pull
 // request's checks, or the refusal settles the task as done; why_new=the
 // refused read authority had no case; seam=the production report over live
 // Postgres, the handle removed by the lane owner after the task was bound.
 #[tokio::test]
-async fn a_completion_whose_workspace_lost_its_installation_handle_blocks_and_says_so() {
+async fn a_wait_whose_workspace_lost_its_installation_handle_blocks_and_says_so() {
     exercise(async |case| Box::pin(revoked(case)).await).await;
 }
 
@@ -46,7 +46,8 @@ async fn revoked(case: &Case) {
     let server = Server::start(vec![]).await;
     let tasks = github_authority::tasks(&fixture, &server).await;
     let _target = publication_refusal::prepared(case, task.clone()).await;
-    let semantic = completion(&fixture, task.clone()).await;
+    let (checkpoint, _saved) = capture(&fixture, &task).await;
+    let semantic = decision(&fixture, task.clone(), &checkpoint).await;
     let owner = case
         .held
         .fixtures
@@ -105,7 +106,8 @@ async fn unreadable_recheck(case: &Case) {
     let server = Server::start(vec![]).await;
     let tasks = github_authority::tasks(&fixture, &server).await;
     let _target = publication_refusal::prepared(case, task.clone()).await;
-    let semantic = completion(&fixture, task.clone()).await;
+    let (checkpoint, _saved) = capture(&fixture, &task).await;
+    let semantic = decision(&fixture, task.clone(), &checkpoint).await;
     let durable_task_id = id(&semantic.durable_task.durable_task_id);
     observe(&server, Observation::Pending);
     server.push(serde_json::json!({

@@ -51,7 +51,6 @@ fn target() -> BoundPr {
         head: HEAD.to_owned(),
         tree: BASE.to_owned(),
         url: "https://github.com/example/linkwarden/pull/12".to_owned(),
-        workflows: Vec::new(),
     }
 }
 

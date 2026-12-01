@@ -20,14 +20,14 @@ export function DurableTaskRepositoryProgress({detail}: {detail: DurableTaskDeta
       <p>Tested tree · <span className="font-mono break-all">{publication.tested_tree}</span></p>
     </div> : null}
     {dependency ? <>
-      <p className="font-medium">{dependency.active ? "Waiting for reviewed checks" : "Saved check results"}</p>
+      <p className="font-medium">{dependency.active ? "Waiting for checks" : "Saved check results"}</p>
       <p className="text-eyebrow">Dependency head · <span className="font-mono break-all">{dependency.head}</span></p>
       <p className="text-eyebrow text-muted-foreground">Wait updated <Time value={dependency.updated_at} />. These are saved results, not a fresh remote check.</p>
       <ul className="space-y-xs" aria-label="Saved check results">
-        {dependency.checks.map(check => <li key={check.workflow_id}>
-          <span>{target.workflows.find(workflow => workflow.id === check.workflow_id)?.path ?? `Workflow ${check.workflow_id}`}</span>
+        {dependency.checks.map(check => <li key={check.id}>
+          <span>{check.name}</span>
           <span> · {check.status}{check.conclusion ? ` · ${check.conclusion}` : " · no conclusion"}</span>
-          {check.run_id ? <span className="text-eyebrow"> · run {check.run_id}, attempt {check.run_attempt ?? "unknown"}</span> : null}
+          {check.app ? <span className="text-eyebrow"> · {check.app}</span> : null}
         </li>)}
       </ul>
     </> : <p className="text-eyebrow text-muted-foreground">No saved check dependency is recorded.</p>}

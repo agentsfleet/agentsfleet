@@ -22,7 +22,7 @@ mod storage;
 const MESSAGE: &str = "Repair https://github.com/example/linkwarden/pull/101";
 
 #[tokio::test]
-async fn explicit_pull_request_interpretation_verifies_storage_head_and_both_workflow_trees() {
+async fn a_repository_with_any_workflows_binds_an_open_pull_request() {
     exercise(async |case| scenario(case, false).await).await;
 }
 
@@ -142,8 +142,7 @@ async fn assert_target(case: &Case, task: &Uuid7) {
         target,
         serde_json::json!({"repository":"example/linkwarden","repository_id":101,
         "installation_id":installation,"number":101,"branch":"repair","base":"main","head":"1".repeat(40),"tree":"2".repeat(40),
-        "url":"https://github.com/example/linkwarden/pull/101",
-        "workflows":[{"id":42,"path":".github/workflows/test.yml","digest":sha256_hex(github_authority::WORKFLOW.as_bytes())}]})
+        "url":"https://github.com/example/linkwarden/pull/101"})
     );
 }
 
