@@ -197,7 +197,6 @@ jobs:
       # TEMPORARY (#884, approved by Indy Dec 01, 2026): daemon logs for the
       # flaky recovery drill; reverted before merge.
       AFD_TEST_LOG: '1'
-      RUST_BACKTRACE: '1'
     # A cold instrumented build, the toolbox's mmdebstrap, the lane, then the
     # runner suites against live datastores.
     timeout-minutes: 75
