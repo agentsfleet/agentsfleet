@@ -11,21 +11,21 @@ use super::{settle_with, tenant_get, tenant_reader, trace};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_redirected_fetch_keeps_its_source_after_a_reload() {
-    page_sources_after_reload(
+    Box::pin(page_sources_after_reload(
         "web_fetch",
         json!({"url":"https://docs.example.test/page"}),
         json!([{"url":"https://docs.example.test/page"},{"url":"https://support.example.test"}]),
-    )
+    ))
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_browser_click_keeps_its_source_after_a_reload() {
-    page_sources_after_reload(
+    Box::pin(page_sources_after_reload(
         "browser",
         json!({"action":"click","target":"e1"}),
         json!([{"url":"https://docs.example.test/next","title":"Next page"}]),
-    )
+    ))
     .await;
 }
 

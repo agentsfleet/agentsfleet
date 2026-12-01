@@ -96,8 +96,13 @@ async fn the_browser_tools_return_the_snapshot_and_page_source() {
     let opened = dispatch(&tools, "browser_open", json!({"url": url})).await;
     assert_eq!(opened.error_code, None);
     assert_eq!(opened.text, "Example Domain\ne1 link Read more");
-    assert_eq!(opened.sources()[0].url, url);
-    assert_eq!(opened.sources()[0].title.as_deref(), Some("Example Domain"));
+    assert_eq!(
+        opened.sources(),
+        &[Source {
+            url: url.to_owned(),
+            title: Some("Example Domain".to_owned()),
+        }]
+    );
     assert_eq!(lock(&browser.opened).as_slice(), [url]);
 
     let acted = dispatch(
