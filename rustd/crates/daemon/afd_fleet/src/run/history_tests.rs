@@ -22,7 +22,7 @@ use serde_json::json;
 
 use super::{
     CALL_CUT, CallRow, EVENT_HISTORY_CUT, EVENT_HISTORY_UNAVAILABLE, FRAME_ENVELOPE_BYTES,
-    FinishedTurn, HISTORY_PAGE_TURNS, Thread, fit_frame, turn, turns_before,
+    FinishedTurn, HISTORY_PAGE_TURNS, Thread, carries_history, fit_frame, turn, turns_before,
 };
 
 /// The workspace, fleet and event every read here names.
@@ -169,7 +169,14 @@ async fn turns_for(thread: &Fake, event_type: TurnKind) -> Vec<Turn<'static>> {
     };
     let workspace = Uuid7::parse(WORKSPACE).unwrap();
     let fleet = Uuid7::parse(FLEET).unwrap();
-    turns_before(thread, &workspace, &fleet, &at, event_type).await
+    turns_before(
+        thread,
+        &workspace,
+        &fleet,
+        &at,
+        carries_history(event_type, "steer:fixture"),
+    )
+    .await
 }
 
 /// The fixture assignment carrying `history`.
@@ -402,7 +409,7 @@ async fn test_a_failure_without_a_label_answers_with_its_status() {
     );
 }
 
-/// Webhook, cron and continuation runs carry no turns, and never read.
+/// Webhook, cron and ordinary continuation runs carry no turns, and never read.
 #[tokio::test]
 async fn test_non_chat_run_carries_no_history() {
     for event_type in [TurnKind::Webhook, TurnKind::Cron, TurnKind::Continuation] {
@@ -585,4 +592,20 @@ async fn test_history_metrics_recorded() {
         (observed - expected).abs() < f64::EPSILON,
         "observed {observed} bytes; the read stored {expected}"
     );
+}
+
+/// A durable task's continuation opens on the conversation as a chat run does;
+/// any other continuation does not.
+#[test]
+fn a_task_continuation_carries_history_and_other_continuations_do_not() {
+    assert!(carries_history(TurnKind::Chat, "steer:fixture"));
+    assert!(carries_history(
+        TurnKind::Continuation,
+        "durable_task:01924f4e-0000-7000-8000-0000000000a1"
+    ));
+    assert!(!carries_history(
+        TurnKind::Continuation,
+        "continuation:fixture"
+    ));
+    assert!(!carries_history(TurnKind::Webhook, "durable_task:x"));
 }

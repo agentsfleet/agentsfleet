@@ -43,6 +43,10 @@ use af_observability::metrics::label::durable_task::{DurableTaskOperation, Durab
 
 use crate::{Result, run::Runs};
 
+/// The actor prefix of a durable task's continuation turns:
+/// `durable_task:<id>`.
+pub(crate) const CONTINUATION_ACTOR: &str = "durable_task:";
+
 pub use checkpoint::CHECKPOINT_MAINTENANCE_PERIOD;
 #[cfg(feature = "test-util")]
 pub use decision::LOCKED_DECISION_CALL_STATEMENT;

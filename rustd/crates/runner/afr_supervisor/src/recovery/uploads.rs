@@ -128,7 +128,7 @@ pub(super) async fn publish(
         objects = ids.len(),
         reused = ids.len().saturating_sub(to_upload),
         uploaded = pending.uploaded.len(),
-        uploaded_bytes = pending.sent_bytes,
+        uploaded_ceiling_bytes = pending.ceiling_bytes,
         batches = pending.batches,
         concurrent_puts = CONCURRENT_PUTS,
         register_ms,
@@ -185,9 +185,10 @@ struct Pending {
     batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
     bytes: u64,
     uploaded: Vec<String>,
-    /// Stored bytes, batches and time spent sealing and uploading, for the
-    /// save's measurement.
-    sent_bytes: u64,
+    /// The batches' stored-size ceilings (before compression, so at least
+    /// the bytes sent), batches and time spent sealing and uploading, for
+    /// the save's measurement.
+    ceiling_bytes: u64,
     batches: u64,
     put: std::time::Duration,
 }
@@ -216,7 +217,7 @@ impl Pending {
         if self.batch.is_empty() {
             return Ok(());
         }
-        self.sent_bytes = self.sent_bytes.saturating_add(self.bytes);
+        self.ceiling_bytes = self.ceiling_bytes.saturating_add(self.bytes);
         self.batches += 1;
         self.bytes = 0;
         let started = tokio::time::Instant::now();

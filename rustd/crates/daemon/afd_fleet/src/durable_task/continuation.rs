@@ -79,7 +79,7 @@ impl Continuation {
     ) -> Self {
         Self {
             scope: scope.clone(),
-            actor: format!("durable_task:{}", durable_task_id.as_str()),
+            actor: format!("{}{}", super::CONTINUATION_ACTOR, durable_task_id.as_str()),
             key: format!("{}:{generation}", durable_task_id.as_str()),
             payload: serde_json::json!({
                 "message": objective,
