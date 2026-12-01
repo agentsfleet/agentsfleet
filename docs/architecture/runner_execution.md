@@ -469,9 +469,11 @@ Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.
 
 ## Limits
 
-- A public fleet on a public Firecracker assignment can use `browser_open` and `browser` when the verified toolbox includes Chromium and its packaged renderer sandbox helper. The runner starts one browser on demand. The profile lives in guest memory, and the runner confirms process exit before final capture. A model that takes images can call `screenshot` and receive the PNG as a tool result. The conversation records the tool activity and the sources from successful page reads. [Browser lifetime](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) · [Tool offers](../../rustd/crates/runner/afr_agent/src/offer/mod.rs)
+- A public fleet on a public Firecracker assignment can use `browser_open` and `browser` when the verified toolbox includes Chromium and its packaged renderer sandbox helper. Models that take images can also call `screenshot` and receive its PNG. [Tool offers](../../rustd/crates/runner/afr_agent/src/offer/mod.rs)
+- The conversation records tool activity and sources from successful page reads.
+- The runner starts one browser on demand and keeps its profile in guest memory. It confirms process exit before final capture. [Browser lifetime](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs)
 - The guest kernel must be built without vsock loopback; `scripts/toolbox/guest.sh` refuses a kernel configuration that has it.
-- The browser checks each intercepted request against the run's outbound policy and resolves admitted names into the guest's read-only hosts map. The public Firecracker wall blocks reserved addresses, and its allowlist matches IP addresses. The runner withholds browser tools when either the assignment or the fleet restricts egress. [Request admission](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) · [Runner policy](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs)
+- The browser checks intercepted requests against the run's outbound policy and adds admitted names to the guest's read-only hosts map. The Firecracker wall blocks reserved addresses and matches its allowlist by IP address. [Request admission](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) · [Runner policy](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs)
 - A warm slot serves only a run with no network and the default limits.
 - No engine offers `Pause`, so a parked sandbox is always stopped and resumed on its disk.
 - An ordinary run cannot push to a repository; only a durable task's `propose_change` publishes.
