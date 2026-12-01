@@ -1,4 +1,6 @@
-//! Native continuations are ordinary turns with an immutable task payload.
+//! Native continuations are ordinary turns: their `message` is the task's
+//! accepted objective, the person's own words, as a chat turn's message is,
+//! beside the immutable task payload.
 
 use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
@@ -11,6 +13,7 @@ use crate::error::{Result, query};
 #[derive(sqlx::FromRow)]
 struct Origin {
     source_turn_id: Uuid7,
+    objective: String,
     reply_provider: Option<String>,
     reply_address: Option<String>,
     generation: i64,
@@ -54,7 +57,14 @@ impl Continuation {
         let generation = row::counter(origin.generation, "generation")?
             .checked_add(1)
             .ok_or(DurableTaskRefusal::LimitExhausted)?;
-        Self::new(scope, durable_task_id, generation, &origin.source_turn_id).with_reply(
+        Self::new(
+            scope,
+            durable_task_id,
+            generation,
+            &origin.source_turn_id,
+            &origin.objective,
+        )
+        .with_reply(
             origin.reply_provider.as_deref(),
             origin.reply_address.as_deref(),
         )
@@ -65,12 +75,19 @@ impl Continuation {
         durable_task_id: &Uuid7,
         generation: u64,
         source: &Uuid7,
+        objective: &str,
     ) -> Self {
         Self {
             scope: scope.clone(),
-            actor: format!("durable_task:{}", durable_task_id.as_str()),
+            actor: format!("{}{}", super::CONTINUATION_ACTOR, durable_task_id.as_str()),
             key: format!("{}:{generation}", durable_task_id.as_str()),
-            payload: serde_json::json!({"kind":"durable_task_continuation", "durable_task_id":durable_task_id, "generation":generation}).to_string(),
+            payload: serde_json::json!({
+                "message": objective,
+                "kind": "durable_task_continuation",
+                "durable_task_id": durable_task_id,
+                "generation": generation,
+            })
+            .to_string(),
             generation,
             destination: Destination::Inherit(source.clone()),
         }

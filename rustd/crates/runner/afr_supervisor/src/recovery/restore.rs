@@ -174,6 +174,7 @@ impl Restore<'_> {
         progress: &mut super::progress::Progress,
         landing: Option<Landing<'_>>,
     ) -> Result<Restored> {
+        let started = tokio::time::Instant::now();
         let checkpoint = Uuid7::parse(
             self.task
                 .checkpoint_id
@@ -199,6 +200,7 @@ impl Restore<'_> {
             )
             .await?;
         let plan = self.checked_plan(&checkpoint, response)?;
+        let authorized = started.elapsed();
         let generation = plan.generation;
         // Read only where files land: a task that ran with no sandbox lands
         // none.
@@ -228,12 +230,24 @@ impl Restore<'_> {
         } else if !reading.tree().await?.entries().is_empty() {
             return Err(error::config("checkpoint files require a workspace"));
         }
+        let landed = started.elapsed();
         let TaskReading {
             history: history_ids,
             base_paths,
             ..
         } = reading;
         let history = session.history(history_ids).await?;
+        // Where a restore's time goes, so its cost is measured before it is
+        // tuned: authorization, fetching and importing files, then history.
+        tracing::info!(
+            event = "checkpoint_restore_measured",
+            objects = session.progress.completed,
+            acknowledged_bytes = session.progress.bytes.acknowledged,
+            authorize_ms = millis(authorized),
+            files_ms = millis(landed.saturating_sub(authorized)),
+            history_ms = millis(started.elapsed().saturating_sub(landed)),
+            total_ms = millis(started.elapsed()),
+        );
         Ok(Restored {
             plan: session.plan,
             history,
@@ -272,3 +286,7 @@ impl Session<'_> {
 #[cfg(test)]
 #[path = "tests/restore/nonempty.rs"]
 mod nonempty_tests;
+
+fn millis(elapsed: std::time::Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}

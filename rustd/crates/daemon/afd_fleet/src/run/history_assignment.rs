@@ -42,7 +42,8 @@ impl RunService {
         checkpointed: bool,
     ) -> Vec<Turn<'static>> {
         let acquired = &checked.acquired;
-        if checked.event_type != TurnKind::Continuation || checkpointed {
+        let carries = carries_history(checked.event_type, &acquired.actor);
+        if checked.event_type != TurnKind::Continuation || checkpointed || carries {
             let at = Cursor {
                 created_at: acquired.turn_created_at,
                 turn_id: acquired.turn_id.clone(),
@@ -52,7 +53,7 @@ impl RunService {
                 &acquired.workspace_id,
                 &acquired.fleet_id,
                 &at,
-                checked.event_type,
+                carries,
             )
             .await;
         }
@@ -132,15 +133,24 @@ async fn answer_ids(
         .map(|action| (action, asked)))
 }
 
-/// Read the ordinary history of a chat. Other event kinds carry none.
+/// Whether a run of this turn opens on the fleet's conversation: a chat turn,
+/// and a durable task's continuation, which works like one.
+#[must_use]
+pub fn carries_history(event_type: TurnKind, actor: &str) -> bool {
+    event_type == TurnKind::Chat
+        || (event_type == TurnKind::Continuation
+            && actor.starts_with(crate::durable_task::CONTINUATION_ACTOR))
+}
+
+/// Read the ordinary history before `at` when `carries`; nothing otherwise.
 pub async fn turns_before(
     thread: &dyn Thread,
     workspace: &Uuid7,
     fleet: &Uuid7,
     at: &Cursor,
-    event_type: TurnKind,
+    carries: bool,
 ) -> Vec<Turn<'static>> {
-    if event_type != TurnKind::Chat {
+    if !carries {
         return Vec::new();
     }
     // Boxed: the page walk holds a row across each call read, and every

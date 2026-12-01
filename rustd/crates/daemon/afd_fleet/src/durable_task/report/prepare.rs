@@ -61,6 +61,7 @@ pub(super) async fn prepare(
                 .checked_add(1)
                 .ok_or(crate::durable_task::DurableTaskRefusal::LimitExhausted)?,
             &source,
+            &owned.snapshot.context.objective,
         ))
     } else {
         None

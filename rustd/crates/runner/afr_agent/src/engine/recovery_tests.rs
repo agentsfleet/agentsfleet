@@ -7,7 +7,7 @@ use af_wire::durable_task::{
 };
 use guffbolt::{Call, Message, Replay};
 
-pub(super) fn task() -> DurableTaskContext<'static> {
+pub(crate) fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: "019f0000-0000-7000-8000-000000000001".into(),
         originating_item_id: "019f0000-0000-7000-8000-000000000002".into(),

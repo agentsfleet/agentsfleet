@@ -143,7 +143,7 @@ impl Threads {
             &self.workspace,
             fleet,
             &cursor,
-            TurnKind::Chat,
+            true,
         )
         .await
         .into_iter()
