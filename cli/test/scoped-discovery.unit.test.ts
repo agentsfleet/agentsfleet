@@ -21,7 +21,7 @@ const MATRIX: ReadonlyArray<{ readonly scopes: ReadonlyArray<string>; readonly f
   { scopes: ["runner:register"], families: { runners: ["register"] } },
   {
     scopes: ["runner:write", "runner:read"],
-    families: { runners: ["list", "show", "update", "rotate-token", "delete", "history", "runs", "cordon", "drain", "revoke", "self-test"] },
+    families: { runners: ["list", "show", "update", "rotate-token", "delete", "history", "runs", "cordon", "uncordon", "drain", "undrain", "revoke", "self-test"] },
   },
   { scopes: ["workspace:any"], families: {} },
 ];
@@ -50,9 +50,9 @@ describe("platform_discovery_matches_effective_scope_matrix", () => {
 });
 
 describe("tenant runners group hides operator-only verbs", () => {
-  const TENANT_VERBS = ["cordon", "delete", "drain", "list", "register", "revoke", "rotate-token", "self-test", "show", "update"];
+  const TENANT_VERBS = ["cordon", "delete", "drain", "list", "register", "revoke", "rotate-token", "self-test", "show", "uncordon", "undrain", "update"];
 
-  test("[runner:tenant] lists the group with ten verbs and no history", async () => {
+  test("[runner:tenant] lists the group with twelve verbs and no history", async () => {
     const root = await withKey(["runner:tenant"], ["--help"]);
     expect(root.code).toBe(EXIT_OK);
     expect(rows(root.out).includes("runners")).toBe(true);

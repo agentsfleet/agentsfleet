@@ -164,6 +164,8 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
   { args: ["runners", "update"], missingArgName: "runner_id" },
   { args: ["runners", "cordon"], missingArgName: "runner_id" },
   { args: ["runners", "drain"], missingArgName: "runner_id" },
+  { args: ["runners", "uncordon"], missingArgName: "runner_id" },
+  { args: ["runners", "undrain"], missingArgName: "runner_id" },
   { args: ["runners", "revoke"], missingArgName: "runner_id" },
   { args: ["runners", "self-test"], missingArgName: "runner_id" },
   { args: ["runners", "rotate-token"], missingArgName: "runner_id" },
