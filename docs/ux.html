@@ -1485,7 +1485,7 @@ function fleetLists(view) {
   const release = view === 'conversation';
   const wake = [];
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? wakeupTime(schedule) : 'Paused','Delete','trash']);
-  if (release && !hidden.has('webhook')) wake.push(['webhook','lightning','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete','trash']);
+  if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete','trash']);
   const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','agentsfleet/platform-images · Read and write','Revoke','lock']] : [];
   const network = appState.network[view] || {public:false,packages:false};
   return fleetList('Wakes on',wake,'Only a message wakes this fleet.')

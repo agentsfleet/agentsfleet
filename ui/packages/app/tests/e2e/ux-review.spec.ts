@@ -55,6 +55,21 @@ test("the Conversation tab covers every sample fleet chat", async ({page}) => {
   }
 });
 
+test("Release watch aligns the webhook with its source rows", async ({page}) => {
+  await page.goto(review("conversation"));
+  const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  const source = summary.locator(".source-row-label");
+  const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
+  const label = webhook.locator(":scope > span");
+  const url = webhook.getByText("https://example.test/webhooks/runner-alerts", {exact: true});
+  await expect(label).toContainText("Webhook for runner alerts");
+  await expect(webhook.locator(":scope > i svg")).toBeVisible();
+  await expect(webhook.getByRole("button", {name: "Delete Webhook for runner alerts"})).toBeVisible();
+  const sourceBounds = (await source.boundingBox())!;
+  expect((await label.boundingBox())!.x).toBe(sourceBounds.x);
+  expect((await url.boundingBox())!.x).toBe(sourceBounds.x);
+});
+
 test("the public search conversation keeps the page read and the other search result in Sources", async ({page}) => {
   await page.goto(review("empty"));
   const conversation = page.getByRole("button", {name: "Conversation", exact: true});
