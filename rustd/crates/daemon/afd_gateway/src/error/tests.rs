@@ -234,6 +234,7 @@ fn a_paused_runner_retries_and_a_revoked_one_stops() {
     assert_eq!(paused.code(), error_code::RUN_ADMIN_PAUSED);
     assert!(paused.retryable(), "a cordon is lifted by an operator");
     assert_eq!(paused.reason(), "paused");
+    assert!(paused.detail().contains("cordoned or drained"));
     let revoked = Error::from(ErrorKind::Authority {
         refusal: Refusal::Revoked,
     });

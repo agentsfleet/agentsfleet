@@ -287,3 +287,29 @@ async fn a_paid_continue_from_its_checkpoint_queues_one_continuation() {
     })
     .await;
 }
+
+// Value: protects=a WAIT with no bound pull request has no head to wait on,
+// so it arms nothing and blocks instead of waiting forever; fails_when=an
+// API-only WAIT arms a wait or settles as ready; seam=the production report
+// over live Postgres, an API-only task.
+#[tokio::test]
+async fn a_wait_without_a_pull_request_blocks_and_arms_nothing() {
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = fixture.bind_api_only_goal().await;
+        let (checkpoint, _saved) = capture(&fixture, &task).await;
+        let semantic = decision(&fixture, task.clone(), &checkpoint).await;
+        let durable_task_id = id(&semantic.durable_task.durable_task_id);
+        assert_eq!(
+            completed(case, &fixture.tasks, semantic).await,
+            DurableTaskState::Blocked
+        );
+        assert_eq!(
+            counts(case, &durable_task_id).await.2,
+            0,
+            "no wait is armed"
+        );
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+}
