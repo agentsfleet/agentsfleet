@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -10,7 +11,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use crate::events::Events;
 use af_guest_wire::error::{Result, file_calls_unsupported, no_inner_environment, no_tenant_leaf};
 use af_guest_wire::protocol::QuiesceWalked;
-use af_guest_wire::{Ending, FileContent, Found, Imported, Listing, Search, Sizes, Stream};
+use af_guest_wire::{
+    AgentStream, Ending, FileContent, Found, Imported, Listing, Search, Sizes, Stream,
+};
 
 /// A process the guest agent started, unique for the life of one guest agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -254,6 +257,16 @@ pub trait GuestAgent: Send + Sync + fmt::Debug {
 
     /// Ends a process and every descendant in its group.
     async fn kill(&self, process: ProcessId) -> Result<()>;
+
+    /// Replaces the sandbox's read-only hosts map as a whole.
+    async fn hosts(&self, _file: &str) -> Result<()> {
+        Err(no_inner_environment())
+    }
+
+    /// Connects to a process listening on `port` in this guest.
+    async fn dial_port(&self, _port: u32) -> io::Result<Box<dyn AgentStream>> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
 
     // The file calls default to one refusal. Only the client serves them for
     // real; a stand-in guest agent overrides the ones its suite reaches and

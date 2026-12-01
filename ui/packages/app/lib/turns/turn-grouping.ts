@@ -1,17 +1,16 @@
-// Consecutive identical activity collapses into one expandable row.
+// Consecutive identical activity and matching save receipts collapse into rows.
 //
 // Pure and total: a function of the already-ordered turn array and nothing
 // else. The stream registry keeps sole ownership of order and identity — this
-// derives a VIEW of that array and never reorders, dedupes, or drops a turn.
-// Expanding a group must therefore be able to hand back exactly the turns it
-// swallowed, in their original order, which is why a group carries them rather
-// than a count.
+// derives a view of that array. An activity group retains its turns in their
+// original order. A save notice retains the first refusal and its recovery state.
 //
 // Because it is a pure function of the array, a live frame needs no special
 // case: when a matching delivery lands, the next render simply sees a longer
 // run and the group's count grows.
 
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
+import { turnSaveNotices } from "./turn-save-notices";
 
 /**
  * The smallest run that earns collapsing. Two identical deliveries already
@@ -20,16 +19,16 @@ import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 export const MIN_GROUP_RUN = 2;
 const NO_BREAKS: ReadonlySet<string> = new Set();
 
-/** The two shapes a rendered thread entry takes — a lone row, or a collapsed
- * run. Named so the discriminant is written once, not spelled at each site. */
 export const ENTRY_KIND = {
   SINGLE: "single",
   GROUP: "group",
+  SAVE_NOTICE: "save-notice",
 } as const;
 
 export type ThreadEntry =
   | { kind: typeof ENTRY_KIND.SINGLE; key: string; turn: FleetTurn }
-  | { kind: typeof ENTRY_KIND.GROUP; key: string; turns: FleetTurn[] };
+  | { kind: typeof ENTRY_KIND.GROUP; key: string; turns: FleetTurn[] }
+  | { kind: typeof ENTRY_KIND.SAVE_NOTICE; key: string; turn: FleetTurn; resumed: boolean };
 
 /**
  * Only bare integration activity ever coalesces. An operator's message and the
@@ -85,6 +84,7 @@ export function groupThreadTurns(
   const entries: ThreadEntry[] = [];
   const reusable = new Map<string, ThreadEntry>();
   for (const entry of previous ?? []) reusable.set(entry.key, entry);
+  const saves = turnSaveNotices(turns);
 
   // Accumulate the current run and flush it when the next turn breaks it. A
   // single `for…of` pass, so there is no by-index access and no undefined
@@ -103,6 +103,17 @@ export function groupThreadTurns(
 
   let run: FleetTurn[] = [];
   for (const turn of turns) {
+    const resumed = saves.get(turn.id);
+    if (resumed !== undefined) {
+      flush(run);
+      run = [];
+      if (resumed !== null) {
+        const prior = reusable.get(turn.id);
+        entries.push(prior?.kind === ENTRY_KIND.SAVE_NOTICE && prior.turn === turn && prior.resumed === resumed
+          ? prior : {kind: ENTRY_KIND.SAVE_NOTICE, key: turn.id, turn, resumed});
+      }
+      continue;
+    }
     const lead = run[0];
     // Extend only a groupable run of the same delivery; anything else — a
     // non-groupable lead, a role change, a differing outcome — starts fresh.

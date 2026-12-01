@@ -70,6 +70,11 @@ af_secrets.workspace = true
 # The mint seam a run's egress guard mints through, which the supervisor
 # implements over its control plane.
 af_egress.workspace = true
+guffbolt = { workspace = true, features = ["tools"] }
+# The DevTools session speaks WebSocket directly over the sandbox's byte route.
+async-tungstenite.workspace = true
+chromiumoxide_cdp.workspace = true
+chromiumoxide_types.workspace = true
 # `RunnerApi` is `dyn`: production holds the HTTP client, tests a fake.
 async-trait.workspace = true
 # Bounded exponential retry for the calls that may be retried, with a predicate
@@ -133,7 +138,6 @@ afr_agent = { workspace = true, features = ["test-util"] }
 # The turns and usage the suites build (`guffbolt`), and the measure the
 # scripted models they drive answer with.
 af_providers = { workspace = true, features = ["test-util"] }
-guffbolt.workspace = true
 # The daemon side of `HttpRunnerApi`'s tests: a real listener, so a status code
 # and a header are proven on the socket rather than assumed by a mock.
 axum = { workspace = true, features = ["json"] }

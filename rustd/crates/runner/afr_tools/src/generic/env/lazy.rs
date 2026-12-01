@@ -6,11 +6,11 @@ use af_guest_wire::{Sizes, WORKSPACE_ROOT};
 use afr_guest_client::AgentSource;
 use bytes::Bytes;
 use guffbolt::tools::env::{
-    Browser, Env, EnvError, EnvErrorKind, EnvFuture, FileContent, Found, Listing, Process,
-    ProcessId, Search, Spawn,
+    Env, EnvError, EnvErrorKind, EnvFuture, FileContent, Found, Listing, Process, ProcessId,
+    Search, Spawn,
 };
 
-use super::{ENDING_GRACE, SandboxEnv, WAITS_FOR_FIRECRACKER};
+use super::{ENDING_GRACE, SandboxEnv};
 
 /// The run's sandbox, as the environment of the tools the run built before
 /// the sandbox was ready: every call gets the guest agent from `source` first.
@@ -90,9 +90,5 @@ impl Env for LazySandboxEnv<'_> {
 
     fn edge_bytes(&self) -> usize {
         self.sizes.edge_bytes
-    }
-
-    fn browser(&self) -> Result<&dyn Browser, &str> {
-        Err(WAITS_FOR_FIRECRACKER)
     }
 }

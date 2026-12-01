@@ -8,6 +8,7 @@ import { FleetReply } from "../replies/FleetReplyBody";
 import { MessageUploadAttachments } from "../../conversation/composer/UploadAttachments";
 import { useNameSender } from "../../shared/identity/SenderNames";
 import { IntegrationActivityElement, WakeupActivityElement, ApprovalActivityElement, DefaultActivityElement } from "./FleetActivityElements";
+import { SaveNoticeElement } from "./SaveNoticeElement";
 import { CHAT_ELEMENT, type ChatElementKind, type FleetChatElement, type FleetChatElementData } from "./fleet-chat-elements";
 
 type ElementRenderers = {[K in ChatElementKind]: (data: FleetChatElementData[K]) => ReactNode};
@@ -22,6 +23,7 @@ const ELEMENT_RENDERERS: Readonly<ElementRenderers> = Object.freeze({
   [CHAT_ELEMENT.WAKEUP]: data => <WakeupActivityElement data={data} />,
   [CHAT_ELEMENT.APPROVAL]: data => <ApprovalActivityElement data={data} />,
   [CHAT_ELEMENT.GROUP]: data => <ActivityGroupElement data={data} />,
+  [CHAT_ELEMENT.SAVE_NOTICE]: data => <SaveNoticeElement {...data} />,
   [CHAT_ELEMENT.DEFAULT]: data => <DefaultActivityElement data={data} />,
 });
 

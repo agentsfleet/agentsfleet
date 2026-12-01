@@ -4,8 +4,10 @@
 
 import { describe, expect, test } from "bun:test";
 import { CliError } from "effect/cli";
+import { stripVTControlCharacters } from "node:util";
 
 import { helpFormatter, helpTail } from "../src/program/entry/help-formatter.ts";
+import { ColorMode } from "../src/output/capability.ts";
 
 const MAX_WIDTH = 80;
 const LONG_DESCRIPTION_WORDS = 60;
@@ -71,6 +73,14 @@ describe("help formatter — the configuration pointer", () => {
     const hits = rendered.split("https://docs.agentsfleet.net/cli/configuration").length - 1;
     expect(hits).toBe(1);
   });
+});
+
+test("help uses the same bold headings and keeps the underlying text", () => {
+  const doc = {usage: "agentsfleet demo", description: "short", flags: [], args: []} as never;
+  const styled = helpFormatter({mode: ColorMode.XTERM256}).formatHelpDoc(doc);
+  const plain = helpFormatter({mode: ColorMode.NONE}).formatHelpDoc(doc);
+  expect(styled).toContain("\x1b[1mUSAGE\x1b[0m");
+  expect(stripVTControlCharacters(styled)).toBe(plain);
 });
 
 describe("help formatter — a dead end gets a way out", () => {

@@ -2,6 +2,6 @@
 //! sandbox, egress guard and memory, so what agentsfleet's runs read is
 //! proved here.
 
-use guffbolt::tools::browser::EVENT_REFUSED;
+use crate::generic::browser::EVENT_REFUSED;
 
 mod tests;

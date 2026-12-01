@@ -49,6 +49,7 @@ mod web_fetch;
 
 pub use self::backed::{Backends, RunTools};
 pub use self::catalog::{Catalog, Entry};
+pub use self::egress::{BrowserHost, check_browser_request};
 pub use self::error::{Error, Result};
 pub use self::generic::{LazySandboxEnv, RunMemory, SandboxEnv};
 pub use self::run::{CallNumbers, Run};

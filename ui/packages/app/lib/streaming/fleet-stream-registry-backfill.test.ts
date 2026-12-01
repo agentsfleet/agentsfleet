@@ -4,13 +4,13 @@ import { EVENTS } from "@/lib/analytics/events";
 import { MODEL_CHANGED_LABEL } from "@/lib/turns/turn-payload";
 import { CONNECTION_STATUS, appendOptimistic, getSnapshot, reconcileServerRows, subscribe } from "@/tests/helpers/fleet-streams";
 import { setupRegistryTests, row, WS, Z_A, IDLE_RELEASE_MS, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
-import { setupBackfillTests, RECONNECT_ADVANCE_MS, SEED_AT_MS, MISSED_AT_MS, SEED_SINCE_PARAM, MISSED_SINCE_PARAM, fetchSpy, pageWith, queryOf, flushBackfill, reconnect } from "@/tests/helpers/fleet-stream-backfill-fixtures";
+import { setupBackfillTests, RECONNECT_ADVANCE_MS, SEED_AT_MS, MISSED_AT_MS, SEED_OVERLAP_ROW, fetchSpy, pageWith, flushBackfill, reconnect } from "@/tests/helpers/fleet-stream-backfill-fixtures";
 
 setupRegistryTests();
 setupBackfillTests();
 
 describe("fleet-stream-registry — backfill", () => {
-  it("test_registry_backfills_on_reconnect — error→reopen issues one backfill keyed off the last-seen turn and merges the rows", async () => {
+  it("reads the existing full message history once on reconnect and merges the rows", async () => {
     fetchSpy.mockResolvedValueOnce(
       pageWith([row({ turn_id: "evt_missed", created_at: new Date(MISSED_AT_MS).toISOString() })]),
     );
@@ -19,9 +19,7 @@ describe("fleet-stream-registry — backfill", () => {
     await flushBackfill();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const url = String(fetchSpy.mock.calls[0]?.[0]);
-    expect(url).toContain(`/live/v1/workspaces/${WS}/fleets/${Z_A}/turns?`);
-    expect(url).toContain(`since=${encodeURIComponent(SEED_SINCE_PARAM)}`);
-    expect(url).not.toContain("limit=");
+    expect(url).toBe(`/live/v1/workspaces/${WS}/fleets/${Z_A}/messages`);
     expect(getSnapshot(Z_A).turns.map((e) => e.id)).toEqual(["evt_seed", "evt_missed"]);
     a();
   });
@@ -40,7 +38,6 @@ describe("fleet-stream-registry — backfill", () => {
     reconnect();
     await flushBackfill();
 
-    expect(queryOf(0).get("since")).toBe(SEED_SINCE_PARAM);
     expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toContain("evt_missed");
     release();
   });
@@ -124,9 +121,9 @@ describe("fleet-stream-registry — backfill", () => {
 
   it("keys the backfill off the last server turn, skipping a newer optimistic row", async () => {
     // A steer sent mid-outage appends an optimistic row with a client-clock
-    // timestamp; keying `since` off it would skip frames published earlier
+    // timestamp; using it as the anchor would skip frames published earlier
     // in the outage window.
-    fetchSpy.mockResolvedValueOnce(pageWith([]));
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     const es0 = sourceAt(0);
     es0.open();
@@ -138,13 +135,12 @@ describe("fleet-stream-registry — backfill", () => {
     es1.open();
     es1.heartbeat();
     await flushBackfill();
-    const url = String(fetchSpy.mock.calls[0]?.[0]);
-    expect(url).toContain(`since=${encodeURIComponent(SEED_SINCE_PARAM)}`);
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
     a();
   });
 
   it("keys the backfill off the last server turn, skipping a newer browser-made row", async () => {
-    fetchSpy.mockResolvedValueOnce(pageWith([]));
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     const es0 = sourceAt(0);
     es0.open();
@@ -156,8 +152,7 @@ describe("fleet-stream-registry — backfill", () => {
     es1.open();
     es1.heartbeat();
     await flushBackfill();
-    const url = String(fetchSpy.mock.calls[0]?.[0]);
-    expect(url).toContain(`since=${encodeURIComponent(SEED_SINCE_PARAM)}`);
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
     a();
   });
 
@@ -199,7 +194,6 @@ describe("fleet-stream-registry — backfill", () => {
     await flushBackfill();
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(queryOf(0).get("since")).toBe(SEED_SINCE_PARAM);
     expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_seed", "evt_missed"]);
     release();
   });
@@ -225,8 +219,7 @@ describe("fleet-stream-registry — backfill", () => {
     first.resolve(pageWith([row({ turn_id: "evt_missed", created_at: new Date(MISSED_AT_MS).toISOString() })]));
     await flushBackfill();
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(queryOf(1).get("since")).toBe(MISSED_SINCE_PARAM);
-    expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toContain("evt_late");
+    expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_seed", "evt_missed", "evt_late"]);
   });
 
   it("test_chat_backfills_on_catching_up — three gaps during a walk still queue one walk after it", async () => {
@@ -253,7 +246,10 @@ let releaseGapStream: () => void = () => {};
 async function gapDuringWalk(gaps: number) {
   const first = Promise.withResolvers<unknown>();
   fetchSpy.mockReturnValueOnce(first.promise);
-  fetchSpy.mockResolvedValue(pageWith([row({ turn_id: "evt_late", created_at: new Date(MISSED_AT_MS + 1).toISOString() })]));
+  fetchSpy.mockResolvedValue(pageWith([
+    row({ turn_id: "evt_late", created_at: new Date(MISSED_AT_MS + 1).toISOString() }),
+    SEED_OVERLAP_ROW,
+  ]));
   releaseGapStream = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
   const es = sourceAt(0);
   es.open();

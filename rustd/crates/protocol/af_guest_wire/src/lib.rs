@@ -47,3 +47,8 @@ pub use self::stream::AgentStream;
 /// Where the workspace disk is mounted inside every sandbox: the root the
 /// agent confines every path to, and the one the host's tools name.
 pub const WORKSPACE_ROOT: &str = "/workspace";
+
+/// The pinned Chromium headless shell in the browser toolbox.
+pub const BROWSER_EXECUTABLE: &str = "/usr/bin/chromium-headless-shell";
+/// The packaged setuid helper required by the guest kernel's renderer sandbox.
+pub const BROWSER_SANDBOX_HELPER: &str = "/usr/lib/chromium/chrome-sandbox";

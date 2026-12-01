@@ -44,6 +44,7 @@ test("the Conversation tab covers every sample fleet chat", async ({page}) => {
     ["failure", "Deploy monitor"],
     ["scheduled", "Merge watch"],
     ["curious-otter", "curious-otter"],
+    ["nosy-magpie", "nosy-magpie"],
     ["conversation", "Release watch"],
   ] as const) {
     if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
@@ -52,6 +53,21 @@ test("the Conversation tab covers every sample fleet chat", async ({page}) => {
     await expect(page.locator("#page-title")).toHaveText(fleet);
     await expect(conversation).toHaveAttribute("aria-current", "page");
   }
+});
+
+test("Release watch aligns the webhook with its source rows", async ({page}) => {
+  await page.goto(review("conversation"));
+  const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  const source = summary.locator(".source-row-label");
+  const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
+  const label = webhook.locator(":scope > span");
+  const url = webhook.getByText("https://example.test/webhooks/runner-alerts", {exact: true});
+  await expect(label).toContainText("Webhook for runner alerts");
+  await expect(webhook.locator(":scope > i svg")).toBeVisible();
+  await expect(webhook.getByRole("button", {name: "Delete Webhook for runner alerts"})).toBeVisible();
+  const sourceBounds = (await source.boundingBox())!;
+  expect((await label.boundingBox())!.x).toBe(sourceBounds.x);
+  expect((await url.boundingBox())!.x).toBe(sourceBounds.x);
 });
 
 test("the public search conversation keeps the page read and the other search result in Sources", async ({page}) => {
@@ -90,6 +106,40 @@ test("the public search conversation keeps the page read and the other search re
   await expect(links.nth(0)).toHaveAttribute("href", firstPage);
   await expect(links.nth(1)).toHaveAttribute("href", "https://www.iana.org/domains/reserved");
   await expect(page.getByRole("switch", {name: "Allow all"})).toBeChecked();
+});
+
+test("the browser conversation opens a screenshot and keeps the search links", async ({page}) => {
+  await page.goto(review("nosy-magpie"));
+  await expect(page.getByRole("button", {name: "Conversation", exact: true})).toHaveAttribute("aria-current", "page");
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const destination = "IANA-managed Reserved Domains";
+  const thumbnail = chat.getByRole("button", {name: `Open screenshot of ${destination}`});
+  const sources = page.getByRole("region", {name: "Sources", exact: true});
+  const destinationUrl = "https://www.iana.org/domains/reserved";
+  const caption = thumbnail.getByText("Viewed a screenshot", {exact: true});
+  const preview = thumbnail.locator("img");
+  await expect(caption).toBeVisible();
+  await expect(preview).toHaveJSProperty("naturalWidth", 960);
+  expect((await thumbnail.boundingBox())!.width).toBeLessThan(200);
+  const previewBounds = (await preview.boundingBox())!;
+  const captionBounds = (await caption.boundingBox())!;
+  expect(previewBounds.y).toBeGreaterThanOrEqual(captionBounds.y + captionBounds.height);
+  await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
+  const results = chat.getByRole("list", {name: "Search results"});
+  await expect(results.getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", "https://www.iana.org/help/example-domains");
+  await expect(results.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
+  await thumbnail.click();
+  const viewer = page.getByRole("dialog", {name: destination});
+  const image = viewer.getByRole("img", {name: "Captured browser page"});
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute("src", (await preview.getAttribute("src"))!);
+  expect((await image.boundingBox())!.width).toBeGreaterThan(previewBounds.width);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(thumbnail).toBeFocused();
+  await page.reload();
+  await expect(thumbnail).toBeVisible();
+  await expect(sources.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
 });
 
 test("the reference opens a fleet chat from its first message", async ({page}) => {
@@ -262,15 +312,42 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await page.clock.fastForward(900);
   await expect(page.getByRole("heading", {name: "Authorization granted"})).toBeVisible();
   await page.goto(review("terminal"));
-  await page.getByRole("button", {name: "Replay a slow request"}).click();
+  await expect(page.getByRole("button", {name: /^Replay/})).toHaveCount(1);
+  const replay = page.getByRole("button", {name: "Replay slow request", exact: true});
+  const results = page.locator("#runner-list-output");
+  const records = results.locator(":is(.terminal-runners, .terminal-compact-runners):visible");
+  await expect(records).toHaveCount(1);
+  await expect(records.getByText("example-runner-west", {exact: true})).toBeVisible();
+  expect(await records.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const color = (state: string) => results.locator(`.${state}:visible`).first().evaluate(node => getComputedStyle(node).color);
+  expect(new Set(await Promise.all(["attention", "online", "offline"].map(color))).size).toBe(3);
+  const inspect = results.locator(".terminal-inspect");
+  await expect(inspect.getByText("Inspect the offline runner")).toBeVisible();
+  await expect(inspect).toContainText("agentsfleet platform runners show");
+  const signoff = page.getByRole("region", {name: "CLI changes for sign-off"});
+  await expect(signoff.getByText("Awaiting sign-off from Indy")).toBeVisible();
+  await expect(signoff.getByRole("row", {name: /^Theme/})).toContainText("Approved");
+  await expect(signoff.getByText("fleet logs <fleet_id>")).toBeVisible();
+
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await replay.click();
+  await expect(replay).toBeDisabled();
   await page.clock.fastForward(400);
-  await expect(page.getByRole("status").filter({hasText: "Waiting for agentsfleet"})).toBeVisible();
-  await expect(page.locator(".orbit-ball")).toBeVisible();
-  await page.clock.fastForward(1_050);
-  await expect(page.locator("#runner-list-output")).toBeVisible();
-  await expect(page.getByRole("status").filter({hasText: "Waiting for agentsfleet"})).toBeHidden();
-  const color = (state: string) => page.locator(`#runner-list-output .${state}`).first().evaluate(node => getComputedStyle(node).color);
-  expect(new Set(await Promise.all(["active", "online", "offline"].map(color))).size).toBe(3);
+  const progress = page.getByRole("status").filter({hasText: "Fetching runners"});
+  await expect(progress).toBeVisible();
+  const mark = progress.locator(".terminal-braille");
+  await expect(mark).toBeVisible();
+  const square = await mark.boundingBox();
+  expect(square?.width).toBe(square?.height);
+  expect(await mark.evaluate(node => getComputedStyle(node, "::before").content)).toMatch(/^"[⣉⢕⠶⠔⠒⠢⠤⡪]"$/u);
+  await expect(results).toBeHidden();
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await expect(mark).toBeHidden();
+  await expect(progress).toBeVisible();
+  await page.clock.fastForward(2_160);
+  await expect(progress).toBeHidden();
+  await expect(replay).toBeEnabled();
+  await expect(results).toBeVisible();
 });
 
 test("the reference shows requested scope and lets the user revoke approved access", async ({page}) => {

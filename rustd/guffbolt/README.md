@@ -669,7 +669,8 @@ A backend is what a tool calls to do its work. Each tool takes its backend when 
 
 | Backend | Setter | Tools | Local default |
 |---|---|---|---|
-| `Env` | `with_env` | `shell`, `git`, `file_read`, `file_write`, `file_edit`, `apply_patch`, `image`, `ls`, `find`, `grep`, `browser_open`, `browser`, `screenshot` | `LocalEnv`: this host's processes, the files under one directory |
+| `Env` | `with_env` | `shell`, `git`, `file_read`, `file_write`, `file_edit`, `apply_patch`, `image`, `ls`, `find`, `grep` | `LocalEnv`: this host's processes, the files under one directory |
+| `Browser` | `with_browser` | `browser_open`, `browser`, `screenshot` | The embedder's browser for the run |
 | `Env` and `Sessions` | `with_env`, `with_sessions` | `exec_command`, `write_stdin` | `Sessions`: the processes a run keeps open |
 | `SearchBackend` | `with_search` | `web_search` and policy-routed reads for `web_fetch` | Supplied by the embedder |
 | `Outbound` | `with_outbound` | `http_request`, `web_fetch`, MCP servers over HTTP | `LocalOutbound`: HTTPS only, to the public hosts an `Allowlist` names |

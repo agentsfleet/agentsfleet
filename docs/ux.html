@@ -236,6 +236,15 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .web-step>summary>i:last-child{margin-left:auto;opacity:1}
 .web-sources a{color:inherit;text-decoration:none}
 .web-sources a:hover span,.web-sources a:focus-visible span{text-decoration:underline}
+.browser-capture{display:inline-grid;justify-items:start;gap:var(--s2);max-width:100%;margin:var(--s2) 0 var(--s4);padding:0;border-radius:var(--radius-sm);text-align:left;color:var(--secondary);font-weight:550}
+.browser-capture:hover:not(:disabled){background:transparent;color:var(--text)}
+.browser-capture-label{display:flex;align-items:center;gap:var(--s2)}
+.browser-capture-label i{width:16px;height:16px}
+.browser-thumbnail{position:relative;display:block;margin-left:calc(16px + var(--s2))}
+.browser-thumbnail img{display:block;width:144px;height:96px;object-fit:cover;border:1px solid var(--soft-line);border-radius:var(--radius-sm);background:#fff}
+.browser-thumbnail i{position:absolute;right:var(--s1);bottom:var(--s1);width:20px;height:20px;padding:3px;border-radius:var(--radius-sm);background:var(--panel);color:var(--text)}
+#modal:has(.browser-screenshot){width:min(1000px,calc(100% - 32px))}
+.browser-screenshot{display:block;width:100%;height:auto;border-radius:var(--radius-sm)}
 .reply-citation{color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .user-turn{width:fit-content}.user-bubble{overflow-wrap:anywhere}
 .compact-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
@@ -541,17 +550,50 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .sign-in-card p strong { color: var(--text); }
 .sign-in-code { display: block; margin: var(--s5) 0; font-size: 27px; letter-spacing: .14em; color: var(--text); }
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.terminal-preview .terminal-output { display: block; overflow: auto; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); line-height: 1.7; min-height: 8.5em; }
-.terminal-output .command-line, .terminal-output .table-rule { color: var(--secondary); }
-.terminal-output .online { color: var(--success); }
-.terminal-output .active { color: var(--warning); }
-.terminal-output .offline { color: var(--error); }
-.runner-wait { display: inline-flex; align-items: center; gap: var(--s3); padding-top: var(--s2); }
-@media (prefers-reduced-motion: no-preference) {
-  .orbit-ball { animation: orbit-roll .8s steps(6) infinite alternate; }
+.terminal-preview .terminal-output { container-type: inline-size; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: 13px/1.7 "Commit Mono",ui-monospace,SFMono-Regular,Consolas,monospace; min-height: 8.5em; overflow-wrap: anywhere; }
+.terminal-output :is(.terminal-meta, .terminal-id) { color: var(--secondary); }
+.terminal-output strong { color: var(--text); font-weight: 700; }
+.terminal-output .terminal-prompt { color: var(--accent); }
+.terminal-output .terminal-summary { margin: var(--s4) 0 var(--s2); }
+.terminal-runners { width: 100%; margin-bottom: var(--s4); border-collapse: collapse; white-space: nowrap; }
+.terminal-runners :is(th, td) { text-align: left; padding: var(--s1) var(--s2); }
+.terminal-runners th { border-bottom: 1px solid var(--soft-line); }
+.terminal-runners :is(th, td):first-child { padding-left: 0; }
+.terminal-runners :is(th, td):last-child { padding-right: 0; }
+.terminal-compact-runners { display: none; }
+.terminal-inspect { border-inline-start: 2px solid var(--warning); padding-inline-start: var(--s3); }
+@container (max-width: 57rem) {
+  .terminal-runners { display: none; }
+  .terminal-compact-runners { display: block; margin-bottom: var(--s4); }
+  .terminal-compact-runners dl { margin: 0; padding: var(--s2) 0; border-top: 1px solid var(--soft-line); }
+  .terminal-compact-runners dl div { display: grid; grid-template-columns: 11ch minmax(0, 1fr); gap: var(--s2); }
+  .terminal-compact-runners dt { color: var(--secondary); }
+  .terminal-compact-runners dd { margin: 0; }
 }
-.orbit-ball { display: inline-block; color: var(--accent); }
-@keyframes orbit-roll { to { transform: translateX(6ch); } }
+.terminal-preview .online { color: var(--success); }
+.terminal-preview .attention { color: var(--warning); }
+.terminal-preview .offline { color: var(--error); }
+.runner-wait { display: inline-flex; align-items: center; gap: var(--s3); padding-top: var(--s2); }
+.terminal-signoff { margin-top: var(--s6); }
+.terminal-signoff .section-title { align-items: flex-start; }
+.terminal-signoff code { overflow-wrap: anywhere; }
+.terminal-signoff table { width: 100%; border-collapse: collapse; }
+.terminal-signoff :is(th, td) { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--soft-line); text-align: left; vertical-align: top; }
+.terminal-signoff tbody th { width: 9rem; font-weight: 600; }
+.terminal-braille { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-braille { display: inline-grid; width: 1.25em; height: 1.25em; flex: none; place-items: center; color: var(--accent); line-height: 1; }
+  .terminal-braille::before { content: "⣉"; animation: terminal-dots 1.6s step-end infinite; }
+}
+@keyframes terminal-dots {
+  12.5% { content: "⢕"; }
+  25% { content: "⠶"; }
+  37.5% { content: "⠔"; }
+  50% { content: "⠒"; }
+  62.5% { content: "⠢"; }
+  75% { content: "⠤"; }
+  87.5% { content: "⡪"; }
+}
 @media (max-width: 680px) {
   .expanded .rail .credit-link { display: none; }
 }
@@ -950,7 +992,7 @@ const icon = name => `<i data-icon="${name}"></i>`;
 const appState = {
   view: 'conversation', approved: false, retrying: false, retried: false, schedules: {scheduled:{state:'active',wake:'12:30'}},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
-  inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false}}, statements: {},
+  inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false},'nosy-magpie': {public:true, packages:false}}, statements: {},
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true},
   secrets: [
@@ -970,6 +1012,7 @@ const workspaceFleets = [
   {view:'conversation', name:'Release watch', address:'release-watch'},
   {view:'activity', name:'Launch review', address:'launch-review'},
   {view:'curious-otter', name:'curious-otter', address:'curious-otter'},
+  {view:'nosy-magpie', name:'nosy-magpie', address:'nosy-magpie'},
   {view:'failure', name:'Deploy monitor', address:'deploy-monitor'},
   {view:'scheduled', name:'Merge watch', address:'merge-watch'},
 ];
@@ -1164,7 +1207,8 @@ function showView(view, focus=false) {
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetNames[view] || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'key',connections:'plugs-connected',review:'check-circle',empty:'note-pencil','cli-sign-in':'key',terminal:'terminal-window'})[view] || 'stack';
-  $('#fleet-more').hidden=!isChat; $('#header-state').hidden=!isChat||view==='curious-otter'; $('#run-cost').hidden=!isChat||view==='curious-otter';
+  const webChat=view==='curious-otter'||view==='nosy-magpie';
+  $('#fleet-more').hidden=!isChat; $('#header-state').hidden=!isChat||webChat; $('#run-cost').hidden=!isChat||webChat;
   $('#header-state').textContent=view==='activity'?'Ready to review':view==='failure'?(appState.retried?'Connection restored':appState.retrying?'Retrying':'Needs attention'):view==='scheduled'?(scheduleFor().state==='active'?'Scheduled':'Schedule '+scheduleFor().state):view==='conversation' ? (appState.approved ? 'Access approved' : appState.accessDenied ? 'Access denied' : 'Needs approval') : 'Active';
   $('#header-state').classList.toggle('neutral',view==='scheduled'||view==='activity'||appState.approved);
   $('#run-cost').textContent=view==='failure'?'$0.08 this run':view==='scheduled'?'$0.12 this run':'$0.34 this run';
@@ -1231,15 +1275,22 @@ const exampleDomainPages = [
   {title:'Example Domains', url:'https://www.iana.org/help/example-domains'},
   {title:'IANA-managed Reserved Domains', url:'https://www.iana.org/domains/reserved'},
 ];
+const exampleDomainScreenshot = './ux-assets/iana-reserved-domains.png';
+function webSourceRows(pages) {
+  return pages.map(page => `<li><a class="summary-row" href="${esc(page.url)}" target="_blank" rel="noopener noreferrer">${icon('globe')}<span>${esc(page.title)}</span>${icon('arrow-up-right')}</a></li>`).join('');
+}
+function webStep(glyph, label, target, detail) {
+  return `<li><details class="trace web-step">
+    <summary>${icon(glyph)}<span>${esc(label)} <span class="web-target">${esc(target)}</span></span>${icon('caret-down')}</summary>
+    <div class="trace-detail">${detail}</div>
+  </details></li>`;
+}
 function searchConversation(view) {
   const page = exampleDomainPages[0];
   const answer = 'IANA reserves example.com for documentation, so you can use it in a guide without registering it.';
   const reply = `${answer}\n\n[${page.title}](${page.url})`;
   const query = 'IANA example domains documentation';
-  const step = (glyph, label, target, argument) => `<li><details class="trace web-step">
-    <summary>${icon(glyph)}<span>${label} <span class="web-target">${esc(target)}</span></span>${icon('caret-down')}</summary>
-    <div class="trace-detail"><code>${esc(JSON.stringify({[argument]:target}))}</code></div>
-  </details></li>`;
+  const step = (glyph, label, target, argument) => webStep(glyph,label,target,`<code>${esc(JSON.stringify({[argument]:target}))}</code>`);
   const question = 'Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.';
   return `<div class="day-marker">Today · Sample conversation</div>
     ${userTurn(question,'You · 11:42')}
@@ -1256,8 +1307,34 @@ function searchConversation(view) {
       ${actions()}
     </article>${localMessages(view)}`;
 }
+function browserConversation(view) {
+  const [page,destination] = exampleDomainPages;
+  const answer = `The destination is ${destination.title}. The symbol beside the IANA logo is blue and green.`;
+  const reply = `${answer}\n\n[${destination.title}](${destination.url})`;
+  const results = `<ul class="web-sources" aria-label="Search results">${webSourceRows(exampleDomainPages)}</ul>`;
+  return `<div class="day-marker">Today · Sample conversation</div>
+    ${userTurn('Find IANA’s page about example domains. Follow the Reserved Domains link and show me what the destination looks like.','You · 11:42')}
+    <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'11:42')}
+      <details class="work-group" open>
+        <summary>${icon('check-circle')}<span>Searched and browsed the web</span>${icon('caret-down')}</summary>
+        <ul class="work-content web-steps" aria-label="Tool activity">
+          ${webStep('globe','Searched the web','IANA example domains',results)}
+          ${webStep('book-open','Opened page',page.title,`<p>${esc(page.title)}</p><p>IANA maintains example domains for documentation and illustrative use.</p><code>link IANA-managed Reserved Domains [e1]</code>`)}
+          ${webStep('book-open','Followed link',destination.title,`<p>${esc(destination.title)}</p><p>Domains reserved for documentation, testing and examples.</p>`)}
+          <li><button class="browser-capture" data-action="open-browser-screenshot" aria-label="Open screenshot of ${esc(destination.title)}">
+            <span class="browser-capture-label">${icon('images')}<span>Viewed a screenshot</span></span>
+            <span class="browser-thumbnail"><img src="${exampleDomainScreenshot}" alt="" width="144" height="96">${icon('arrow-up-right')}</span>
+          </button></li>
+        </ul>
+      </details>
+      <p>${esc(answer)}</p>
+      <p><a class="reply-citation" href="${destination.url}" target="_blank" rel="noopener noreferrer">${esc(destination.title)}</a></p>
+      ${actions()}
+    </article>${localMessages(view)}`;
+}
 function conversation(view) {
   if(view==='curious-otter') return searchConversation(view);
+  if(view==='nosy-magpie') return browserConversation(view);
   if(view==='chief'||view==='bob')return handoffConversation(view);
   if(view==='activity') return activityConversation();
   if(view==='failure') return retryConversation();
@@ -1441,7 +1518,7 @@ function fleetLists(view) {
   const release = view === 'conversation';
   const wake = [];
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? wakeupTime(schedule) : 'Paused','Delete','trash']);
-  if (release && !hidden.has('webhook')) wake.push(['webhook','lightning','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete','trash']);
+  if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete','trash']);
   const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','agentsfleet/platform-images · Read and write','Revoke','lock']] : [];
   const network = appState.network[view] || {public:false,packages:false};
   return fleetList('Wakes on',wake,'Only a message wakes this fleet.')
@@ -1454,8 +1531,8 @@ function fleetLists(view) {
     </section>`;
 }
 function summary(view) {
-  if(view==='curious-otter'){
-    const links = exampleDomainPages.map(page => `<li><a class="summary-row" href="${page.url}" target="_blank" rel="noopener noreferrer">${icon('globe')}<span>${esc(page.title)}</span>${icon('arrow-up-right')}</a></li>`).join('');
+  if(view==='curious-otter'||view==='nosy-magpie'){
+    const links = webSourceRows(exampleDomainPages);
     return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
       <section class="summary-section" aria-label="Sources"><h3 class="summary-label">Sources</h3><ul class="web-sources">${links}</ul></section>
       ${fleetLists(view)}</aside>`;
@@ -1477,7 +1554,7 @@ function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLas
 function turnRuns(view) {return !!pendingPreviewReply(view);}
 function composerModel(view) {
   const platform = 'MiniMax M3.1 Flash';
-  const workspaceDefault = view === 'empty' || view === 'curious-otter';
+  const workspaceDefault = view === 'empty' || view === 'curious-otter' || view === 'nosy-magpie';
   const selected = appState.models[view] || (workspaceDefault ? '' : platform);
   const options = [...new Set([platform,...modelPreview.entries.map(entry=>entry.model)])];
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model">
@@ -1751,6 +1828,7 @@ launch-checklist.md</pre></div>${previewNote('Illustrative changes for the activ
 Serving the launch page
 Waiting for requests…</pre></div>`+previewNote('This is a sample process, not a live terminal.'));break;
     case 'activity-sources':dialog('Sources','<p>2 files attached to Launch review.</p><div class="file-chip">launch-brief.md</div><div class="file-chip">mobile-reference.png</div>');break;
+    case 'open-browser-screenshot':dialog(exampleDomainPages[1].title,`<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page">`);break;
     case 'changes':dialog('3 files changed',`<p>platform-images · Runner update</p><div class="tool-output"><header>Dockerfile</header><pre><span class="diff-remove">− FROM rust:1.97</span>\n<span class="diff-add">+ FROM rust:1.98</span></pre></div><p class="preview-note">Also changed: release.yml and README.md. Illustrative diff.</p>`);break;
     case 'output':dialog('Update runner image',`<p>Pull request #58 · platform-images</p><p>3 files changed. Build and security scans passed.</p>${previewNote('This is an illustrative pull request; it has no external destination.')}`);break;
     case 'reconnect':retryHealthCheck();break;
@@ -2046,25 +2124,57 @@ function retryHealthCheck() {
 }
 
 function terminalView() {
-  return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<button class="secondary" data-action="replay-runner-list">Replay a slow request</button>')}
-    <pre class="terminal-output" tabindex="0" aria-label="Sample command output"><span class="command-line">$ agentsfleet platform runners list</span>
-<span class="runner-wait" id="runner-list-progress" role="status" hidden><span aria-hidden="true">[<span class="orbit-ball">o</span>      ]</span><span>Waiting for agentsfleet…</span></span><span id="runner-list-output">ID                                    HOST                 OWNER     STATE   CONNECTION  AUTO CORDON  ENGINE
-<span class="table-rule">────────────────────────────────────  ───────────────────  ────────  ──────  ──────────  ───────────  ───────────</span>
-018dc937-0220-7c01-8f02-ff0000000001  example-runner       Platform  <span class="active">active</span>  <span class="online">online</span>      None         firecracker
-018dc937-0220-7c01-8f02-ff0000000002  example-runner-west  Platform  <span class="active">active</span>  <span class="offline">offline</span>     None         firecracker</span></pre></div>`;
+  const offlineRunnerId='018dc937-0220-7c01-8f02-ff0000000002';
+  const columns=['Runner','Connection','State','Auto cordon','Owner','Engine','ID'];
+  const runners=[
+    ['<strong>example-runner</strong>','<strong class="online">online</strong>','active','None','Platform','firecracker','<span class="terminal-id">018dc937-0220-7c01-8f02-ff0000000001</span>'],
+    ['<strong>example-runner-west</strong>','<strong class="offline">offline</strong>','active','None','Platform','firecracker',`<span class="terminal-id">${offlineRunnerId}</span>`]
+  ];
+  return `<div class="page terminal-preview">${pageHeading('Runner status','Use the runner ID to inspect its heartbeat, capacity and recent runs.', '<button class="secondary" data-action="replay-runner-list">Replay slow request</button>')}
+    <div class="terminal-output" role="group" tabindex="0" aria-label="Sample command output">
+      <div><span class="terminal-prompt" aria-hidden="true">$</span> <strong>agentsfleet platform runners list</strong></div>
+      <div class="runner-wait" id="runner-list-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true" title="agentsfleet loading mark"></span><span>Fetching runners…</span></div>
+      <div id="runner-list-output">
+        <p class="terminal-summary"><strong>Runners</strong> <em class="terminal-meta">2 shown</em> · <strong class="attention">1 offline</strong></p>
+        <table class="terminal-runners" aria-label="Runner records">
+          <thead><tr>${columns.map(label=>`<th scope="col">${label.toUpperCase()}</th>`).join('')}</tr></thead>
+          <tbody>${runners.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table>
+        <div class="terminal-compact-runners">${runners.map(row=>`<dl>${row.map((cell,index)=>`<div><dt>${columns[index]}</dt><dd>${cell}</dd></div>`).join('')}</dl>`).join('')}</div>
+        <div class="terminal-inspect">
+          <strong class="attention">Inspect the offline runner</strong>
+          <div>agentsfleet platform runners show ${offlineRunnerId}</div>
+        </div>
+      </div>
+    </div>
+    <section class="terminal-signoff" aria-labelledby="terminal-signoff-title">
+      <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Awaiting sign-off from Indy on arguments, the spinner and other output changes.</p></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Change</th><th scope="col">Proposal</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
+          <tr><th scope="row">Progress</th><td>Animate the mint Braille dots inside one fixed square. Keep a plain status such as <strong>Fetching runners…</strong> available for reduced motion and CI logs.</td></tr>
+          <tr><th scope="row">Theme</th><td><strong>Approved.</strong> Lead with the runner name and connection. Use italics for the result count and dim the ID. <span class="online">Online</span> is green, <span class="attention">needs attention</span> is amber, and <span class="offline">offline</span> is red.</td></tr>
+          <tr><th scope="row">Shared output</th><td>Reuse the output service and palette. Use the runtime’s terminal-width measurement for tables, with one record per block on narrow screens.</td></tr>
+          <tr><th scope="row">Agent use</th><td>Print the result and next cursor as JSON when requested. Send progress to stderr and preserve structured errors and exit codes.</td></tr>
+        </tbody>
+      </table></div>
+    </section></div>`;
 }
 
 function replayRunnerList() {
-  const control=$('[data-action=replay-runner-list]');
-  control.disabled=true;
-  $('#runner-list-output').hidden=true;
+  const replay=$('[data-action=replay-runner-list]');
+  const progress=$('#runner-list-progress');
+  const results=$('#runner-list-output');
+  replay.disabled=true;
+  results.hidden=true;
   terminalTimer=setTimeout(()=>{
-    $('#runner-list-progress').hidden=false;
+    progress.hidden=false;
     terminalTimer=setTimeout(()=>{
-      $('#runner-list-progress').hidden=true;
-      $('#runner-list-output').hidden=false;
-      control.disabled=false;
-    },1050);
+      progress.hidden=true;
+      results.hidden=false;
+      replay.disabled=false;
+    },2160);
   },400);
 }
 $('#action-notice').addEventListener('mouseenter',pauseActionNotice);

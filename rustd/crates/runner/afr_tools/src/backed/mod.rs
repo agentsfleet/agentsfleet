@@ -32,7 +32,7 @@ use guffbolt::{Describe as _, Tools};
 use crate::catalog::builds;
 use crate::egress::Egressed;
 use crate::error::{self, Result};
-use crate::generic::{Generic, LazySandboxEnv};
+use crate::generic::{Generic, LazySandboxEnv, RunBrowser};
 use crate::pushover::Pushover;
 use crate::run::Run;
 use crate::runtime::RunTool;
@@ -45,6 +45,7 @@ pub struct Backends<'b, 'run> {
     /// The run's sandbox, each call waiting for it when the run's build has
     /// not finished.
     env: LazySandboxEnv<'b>,
+    browser: RunBrowser<'b>,
     outbound: Egressed<'b, 'run>,
     fenced: Fenced<'b, 'run>,
     pushover: Pushover<'b, 'run>,
@@ -68,6 +69,7 @@ impl<'b, 'run> Backends<'b, 'run> {
         Self {
             run,
             env: LazySandboxEnv::new(agent, run.sizes),
+            browser: RunBrowser::new(run.browser, run.run_id),
             outbound: Egressed::new(transport, run),
             fenced: Fenced::new(run),
             pushover: Pushover::new(Egressed::new(transport, run)),
@@ -101,6 +103,7 @@ impl<'b, 'run> Backends<'b, 'run> {
         let run = self.run;
         let mut builder = Tools::builder()
             .with_env(&self.env)
+            .with_browser(&self.browser)
             .with_sessions(&run.sessions)
             .with_image_input(run.image_input)
             .with_outbound(&self.outbound)

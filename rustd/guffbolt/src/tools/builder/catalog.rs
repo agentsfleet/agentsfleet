@@ -45,9 +45,9 @@ pub(super) const TOOLS: [BuiltIn; 42] = [
     over("ls", ENV),
     over("find", ENV),
     over("grep", ENV),
-    over("browser_open", ENV),
-    over("browser", ENV),
-    over("screenshot", ENV),
+    over("browser_open", &[Backend::Browser]),
+    over("browser", &[Backend::Browser]),
+    over("screenshot", &[Backend::Browser]),
     over("http_request", &[Backend::Outbound]),
     over("web_search", &[Backend::Search]),
     over("web_fetch", &[Backend::Outbound]),
@@ -84,7 +84,7 @@ fn boxed<'run, H: Handler + 'run>(handler: H) -> Box<ContextTool<'run>> {
 
 /// The built-in tool named `name`, over what `given` holds; `None` for a
 /// name no built-in has, or one whose backend was not given.
-pub(super) fn tool<'run>(given: Given<'run>, name: &str) -> Option<Box<ContextTool<'run>>> {
+pub(super) fn tool<'run>(given: &Given<'run>, name: &str) -> Option<Box<ContextTool<'run>>> {
     plain_tool(name, given.limits)
         .or_else(|| env_tool(name, given))
         .or_else(|| file_tool(name, given))
@@ -92,9 +92,8 @@ pub(super) fn tool<'run>(given: Given<'run>, name: &str) -> Option<Box<ContextTo
         .or_else(|| agent_tool(name, given))
 }
 
-/// The tool named `name` that runs a process or drives the browser in the
-/// environment.
-fn env_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'run>>> {
+/// The tool named `name` that runs a process in the environment.
+fn env_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let env = given.env?;
     let limits = given.limits;
     let (min_yield, max_yield) = (limits.min_yield, limits.max_yield);
@@ -113,15 +112,12 @@ fn env_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'run
             ImageTool::new(env, given.image_input)
                 .with_bounds(limits.max_image_dimension, limits.max_image_bytes),
         ),
-        "browser_open" => boxed(BrowserOpen::new(env)),
-        "browser" => boxed(Browse::new(env)),
-        "screenshot" => boxed(Screenshot::new(env)),
         _other => return None,
     })
 }
 
 /// The tool named `name` that reads or changes the environment's files.
-fn file_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'run>>> {
+fn file_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let env = given.env?;
     Some(match name {
         "file_read" => {
@@ -139,8 +135,15 @@ fn file_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'ru
 
 /// The tool named `name` over the network, memory, a scheduler, a channel or
 /// a notifier.
-fn backed_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'run>>> {
+fn backed_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     Some(match name {
+        "browser_open" => boxed(BrowserOpen::new(given.browser?)),
+        "browser" => boxed(Browse::new(given.browser?)),
+        "screenshot" => boxed(Screenshot::new(
+            given.browser?,
+            given.image_input,
+            given.limits,
+        )),
         "http_request" => boxed(HttpRequest::new(given.outbound?)),
         "web_search" => boxed(WebSearch::new(given.search?)),
         "web_fetch" => boxed(WebFetch::new(given.outbound?).with_search(given.search)),
@@ -162,7 +165,7 @@ fn backed_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'
 }
 
 /// The subagent tool named `name`, over the run's children.
-fn agent_tool<'run>(name: &str, given: Given<'run>) -> Option<Box<ContextTool<'run>>> {
+fn agent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let agents = given.agents?;
     Some(match name {
         "spawn_agent" => boxed(SpawnAgent::new(agents)),

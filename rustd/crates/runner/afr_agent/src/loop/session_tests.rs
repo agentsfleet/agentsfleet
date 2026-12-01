@@ -69,6 +69,7 @@ pub(super) async fn drive_in(
     let frames = Frames::default();
     let sink = frames.sink();
     let run = AgentRun {
+        browser: None,
         recovery: None,
         recovered_durable_task: None,
         recovered_turn: None,

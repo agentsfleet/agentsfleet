@@ -77,15 +77,12 @@ function styled(token: Token, text: unknown, opts: StyleOpts = {}): string {
   return `${ESC}38;5;${XTERM_256[token]}m${text}${RESET}`;
 }
 
-// Bold-only (no color) variant. Used for chrome that needs weight but
-// not currency — section titles, table headers. Capability-aware so
-// NO_COLOR / !isTTY mode emits plain text.
-function bold(text: unknown, opts: StyleOpts = {}): string {
+function emphasize(code: "1" | "3", text: unknown, opts: StyleOpts = {}): string {
   const env = opts.env ?? process.env;
   const stream = opts.stream ?? process.stdout;
   const mode = opts.mode ?? detectColorMode(env, stream);
   if (mode === ColorMode.NONE) return String(text);
-  return `${ESC}1m${text}${RESET}`;
+  return `${ESC}${code}m${text}${RESET}`;
 }
 
 export type Painter = (text: unknown, opts?: StyleOpts) => string;
@@ -101,6 +98,7 @@ export interface Palette {
   readonly subtle: Painter;
   readonly text: (text: unknown) => string;
   readonly bold: Painter;
+  readonly italic: Painter;
 }
 
 // Token helpers — every site that emits color goes through one of these.
@@ -115,7 +113,8 @@ export const palette: Palette = {
   muted:    (text, opts) => styled(PALETTE_TOKEN_MUTED, text, opts),
   subtle:   (text, opts) => styled(PALETTE_TOKEN_SUBTLE, text, opts),
   text:     (text)       => String(text),
-  bold,
+  bold:     (text, opts) => emphasize("1", text, opts),
+  italic:   (text, opts) => emphasize("3", text, opts),
 };
 
 /** Each redraw starts and ends at the reserved block's bottom, at column zero. */

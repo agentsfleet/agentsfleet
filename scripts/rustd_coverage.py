@@ -11,6 +11,9 @@ A line is covered when any shard covered it. Hit counts are summed per line, the
 rule Codecov already applies when it merges uploads, so the number this prints
 and the number Codecov shows are computed the same way.
 
+Test sources are dropped from the union before grading and writing the report.
+This covers `tests/` and `*_tests/` directories and files ending in `tests.rs`.
+
 It refuses, rather than grading a partial union:
   - a report named on the command line that does not exist (a shard that never
     reported is not a shard that covered nothing),
@@ -28,9 +31,8 @@ With --per-file-floor it also grades every file that patch touches, whole: each
 the report measures, must have at least that share of ALL its instrumented
 lines covered, not only the changed ones. Indy, Oct 15, 2026: "its 99% of the
 rust git diff patch files", and on renames: "Grade renames too". A file the
-report does not measure (a crate's `tests/` target) is not coverable here, the
-same rule the patch grade applies. Codecov has no per-file status, so this
-grade is the only one.
+merged report does not measure is outside the grade, as with patch coverage.
+Codecov has no per-file status, so this grade is the only one.
 
 With --crate-floor NAME=PCT, repeatable, it also grades one crate's lines of
 the union against a floor of its own, beside the global one: the published
@@ -345,6 +347,14 @@ def _measured(merged, relative):
     return next((merged[path] for path in sorted(merged) if path == relative or path.endswith("/" + relative)), None)
 
 
+def _is_test_source(path, root):
+    if path.is_relative_to(root):
+        path = path.relative_to(root)
+    return path.name.endswith("tests.rs") or any(
+        part == "tests" or part.endswith("_tests") for part in path.parts[:-1]
+    )
+
+
 def load(paths, revision):
     merged = {}
     for path in paths:
@@ -356,7 +366,8 @@ def load(paths, revision):
             if stamped != revision:
                 raise UnusableReport(f"{path} was measured at {stamped}, not {revision}")
         parse(path.read_text(encoding="utf-8"), merged, path)
-    return merged
+    root = Path.cwd()
+    return {path: source for path, source in merged.items() if not _is_test_source(Path(path), root)}
 
 
 def report(covered, total, floor, merged, out):

@@ -26,7 +26,8 @@ describe("llms text builders", () => {
   it("explains first-message creation and in-chat access approval", () => {
     for (const body of [buildLlmsIndexText(inputs), buildLlmsFullText(inputs)]) {
       expect(body).toContain("Your first message creates the fleet.");
-      expect(body).toContain("You can approve its request once or deny it.");
+      expect(body).toContain("A fleet is an AI agent for a recurring job.");
+      expect(body).toContain("You can approve the request or deny it.");
       expect(body).not.toMatch(/save creates|approval rules|fleet budget/i);
     }
   });

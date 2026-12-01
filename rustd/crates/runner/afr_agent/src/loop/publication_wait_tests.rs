@@ -113,6 +113,7 @@ async fn the_next_model_call_does_not_wait_for_publication() {
     let mint = af_egress::testing::CountingMint::never();
     let meter = Meter::default();
     let driven = engine.run(AgentRun {
+        browser: None,
         recovery: Some(&sink),
         recovered_durable_task: None,
         recovered_turn: None,

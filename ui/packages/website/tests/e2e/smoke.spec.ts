@@ -102,18 +102,18 @@ test.describe("Smoke", () => {
       .toHaveAttribute("href", "mailto:agentsfleet@agentmail.to");
   });
 
-  test("one message leads to access approval in the same chat", async ({ page }) => {
+  test("the example shows the result, source, and the access behind it", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("A fleet is an AI agent.", { exact: false }).first()).toBeVisible();
-    const demo = page.getByRole("figure", { name: "Example fleet conversation" });
-    await expect(demo).toContainText("Tell me when a pull request merges in acme/web.");
-    await expect(demo.getByRole("status")).toHaveText("GitHub access requested");
-    await expect(demo.getByRole("complementary")).toContainText("No access yet");
-    await demo.getByRole("button", { name: "Approve" }).click();
-    await expect(demo.getByRole("status")).toHaveText("GitHub access approved");
-    await expect(demo.getByRole("complementary")).toContainText("Pull request merges");
-    await demo.getByRole("button", { name: "Reset example" }).click();
-    await expect(demo.getByRole("status")).toHaveText("GitHub access requested");
+    const hero = page.getByRole("region", { name: "Give an agent a job it can keep doing." });
+    await expect(hero.getByText("A fleet is an AI agent for a recurring job.")).toBeVisible();
+    const demo = hero.getByRole("figure", { name: "Release watch example" });
+    await expect(demo.getByText("Pull request #5 merged")).toBeVisible();
+    await expect(demo.getByRole("link", { name: "View pull request" })).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden/pull/5");
+    await expect(demo.getByRole("complementary")).toContainText("GitHub · Read only");
+    const setup = demo.getByText(/approved read access/);
+    await expect(setup).toBeHidden();
+    await demo.getByText("How this ran").click();
+    await expect(setup).toBeVisible();
   });
 
   test("the site follows the system theme without a reload", async ({ page }) => {
@@ -130,9 +130,12 @@ test.describe("Crawler view", () => {
   test.use({ javaScriptEnabled: false });
   test("the homepage explains the creation flow and exposes its answers without JavaScript", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start a fleet with one message.");
-    const demo = page.getByRole("figure", { name: "Example fleet conversation" });
-    await expect(demo).toContainText("I’ll need access to the repository.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Give an agent a job it can keep doing.");
+    await expect(page.locator("strong").filter({ hasText: "A fleet is an AI agent for a recurring job." })).toBeVisible();
+    const demo = page.getByRole("figure", { name: "Release watch example" });
+    await expect(demo.getByText("Pull request #5 merged")).toBeVisible();
+    await demo.getByText("How this ran").click();
+    await expect(demo.getByText("The person who set up Release watch approved read access to this repository.")).toBeVisible();
     await expect(page.getByText("Your first message creates the fleet.", { exact: false }).first()).toBeVisible();
     const answers = await page.locator("#faq article").evaluateAll(items => items.map(item => ({
       question: item.querySelector("h3")!.innerText,

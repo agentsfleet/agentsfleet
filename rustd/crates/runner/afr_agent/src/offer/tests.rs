@@ -9,7 +9,8 @@ use std::sync::Arc;
 use af_egress::testing::RecordingTransport;
 use afr_guest_client::{AgentSlot, Unavailable};
 use afr_tools::catalog::{
-    IMAGE, MEMORY_RECALL, PUBLISHED, TASK_INPUT, TASK_START, UPDATE_PLAN, WEB_SEARCH,
+    BROWSER, BROWSER_OPEN, IMAGE, MEMORY_RECALL, PUBLISHED, SCREENSHOT, TASK_INPUT, TASK_START,
+    UPDATE_PLAN, WEB_SEARCH,
 };
 use afr_tools::{Backends, Catalog, Run};
 use guffbolt::ToolSpec;
@@ -87,6 +88,40 @@ async fn a_run_on_a_text_only_wire_is_not_offered_image() {
             !image_input
         );
     }
+}
+
+#[tokio::test]
+async fn a_run_whose_engine_has_no_browser_is_not_offered_the_browser_tools() {
+    let policy = [BROWSER.name(), BROWSER_OPEN.name(), SCREENSHOT.name()];
+    let script = Script::new([vec![say("done")]]);
+    let run = payload(&policy, unbounded());
+    drive(
+        &engine(Vec::new(), &script),
+        &run,
+        &CancellationToken::new(),
+    )
+    .await;
+    let sent = script.sent();
+    let request = sent.first().unwrap();
+    assert_eq!(request.tools, Vec::<String>::new());
+    assert!(
+        request
+            .instructions
+            .contains("No browser is available for this turn.")
+    );
+}
+
+#[test]
+fn a_run_that_has_a_browser_offers_screenshot_only_on_image_wires() {
+    let policy = [
+        BROWSER.name(),
+        BROWSER_OPEN.name(),
+        SCREENSHOT.name(),
+        IMAGE.name(),
+    ];
+    let run = payload(&policy, unbounded());
+    assert_eq!(names(&run, true, true), policy);
+    assert_eq!(names(&run, true, false), policy[..2]);
 }
 
 #[test]
@@ -220,7 +255,7 @@ async fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
 
         let _ended = drive(&engine, &run, &CancellationToken::new()).await;
 
-        assert_eq!(names(&run), offered, "judged: {judged}");
+        assert_eq!(names(&run, false, true), offered, "judged: {judged}");
         let asked = script
             .sent()
             .first()

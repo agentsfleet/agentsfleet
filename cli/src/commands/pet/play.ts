@@ -1,12 +1,13 @@
 import type { Key } from "node:readline";
 import type { WritableStreamLike } from "../../output/capability.ts";
+import type { createKittyOrbitRenderer } from "../../output/orbit-kitty.ts";
 import { emitKeypressEvents } from "node:readline";
 import { PassThrough } from "node:stream";
 import { SIGINT, SIGTERM } from "../../constants/signals.ts";
 import { moveOrbit, orbitFrame, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit } from "../../output/orbit.ts";
-import { ColorMode } from "../../output/capability.ts";
 import { terminal, type StyleOpts } from "../../output/palette.ts";
 import { orbitAudio, type OrbitSound } from "./audio.ts";
+import { orbitGraphicsProbe } from "./graphics.ts";
 
 type RawInput = NodeJS.ReadableStream & {
   readonly isTTY: boolean;
@@ -28,12 +29,6 @@ export function isOrbitInput(input: NodeJS.ReadableStream | undefined): input is
   return Boolean(input && "isTTY" in input && input.isTTY && "setRawMode" in input && typeof input.setRawMode === "function");
 }
 
-function supportsKittyOrbit(style?: StyleOpts): boolean {
-  const env = style?.env ?? process.env;
-  return env.TERM === "xterm-kitty" && !env.TMUX && !env.STY
-    && !env.NO_COLOR && env.FORCE_COLOR !== "0" && style?.mode !== ColorMode.NONE;
-}
-
 export async function playOrbit(input: RawInput, screen: WritableStreamLike, owner: AbortSignal, style?: StyleOpts): Promise<Outcome> {
   const {columns, rows} = screen;
   if (columns === undefined || rows === undefined || columns <= ORBIT_COLUMNS || rows <= ORBIT_ROWS) return "small";
@@ -42,12 +37,11 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   const resized = () => columns !== screen.columns || rows !== screen.rows;
   let reserved = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const graphics = supportsKittyOrbit(style) ? (await import("../../output/orbit-kitty.ts")).createKittyOrbitRenderer() : undefined;
-  if (owner.aborted) return "interrupted";
+  let graphics: ReturnType<typeof createKittyOrbitRenderer> | undefined;
   const draw = (frame: () => string) => {
     try {
       if (resized()) finished.resolve("resized");
-      else screen.write(frame());
+      else if (reserved) screen.write(frame());
     } catch (cause) {
       finished.reject(cause);
     }
@@ -68,8 +62,15 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
     interrupt: () => finished.resolve("interrupted"),
     fail: finished.reject,
     key: game.key,
-  });
+  }, screen, style);
   try {
+    const selected = await Promise.race([
+      controls.graphics.then(async supported => supported
+        ? (await import("../../output/orbit-kitty.ts")).createKittyOrbitRenderer() : undefined),
+      finished.promise,
+    ]);
+    if (typeof selected === "string") return selected;
+    graphics = selected;
     // Resolve the palette's basic-color notice before reserving screen rows.
     const opening = game.frame();
     screen.write(terminal.reserveRows(ORBIT_ROWS));
@@ -80,7 +81,7 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   } finally {
     clearTimeout(timer);
     try {
-      controls();
+      controls.release();
     } finally {
       try {audio.stop();}
       finally {
@@ -137,13 +138,21 @@ function orbitEffect(previous: ReturnType<typeof startOrbit>, next: ReturnType<t
   return undefined;
 }
 
-function captureKeys(input: RawInput, owner: AbortSignal, controls: Controls): () => void {
+function captureKeys(input: RawInput, owner: AbortSignal, controls: Controls, screen: WritableStreamLike, style?: StyleOpts) {
   const {key, quit, interrupt, fail} = controls;
   const raw = input.isRaw === true;
   const flowing = input.readableFlowing === true;
   const keys = new PassThrough();
-  const data = (chunk: Buffer | string) => {keys.write(chunk);};
-  input.setRawMode(true);
+  let rawEnabled = false;
+  try {
+    input.setRawMode(true);
+    rawEnabled = true;
+  } catch { /* Cooked input can play the text court. */ }
+  const probe = rawEnabled && input.isTTY ? orbitGraphicsProbe(screen, style) : undefined;
+  const data = (chunk: Buffer | string) => {
+    const keyData = probe ? probe.keys(chunk) : chunk;
+    if (keyData.length > 0) keys.write(keyData);
+  };
   emitKeypressEvents(keys);
   keys.on("keypress", key);
   input.on("data", data);
@@ -154,16 +163,19 @@ function captureKeys(input: RawInput, owner: AbortSignal, controls: Controls): (
   process.once(SIGINT, interrupt);
   process.once(SIGTERM, interrupt);
   input.resume();
-  return () => {
-    input.removeListener("data", data);
-    keys.destroy();
-    input.removeListener("end", quit);
-    input.removeListener("close", quit);
-    input.removeListener("error", fail);
-    owner.removeEventListener("abort", interrupt);
-    process.removeListener(SIGINT, interrupt);
-    process.removeListener(SIGTERM, interrupt);
-    try {input.setRawMode(raw);}
-    finally {if (!flowing) input.pause();}
+  return {
+    graphics: probe?.query() ?? Promise.resolve(false),
+    release() {
+      input.removeListener("data", data);
+      keys.destroy();
+      input.removeListener("end", quit);
+      input.removeListener("close", quit);
+      input.removeListener("error", fail);
+      owner.removeEventListener("abort", interrupt);
+      process.removeListener(SIGINT, interrupt);
+      process.removeListener(SIGTERM, interrupt);
+      try {if (rawEnabled) input.setRawMode(raw);}
+      finally {if (!flowing) input.pause();}
+    },
   };
 }

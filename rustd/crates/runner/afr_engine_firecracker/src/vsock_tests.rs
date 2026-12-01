@@ -83,6 +83,20 @@ async fn test_a_dial_crosses_the_connect_handshake_and_refuses_an_unheard_port()
     );
 }
 
+#[tokio::test]
+async fn a_separate_guest_stream_dials_the_requested_port_on_the_same_monitor() {
+    let jail = tempfile::tempdir().unwrap();
+    let monitor = monitor(jail.path(), SOCKET, vec![Reply::Accept, Reply::Accept]);
+    let route = route(jail.path(), 1025);
+    let mut served = route.dial_port(1024).await.unwrap();
+    let refused = route.dial_port(1025).await.err().unwrap();
+    let mut data = [0; 6];
+    served.read_exact(&mut data).await.unwrap();
+    assert_eq!(&data, b"listed");
+    assert_eq!(refused.kind(), io::ErrorKind::ConnectionRefused);
+    monitor.await.unwrap();
+}
+
 /// A guest still booting has no listener, so its monitor closes the dial:
 /// the route dials again, within the time it was given, until one is
 /// accepted.

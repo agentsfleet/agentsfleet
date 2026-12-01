@@ -22,6 +22,7 @@ pub(super) async fn execute(
     };
     engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             run: &this_run,
             prepared_durable_task: Some(&prepared),

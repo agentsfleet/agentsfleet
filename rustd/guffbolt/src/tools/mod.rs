@@ -13,8 +13,8 @@
 //!                 ▲
 //!  embedder ──► Context { call_ref, run_id, wake } lent per call
 //!
-//!   env:       shell, git, file_*, apply_patch, image, ls, find, grep,
-//!              browser_open, browser, screenshot
+//!   env:       shell, git, file_*, apply_patch, image, ls, find, grep
+//!   browser:   browser_open, browser, screenshot
 //!   env and sessions: exec_command, write_stdin
 //!   outbound:  http_request, web_fetch
 //!   memory:    memory_store, memory_recall, memory_list, memory_forget

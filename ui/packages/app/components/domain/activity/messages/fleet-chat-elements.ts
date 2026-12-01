@@ -1,4 +1,5 @@
 import type { MessageState } from "@assistant-ui/react";
+import type { SaveNotice } from "@/lib/turns/save-activity";
 
 export const CHAT_ELEMENT = {
   OPERATOR: "operator-turn",
@@ -8,6 +9,7 @@ export const CHAT_ELEMENT = {
   WAKEUP: "scheduled-wakeup",
   APPROVAL: "approval-event",
   GROUP: "activity-group",
+  SAVE_NOTICE: "save-notice",
   DEFAULT: "default-activity",
 } as const;
 
@@ -38,6 +40,7 @@ export type FleetChatElementData = {
   "scheduled-wakeup": ActivityElementData;
   "approval-event": ActivityElementData;
   "activity-group": {members: readonly [ActivityElement, ...ActivityElement[]]};
+  "save-notice": SaveNotice;
   "default-activity": ActivityElementData & {notice: string | null};
 };
 

@@ -1,4 +1,4 @@
-import { FIRST_MESSAGE_FLOW, LOOP_ANCHOR_ID, PRICING_COPY, PRODUCT_NAME } from "./marketing-copy";
+import { FIRST_MESSAGE_FLOW, FLEET_DEFINITION, LOOP_ANCHOR_ID, PRICING_COPY, PRODUCT_NAME } from "./marketing-copy";
 
 type LlmsTextInputs = {
   docsUrl: string;
@@ -7,7 +7,7 @@ type LlmsTextInputs = {
 };
 
 export const MARKETING_POSITIONING_SUMMARY =
-  `agentsfleet is open-source software for engineering work. A fleet is an AI agent. ${FIRST_MESSAGE_FLOW[0].description} ${FIRST_MESSAGE_FLOW[1].description}`;
+  `agentsfleet is open-source software for engineering work. ${FLEET_DEFINITION} ${FIRST_MESSAGE_FLOW[0].description} ${FIRST_MESSAGE_FLOW[1].description} ${FIRST_MESSAGE_FLOW[2].description}`;
 
 export const LLMS_FULL_INTRO =
   `${MARKETING_POSITIONING_SUMMARY} Ask a fleet to wake on a GitHub event, a Slack mention, a webhook, or a schedule. You can ask it to start a task that takes several runs. With approved write access, it can open a draft pull request for your team to review.`;

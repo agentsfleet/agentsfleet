@@ -37,10 +37,11 @@ use af_wire::tool_trace::ToolCallStatus;
 use afr_agent::ResultOutcome;
 use afr_tools::Catalog;
 use afr_tools::catalog::{BROWSER, PUBLISHED, UPDATE_PLAN};
+use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
 use serde_json::json;
 
 use self::support::wires::{CACHED_TOKENS, PROMPT_TOKENS, Wire};
-use self::support::{Fake, RUN_ID, Reply, engine, engine_hosting, payload, run};
+use self::support::{Fake, RUN_ID, Reply, engine, engine_hosting, payload, run, run_with_browser};
 
 /// The answer every scripted run ends on.
 const ANSWER: &str = "It is 4.";
@@ -177,7 +178,7 @@ async fn every_published_tool_is_offered_to_messages_as_an_object_schema() {
     let names: Vec<&str> = PUBLISHED.iter().map(|entry| entry.name()).collect();
     let held = payload(&Wire::Messages.provider(), &names, "search");
 
-    let _ = run(&engine, &held).await;
+    let _ = run_with_browser(&engine, &held, None, &SchemaBrowser).await;
 
     let body = &fake.seen()[0].body;
     // A request offering nothing fails the next assertion, which wants the
@@ -199,6 +200,24 @@ async fn every_published_tool_is_offered_to_messages_as_an_object_schema() {
         .filter_map(label)
         .collect();
     assert!(untyped.is_empty(), "{untyped:?}");
+}
+
+/// The provider only sees offers in this test. Any execution fails the test.
+#[derive(Debug)]
+struct SchemaBrowser;
+
+impl Browser for SchemaBrowser {
+    fn open<'a>(&'a self, _url: &'a str) -> BrowserFuture<'a, Snapshot> {
+        unreachable!("no browser call is scripted")
+    }
+
+    fn act(&self, _action: Action) -> BrowserFuture<'_, Snapshot> {
+        unreachable!("no browser action is scripted")
+    }
+
+    fn screenshot(&self) -> BrowserFuture<'_, bytes::Bytes> {
+        unreachable!("no screenshot is scripted")
+    }
 }
 
 #[tokio::test]

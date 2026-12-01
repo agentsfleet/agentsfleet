@@ -38,6 +38,7 @@ use axum::http::header::{CONTENT_TYPE, LOCATION, RETRY_AFTER};
 use axum::http::{HeaderMap, Response, StatusCode, Uri};
 use axum::serve::Listener;
 use futures_util::stream;
+use guffbolt::tools::browser::Browser;
 use guffbolt_ai::testing::tls;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -280,6 +281,25 @@ pub(crate) async fn run_with_verbs(
     agent: Option<&dyn GuestAgent>,
     verbs: &dyn afr_tools::RunVerbs,
 ) -> (RunOutput, Vec<ActivityFrame<'static>>) {
+    drive(engine, run, agent, verbs, None).await
+}
+
+pub(crate) async fn run_with_browser(
+    engine: &Loop,
+    run: &RunPayload<'_>,
+    agent: Option<&dyn GuestAgent>,
+    browser: &dyn Browser,
+) -> (RunOutput, Vec<ActivityFrame<'static>>) {
+    drive(engine, run, agent, &afr_tools::CLOSED, Some(browser)).await
+}
+
+async fn drive(
+    engine: &Loop,
+    run: &RunPayload<'_>,
+    agent: Option<&dyn GuestAgent>,
+    verbs: &dyn afr_tools::RunVerbs,
+    browser: Option<&dyn Browser>,
+) -> (RunOutput, Vec<ActivityFrame<'static>>) {
     let (sent, frames) = std::sync::mpsc::channel();
     let sink = move |frame| sent.send(frame).expect("the suite holds the receiver");
     let stop = CancellationToken::new();
@@ -288,6 +308,7 @@ pub(crate) async fn run_with_verbs(
         afr_guest_client::AgentSlot::ready,
     );
     let run = AgentRun {
+        browser,
         recovery: None,
         prepared_durable_task: None,
         recovered_durable_task: None,

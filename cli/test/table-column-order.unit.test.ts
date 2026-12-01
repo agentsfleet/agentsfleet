@@ -2,6 +2,7 @@
 // to place and cannot omit the age column by being edited.
 
 import { describe, expect, test } from "bun:test";
+import { ColorMode } from "../src/output/capability.ts";
 
 import {
   entityColumns,
@@ -39,6 +40,19 @@ describe("entityColumns fixes one order", () => {
     // inventing one would be a column that says nothing.
     expect(labels({ id: IDENTIFIER, domain: [STATUS] }))
       .toEqual(["ID", "STATUS", "AGO"]);
+  });
+
+  test("an interactive entity table puts its name and status first with color disabled", () => {
+    const result = entityTable({name: NAME, id: IDENTIFIER, domain: [STATUS], ageKey: null},
+      [{name: "scope", id: "abc", status: "online"}],
+      {...WIDE, stream: {isTTY: true}, mode: ColorMode.NONE});
+    expect(result).toMatch(/^1 shown\n\nNAME\s+STATUS\s+ID *\n/u);
+    expect(result).not.toContain("\x1b");
+  });
+
+  test("an empty interactive entity table reports that it is empty", () => {
+    expect(entityTable({id: IDENTIFIER, domain: []}, [],
+      {...WIDE, stream: {isTTY: true}, mode: ColorMode.NONE})).toBe("(none)\n");
   });
 
   test("an entity that has no age declares it, and gets no empty column", () => {

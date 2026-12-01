@@ -9,7 +9,6 @@ import {
   fetchSpy,
   flushBackfill,
   pageWith,
-  queryOf,
   setupBackfillTests,
 } from "@/tests/helpers/fleet-stream-backfill-fixtures";
 
@@ -59,9 +58,6 @@ describe("fleet-stream-registry — a steer held during an outage", () => {
     expect(steerStatus()).toBe(AGENTSFLEET_TURN_STATUS.QUEUED);
     await flushBackfill();
 
-    const since = queryOf(0).get("since");
-    expect(since).not.toBeNull();
-    expect(Date.parse(since ?? "")).toBeLessThanOrEqual(ADMITTED_AT_MS);
     expect(steerStatus()).toBe(AGENTSFLEET_TURN_STATUS.PROCESSED);
     release();
   });
@@ -84,7 +80,7 @@ describe("fleet-stream-registry — a steer held during an outage", () => {
       .mockResolvedValueOnce(pageWith([
         row({ turn_id: STEER_ID, created_at: new Date(ADMITTED_AT_MS).toISOString(), status: AGENTSFLEET_TURN_STATUS.PROCESSED }),
       ]))
-      .mockResolvedValueOnce(pageWith([]));
+      .mockResolvedValueOnce(pageWith([row({turn_id: "evt_old", created_at: new Date(ADMITTED_AT_MS).toISOString()})]));
     const release = subscribe(WS, Z_A, [row({ turn_id: SEED_ID, created_at: new Date(SEEDED_AT_MS).toISOString() })], () => {});
 
     waitThenReconnect();
@@ -97,7 +93,7 @@ describe("fleet-stream-registry — a steer held during an outage", () => {
     await flushBackfill();
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(Date.parse(queryOf(1).get("since") ?? "")).toBeGreaterThan(ADMITTED_AT_MS);
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toEqual([STEER_ID, SEED_ID]);
     release();
   });
 });

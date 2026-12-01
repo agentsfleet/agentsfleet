@@ -53,7 +53,7 @@ import {
 import { houseRejection } from "./program/entry/rejection.ts";
 import { renderAndCount } from "./lib/run-effect.ts";
 import { layerInputFor } from "./program/entry/layer-input.ts";
-import type { WritableStreamLike } from "./output/capability.ts";
+import { ColorMode, type WritableStreamLike } from "./output/capability.ts";
 import { DASHBOARD_URL_ENV } from "./constants/env.ts";
 
 // VERSION: package.json source of truth; `make sync-version` updates consumers.
@@ -254,7 +254,8 @@ function programFor<Services>(
     // real process streams, which would strand every test that injected its
     // own and break runCli's promise to write only where it was told.
     Effect.provideService(Console.Console, consoleForStreams(stdout, stderr)),
-    Effect.provide(CliOutput.layer(helpFormatter())),
+    Effect.provide(CliOutput.layer(helpFormatter(jsonMode
+      ? {mode: ColorMode.NONE} : {env: invocation.env, stream: stdout, warnStream: stderr}))),
     Effect.provide(CliOutput.layerPresenter(housePresenter)),
     Effect.provide(CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version, completionsFlag, GlobalFlag.LogLevel] })),
     Effect.provide(services),

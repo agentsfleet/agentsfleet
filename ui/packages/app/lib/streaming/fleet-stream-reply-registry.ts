@@ -1,4 +1,4 @@
-import type { TurnRow, LiveFrame } from "@/lib/api/turns";
+import type { TurnDetail, TurnRow, LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { factsOf } from "./fleet-stream-facts";
 import {
@@ -170,7 +170,9 @@ export function settleRepliesFromBackfill(
     }
     const decoder = entry.replyStreams.get(row.turn_id);
     if (decoder === undefined) {
-      readMissingBodies(entry, fleetId, row.turn_id, apply, isCurrent, readTurnDetail);
+      if (typeof (row as Partial<TurnDetail>).request_json !== "string") {
+        readMissingBodies(entry, fleetId, row.turn_id, apply, isCurrent, readTurnDetail);
+      }
       continue;
     }
     entry.completedReplies.add(row.turn_id);

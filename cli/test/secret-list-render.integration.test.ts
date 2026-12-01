@@ -6,6 +6,7 @@
 // only the human rendering moved.
 
 import { describe, test, expect } from "bun:test";
+import { stripVTControlCharacters } from "node:util";
 
 import { runCli } from "../src/cli.ts";
 import { bufferStream, withAuthedStateDir, cliEnv } from "./helpers-cli-state.ts";
@@ -87,7 +88,7 @@ describe("secret list rendering", () => {
     });
   });
 
-  test("no secret value ever reaches standard output", async () => {
+  test.each(["text", "json"])("only listed metadata reaches %s output", async (format) => {
     await authedScope(async () => {
       // The vault list reads name, kind and created_at only. If a future row
       // shape carries bytes, this fails before a person's credential is echoed.
@@ -98,7 +99,10 @@ describe("secret list rendering", () => {
               {
                 name: "github",
                 created_at: CREATED_AT,
-                kind: "custom_secret",
+                kind: "custom_endpoint",
+                provider: "openai-compatible",
+                base_url: "https://models.example.test/v1",
+                available_to: [{id: WS_ID, name: "reviewer", value: "ghp_NESTED_VALUE"}],
                 value: "ghp_THIS_MUST_NEVER_PRINT",
                 data: { token: "ghp_ALSO_NEVER" },
               },
@@ -108,7 +112,7 @@ describe("secret list rendering", () => {
       await withMockApi(leaky, async (apiUrl) => {
         const out = bufferStream();
         const err = bufferStream();
-        await runCli(["secrets", "list"], {
+        await runCli(["secrets", "list", ...(format === "json" ? ["--json"] : [])], {
           stdout: out.stream,
           stderr: err.stream,
           env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
@@ -116,6 +120,36 @@ describe("secret list rendering", () => {
         const text = out.read() + err.read();
         expect(text).not.toContain("ghp_THIS_MUST_NEVER_PRINT");
         expect(text).not.toContain("ghp_ALSO_NEVER");
+        expect(text).not.toContain("ghp_NESTED_VALUE");
+        if (format === "json") expect(JSON.parse(out.read())).toEqual({secrets: [{
+          name: "github", created_at: CREATED_AT, kind: "custom_endpoint",
+          provider: "openai-compatible", base_url: "https://models.example.test/v1",
+          available_to: [{id: WS_ID, name: "reviewer"}],
+        }]});
+      });
+    });
+  });
+
+  test.each([112, 46])("a %i-column terminal shows all 15 names and the displayed count", async (columns) => {
+    const secrets = Array.from({length: 15}, (_, index) => ({
+      name: `fixture-secret-${index + 1}`,
+      kind: "custom_secret",
+      created_at: CREATED_AT,
+    }));
+    await authedScope(async () => {
+      await withMockApi({[`GET ${SECRETS}`]: () => jsonResponse(200, {secrets})}, async (apiUrl) => {
+        const out = bufferStream();
+        const err = bufferStream();
+        Object.assign(out.stream, {isTTY: true, columns});
+        expect(await runCli(["secrets", "list"], {
+          stdout: out.stream, stderr: err.stream,
+          env: cliEnv({AGENTSFLEET_API_URL: apiUrl, TERM: "xterm-256color"}),
+        })).toBe(0);
+        const text = out.read();
+        expect(text).toContain("\x1b[3m15 shown\x1b[0m");
+        expect(text.match(/\x1b\[1mfixture-secret-\d+\x1b\[0m/gu)).toHaveLength(secrets.length);
+        expect(stripVTControlCharacters(text).split("\n").every(line => Bun.stringWidth(line) <= columns)).toBe(true);
+        expect(text.includes("─")).toBe(columns === 112);
       });
     });
   });

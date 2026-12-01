@@ -51,6 +51,7 @@ async fn the_memory_is_checkpointed_every_n_calls() {
 
     engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,
@@ -132,6 +133,7 @@ async fn store_then_answer(checkpoint: &dyn Checkpoint) -> RunOutput {
 
     let output = engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,
@@ -209,6 +211,7 @@ async fn a_checkpoint_that_never_answers_does_not_outlive_the_run() {
     let ran = tokio::time::timeout(
         HANGING_CHECKPOINT_BOUND,
         engine.run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,
@@ -246,6 +249,7 @@ async fn a_cadence_with_nothing_stored_pushes_nothing() {
 
     engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,
