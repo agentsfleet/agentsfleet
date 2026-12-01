@@ -101,6 +101,7 @@ test("the browser conversation opens a screenshot and keeps the search links", a
   const thumbnail = chat.getByRole("button", {name: `Open screenshot of ${destination}`});
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const destinationUrl = "https://www.iana.org/domains/reserved";
+  await expect(thumbnail.getByText("Viewed a screenshot", {exact: true})).toBeVisible();
   await expect(thumbnail.locator("img")).toHaveJSProperty("naturalWidth", 960);
   await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
   const results = chat.getByRole("list", {name: "Search results"});
