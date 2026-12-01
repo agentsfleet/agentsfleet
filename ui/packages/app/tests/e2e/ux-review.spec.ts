@@ -319,9 +319,14 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await page.clock.fastForward(1_050);
   await expect(page.locator("#runner-list-output")).toBeVisible();
   await expect(page.getByRole("status").filter({hasText: "Waiting for agentsfleet"})).toBeHidden();
-  const color = (state: string) => page.locator(`#runner-list-output .${state}`).first().evaluate(node => getComputedStyle(node).color);
+  const results = page.locator("#runner-list-output");
+  const records = results.locator(":is(.terminal-runners, .terminal-compact-runners):visible");
+  await expect(records).toHaveCount(1);
+  await expect(records.getByText("example-runner-west", {exact: true})).toBeVisible();
+  expect(await records.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const color = (state: string) => results.locator(`.${state}:visible`).evaluate(node => getComputedStyle(node).color);
   expect(new Set(await Promise.all(["attention", "online", "offline"].map(color))).size).toBe(3);
-  await expect(page.locator("#runner-list-output").getByText("Inspect the offline runner")).toBeVisible();
+  await expect(results.getByText("Inspect the offline runner")).toBeVisible();
   const signoff = page.getByRole("region", {name: "CLI changes for sign-off"});
   await expect(signoff.getByText("Awaiting sign-off from Indy")).toBeVisible();
   await expect(signoff.getByText("fleet logs <fleet_id>")).toBeVisible();
