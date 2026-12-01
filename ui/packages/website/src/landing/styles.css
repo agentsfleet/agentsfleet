@@ -15,3 +15,25 @@
 @layer base {
   body { @apply bg-background; }
 }
+
+@layer components {
+  .landing-hero {
+    position: relative;
+    isolation: isolate;
+    background:
+      linear-gradient(to top, var(--bg), transparent 14%),
+      radial-gradient(ellipse 78% 82% at 14% 96%, color-mix(in srgb, var(--info) 24%, transparent), transparent 74%),
+      radial-gradient(ellipse 78% 85% at 83% 98%, color-mix(in srgb, var(--pulse) 22%, transparent), transparent 75%),
+      var(--bg);
+  }
+
+  .landing-hero::before {
+    position: absolute;
+    z-index: -1;
+    inset: 32% 0 0;
+    content: "";
+    pointer-events: none;
+    background: radial-gradient(circle, color-mix(in srgb, var(--info) 27%, transparent) 0.75px, transparent 1px) 0 0 / 8px 8px;
+    mask-image: radial-gradient(ellipse 68% 48% at 50% 65%, #000, transparent);
+  }
+}
