@@ -5,7 +5,7 @@ use std::io::Cursor;
 
 use guffbolt::Source;
 use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
-use guffbolt::tools::{Backend, Refusal};
+use guffbolt::tools::{Backend, Limits, Refusal};
 use image::{ColorType, ImageEncoder};
 
 use super::*;
@@ -70,6 +70,10 @@ fn the_builder_requires_a_browser_for_page_tools() {
         .expect_err("missing browser");
     assert_eq!(refused.backend(), Backend::Browser);
     assert_eq!(refused.tool(), "browser_open");
+    assert_eq!(
+        refused.to_string(),
+        "browser_open needs a browser backend, and the builder was given none"
+    );
 }
 
 #[tokio::test]
@@ -142,4 +146,24 @@ async fn a_screenshot_the_browser_cannot_take_fails_without_an_image() {
     assert_eq!(shot.error_code, Some(code::BROWSER_UNAVAILABLE));
     assert_eq!(shot.text, "[browser_unavailable] no page is open");
     assert_eq!(shot.image, None);
+}
+
+#[tokio::test]
+async fn a_screenshot_above_the_image_budget_returns_no_attachment() {
+    let browser = FakeBrowser::default();
+    let config = ToolsConfig::new(["screenshot"]).expect("one name");
+    let tools = Tools::builder()
+        .with_browser(&browser)
+        .with_image_input(true)
+        .with_limits(Limits {
+            max_image_bytes: 1,
+            ..Limits::DEFAULT
+        })
+        .build(&config)
+        .expect("the browser is given");
+    let shot = dispatch(&tools, "screenshot", json!({})).await;
+    assert_eq!(shot.error_code, Some(code::FILE_TOO_LARGE));
+    assert!(shot.text.contains("The fitted screenshot exceeds 1 bytes"));
+    assert_eq!(shot.image, None);
+    assert_eq!(browser.captures.load(Ordering::Relaxed), 1);
 }

@@ -141,6 +141,34 @@ fn a_browser_click_keeps_its_committed_source_in_live_and_saved_history() {
 }
 
 #[test]
+fn a_browser_open_with_a_signed_url_keeps_only_the_origin_in_history() {
+    let frames = Frames::default();
+    let sink = frames.sink();
+    let scrub = scrub();
+    let ledger = Ledger::new(RUN_ID, TURN, &sink, &scrub);
+    let url = "https://docs.test/private-path?signature=private-token#private-fragment";
+    let call = Call {
+        name: "browser_open".into(),
+        arguments: json!({"url": url}),
+        ..planned()
+    };
+    let output = ToolOutput::succeeded(format!("Opened {url}"))
+        .with_sources(vec![source(url, "Protected page")]);
+    ran(&ledger, &call, Some(output));
+    let (trace, records) = ledger.finish();
+    assert_eq!(
+        json!(trace.calls[0].sources),
+        json!([{"url":"https://docs.test"}])
+    );
+    assert_eq!(trace.calls[0].sources, records[0].sources);
+    assert!(
+        !json!([trace, records, frames.taken()])
+            .to_string()
+            .contains("private")
+    );
+}
+
+#[test]
 fn a_fetch_without_room_for_its_request_cannot_publish_an_uncorroborated_source() {
     let frames = Frames::default();
     let sink = frames.sink();

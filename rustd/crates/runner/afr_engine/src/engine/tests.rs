@@ -112,6 +112,7 @@ async fn test_a_shared_engine_answers_every_call_as_the_engine_it_shares() {
     let (stated, swept) = asked_of(&engine).await;
 
     assert_eq!(stated, CAPABILITIES);
+    assert!(!engine.has_browser());
     assert_eq!(swept, SWEPT);
     assert_eq!(
         *engine.assigned.lock().expect("never poisoned"),

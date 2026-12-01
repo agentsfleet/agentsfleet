@@ -10,17 +10,24 @@ use af_egress::fixture::policy;
 use af_egress::testing::{CountingMint, FakeResolver};
 use af_guest_wire::timing::CALL_DEADLINE;
 use af_wire::policy::{ExecutionPolicy, HttpEgress};
-use afr_tools::sandbox::ScriptedGuest;
 use async_tungstenite::tokio::accept_async;
 use async_tungstenite::tungstenite::Message;
 use futures_util::StreamExt as _;
 use guffbolt::tools::browser::{Action, Snapshot};
 use guffbolt::tools::code;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::io::DuplexStream;
 use tokio::task::JoinHandle;
 
+use self::guest::BrowserGuest;
 use super::{Egress, Peer, Session};
+
+mod guest;
+mod lifecycle;
+mod network;
+mod pages;
+mod peer;
+mod targets;
 
 const FIRST: &str = "https://93.184.216.34/open";
 const SECOND: &str = "https://93.184.216.34/next";
@@ -31,7 +38,7 @@ struct Fixture {
     policy: ExecutionPolicy<'static>,
     mint: CountingMint,
     resolver: FakeResolver,
-    guest: ScriptedGuest,
+    guest: BrowserGuest,
 }
 
 impl Fixture {
@@ -42,7 +49,7 @@ impl Fixture {
             policy,
             mint: CountingMint::never(),
             resolver: FakeResolver::default(),
-            guest: ScriptedGuest::default(),
+            guest: BrowserGuest::default(),
         }
     }
 
@@ -50,24 +57,34 @@ impl Fixture {
         &self,
         script: impl IntoIterator<Item = Step> + Send,
     ) -> (Session<'_>, JoinHandle<()>) {
-        let (client, server) = tokio::io::duplex(16 * 1024);
-        let steps = startup().into_iter().chain(script).collect();
-        let server = tokio::spawn(serve(server, steps));
+        let steps: Vec<_> = startup().into_iter().chain(script).collect();
+        let (session, server) = self.connect(steps).await;
+        (session.unwrap(), server)
+    }
+
+    async fn connect(
+        &self,
+        script: impl IntoIterator<Item = Step> + Send,
+    ) -> (
+        Result<Session<'_>, guffbolt::tools::Refusal>,
+        JoinHandle<()>,
+    ) {
+        let (client, server) = scripted_peer(script);
         let peer = Peer::connect(Box::new(client), "/devtools/browser/test".into())
             .await
             .unwrap();
         let guard = Egress::new("browser-test", &self.policy, &self.mint, &SystemClock);
-        let session = Session::start(peer, guard, &self.resolver, &self.guest)
-            .await
-            .unwrap();
+        let session = Session::start(peer, guard, &self.resolver, &self.guest).await;
         (session, server)
     }
 }
 
 struct Step {
     method: &'static str,
+    session: Option<&'static str>,
     params: Value,
-    result: Option<Value>,
+    response: Option<Value>,
+    before: Vec<Value>,
     events: Vec<Value>,
 }
 
@@ -75,10 +92,31 @@ impl Step {
     fn reply(method: &'static str, result: Value) -> Self {
         Self {
             method,
+            session: None,
             params: json!({}),
-            result: Some(result),
+            response: Some(Value::Object(Map::from_iter([("result".into(), result)]))),
+            before: Vec::new(),
             events: Vec::new(),
         }
+    }
+
+    fn disconnect(method: &'static str) -> Self {
+        Self {
+            response: None,
+            ..Self::reply(method, json!({}))
+        }
+    }
+
+    fn refuses(method: &'static str) -> Self {
+        Self {
+            response: Some(json!({"error": {"code": -32000, "message": "command refused"}})),
+            ..Self::reply(method, json!({}))
+        }
+    }
+
+    fn on_session(mut self, session: &'static str) -> Self {
+        self.session = Some(session);
+        self
     }
 
     fn with_params(mut self, params: Value) -> Self {
@@ -86,10 +124,23 @@ impl Step {
         self
     }
 
+    fn before_reply(mut self, events: Vec<Value>) -> Self {
+        self.before = events;
+        self
+    }
+
     fn with_events(mut self, events: Vec<Value>) -> Self {
         self.events = events;
         self
     }
+}
+
+fn scripted_peer(steps: impl IntoIterator<Item = Step>) -> (DuplexStream, JoinHandle<()>) {
+    let (client, server) = tokio::io::duplex(16 * 1024);
+    (
+        client,
+        tokio::spawn(serve(server, steps.into_iter().collect())),
+    )
 }
 
 async fn serve(stream: DuplexStream, steps: Vec<Step>) {
@@ -102,14 +153,24 @@ async fn serve(stream: DuplexStream, steps: Vec<Step>) {
                 command.get("method").and_then(Value::as_str),
                 Some(step.method)
             );
+            if let Some(session) = step.session {
+                assert_eq!(
+                    command.get("sessionId").and_then(Value::as_str),
+                    Some(session)
+                );
+            }
             let params = command.get("params").unwrap();
             for (name, value) in step.params.as_object().unwrap() {
                 assert_eq!(params.get(name), Some(value), "{} {name}", step.method);
             }
-            let Some(result) = step.result else {
+            for event in step.before {
+                socket.send(Message::text(event.to_string())).await.unwrap();
+            }
+            let Some(mut reply) = step.response else {
                 return;
             };
-            let reply = json!({"id": command.get("id").unwrap(), "result": result});
+            let id = command.get("id").unwrap().clone();
+            reply.as_object_mut().unwrap().insert("id".into(), id);
             socket.send(Message::text(reply.to_string())).await.unwrap();
             for event in step.events {
                 socket.send(Message::text(event.to_string())).await.unwrap();
@@ -118,7 +179,10 @@ async fn serve(stream: DuplexStream, steps: Vec<Step>) {
         // When the script ends, the caller must close without sending input.
         assert!(socket.next().await.is_none_or(|message| message.is_err()));
     };
-    tokio::time::timeout(CALL_DEADLINE, serve).await.unwrap();
+    // The peer must stay open long enough to observe a call's own deadline.
+    tokio::time::timeout(CALL_DEADLINE * 2, serve)
+        .await
+        .unwrap();
 }
 
 fn startup() -> [Step; 8] {
@@ -289,12 +353,7 @@ async fn a_new_browser_refuses_a_reference_from_its_predecessor() {
 async fn a_page_lost_mid_load_says_that_it_closed() {
     let fixture = Fixture::new();
     let (mut session, server) = fixture
-        .start([Step {
-            method: "Page.navigate",
-            params: json!({"url": FIRST}),
-            result: None,
-            events: Vec::new(),
-        }])
+        .start([Step::disconnect("Page.navigate").with_params(json!({"url": FIRST}))])
         .await;
     let refused = session.open(&fixture.guest, FIRST).await.unwrap_err();
     assert_eq!(refused.code, code::BROWSER_UNAVAILABLE);

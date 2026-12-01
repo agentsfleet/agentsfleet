@@ -3,10 +3,17 @@
 use std::sync::Arc;
 
 use af_core::test_util::trace::Capture;
+use af_wire::policy::{ExecutionPolicy, HttpEgress};
+use af_wire::runner::NetworkPolicy;
+use afr_agent::{AgentEngine, AgentRun, Needs, RunOutput};
+use afr_engine::{
+    AdmissionBound, Capabilities, Engine, Granted, Limits, Sandbox, SandboxSpec, Sweep, Swept,
+};
 use afr_guest_client::Unavailable;
+use guffbolt::tools::code;
 
 use super::*;
-use crate::test_support::Parking;
+use crate::test_support::{Parking, answer};
 
 /// The failure a run whose sandbox ended under it reports.
 const TRANSPORT_LOSS: &str = "transport_loss";
@@ -37,4 +44,83 @@ async fn test_a_sandbox_ended_under_its_run_ends_the_run_unavailable() {
     assert_eq!(destroyed.load(Ordering::SeqCst), 1, "destroyed once");
     let lost = capture.only("run_sandbox_lost");
     assert_eq!(lost.field("run_id"), Some(RUN_ID));
+}
+
+#[derive(Debug, Default)]
+struct BrowserEngine(FakeEngine);
+
+#[async_trait::async_trait]
+impl Engine for BrowserEngine {
+    fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+
+    fn has_browser(&self) -> bool {
+        true
+    }
+
+    fn grant(&self, limits: Limits) -> afr_engine::Result<Granted> {
+        self.0.grant(limits)
+    }
+
+    fn admission_bound(&self) -> Option<AdmissionBound> {
+        self.0.admission_bound()
+    }
+
+    async fn prepare(&self, spec: SandboxSpec<'_>) -> afr_engine::Result<Box<dyn Sandbox>> {
+        self.0.prepare(spec).await
+    }
+
+    async fn sweep(&self, scope: Sweep<'_>) -> afr_engine::Result<Swept> {
+        self.0.sweep(scope).await
+    }
+}
+
+#[derive(Debug)]
+struct BrowserUser;
+
+#[async_trait::async_trait]
+impl AgentEngine for BrowserUser {
+    fn admit(&self, _policy: &ExecutionPolicy<'_>) -> afr_agent::Result<Needs> {
+        Ok(Needs { sandbox: true })
+    }
+
+    async fn run(&self, run: AgentRun<'_>) -> afr_agent::Result<RunOutput> {
+        let refused = run
+            .browser
+            .unwrap()
+            .open("https://example.org/")
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, code::BROWSER_UNAVAILABLE);
+        assert_eq!(
+            refused.detail,
+            "The browser could not start in this sandbox."
+        );
+        Ok(answer())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_browser_process_ends_the_run_without_capturing_the_workspace() {
+    let mut rig = Rig::running(daemon(healthy), FakeEngine::default(), BrowserUser);
+    Arc::get_mut(&mut rig.lessee).unwrap().engine = Box::new(BrowserEngine::default());
+    let mut assigned = crate::test_support::healthy().assigned;
+    assigned.network_policy = NetworkPolicy::AllowAll;
+    let mut run = payload(RUN_ID, FLEET_ID);
+    run.policy.network_policy.http_egress = HttpEgress::Public;
+
+    rig.run_under(&run, &Egress::assigned(&assigned))
+        .await
+        .unwrap();
+
+    let calls = rig.calls();
+    let report = reported(&calls);
+    assert_eq!(report[OUTCOME], FLEET_ERROR);
+    assert_eq!(report[FAILURE_REASON], TRANSPORT_LOSS);
+    assert_eq!(
+        report["failure_detail"],
+        "the browser process group did not confirm exit"
+    );
+    assert_eq!(position(&calls, Verb::Capture), None);
 }

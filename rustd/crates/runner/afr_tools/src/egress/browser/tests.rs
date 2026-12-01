@@ -4,8 +4,9 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 
 use af_core::clock::SystemClock;
+use af_core::test_util::trace::Capture;
 use af_egress::fixture::policy;
-use af_egress::testing::CountingMint;
+use af_egress::testing::{CountingMint, FakeResolver};
 use af_wire::policy::{
     HttpEgress, HttpJsonFieldRule, HttpMethod, HttpOriginPolicy, HttpPathMatch, HttpRequestRule,
 };
@@ -135,4 +136,38 @@ fn origin_policy() -> HttpOriginPolicy<'static> {
             },
         ],
     }
+}
+
+#[tokio::test]
+async fn a_browser_host_needs_a_resolved_address_the_guest_can_bind() {
+    let capture = Capture::install();
+    let mut policy = policy();
+    policy.network_policy.http_egress = HttpEgress::Public;
+    let mint = CountingMint::never();
+    let mut guard = Egress::new("run", &policy, &mint, &SystemClock);
+    let ipv6: IpAddr = "2606:4700:4700::1111".parse().unwrap();
+    let resolver = FakeResolver::answering(&[(ORIGIN, &[ipv6])]);
+    for host in [ORIGIN, "missing.example.org"] {
+        let refused = check_browser_request(
+            &mut guard,
+            &resolver,
+            "GET".into(),
+            format!("https://{host}/"),
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refused.code.as_str(), "upstream_unreachable");
+        assert_eq!(
+            refused.detail,
+            "The browser destination has no reachable IPv4 address."
+        );
+    }
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|event| event.field("error_kind") == Some("NotFound"))
+    );
+    assert_eq!(mint.asked(), 0);
 }
