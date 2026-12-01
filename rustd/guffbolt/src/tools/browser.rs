@@ -1,125 +1,174 @@
-//! The browser tools, through the environment's browser.
-//!
-//! `browser_open`, `browser` and `screenshot` drive the page the environment
-//! keeps ([`crate::tools::env::Browser`]). An environment with no browser
-//! answers a code naming why, spawns nothing, and the run goes on. An
-//! environment that cannot start a browser says so in its own words.
+//! Typed browser actions and their replies.
 
-use serde_json::Value;
+use std::fmt;
+use std::pin::Pin;
 
-use crate::tool::ToolOutput;
-use crate::tools::env::{Browser, Env};
-use crate::tools::{Context, Handler, code};
-/// The event a refused browser call logs under.
-pub const EVENT_REFUSED: &str = "browser_tool_refused";
-/// What the three tools tell the model, after what each would do.
-macro_rules! when_unavailable {
-    () => {
-        " An environment with no browser refuses the call with a code, and the run continues."
-    };
+use bytes::Bytes;
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use crate::tool::{Source, ToolOutput};
+use crate::tools::files::image;
+use crate::tools::{Context, Handler, Limits, NoArguments, Refusal};
+
+/// One browser operation, with a refusal it can explain to the model.
+pub type BrowserFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Refusal>> + Send + 'a>>;
+
+/// One run's browser, shared by its tools.
+pub trait Browser: Send + Sync + fmt::Debug {
+    /// Opens an address and returns a fresh snapshot.
+    fn open<'a>(&'a self, url: &'a str) -> BrowserFuture<'a, Snapshot>;
+
+    /// Acts on the open page and returns its snapshot.
+    fn act(&self, action: Action) -> BrowserFuture<'_, Snapshot>;
+
+    /// Captures a PNG of the open page.
+    fn screenshot(&self) -> BrowserFuture<'_, Bytes>;
 }
 
-/// `env`'s browser, or its refusal: logged under the run the call came
-/// from, naming why there is none.
-fn browser<'a>(
-    name: &str,
-    env: &'a dyn Env,
-    context: &Context<'_>,
-) -> Result<&'a dyn Browser, ToolOutput> {
-    let why = match env.browser() {
-        Ok(browser) => return Ok(browser),
-        Err(why) => why,
-    };
-    let run_id = context.run_id;
-    let tool = name;
-    let event = EVENT_REFUSED;
-    tracing::info!(run_id, tool, event);
-    Err(ToolOutput::failed(
-        code::BROWSER_UNAVAILABLE,
-        &format!("{tool} {why}"),
-    ))
+/// The page text the model reads and the source its tool result can cite.
+#[derive(Debug)]
+pub struct Snapshot {
+    /// The title, URL and visible nodes, including actionable references.
+    pub text: String,
+    /// The page the tool actually visited.
+    pub source: Source,
 }
 
-/// What a browser call that failed reads back.
-fn failed(failure: &crate::tools::env::EnvError) -> ToolOutput {
-    ToolOutput::failed(code::BROWSER_UNAVAILABLE, failure.message())
+impl From<Snapshot> for ToolOutput {
+    fn from(snapshot: Snapshot) -> Self {
+        Self::succeeded(snapshot.text).with_sources(vec![snapshot.source])
+    }
+}
+
+/// Opens a page by its address.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Open {
+    /// The absolute HTTPS URL to open.
+    url: String,
+}
+
+/// An action the model can ask the browser to take.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    /// Reads the current page again.
+    Read {
+        /// Returns only nodes whose text matches this string, when given.
+        find: Option<String>,
+    },
+    /// Clicks an element in the current snapshot.
+    Click {
+        /// The element reference from the current snapshot.
+        target: String,
+    },
+    /// Types into an element in the current snapshot.
+    Type {
+        /// The element reference from the current snapshot.
+        target: String,
+        /// The text to type.
+        text: String,
+        /// Press Enter after typing.
+        #[serde(default)]
+        submit: bool,
+    },
+    /// Scrolls one viewport.
+    Scroll {
+        /// The direction to scroll.
+        direction: Direction,
+    },
+    /// Goes back one page.
+    Back,
+}
+
+/// The direction to scroll the page.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    /// Toward the top of the page.
+    Up,
+    /// Toward the bottom of the page.
+    Down,
 }
 
 backed! {
     /// Opens a page in the browser.
-    BrowserOpen over Env
+    BrowserOpen over Browser
 }
 
 impl Handler for BrowserOpen<'_> {
     const NAME: &'static str = "browser_open";
-    const DESCRIPTION: &'static str = concat!(
-        "Open a page in the environment's browser.",
-        when_unavailable!()
-    );
-    type Arguments = Value;
+    const DESCRIPTION: &'static str =
+        "Open an HTTPS page and read its title, text and actionable element references.";
+    type Arguments = Open;
 
-    async fn run(&self, arguments: Value, context: Context<'_>) -> ToolOutput {
-        match browser(Self::NAME, self.backend, &context) {
-            Ok(browser) => browser
-                .open(&arguments)
-                .await
-                .map_or_else(|failure| failed(&failure), ToolOutput::succeeded),
-            Err(refused) => refused,
-        }
+    async fn run(&self, arguments: Open, _context: Context<'_>) -> ToolOutput {
+        self.backend
+            .open(&arguments.url)
+            .await
+            .map_or_else(ToolOutput::from, ToolOutput::from)
     }
 }
 
 backed! {
     /// Drives the open page.
-    Browse over Env
+    Browse over Browser
 }
 
 impl Handler for Browse<'_> {
     const NAME: &'static str = "browser";
-    const DESCRIPTION: &'static str = concat!(
-        "Act on the open page in the environment's browser: click, type, scroll, read.",
-        when_unavailable!()
-    );
-    type Arguments = Value;
+    const DESCRIPTION: &'static str = "Read, scroll, go back, click or type on the open page. Use element references from the latest snapshot for clicks and typing.";
+    type Arguments = Action;
 
-    async fn run(&self, arguments: Value, context: Context<'_>) -> ToolOutput {
-        match browser(Self::NAME, self.backend, &context) {
-            Ok(browser) => browser
-                .act(&arguments)
-                .await
-                .map_or_else(|failure| failed(&failure), ToolOutput::succeeded),
-            Err(refused) => refused,
+    async fn run(&self, arguments: Action, _context: Context<'_>) -> ToolOutput {
+        self.backend
+            .act(arguments)
+            .await
+            .map_or_else(ToolOutput::from, ToolOutput::from)
+    }
+}
+
+/// Captures the open page for a wire that can carry an image.
+#[derive(Debug, Clone, Copy)]
+pub struct Screenshot<'run> {
+    browser: &'run dyn Browser,
+    image_input: bool,
+    limits: Limits,
+}
+
+impl<'run> Screenshot<'run> {
+    /// A screenshot over `browser`, held to the image limits of this run.
+    #[must_use]
+    pub const fn new(browser: &'run dyn Browser, image_input: bool, limits: Limits) -> Self {
+        Self {
+            browser,
+            image_input,
+            limits,
         }
     }
 }
 
-backed! {
-    /// Captures the open page.
-    Screenshot over Env
-}
-
 impl Handler for Screenshot<'_> {
     const NAME: &'static str = "screenshot";
-    const DESCRIPTION: &'static str = concat!(
-        "Take a screenshot of the open page in the environment's browser.",
-        when_unavailable!()
-    );
-    type Arguments = Value;
+    const DESCRIPTION: &'static str = "Capture the open page as an image. Use it when you need information the text snapshot cannot show.";
+    type Arguments = NoArguments;
 
-    async fn run(&self, arguments: Value, context: Context<'_>) -> ToolOutput {
-        match browser(Self::NAME, self.backend, &context) {
-            Ok(browser) => match browser.screenshot(&arguments).await {
-                Ok(image) => {
-                    let bytes = image.data.len();
-                    let kind = image.kind.media_type();
-                    ToolOutput::succeeded(format!(
-                        "Attached a screenshot ({bytes} bytes, {kind}) for your next step"
-                    ))
+    async fn run(&self, _arguments: NoArguments, _context: Context<'_>) -> ToolOutput {
+        if !self.image_input {
+            return image::no_image_input();
+        }
+        let bytes = match self.browser.screenshot().await {
+            Ok(bytes) => bytes,
+            Err(refusal) => return refusal.into(),
+        };
+        match image::screenshot_image(bytes, self.limits) {
+            Ok(image) => {
+                let bytes = image.data.len();
+                ToolOutput::succeeded(format!("Attached a screenshot ({bytes} bytes, image/png)"))
                     .with_image(image)
-                }
-                Err(failure) => failed(&failure),
-            },
-            Err(refused) => refused,
+            }
+            Err(refusal) => refusal,
         }
     }
 }

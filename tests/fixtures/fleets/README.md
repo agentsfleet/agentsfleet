@@ -8,6 +8,7 @@ Each file says what its fleet is and what running it proves.
 | `morning-rooster` | first message | Answers its first message. |
 | `curious-otter` | public web | Searches for a primary source, reads the first result and cites it. |
 | `keen-hawk` | image messages | Identifies the colour in an attached picture. |
+| `nosy-magpie` | browser tools | Follows a page reference and describes what it sees in a screenshot. |
 | `careful-squirrel` | access | Asks before it touches a secret. |
 | `night-owl` | wake-ups | Wakes on a schedule and a signed webhook. |
 | `queen-bee`, `busy-bee` | fleet to fleet | One fleet directs another. |

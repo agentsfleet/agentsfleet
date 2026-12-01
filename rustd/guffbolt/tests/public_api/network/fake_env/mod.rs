@@ -1,5 +1,4 @@
-//! A fake environment: every process it starts plays an MCP server on its
-//! pipes, and its browser, when it has one, is [`FakeBrowser`].
+//! A fake environment whose processes play an MCP server on their pipes.
 
 use super::*;
 
@@ -20,53 +19,16 @@ struct Behaviour {
     exits_on: Vec<&'static str>,
 }
 
-/// An environment whose every process is a fake MCP server, and whose
-/// browser, when it has one, is [`FakeBrowser`].
+/// An environment whose every process is a fake MCP server.
 #[derive(Debug, Default)]
 struct FakeEnv {
     behaviour: Behaviour,
-    browser: Option<FakeBrowser>,
     refuse_spawn: bool,
     feeds: Mutex<HashMap<u64, Feed>>,
     next: AtomicU64,
     spawned: Mutex<Vec<Vec<String>>>,
     killed: Mutex<Vec<u64>>,
     killed_note: tokio::sync::Notify,
-}
-
-/// A browser that opens and screenshots, and whose every action fails; a
-/// closed one fails its screenshots too.
-#[derive(Debug, Default)]
-struct FakeBrowser {
-    opened: Mutex<Vec<Value>>,
-    closed: bool,
-}
-
-impl Browser for FakeBrowser {
-    fn open<'a>(&'a self, arguments: &'a Value) -> EnvFuture<'a, String> {
-        lock(&self.opened).push(arguments.clone());
-        Box::pin(std::future::ready(Ok("opened Example Domain".to_owned())))
-    }
-
-    fn act<'a>(&'a self, _arguments: &'a Value) -> EnvFuture<'a, String> {
-        Box::pin(std::future::ready(Err(EnvError::new(
-            EnvErrorKind::Unavailable,
-            "the page closed",
-        ))))
-    }
-
-    fn screenshot<'a>(&'a self, _arguments: &'a Value) -> EnvFuture<'a, Image> {
-        if self.closed {
-            return Box::pin(std::future::ready(Err(EnvError::new(
-                EnvErrorKind::Unavailable,
-                "no page is open",
-            ))));
-        }
-        Box::pin(std::future::ready(Ok(Image {
-            kind: ImageKind::Png,
-            data: Bytes::from_static(b"\x89PNG"),
-        })))
-    }
 }
 
 impl FakeEnv {
@@ -243,13 +205,6 @@ impl Env for FakeEnv {
             EnvErrorKind::Unavailable,
             "no files",
         ))))
-    }
-
-    fn browser(&self) -> Result<&dyn Browser, &str> {
-        self.browser
-            .as_ref()
-            .map(|browser| browser as &dyn Browser)
-            .ok_or("has no browser here")
     }
 }
 

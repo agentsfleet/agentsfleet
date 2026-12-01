@@ -165,7 +165,7 @@ impl Run<'_> {
             owner
                 .beside(self.drive(
                     seed,
-                    &none,
+                    (&none, false),
                     sink,
                     prepared,
                     super::drive::Recovered {

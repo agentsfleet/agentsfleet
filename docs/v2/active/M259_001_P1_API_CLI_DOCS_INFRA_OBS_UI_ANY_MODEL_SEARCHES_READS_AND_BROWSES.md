@@ -18,9 +18,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Status:** IN_PROGRESS
 
-**Progress:** 33 of 45 dimensions complete. Live extraction (1.7), dashboard search and page read (9.1), redirect approval and denial (9.3–9.4), and fleet-chat save notices (10.1–10.2) passed. The merged guest trials are recorded in Discovery. [Product PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [M258 merge](https://github.com/agentsfleet/agentsfleet/pull/877)
+**Progress:** 44 of 45 dimensions complete. The browser actions, screenshot image gate, network policy trials and source reload cases passed. Discovery records the Firecracker browser exercise. [Product PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [M258 merge](https://github.com/agentsfleet/agentsfleet/pull/877)
 
-Dimensions 5.3, 6.1, 7.1–7.5, 8.1–8.4 and 9.2 remain open. The browser work awaits sandbox approval and a release candidate.
+Dimension 9.2 remains open. The full dashboard journey requires a signed test toolbox with Chromium.
 
 **Priority:** P1, 13 of the 21 catalogue models offer no search, and every browser call is refused
 
@@ -135,7 +135,9 @@ browser_open · browser · screenshot ─► afr_tools RunBrowser ─► CDP ove
 | `rustd/crates/runner/afr_agent/src/{offer,router,loop,engine,ledger,records}/**`, `afr_agent/tests/providers/**` | EDIT | §2: no hosted list; §5: sources on the completed call; §7: the run's `BrowserSource` passed down |
 | `rustd/crates/runner/afr_supervisor/src/{browser,client/run_verbs,verbs}/**` | CREATE/EDIT | §1 single-send web verbs, §4 typed access outcomes, §7 browser connection |
 | `rustd/crates/runner/afr_engine_firecracker/src/vsock.rs`, `rustd/crates/runner/afr_guest_client/src/**`, `rustd/crates/protocol/af_guest_wire/src/**`, `rustd/crates/guest/{afg_agent,afg_entry}/src/**` | INSPECT | §6 measures Firecracker's vsock route, the client and wire, and the agent with the inner environment in `afg_entry/src/confine/`. The spike determines which paths need a browser transport change. |
+| `rustd/crates/runner/afr_engine/src/{engine,warm_slots}/**`, `rustd/crates/runner/afr_engine_firecracker/src/engine/**`, `rustd/crates/runner/afr_supervisor/src/{egress,run_loop}/**` | EDIT | Offer Chromium from the verified toolbox on the public engine plan, bind admitted names, and confirm process exit before final capture. |
 | `rustd/crates/e2e/af_e2e/tests/support/definition_run.rs` | EDIT | it filters on `Runtime::Provider`, which goes |
+| `rustd/crates/e2e/af_e2e/tests/integration_tool_trace{.rs,/sources.rs}` | EDIT/CREATE | Prove a browser click's source survives both dashboard history reads. |
 | `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | `chromiumoxide` 0.9.1, the CDP client |
 | `scripts/toolbox/**` | EDIT, with Indy's sign-off for any new script | §7: the browser image `[?]` |
 | `.github/actions/build-toolbox/action.yml`, `scripts/release_candidate/model.py`, `rustd/crates/runner/main/examples/kernel_lane/toolbox_trials.rs` | EDIT | Apply the approved toolbox size and bound the expanded package inventory. |
@@ -143,6 +145,7 @@ browser_open · browser · screenshot ─► afr_tools RunBrowser ─► CDP ove
 | `.github/workflows/acceptance-on-demand.yml`, `.orly/orly.json` (`burst`) | EDIT | Hosted acceptance passes the development vault to bootstrap. The burst configuration uses `op://ZMB_CD_DEV/parallel/credential` and `op://ZMB_CD_DEV/exa/credential`. |
 | `ui/packages/app/components/domain/{conversation/summary,approvals,fleet}/**`, `ui/packages/app/lib/**` | EDIT | §4: a host card and "Can access" row; §5: the Sources list |
 | `ui/packages/app/components/domain/{activity/messages,conversation/thread}/**`, `ui/packages/app/lib/{streaming,turns}/**`, their tests and `ui/packages/app/tests/{e2e/fleet-chat-save-notices.spec.ts,helpers/save-activity.ts,helpers/fleet-stream-backfill-fixtures.ts}` | EDIT/CREATE | §10 renders save activity from the existing chat stream and stored thread history |
+| `docs/ux.html`, `docs/ux-assets/iana-reserved-domains.png`, `ui/packages/app/tests/e2e/ux-review.spec.ts` | EDIT/CREATE | Show the proposed screenshot thumbnail, viewer and search sources in the Conversation prototype. |
 | `cli/src/commands/{grant,approvals}/**`, `cli/test/**` | EDIT | §4: grant and approval lists show a host |
 | `tests/fixtures/fleets/{curious-otter,nosy-magpie}.json`, `tests/fixtures/fleets/README.md`, `ui/packages/app/tests/e2e/acceptance/prime-{curious-otter,nosy-magpie}.spec.ts` | CREATE/EDIT | §9: the two end-to-end fleets |
 | `public/openapi.json` | EDIT | regenerated with `--no-banner` |
@@ -281,7 +284,7 @@ Apply the run’s secret masking and URL disclosure rules before serialization, 
 
 - **Dimension 5.1** — DONE. a search carries its sources → Test `a_completed_search_carries_its_sources` (unit, `afr_agent`): two results → both URLs and titles, in order. A `[network_restricted]` answer carries none.
 - **Dimension 5.2** — DONE. a hostile URL is not a link → Test `the run summary links only web sources` (unit, vitest, `ui/packages/app/components/domain/conversation/summary/recorded-run-resources.test.tsx`): two sources → two links with `rel="noopener noreferrer"`. `javascript:alert(1)` → text with no `href`.
-- **Dimension 5.3** — `a_redirected_fetch_keeps_its_source_after_a_reload`: compare the live list to history after a reload. Test a sensitive redirect path and query, and a browser click that alone introduced its destination. No protected URL is recoverable from stored sources or titles.
+- **Dimension 5.3** — DONE. `a_redirected_fetch_keeps_its_source_after_a_reload` and `a_browser_click_keeps_its_source_after_a_reload` passed on PostgreSQL and NATS. The compact turn and expanded item return the same safe sources. The runner ledger case checks redaction and the source lists in live and saved history. [Integration cases](../../../rustd/crates/e2e/af_e2e/tests/integration_tool_trace/sources.rs) · [Runner ledger cases](../../../rustd/crates/runner/afr_agent/src/ledger/source_tests.rs)
   Reload from persisted turn JSON with the live stream disconnected. Compare all three representations, including an old trace without sources and a list near the frame limit.
 
 ### §6 — Spike: Chromium in the run's VM, driven from the supervisor
@@ -314,11 +317,11 @@ The three tools remain sandbox tools. A snapshot names the safely displayable co
 
 M258 provides guest-agent process spawn and kill, memory accounting and the Firecracker egress boundary. Choose the browser byte route from §6 evidence on the merged revision.
 
-- **Dimension 7.1** — a malformed action is refused → Test `a_malformed_browser_action_is_refused_naming_the_field` (unit, guffbolt): `{action:"hover"}` → `invalid_arguments` naming `hover`. `{action:"click"}` → naming `target`; the backend is never called.
-- **Dimension 7.2** — opening answers a snapshot → Test `browser_open_answers_a_snapshot_with_references` (unit, `afr_tools`, a fake CDP endpoint): one link and one button. The answer holds the title, the URL and two distinct references for this snapshot.
-- **Dimension 7.3** — a click acts on a reference → Test `a_click_on_a_reference_answers_the_fresh_snapshot` (unit, a fake CDP endpoint): `click e1` → that node is clicked, then the new snapshot. `e2` from before the navigation → `[stale_ref] e2`, and no click is sent. Repeat after restore with a fresh browser that reuses a node number. No old reference can act.
-- **Dimension 7.4** — a screenshot takes the image gate → Test `a_screenshot_takes_the_image_gate` (unit, a fake CDP endpoint): a 4000-pixel-wide capture → a PNG 2048 pixels wide. On the Chat wire → `image_input_unavailable`, and no capture is taken.
-- **Dimension 7.5** — a browser that cannot answer says why → Test `a_browser_that_cannot_answer_says_why` (unit, `afr_tools`): no `BrowserSource` → `[browser_unavailable]` naming the engine. A session lost mid-load → `[browser_unavailable] the page closed`; no text names Firecracker.
+- **Dimension 7.1** — DONE. `a_malformed_browser_action_is_refused_naming_the_field` passed. An unknown action and a click without a target each return `invalid_arguments` naming the offending input. Neither reaches the browser.
+- **Dimension 7.2** — DONE. `a_click_on_a_reference_answers_the_fresh_snapshot` checks the opened URL and title, and distinct references for a link and a button.
+- **Dimension 7.3** — DONE. The click test verifies the exact DevTools node and the destination snapshot. `a_new_browser_refuses_a_reference_from_its_predecessor` reuses a node number in a fresh session and checks `stale_ref` with zero input commands. The Firecracker restore exercise observed zero input from the previous session. [Session cases](../../../rustd/crates/runner/afr_supervisor/src/browser/session/tests.rs) · [Discovery](#discovery-consult-log)
+- **Dimension 7.4** — DONE. `a_screenshot_takes_the_image_gate` passed. A 4,000-pixel-wide capture returns a PNG 2,048 pixels wide. The text-only wire returns `image_input_unavailable` before capture.
+- **Dimension 7.5** — DONE. `a_browser_that_cannot_answer_says_why` checks the refusal when the sandbox engine supplies no browser. `a_page_lost_mid_load_says_that_it_closed` checks the DevTools connection loss during navigation.
 
 ### §8 — Every browser request meets the fleet's policy twice
 
@@ -326,12 +329,11 @@ The engine's egress wall (M258) is the boundary. Intercepting requests over CDP 
 
 Use CDP request interception before navigation on each target. Apply shared egress admission to the actual URL, method and policy-relevant body of each paused request. If required input is unavailable, refuse the request. Apply resolution and blocked-address checks and continue only admitted requests.
 
-**Dimension 8.4** — `a_browser_form_post_is_judged_by_its_method_and_body`: test a host whose policy admits a GET and refuses a form POST at the same URL. Also exercise allowed and refused bodies for one method. Each refusal reaches zero upstream requests. The Firecracker wall remains in force if the CDP connection is lost.
+**Dimension 8.4** — DONE. `a_browser_form_post_is_judged_by_its_method_and_body` passed. The policy distinguishes a GET and a form POST at the same URL and tests both values of a JSON field. The Firecracker trials recorded zero refused requests at the origin and blocked unlisted traffic after the DevTools session dropped.
 
-- **Dimension 8.1** — private and metadata addresses are refused → Test `the_browser_refuses_a_private_address` (unit, `afr_tools`, a fake CDP session, a stub resolver): a name resolving to `10.0.0.5` → failed. `169.254.169.254`, as a literal and through a name, → failed `blocked_address`.
-- **Dimension 8.2** — a private fleet reaches only its allowlist → Test `the_browser_refuses_a_host_a_private_fleet_lacks` (unit): `allow: [example.org]`. `www.booking.com` fails with `http_request`'s `host_not_allowed` sentence; `example.org` continues with no header.
-- **Dimension 8.3** — what the check misses meets the engine's wall → Test `a_browser_request_the_check_misses_meets_the_engines_wall` (integration, `make test-kernel`): a private fleet's page. Its WebSocket and WebRTC connections to an unlisted host and to `10.0.0.5` all fail.
-  Run the policy matrix against real enforcement. Include an unrestricted runner assignment paired with a restricted fleet and verify browser unavailability unless the engine separately enforces that fleet’s policy.
+- **Dimension 8.1** — DONE. `the_browser_refuses_a_private_address` passed. A private name, the literal metadata address and a name resolving to that address each return `blocked_address`.
+- **Dimension 8.2** — DONE. `the_browser_refuses_a_host_a_private_fleet_lacks` passed. The allowlisted host resolves without minting a header, and the other host receives `host_not_allowed`.
+- **Dimension 8.3** — DONE. The three Firecracker policy trials covered WebSocket and WebRTC traffic, including unlisted and private destinations. `only_the_public_assignment_and_public_fleet_have_a_browser` passed for the restricted fleet on a public assignment. [Discovery](#discovery-consult-log)
 
 ### §9 — The real path, end to end
 
@@ -637,7 +639,12 @@ Same spelling, other meaning, kept: `afd_http/src/openapi/mod.rs` ("Hosted sched
 - **Runner access on resume.** SSH reached `zombie-dev-worker-ant` through Tailscale. The host reported KVM API 12 and the systemd service stayed active at PID 813641 with 127 recorded restarts. The installed runner and guest were 0.90.0 and the guest files matched `guest.json`.
 - **Source ledger, Dimension 5.3.** Five tests passed at `6abed4a7` with `cargo test --locked -p afr_agent --lib ledger::source_tests::`. They cover signed redirect and title redaction, matching live and saved sources, and whole-link omission at the frame limit. [Ledger tests](../../../rustd/crates/runner/afr_agent/src/ledger/source_tests.rs)
 
-  All seven `integration_tool_trace` cases passed on PostgreSQL and NATS. The redirected-fetch fixture posted safe URLs, then read the same sources from the saved turn and item APIs. Browser click sources still need an end-to-end reload check. [Integration tests](../../../rustd/crates/e2e/af_e2e/tests/integration_tool_trace.rs)
+  All seven `integration_tool_trace` cases passed on PostgreSQL and NATS. The redirected-fetch fixture posted safe URLs, then read the same sources from the saved turn and item APIs. The Dec 1 integration run passed that case and added the same check for browser click sources. [Integration tests](../../../rustd/crates/e2e/af_e2e/tests/integration_tool_trace/sources.rs)
 - **Renderer approval, Dec 1.** Indy wrote “Okay signed off approved” for the packaged `chrome-sandbox` helper with Chromium 156.0.8078.114 on the pinned Firecracker guest. The launch requires renderer sandboxing.
-- **Browser acceptance pending.** The application still uses the browser refusal in `SandboxEnv`. The BrowserSource, reference actions, screenshot offer and `prime-nosy-magpie` journey remain open.
+- **Public browser exercise, Dec 1.** The patched toolbox booted in a disposable Firecracker guest on `zombie-dev-worker-ant`. With the Chrome DevTools Protocol running over the guest's virtual socket, the runner opened IANA’s Example Domains page and clicked its IANA-managed Reserved Domains link by its snapshot reference. The destination snapshot named the new title and committed URL. The previous reference returned `stale_ref`, the metadata address returned `blocked_address`, and the command returned a 60,545-byte PNG. The browser process reported its exit and the test lease reported `remaining_lane_objects=[]`. [Browser actions](../../../rustd/crates/runner/afr_supervisor/src/browser/page.rs)
+- **Acceptance setup, Dec 1.** `make acceptance SUITE=e2e` in the cloud workspace stopped with `/dev/kvm` missing. The hosted acceptance job selects a toolbox signed on `main`. Its latest archive is from the revision before the Chromium toolbox. [Hosted toolbox archive](https://github.com/agentsfleet/agentsfleet/actions/runs/46395812446/artifacts/15367121227) · [Toolbox selection](../../../.github/workflows/acceptance-on-demand.yml)
+- **Network policy rerun, Dec 1.** After sign-off, the three isolated Firecracker trials passed their Chromium and origin-log assertions again. The test lease reported no remaining objects. `systemctl show agentsfleet-runner` reported `ActiveState=active`, `MainPID=813641` and `NRestarts=127` before and after the rerun on `zombie-dev-worker-ant`.
+- **Conversation prototype, Dec 1.** Choose `nosy-magpie` under Your Fleets in Conversation. Search results appear in the expanded search step and the Sources panel. The screenshot row opens the sample PNG in a viewer. Six focused desktop and mobile Playwright checks passed, including dismissal, keyboard focus and reload. [Conversation design](../../ux.html#nosy-magpie) · [Preview tests](../../../ui/packages/app/tests/e2e/ux-review.spec.ts)
+- **Browser acceptance fixture, Dec 1.** Playwright discovered `prime-nosy-magpie`. The fixture checks a Messages model's open, reference click and screenshot calls, then reads the clicked source before and after a dashboard reload. The full journey awaits the hosted Chromium toolbox. [Acceptance fixture](../../../ui/packages/app/tests/e2e/acceptance/prime-nosy-magpie.spec.ts)
+- **Full integration run, Dec 1.** The shared PostgreSQL and NATS lane passed 1,711 cases, including both source reloads. The cron health case failed when deployment-wide schedule counts changed between reads. Its isolated run with a clean database passed. The parallel integration lane remains red. [Cron health case](../../../rustd/crates/daemon/afd_cron/tests/integration_health.rs)
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.

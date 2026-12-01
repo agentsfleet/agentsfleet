@@ -1,7 +1,7 @@
 //! The tools that reach past the machine, driven through their public
 //! seams: `http_request` and `web_fetch` over an `Outbound` hook, the
 //! standalone `LocalOutbound` and its refusals, an MCP server over the run's
-//! `Env`, and the browser tools over an environment's browser.
+//! `Env`, and the browser tools over the run's browser.
 //!
 //! Nothing here reaches the network. A fake hook stands at the `Outbound`
 //! boundary, a fake lookup answers every name, and a fake environment plays
@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
 use guffbolt::tools::env::{
-    Browser, Ending, Env, EnvError, EnvErrorKind, EnvFuture, Feed, FileContent, Found, Listing,
-    Process, ProcessId, Search, Spawn, Stream, pipe,
+    Ending, Env, EnvError, EnvErrorKind, EnvFuture, Feed, FileContent, Found, Listing, Process,
+    ProcessId, Search, Spawn, Stream, pipe,
 };
 use guffbolt::tools::mcp::{
     ListMcpResourceTemplates, ListMcpResources, ReadMcpResource, Server, tool_name,
@@ -27,7 +27,7 @@ use guffbolt::tools::outbound::{
     Request, Response,
 };
 use guffbolt::tools::{Context, ContextTool, ToolsConfig, Typed, code};
-use guffbolt::{CallRef, Image, ImageKind, ToolOutput, Tools};
+use guffbolt::{CallRef, ToolOutput, Tools};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde_json::{Value, json};
 

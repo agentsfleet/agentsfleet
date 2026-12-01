@@ -13,6 +13,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::agents::{Agents, Caps};
+use crate::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
 use crate::tools::env::Env as _;
 use crate::tools::fake::Fake;
 use crate::tools::files::FileRead;
@@ -24,7 +25,7 @@ use crate::tools::outbound::{Allowlist, OutboundFuture, Refused, Response};
 use crate::tools::process::Git;
 use crate::tools::search::{Deferred, ToolSearch};
 use crate::tools::web::{SearchBackend, SearchResult};
-use crate::tools::{ContextTool, Local, LocalMemory, ToolsConfig, Typed, code};
+use crate::tools::{ContextTool, Local, LocalMemory, Refusal, ToolsConfig, Typed, code};
 use crate::{CallRef, Describe as _, Tool as _, ToolSpec};
 
 fn examples_parse<H: super::Handler>() {
@@ -155,6 +156,24 @@ impl SearchBackend for NoPages {
     }
 }
 
+impl Browser for NoPages {
+    fn open<'a>(&'a self, _url: &'a str) -> BrowserFuture<'a, Snapshot> {
+        Box::pin(std::future::ready(Err(no_browser())))
+    }
+
+    fn act(&self, _action: Action) -> BrowserFuture<'_, Snapshot> {
+        Box::pin(std::future::ready(Err(no_browser())))
+    }
+
+    fn screenshot(&self) -> BrowserFuture<'_, bytes::Bytes> {
+        Box::pin(std::future::ready(Err(no_browser())))
+    }
+}
+
+fn no_browser() -> Refusal {
+    Refusal::new(code::BROWSER_UNAVAILABLE, "No browser is running.")
+}
+
 /// Every tool the crate builds: every built-in over a backend for each, which
 /// `*` offers, the seven subagent tools among them, then `tool_search` and the
 /// three MCP resource tools. An MCP server's own tools are the server's
@@ -168,6 +187,7 @@ fn built_in<'run>(
     local
         .builder()
         .with_search(&NoPages)
+        .with_browser(&NoPages)
         .with_scheduler(fake)
         .with_channel(fake)
         .with_notifier(fake)

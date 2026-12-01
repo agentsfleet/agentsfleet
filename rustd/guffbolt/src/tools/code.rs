@@ -58,6 +58,10 @@ pub const NOT_AN_IMAGE: ErrorCode = ErrorCode::new("not_an_image");
 pub const IMAGE_INPUT_UNAVAILABLE: ErrorCode = ErrorCode::new("image_input_unavailable");
 /// The environment has no browser to drive.
 pub const BROWSER_UNAVAILABLE: ErrorCode = ErrorCode::new("browser_unavailable");
+/// A browser address resolves to a private or reserved destination.
+pub const BLOCKED_ADDRESS: ErrorCode = ErrorCode::new("blocked_address");
+/// The element reference belongs to an older browser snapshot.
+pub const STALE_REF: ErrorCode = ErrorCode::new("stale_ref");
 /// The MCP server would not answer, or answered with an error.
 pub const MCP_FAILED: ErrorCode = ErrorCode::new("mcp_failed");
 /// No MCP server of the run has the name the call gave.

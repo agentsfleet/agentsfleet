@@ -42,7 +42,9 @@ const ARG = {
   STATUS: "status",
   URL: "url",
   ACTION: "action",
-  SELECTOR: "selector",
+  TARGET: "target",
+  FIND: "find",
+  DIRECTION: "direction",
   ARGS: "args",
   SESSION: "session_id",
   CHARS: "chars",
@@ -57,7 +59,7 @@ const CRON_EXPRESSION = ["cron", "expression"] as const;
 const SCHEDULE_MESSAGE = ["message", "command", "prompt"] as const;
 const MESSAGE_TEXT = ["text", "content", "message"] as const;
 
-const BROWSER_ACTION = { CLICK: "click", TYPE: "type", TEXT: "text", WAIT: "wait" } as const;
+const BROWSER_ACTION = { CLICK: "click", TYPE: "type", READ: "read", SCROLL: "scroll" } as const;
 const PAGE = "page";
 const TERMINAL = "terminal";
 const GIT = "git";
@@ -118,18 +120,18 @@ function planStep(value: JsonValue): PlanStep[] {
 
 function browserCopy(args: ToolArgs): ToolCopy {
   const action = stringArg(args, ARG.ACTION);
-  const selector = clipMarked(stringArg(args, ARG.SELECTOR) ?? "");
+  const target = clipMarked(stringArg(args, ARG.TARGET) ?? "");
   switch (action) {
     case BROWSER_ACTION.CLICK:
-      return plainCopy(VERBS.CLICK, selector);
+      return plainCopy(VERBS.CLICK, target);
     case BROWSER_ACTION.TYPE:
-      return plainCopy(VERBS.TYPE, selector);
-    case BROWSER_ACTION.TEXT:
-      return plainCopy(VERBS.READ_PAGE, selector.length > 0 ? selector : PAGE);
-    case BROWSER_ACTION.WAIT:
-      return plainCopy(VERBS.WAIT_FOR, selector);
+      return plainCopy(VERBS.TYPE, target);
+    case BROWSER_ACTION.READ:
+      return plainCopy(VERBS.READ_PAGE, clipMarked(stringArg(args, ARG.FIND) ?? PAGE));
+    case BROWSER_ACTION.SCROLL:
+      return plainCopy(VERBS.BROWSE, `${action} ${stringArg(args, ARG.DIRECTION) ?? ""}`.trim());
     default:
-      return plainCopy(VERBS.BROWSE, `${action ?? ""} ${selector}`.trim());
+      return plainCopy(VERBS.BROWSE, `${action ?? ""} ${target}`.trim());
   }
 }
 

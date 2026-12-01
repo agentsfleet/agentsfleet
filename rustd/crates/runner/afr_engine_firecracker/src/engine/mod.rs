@@ -29,6 +29,7 @@ use crate::lock::StateLock;
 mod backend;
 mod build;
 mod parts;
+mod toolbox_browser;
 mod vm;
 
 pub use self::backend::FirecrackerBackend;
@@ -215,6 +216,10 @@ impl FirecrackerEngine {
 impl Engine for FirecrackerEngine {
     fn capabilities(&self) -> Capabilities {
         CAPABILITIES
+    }
+
+    fn has_browser(&self) -> bool {
+        toolbox_browser::installed(self.shared.config.toolbox.root())
     }
 
     fn grant(&self, limits: Limits) -> Result<Granted> {

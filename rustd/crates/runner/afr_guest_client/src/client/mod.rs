@@ -21,6 +21,7 @@
 //! so the supervisor is never left waiting on a sandbox that will not speak.
 
 use std::borrow::Cow;
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -170,20 +171,6 @@ impl Client {
         Ok(decoded(&raw)?)
     }
 
-    /// Replaces the hosts file every process inside the sandbox's inner
-    /// environment resolves names through by `file`, whole; answers once
-    /// every lookup there reads it. The frame is the only bound on `file`.
-    ///
-    /// # Errors
-    /// The guest agent builds no inner environment, or the file could not be put
-    /// in place, and the old one stays.
-    pub async fn hosts(&self, file: &str) -> Result<()> {
-        let params = HostsParams {
-            file: Cow::Borrowed(file),
-        };
-        self.order(METHOD_HOSTS, &params).await
-    }
-
     /// A call answered with nothing but that it was done.
     async fn order<P: Serialize + Sync>(&self, method: &'static str, params: &P) -> Result<()> {
         let asked = self.ask(self.deadline, method, params, Reply::Value);
@@ -259,6 +246,18 @@ impl GuestAgent for Client {
             process_id: process.get(),
         };
         self.order(METHOD_KILL, &params).await
+    }
+
+    async fn hosts(&self, file: &str) -> Result<()> {
+        let params = HostsParams {
+            file: Cow::Borrowed(file),
+        };
+        self.order(METHOD_HOSTS, &params).await
+    }
+
+    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
+        let route = self.route.as_ref().ok_or(io::ErrorKind::Unsupported)?;
+        route.dial_port(port).await
     }
 
     async fn read_file(&self, path: &str, max_bytes: u64) -> Result<FileContent> {

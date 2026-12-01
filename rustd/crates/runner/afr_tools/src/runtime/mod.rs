@@ -121,8 +121,7 @@ pub enum ToolErrorCode {
     NotAnImage,
     /// The model's wire takes no image with a call's result.
     ImageInputUnavailable,
-    /// The browser tools wait for the Firecracker engine; this sandbox cannot
-    /// start Chromium.
+    /// A browser session could not be reached.
     BrowserUnavailable,
     /// The fleet already holds as many schedules as it may create itself.
     ScheduleCapReached,

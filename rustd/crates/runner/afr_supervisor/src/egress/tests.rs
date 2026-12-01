@@ -45,6 +45,18 @@ const METADATA_ADDRESS: Ipv4Addr = Ipv4Addr::new(169, 254, 169, 254);
 const LAN_ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 1, 2, 3);
 const TAILNET_ADDRESS: Ipv4Addr = Ipv4Addr::new(100, 101, 102, 103);
 
+#[test]
+fn only_the_public_assignment_and_public_fleet_have_a_browser() {
+    for (bound, public) in [
+        (Bound::Host, true),
+        (Bound::Isolated, false),
+        (Bound::Allowed(Allowlist::default()), false),
+    ] {
+        assert_eq!(bound.permits_browser(HttpEgress::Public), public);
+        assert!(!bound.permits_browser(HttpEgress::Restricted));
+    }
+}
+
 /// A fleet's network block allowing `hosts`.
 fn fleet(hosts: &[&'static str]) -> FleetNetwork<'static> {
     FleetNetwork {

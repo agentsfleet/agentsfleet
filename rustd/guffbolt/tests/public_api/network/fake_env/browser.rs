@@ -1,107 +1,140 @@
-//! The browser tools over an environment's browser.
+//! The browser tools over the run's own browser.
+
+use std::future::ready;
+use std::io::Cursor;
+
+use guffbolt::Source;
+use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
+use guffbolt::tools::{Backend, Refusal};
+use image::{ColorType, ImageEncoder};
 
 use super::*;
 
-fn browser_tools(env: &dyn Env) -> Tools<ContextTool<'_>> {
-    let config = ToolsConfig::new(["browser_open", "browser", "screenshot"]).expect("three names");
-    Tools::builder()
-        .with_env(env)
-        .build(&config)
-        .expect("an env is given")
+#[derive(Debug, Default)]
+struct FakeBrowser {
+    opened: Mutex<Vec<String>>,
+    actions: AtomicU64,
+    captures: AtomicU64,
+    closed: bool,
 }
 
-/// An environment with no browser refuses each browser tool with a code
-/// naming why; nothing is spawned and the run goes on.
-#[tokio::test]
-async fn the_browser_tools_refuse_in_an_environment_with_no_browser() {
-    let env = FakeEnv::default();
-    let tools = browser_tools(&env);
-
-    let mut read = Vec::new();
-    for name in ["browser_open", "browser", "screenshot"] {
-        let output = dispatch(&tools, name, json!({"url": "https://example.com"})).await;
-        assert_eq!(output.error_code, Some(code::BROWSER_UNAVAILABLE));
-        read.push(output.text);
+impl Browser for FakeBrowser {
+    fn open<'a>(&'a self, url: &'a str) -> BrowserFuture<'a, Snapshot> {
+        lock(&self.opened).push(url.to_owned());
+        Box::pin(ready(Ok(Snapshot {
+            text: "Example Domain\ne1 link Read more".to_owned(),
+            source: Source {
+                url: url.to_owned(),
+                title: Some("Example Domain".to_owned()),
+            },
+        })))
     }
 
-    assert_eq!(
-        read,
-        [
-            "[browser_unavailable] browser_open has no browser here",
-            "[browser_unavailable] browser has no browser here",
-            "[browser_unavailable] screenshot has no browser here",
-        ]
-    );
-    assert_eq!(lock(&env.spawned).len(), 0, "nothing was spawned");
+    fn act(&self, _action: Action) -> BrowserFuture<'_, Snapshot> {
+        self.actions.fetch_add(1, Ordering::Relaxed);
+        Box::pin(ready(Err(Refusal::new(
+            code::BROWSER_UNAVAILABLE,
+            "the page closed",
+        ))))
+    }
+
+    fn screenshot(&self) -> BrowserFuture<'_, Bytes> {
+        self.captures.fetch_add(1, Ordering::Relaxed);
+        let result = if self.closed {
+            Err(Refusal::new(code::BROWSER_UNAVAILABLE, "no page is open"))
+        } else {
+            let mut png = Vec::new();
+            image::codecs::png::PngEncoder::new(Cursor::new(&mut png))
+                .write_image(&[0; 12_000], 4000, 1, ColorType::Rgb8.into())
+                .expect("fixture PNG");
+            Ok(Bytes::from(png))
+        };
+        Box::pin(ready(result))
+    }
+}
+
+fn tools(browser: &dyn Browser, image_input: bool) -> Tools<ContextTool<'_>> {
+    let config = ToolsConfig::new(["browser_open", "browser", "screenshot"]).expect("three names");
+    Tools::builder()
+        .with_browser(browser)
+        .with_image_input(image_input)
+        .build(&config)
+        .expect("a browser is given")
+}
+
+#[test]
+fn the_builder_requires_a_browser_for_page_tools() {
+    let refused = Tools::builder()
+        .with_env(&FakeEnv::default())
+        .build(&ToolsConfig::new(["browser_open"]).expect("one name"))
+        .expect_err("missing browser");
+    assert_eq!(refused.backend(), Backend::Browser);
+    assert_eq!(refused.tool(), "browser_open");
 }
 
 #[tokio::test]
-async fn the_browser_tools_drive_the_environments_browser() {
-    let env = FakeEnv {
-        browser: Some(FakeBrowser::default()),
-        ..FakeEnv::default()
-    };
-    let tools = browser_tools(&env);
+async fn a_malformed_browser_action_is_refused_naming_the_field() {
+    let browser = FakeBrowser::default();
+    let tools = tools(&browser, true);
+    for (args, field) in [
+        (json!({"action": "hover"}), "hover"),
+        (json!({"action": "click"}), "target"),
+        (json!({"action": "read", "unknown": true}), "unknown"),
+    ] {
+        let output = dispatch(&tools, "browser", args).await;
+        assert_eq!(output.error_code, Some(code::INVALID_ARGUMENTS));
+        assert!(output.text.contains(field), "{}", output.text);
+    }
+    assert_eq!(browser.actions.load(Ordering::Relaxed), 0);
+}
 
-    let opened = dispatch(
+#[tokio::test]
+async fn the_browser_tools_return_the_snapshot_and_page_source() {
+    let browser = FakeBrowser::default();
+    let tools = tools(&browser, true);
+    let url = "https://example.com";
+    let opened = dispatch(&tools, "browser_open", json!({"url": url})).await;
+    assert_eq!(opened.error_code, None);
+    assert_eq!(opened.text, "Example Domain\ne1 link Read more");
+    assert_eq!(opened.sources()[0].url, url);
+    assert_eq!(opened.sources()[0].title.as_deref(), Some("Example Domain"));
+    assert_eq!(lock(&browser.opened).as_slice(), [url]);
+
+    let acted = dispatch(
         &tools,
-        "browser_open",
-        json!({"url": "https://example.com"}),
+        "browser",
+        json!({"action": "click", "target": "e1"}),
     )
     .await;
-    let acted = dispatch(&tools, "browser", json!({"action": "click"})).await;
-    let shot = dispatch(&tools, "screenshot", json!({})).await;
-
-    assert_eq!(
-        (opened.error_code, opened.text.as_str()),
-        (None, "opened Example Domain")
-    );
-    assert_eq!(
-        (acted.error_code, acted.text.as_str()),
-        (
-            Some(code::BROWSER_UNAVAILABLE),
-            "[browser_unavailable] the page closed"
-        )
-    );
-    assert_eq!(
-        shot.text,
-        "Attached a screenshot (4 bytes, image/png) for your next step"
-    );
-    assert_eq!(
-        shot.image,
-        Some(Image {
-            kind: ImageKind::Png,
-            data: Bytes::from_static(b"\x89PNG")
-        })
-    );
-    assert_eq!(
-        env.browser
-            .as_ref()
-            .map(|browser| lock(&browser.opened).clone()),
-        Some(vec![json!({"url": "https://example.com"})])
-    );
+    assert_eq!(acted.error_code, Some(code::BROWSER_UNAVAILABLE));
+    assert_eq!(acted.text, "[browser_unavailable] the page closed");
 }
 
-/// A screenshot the browser cannot take is a failed call carrying no image.
+#[tokio::test]
+async fn a_screenshot_takes_the_image_gate() {
+    let browser = FakeBrowser::default();
+    let refused = dispatch(&tools(&browser, false), "screenshot", json!({})).await;
+    assert_eq!(refused.error_code, Some(code::IMAGE_INPUT_UNAVAILABLE));
+    assert_eq!(refused.image, None);
+    assert_eq!(browser.captures.load(Ordering::Relaxed), 0);
+
+    let shown = dispatch(&tools(&browser, true), "screenshot", json!({})).await;
+    assert_eq!(shown.error_code, None);
+    let picture = shown.image.expect("a fitted image");
+    assert_eq!(picture.kind, guffbolt::ImageKind::Png);
+    let decoded = image::load_from_memory(&picture.data).expect("valid PNG");
+    assert_eq!((decoded.width(), decoded.height()), (2048, 1));
+    assert_eq!(browser.captures.load(Ordering::Relaxed), 1);
+}
+
 #[tokio::test]
 async fn a_screenshot_the_browser_cannot_take_fails_without_an_image() {
-    let env = FakeEnv {
-        browser: Some(FakeBrowser {
-            closed: true,
-            ..FakeBrowser::default()
-        }),
-        ..FakeEnv::default()
+    let browser = FakeBrowser {
+        closed: true,
+        ..Default::default()
     };
-    let tools = browser_tools(&env);
-
-    let shot = dispatch(&tools, "screenshot", json!({})).await;
-
-    assert_eq!(
-        (shot.error_code, shot.text.as_str(), shot.image),
-        (
-            Some(code::BROWSER_UNAVAILABLE),
-            "[browser_unavailable] no page is open",
-            None
-        )
-    );
+    let shot = dispatch(&tools(&browser, true), "screenshot", json!({})).await;
+    assert_eq!(shot.error_code, Some(code::BROWSER_UNAVAILABLE));
+    assert_eq!(shot.text, "[browser_unavailable] no page is open");
+    assert_eq!(shot.image, None);
 }

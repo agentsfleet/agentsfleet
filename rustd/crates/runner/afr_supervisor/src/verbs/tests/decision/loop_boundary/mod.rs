@@ -75,6 +75,7 @@ async fn execute(
 ) -> afr_agent::RunOutput {
     engine
         .run(afr_agent::AgentRun {
+            browser: None,
             recovery: None,
             run,
             prepared_durable_task: Some(prepared),

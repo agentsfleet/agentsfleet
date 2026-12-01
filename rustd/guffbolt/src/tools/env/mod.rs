@@ -27,9 +27,6 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use bytes::Bytes;
-use serde_json::Value;
-
-use guffbolt_ai::Image;
 
 pub use self::error::{EnvError, EnvErrorKind};
 pub use self::local::LocalEnv;
@@ -50,10 +47,6 @@ pub const EDGE_BYTES: usize = 512 * 1024;
 /// ended, when it says nothing else: a kill's grace, a drain's grace, and a
 /// second to deliver the answer.
 pub const ENDING_GRACE_DEFAULT: Duration = Duration::from_secs(5);
-/// What a browser tool on an environment without a browser reads back after
-/// the tool's name.
-const NO_BROWSER: &str = "has no browser in this environment";
-
 /// One environment call's work.
 pub type EnvFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, EnvError>> + Send + 'a>>;
 
@@ -256,18 +249,6 @@ pub struct FileContent {
     pub truncated: bool,
 }
 
-/// A browser an environment drives for the browser tools.
-pub trait Browser: Send + Sync + fmt::Debug {
-    /// Opens `url` and answers what the page says, as the model reads it.
-    fn open<'a>(&'a self, arguments: &'a Value) -> EnvFuture<'a, String>;
-
-    /// Acts on the open page: click, type, scroll, read.
-    fn act<'a>(&'a self, arguments: &'a Value) -> EnvFuture<'a, String>;
-
-    /// A screenshot of the open page.
-    fn screenshot<'a>(&'a self, arguments: &'a Value) -> EnvFuture<'a, Image>;
-}
-
 /// Processes and files under one root, wherever they run.
 ///
 /// Every path is relative to [`Env::root`], or absolute under it; one that
@@ -323,14 +304,5 @@ pub trait Env: Send + Sync + fmt::Debug {
     /// edge: a call reads back no more than both edges hold.
     fn edge_bytes(&self) -> usize {
         EDGE_BYTES
-    }
-
-    /// The browser the browser tools drive.
-    ///
-    /// # Errors
-    /// The environment has none: why, as the end of a sentence that starts
-    /// with the tool's name.
-    fn browser(&self) -> Result<&dyn Browser, &str> {
-        Err(NO_BROWSER)
     }
 }

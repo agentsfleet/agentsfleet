@@ -18,6 +18,7 @@ use af_wire::run::TaskSource;
 use afr_memory::Loaded;
 use tokio::sync::Mutex;
 
+use guffbolt::tools::browser::Browser;
 use guffbolt::tools::{Limits, Sessions};
 
 use crate::generic::RunMemory;
@@ -50,6 +51,8 @@ pub struct Run<'run> {
     /// Whether the model's wire takes an image with a call's result; `image`
     /// refuses before any read when it does not.
     pub image_input: bool,
+    /// The browser session this run can start in its sandbox.
+    pub browser: Option<&'run dyn Browser>,
     /// The `agentsfleetd` verbs the schedule and message tools reach, fenced
     /// by this run.
     pub verbs: &'run dyn RunVerbs,
@@ -105,6 +108,7 @@ impl<'run> Run<'run> {
             sizes: Sizes::DEFAULT,
             checkouts: Vec::new(),
             image_input: false,
+            browser: None,
             verbs,
             calls: CallNumbers::default(),
             task_source: Mutex::new(None),
@@ -166,6 +170,13 @@ impl<'run> Run<'run> {
     #[must_use]
     pub const fn with_image_input(mut self, image_input: bool) -> Self {
         self.image_input = image_input;
+        self
+    }
+
+    /// The same run, with a browser shared by its loops when available.
+    #[must_use]
+    pub const fn with_browser(mut self, browser: Option<&'run dyn Browser>) -> Self {
+        self.browser = browser;
         self
     }
 }

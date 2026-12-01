@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use af_egress::{Resolve, allowlist_host, unblocked};
-use af_wire::policy::{NetworkPolicy as FleetNetwork, PACKAGE_MANAGER_DOMAINS};
+use af_wire::policy::{HttpEgress, NetworkPolicy as FleetNetwork, PACKAGE_MANAGER_DOMAINS};
 use af_wire::runner::{AssignedPolicy, NetworkPolicy};
 use afr_engine::{Allowlist, EgressPlan, Generation, Network, NetworkKind};
 use futures_util::future::try_join_all;
@@ -142,6 +142,12 @@ pub(crate) enum Bound {
 static PLANS: AtomicU64 = AtomicU64::new(0);
 
 impl Bound {
+    /// The proved Firecracker wall for public browsing. An address list
+    /// cannot distinguish different HTTPS origins on the same address.
+    pub(crate) const fn permits_browser(&self, fleet: HttpEgress) -> bool {
+        matches!((self, fleet), (Self::Host, HttpEgress::Public))
+    }
+
     /// This bound as the next plan, numbered above every plan before it.
     pub(crate) fn plan(&self) -> EgressPlan<'_> {
         EgressPlan {

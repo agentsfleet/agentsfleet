@@ -100,12 +100,14 @@ pub(crate) fn requested_source(
 }
 
 /// The first fetch citation is the requested page. Later citations can only
-/// disclose an origin. A failed call or a non-web tool supplies no sources.
+/// disclose an origin. The browser reports its one committed page. A failed
+/// call or a tool without web access supplies no sources.
 pub(crate) fn source_scope(tool: &str, succeeded: bool, sources: &[WebSource]) -> bool {
     sources.is_empty()
         || succeeded
             && match tool {
                 "web_search" => true,
+                "browser" | "browser_open" => sources.len() == 1,
                 "web_fetch" => sources.iter().enumerate().all(|(i, source)| {
                     source.title.is_none()
                         && (i == 0 || Url::parse(&source.url).is_ok_and(|url| url.path() == "/"))

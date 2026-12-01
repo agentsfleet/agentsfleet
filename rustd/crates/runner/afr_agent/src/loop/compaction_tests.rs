@@ -138,6 +138,7 @@ async fn run(failure: SummaryFailure) -> (crate::RunOutput, Arc<Seen>, Meter) {
     let frames = Frames::default();
     let output = engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,

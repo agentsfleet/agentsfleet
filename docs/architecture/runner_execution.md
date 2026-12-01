@@ -469,9 +469,9 @@ Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.
 
 ## Limits
 
-- The browser tools (`browser`, `browser_open`, `screenshot`) answer with a code. Chromium's own sandbox needs a user namespace, and the guest kernel is built without them (`scripts/toolbox/guest.config`).
+- A public fleet on a public Firecracker assignment can use `browser_open` and `browser` when the verified toolbox includes Chromium and its packaged renderer sandbox helper. The runner starts one browser on demand. The profile lives in guest memory, and the runner confirms process exit before final capture. A model that takes images can call `screenshot` and receive the PNG as a tool result. The conversation records the tool activity and the sources from successful page reads. [Browser lifetime](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) · [Tool offers](../../rustd/crates/runner/afr_agent/src/offer/mod.rs)
 - The guest kernel must be built without vsock loopback; `scripts/toolbox/guest.sh` refuses a kernel configuration that has it.
-- Under a public plan, the guest keeps the toolbox's own `/etc/hosts` and `/etc/resolv.conf`.
+- The browser checks each intercepted request against the run's outbound policy and resolves admitted names into the guest's read-only hosts map. The public Firecracker wall blocks reserved addresses, and its allowlist matches IP addresses. The runner withholds browser tools when either the assignment or the fleet restricts egress. [Request admission](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) · [Runner policy](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs)
 - A warm slot serves only a run with no network and the default limits.
 - No engine offers `Pause`, so a parked sandbox is always stopped and resumed on its disk.
 - An ordinary run cannot push to a repository; only a durable task's `propose_change` publishes.

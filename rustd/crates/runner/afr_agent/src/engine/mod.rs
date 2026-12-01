@@ -116,6 +116,8 @@ pub struct AgentRun<'run> {
     /// run's build fills it while the run goes on; a run with no sandbox
     /// passes one that answers `NoSandbox`.
     pub agent: &'run dyn AgentSource,
+    /// The browser supported by the run's engine and egress policy.
+    pub browser: Option<&'run dyn guffbolt::tools::browser::Browser>,
     /// Mints the credentials the run's policy names, under the held run.
     pub mint: &'run dyn Mint,
     /// The `agentsfleetd` verbs the schedule and message tools reach, fenced

@@ -14,6 +14,7 @@
 //! so no tool built here runs a command or opens a file on it. A run with no
 //! sandbox answers a sandbox call with why, in the environment's words.
 
+pub(crate) mod browser;
 mod env;
 mod memory;
 
@@ -23,6 +24,7 @@ use serde_json::Value;
 
 use crate::runtime::{RunTool, ToolContext};
 
+pub(crate) use self::browser::RunBrowser;
 pub use self::env::{LazySandboxEnv, SandboxEnv};
 pub use self::memory::RunMemory;
 

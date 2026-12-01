@@ -11,9 +11,11 @@ use afr_agent::AgentRun;
 use afr_guest_client::AgentSource;
 use afr_memory::Seed;
 use futures_util::FutureExt as _;
+use guffbolt::tools::browser::Browser;
 
 use super::{DETAIL_RENEWAL, Run, failed};
 use crate::activity::ActivitySink;
+use crate::browser::RunBrowser;
 use crate::credentials::RunMint;
 use crate::memory::RunCheckpoint;
 use crate::report::Ending;
@@ -21,6 +23,7 @@ use crate::verbs::FencedVerbs;
 
 const DETAIL_ENGINE: &str = "the agent engine stopped before the turn ended";
 const DETAIL_PANIC: &str = "the agent engine panicked";
+const DETAIL_BROWSER_UNREAPED: &str = "the browser process group did not confirm exit";
 const EVENT_ENGINE_FAILED: &str = "engine_run_failed";
 const EVENT_ENGINE_PANICKED: &str = "engine_panicked";
 
@@ -68,13 +71,22 @@ impl Run<'_> {
     pub(super) async fn drive(
         &self,
         memory: Seed<'_>,
-        agent: &dyn AgentSource,
+        (agent, browser): (&dyn AgentSource, bool),
         sink: ActivitySink,
         prepared_durable_task: Option<&afr_agent::PreparedDurableTask>,
         recovered: Recovered<'_>,
         recovery: &dyn afr_agent::RecoveryBoundarySink,
     ) -> Ending {
         let mint = RunMint::new(&self.lessee.plane, &self.ids.run);
+        let browser = browser.then(|| {
+            RunBrowser::new(
+                agent,
+                self.lessee.resolver.as_ref(),
+                &self.payload.policy,
+                &mint,
+                self.ids.run.as_str(),
+            )
+        });
         let checkpoint = RunCheckpoint::new(&self.lessee.plane, &self.ids.fleet, self.payload);
         let verbs = FencedVerbs::new(
             &self.lessee.plane,
@@ -85,6 +97,7 @@ impl Run<'_> {
             &self.decisions,
         );
         let run = AssertUnwindSafe(self.lessee.agent.run(AgentRun {
+            browser: browser.as_ref().map(|browser| browser as &dyn Browser),
             recovery: Some(recovery),
             recovered_durable_task: recovered.task,
             recovered_turn: recovered.turn,
@@ -115,7 +128,16 @@ impl Run<'_> {
         let first_chunk = timing.first_chunk;
         self.timeline.ran(timing);
         drop(sink);
-        self.ended(output, first_chunk)
+        let mut ending = self.ended(output, first_chunk);
+        if let Some(browser) = browser.as_ref()
+            && !browser.close().await
+        {
+            if let Some(output) = ending.output_mut() {
+                output.recovery = None;
+            }
+            return ending.cut(FailureClass::TransportLoss, DETAIL_BROWSER_UNREAPED);
+        }
+        ending
     }
 
     fn ended(

@@ -5,21 +5,23 @@
 //! that reads both, so neither crate depends on the other.
 
 use af_wire::run::RunPayload;
-use afr_tools::catalog::is_task_tool;
+use afr_tools::catalog::{IMAGE, SCREENSHOT, is_browser_tool, is_task_tool};
 use afr_tools::{Offered, RunTools, Selection};
 use guffbolt::Tools;
 
 use crate::router::{LoopTool, Routed};
 
 /// The names `run` is offered, in its policy's order: every one, less the
-/// task tools when the run carries no decision profile, since no judge would
-/// assess the task they start.
-pub(crate) fn names<'p>(run: &'p RunPayload<'_>) -> Vec<&'p str> {
+/// task tools when the run carries no decision profile, the browser tools
+/// when its sandbox cannot start a browser, and images on a text-only wire.
+pub(crate) fn names<'p>(run: &'p RunPayload<'_>, browser: bool, images: bool) -> Vec<&'p str> {
     run.policy
         .tools
         .iter()
         .map(AsRef::as_ref)
         .filter(|name| run.decision.is_some() || !is_task_tool(name))
+        .filter(|name| browser || !is_browser_tool(name))
+        .filter(|name| images || ![IMAGE.name(), SCREENSHOT.name()].contains(name))
         .collect()
 }
 

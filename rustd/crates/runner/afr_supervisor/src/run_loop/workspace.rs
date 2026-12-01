@@ -83,6 +83,10 @@ impl Run<'_> {
             Err(refused) => return (*refused).into(),
         };
         let key = self.park_key(admitted.limits, &admitted.bound);
+        let browser = admitted
+            .bound
+            .permits_browser(self.payload.policy.network_policy.http_egress)
+            && self.lessee.engine.has_browser();
         let stop = self.interrupt.child_token();
         let recovery = OnceLock::new();
         let build = Build {
@@ -121,7 +125,7 @@ impl Run<'_> {
                 }
                 self.drive(
                     memory,
-                    &watched,
+                    (&watched, browser),
                     sink,
                     prepared_durable_task,
                     super::drive::Recovered::from(recovery.get()),

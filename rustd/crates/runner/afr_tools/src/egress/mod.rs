@@ -21,7 +21,10 @@ use guffbolt::tools::outbound::{
 use crate::run::Run;
 use crate::runtime::ToolErrorCode;
 
+mod browser;
 mod web;
+
+pub use self::browser::{BrowserHost, check_browser_request};
 
 /// The event a refused call logs under, fixed because dashboards match on it.
 const EVENT_TOOL_REFUSED: &str = "tool_refused";

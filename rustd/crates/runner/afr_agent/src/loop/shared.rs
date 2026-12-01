@@ -145,6 +145,7 @@ pub(crate) fn run_state<'run>(
     )
     .with_checkouts(checkouts(policy).unwrap_or_default())
     .with_image_input(provider.accepts_images())
+    .with_browser(run.browser)
     .with_limits(limits.tools, limits.max_sessions)
     .with_sizes(limits.sizes)
 }
