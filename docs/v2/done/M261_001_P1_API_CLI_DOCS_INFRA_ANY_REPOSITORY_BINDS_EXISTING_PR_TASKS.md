@@ -113,6 +113,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/architecture/runner_fleet.md` | EDIT | the new actions and the waiting refused runner |
 | `playbooks/operations/runner_onboarding/001_playbook.md` | EDIT | a test runner runs on-demand, not spot |
 | `rustd/crates/guest/afg_entry/Cargo.toml` | EDIT | `afg_agent` moves to the Linux-only table, where its one user `confine::inner` lives; an unused-dependency warning off Linux, approved by Indy on Nov 30, 2026 as outside this spec's own scope |
+| `.github/actions/toolbox-tools/action.yml` | EDIT | release downloads retry; the CDN refused CI runners with HTTP 618 on two runs; approved by Indy on Dec 1, 2026 ("fix this failure too") |
 | `docs/architecture/durable_tasks.md` | EDIT | binding, publishing and completion describe the new rules and the accepted risk |
 | `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | the App also declares Workflows read and write and the Check run event |
 | `docs/v2/done/M261_001_P1_API_CLI_DOCS_INFRA_ANY_REPOSITORY_BINDS_EXISTING_PR_TASKS.md` | CREATE | this spec, closed |
