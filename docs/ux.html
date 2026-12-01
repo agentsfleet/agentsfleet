@@ -236,10 +236,13 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .web-step>summary>i:last-child{margin-left:auto;opacity:1}
 .web-sources a{color:inherit;text-decoration:none}
 .web-sources a:hover span,.web-sources a:focus-visible span{text-decoration:underline}
-.browser-capture{display:grid;grid-template-columns:minmax(76px,35%) minmax(0,1fr) 16px;align-items:center;gap:var(--s3);width:min(100%,408px);margin:var(--s4) 0;padding:var(--s2) var(--s3) var(--s2) var(--s2);border:1px solid var(--soft-line);border-radius:var(--radius);background:var(--panel);text-align:left}
-.browser-capture:hover{background:var(--raised)}
-.browser-capture img{width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:var(--radius-sm);background:#fff}
-.browser-capture small{display:block;margin-top:var(--s1);color:var(--secondary);font-size:12px;font-weight:500}
+.browser-capture{display:inline-grid;justify-items:start;gap:var(--s2);max-width:100%;margin:var(--s2) 0 var(--s4);padding:0;border-radius:var(--radius-sm);text-align:left;color:var(--secondary);font-weight:550}
+.browser-capture:hover:not(:disabled){background:transparent;color:var(--text)}
+.browser-capture-label{display:flex;align-items:center;gap:var(--s2)}
+.browser-capture-label i{width:16px;height:16px}
+.browser-thumbnail{position:relative;display:block;margin-left:calc(16px + var(--s2))}
+.browser-thumbnail img{display:block;width:144px;height:96px;object-fit:cover;border:1px solid var(--soft-line);border-radius:var(--radius-sm);background:#fff}
+.browser-thumbnail i{position:absolute;right:var(--s1);bottom:var(--s1);width:20px;height:20px;padding:3px;border-radius:var(--radius-sm);background:var(--panel);color:var(--text)}
 #modal:has(.browser-screenshot){width:min(1000px,calc(100% - 32px))}
 .browser-screenshot{display:block;width:100%;height:auto;border-radius:var(--radius-sm)}
 .reply-citation{color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
@@ -1286,8 +1289,8 @@ function browserConversation(view) {
           ${webStep('book-open','Opened page',page.title,`<p>${esc(page.title)}</p><p>IANA maintains example domains for documentation and illustrative use.</p><code>link IANA-managed Reserved Domains [e1]</code>`)}
           ${webStep('book-open','Followed link',destination.title,`<p>${esc(destination.title)}</p><p>Domains reserved for documentation, testing and examples.</p>`)}
           <li><button class="browser-capture" data-action="open-browser-screenshot" aria-label="Open screenshot of ${esc(destination.title)}">
-            <img src="${exampleDomainScreenshot}" alt="" width="960" height="640">
-            <span><strong>Viewed a screenshot</strong><small>${esc(destination.title)}</small></span>${icon('arrow-up-right')}
+            <span class="browser-capture-label">${icon('images')}<span>Viewed a screenshot</span></span>
+            <span class="browser-thumbnail"><img src="${exampleDomainScreenshot}" alt="" width="144" height="96">${icon('arrow-up-right')}</span>
           </button></li>
         </ul>
       </details>

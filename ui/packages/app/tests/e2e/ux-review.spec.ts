@@ -101,8 +101,14 @@ test("the browser conversation opens a screenshot and keeps the search links", a
   const thumbnail = chat.getByRole("button", {name: `Open screenshot of ${destination}`});
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const destinationUrl = "https://www.iana.org/domains/reserved";
-  await expect(thumbnail.getByText("Viewed a screenshot", {exact: true})).toBeVisible();
-  await expect(thumbnail.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  const caption = thumbnail.getByText("Viewed a screenshot", {exact: true});
+  const preview = thumbnail.locator("img");
+  await expect(caption).toBeVisible();
+  await expect(preview).toHaveJSProperty("naturalWidth", 960);
+  expect((await thumbnail.boundingBox())!.width).toBeLessThan(200);
+  const previewBounds = (await preview.boundingBox())!;
+  const captionBounds = (await caption.boundingBox())!;
+  expect(previewBounds.y).toBeGreaterThanOrEqual(captionBounds.y + captionBounds.height);
   await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
   const results = chat.getByRole("list", {name: "Search results"});
   await expect(results.getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", "https://www.iana.org/help/example-domains");
@@ -111,8 +117,8 @@ test("the browser conversation opens a screenshot and keeps the search links", a
   const viewer = page.getByRole("dialog", {name: destination});
   const image = viewer.getByRole("img", {name: "Captured browser page"});
   await expect(image).toBeVisible();
-  await expect(image).toHaveAttribute("src", (await thumbnail.locator("img").getAttribute("src"))!);
-  expect((await image.boundingBox())!.width).toBeGreaterThan((await thumbnail.locator("img").boundingBox())!.width);
+  await expect(image).toHaveAttribute("src", (await preview.getAttribute("src"))!);
+  expect((await image.boundingBox())!.width).toBeGreaterThan(previewBounds.width);
   await page.keyboard.press("Escape");
   await expect(viewer).toBeHidden();
   await expect(thumbnail).toBeFocused();
