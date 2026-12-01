@@ -109,7 +109,8 @@ The runner stops starting new work with three minutes left: one minute for the g
 At the end of each attempt, the decision model answers the task's statements and picks the next action.
 The daemon then settles the task.
 
-When every statement passes, the task ends as done, whatever the next action says. The daemon reads no check to grant or refuse it: the statements are the task's completion checks.
+When every statement passes, the task ends as done, whatever the next action says.
+The statements are the task's completion checks, and the daemon reads no check to grant or refuse done.
 When any statement falls short, the next action decides.
 
 | Next action | What the daemon does when a statement falls short |
@@ -121,7 +122,11 @@ When any statement falls short, the next action decides.
 A `CONTINUE` or `WAIT` below its own thresholds ends the run the same way.
 
 Waiting frees the fleet's thread, so other turns and tasks run meanwhile.
-A task holds one wait, stored on its own row (`fleet.durable_tasks.wait_*`) with the head and the check runs read when it was armed: every app's latest check run on that head, Actions, Vercel or Greptile alike. If every one had already finished, the task continues at once; otherwise the daemon reads the head once more after the arming commit and wakes the task when they have.
+A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the head and check runs read when it was armed.
+Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
+
+If every one had already finished, the task continues at once.
+Otherwise the daemon reads the head again after the arming commit, and wakes the task when they finish.
 A `task_input` from a person cancels the wait and queues the next attempt.
 
 So does a finished `workflow_run` or `check_run`, whatever its conclusion.
@@ -155,7 +160,10 @@ A summary never satisfies a native publication or exact-head check.
 
 The daemon accepts a report only for its recorded goal call and that call's profile thresholds (`decision/authorize.rs`).
 A completion needs every statement's Noul at or above `statement_min_bps`, whatever the next action says.
-A task bound to a pull request is done by its statements alone. When the person asks for checks to pass, the fleet's model writes a statement for them and reads them with its tools; the daemon adds no check requirement of its own.
+A task bound to a pull request is done by its statements alone.
+
+When the person asks for checks to pass, the fleet's model writes a statement for them and reads them with its tools.
+The daemon adds no check requirement of its own.
 
 A wait or a continuation needs its picked action to meet that action's probability and confidence thresholds.
 A report that misses its rule is refused as ambiguous (`UZ-DT-007`).
@@ -227,9 +235,13 @@ The model never holds the credential that advances the branch.
 | Existing pull request | The fleet's GitHub grant covers an open same-repository pull request | Append commits to that pull request's branch |
 | Turn-owned branch | Otherwise | One branch and one draft pull request |
 
-The publisher refuses fork heads, default or protected target branches, force pushes, merges and deployments. A binding reads the pull request, its head branch and head commit, and nothing under the repository's workflows.
+The publisher refuses fork heads, default or protected target branches, force pushes, merges and deployments.
+A binding reads the pull request, its head branch and head commit, and nothing under the repository's workflows.
 
-The fleet's write token carries `workflows: write`, so a fleet's commit may change workflow files, and GitHub runs the repository's workflows on every commit the fleet pushes, with whatever secrets those workflows load. The owner accepts this by granting write access (M261_001); a repository whose pull-request workflows load secrets exposes them to the fleet's code as it would to any person with push access.
+The fleet's write token carries `workflows: write`, so a fleet's commit may change workflow files.
+GitHub runs the repository's workflows on every commit the fleet pushes, with whatever secrets those workflows load.
+The owner accepts this by granting write access (M261_001), as with any person holding push access.
+
 Changes support ordinary `100644` files; symlinks, submodule changes and other modes block publication.
 Before sending, the daemon rebuilds the candidate tree from its base and compares it with the tree the runner tested.
 

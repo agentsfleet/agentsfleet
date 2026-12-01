@@ -43,7 +43,8 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
    gh api apps/<APP_SLUG> --jq '{events, permissions}'
    ```
 
-   On Nov 30, 2026, `agentsfleet-dev` still declared only `pull_request` with three permissions, so no check result could wake a durable task.
+   On Nov 30, 2026, `agentsfleet-dev` declared only `pull_request` and three permissions.
+   No check result could wake a durable task until it matched step 1.
 3. Indy names the expected deployment integration for each mapped repository.
 4. Indy stores the `github-app` fields: `app_id` is the App ID, `app_slug` comes from `github.com/apps/<app_slug>`, and `private_key_pem` is the full Privacy-Enhanced Mail (PEM) key.
 5. Indy moves the downloaded key file to Trash and empties it.

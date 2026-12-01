@@ -151,7 +151,9 @@ A connection that ends with no successor arms one visit at its last beat plus th
 
 The cordon lifts after 30 seconds of continuous healthy heartbeats, and the daemon writes `runner_uncordoned`. A gap of two heartbeat intervals restarts that count. Lifting never clears an operator's cordon, drain or revocation.
 
-An operator lifts their own cordon or drain with `agentsfleet platform runners uncordon <RUNNER_ID>` or `undrain <RUNNER_ID>` (`PATCH /v1/admin/runners/{id}` with `uncordon` or `undrain`). Each returns the runner to `active` only from its own state and writes `runner_uncordoned` or `runner_undrained`; revocation stays one-way.
+An operator lifts a cordon with `agentsfleet platform runners uncordon <RUNNER_ID>`, and a drain with `undrain <RUNNER_ID>`.
+Each returns the runner to `active` only from its own state, and writes `runner_uncordoned` or `runner_undrained`.
+Revocation stays one-way.
 
 Operators holding `runner:read` inspect runners from the command-line interface (CLI):
 
@@ -250,7 +252,9 @@ The dashboard's **Runs** tab shows one row per run; its **Activity** tab shows l
 ## Limits
 
 - A runner fleet is not a general scheduler. It has label placement and no autoscale, fairness engine, priority lanes, preemption or second workload type.
-- Cordon and drain refuse the runner's authentication, renewals and reports included, as `UZ-RUN-035`, which is retryable: the runner keeps its process, takes no work, reconnects at most every 30 seconds, and resumes after `uncordon` or `undrain`. Existing work can stop; neither action is a graceful finish. Revocation refuses as `UZ-RUN-009` and the runner stops.
+- Cordon and drain refuse the runner's authentication, renewals and reports included, as the retryable `UZ-RUN-035`.
+  The runner keeps its process, takes no work, reconnects at least every 30 seconds, and resumes when lifted.
+  Existing work can stop, so neither is a graceful finish; revocation refuses as `UZ-RUN-009` and the runner stops.
 - Nothing moves a `draining` runner to `drained`, and no operator action reaches `drained`.
 - The capability report is the host's own claim. A compromised host can lie, so placement trust stays operator-assigned.
 - Nothing deletes finished runs or runner events, and nothing moves an expired run out of `active` until its fleet's next assignment.

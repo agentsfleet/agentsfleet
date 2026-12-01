@@ -155,8 +155,16 @@ Use `https://api-dev.agentsfleet.net` as `<API_BASE>` for development or `https:
 
 Each line was measured on Nov 30, 2026, while adding a second development runner on Amazon Web Services (AWS).
 
-- **Cordon only to take a runner out of service.** It pauses the runner, which stays up and takes no work; lift it with `agentsfleet platform runners uncordon <RUNNER_ID>` (`undrain` for a drain). Never cordon a shared runner to steer one test's placement: every fleet's new work moves to the other runners meanwhile.
-- **A cloud runner runs on-demand.** Spot `m8i.2xlarge` in `us-east-1` was reclaimed twice in one hour, once five minutes after its self-test passed. Firecracker needs `/dev/kvm`: launch an 8th-generation Intel type with `--cpu-options NestedVirtualization=enabled`, or a `.metal` type.
-- **One WireGuard peer per host.** Two hosts on one peer disconnect each other. Create the peer with a file argument, `fly wireguard create agentsfleet-dev iad <HOST> <FILE>`; the argument `-` is taken as a file named `-`.
-- **Join Tailscale with the runner OAuth client.** The CI client may only create `tag:ci` keys and is refused for `tag:worker`. Use `op://$VAULT_PROD/tailscale-worker`: `tailscale up --auth-key=file:<KEY_FILE> --advertise-tags=tag:worker --ssh --hostname=<HOST>`, where the key file holds `<oauth-secret>?ephemeral=false&preauthorized=true` and is deleted after.
-- **Copy large files over a direct path.** Through Tailscale's relay a 42 MB binary moved 18 MB in several minutes; over direct SSH the whole set of about 200 MB took 133 s.
+- **Cordon only to take a runner out of service.** It pauses the runner, which stays up and takes no work.
+  Lift it with `agentsfleet platform runners uncordon <RUNNER_ID>`, or `undrain` for a drain.
+  Never cordon a shared runner to steer one test's placement, because every fleet's new work moves elsewhere.
+- **A cloud runner runs on-demand.** Spot `m8i.2xlarge` in `us-east-1` was reclaimed twice in one hour.
+  Firecracker needs `/dev/kvm`, so launch an 8th-generation Intel type with `--cpu-options NestedVirtualization=enabled`, or a `.metal` type.
+- **One WireGuard peer per host.** Two hosts on one peer disconnect each other.
+  Create the peer with a file argument: `fly wireguard create agentsfleet-dev iad <HOST> <FILE>`.
+  The argument `-` becomes a file named `-`, not standard output.
+- **Join Tailscale with the runner OAuth client.** The CI client may only create `tag:ci` keys, so `tag:worker` is refused.
+  Read `op://$VAULT_PROD/tailscale-worker` and write `<oauth-secret>?ephemeral=false&preauthorized=true` to a key file.
+  Run `tailscale up --auth-key=file:<KEY_FILE> --advertise-tags=tag:worker --ssh --hostname=<HOST>`, then delete the key file.
+- **Copy large files over a direct path.** Through Tailscale's relay, 18 MB of a 42 MB binary took several minutes.
+  Over direct SSH, the whole set of about 200 MB took 133 s.
