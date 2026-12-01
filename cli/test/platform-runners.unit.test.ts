@@ -64,7 +64,7 @@ test("passes workspace and fleet run filters under their wire names", async () =
   expect(fixture.calls[0]?.url.searchParams.get("fleet")).toBe("Support triage");
 });
 
-test.each([["cordon", "cordon"], ["drain", "drain"], ["revoke", "revoke"], ["self-test", "self_test"]])("sends the %s state action", async (command, action) => {
+test.each([["cordon", "cordon"], ["uncordon", "uncordon"], ["drain", "drain"], ["undrain", "undrain"], ["revoke", "revoke"], ["self-test", "self_test"]])("sends the %s state action", async (command, action) => {
   fixture.respond = () => Response.json({id: RUNNER_ID, status: "cordoned"});
   const result = await fixture.run(["runners", command, RUNNER_ID, "--json"]);
   expect(result.code).toBe(0); expect(fixture.calls[0]).toMatchObject({method: "PATCH", body: {action}});

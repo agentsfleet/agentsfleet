@@ -4,7 +4,6 @@ use super::{
     BoundPr, Github,
     http::{Session, path},
     types::Object,
-    workflow,
 };
 use crate::{
     Result,
@@ -105,15 +104,6 @@ impl Github {
         if commit.sha != pr.head.sha {
             return Err(DurableTaskRefusal::InvalidTarget.into());
         }
-        let workflows = workflow::review(
-            &session,
-            owner,
-            name,
-            &pr.head.sha,
-            &pr.base.repo.default_branch,
-            binding.validation_workflows(),
-        )
-        .await?;
         Ok(BoundPr {
             repository: pr.base.repo.full_name,
             repository_id: pr.base.repo.id,
@@ -124,7 +114,6 @@ impl Github {
             head: pr.head.sha,
             tree: commit.tree.sha,
             url,
-            workflows,
         })
     }
 }
@@ -159,13 +148,6 @@ impl BoundPr {
                 .repositories()
                 .iter()
                 .any(|repository| repository.eq_ignore_ascii_case(&self.repository))
-            || binding.validation_workflows().len() != self.workflows.len()
-            || !self.workflows.iter().all(|workflow| {
-                // The fleet's `sha256` and the target's `digest` name one hash.
-                binding.validation_workflows().iter().any(|accepted| {
-                    (&accepted.path, &accepted.sha256) == (&workflow.path, &workflow.digest)
-                })
-            })
         {
             return Err(DurableTaskRefusal::InvalidTarget.into());
         }
@@ -199,15 +181,7 @@ impl BoundPr {
         {
             return Err(DurableTaskRefusal::StaleState.into());
         }
-        workflow::verify(session, owner, name, &self.head, &self.workflows).await?;
-        workflow::verify_default(
-            session,
-            owner,
-            name,
-            &pr.base.repo.default_branch,
-            &self.workflows,
-        )
-        .await
+        Ok(())
     }
 }
 

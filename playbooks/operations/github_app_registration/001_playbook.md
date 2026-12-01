@@ -30,13 +30,21 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
    - Callback URL: `https://<APP_HOST>/api/connectors/github/callback`.
    - **Request user authorization during installation**: on. The callback uses the one-time `code` and the signed-in person to verify or discover an installation.
    - Webhook: active, URL `<API_BASE>/v1/ingress/github`, a new high-entropy secret, Secure Sockets Layer (SSL) verification on.
-   - Events: **Pull request**, **Workflow run**, **Deployment status**.
-   - Repository permissions: Metadata read-only; Contents read and write; Pull requests read and write; Actions, Checks and Deployments read-only.
+   - Events: **Pull request**, **Workflow run**, **Check run**, **Deployment status**.
+   - Repository permissions: Metadata read-only; Contents, Pull requests and Workflows read and write; Actions, Checks and Deployments read-only.
 
    Add a permission only when a shipped fleet needs it.
    See [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) and [Choosing permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
 2. Indy accepts changed permissions on every existing installation before the incident drill, development first.
    A pending request stops the fleet reading checks or opening a draft fix.
+   The agent confirms the saved declaration matches step 1:
+
+   ```bash
+   gh api apps/<APP_SLUG> --jq '{events, permissions}'
+   ```
+
+   On Nov 30, 2026, `agentsfleet-dev` declared only `pull_request` and three permissions.
+   No check result could wake a durable task until it matched step 1.
 3. Indy names the expected deployment integration for each mapped repository.
 4. Indy stores the `github-app` fields: `app_id` is the App ID, `app_slug` comes from `github.com/apps/<app_slug>`, and `private_key_pem` is the full Privacy-Enhanced Mail (PEM) key.
 5. Indy moves the downloaded key file to Trash and empties it.

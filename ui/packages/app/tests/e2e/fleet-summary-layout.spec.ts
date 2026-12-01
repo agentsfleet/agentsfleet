@@ -28,7 +28,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     const pathname = new URL(route.request().url()).pathname;
     const task = work.find(task => pathname.endsWith(task.id));
     const saved = task ? detail(task) : null;
-    const target = task ? {kind: "existing_pr", repository: "linkwarden/linkwarden", number: Number(task.id.slice(-3)), branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: `https://github.com/linkwarden/linkwarden/pull/${Number(task.id.slice(-3))}`, workflows: []} : null;
+    const target = task ? {kind: "existing_pr", repository: "linkwarden/linkwarden", number: Number(task.id.slice(-3)), branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: `https://github.com/linkwarden/linkwarden/pull/${Number(task.id.slice(-3))}`} : null;
     await route.fulfill({headers: {etag: `"${"a".repeat(64)}"`}, json: saved ? {...saved, context: {...saved.context, target}} : {items: work, next_cursor: null}});
   });
   await page.goto(`${chatProbe}?durable_tasks=1`);

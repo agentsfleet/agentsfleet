@@ -144,7 +144,7 @@ export const makeStdioOutput = ({ stdout, stderr, format, env }: OutputConfig): 
     stdoutIsTty: isTty(stdout),
     format,
     ...(isTty(stdout) && env?.TERM !== "dumb"
-      ? {screen: {stream: stdout, style: {mode: detectColorMode(env, stdout), warnStream: stderr}}} : {}),
+      ? {screen: {stream: stdout, style: {env: env ?? process.env, mode: detectColorMode(env, stdout), warnStream: stderr}}} : {}),
     intro: (msg) => Effect.sync(() => writeLine(stdout, `\n${msg}`)),
     info: (msg) => Effect.sync(() => writeLine(stdout, msg)),
     progress: (label) => startProgress(stderr, label, format === OUTPUT_FORMAT.text && isTty(stdout), env),

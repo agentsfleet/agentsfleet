@@ -35,9 +35,8 @@ pub const RUN_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-RUN-006");
 
 /// The runner is known and its administrative state bars the runner plane.
 ///
-/// `ERR_RUN_ADMIN_STATE_BLOCKED`. Cordon, drain, revoke and delete all land
-/// here, and this rejection is the ONLY channel by which a runner learns it is
-/// out of service — the heartbeat reply is unconditionally `ok`.
+/// `ERR_RUN_ADMIN_STATE_BLOCKED`. Revoke and delete land here, terminally: the
+/// runner stops. A cordon or drain is [`RUN_ADMIN_PAUSED`] instead.
 pub const RUN_ADMIN_STATE_BLOCKED: ErrorCode = ErrorCode::declare("UZ-RUN-009");
 
 /// The run moved to another runner before this renewal.
@@ -120,6 +119,11 @@ pub const RUN_CHECKPOINT_LIMIT: ErrorCode = ErrorCode::declare("UZ-RUN-031");
 /// The deployment configures no checkpoint storage, so a workspace save cannot
 /// begin. Not retryable: only an operator setting `[checkpoint.storage]` helps.
 pub const RUN_CHECKPOINT_UNCONFIGURED: ErrorCode = ErrorCode::declare("UZ-RUN-034");
+
+/// An operator cordoned or drained this runner. Retryable: the runner keeps
+/// its process, takes no runs, and reconnects at its backoff until an operator
+/// runs `uncordon` or `undrain` (`M261_001` §7).
+pub const RUN_ADMIN_PAUSED: ErrorCode = ErrorCode::declare("UZ-RUN-035");
 
 /// A run's assignment would not fit the runner protocol's frame
 /// (`af_wire::protocol::MESSAGE_BYTES_MAX`), so its turn fails at assignment

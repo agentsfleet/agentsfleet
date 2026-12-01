@@ -16,8 +16,8 @@ use super::{
         github_server::Server,
         publication_refusal,
     },
-    completed,
-    support::{Observation, completion, observe},
+    capture, completed,
+    support::{Observation, decision, observe},
 };
 
 /// What a provider delivery names of a waiting task.
@@ -62,7 +62,8 @@ async fn waking(case: &Case) {
     let server = Server::start(vec![]).await;
     let tasks = github_authority::tasks(&fixture, &server).await;
     let _target = publication_refusal::prepared(case, task.clone()).await;
-    let semantic = completion(&fixture, task.clone()).await;
+    let (checkpoint, _saved) = capture(&fixture, &task).await;
+    let semantic = decision(&fixture, task.clone(), &checkpoint).await;
     let durable_task = id(&semantic.durable_task.durable_task_id);
     observe(&server, Observation::Pending);
     observe(&server, Observation::Pending);

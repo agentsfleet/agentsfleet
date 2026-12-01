@@ -31,9 +31,6 @@ af_core.workspace = true
 af_cgroup.workspace = true
 # What the guest kernel's command line says, and the vsock port and user.
 af_guest_wire.workspace = true
-# The agent every microVM serves, and the seam its inner environment is handed
-# through.
-afg_agent.workspace = true
 # The flags the guest kernel's command line hands `init`.
 clap.workspace = true
 thiserror.workspace = true
@@ -44,6 +41,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The agent every microVM serves, and the seam its inner environment is handed
+# through; only the Linux-only `confine::inner` module uses it.
+afg_agent.workspace = true
 # The fork into the agent, the reaping, the power-off that ends the virtual
 # machine, and the kernel's change notification group with the file handles
 # its events carry, which no safe wrapper this workspace links reads. An inner

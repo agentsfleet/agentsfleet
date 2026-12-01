@@ -81,7 +81,7 @@ async fn seed(
     let effect = mint_id();
     let target = json!({"repository": "example/linkwarden", "repository_id": 41,
         "installation_id": 42, "number": 7, "branch": "repair", "base": "main",
-        "head": HEAD, "tree": TREE, "url": PULL_REQUEST, "workflows": []});
+        "head": HEAD, "tree": TREE, "url": PULL_REQUEST});
     let fence = i64::try_from(fixture.run.fence).expect("the fence fits");
     sqlx::query(SEED_EFFECT)
         .bind(&effect)

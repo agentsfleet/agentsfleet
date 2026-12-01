@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy)]
 pub(super) enum Observation {
     Success,
+    /// A finished check another app posted, such as a Vercel deployment.
+    ExternalSuccess,
     Failure,
     Pending,
     Missing,
@@ -107,20 +109,23 @@ pub(super) fn observe(server: &Server, observation: Observation) {
         return;
     }
     let (status, conclusion) = match observation {
-        Observation::Success => ("completed", Some("success")),
+        Observation::Success | Observation::ExternalSuccess => ("completed", Some("success")),
         Observation::Failure => ("completed", Some("failure")),
         _ => ("in_progress", None),
     };
     let runs = if matches!(observation, Observation::Missing) {
         vec![]
     } else {
-        vec![
-            json!({"id":100,"workflow_id":42,"run_attempt":1,"run_number":1,
-            "head_sha":head,"status":status,"conclusion":conclusion}),
-        ]
+        let (name, app) = if matches!(observation, Observation::ExternalSuccess) {
+            ("Vercel – app", "vercel")
+        } else {
+            ("test", "github-actions")
+        };
+        vec![json!({"id":100,"name":name,"app":{"slug":app},
+            "head_sha":head,"status":status,"conclusion":conclusion})]
     };
-    server.push(json!({"fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/actions/runs?head_sha={head}&per_page=100")},
-        "response":{"total_count":runs.len(),"workflow_runs":runs}}));
+    server.push(json!({"fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "response":{"total_count":runs.len(),"check_runs":runs}}));
 }
 
 pub(super) fn assert_state(

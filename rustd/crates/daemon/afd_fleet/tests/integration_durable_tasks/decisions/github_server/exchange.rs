@@ -43,7 +43,7 @@ impl Exchange {
             self.reads += 1;
             return Some(
                 json!({"permissions":{"contents":"write","pull_requests":"write",
-                "actions":"read","checks":"read","metadata":"read"}}),
+                "workflows":"write","actions":"read","checks":"read","metadata":"read"}}),
             );
         }
         Some(self.mint(request))
@@ -64,10 +64,16 @@ impl Exchange {
             .as_str()
             .expect("contents permission");
         assert!(access == "read" || (self.write && access == "write"));
+        let mut permissions =
+            json!({"contents":access,"pull_requests":access,"actions":"read","checks":"read"});
+        if access == "write"
+            && let Some(map) = permissions.as_object_mut()
+        {
+            map.insert("workflows".to_owned(), json!("write"));
+        }
         assert_eq!(
             body,
-            json!({"repositories":["linkwarden"],
-            "permissions":{"contents":access,"pull_requests":access,"actions":"read","checks":"read"}})
+            json!({"repositories":["linkwarden"],"permissions":permissions})
         );
         self.mints += 1;
         json!({"token":"native-test-read-token","permissions":(*body.pointer("/permissions").expect("fixture permissions")),

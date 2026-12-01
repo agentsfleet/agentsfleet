@@ -41,6 +41,7 @@ struct PolicyColumns {
 struct ConnectionColumns {
     credential_matches: bool,
     active: bool,
+    status: String,
     owned: Option<bool>,
 }
 
@@ -90,9 +91,14 @@ pub(super) async fn read(
             ..
         }) => Decision::Refused(Refusal::Credential),
         Some(PolicyColumns {
-            authority: ConnectionColumns { active: false, .. },
+            authority:
+                ConnectionColumns {
+                    active: false,
+                    status,
+                    ..
+                },
             ..
-        }) => Decision::Refused(Refusal::Revoked),
+        }) => Decision::Refused(crate::capacity::authority::inactive(&status)),
         Some(PolicyColumns {
             authority:
                 ConnectionColumns {

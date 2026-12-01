@@ -14,7 +14,7 @@ use crate::{
     durable_task::{
         DurableTaskRefusal,
         github::{
-            BoundPr, Workflow,
+            BoundPr,
             double::{INSTALLATION, Origin, Reply},
         },
     },
@@ -22,7 +22,6 @@ use crate::{
 };
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
-const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn target() -> BoundPr {
     BoundPr {
@@ -35,21 +34,15 @@ fn target() -> BoundPr {
         head: HEAD.to_owned(),
         tree: "2222222222222222222222222222222222222222".to_owned(),
         url: "https://github.com/example/linkwarden/pull/12".to_owned(),
-        workflows: vec![Workflow {
-            id: 100,
-            path: ".github/workflows/ci.yml".to_owned(),
-            digest: DIGEST.to_owned(),
-        }],
     }
 }
 
 /// The fleet's approved GitHub scope, binding `repository` for write
-/// publication into `base` with the one reviewed workflow.
+/// publication into `base`.
 fn config(repository: &str, base: &str) -> RepositoryBinding {
     let scope = json!({
         "repositories": [repository], "access": "write", "base": base,
-        "publication": "existing_pr",
-        "validation_workflows": [{"path": ".github/workflows/ci.yml", "sha256": DIGEST}]});
+        "publication": "existing_pr"});
     RepositoryBinding::parse(&scope.to_string()).expect("an approved repository scope")
 }
 
@@ -61,7 +54,7 @@ fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
 }
 
 // Value: protects=a target is published only while the fleet still binds its
-// repository, base and reviewed workflows; fails_when=any one of those checks is
+// repository and base; fails_when=either check is
 // dropped from `within`; why_new=the refusal had no case; seam=the target's own
 // check against a stored fleet definition; no_claim=the remote re-read.
 #[test]
@@ -73,15 +66,9 @@ fn a_target_outside_the_fleets_repository_binding_is_refused() {
             .is_ok(),
         "the bound repository matches without regard to case"
     );
-    let mut moved = target.clone();
-    moved.workflows = vec![Workflow {
-        digest: "b".repeat(64),
-        ..target.workflows.first().expect("one workflow").clone()
-    }];
     for (refused, config) in [
         (&target, config("example/other", "main")),
         (&target, config("example/linkwarden", "release")),
-        (&moved, config("example/linkwarden", "main")),
     ] {
         assert_eq!(
             refusal(refused.within(Some(&config))),
@@ -105,7 +92,7 @@ fn pull(head: &str) -> serde_json::Value {
 // protected or moved after binding; fails_when=the protected or head comparison
 // is dropped from the re-read; why_new=the stale refusal had no case; seam=the
 // re-read over a scripted TLS origin, through the production session;
-// no_claim=the workflow re-read that follows a matching branch.
+// no_claim=the head commit read that follows a matching branch.
 #[tokio::test]
 async fn a_branch_protected_or_moved_since_binding_is_stale() {
     let moved = "4444444444444444444444444444444444444444";
@@ -123,7 +110,7 @@ async fn a_branch_protected_or_moved_since_binding_is_stale() {
                 "GET /repos/example/linkwarden/pulls/12".to_owned(),
                 "GET /repos/example/linkwarden/branches/repair".to_owned(),
             ],
-            "no workflow is read once the branch is stale"
+            "nothing more is read once the branch is stale"
         );
     }
 }

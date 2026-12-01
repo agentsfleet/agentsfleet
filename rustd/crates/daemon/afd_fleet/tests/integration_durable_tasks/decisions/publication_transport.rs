@@ -9,7 +9,6 @@ use super::{
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskEffectState;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
-use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -54,21 +53,6 @@ fn push(server: &Server, method: &str, path: &str, response: &Value) {
     server.push(json!({"fixture_request":{"method":method,"path":format!("/repos/example/linkwarden/{path}")},"response":response}));
 }
 
-fn workflow(server: &Server, head: &str) {
-    push(
-        server,
-        "GET",
-        &format!("contents/.github/workflows?ref={head}"),
-        &json!([{"path":".github/workflows/test.yml","sha":"workflow-blob","type":"file"}]),
-    );
-    push(
-        server,
-        "GET",
-        "git/blobs/workflow-blob",
-        &json!({"encoding":"base64","content":BASE64_STANDARD.encode(github_authority::WORKFLOW)}),
-    );
-}
-
 fn script(server: &Server) {
     preparation(server);
     server.push(json!({"fixture_request":{"method":"POST","path":"/graphql","publication":true},
@@ -88,14 +72,6 @@ pub(super) fn preparation(server: &Server) {
         "branches/repair",
         &json!({"protected":false,"commit":{"sha":"0".repeat(40)}}),
     );
-    workflow(server, &"0".repeat(40));
-    push(
-        server,
-        "GET",
-        "branches/main",
-        &json!({"commit":{"sha":"4".repeat(40)}}),
-    );
-    workflow(server, &"4".repeat(40));
     push(
         server,
         "GET",

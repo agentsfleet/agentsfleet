@@ -124,3 +124,21 @@ describe("steer — disposition", () => {
     expect(error).toMatchObject({ code: "BAD_RESPONSE", suggestion: expect.stringContaining("may still run") });
   });
 });
+
+describe("steer — waiting for a runner", () => {
+  test("steer_reports_a_queued_turn_when_no_runner_is_online: the wait for a reply names its turn", async () => {
+    const rec = makeRecorder();
+    const labels: string[] = [];
+    const exit = await Effect.runPromiseExit(
+      steerEffectFromArgs(FLEET_ID, "hello", {}, {
+        stdin: streamFrom([], false),
+        stdout: nullOutput(),
+        streamGet: eventStream(ownCompletes),
+      }).pipe(Effect.provide(makeLayer(rec, placed("started"), false, {
+        progress: (label: string) => Effect.sync(() => { labels.push(label); }),
+      }))),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(labels).toEqual([`Waiting for a runner to answer turn ${TURN_ID}`]);
+  });
+});

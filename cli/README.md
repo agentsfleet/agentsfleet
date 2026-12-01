@@ -67,6 +67,12 @@ Run `agentsfleet pet` to play Orbit, a local paddle game. Press Space to
 serve and move with the arrows or A/D. Hit the center for a straight rebound
 or aim with the paddle edges.
 
+Kitty displays a pixel-art court. Other terminals, terminal multiplexers,
+and sessions with `NO_COLOR` use the text court.
+
+In Kitty, a brief flash marks each paddle or ceiling contact. A missed ball
+turns coral and trails a spark as it drops.
+
 Collect stars and build a streak as the court speeds up. You get three lives.
 A missed ball falls below the paddle, costs a life, and returns to the center.
 

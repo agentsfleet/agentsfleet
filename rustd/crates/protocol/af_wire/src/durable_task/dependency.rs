@@ -2,21 +2,19 @@
 
 use serde::{Deserialize, Serialize};
 
-/// One reviewed workflow's last recorded exact-head observation.
+/// One check run on the observed head, from any app (Actions, Vercel, Greptile).
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableTaskCheck {
-    /// Reviewed GitHub workflow identity.
-    pub workflow_id: u64,
-    /// Observed workflow run, absent when none exists.
-    pub run_id: Option<u64>,
-    /// Observed workflow run number.
-    pub run_number: Option<u64>,
-    /// Observed attempt within the run.
-    pub run_attempt: Option<u32>,
-    /// Recorded provider status; absence of a run is pending.
+    /// GitHub's check run identity.
+    pub id: u64,
+    /// The check's name as GitHub shows it.
+    pub name: String,
+    /// The app that posted it, by slug, such as `github-actions` or `vercel`.
+    pub app: String,
+    /// Recorded provider status: `queued`, `in_progress` or `completed`.
     pub status: String,
-    /// Recorded provider conclusion; absent until known.
+    /// Recorded provider conclusion; absent until completed.
     pub conclusion: Option<String>,
 }
 
@@ -28,7 +26,7 @@ pub struct DurableTaskDependency {
     pub active: bool,
     /// Exact branch head this wait observes.
     pub head: String,
-    /// Saved observations of the reviewed workflows.
+    /// Check runs observed on the head when the wait was armed.
     pub checks: Vec<DurableTaskCheck>,
     /// Time the native wait was updated; not a fresh provider observation time.
     #[serde(with = "crate::instant")]

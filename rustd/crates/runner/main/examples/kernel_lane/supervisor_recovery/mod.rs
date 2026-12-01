@@ -74,7 +74,6 @@ impl Config {
             },
             tree: self.tree.clone(),
             url: "https://github.com/acme/widget/pull/1".to_owned(),
-            workflows: vec![],
         }
     }
     /// Binds `run` to the recovery task, judged by the fixture's decision

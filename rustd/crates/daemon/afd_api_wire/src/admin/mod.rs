@@ -41,8 +41,12 @@ pub enum AdminState {
 pub enum RunnerAdminAction {
     /// Stop giving it new work.
     Cordon,
+    /// Lift an operator's cordon: back to active, only from cordoned.
+    Uncordon,
     /// Let it finish, then stop.
     Drain,
+    /// Lift a drain: back to active, only from draining or drained.
+    Undrain,
     /// Revoke its credential.
     Revoke,
     /// Replace its credential and reveal the replacement once.
@@ -146,12 +150,15 @@ pub enum RunnerEventType {
     RunReleased,
     /// Stopped taking new work.
     RunnerCordoned,
-    /// Continuous proved healthy heartbeats lifted automatic quarantine.
+    /// A cordon was lifted: by continuous proved healthy heartbeats for
+    /// automatic quarantine, or by an operator's `uncordon`.
     RunnerUncordoned,
     /// Began finishing current work.
     RunnerDraining,
     /// Finished draining.
     RunnerDrained,
+    /// An operator's `undrain` returned it to active.
+    RunnerUndrained,
     /// Credential revoked.
     RunnerRevoked,
     /// Credential digest replaced without exposing the previous credential.

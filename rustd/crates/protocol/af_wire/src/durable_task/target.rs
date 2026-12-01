@@ -27,19 +27,5 @@ pub enum DurableTaskTarget {
         tree: String,
         /// Confirmed pull request link.
         url: String,
-        /// Owner-reviewed validation identities, never arbitrary workflow names.
-        workflows: Vec<DurableTaskWorkflow>,
     },
-}
-
-/// Frozen owner-reviewed validation identity.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DurableTaskWorkflow {
-    /// Native GitHub workflow identity.
-    pub id: u64,
-    /// Owner-reviewed path.
-    pub path: String,
-    /// Owner-reviewed exact bytes.
-    pub digest: String,
 }

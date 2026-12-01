@@ -10,7 +10,7 @@ import { evt } from "./helpers/fleet-stream-fixtures";
 import { detail, summary, DURABLE_TASK_IDS } from "./helpers/task-reads";
 const SCOPE = {workspaceId: "workspace", fleetId: "fleet", subject: "indy", revision: 0};
 const SOURCES = {repositories: ["a/b"], access: "write" as const, publication: "existing_pr" as const};
-const TARGET = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123", workflows: []};
+const TARGET = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123"};
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 function activity(id: string | null): DurableTaskActivity {
   return {kind: "durable_task_transfer_progress", progress: {activity_id: DURABLE_TASK_IDS[0], durable_task_id: id, source_turn_id: null,

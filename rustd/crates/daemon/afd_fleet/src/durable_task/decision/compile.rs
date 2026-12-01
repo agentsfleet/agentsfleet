@@ -13,12 +13,13 @@ use af_wire::durable_task::{DurableTaskStatement, DurableTaskTarget};
 use crate::{Result, durable_task::DurableTaskRefusal};
 
 /// What the next-action question asks for a bound pull request.
-const PR_NEXT_ACTION: &str = "Choose the next action from the accepted goal and current evidence. \
-Required checks must finish successfully before completion.";
+const PR_NEXT_ACTION: &str = "Choose the next action based on the accepted goal statements and current evidence. \
+If the evidence satisfies every accepted goal statement, choose DONE. \
+The accepted goal statements are this task's only completion checks.";
 const API_NEXT_ACTION: &str = "Choose the next action based on the accepted goal statements and current evidence. \
 If the evidence satisfies every accepted goal statement, choose DONE. This task has no bound pull request. \
 Its required completion checks are the accepted goal statements.";
-const PR_DONE: &str = "All accepted goal conditions have current evidence, including every required check at the current head.";
+const PR_DONE: &str = "Current evidence satisfies every accepted goal statement.";
 const API_DONE: &str = "Current evidence satisfies every accepted goal statement.";
 
 /// `statements` read through the parser a stored statement list is read
@@ -64,7 +65,7 @@ pub(super) fn next_action(target: &DurableTaskTarget) -> NamedQuestion {
             instructions: instructions.to_owned(),
             options: [
                 ("CONTINUE", "An accepted goal statement is unmet and authorized work can satisfy it."),
-                ("WAIT", "A required validation check is running on the bound pull request head."),
+                ("WAIT", "A result the accepted goal statements depend on is still running on the bound pull request head."),
                 ("DONE", done),
                 ("BLOCKED", "A missing prerequisite, unresolved contradiction, permission or exhausted limit prevents authorized progress."),
             ]
@@ -166,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_pull_request_requires_validation_at_its_current_head() {
+    fn a_bound_pull_request_is_done_by_its_statements_alone() {
         let target = DurableTaskTarget::ExistingPr {
             repository: "example/fixture".to_owned(),
             repository_id: 101,
@@ -176,16 +177,13 @@ mod tests {
             head: "0".repeat(40),
             tree: "1".repeat(40),
             url: "https://github.com/example/fixture/pull/1".to_owned(),
-            workflows: Vec::new(),
         };
         let (instructions, options) = next_action_choices(&target);
-        assert!(
-            instructions.contains("Required checks must finish successfully before completion.")
-        );
-        assert!(
-            done_option(&options)
-                .description
-                .contains("every required check at the current head")
+        assert!(instructions.contains("only completion checks"));
+        assert!(!instructions.contains("Required checks"));
+        assert_eq!(
+            done_option(&options).description,
+            "Current evidence satisfies every accepted goal statement."
         );
     }
 

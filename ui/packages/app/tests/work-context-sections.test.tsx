@@ -65,7 +65,7 @@ it("related pull requests use saved target links without claiming they were publ
   const value = detail();
   const view = render(<WorkOutputs details={new Map([["task", {kind: "ready", value}]])} />);
   expect(screen.getByText("No outputs yet.")).toBeTruthy();
-  const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123", workflows: []};
+  const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123"};
   const saved = {...value, context: {...value.context, target}};
   view.rerender(<WorkOutputs details={new Map([["task", {kind: "ready", value: saved}], ["same-pr", {kind: "ready", value: saved}]])} />);
   expect(within(screen.getByRole("region", {name: "Pull requests"})).getByRole("link").getAttribute("href")).toBe(target.url);
@@ -80,7 +80,7 @@ it("related pull requests use saved target links without claiming they were publ
 
 it("lists a confirmed publication only as an output while retaining other related pull requests", () => {
   const task = detail();
-  const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123", workflows: []};
+  const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123"};
   const related = {...task, context: {...task.context, target}};
   const published = {...related, publication: {effect_id: DURABLE_TASK_IDS[0], ordinal: 1, state: "confirmed" as const,
     expected_head: target.head, tested_tree: target.tree, commit: "c".repeat(40), pull_request_url: target.url}};

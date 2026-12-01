@@ -50,7 +50,7 @@ export function visualDurableTaskDetail(scenario: VisualScenario, started: numbe
   const saved = detail(task);
   return {...saved, publication: (scenario === "completed" || scenario === "activity") ? {effect_id: DURABLE_TASK_IDS[1], ordinal: 1, state: "confirmed", expected_head: "a".repeat(40), tested_tree: "b".repeat(40), commit: "c".repeat(40), pull_request_url: "https://github.com/agentsfleet/platform-images/pull/58"} : null, context: {...saved.context, objective: scenario === "error" ? "Verify the latest deployment health." : scenario === "wake-up" ? "Watch pull request #58 and report its build after it merges." : "Update the runner image, run the scans, and ask before publishing.",
     target: (scenario === "completed" || scenario === "activity") ? {kind: "existing_pr" as const, repository: "agentsfleet/platform-images", number: 58,
-      branch: "runner-refresh", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/agentsfleet/platform-images/pull/58", workflows: []} : saved.context.target}};
+      branch: "runner-refresh", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/agentsfleet/platform-images/pull/58"} : saved.context.target}};
 }
 
 function tool(callId: string, name: string, args: ToolArgs, started: number, running = false): FleetToolCall {

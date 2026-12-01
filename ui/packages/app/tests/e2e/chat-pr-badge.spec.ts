@@ -70,7 +70,7 @@ async function holdDurableTaskDetail(page: Page) {
     await ready.promise;
     const saved = detail();
     await route.fulfill({json: {...saved, context: {...saved.context, target: {kind: "existing_pr", repository: "linkwarden/linkwarden", number: 123,
-      branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/linkwarden/linkwarden/pull/123", workflows: []}}}});
+      branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/linkwarden/linkwarden/pull/123"}}}});
   });
   return {ready, requested, reads: () => reads};
 }

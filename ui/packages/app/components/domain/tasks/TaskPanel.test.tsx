@@ -174,8 +174,8 @@ it("aborts stale account/fleet reads and ignores late replies", async () => {
 
 it("shares exact native target and wait evidence between closed rows and outputs without an expansion fetch", async () => {
   const value = detail();
-  const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123", workflows: []};
-  const dependency = {active: true, head: target.head, updated_at: "2026-11-03T10:00:00Z", checks: [{workflow_id: 42, run_id: 84, run_number: 42, run_attempt: 1, status: "queued", conclusion: null}]};
+  const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123"};
+  const dependency = {active: true, head: target.head, updated_at: "2026-11-03T10:00:00Z", checks: [{id: 42, name: "check-42", app: "github-actions", status: "queued", conclusion: null}]};
   let saved = {...value, context: {...value.context, target}, dependency};
   let current = summary();
   let refreshFailed = false;
@@ -185,7 +185,7 @@ it("shares exact native target and wait evidence between closed rows and outputs
   });
   vi.stubGlobal("fetch", network);
   const view = render(<DurableTaskPanel {...SCOPE} />);
-  const row = await screen.findByRole("button", {name: /Waiting for CI run #42 on aaaaaaa/});
+  const row = await screen.findByRole("button", {name: /Waiting for check-42 on aaaaaaa/});
   expect(row.getAttribute("aria-expanded")).toBe("true");
   expect(within(screen.getByRole("region", {name: "Pull requests"})).getByRole("link").getAttribute("href")).toBe(target.url);
   expect(await screen.findByText("What counts as done?")).toBeTruthy();
@@ -195,7 +195,7 @@ it("shares exact native target and wait evidence between closed rows and outputs
   saved = {...saved, dependency: {...dependency, checks: []}};
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
   expect(await screen.findByRole("button", {name: /Waiting for the fleet to confirm the checks/})).toBeTruthy();
-  saved = {...saved, dependency: {...dependency, checks: [{...dependency.checks[0]!, run_number: 0}]}};
+  saved = {...saved, dependency: {...dependency, checks: [{...dependency.checks[0]!, name: ""}]}};
   view.rerender(<DurableTaskPanel {...SCOPE} revision={2} />);
   expect(await screen.findByRole("button", {name: /Waiting for recorded checks/})).toBeTruthy();
   refreshFailed = true;

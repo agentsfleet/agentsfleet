@@ -110,7 +110,7 @@ else describe("Platform operator commands", () => {
     assert.notEqual((await Bun.file(nextFile).text()).trim(), token);
     await command(["runners", "history", runnerId, "--since", "1h"]);
     await command(["runners", "runs", runnerId]);
-    for (const action of ["cordon", "drain", "revoke"]) await command(["runners", action, runnerId]);
+    for (const action of ["cordon", "uncordon", "drain", "undrain", "revoke"]) await command(["runners", action, runnerId]);
     const revoked = Schema.decodeUnknownSync(RunnerDetailSchema)(await command(["runners", "show", runnerId]));
     assert.equal(revoked.status, "revoked");
     await command(["runners", "delete", runnerId]); runnerId = undefined;

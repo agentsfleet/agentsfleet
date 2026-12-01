@@ -33,7 +33,7 @@ pub use input::{
     DurableTaskInputCandidate, DurableTaskInputsQuery, DurableTaskInputsResponse,
     DurableTaskRecoveredItem,
 };
-pub use target::{DurableTaskTarget, DurableTaskWorkflow};
+pub use target::DurableTaskTarget;
 mod dependency;
 pub use binding::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskBindingsResponse,

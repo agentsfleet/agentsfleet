@@ -18,18 +18,13 @@ fn linear_handle() -> Value {
     json!({"integration": LINEAR, "refresh_token": "fixture-refresh"})
 }
 
-/// A write scope over `org/app` that publishes to an existing pull request,
-/// validated by one workflow.
+/// A write scope over `org/app` that publishes to an existing pull request.
 fn existing_pr_write() -> Value {
     json!({
         "repositories": ["org/app"],
         "access": "write",
         "base": "main",
         "publication": "existing_pr",
-        "validation_workflows": [{
-            "path": ".github/workflows/ci.yml",
-            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        }],
     })
 }
 
@@ -119,7 +114,7 @@ async fn a_handle_filed_under_another_name_is_not_connected() {
 }
 
 // Value: protects=a write request inside the approved write scope, its
-// publication and every validation workflow held, needs no card;
+// and its publication held, needs no card;
 // fails_when=a covered write asks a person again; seam=`RunService::request_access`
 // over live Postgres, the write grant approved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -123,5 +123,6 @@ export const terminal = {
   bell: "\u0007",
   reserveRows: (rows: number): string => "\r\n".repeat(rows),
   repaintRows: (lines: readonly string[]): string => `${ESC}${lines.length}A\r${lines.map(line => `${ESC}2K${line}`).join("\r\n")}\r\n`,
+  atRowAbove: (rows: number, content: string): string => `${ESC}${rows}A\r${content}${ESC}${rows}B\r`,
   clearRows: (rows: number): string => `${ESC}${rows}A\r${Array.from({ length: rows }, () => `${ESC}2K`).join("\r\n")}${ESC}${rows - 1}A\r`,
 };

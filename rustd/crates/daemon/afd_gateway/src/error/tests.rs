@@ -221,3 +221,23 @@ fn the_unconfigured_refusal_is_not_retryable_and_an_outage_is() {
     let outage = Error::from(afd_fleet::Error::from(TurnCheckpointRefusal::Unavailable));
     assert!(outage.retryable(), "an outage still is");
 }
+
+// Value: protects=a cordoned or drained runner is told to keep reconnecting
+// while a revoked one is told to stop; fails_when=every authority refusal is
+// terminal again; seam=the classification every stream answer and GoAway uses.
+#[test]
+fn a_paused_runner_retries_and_a_revoked_one_stops() {
+    use afd_runner::capacity::authority::Refusal;
+    let paused = Error::from(ErrorKind::Authority {
+        refusal: Refusal::Paused,
+    });
+    assert_eq!(paused.code(), error_code::RUN_ADMIN_PAUSED);
+    assert!(paused.retryable(), "a cordon is lifted by an operator");
+    assert_eq!(paused.reason(), "paused");
+    assert!(paused.detail().contains("cordoned or drained"));
+    let revoked = Error::from(ErrorKind::Authority {
+        refusal: Refusal::Revoked,
+    });
+    assert_eq!(revoked.code(), error_code::RUN_ADMIN_STATE_BLOCKED);
+    assert!(!revoked.retryable(), "revocation is terminal");
+}

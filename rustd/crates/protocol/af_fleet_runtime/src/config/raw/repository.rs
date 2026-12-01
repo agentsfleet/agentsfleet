@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::predicate::{is_branch_name, is_repository};
 use super::{MAX_BASE_BRANCH_LEN, MAX_REPOSITORY_LEN};
-use crate::config::{RepositoryPublication, ValidationWorkflow};
+use crate::config::RepositoryPublication;
 
 /// How far a fleet's repository credentials reach.
 //
@@ -46,15 +46,4 @@ pub(crate) struct Scope {
     /// Write mode; `existing_pr` reserves branch publication for native tasks.
     #[garde(skip)]
     pub(crate) publication: Option<RepositoryPublication>,
-    /// Exact validation-only workflows for existing pull request publication.
-    #[garde(dive)]
-    pub(crate) validation_workflows: Option<ValidationWorkflows>,
 }
-
-/// Keeps the list's bound beside each entry's, which garde cannot combine on
-/// one optional field.
-#[derive(Debug, Deserialize, Validate)]
-#[serde(transparent)]
-pub(crate) struct ValidationWorkflows(
-    #[garde(length(min = 1, max = 16), dive)] pub(crate) Vec<ValidationWorkflow>,
-);

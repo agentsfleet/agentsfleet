@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct DurableTaskFileChange {
-    /// Canonical relative Git path; no Git metadata or workflow changes.
+    /// Canonical relative Git path; no Git metadata.
     #[garde(length(bytes, min = 1, max = super::PATH_MAX_BYTES), custom(file_path))]
     pub path: String,
     /// Standard base64 contents; null deletes a regular file.
@@ -158,12 +158,6 @@ fn file_path<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
         || parts
             .first()
             .is_some_and(|part| part.eq_ignore_ascii_case(".gitmodules"))
-        || parts
-            .first()
-            .is_some_and(|part| part.eq_ignore_ascii_case(".github"))
-            && parts
-                .get(1)
-                .is_some_and(|part| part.eq_ignore_ascii_case("workflows"))
     {
         return Err(garde::Error::new("unsupported publication path"));
     }

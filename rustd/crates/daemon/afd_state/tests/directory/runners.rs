@@ -58,13 +58,13 @@ async fn test_a_runner_token_resolves_to_a_machine() {
 
 /// Every administrative state but `active` bars the runner plane.
 #[tokio::test]
-async fn test_only_an_active_runner_is_live() {
+async fn test_only_an_active_runner_is_live_and_a_cordon_or_drain_pauses() {
     let fixtures = Fixtures::create().await;
-    for (seed, state) in [
-        (10, "cordoned"),
-        (11, "draining"),
-        (12, "drained"),
-        (13, "revoked"),
+    for (seed, state, expected) in [
+        (10, "cordoned", Liveness::Paused),
+        (11, "draining", Liveness::Paused),
+        (12, "drained", Liveness::Paused),
+        (13, "revoked", Liveness::Revoked),
     ] {
         let digest = digest_of(&format!("agt_r_fixture_{state}"));
         fixtures
@@ -79,12 +79,9 @@ async fn test_only_an_active_runner_is_live() {
         assert!(
             matches!(
                 found,
-                Some(CredentialRecord::Machine {
-                    live: Liveness::Revoked,
-                    ..
-                })
+                Some(CredentialRecord::Machine { live, .. }) if live == expected
             ),
-            "a {state} runner must not be live, got {found:?}"
+            "a {state} runner must be {expected:?}, got {found:?}"
         );
     }
 

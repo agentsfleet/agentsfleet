@@ -28,8 +28,7 @@ async fn configured(
     let installation = installation();
     install(fixture, installation).await;
     let scope = json!({"repositories":["example/linkwarden"],
-        "access":"write","base":"main","publication":"existing_pr",
-        "validation_workflows":[{"path":".github/workflows/test.yml","sha256":af_core::etag::sha256_hex(WORKFLOW.as_bytes())}]});
+        "access":"write","base":"main","publication":"existing_pr"});
     case.held
         .fixtures
         .approve_github(&case.held.fleet, &scope)
@@ -114,5 +113,3 @@ async fn install(fixture: &Decisions<'_>, installation: u32) {
     sqlx::query("UPDATE fleet.durable_tasks SET target=jsonb_set(target,'{installation_id}',to_jsonb($2::bigint)) WHERE fleet_id=$1")
         .bind(&case.held.fleet).bind(i64::from(installation)).execute(&mut *connection).await.expect("fixture target installation");
 }
-
-pub(super) const WORKFLOW: &str = "on: push\npermissions: read-all\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n";

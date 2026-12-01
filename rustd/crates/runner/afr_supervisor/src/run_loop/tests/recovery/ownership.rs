@@ -147,7 +147,6 @@ async fn repository_recovery_without_a_sandbox_has_no_native_read() -> Result<()
         head: "a".repeat(40),
         tree: "b".repeat(40),
         url: "https://github.com/acme/widget/pull/3".to_owned(),
-        workflows: vec![],
     };
     fixture.run.durable_task = fixture.prepared.inputs.current_durable_task.clone();
     let result = fixture
