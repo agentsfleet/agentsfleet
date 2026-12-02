@@ -84,7 +84,7 @@ A person's answer to a question or an access card writes a `continuation` turn, 
 
 The daemon and the runner's supervisor enforce these outside the model:
 
-- A run holds only approved grants for its fleet (connected integrations approved through the workspace connection; secrets and hosts approved by a person), and a stored secret goes only to its own `host` ([access](user_flow.md#access)).
+- A run holds only approved grants for its fleet: workspace connections for integrations, and person approvals for secrets and hosts. A stored secret goes only to its own `host` ([access](user_flow.md#access)).
 - A private fleet's HTTP tools reach only its approved secrets' hosts and, once approved, GitHub. No fleet's network exceeds the runner's assigned posture ([network egress](runner_execution.md#network-egress)).
 - Vault rows are encrypted per row, and a mintable integration stores a handle, never a token ([connectors](connectors.md#connecting-a-provider)).
 - The platform never logs raw secret bytes, echoes a secret into the fleet's context or saves one in `thread.turns`.
