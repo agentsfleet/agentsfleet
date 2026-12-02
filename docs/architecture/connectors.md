@@ -160,7 +160,7 @@ When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the da
 The daemon reads the fleet's approved grant and exchanges an installation token narrowed to its repositories ([credentials](runner_execution.md#credentials)).
 
 A read grant asks for `contents` read, plus `actions`, `checks` and `pull_requests` read where the installation holds them.
-A write grant adds bounded write permissions (and `workflows: write` on durable task publication) while keeping durable task runner tokens read-only.
+A write grant adds `contents`, `pull_requests` and `workflows` write; a task run's runner token is narrowed to read.
 
 The App private key and webhook secret never enter a run, the runner, a sandbox, a log or a response.
 

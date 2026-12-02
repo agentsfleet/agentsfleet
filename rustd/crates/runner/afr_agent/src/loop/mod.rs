@@ -227,49 +227,26 @@ fn saves_summary(run: &AgentRun<'_>) -> bool {
 }
 
 /// The human turn a fresh run may bind a durable task against.
+/// Initial task source for `task_start` when no checkpointed turn state exists.
 ///
-/// Direct human chat and Slack mentions bind against their own turn. A
-/// checkpoint-less `QuestionAnswer` continuation (such as a resumed access
-/// request) carries the asking turn in `history` and binds against
-/// `asked_turn_id`.
+/// The daemon computes `run.task_source` from the root human turn along
+/// `resumes_turn_id` using the exact human-turn eligibility and UTF-8 byte
+/// length (including Slack `human_message`) that `task_start` validates. The
+/// direct-chat fallback covers unit-test `RunPayload` fixtures constructed
+/// without daemon delivery.
 pub(super) fn initial_task_source(
     run: &af_wire::run::RunPayload<'_>,
 ) -> Option<af_wire::run::TaskSource> {
-    let is_human_turn = |event_type: af_wire::turn::TurnKind, actor: &str| {
-        (event_type == af_wire::turn::TurnKind::Chat
-            && actor != "steer:api"
-            && !actor.starts_with("fleet:"))
-            || actor.starts_with("slack:")
-    };
+    if let Some(source) = &run.task_source {
+        return Some(source.clone());
+    }
     let event = &run.event;
-    if is_human_turn(event.event_type, &event.actor) {
-        return Some(af_wire::run::TaskSource {
-            turn_id: event.turn_id.to_string(),
-            bytes: af_wire::turn::message_of(&event.request_json).len(),
-        });
-    }
-    let answer = event.question_answer()?;
-    let asking = run.history.last()?;
-    let kind = asking.event_type.unwrap_or(af_wire::turn::TurnKind::Chat);
-    if !is_human_turn(kind, &asking.actor) {
-        return None;
-    }
-    let bytes = if asking.actor.starts_with("slack:") {
-        serde_json::from_str::<serde_json::Value>(&asking.message)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("human_message")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::len)
-            })
-            .unwrap_or(asking.message.len())
-    } else {
-        asking.message.len()
-    };
-    Some(af_wire::run::TaskSource {
-        turn_id: answer.asked_turn_id.into_owned(),
-        bytes,
+    (event.event_type == af_wire::turn::TurnKind::Chat
+        && event.actor != "steer:api"
+        && !event.actor.starts_with("fleet:"))
+    .then(|| af_wire::run::TaskSource {
+        turn_id: event.turn_id.to_string(),
+        bytes: af_wire::turn::message_of(&event.request_json).len(),
     })
 }
 

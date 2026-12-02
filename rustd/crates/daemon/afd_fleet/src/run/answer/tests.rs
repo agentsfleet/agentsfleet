@@ -94,6 +94,7 @@ fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
             memory: None,
             decision: None,
             task: None,
+            task_source: None,
             expires_at: acquired.held_until,
             unfinished_tasks: Vec::new(),
             resume_from_checkpoint,

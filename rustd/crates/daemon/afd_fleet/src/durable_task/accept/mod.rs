@@ -6,7 +6,7 @@ mod insert;
 mod plan;
 mod prepare;
 mod replay;
-pub(in crate::durable_task) mod source;
+pub(crate) mod source;
 mod write;
 
 use super::{DurableTaskBindings, DurableTaskRun, DurableTasks, PreparedPlan, guard, transaction};

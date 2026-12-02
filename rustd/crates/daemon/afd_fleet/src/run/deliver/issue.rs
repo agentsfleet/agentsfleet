@@ -117,6 +117,18 @@ impl RunService {
             self.window_for(&checked.acquired),
         )
         .await;
+        let task_source = if issued.decision.is_some() && issued.task.is_none() {
+            crate::run::origin::load(
+                self.runs.pool(),
+                &checked.acquired.turn_id,
+                &checked.acquired.fleet_id,
+                &checked.acquired.workspace_id,
+            )
+            .await?
+            .and_then(|origin| origin.task_source())
+        } else {
+            None
+        };
         let metadata = metadata(&issued, checked);
         let body = history::fit_frame(payload(
             &issued.run_id,
@@ -129,6 +141,7 @@ impl RunService {
                 memory,
                 decision: issued.decision,
                 task: issued.task,
+                task_source,
                 turn_resume,
                 finished_calls,
                 expires_at: issued.expires_at,

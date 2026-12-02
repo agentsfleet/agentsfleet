@@ -490,39 +490,39 @@ async fn test_earlier_calls_as_text_are_scrubbed() {
 }
 
 #[test]
-fn test_question_answer_continuation_seeds_task_source_from_human_asking_turn() {
+fn test_initial_task_source_prefers_server_derived_source_over_continuation_event() {
     use std::borrow::Cow;
 
+    use af_wire::run::TaskSource;
     use af_wire::turn::TurnKind;
 
-    let answer_body = json!({
-        "message": "approved",
-        "asked_turn_id": "turn-ask-1",
-    })
-    .to_string();
     let mut run = with_history(&[("fix PR #11 in linkwarden", "")]);
     run.event.event_type = TurnKind::Continuation;
-    run.event.actor = Cow::Borrowed("continuation:turn-ask-1");
-    run.event.request_json = Cow::Owned(answer_body);
-    run.history[0].actor = Cow::Borrowed("steer:user_priya");
-    run.history[0].event_type = Some(TurnKind::Chat);
+    run.event.actor = Cow::Borrowed("continuation:turn-ask-2");
+    run.event.request_json = Cow::Owned(
+        json!({
+            "message": "approved",
+            "asked_turn_id": "turn-ask-2",
+        })
+        .to_string(),
+    );
+    // Without a server-derived task_source, a continuation yields None.
+    assert!(super::initial_task_source(&run).is_none());
 
+    // With server-derived task_source (including chained access continuations
+    // or Slack human_message spans), initial_task_source returns it verbatim.
+    run.task_source = Some(TaskSource {
+        turn_id: "turn-ask-1".to_owned(),
+        bytes: "fix PR #11 in linkwarden".len(),
+    });
     assert_eq!(
         super::initial_task_source(&run).map(|source| (source.turn_id, source.bytes)),
         Some(("turn-ask-1".to_owned(), "fix PR #11 in linkwarden".len()))
     );
 
-    // Slack mention asking turn extracts human_message bytes.
-    run.history[0].actor = Cow::Borrowed("slack:T1:U1");
-    run.history[0].event_type = Some(TurnKind::Webhook);
-    run.history[0].message = Cow::Borrowed(r#"{"human_message":"fix PR #11"}"#);
-    assert_eq!(
-        super::initial_task_source(&run).map(|source| (source.turn_id, source.bytes)),
-        Some(("turn-ask-1".to_owned(), "fix PR #11".len()))
-    );
-
-    // A turn started by another fleet never seeds task_source.
-    run.history[0].actor = Cow::Borrowed("fleet:other-fleet");
-    run.history[0].event_type = Some(TurnKind::Chat);
+    // Direct fleet-started turn never seeds task_source when server sent None.
+    run.task_source = None;
+    run.event.event_type = TurnKind::Chat;
+    run.event.actor = Cow::Borrowed("fleet:other-fleet");
     assert!(super::initial_task_source(&run).is_none());
 }

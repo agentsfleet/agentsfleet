@@ -9341,7 +9341,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v8"
+            "example": "agentsfleet.runner.v9"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -27312,6 +27312,17 @@
             "type": "string",
             "description": "Identifier for this run."
           },
+          "task_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskSource",
+                "description": "Server-resolved originating human turn and UTF-8 byte length that\n`task_start` binds by default when no explicit source turn is named.\nResolved by the daemon across `resumes_turn_id` chains and Slack\n`human_message` payloads; absent when the run may not bind a task."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "turn_resume": {
             "oneOf": [
               {
@@ -28706,6 +28717,26 @@
             "format": "int64",
             "description": "Logical length; empty files require no objects.",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "TaskSource": {
+        "type": "object",
+        "description": "The latest human message and its original byte length, retained for task tools on restore.",
+        "required": [
+          "turn_id",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "description": "An assignment or fold carries this message inside a native frame.",
+            "minimum": 0
+          },
+          "turn_id": {
+            "type": "string",
+            "description": "An ordinary checkpoint binds this to its head or latest incorporated turn."
           }
         },
         "additionalProperties": false

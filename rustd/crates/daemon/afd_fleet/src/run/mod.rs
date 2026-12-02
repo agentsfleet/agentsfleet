@@ -39,6 +39,7 @@ pub mod limits;
 pub mod memory;
 pub mod message;
 pub mod mint;
+mod origin;
 mod placement;
 pub mod pull;
 pub mod refusal;

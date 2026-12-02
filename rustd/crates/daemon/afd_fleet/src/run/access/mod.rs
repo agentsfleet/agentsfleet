@@ -119,19 +119,34 @@ impl RunService {
                 now,
             )
             .await?;
-        let approved_by_connection =
-            if asked.connected && !afd_turns::view::is_fleet_actor(&standing.actor) {
-                self.approve_by_connection(&standing, name, &requested)
-                    .await?
-            } else {
-                false
-            };
+        let approved_by_connection = if asked.connected && !self.is_fleet_origin(&standing).await? {
+            self.approve_by_connection(&standing, name, &requested)
+                .await?
+        } else {
+            false
+        };
         Ok(AccessAsked {
             fleet: standing.fleet_id,
             requested,
             kind: asked.kind,
             approved_by_connection,
         })
+    }
+
+    /// Whether this run's turn — or the turn its `QuestionAnswer` continuation
+    /// chain resumed — was started by another fleet.
+    async fn is_fleet_origin(&self, standing: &Standing) -> Result<bool> {
+        if afd_turns::view::is_fleet_actor(&standing.actor) {
+            return Ok(true);
+        }
+        Ok(crate::run::origin::load(
+            self.runs.pool(),
+            &standing.turn_id,
+            &standing.fleet_id,
+            &standing.workspace_id,
+        )
+        .await?
+        .is_some_and(|origin| origin.is_fleet()))
     }
 
     /// Answers the card a connected integration's request raised, as the

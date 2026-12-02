@@ -84,12 +84,16 @@ async fn report_silent_waiting(fixtures: &Fixtures, live: &Live) -> Committed {
 /// Enables the durable-task capability flag on `runner` so `guard::run` accepts
 /// `task_start` from it.
 async fn enable_durable_tasks(fixtures: &Fixtures, runner: &Uuid7) {
-    sqlx::query("UPDATE runner.runners SET capability_report = $2::jsonb WHERE id = $1")
-        .bind(runner)
-        .bind(json!({ af_wire::durable_task::CAPABILITY: true }).to_string())
-        .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
-        .await
-        .expect("runner durable task capability is set");
+    sqlx::query(
+        "UPDATE runner.runners \
+            SET capability_report = COALESCE(capability_report, '{}'::jsonb) || $2::jsonb \
+          WHERE id = $1",
+    )
+    .bind(runner)
+    .bind(json!({ af_wire::durable_task::CAPABILITY: true }).to_string())
+    .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("runner durable task capability is set");
 }
 
 /// Calls `DurableTasks::interpret` (`task_start`) from `run_id` targeting
@@ -159,8 +163,8 @@ async fn bind_task_from_resumed_run(
 
 // Value: protects=Priya's end-to-end flow: plain request_access(github, write, no base)
 // auto-approves via the workspace's GitHub connection, Waiting raises zero fallback
-// question cards (B1), Run 2 resumes with the write binding, task_start binds against
-// Turn 1 across the QuestionAnswer chain (B3), and widening across repos with differing
+// question cards, Run 2 resumes with the write binding, task_start binds against
+// Turn 1 across the QuestionAnswer chain, and widening across repos with differing
 // bases preserves each repo's own base; fails_when=connection approval is skipped, a
 // phantom question card is inserted, task_start refuses the resumed waiting turn, or
 // widening drops an earlier repository's base; seam=RunService::request_access +
@@ -385,8 +389,10 @@ async fn secrets_and_revoked_grants_still_wait_on_a_person() {
 }
 
 // Value: protects=a turn started by another fleet cannot widen GitHub access
-// automatically; fails_when=a fleet-actor turn auto-approves; seam=request_access
-// with afd_approval::Inbox wired over live Postgres.
+// automatically, including on a resumed QuestionAnswer continuation after a
+// person approves an earlier card; fails_when=either the initial fleet turn or
+// its continuation auto-approves; seam=request_access with afd_approval::Inbox
+// wired over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fleet_actor_turn_still_waits_on_a_person() {
     let fixtures = Fixtures::create().await;
@@ -414,6 +420,328 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
     .await;
     assert!(!fleet_turn.approved_by_connection);
     assert_eq!(rows(&fixtures, &live.ready.fleet).await, (1, 1));
+    let Requested::Raised { gate, .. } = fleet_turn.requested else {
+        unreachable!("expected a pending card for the fleet-started turn");
+    };
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    let _ = report_silent_waiting(&fixtures, &live).await;
+
+    let acquired =
+        crate::seed::select_fleet(&fixtures.runs(), &live.ready.runner, &live.ready.fleet)
+            .await
+            .expect("the person-approved continuation is selectable");
+    let run2 = drive(&fixtures, &live.ready, acquired)
+        .await
+        .expect("Run 2 delivers");
+    let (run2_id, run2_fence) = run_identity(&run2);
+    let resumed_widen = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run2_id,
+        run2_fence,
+        GITHUB,
+        Some(json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})),
+    )
+    .await;
+    assert!(
+        !resumed_widen.approved_by_connection,
+        "resumed continuation of a fleet-started turn must still wait on a person"
+    );
+
+    fixtures.cleanup().await;
+}
+
+/// Extracts `(run_id, fencing_token)` from a delivered `RunPayload` JSON value.
+fn run_identity(run: &Value) -> (Uuid7, u64) {
+    let run_id = Uuid7::parse(
+        run.get("run_id")
+            .and_then(Value::as_str)
+            .expect("delivered run_id"),
+    )
+    .expect("valid run uuid");
+    let fence = run
+        .get("fencing_token")
+        .and_then(Value::as_u64)
+        .expect("delivered fencing_token");
+    (run_id, fence)
+}
+
+/// Commits an explicit `Waiting` or `Succeeded` report for a delivered run.
+async fn report_delivered(
+    fixtures: &Fixtures,
+    ready: &Ready,
+    run_id: &Uuid7,
+    verdict: Verdict<'_>,
+) {
+    let runs = fixtures.runs();
+    let reported = runs
+        .load_for_report(run_id, &ready.runner)
+        .await
+        .expect("the run loads")
+        .expect("the run is the runner's");
+    let pricing = fixtures.pricing(run_id).await;
+    let now = fixtures.metered_since(&ready.fleet).await;
+    let priced = (run_id, &pricing);
+    let mut report =
+        crate::report_commit::report(run_id, &ready.runner, &reported, priced, "", now);
+    report.outcome = Terminal {
+        verdict,
+        ..report.outcome
+    };
+    let committed = runs.commit_report(report).await.expect("report commits");
+    assert!(
+        matches!(committed, Committed::Settled { .. }),
+        "{committed:?}"
+    );
+}
+
+/// Attaches a reviewed decision model to `ready.runner` and funds `ready.tenant`
+/// so delivered runs carry `decision` and server-derived `task_source`.
+async fn attach_decision_model(
+    fixtures: &Fixtures,
+    ready: &Ready,
+) -> afd_admin::test_util::DecisionModelFixture {
+    fixtures
+        .seed_wallet(&ready.tenant, crate::report_seed::DEEP_POOL)
+        .await;
+    let model = afd_admin::test_util::DecisionModelFixture::create(&fixtures.database)
+        .await
+        .expect("reviewed decision model fixture");
+    decision::select(fixtures, &ready.runner, Some(&model.model.id)).await;
+    model
+}
+
+/// Calls `RunService::mint` for `GITHUB` through a recording `Exchanger`,
+/// returning the `Access` level requested from GitHub.
+async fn mint_github_access(
+    fixtures: &Fixtures,
+    runner: &Uuid7,
+    run_id: &Uuid7,
+) -> af_fleet_runtime::config::Access {
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+
+    use af_fleet_runtime::config::Access;
+    use afd_credential::credential::{Ask, Broker, Exchanger, Minted, Outcome};
+    use afd_credential::secrets::connector::{Connector, Registry};
+    use zeroize::Zeroizing;
+
+    #[derive(Debug, Default)]
+    struct Record(Mutex<Option<Access>>);
+
+    impl Exchanger for Record {
+        fn exchange<'a>(
+            &'a self,
+            _connector: &'a dyn Connector,
+            ask: Ask<'a>,
+        ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
+            let access = ask
+                .binding
+                .map(af_fleet_runtime::config::RepositoryBinding::access);
+            *self.0.lock().expect("record lock") = access;
+            Box::pin(std::future::ready(Outcome::Ok(Minted {
+                token: Zeroizing::new("ghs_recorded".to_owned()),
+                expires_at: af_core::clock::after(
+                    af_core::clock::now(),
+                    std::time::Duration::from_secs(300),
+                ),
+                rotated_refresh_token: None,
+            })))
+        }
+    }
+
+    let recorder = Arc::new(Record::default());
+    let plane = afd_fleet::run::RunService {
+        durable_task_reports: None,
+        broker: Arc::new(Broker::new(
+            Arc::new(Registry::default()),
+            Arc::clone(&recorder) as Arc<dyn Exchanger>,
+        )),
+        ..fixtures.plane()
+    };
+    plane
+        .mint(
+            runner,
+            &crate::requests::mint(run_id.as_str(), GITHUB),
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("GitHub credential mint succeeds");
+    let access = *recorder.0.lock().expect("record lock");
+    access.expect("GitHub mint received a repository binding")
+}
+
+// Value: protects=repeated access requests without a checkpoint deliver the
+// originating human turn in history and as server-derived RunPayload.task_source
+// so task_start binds Turn 1 across any chain length; fails_when=resumes_turn_id
+// stops at an intermediate continuation turn; seam=RunService::request_access +
+// delivery + DurableTasks::interpret over live Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn chained_access_continuations_preserve_originating_human_turn_for_task_start() {
+    crate::support::install_subscriber();
+    let fixtures = Fixtures::create().await;
+    let live = Live::with_request(&fixtures, &json!({"message": PRIYA_MESSAGE}).to_string()).await;
+    sqlx::query("UPDATE thread.turns SET actor = 'steer:user_priya' WHERE id = $1")
+        .bind(&live.ready.turn_id)
+        .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+        .await
+        .expect("Turn 1 actor set to Priya");
+    fixtures.connect_github(&live.workspace).await;
+    enable_durable_tasks(&fixtures, &live.ready.runner).await;
+    let model = attach_decision_model(&fixtures, &live.ready).await;
+
+    let (run1_id, fence1) = run_identity(&live.payload);
+    let first = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run1_id,
+        fence1,
+        GITHUB,
+        Some(json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})),
+    )
+    .await;
+    assert!(first.approved_by_connection);
+    let _ = report_silent_waiting(&fixtures, &live).await;
+
+    let acquired2 =
+        crate::seed::select_fleet(&fixtures.runs(), &live.ready.runner, &live.ready.fleet)
+            .await
+            .expect("Run 2 selectable");
+    let run2 = drive(&fixtures, &live.ready, acquired2)
+        .await
+        .expect("Run 2 delivered");
+    let (run2_id, fence2) = run_identity(&run2);
+
+    let second = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run2_id.clone(),
+        fence2,
+        GITHUB,
+        Some(json!({"repositories": ["agentsfleet/docs"], "access": "write"})),
+    )
+    .await;
+    assert!(second.approved_by_connection);
+    report_delivered(&fixtures, &live.ready, &run2_id, Verdict::Waiting).await;
+
+    let acquired3 =
+        crate::seed::select_fleet(&fixtures.runs(), &live.ready.runner, &live.ready.fleet)
+            .await
+            .expect("Run 3 selectable");
+    let run3 = drive(&fixtures, &live.ready, acquired3)
+        .await
+        .expect("Run 3 delivered");
+    let origin = run3
+        .get("history")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .expect("Run 3 carries originating turn in history");
+    assert_eq!(origin.get("actor"), Some(&json!("steer:user_priya")));
+    assert_eq!(origin.get("message"), Some(&json!(PRIYA_MESSAGE)));
+    assert_eq!(
+        run3.get("task_source"),
+        Some(&json!({
+            "turn_id": live.ready.turn_id.as_str(),
+            "bytes": PRIYA_MESSAGE.len(),
+        }))
+    );
+
+    let (run3_id, fence3) = run_identity(&run3);
+    bind_task_from_resumed_run(
+        &fixtures,
+        &live.ready.runner,
+        &run3_id,
+        fence3,
+        &live.ready.turn_id,
+    )
+    .await;
+
+    decision::select(&fixtures, &live.ready.runner, None).await;
+    model.finish().await.expect("decision model cleaned up");
+    fixtures.cleanup().await;
+}
+
+// Value: protects=on one GitHub write grant, an ordinary run gets draft-PR
+// write egress rules and mints a write token, while a durable task run on the
+// same grant gets no write egress rules and mints a read-only runner token;
+// fails_when=deliver and mint disagree on durable-task narrowing;
+// seam=delivery + RunService::mint + DurableTasks::interpret over live Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn write_grant_mints_read_only_token_and_read_rules_on_durable_task_run() {
+    use af_fleet_runtime::config::Access;
+
+    let fixtures = Fixtures::create().await;
+    let live = Live::with_request(&fixtures, &json!({"message": PRIYA_MESSAGE}).to_string()).await;
+    sqlx::query("UPDATE thread.turns SET actor = 'steer:user_priya' WHERE id = $1")
+        .bind(&live.ready.turn_id)
+        .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+        .await
+        .expect("Turn 1 actor set to Priya");
+    fixtures.connect_github(&live.workspace).await;
+    enable_durable_tasks(&fixtures, &live.ready.runner).await;
+
+    let (run1_id, fence1) = run_identity(&live.payload);
+    let first = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run1_id,
+        fence1,
+        GITHUB,
+        Some(json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})),
+    )
+    .await;
+    assert!(first.approved_by_connection);
+    let _ = report_silent_waiting(&fixtures, &live).await;
+
+    let acquired2 =
+        crate::seed::select_fleet(&fixtures.runs(), &live.ready.runner, &live.ready.fleet)
+            .await
+            .expect("ordinary Run 2 selectable");
+    let ordinary_turn = acquired2.turn_id.clone();
+    let run2 = drive(&fixtures, &live.ready, acquired2)
+        .await
+        .expect("ordinary Run 2 delivered");
+    let ordinary_branch = afd_gate::policy::repair::branch_for(ordinary_turn.as_str());
+    assert!(
+        run2.to_string().contains(&ordinary_branch),
+        "ordinary write-bound run must carry its draft-PR write rules ({ordinary_branch})"
+    );
+    let (run2_id, fence2) = run_identity(&run2);
+    assert_eq!(
+        mint_github_access(&fixtures, &live.ready.runner, &run2_id).await,
+        Access::Write,
+        "ordinary run on a write grant mints a write token"
+    );
+
+    bind_task_from_resumed_run(
+        &fixtures,
+        &live.ready.runner,
+        &run2_id,
+        fence2,
+        &live.ready.turn_id,
+    )
+    .await;
+    report_delivered(&fixtures, &live.ready, &run2_id, Verdict::Succeeded).await;
+
+    let acquired3 =
+        crate::seed::select_fleet(&fixtures.runs(), &live.ready.runner, &live.ready.fleet)
+            .await
+            .expect("durable task Run 3 selectable");
+    let task_turn = acquired3.turn_id.clone();
+    let run3 = drive(&fixtures, &live.ready, acquired3)
+        .await
+        .expect("durable task Run 3 delivered");
+    let task_branch = afd_gate::policy::repair::branch_for(task_turn.as_str());
+    assert!(
+        !run3.to_string().contains(&task_branch),
+        "durable task run must not carry draft-PR write rules ({task_branch})"
+    );
+    let (run3_id, _fence3) = run_identity(&run3);
+    assert_eq!(
+        mint_github_access(&fixtures, &live.ready.runner, &run3_id).await,
+        Access::Read,
+        "durable task run on a write grant narrows runner mint to read-only"
+    );
 
     fixtures.cleanup().await;
 }
