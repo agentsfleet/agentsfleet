@@ -104,7 +104,8 @@ async fn a_second_request_while_pending_raises_no_second_card() {
         second,
         Requested::Pending {
             grant: held.id,
-            gate: Some(card.gate)
+            gate: Some(card.gate),
+            retry_action: None,
         }
     );
     assert_eq!(card.turn, Some(first_turn), "the open card keeps its turn");
@@ -132,7 +133,8 @@ async fn a_covered_request_writes_nothing() {
         assert_eq!(
             outcome,
             Requested::Covered {
-                grant: approved.id.clone()
+                grant: approved.id.clone(),
+                approved_on_turn: None,
             },
             "{name}"
         );

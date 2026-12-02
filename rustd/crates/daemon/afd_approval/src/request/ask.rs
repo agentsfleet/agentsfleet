@@ -2,7 +2,7 @@
 
 use super::{
     CONTEXT_REQUEST, GRANT_DECISION_WINDOW, KIND_INTEGRATION_GRANT, REASON_ASKED_BY_THE_FLEET,
-    Requested, Wanted,
+    Requested, TurnApproval, Wanted,
 };
 use crate::{Result, error, grant::IntegrationGrants, grant_sql};
 use af_core::id::Uuid7;
@@ -19,6 +19,9 @@ pub(super) struct RequestRow {
     pub(super) raised: Option<Uuid7>,
     pub(super) action: Option<Uuid7>,
     pub(super) open: Option<Uuid7>,
+    pub(super) open_action: Option<Uuid7>,
+    pub(super) resolved_gate: Option<Uuid7>,
+    pub(super) resolved_action: Option<Uuid7>,
     pub(super) reopened_revoked: bool,
 }
 
@@ -40,9 +43,20 @@ impl RequestRow {
             (None, _, Some(gate)) => Requested::Pending {
                 grant,
                 gate: Some(gate),
+                retry_action: self.open_action,
             },
-            (None, _, None) if self.asked => Requested::Pending { grant, gate: None },
-            _ => Requested::Covered { grant },
+            (None, _, None) if self.asked => Requested::Pending {
+                grant,
+                gate: None,
+                retry_action: None,
+            },
+            _ => Requested::Covered {
+                grant,
+                approved_on_turn: self
+                    .resolved_gate
+                    .zip(self.resolved_action)
+                    .map(|(gate, action)| TurnApproval { gate, action }),
+            },
         }
     }
 }
@@ -90,6 +104,8 @@ impl IntegrationGrants {
             .bind(radius)
             .bind(GRANT_DECISION_WINDOW)
             .bind(afd_api_wire::approval::status::PENDING)
+            .bind(wanted.connection_consent)
+            .bind(afd_api_wire::approval::status::APPROVED)
             .fetch_one(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_REQUEST))?;

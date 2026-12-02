@@ -13,7 +13,7 @@ use af_core::id::Uuid7;
 use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::access_verb::AccessRequest;
 use afd_api_wire::grant::grant_type;
-use afd_approval::{Decision, GrantKind, Requested, Wanted};
+use afd_approval::{GrantKind, Requested, Wanted};
 use afd_credential::secrets::connector;
 use afd_gate::policy::approved::Approved;
 use jiff::Timestamp;
@@ -104,6 +104,9 @@ impl RunService {
             ),
             _ => return Err(rejected("provide one credential name or one host")),
         };
+        let connection_consent = asked.connected
+            && self.runs.approvals().is_some()
+            && !self.is_fleet_origin(&standing).await?;
         let requested = self
             .grants
             .request(
@@ -115,11 +118,12 @@ impl RunService {
                     scope: asked.scope.as_deref(),
                     redirect: request.evidence.as_ref(),
                     turn: &standing.turn_id,
+                    connection_consent,
                 },
                 now,
             )
             .await?;
-        let approved_by_connection = if asked.connected && !self.is_fleet_origin(&standing).await? {
+        let approved_by_connection = if connection_consent {
             self.approve_by_connection(&standing, name, &requested)
                 .await?
         } else {
@@ -151,42 +155,39 @@ impl RunService {
 
     /// Answers the card a connected integration's request raised, as the
     /// workspace's connection: the person consented when they connected it,
-    /// so asking them again adds nothing. The answer goes through the same
-    /// call a person's Approve makes, so the run that asked ends waiting and
-    /// resumes with the access. A turn another fleet started leaves its card
-    /// to a person, and so does a grant a person previously revoked or a
-    /// deployment that wired no approval queue.
+    /// so asking them again adds nothing. The answer goes through
+    /// `Inbox::resolve_by_connection`, which re-checks under lock that no
+    /// person revoked the grant in the meantime and repairs any missing
+    /// continuation turn on a retry after a transient failure.
     async fn approve_by_connection(
         &self,
         standing: &Standing,
         name: &str,
         requested: &Requested,
     ) -> Result<bool> {
-        // Only a card this request raised on a grant no person revoked: an older
-        // open card holds the scope of whoever asked then, and a person's
-        // revocation outranks the connection's approval.
-        let (
-            Some(approvals),
+        let Some(approvals) = self.runs.approvals() else {
+            return Ok(false);
+        };
+        let action = match requested {
             Requested::Raised {
                 action,
                 reopened_revoked: false,
                 ..
-            },
-        ) = (self.runs.approvals(), requested)
-        else {
-            return Ok(false);
+            } => action,
+            Requested::Pending {
+                retry_action: Some(action),
+                ..
+            } => action,
+            Requested::Covered {
+                approved_on_turn: Some(approval),
+                ..
+            } => &approval.action,
+            _ => return Ok(false),
         };
         let by = format!("connection:{name}");
-        let resolution = approvals
-            .resolve(
-                action.as_str(),
-                Decision::Approved,
-                &by,
-                "",
-                Some(standing.fleet_id.as_str()),
-            )
+        let resolved = approvals
+            .resolve_by_connection(action.as_str(), &by, standing.fleet_id.as_str())
             .await?;
-        let resolved = matches!(resolution, afd_approval::Resolution::Resolved(_));
         let (event, fleet_id) = (&"access_approved_by_connection", standing.fleet_id.as_str());
         tracing::info!(event, fleet_id, connection = name, resolved);
         Ok(resolved)

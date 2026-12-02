@@ -107,6 +107,7 @@ async fn a_card_insert_failure_rolls_back_the_new_grant() {
                 scope: None,
                 redirect: None,
                 turn: &turn,
+                connection_consent: false,
             },
             NOW,
         )

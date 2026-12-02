@@ -138,6 +138,9 @@ pub struct Wanted<'a> {
     pub redirect: Option<&'a af_wire::access_verb::RedirectEvidence>,
     /// The turn whose run asked: the card carries it, and its answer resumes it.
     pub turn: &'a Uuid7,
+    /// Whether the caller may resolve this card automatically through the
+    /// workspace's connection (human-origin turn on a connected integration).
+    pub connection_consent: bool,
 }
 
 impl Wanted<'_> {
@@ -163,6 +166,16 @@ impl Wanted<'_> {
     }
 }
 
+/// A connection-approved card already settled on the asking turn, returned on
+/// retry so the caller can repair any missing continuation turn via `Inbox`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnApproval {
+    /// The resolved approval card.
+    pub gate: Uuid7,
+    /// The card's action id, passed to `Inbox::resolve_by_connection`.
+    pub action: Uuid7,
+}
+
 /// What a request did, and therefore what the run does next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Requested {
@@ -184,11 +197,17 @@ pub enum Requested {
         /// The open card, or `None` when a concurrent request raised it after
         /// this one looked.
         gate: Option<Uuid7>,
+        /// The open card's action id when it was raised by this same turn for
+        /// this same scope under connection consent and can be retried.
+        retry_action: Option<Uuid7>,
     },
     /// The approved grant already holds what was asked; the run continues.
     Covered {
         /// The fleet's grant for the name.
         grant: Uuid7,
+        /// Present when this same turn already connection-approved the card for
+        /// this scope, allowing a retry to repair a lost continuation turn.
+        approved_on_turn: Option<TurnApproval>,
     },
 }
 
@@ -197,9 +216,9 @@ impl Requested {
     #[must_use]
     pub const fn grant(&self) -> &Uuid7 {
         match self {
-            Self::Raised { grant, .. } | Self::Pending { grant, .. } | Self::Covered { grant } => {
-                grant
-            }
+            Self::Raised { grant, .. }
+            | Self::Pending { grant, .. }
+            | Self::Covered { grant, .. } => grant,
         }
     }
 

@@ -111,6 +111,17 @@ fn answered(
         Requested::Raised { gate, .. } if approved_by_connection => {
             (StatusCode::CREATED, AccessOutcome::Approved, Some(gate))
         }
+        Requested::Pending {
+            gate: Some(gate), ..
+        } if approved_by_connection => (StatusCode::CREATED, AccessOutcome::Approved, Some(gate)),
+        Requested::Covered {
+            approved_on_turn: Some(approval),
+            ..
+        } if approved_by_connection => (
+            StatusCode::CREATED,
+            AccessOutcome::Approved,
+            Some(&approval.gate),
+        ),
         Requested::Raised { gate, .. } => (StatusCode::CREATED, AccessOutcome::Raised, Some(gate)),
         Requested::Pending { gate, .. } => (StatusCode::OK, AccessOutcome::Pending, gate.as_ref()),
         Requested::Covered { .. } => (StatusCode::OK, AccessOutcome::Covered, None),
@@ -129,7 +140,7 @@ fn answered(
 mod tests {
     use af_core::id::Uuid7;
     use af_wire::access_verb::AccessOutcome;
-    use afd_approval::Requested;
+    use afd_approval::{Requested, TurnApproval};
     use http::StatusCode;
 
     use super::answered;
@@ -143,7 +154,7 @@ mod tests {
         let raised = Requested::Raised {
             grant: grant.clone(),
             gate: gate.clone(),
-            action,
+            action: action.clone(),
             reopened_revoked: false,
         };
 
@@ -158,18 +169,42 @@ mod tests {
         assert_eq!(body.state, AccessOutcome::Approved);
         assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
 
-        let (status, body) = answered(
-            &Requested::Pending {
-                grant: grant.clone(),
-                gate: Some(gate.clone()),
-            },
-            false,
-        );
+        let pending = Requested::Pending {
+            grant: grant.clone(),
+            gate: Some(gate.clone()),
+            retry_action: Some(action.clone()),
+        };
+        let (status, body) = answered(&pending, false);
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.state, AccessOutcome::Pending);
         assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
 
-        let (status, body) = answered(&Requested::Covered { grant }, false);
+        let (status, body) = answered(&pending, true);
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(body.state, AccessOutcome::Approved);
+        assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
+
+        let (status, body) = answered(
+            &Requested::Covered {
+                grant: grant.clone(),
+                approved_on_turn: Some(TurnApproval {
+                    gate: gate.clone(),
+                    action,
+                }),
+            },
+            true,
+        );
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(body.state, AccessOutcome::Approved);
+        assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
+
+        let (status, body) = answered(
+            &Requested::Covered {
+                grant,
+                approved_on_turn: None,
+            },
+            false,
+        );
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.state, AccessOutcome::Covered);
         assert_eq!(body.gate_id, None);

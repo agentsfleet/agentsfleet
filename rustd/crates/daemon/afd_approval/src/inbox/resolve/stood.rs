@@ -6,12 +6,97 @@
 //! answer turn once, and a retry lands it when the first call lost it.
 
 use af_core::id::Uuid7;
+use afd_api_wire::approval::status;
 
-use super::super::{Inbox, Resolved};
-use super::{ANSWER_PRODUCER, Continues};
-use crate::Result;
+use super::super::row::{StoredLoss, StoredWin};
+use super::super::{Inbox, Resolution, Resolved};
+use super::{
+    ANSWER_PRODUCER, CONTEXT_RESOLVE, Continues, GRANT_APPROVED, GRANT_REVOKED,
+    KIND_INTEGRATION_GRANT,
+};
+use crate::decision::Decision;
+use crate::{Result, error, sql};
 
 impl Inbox {
+    /// Resolves a connection-consented integration gate as approved, refusing
+    /// under lock if a person has revoked the underlying grant in the meantime,
+    /// and repairing any missing continuation turn on a retry after approval.
+    ///
+    /// Returns `true` when the gate is approved (either newly resolved or
+    /// previously approved and now settled with its continuation turn), and
+    /// `false` when the gate was left unanswered (grant revoked or fleet
+    /// archived), denied, or missing.
+    ///
+    /// # Errors
+    /// Reports a datastore or queue failure while resolving or continuing.
+    pub async fn resolve_by_connection(&self, action: &str, by: &str, fleet: &str) -> Result<bool> {
+        let resolution = self
+            .resolve_inner(action, Decision::Approved, by, "", Some(fleet), true)
+            .await?;
+        Ok(match resolution {
+            Resolution::Resolved(_) => true,
+            Resolution::AlreadyResolved(resolved) => resolved.status == status::APPROVED,
+            Resolution::FleetArchived | Resolution::NotFound => false,
+        })
+    }
+
+    pub(super) async fn resolve_inner(
+        &self,
+        action: &str,
+        outcome: Decision,
+        by: &str,
+        detail: &str,
+        fleet: Option<&str>,
+        forbid_revoked: bool,
+    ) -> Result<Resolution> {
+        let Ok(action) = Uuid7::parse(action) else {
+            return Ok(Resolution::NotFound);
+        };
+        let Ok(scope) = fleet.map(Uuid7::parse).transpose() else {
+            return Ok(Resolution::NotFound);
+        };
+        let (action, scope) = (&action, scope.as_ref());
+        let mut connection = self.database.acquire().await?;
+
+        let won = sqlx::query_as::<_, StoredWin>(sql::RESOLVE_GATE)
+            .bind(outcome.as_str())
+            .bind(detail)
+            .bind(by)
+            .bind(action)
+            .bind(scope)
+            .bind(status::APPROVED)
+            .bind(GRANT_APPROVED)
+            .bind(GRANT_REVOKED)
+            .bind(KIND_INTEGRATION_GRANT)
+            .bind(afd_state::FleetStatus::Archived.as_str())
+            .bind(afd_api_wire::grant::grant_type::HOST)
+            .bind(forbid_revoked)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(error::query(CONTEXT_RESOLVE))?;
+
+        if let Some(row) = won {
+            drop(connection);
+            let resolved = self.won(row).await?;
+            return Ok(Resolution::Resolved(resolved));
+        }
+
+        let existing = sqlx::query_as::<_, StoredLoss>(sql::SELECT_GATE_BY_ACTION)
+            .bind(action)
+            .bind(scope)
+            .bind(afd_api_wire::grant::grant_type::HOST)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(error::query(CONTEXT_RESOLVE))?;
+
+        drop(connection);
+        Ok(match existing {
+            Some(row) if row.unanswered => Resolution::FleetArchived,
+            Some(row) => Resolution::AlreadyResolved(self.stood(row.resolution.into()).await?),
+            None => Resolution::NotFound,
+        })
+    }
+
     /// What a gate answered before this call still owes, settled now.
     ///
     /// A retry is the one caller left to notice the first answer's turn

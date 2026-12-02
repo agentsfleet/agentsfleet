@@ -32,6 +32,9 @@ fn asked(
         raised: raised.map(id).transpose()?,
         action: raised.map(|_| id(ACTION)).transpose()?,
         open: open.map(id).transpose()?,
+        open_action: None,
+        resolved_gate: None,
+        resolved_action: None,
         reopened_revoked: false,
     })
 }
@@ -53,6 +56,7 @@ fn an_open_card_stands_and_none_is_raised_beside_it() -> Outcome {
     let expected = Requested::Pending {
         grant: id(GRANT)?,
         gate: Some(id(OPEN)?),
+        retry_action: None,
     };
     assert_eq!(asked(true, None, Some(OPEN))?.outcome(), expected);
     assert_eq!(asked(false, None, Some(OPEN))?.outcome(), expected);
@@ -68,7 +72,8 @@ fn an_ask_that_raised_nothing_waits_rather_than_continuing() -> Outcome {
         outcome,
         Requested::Pending {
             grant: id(GRANT)?,
-            gate: None
+            gate: None,
+            retry_action: None,
         }
     );
     assert_eq!(outcome.gate(), None);
@@ -78,7 +83,13 @@ fn an_ask_that_raised_nothing_waits_rather_than_continuing() -> Outcome {
 #[test]
 fn a_request_that_asked_nothing_is_covered() -> Outcome {
     let outcome = asked(false, None, None)?.outcome();
-    assert_eq!(outcome, Requested::Covered { grant: id(GRANT)? });
+    assert_eq!(
+        outcome,
+        Requested::Covered {
+            grant: id(GRANT)?,
+            approved_on_turn: None,
+        }
+    );
     assert_eq!(outcome.grant(), &id(GRANT)?);
     assert_eq!(outcome.gate(), None);
     Ok(())
@@ -95,6 +106,7 @@ fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> O
             scope: Some(scope),
             redirect: None,
             turn: &turn,
+            connection_consent: false,
         }
         .evidence(),
     )?;
@@ -119,6 +131,7 @@ fn a_secret_request_carries_no_scope() -> Outcome {
             scope: None,
             redirect: None,
             turn: &turn,
+            connection_consent: false,
         }
         .evidence(),
     )?;

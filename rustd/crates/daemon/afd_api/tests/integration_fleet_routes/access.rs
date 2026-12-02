@@ -39,6 +39,7 @@ async fn asked(f: &Fixture, router: &Router, bearer: &str) -> (Uuid7, Uuid7, Uui
                 scope: None,
                 redirect: None,
                 turn: &turn,
+                connection_consent: false,
             },
             af_core::clock::now(),
         )

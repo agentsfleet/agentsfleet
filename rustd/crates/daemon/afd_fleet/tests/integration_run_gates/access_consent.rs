@@ -745,3 +745,257 @@ async fn write_grant_mints_read_only_token_and_read_rules_on_durable_task_run() 
 
     fixtures.cleanup().await;
 }
+
+// Value: protects=a person revoking a grant after grants.request commits and
+// before connection consent resolves cannot be overwritten under lock;
+// fails_when=resolve_by_connection approves a grant whose status became revoked;
+// seam=IntegrationGrants::request -> revoke -> Inbox::resolve_by_connection over Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_consent_cannot_overwrite_a_person_revocation_under_lock() {
+    use afd_approval::{GrantKind, IntegrationGrants, Revocation, Wanted};
+
+    let fixtures = Fixtures::create().await;
+    let live = Live::with_request(&fixtures, &json!({"message": PRIYA_MESSAGE}).to_string()).await;
+    fixtures.connect_github(&live.workspace).await;
+
+    let grants = IntegrationGrants::new(fixtures.database.clone(), Entropy::new());
+    let scope = r#"{"repositories":["agentsfleet/linkwarden"],"access":"write"}"#;
+    let raised = grants
+        .request(
+            &live.workspace,
+            &live.ready.fleet,
+            Wanted {
+                name: GITHUB,
+                kind: GrantKind::Integration,
+                scope: Some(scope),
+                redirect: None,
+                turn: &live.ready.turn_id,
+                connection_consent: true,
+            },
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("grant card raises");
+    let Requested::Raised {
+        grant,
+        action,
+        reopened_revoked: false,
+        ..
+    } = raised
+    else {
+        unreachable!("expected fresh Raised card, got {raised:?}");
+    };
+
+    let revoked = grants
+        .revoke(&live.workspace, &live.ready.fleet, &grant)
+        .await
+        .expect("person revoke succeeds");
+    assert_eq!(revoked, Revocation::Revoked);
+
+    let turns = Turns::new(
+        fixtures.database.clone(),
+        fixtures.bus().clone(),
+        Entropy::new(),
+    );
+    let approvals =
+        afd_approval::Inbox::new(fixtures.database.clone(), fixtures.bus().clone(), turns);
+    let approved = approvals
+        .resolve_by_connection(
+            action.as_str(),
+            "connection:github",
+            live.ready.fleet.as_str(),
+        )
+        .await
+        .expect("resolve_by_connection completes");
+    assert!(
+        !approved,
+        "connection consent must refuse when a person revoked the grant before lock"
+    );
+
+    let grant_status: String =
+        sqlx::query_scalar("SELECT status FROM connector.integration_grants WHERE id = $1")
+            .bind(&grant)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+            .await
+            .expect("grant status loads");
+    assert_eq!(grant_status, "revoked", "revoked grant must remain revoked");
+    let gate_status: String =
+        sqlx::query_scalar("SELECT status FROM fleet.approval_gates WHERE action_id = $1")
+            .bind(&action)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+            .await
+            .expect("gate status loads");
+    assert_eq!(
+        gate_status, "pending",
+        "gate stays unanswered for a person rather than flipping to approved"
+    );
+
+    fixtures.cleanup().await;
+}
+
+// Value: protects=retrying request_access on the same turn finishes connection
+// consent after either a pre-resolve failure (Pending card) or a post-resolve
+// continuation failure (Covered-this-turn repair); fails_when=a transient error
+// leaves connection consent stuck waiting on a person or missing its answer turn;
+// seam=RunService::request_access -> Inbox::resolve_by_connection over Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_consent_recovers_after_pre_resolve_and_post_resolve_failures() {
+    use afd_approval::{GrantKind, IntegrationGrants, Wanted};
+
+    let fixtures = Fixtures::create().await;
+    let live = Live::with_request(&fixtures, &json!({"message": PRIYA_MESSAGE}).to_string()).await;
+    fixtures.connect_github(&live.workspace).await;
+    let (run1_id, fence1) = run_identity(&live.payload);
+    let scope_value = json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"});
+    let binding = af_fleet_runtime::config::RepositoryBinding::parse(&scope_value.to_string())
+        .expect("valid scope");
+    let recorded_scope = serde_json::to_string(&binding.recorded()).expect("recorded scope json");
+
+    // Failure 2a: grants.request committed the connection-eligible card, then
+    // resolve failed before committing. Retrying request_access must finish it.
+    let grants = IntegrationGrants::new(fixtures.database.clone(), Entropy::new());
+    let raised = grants
+        .request(
+            &live.workspace,
+            &live.ready.fleet,
+            Wanted {
+                name: GITHUB,
+                kind: GrantKind::Integration,
+                scope: Some(&recorded_scope),
+                redirect: None,
+                turn: &live.ready.turn_id,
+                connection_consent: true,
+            },
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("initial card raises");
+    assert!(matches!(raised, Requested::Raised { .. }));
+
+    let retried_pending = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run1_id.clone(),
+        fence1,
+        GITHUB,
+        Some(scope_value.clone()),
+    )
+    .await;
+    assert!(
+        retried_pending.approved_by_connection,
+        "retrying after a pre-resolve failure finishes connection consent"
+    );
+    assert!(
+        matches!(
+            retried_pending.requested,
+            Requested::Pending {
+                retry_action: Some(_),
+                ..
+            }
+        ),
+        "expected Pending with retry_action, got {:?}",
+        retried_pending.requested
+    );
+
+    let before_repair: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM thread.turns WHERE resumes_turn_id = $1")
+            .bind(&live.ready.turn_id)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+            .await
+            .expect("continuation count loads");
+    assert_eq!(before_repair, 1, "first consent landed one answer turn");
+
+    // Failure 2b: RESOLVE_GATE commits approval on a widened scope, then
+    // writing the answer turn fails (zero deployment backlog). Retrying
+    // request_access must repair the missing answer turn and return approved.
+    let wider_value = json!({
+        "repositories": ["agentsfleet/linkwarden", "agentsfleet/docs"],
+        "access": "write"
+    });
+    let wider_binding =
+        af_fleet_runtime::config::RepositoryBinding::parse(&wider_value.to_string())
+            .expect("valid wider scope");
+    let wider_recorded =
+        serde_json::to_string(&wider_binding.recorded()).expect("wider scope json");
+    let raised_wider = grants
+        .request(
+            &live.workspace,
+            &live.ready.fleet,
+            Wanted {
+                name: GITHUB,
+                kind: GrantKind::Integration,
+                scope: Some(&wider_recorded),
+                redirect: None,
+                turn: &live.ready.turn_id,
+                connection_consent: true,
+            },
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("widened card raises");
+    let Requested::Raised {
+        action: wider_action,
+        ..
+    } = raised_wider
+    else {
+        unreachable!("expected Raised widened card, got {raised_wider:?}");
+    };
+    let refusing_turns = Turns::new(
+        fixtures.database.clone(),
+        fixtures.bus().clone(),
+        Entropy::new(),
+    )
+    .with_budgets(afd_turns::Budgets {
+        deployment_backlog: 0,
+    });
+    let refusing = afd_approval::Inbox::new(
+        fixtures.database.clone(),
+        fixtures.bus().clone(),
+        refusing_turns,
+    );
+    assert!(
+        refusing
+            .resolve_by_connection(
+                wider_action.as_str(),
+                "connection:github",
+                live.ready.fleet.as_str(),
+            )
+            .await
+            .is_err(),
+        "zero-backlog ledger refuses continuation after RESOLVE_GATE commits"
+    );
+
+    let retried_covered = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run1_id,
+        fence1,
+        GITHUB,
+        Some(wider_value),
+    )
+    .await;
+    assert!(
+        retried_covered.approved_by_connection,
+        "retrying after a lost answer turn repairs it and returns approved"
+    );
+    assert!(
+        matches!(
+            retried_covered.requested,
+            Requested::Covered {
+                approved_on_turn: Some(_),
+                ..
+            }
+        ),
+        "expected Covered with approved_on_turn, got {:?}",
+        retried_covered.requested
+    );
+    let repaired: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM thread.turns WHERE resumes_turn_id = $1")
+            .bind(&live.ready.turn_id)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+            .await
+            .expect("continuation count loads");
+    assert_eq!(repaired, 2, "repaired answer turn must land once");
+
+    fixtures.cleanup().await;
+}
