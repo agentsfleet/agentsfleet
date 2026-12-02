@@ -345,6 +345,10 @@ fn chained_continuation_trusted_task_source_captures_and_restores() -> crate::Re
         turn_id: id(11).0,
         bytes: 99,
     });
-    assert!(TurnSnapshot::capture(&run, TurnWorkspace::ApiOnly, None, wrong).is_err());
+    assert!(
+        TurnSnapshot::capture(&run, TurnWorkspace::ApiOnly, None, wrong).is_err_and(|failure| {
+            failure.code() == af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
+        })
+    );
     Ok(())
 }
