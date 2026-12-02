@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { scheduleStateText } from "@/lib/api/schedule-status";
+import { SAVE_ACTIVITY, SaveRefusal, SaveResumed, SAVING_AGAIN, saveWarning } from "./save-activity";
 
 export const FLEET_ACTIVITY = {type: "activity", status: "recorded"} as const;
 export const ACTIVITY_KIND = {
@@ -19,6 +20,8 @@ const ActivitySchema = z.discriminatedUnion("kind", [
   ScheduleSnapshot.extend({kind: z.literal(ACTIVITY_KIND.scheduleSyncFailed), last_error: z.string()}),
   ScheduleSnapshot.extend({kind: z.literal(ACTIVITY_KIND.scheduleRemoved)}),
   ScheduleSnapshot.extend({kind: z.literal(ACTIVITY_KIND.scheduleExpired)}),
+  SaveRefusal,
+  SaveResumed,
 ]);
 export type FleetActivity = z.infer<typeof ActivitySchema>;
 const SCHEDULE_CHANGE_TEXT: Record<z.infer<typeof ScheduleChange>, string> = {
@@ -49,6 +52,8 @@ export function fleetActivityLabel(activity: FleetActivity | null): string {
       return `${scheduleLabel(activity, "could not sync")}. ${activity.last_error} Will retry on the next sync.`;
     case ACTIVITY_KIND.scheduleRemoved: return scheduleLabel(activity, "removed");
     case ACTIVITY_KIND.scheduleExpired: return scheduleLabel(activity, "expired without firing");
+    case SAVE_ACTIVITY.refused: return saveWarning(activity);
+    case SAVE_ACTIVITY.resumed: return SAVING_AGAIN;
   }
 }
 

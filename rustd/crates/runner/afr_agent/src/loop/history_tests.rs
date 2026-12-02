@@ -7,7 +7,7 @@
 use af_wire::run::{EarlierCall, RunPayload, Turn};
 use af_wire::tool_detail::ItemStatus;
 use af_wire::turn::{TurnKind, message_of};
-use afr_tools::catalog::{TASK_INPUT, TASK_START, UPDATE_PLAN};
+use afr_tools::catalog::{SCREENSHOT, TASK_INPUT, TASK_START, UPDATE_PLAN};
 use guffbolt::agents::{SPAWN_AGENT, WAIT_AGENT};
 use guffbolt::{Message, Replay};
 use serde_json::json;
@@ -350,6 +350,33 @@ async fn first_request_with_a_tool(run: &RunPayload<'_>) -> crate::fixture::Sent
     let engine = engine(vec![Canned::boxed(&UPDATE_PLAN, "planned")], &script);
     drive(&engine, run, &CancellationToken::new()).await;
     script.sent().remove(0)
+}
+
+#[tokio::test]
+async fn a_withheld_tools_earlier_call_still_replays() {
+    let mut run = with_history(&[(ASKED, ANSWERED)]);
+    run.policy.tools = vec![UPDATE_PLAN.name().into(), SCREENSHOT.name().into()];
+    run.history[0].calls = vec![EarlierCall {
+        tool: SCREENSHOT.name().into(),
+        arguments: serde_json::Map::new(),
+        ..earlier_call(1, "Attached a screenshot")
+    }];
+
+    let sent = first_request_with_a_tool(&run).await;
+
+    assert_eq!(sent.tools, [UPDATE_PLAN.name()]);
+    assert!(
+        matches!(sent.messages.get(1), Some(Message::Assistant { calls, .. })
+        if calls.len() == 1 && calls[0].name == SCREENSHOT.name())
+    );
+    assert_eq!(
+        sent.messages.get(2),
+        Some(&Message::ToolResult {
+            call_id: "earlier_3_1".into(),
+            output: "Attached a screenshot".into(),
+            image: None,
+        })
+    );
 }
 
 /// An earlier turn's calls lead the conversation in the order its run made

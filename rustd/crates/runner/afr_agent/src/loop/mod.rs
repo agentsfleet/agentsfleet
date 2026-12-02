@@ -100,10 +100,7 @@ impl AgentEngine for Loop {
         let policy = &run.run.policy;
         let provider = self.connect.connect(run.run)?;
         let image_input = provider.accepts_images();
-        let mut names = crate::offer::names(run.run);
-        if !image_input {
-            names.retain(|name| *name != afr_tools::catalog::IMAGE.name());
-        }
+        let names = crate::offer::names(run.run, run.browser.is_some(), image_input);
         let selection = self.catalog.select(&names)?;
         let scrub = Scrub::new(policy)?;
         let span = spans::invoke_agent(policy);

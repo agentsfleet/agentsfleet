@@ -120,6 +120,10 @@ impl Engine for WarmSlots {
         self.inner.capabilities()
     }
 
+    fn has_browser(&self) -> bool {
+        self.inner.has_browser()
+    }
+
     fn grant(&self, limits: Limits) -> Result<Granted> {
         self.inner.grant(limits)
     }

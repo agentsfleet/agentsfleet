@@ -417,13 +417,13 @@ A turn that moves to another runner restores its files from a [checkpoint](check
 
 ### Toolbox
 
-The toolbox is a minimal Debian root file system with git, Python 3, ripgrep, jq, curl, uv and Bun. [The manifest](../../scripts/toolbox/manifest.txt) names every package. Each Debian package is the newest its pinned snapshot serves, and the toolbox holds no C compiler.
+The toolbox is a Debian root file system with git, Python 3, ripgrep, jq, curl, uv, Bun and Chromium Headless Shell. Each Debian package is the newest its pinned snapshot serves. [Toolbox manifest](../../scripts/toolbox/manifest.txt)
 
-Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, no Perl and no Go.
+Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, Perl, Go or C compiler.
 
 `make toolbox-image` builds it with mmdebstrap from the manifest's pinned Debian snapshots. It ships as a read-only Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds of one release record are byte-identical. The amd64 build refuses an image above 159,999,999 bytes, under 160 MB (Indy, Nov 27, 2026). The kernel lane's `test_toolbox_image_fits_its_size_cap` holds it to the same number.
+Two builds of one release record must be byte-identical. The amd64 build refuses an image above 425,000,000 bytes, the Chromium toolbox budget Indy approved on Nov 30, 2026. The kernel lane's `test_toolbox_image_fits_its_size_cap` checks the same limit.
 
 The Continuous Integration (CI) host scans the image with Syft and Grype, and a fixable Critical finding blocks signing. The tool cosign then signs the release manifest, and the runner checks that signature offline.
 
@@ -469,9 +469,11 @@ Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.
 
 ## Limits
 
-- The browser tools (`browser`, `browser_open`, `screenshot`) answer with a code. Chromium's own sandbox needs a user namespace, and the guest kernel is built without them (`scripts/toolbox/guest.config`).
+- A public fleet on a public Firecracker assignment can use `browser_open` and `browser` when the verified toolbox includes Chromium and its packaged renderer sandbox helper. Models that take images can also call `screenshot` and receive its PNG. [Tool offers](../../rustd/crates/runner/afr_agent/src/offer/mod.rs)
+- The conversation records tool activity and sources from successful page reads.
+- The runner starts one browser on demand and keeps its profile in guest memory. It confirms process exit before final capture. [Browser lifetime](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs)
 - The guest kernel must be built without vsock loopback; `scripts/toolbox/guest.sh` refuses a kernel configuration that has it.
-- Under a public plan, the guest keeps the toolbox's own `/etc/hosts` and `/etc/resolv.conf`.
+- The browser checks intercepted requests against the run's outbound policy and adds admitted names to the guest's read-only hosts map. The Firecracker wall blocks reserved addresses and matches its allowlist by IP address. [Request admission](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) · [Runner policy](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs)
 - A warm slot serves only a run with no network and the default limits.
 - No engine offers `Pause`, so a parked sandbox is always stopped and resumed on its disk.
 - An ordinary run cannot push to a repository; only a durable task's `propose_change` publishes.

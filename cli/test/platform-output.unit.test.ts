@@ -11,10 +11,11 @@ test("shows each runner's reported engine in the table while preserving the API 
   fixture.respond = () => Response.json(page);
   const terminal = await fixture.run(["runners", "list"], "", true, false, {TERM: "xterm-256color", FORCE_COLOR: "2"});
   expect(terminal.code).toBe(0);
-  expect(stripVTControlCharacters(terminal.stdout)).toMatch(/^ID\s+HOST\s+OWNER\s+STATE\s+CONNECTION/m);
-  expect(terminal.stdout).toContain("\x1b[38;5;220mactive\x1b[0m");
-  expect(terminal.stdout).toContain("\x1b[38;5;78monline\x1b[0m");
-  expect(terminal.stdout).toContain("\x1b[38;5;210moffline\x1b[0m");
+  expect(stripVTControlCharacters(terminal.stdout)).toMatch(/^RUNNER\s+CONNECTION\s+STATE\s+AUTO CORDON\s+OWNER/m);
+  expect(terminal.stdout).toContain("\x1b[3m2 shown\x1b[0m");
+  expect(terminal.stdout).toContain("\x1b[1m\x1b[38;5;78monline\x1b[0m");
+  expect(terminal.stdout).toContain("\x1b[1m\x1b[38;5;210moffline\x1b[0m");
+  expect(terminal.stdout).toContain(`\x1b[38;5;244m${RUNNER_ID}\x1b[0m`);
   expect(terminal.stdout).toContain("ENGINE");
   expect(terminal.stdout).toContain("unknown");
   const json = await fixture.run(["runners", "list", "--json"]);

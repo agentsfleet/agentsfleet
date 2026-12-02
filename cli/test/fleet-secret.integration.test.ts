@@ -201,7 +201,7 @@ describe("secret delete", () => {
 // ---------------------------------------------------------------------------
 
 describe("secret list extra branches", () => {
-  test("emits raw JSON response body when --json flag is passed", async () => {
+  test("preserves server metadata when --json is passed", async () => {
     await authedScope(async () => {
       const payload = {
         secrets: [

@@ -31,10 +31,11 @@ export const runnersList = Effect.fn("runners.list")(function* (kind: RunnerKind
   const page = yield* decodePlatform(RunnerPageSchema, yield* platformRequest({path}));
   const output = yield* Output;
   if (output.format === OUTPUT_FORMAT.json || !output.stdoutIsTty) return yield* output.printJson(page);
-  yield* output.printEntityTable({id: {key: "id"}, name: {key: "host_id", label: "HOST"}, domain: [
+  yield* output.printEntityTable({id: {key: "id"}, name: {key: "host_id", label: "RUNNER"}, domain: [
+    {key: "liveness", label: "CONNECTION", tones: STATUS_TONES}, {key: "status", label: "STATE"},
+    {key: "cordon", label: "AUTO CORDON"},
     ...(isOperator(kind) ? [{key: "owner", label: "OWNER"}] : []),
-    {key: "status", label: "STATE", tones: STATUS_TONES}, {key: "liveness", label: "CONNECTION", tones: STATUS_TONES},
-    {key: "cordon", label: "AUTO CORDON"}, {key: "engine", label: "ENGINE"},
+    {key: "engine", label: "ENGINE"},
     {key: "cpus", label: "CPUS"}, {key: "memory", label: "MEMORY"}, {key: "free_disk", label: "FREE DISK"},
   ], ageKey: null}, page.items.map(({id, host_id, status, liveness, tenant_id, cordon, host, achievable}) =>
     ({id, host_id, owner: owner(tenant_id), status, liveness, cordon: cordon?.reason ?? "None",

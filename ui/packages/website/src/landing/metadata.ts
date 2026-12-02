@@ -1,4 +1,5 @@
 import { faq } from "./faq";
+import { FLEET_DEFINITION, FLEET_RESULT } from "../lib/marketing-copy";
 
 export const structuredData = {
   "@context": "https://schema.org",
@@ -15,8 +16,7 @@ export const structuredData = {
       name: "agentsfleet",
       url: "https://www.agentsfleet.net/",
       applicationCategory: "DeveloperApplication",
-      description:
-        "A fleet is an AI agent for engineering work. Start one with a message, then ask it to work on tasks, schedules, or events.",
+      description: `${FLEET_DEFINITION} ${FLEET_RESULT}`,
       sameAs: "https://github.com/agentsfleet/agentsfleet",
       license: "https://opensource.org/license/mit",
     },

@@ -133,7 +133,11 @@ async fn test_delegating_definition_roundtrip() {
     let root: Vec<&Asked> = asked.iter().filter(|turn| !is_child(turn)).collect();
     let mut offered = root[0].tools.clone();
     offered.sort_unstable();
-    assert_eq!(offered, offered_catalog(), "the root holds the catalog");
+    assert_eq!(
+        offered,
+        offered_catalog(false),
+        "the root receives its full tool offer for the restricted fleet"
+    );
     assert!(
         root[0].instructions.contains(MEMORY_GUIDANCE),
         "the root receives guidance for memory_store"

@@ -147,6 +147,33 @@ class CommandLine(unittest.TestCase):
         command = [sys.executable, str(SCRIPT), "--floor", "0", "--out", str(self.root / "lcov.info"), *extra, str(report)]
         return subprocess.run(command, cwd=self.root, capture_output=True, text=True, env=isolated_env())
 
+    def test_test_sources_are_excluded_from_grades_and_merged_report(self):
+        records = {
+            "crates/a/src/loop/fold.rs": {1: 1},
+            "crates/a/src/tests_support/runtime.rs": {1: 0},
+            str(self.root / "crates/a/tests/nested/suite.rs"): {1: 0},
+            str(self.root / "crates/a/src/loop/fold_tests/mod.rs"): {1: 0},
+            "crates/a/src/loop/fold_tests/nested/fixture.rs": {1: 0},
+            "crates/a/src/tests.rs": {1: 0},
+            "crates/a/src/smoketests.rs": {1: 0},
+        }
+        for source in records:
+            path = self.root / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fn added() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "add runtime and test sources")
+
+        result = self.judge(records, "--patch-base", self.base, "--patch-floor", "98", "--per-file-floor", "98")
+
+        self.assertEqual(result.returncode, judge.EXIT_FLOOR_MISSED, result.stdout)
+        self.assertIn("1 of 2 lines covered, 1 missed", result.stdout)
+        self.assertIn("1 of 2 changed lines covered", result.stdout)
+        self.assertIn("1 of 2 files the patch touches", result.stdout)
+        self.assertIn("crates/a/src/tests_support/runtime.rs:1", result.stdout)
+        sources = [line for line in (self.root / "lcov.info").read_text().splitlines() if line.startswith("SF:")]
+        self.assertEqual(sources, ["SF:crates/a/src/loop/fold.rs", "SF:crates/a/src/tests_support/runtime.rs"])
+
     def test_a_hooks_git_environment_never_reaches_the_scratch_repository(self):
         foreign = self.root / "foreign"
         foreign.mkdir()

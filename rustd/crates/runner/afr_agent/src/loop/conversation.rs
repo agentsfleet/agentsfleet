@@ -169,7 +169,11 @@ impl guffbolt::Conversation for Harness<'_, '_> {
             instructions.to_mut().push_str("\n\n");
             instructions.to_mut().push_str(context);
         }
-        instructions
+        let browser = request
+            .tools
+            .iter()
+            .any(|spec| afr_tools::catalog::is_browser_tool(spec.name));
+        std::borrow::Cow::Owned(crate::prompt::with_browser_line(&instructions, browser))
     }
 
     /// What the window's estimate measured is what is sent.

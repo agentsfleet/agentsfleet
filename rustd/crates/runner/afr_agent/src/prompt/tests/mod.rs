@@ -12,11 +12,19 @@ use afr_memory::Seed;
 use afr_tools::Runtime;
 use afr_tools::catalog::{FILE_READ, GIT, HTTP_REQUEST, published};
 
-use super::Prompt;
+use super::{Prompt, with_browser_line};
 use crate::fixture::{payload, unbounded};
 
 mod pinned;
 mod tasks;
+
+#[test]
+fn browser_availability_adds_an_environment_section_to_custom_instructions() {
+    assert_eq!(
+        with_browser_line("Review the release.", false),
+        "Review the release.\n\n## Environment\nNo browser is available for this turn."
+    );
+}
 
 /// The bound repository, as the `ci-repairer` fixture names it.
 const REPOSITORY: &str = "agentsfleet/linkwarden";

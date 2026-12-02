@@ -108,7 +108,7 @@ fn a_name_no_built_in_has_builds_nothing() {
         ..super::super::Given::default()
     };
 
-    assert!(super::super::catalog::tool(given, "no_such_tool").is_none());
+    assert!(super::super::catalog::tool(&given, "no_such_tool").is_none());
 }
 
 /// The limits a builder is given reach the tools it builds: `file_read`

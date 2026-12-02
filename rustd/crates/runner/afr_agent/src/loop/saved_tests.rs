@@ -235,6 +235,7 @@ async fn drive(model: &Sized, run: &RunPayload<'_>, thread: &Thread) -> RunOutpu
     let frames = Frames::default();
     let output = engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,

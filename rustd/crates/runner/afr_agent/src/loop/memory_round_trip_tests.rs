@@ -48,6 +48,7 @@ async fn test_memory_tools_round_trip_through_push() -> Checked {
 
     let output = engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             recovered_durable_task: None,
             recovered_turn: None,

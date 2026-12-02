@@ -52,6 +52,10 @@ describe("formatSection — bold default, NEVER pulse", () => {
   test("plain mode: title + rule on consecutive lines, no escapes", () => {
     expect(formatSection("Hi", PLAIN)).toBe("\nHi\n──\n");
   });
+
+  test("the rule spans the title's display columns", () => {
+    expect(formatSection("队🙂", PLAIN)).toBe("\n队🙂\n────\n");
+  });
 });
 
 describe("formatEvidence — three-token split", () => {
@@ -129,6 +133,22 @@ describe("formatTable — wide terminal renders horizontal layout", () => {
     const out = formatTable(COLUMNS, ROWS, { ...STYLED, widthHint: 120 });
     expect(out).toContain(`${ESC}[1m`); // bold open
     expect(out).not.toContain("38;5;79"); // no pulse-cyan in headers
+  });
+
+  test("aligns adjacent statuses for wide and combined characters", () => {
+    const rows = [
+      {name: "小队", status: "online"},
+      {name: "🧑‍💻", status: "offline"},
+      {name: "e\u0301", status: "ready"},
+    ];
+    const lines = formatTable(COLUMNS, rows, PLAIN).split("\n").slice(2);
+    const starts = rows.map(({status}, index) => {
+      const line = lines[index] ?? "";
+      const start = line.indexOf(status);
+      expect(start).toBeGreaterThan(0);
+      return Bun.stringWidth(line.slice(0, start));
+    });
+    expect(new Set(starts).size).toBe(1);
   });
 
   test("empty rows → '(none)' in subtle-grey", () => {

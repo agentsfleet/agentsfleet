@@ -1,7 +1,9 @@
+import { FLEET_DEFINITION } from "../lib/marketing-copy";
+
 export const faq = [
   {
     question: "What is a fleet?",
-    answer: "A fleet is an AI agent that works from a chat. Each fleet has its own conversation, model, and memory.",
+    answer: `${FLEET_DEFINITION} Each fleet has its own conversation, model, and memory.`,
   },
   {
     question: "Who controls access?",

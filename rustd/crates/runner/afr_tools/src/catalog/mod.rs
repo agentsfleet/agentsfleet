@@ -134,6 +134,12 @@ pub const BROWSER_OPEN: Entry = Entry::new("browser_open", Runtime::Sandbox);
 /// A screenshot of Chromium's page.
 pub const SCREENSHOT: Entry = Entry::new("screenshot", Runtime::Sandbox);
 
+/// Whether a tool uses the run's browser.
+#[must_use]
+pub fn is_browser_tool(name: &str) -> bool {
+    [BROWSER_OPEN.name(), BROWSER.name(), SCREENSHOT.name()].contains(&name)
+}
+
 /// Every published tool.
 pub const PUBLISHED: [&Entry; 38] = [
     &HTTP_REQUEST,

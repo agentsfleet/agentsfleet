@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use afr_engine::Engine as _;
 use afr_engine_firecracker::test_util::KvmHost;
 use afr_supervisor::config::{
     ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME, ENV_STREAM_CA, ENV_STREAM_URL,
@@ -46,6 +47,8 @@ pub(crate) struct Settled {
     pub(crate) status: String,
     /// What the run answered, as the daemon stored it.
     pub(crate) answer: String,
+    /// Whether the verified toolbox supplies Chromium and its sandbox helper.
+    pub(crate) browser_installed: bool,
 }
 
 /// Runs `turn_id` of `run` through the real loop, the model answering as
@@ -77,6 +80,7 @@ pub(crate) async fn run_event_from(
         probe,
         lease,
     } = crate::kvm_host::boot();
+    let browser_installed = engine.has_browser();
     let mut runner = tokio::spawn(runner(
         scene,
         home.path(),
@@ -102,7 +106,11 @@ pub(crate) async fn run_event_from(
     let status = status
         .unwrap_or_else(|| panic!("event {turn_id} did not settle within {SETTLE_DEADLINE:?}"));
     let answer = answer_of(scene, turn_id).await.unwrap_or_default();
-    Settled { status, answer }
+    Settled {
+        status,
+        answer,
+        browser_installed,
+    }
 }
 
 /// What the run answered, or `None` for an event that ended without a run.
@@ -210,13 +218,12 @@ pub(crate) fn assert_token_stayed_on_the_wire(seen: &[Seen], asked: &[Asked]) {
     }
 }
 
-/// Every tool a run with no decision profile offers its model, sorted: the
-/// runner's published catalog less the two task
-/// tools, and `guffbolt`'s sub-agent tools. Read from the runner's catalog,
-/// so a daemon list that drifts from it fails the suite that compares them.
-pub(crate) fn offered_catalog() -> Vec<&'static str> {
+/// The sorted offer for a fixture with image input and no decision profile.
+/// The caller supplies whether its fleet, assignment and toolbox admit a browser.
+pub(crate) fn offered_catalog(browser: bool) -> Vec<&'static str> {
     let mut offered: Vec<&'static str> = (afr_tools::catalog::PUBLISHED.into_iter())
         .filter(|entry| !afr_tools::catalog::is_task_tool(entry.name()))
+        .filter(|entry| browser || !afr_tools::catalog::is_browser_tool(entry.name()))
         .map(afr_tools::Entry::name)
         .chain(guffbolt::agents::TOOLS)
         .collect();

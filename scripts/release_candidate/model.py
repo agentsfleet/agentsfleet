@@ -138,8 +138,8 @@ def toolbox_digest(root: Path) -> str:
     if len(images) != 1:
         raise ValueError("candidate must have exactly one toolbox image")
     digest = string(images[0].stem.removeprefix("toolbox-"), r"[0-9a-f]{64}")
-    # Under 160 MB, decimal (Indy, Nov 27, 2026: "bring the toolbox cap to 160mb").
-    if sha256(images[0]) != digest or images[0].stat().st_size > 159999999:
+    # 425 MB, decimal, for the toolbox with Chromium (Indy, Nov 30, 2026).
+    if sha256(images[0]) != digest or images[0].stat().st_size > 425000000:
         raise ValueError("toolbox digest or size gate failed")
     return digest
 

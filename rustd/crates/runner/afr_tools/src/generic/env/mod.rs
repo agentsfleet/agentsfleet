@@ -25,8 +25,8 @@ use af_guest_wire::timing::{DRAIN_GRACE, KILL_GRACE};
 use afr_guest_client::GuestAgent;
 use bytes::Bytes;
 use guffbolt::tools::env::{
-    Browser, DirEntry, Ending, EntryKind, Env, EnvError, EnvErrorKind, EnvFuture, Events,
-    FileContent, Found, Listing, Process, ProcessEvent, ProcessId, Search, Spawn, Stream,
+    DirEntry, Ending, EntryKind, Env, EnvError, EnvErrorKind, EnvFuture, Events, FileContent,
+    Found, Listing, Process, ProcessEvent, ProcessId, Search, Spawn, Stream,
 };
 
 use crate::sandbox::{GIT_IDENTITY_EMAIL, GIT_IDENTITY_NAME};
@@ -45,9 +45,6 @@ const _: () = assert!(ENDING_GRACE.as_nanos() <= crate::ENGINE_STOP_GRACE.as_nan
 // configured, the tools read the guest agent's through `Env`.
 const _: () = assert!(guffbolt::tools::env::MAX_READ_BYTES == af_guest_wire::MAX_READ_BYTES);
 const _: () = assert!(guffbolt::tools::env::EDGE_BYTES == af_guest_wire::EDGE_BYTES);
-/// What each browser tool reads back after its name.
-const WAITS_FOR_FIRECRACKER: &str =
-    "waits for the Firecracker engine: Chromium cannot start inside this sandbox";
 /// The identity every command's commits name, beside the harness's own
 /// variables: `git commit` works with no `HOME` to read one from.
 const GIT_IDENTITY: [(&str, &str); 4] = [
@@ -299,10 +296,6 @@ impl Env for SandboxEnv<'_> {
 
     fn edge_bytes(&self) -> usize {
         self.agent.sizes().edge_bytes
-    }
-
-    fn browser(&self) -> Result<&dyn Browser, &str> {
-        Err(WAITS_FOR_FIRECRACKER)
     }
 }
 

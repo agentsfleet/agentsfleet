@@ -37,7 +37,7 @@ fn refused_tools_logged(capture: &Capture) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn test_browser_tools_refuse_until_firecracker() {
+async fn a_browser_that_cannot_answer_says_why() {
     let capture = Capture::install();
     let scripted = ScriptedGuest::default();
     let live = Live::start().await;
@@ -51,12 +51,12 @@ async fn test_browser_tools_refuse_until_firecracker() {
             FILE_READ.name(),
         ])
         .unwrap();
-    let run = Run::default();
+    let run = Run::default().with_image_input(true);
 
     let mut refusals = Vec::with_capacity(3);
     for (entry, arguments) in [
         (&BROWSER_OPEN, json!({"url": "https://example.com"})),
-        (&BROWSER, json!({"action": "click", "selector": "#go"})),
+        (&BROWSER, json!({"action": "click", "target": "e1"})),
         (&SCREENSHOT, json!({})),
     ] {
         let tool = offered(&selection, entry);
@@ -81,10 +81,7 @@ async fn test_browser_tools_refuse_until_firecracker() {
         );
         assert_eq!(
             refused.text,
-            format!(
-                "[browser_unavailable] {name} waits for the Firecracker engine: Chromium cannot \
-                 start inside this sandbox"
-            )
+            "[browser_unavailable] This sandbox engine supplies no browser."
         );
     }
     assert!(scripted.spawned().is_empty(), "no process was started");
@@ -96,10 +93,9 @@ async fn test_browser_tools_refuse_until_firecracker() {
     live.stop().await;
 }
 
-/// Any argument shape, and a run with no sandbox at all, are refused alike:
-/// the call never reaches a parser or a guest agent that would mind.
+/// Invalid arguments are caught before execution even if a browser is absent.
 #[tokio::test]
-async fn any_arguments_and_no_sandbox_are_refused_the_same_way() {
+async fn malformed_arguments_do_not_reach_the_browser() {
     let (catalog, _sent) = hosted();
     let selection = catalog.select(&[BROWSER.name()]).unwrap();
     let run = Run::default();
@@ -114,7 +110,7 @@ async fn any_arguments_and_no_sandbox_are_refused_the_same_way() {
 
         assert_eq!(
             refused.error_code,
-            Some(ToolErrorCode::BrowserUnavailable.into()),
+            Some(ToolErrorCode::InvalidArguments.into()),
             "{refused:?}"
         );
     }

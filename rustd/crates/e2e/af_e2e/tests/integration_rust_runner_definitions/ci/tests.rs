@@ -30,7 +30,7 @@ async fn test_responder_reads_exact_ci_evidence() {
     let asked = transcript.asked();
     let mut offered = asked[0].tools.clone();
     offered.sort_unstable();
-    assert_eq!(offered, offered_catalog());
+    assert_eq!(offered, offered_catalog(settled.browser_installed));
     let results = &asked.last().expect("the model was asked").results;
     let seen = upstream.seen();
     assert_ci_sources(&seen, results);

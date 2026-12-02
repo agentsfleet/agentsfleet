@@ -144,6 +144,7 @@ async fn run(
 ) -> crate::Result<crate::RunOutput> {
     engine
         .run(AgentRun {
+            browser: None,
             recovery: None,
             run,
             prepared_durable_task: Some(prepared),

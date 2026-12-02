@@ -20,9 +20,11 @@
 import { CliError, CliOutput } from "effect/cli";
 import type { HelpDoc } from "effect/cli/HelpDoc";
 import { visibleLength, wrapAt } from "../../output/text.ts";
+import { palette, type StyleOpts } from "../../output/palette.ts";
 
 const MAX_WIDTH = 80;
 const NEWLINE = "\n";
+const HELP_HEADING = /^(DESCRIPTION|USAGE|ARGUMENTS|FLAGS|GLOBAL FLAGS|SUBCOMMANDS|EXAMPLES)$/gmu;
 const CONFIG_DOCS_URL = "https://docs.agentsfleet.net/cli/configuration";
 /**
  * The one-line pointer under every help document.
@@ -110,7 +112,7 @@ const isUnknownSubcommand = (error: CliError.CliError): boolean =>
  * Everything else is the library's. A second opinion about how to word
  * `Unrecognized flag` would drift from the one the parser actually uses.
  */
-export const helpFormatter = (): CliOutput.Formatter => {
+export const helpFormatter = (style?: StyleOpts): CliOutput.Formatter => {
   const base = CliOutput.defaultFormatter();
   const pointerFor = (
     format: (error: CliError.CliError) => string,
@@ -121,7 +123,8 @@ export const helpFormatter = (): CliOutput.Formatter => {
   return {
     ...base,
     formatHelpDoc: (doc) =>
-      `${wrapDocument(base.formatHelpDoc(fleetCreateHelp(doc)))}${helpTail()}`,
+      `${wrapDocument(base.formatHelpDoc(fleetCreateHelp(doc)))
+        .replace(HELP_HEADING, (heading) => palette.bold(heading, style))}${helpTail()}`,
     formatCliError: pointerFor(base.formatCliError),
     formatError: pointerFor(base.formatError),
     // The parser renders a parse failure through the PLURAL form, so this is

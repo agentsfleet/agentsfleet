@@ -163,6 +163,10 @@ impl Engine for Counting {
         CAPABILITIES
     }
 
+    fn has_browser(&self) -> bool {
+        true
+    }
+
     fn grant(&self, limits: Limits) -> Result<Granted> {
         let refused = self
             .grant_refusals

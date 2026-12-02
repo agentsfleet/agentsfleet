@@ -121,6 +121,8 @@ async fn a_pool_states_what_its_engine_states_and_sweeps_through_it() {
     let swept = slots.sweep(Sweep::Leftovers).await.unwrap();
 
     assert_eq!(stated, inner.capabilities());
+    assert!(inner.has_browser());
+    assert!(slots.has_browser());
     assert_eq!(swept, SWEPT);
     slots.shutdown().await;
 }

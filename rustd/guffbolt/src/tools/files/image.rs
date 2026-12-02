@@ -159,10 +159,7 @@ impl Handler for ImageTool<'_> {
 
 async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> Answer {
     if !image_input {
-        return Err(ToolOutput::failed(
-            code::IMAGE_INPUT_UNAVAILABLE,
-            NO_IMAGE_INPUT,
-        ));
+        return Err(no_image_input());
     }
     let path = inside(env, path)?;
     let most = env.max_read_bytes();
@@ -199,6 +196,28 @@ async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> A
         shown.image.kind.media_type()
     ));
     Ok(attached.with_image(shown.image))
+}
+
+pub(crate) fn no_image_input() -> ToolOutput {
+    ToolOutput::failed(code::IMAGE_INPUT_UNAVAILABLE, NO_IMAGE_INPUT)
+}
+
+pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Image, ToolOutput> {
+    let image = fitted(
+        "The screenshot",
+        ImageKind::Png,
+        data,
+        limits.max_image_dimension,
+    )?
+    .image;
+    let max_bytes = limits.max_image_bytes;
+    if u64::try_from(image.data.len()).unwrap_or(u64::MAX) > max_bytes {
+        return Err(ToolOutput::failed(
+            code::FILE_TOO_LARGE,
+            &format!("The fitted screenshot exceeds {max_bytes} bytes"),
+        ));
+    }
+    Ok(image)
 }
 
 /// The picture the model is shown, and how it was scaled when it was.

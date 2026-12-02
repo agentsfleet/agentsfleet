@@ -142,6 +142,11 @@ pub trait Engine: Send + Sync + fmt::Debug {
     /// What it is and guarantees every sandbox it builds.
     fn capabilities(&self) -> Capabilities;
 
+    /// Whether the verified guest image has a sandboxed browser and a byte route to it.
+    fn has_browser(&self) -> bool {
+        false
+    }
+
     /// `limits` as this engine will enforce them, decided before anything is
     /// built: what a run reports is the grant, never the ask.
     ///
@@ -186,6 +191,10 @@ pub trait Engine: Send + Sync + fmt::Debug {
 impl<E: Engine + ?Sized> Engine for Arc<E> {
     fn capabilities(&self) -> Capabilities {
         (**self).capabilities()
+    }
+
+    fn has_browser(&self) -> bool {
+        (**self).has_browser()
     }
 
     fn grant(&self, limits: Limits) -> Result<Granted> {

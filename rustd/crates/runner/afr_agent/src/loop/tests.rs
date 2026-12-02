@@ -48,6 +48,7 @@ pub(crate) async fn drive_with_memory(
     let frames = Frames::default();
     let sink = frames.sink();
     let run = AgentRun {
+        browser: None,
         recovery: None,
         recovered_durable_task: None,
         recovered_turn: None,
@@ -290,6 +291,7 @@ async fn a_dropped_run_still_closes_its_open_call_once() {
     let meter = Meter::default();
     let agent = afr_guest_client::AgentSlot::unavailable(afr_guest_client::Unavailable::NoSandbox);
     let run = engine.run(AgentRun {
+        browser: None,
         recovery: None,
         recovered_durable_task: None,
         recovered_turn: None,

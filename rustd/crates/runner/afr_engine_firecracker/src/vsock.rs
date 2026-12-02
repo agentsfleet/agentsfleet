@@ -117,6 +117,11 @@ impl AgentRoute for VsockRoute {
         let stream = (|| self.dial_once()).retry(policy).when(booting).await?;
         Ok(Box::new(stream))
     }
+
+    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
+        let stream = connect(&self.socket()?, port).await?;
+        Ok(Box::new(stream))
+    }
 }
 
 /// Dials the monitor whose socket `socket` holds and asks it for guest

@@ -4,7 +4,8 @@
 //!
 //! ```text
 //!  Tools::builder()
-//!    .with_env(&env)            shell, files, git, browser
+//!    .with_env(&env)            shell, files, git
+//!    .with_browser(&browser)   browser_open, browser, screenshot
 //!    .with_sessions(&sessions)  exec_command, write_stdin (with the env)
 //!    .with_outbound(&outbound)  http_request, web_fetch
 //!    .with_memory(&memory)      memory_*
@@ -34,7 +35,7 @@ use crate::tools::{
     Sessions,
 };
 
-use crate::tools::web::SearchBackend;
+use crate::tools::{browser::Browser, web::SearchBackend};
 
 use self::config::Pattern;
 pub use self::config::{InvalidPattern, ToolsConfig};
@@ -44,6 +45,8 @@ pub use self::config::{InvalidPattern, ToolsConfig};
 pub enum Backend {
     /// Where commands run and files live: [`Env`].
     Env,
+    /// The browser the run can drive.
+    Browser,
     /// The processes a run keeps open across calls: [`Sessions`].
     Sessions,
     /// Where requests leave for the network: [`Outbound`].
@@ -68,6 +71,7 @@ impl Backend {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Env => "env",
+            Self::Browser => "browser",
             Self::Sessions => "sessions",
             Self::Outbound => "outbound",
             Self::Search => "search",
@@ -162,6 +166,13 @@ impl<'run> ToolsBuilder<'run> {
     #[must_use]
     pub const fn with_env(mut self, env: &'run dyn Env) -> Self {
         self.given.env = Some(env);
+        self
+    }
+
+    /// The builder, its page tools driving this run's browser.
+    #[must_use]
+    pub const fn with_browser(mut self, browser: &'run dyn Browser) -> Self {
+        self.given.browser = Some(browser);
         self
     }
 
@@ -295,6 +306,7 @@ fn holds(offered: &[Box<ContextTool<'_>>], name: &str) -> bool {
 #[derive(Debug, Default, Clone, Copy)]
 struct Given<'run> {
     env: Option<&'run dyn Env>,
+    browser: Option<&'run dyn Browser>,
     sessions: Option<&'run Sessions>,
     repository: Option<&'run str>,
     image_input: bool,
@@ -319,7 +331,7 @@ impl<'run> Given<'run> {
                 continue;
             }
             match built_in.needs.iter().find(|needed| !self.gives(**needed)) {
-                None => offered.extend(catalog::tool(self, name)),
+                None => offered.extend(catalog::tool(&self, name)),
                 Some(&backend) if matches!(pattern, Pattern::Name(_)) => {
                     return Err(MissingBackend {
                         tool: name.to_owned(),
@@ -336,6 +348,7 @@ impl<'run> Given<'run> {
     const fn gives(self, backend: Backend) -> bool {
         match backend {
             Backend::Env => self.env.is_some(),
+            Backend::Browser => self.browser.is_some(),
             Backend::Sessions => self.sessions.is_some(),
             Backend::Outbound => self.outbound.is_some(),
             Backend::Search => self.search.is_some(),
