@@ -31,10 +31,10 @@ describe("fleets routes — detail header and summary", () => {
     mockFetchBilling(happyBilling, {fleet: {grants: [{id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope}]}});
     const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
     expect(chatProps(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})})).sources)
-      .toEqual({repositories: ["org/app"], access: "write", publication: null});
+      .toEqual({repositories: ["org/app"], access: "write"});
     mockFetchBilling(happyBilling, {fleet: {grants: [{id: GRANT_ID, kind: "integration", name: "github", status: "pending", requested_scope: scope}]}});
     expect(chatProps(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})})).sources)
-      .toEqual({repositories: [], access: null, publication: null});
+      .toEqual({repositories: [], access: null});
   });
 
   it.each([

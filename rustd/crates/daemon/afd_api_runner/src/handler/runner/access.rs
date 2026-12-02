@@ -82,7 +82,7 @@ pub(crate) async fn request<D: RunnerPlane>(
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
     report(&*services, &asked);
-    let (status, body) = answered(&asked.requested);
+    let (status, body) = answered(&asked.requested, asked.approved_by_connection);
     Ok((status, Json(body)).into_response())
 }
 
@@ -101,9 +101,16 @@ fn report<D: RunnerPlane>(services: &D, asked: &AccessAsked) {
     }
 }
 
-/// 201 with the card when one was raised; 200 otherwise.
-fn answered(requested: &Requested) -> (StatusCode, AccessRequested<'static>) {
+/// 201 with the card when one was raised (or immediately approved by the
+/// workspace's connection); 200 otherwise.
+fn answered(
+    requested: &Requested,
+    approved_by_connection: bool,
+) -> (StatusCode, AccessRequested<'static>) {
     let (status, outcome, gate) = match requested {
+        Requested::Raised { gate, .. } if approved_by_connection => {
+            (StatusCode::CREATED, AccessOutcome::Approved, Some(gate))
+        }
         Requested::Raised { gate, .. } => (StatusCode::CREATED, AccessOutcome::Raised, Some(gate)),
         Requested::Pending { gate, .. } => (StatusCode::OK, AccessOutcome::Pending, gate.as_ref()),
         Requested::Covered { .. } => (StatusCode::OK, AccessOutcome::Covered, None),
@@ -121,6 +128,7 @@ fn answered(requested: &Requested) -> (StatusCode, AccessRequested<'static>) {
 #[cfg(test)]
 mod tests {
     use af_core::id::Uuid7;
+    use af_wire::access_verb::AccessOutcome;
     use afd_approval::Requested;
     use http::StatusCode;
 
@@ -131,24 +139,39 @@ mod tests {
     -> Result<(), af_core::error::Error> {
         let grant = Uuid7::parse("019a0000-0000-7000-8000-0000000000a1")?;
         let gate = Uuid7::parse("019a0000-0000-7000-8000-0000000000b1")?;
-
-        let (status, body) = answered(&Requested::Raised {
+        let action = Uuid7::parse("019a0000-0000-7000-8000-0000000000c1")?;
+        let raised = Requested::Raised {
             grant: grant.clone(),
             gate: gate.clone(),
-        });
+            action,
+            reopened_revoked: false,
+        };
+
+        let (status, body) = answered(&raised, false);
         assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(body.state, AccessOutcome::Raised);
         assert_eq!(body.grant_id, grant.as_str());
         assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
 
-        let (status, body) = answered(&Requested::Pending {
-            grant: grant.clone(),
-            gate: Some(gate.clone()),
-        });
-        assert_eq!(status, StatusCode::OK);
+        let (status, body) = answered(&raised, true);
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(body.state, AccessOutcome::Approved);
         assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
 
-        let (status, body) = answered(&Requested::Covered { grant });
+        let (status, body) = answered(
+            &Requested::Pending {
+                grant: grant.clone(),
+                gate: Some(gate.clone()),
+            },
+            false,
+        );
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.state, AccessOutcome::Pending);
+        assert_eq!(body.gate_id.as_deref(), Some(gate.as_str()));
+
+        let (status, body) = answered(&Requested::Covered { grant }, false);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.state, AccessOutcome::Covered);
         assert_eq!(body.gate_id, None);
         Ok(())
     }

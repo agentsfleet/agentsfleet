@@ -306,7 +306,7 @@ async fn test_history_leaves_the_repair_context_in_the_system_prompt() {
     run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
-        base_branch: "dev".into(),
+        bases: std::collections::BTreeMap::from([(REPOSITORY.into(), "dev".into())]),
     });
     run.policy.http_origin_policies = vec![HttpOriginPolicy {
         host: "api.github.com".into(),
@@ -460,4 +460,42 @@ async fn test_earlier_calls_as_text_are_scrubbed() {
     let rendered = format!("{:?}", sent.messages);
     assert!(!rendered.contains(GITHUB_TOKEN), "{rendered}");
     assert!(rendered.contains("[Tool result]: read "), "{rendered}");
+}
+
+#[test]
+fn test_question_answer_continuation_seeds_task_source_from_human_asking_turn() {
+    use std::borrow::Cow;
+
+    use af_wire::turn::TurnKind;
+
+    let answer_body = json!({
+        "message": "approved",
+        "asked_turn_id": "turn-ask-1",
+    })
+    .to_string();
+    let mut run = with_history(&[("fix PR #11 in linkwarden", "")]);
+    run.event.event_type = TurnKind::Continuation;
+    run.event.actor = Cow::Borrowed("continuation:turn-ask-1");
+    run.event.request_json = Cow::Owned(answer_body);
+    run.history[0].actor = Cow::Borrowed("steer:user_priya");
+    run.history[0].event_type = Some(TurnKind::Chat);
+
+    assert_eq!(
+        super::initial_task_source(&run).map(|source| (source.turn_id, source.bytes)),
+        Some(("turn-ask-1".to_owned(), "fix PR #11 in linkwarden".len()))
+    );
+
+    // Slack mention asking turn extracts human_message bytes.
+    run.history[0].actor = Cow::Borrowed("slack:T1:U1");
+    run.history[0].event_type = Some(TurnKind::Webhook);
+    run.history[0].message = Cow::Borrowed(r#"{"human_message":"fix PR #11"}"#);
+    assert_eq!(
+        super::initial_task_source(&run).map(|source| (source.turn_id, source.bytes)),
+        Some(("turn-ask-1".to_owned(), "fix PR #11".len()))
+    );
+
+    // A turn started by another fleet never seeds task_source.
+    run.history[0].actor = Cow::Borrowed("fleet:other-fleet");
+    run.history[0].event_type = Some(TurnKind::Chat);
+    assert!(super::initial_task_source(&run).is_none());
 }

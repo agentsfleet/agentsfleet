@@ -18500,6 +18500,7 @@
         "description": "Which run owns the decision card, or whether the grant already covers this request.",
         "enum": [
           "raised",
+          "approved",
           "pending",
           "covered"
         ]
@@ -27020,17 +27021,22 @@
         "description": "The repositories a run is bound to, and how it may use them.",
         "required": [
           "repositories",
-          "access",
-          "base_branch"
+          "access"
         ],
         "properties": {
           "access": {
             "$ref": "#/components/schemas/RepositoryAccess",
             "description": "Whether the run may write to them."
           },
-          "base_branch": {
-            "type": "string",
-            "description": "Branch a write is based on."
+          "bases": {
+            "type": "object",
+            "description": "Optional base branch per bound repository; absent means the remote's default branch.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "repositories": {
             "type": "array",

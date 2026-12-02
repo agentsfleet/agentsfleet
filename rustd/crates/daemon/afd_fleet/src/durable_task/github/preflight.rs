@@ -9,7 +9,7 @@ use crate::{
     Result,
     durable_task::{DurableTaskRefusal, DurableTaskRun},
 };
-use af_fleet_runtime::config::{Access, RepositoryBinding, RepositoryPublication};
+use af_fleet_runtime::config::{Access, RepositoryBinding};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -48,8 +48,7 @@ impl Github {
         number: u32,
     ) -> Result<BoundPr> {
         let binding = binding.ok_or(DurableTaskRefusal::InvalidTarget)?;
-        if binding.publication() != RepositoryPublication::ExistingPr
-            || binding.access() != Access::Write
+        if binding.access() != Access::Write
             || !binding
                 .repositories()
                 .iter()
@@ -132,8 +131,7 @@ impl BoundPr {
         binding: Option<&RepositoryBinding>,
     ) -> Result<()> {
         let binding = binding.ok_or(DurableTaskRefusal::InvalidTarget)?;
-        if binding.publication() != RepositoryPublication::ExistingPr
-            || binding.access() != Access::Write
+        if binding.access() != Access::Write
             || !binding
                 .repositories()
                 .iter()

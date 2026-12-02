@@ -20,7 +20,7 @@ async fn git_runs_in_the_repository_the_supervisor_checked_out() {
     bound.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Read,
-        base_branch: "main".into(),
+        bases: std::collections::BTreeMap::from([(REPOSITORY.into(), "main".into())]),
     });
     let script = Script::new([
         vec![call("c1", GIT.name(), json!({"args": ["status"]}))],

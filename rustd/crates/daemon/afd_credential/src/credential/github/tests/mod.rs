@@ -12,7 +12,7 @@
               index; the manifest's restriction set is for the daemon"
 )]
 
-use af_fleet_runtime::config::{Access, Reach, RepositoryBinding};
+use af_fleet_runtime::config::{Access, RepositoryBinding};
 use jiff::Timestamp;
 use serde_json::json;
 
@@ -42,13 +42,8 @@ const PERMISSIONS: &str = "permissions";
 /// JSON fixture per case would make every one of them carry a parse that is not
 /// the subject.
 fn binding(access: Access) -> RepositoryBinding {
-    let reach = match access {
-        Access::Read => Reach::Read,
-        Access::Write => Reach::Write {
-            base: "main".into(),
-        },
-    };
-    RepositoryBinding::from_parts(vec![DECLARED.into()], reach)
+    let base = (access == Access::Write).then_some("main");
+    RepositoryBinding::from_parts(vec![DECLARED.into()], access, base)
 }
 
 /// A response body, as GitHub writes one.
@@ -122,7 +117,7 @@ fn test_a_token_reaching_exactly_the_declaration_is_accepted() {
     // is the one unrequested permission verify admits; any other unrequested
     // read is refused (`tests/unrequested.rs`).
     let granted = granted(
-        json!({"contents": "read", "actions": "read", "checks": "read", "metadata": "read"}),
+        json!({"contents": "read", "actions": "read", "checks": "read", "pull_requests": "read", "metadata": "read"}),
         repositories(),
     );
 

@@ -43,7 +43,7 @@ impl Live {
         Self::with_request(fixtures, REQUEST_JSON).await
     }
 
-    async fn with_request(fixtures: &Fixtures, request: &str) -> Self {
+    pub(super) async fn with_request(fixtures: &Fixtures, request: &str) -> Self {
         let ready = ready_with_request(fixtures, request).await;
         let default = seed_provider_resolution(fixtures, &ready.fleet).await;
         let workspace = workspace_of(fixtures, &ready.fleet).await;

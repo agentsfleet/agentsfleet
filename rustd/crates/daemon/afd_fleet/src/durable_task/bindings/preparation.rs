@@ -1,6 +1,6 @@
 //! One binding item's checks and target reads, before the bind transaction.
 
-use af_fleet_runtime::config::{Access, RepositoryBinding, RepositoryPublication};
+use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskRequestedTarget};
 
 use super::super::{
@@ -89,17 +89,7 @@ async fn target(
     binding: Option<&RepositoryBinding>,
 ) -> Result<serde_json::Value> {
     match target {
-        DurableTaskRequestedTarget::ApiOnly => {
-            // An approved existing-PR write scope reserves its repositories for
-            // tasks that publish to them, so API-only work cannot hold it.
-            if binding.is_some_and(|binding| {
-                binding.publication() == RepositoryPublication::ExistingPr
-                    && binding.access() == Access::Write
-            }) {
-                return Err(DurableTaskRefusal::InvalidTarget.into());
-            }
-            Ok(serde_json::json!({"kind":"api_only"}))
-        }
+        DurableTaskRequestedTarget::ApiOnly => Ok(serde_json::json!({"kind":"api_only"})),
         DurableTaskRequestedTarget::ExistingPr { repository, number } => {
             tasks
                 .dependencies

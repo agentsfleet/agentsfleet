@@ -43,7 +43,11 @@ fn binding(
     RepositoryBinding {
         repositories: repositories.iter().copied().map(Cow::Borrowed).collect(),
         access,
-        base_branch: Cow::Borrowed(branch),
+        bases: repositories
+            .iter()
+            .copied()
+            .map(|repository| (Cow::Borrowed(repository), Cow::Borrowed(branch)))
+            .collect(),
     }
 }
 

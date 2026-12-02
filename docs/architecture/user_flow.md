@@ -75,14 +75,16 @@ A workspace secret, GitHub and every other connected provider go through the sam
 ```text
 Run                     agentsfleetd                         Person
  |-- request_access ------>|                                    |
- |   {name, scope?}        | is it a vault secret or a          |
- |                         | connected provider? a GitHub       |
- |                         | scope? a readable host?            |
+ |   {name, scope?}        | is it a vault secret, host or      |
+ |                         | connected provider?                |
  |<-- [kind] sentence -----| refused: no row, no card           |
- |<-- granted -------------| already covered: no card           |
- |                         | else: grant pending + one card --->|
- |   run ends waiting      |                                    |
- |                         |<------------- Approve or Deny -----|
+ |<-- covered -------------| already covered: no card           |
+ |<-- approved ------------| connected integration (not revoked,|
+ |   run ends waiting      | not fleet-started): connection     |
+ |                         | resolves card, writes answer turn  |
+ |                         | else (secret/host/revoked/fleet):  |
+ |                         | grant pending + one card --------->|
+ |   run ends waiting      |<------------- Approve or Deny -----|
  |                         | grant approved or revoked,         |
  |                         | answer turn written                |
  |<== new run resumes, holding the credential or knowing no ====|
@@ -91,18 +93,22 @@ Run                     agentsfleetd                         Person
 The daemon checks a request before it writes anything:
 
 - The name must be a workspace vault secret or a connected provider.
-- A `github` request must name a scope: the repositories, and read or write.
+- A `github` request must name a scope: the repositories, read or write access, and optional `base` (or per-repository `bases`).
 - A secret's `host` must be one the egress allowlist can read, because the secret is sent only there.
 
 A refused request returns `[kind] sentence`, and the run continues with no row and no card.
 A second request while one is pending raises no second card.
 
-Otherwise the grant goes `pending`, with the asked-for scope kept as `requested_scope`, and one approval card appears in the chat.
-The run ends waiting, and its turn settles `waiting`, so the fleet's later messages are not held behind it.
+For a connected integration on a non-fleet turn, the workspace connection resolves the card as `Approved` when no person revoked the grant.
+A wider GitHub request merges with the held grant, uniting repositories while preserving write access and each repository's pinned base.
 
-On the API, only a signed-in person answers the card; an API key gets 403. The Slack callback is checked by its signature alone.
+For secrets, web hosts, a revoked grant or a fleet-started turn, the grant goes `pending` and one approval card appears in chat.
+The asked-for scope stays in `requested_scope`.
+The run ends waiting, and its turn settles `waiting`, so later messages are not held behind it.
 
-Approve moves `requested_scope` into `scope`. Deny sets the grant `revoked`, and a later request raises a new card.
+On the API, only a signed-in person answers a pending card; an API key gets 403. The Slack callback is checked by its signature alone.
+
+Approve moves `requested_scope` into `scope`. Deny sets the grant `revoked`, and a later request raises a new card that waits on a person.
 
 Either answer writes a new turn that resumes the waiting work ([waiting on a person](data_flow.md#waiting-on-a-person)).
 

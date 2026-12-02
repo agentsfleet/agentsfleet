@@ -44,6 +44,8 @@ pub struct MintScope {
     pub fleet_id: Uuid7,
     /// The turn the run serves.
     pub turn_id: Box<str>,
+    /// Whether this run belongs to a durable task (its runner stays read-only on GitHub).
+    pub tasked: bool,
     /// How far a repository-scoped token may reach: the approved GitHub scope.
     pub binding: Option<RepositoryBinding>,
     /// The integrations a person approved for the fleet, by name.
@@ -65,8 +67,8 @@ impl Runs {
     /// later.
     pub async fn mint_scope(&self, runner_id: &Uuid7, run_id: &Uuid7) -> Result<Option<MintScope>> {
         let mut connection = self.pool().acquire().await?;
-        // The run's workspace, fleet and turn, in the statement's column order.
-        let found: Option<(Uuid7, Uuid7, Uuid7)> =
+        // The run's workspace, fleet, turn and task flag, in the statement's column order.
+        let found: Option<(Uuid7, Uuid7, Uuid7, bool)> =
             sqlx::query_as(sql::run::SELECT_RUN_SCOPE_FOR_MINT)
                 .bind(run_id)
                 .bind(runner_id)
@@ -74,7 +76,7 @@ impl Runs {
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(query(CONTEXT_SCOPE))?;
-        let Some((workspace_id, fleet_id, turn_id)) = found else {
+        let Some((workspace_id, fleet_id, turn_id, tasked)) = found else {
             return Ok(None);
         };
         let approved = Approved::read_on(&mut connection, &fleet_id).await?;
@@ -89,6 +91,7 @@ impl Runs {
             workspace_id,
             fleet_id,
             turn_id: turn_id.into(),
+            tasked,
             integrations,
         }))
     }

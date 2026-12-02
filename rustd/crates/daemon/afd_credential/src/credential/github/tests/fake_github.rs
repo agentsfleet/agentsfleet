@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use af_fleet_runtime::config::{Reach, RepositoryBinding};
+use af_fleet_runtime::config::RepositoryBinding;
 use axum::Router;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
@@ -204,5 +204,9 @@ fn reply((status, body): Answer) -> Response {
 }
 
 pub(super) fn binding() -> RepositoryBinding {
-    RepositoryBinding::from_parts(vec!["acme/widgets".into()], Reach::Read)
+    RepositoryBinding::from_parts(
+        vec!["acme/widgets".into()],
+        af_fleet_runtime::config::Access::Read,
+        None,
+    )
 }

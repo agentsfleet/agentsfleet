@@ -6,4 +6,4 @@ SELECT actor, producer, request_json::text AS request_json, reply_provider, repl
        input_run_id, input_fence
 FROM thread.turns
 WHERE id = $1 AND thread_id = $2 AND workspace_id = $3
-  AND settled_at IS NULL
+  AND (settled_at IS NULL OR (id = $7 AND status = $8))

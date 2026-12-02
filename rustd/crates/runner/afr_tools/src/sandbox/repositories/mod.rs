@@ -50,7 +50,7 @@ pub fn checkouts<'p>(policy: &'p ExecutionPolicy<'_>) -> Result<Vec<Checkout<'p>
     let found: Vec<Checkout<'p>> = binding
         .repositories
         .iter()
-        .map(|repository| checkout(repository, &binding.base_branch))
+        .map(|repository| checkout(repository, binding.base_for(repository).unwrap_or("")))
         .collect::<Result<_>>()?;
     match sharing_a_directory(&found) {
         Some((first, second)) => Err(error::shared_directory(first, second)),

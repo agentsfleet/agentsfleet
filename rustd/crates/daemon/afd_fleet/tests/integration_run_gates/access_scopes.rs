@@ -18,13 +18,12 @@ fn linear_handle() -> Value {
     json!({"integration": LINEAR, "refresh_token": "fixture-refresh"})
 }
 
-/// A write scope over `org/app` that publishes to an existing pull request.
-fn existing_pr_write() -> Value {
+/// A write scope over `org/app` pinned to `main`.
+fn write_scope() -> Value {
     json!({
         "repositories": ["org/app"],
         "access": "write",
         "base": "main",
-        "publication": "existing_pr",
     })
 }
 
@@ -113,8 +112,8 @@ async fn a_handle_filed_under_another_name_is_not_connected() {
     fixtures.cleanup().await;
 }
 
-// Value: protects=a write request inside the approved write scope, its
-// and its publication held, needs no card;
+// Value: protects=a write request inside the approved write scope (including
+// one with no base pinned) needs no card;
 // fails_when=a covered write asks a person again; seam=`RunService::request_access`
 // over live Postgres, the write grant approved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -123,15 +122,24 @@ async fn a_write_inside_the_approved_write_scope_needs_no_card() {
     let live = Live::issue(&fixtures).await;
     fixtures.connect_github(&live.workspace).await;
     fixtures
-        .approve_github(&live.ready.fleet, &existing_pr_write())
+        .approve_github(&live.ready.fleet, &write_scope())
         .await;
 
     let asked = live
-        .ask(&fixtures, GITHUB, Some(existing_pr_write()))
+        .ask(&fixtures, GITHUB, Some(write_scope()))
         .await
         .expect("a covered write is answered");
-
     assert!(matches!(asked, Requested::Covered { .. }), "{asked:?}");
+
+    let no_base = live
+        .ask(
+            &fixtures,
+            GITHUB,
+            Some(json!({"repositories": ["org/app"], "access": "write"})),
+        )
+        .await
+        .expect("a write without base is covered by a pinned write");
+    assert!(matches!(no_base, Requested::Covered { .. }), "{no_base:?}");
     assert_eq!(rows(&fixtures, &live.ready.fleet).await, (1, 0));
     fixtures.cleanup().await;
 }

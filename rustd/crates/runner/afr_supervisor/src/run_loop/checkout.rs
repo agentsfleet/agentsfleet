@@ -54,7 +54,7 @@ impl Run<'_> {
                 af_wire::durable_task::DurableTaskTarget::ExistingPr {
                     repository, branch, ..
                 } => {
-                    wanted.retain(|checkout| checkout.repository == repository);
+                    wanted.retain(|checkout| checkout.repository.eq_ignore_ascii_case(repository));
                     let [checkout] = wanted.as_mut_slice() else {
                         return Err(Box::new(self.unready(&error::config(
                             "native task repository is outside checkout policy",

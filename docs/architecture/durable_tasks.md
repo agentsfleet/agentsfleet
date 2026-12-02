@@ -305,4 +305,4 @@ Every task failure is a `UZ-DT-` code. The registry in `rustd/crates/foundation/
 - [`billing.md`](./billing.md): how usage lines debit a wallet.
 - [`observability.md`](./observability.md): `dt_transition`, `dt_decision_recorded`, `dt_decision_funding_refused` and `dt_effect_uncertain`.
 - [`web_app.md`](./web_app.md): the task panel in the fleet chat.
-- [`connectors.md`](./connectors.md): the GitHub grant that selects a publication mode.
+- [`connectors.md`](./connectors.md): the GitHub write grant, narrowed to read-only on durable task runs while the daemon publisher pushes commits.

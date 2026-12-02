@@ -38,11 +38,12 @@ fn target() -> BoundPr {
 }
 
 /// The fleet's approved GitHub scope, binding `repository` for write
-/// publication into `base`.
-fn config(repository: &str, base: &str) -> RepositoryBinding {
-    let scope = json!({
-        "repositories": [repository], "access": "write", "base": base,
-        "publication": "existing_pr"});
+/// publication with an optional `base`.
+fn config(repository: &str, base: Option<&str>) -> RepositoryBinding {
+    let scope = base.map_or_else(
+        || json!({"repositories": [repository], "access": "write"}),
+        |base| json!({"repositories": [repository], "access": "write", "base": base}),
+    );
     RepositoryBinding::parse(&scope.to_string()).expect("an approved repository scope")
 }
 
@@ -54,27 +55,42 @@ fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
 }
 
 // Value: protects=a target is published only while the fleet still binds its
-// repository, at the pull request's own base whatever base the binding names;
-// fails_when=the repository check is dropped from `within`, or a binding's
-// base refuses a pull request into another; seam=the target's own check
-// against a stored fleet definition; no_claim=the remote re-read.
+// repository for write, at the pull request's own base whatever base the
+// binding names; fails_when=the repository or write check is dropped from
+// `within`, or a binding's base refuses a pull request into another; seam=the
+// target's own check against a stored fleet definition; no_claim=the remote
+// re-read.
 #[test]
 fn a_target_outside_the_fleets_repository_binding_is_refused() {
     let target = target();
     assert!(
         target
-            .within(Some(&config("Example/Linkwarden", "main")))
+            .within(Some(&config("Example/Linkwarden", Some("main"))))
             .is_ok(),
         "the bound repository matches without regard to case"
     );
     assert!(
         target
-            .within(Some(&config("example/linkwarden", "release")))
+            .within(Some(&config("example/linkwarden", None)))
+            .is_ok(),
+        "a write binding without a base allows existing-PR publication"
+    );
+    assert!(
+        target
+            .within(Some(&config("example/linkwarden", Some("release"))))
             .is_ok(),
         "a task keeps its pull request's own base, whatever base the binding names"
     );
     assert_eq!(
-        refusal(target.within(Some(&config("example/other", "main")))),
+        refusal(target.within(Some(&config("example/other", Some("main"))))),
+        Some(DurableTaskRefusal::InvalidTarget)
+    );
+    let read_only = RepositoryBinding::parse(
+        &json!({"repositories": ["example/linkwarden"], "access": "read"}).to_string(),
+    )
+    .expect("read scope");
+    assert_eq!(
+        refusal(target.within(Some(&read_only))),
         Some(DurableTaskRefusal::InvalidTarget)
     );
 }

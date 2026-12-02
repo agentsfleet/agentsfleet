@@ -112,11 +112,10 @@ function RepositorySources({sources}: {sources: FleetSources}) {
   </details>;
 }
 
-function repositoryPolicyLabel({access, publication}: FleetSources): string {
+function repositoryPolicyLabel({access}: FleetSources): string {
   if (access === "read") return "Read only";
-  if (publication === "existing_pr") return access === "write" ? "Edit existing PRs" : "Existing PRs";
-  if (publication === "event_draft") return access === "write" ? "Open draft PRs" : "Draft PRs";
-  return access === "write" ? "Write access" : "Not specified";
+  if (access === "write") return "Write access";
+  return "Not specified";
 }
 
 export function WorkApprovals({approvals, scope}: {approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number}}) {

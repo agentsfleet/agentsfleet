@@ -9,7 +9,10 @@ fn bound(fixture: &mut Fixture) {
     fixture.run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec!["acme/widget".into(), "acme/gadget".into()],
         access: RepositoryAccess::Write,
-        base_branch: "main".into(),
+        bases: std::collections::BTreeMap::from([
+            ("acme/widget".into(), "main".into()),
+            ("acme/gadget".into(), "main".into()),
+        ]),
     });
 }
 

@@ -53,19 +53,25 @@ const COMMIT_FIELDS: [&str; 3] = [FIELD_MESSAGE, FIELD_TREE, FIELD_PARENTS];
 /// What a ref creation may carry beside the ref it is locked to.
 const REF_FIELDS: [&str; 1] = [FIELD_SHA];
 
-/// What a Pull Request may carry beside its three locked fields.
+/// What a Pull Request may carry beside its three locked fields when `base` is locked.
 const PULL_FIELDS: [&str; 3] = [FIELD_TITLE, FIELD_BODY, FIELD_MAINTAINER_CAN_MODIFY];
 
+/// What a Pull Request may carry beside `head` and `draft` when no `base` was pinned.
+const PULL_FIELDS_WITH_BASE: [&str; 4] = [
+    FIELD_BASE,
+    FIELD_TITLE,
+    FIELD_BODY,
+    FIELD_MAINTAINER_CAN_MODIFY,
+];
+
 /// The requests a write binding admits, beyond its reads: the same locked set
-/// for each bound repository.
+/// for each bound repository, using each repository's own base when named.
 ///
 /// # Errors
 /// A rejection when the binding names no branch for its run to write on:
-/// the only default would be any branch. `base` comes from the binding's
-/// `Reach::Write`, which cannot exist without one.
+/// the only default would be any branch.
 pub(super) fn rules<'a>(
     binding: &RepositoryBinding,
-    base: &str,
     repair_branch: Option<&str>,
 ) -> Result<Vec<HttpRequestRule<'a>>> {
     let branch = repair_branch.ok_or_else(|| rejected(DETAIL_NO_REPAIR_BRANCH))?;
@@ -74,13 +80,17 @@ pub(super) fn rules<'a>(
     Ok(binding
         .repositories()
         .iter()
-        .flat_map(|repository| repository_rules(repository, base, branch))
+        .flat_map(|repository| repository_rules(repository, binding.base_for(repository), branch))
         .collect())
 }
 
 /// One repository's locked set: its objects, the run's branch, and one draft
-/// Pull Request from that branch into `base`.
-fn repository_rules<'a>(repository: &str, base: &str, branch: &str) -> Vec<HttpRequestRule<'a>> {
+/// Pull Request from that branch (into `base` when pinned).
+fn repository_rules<'a>(
+    repository: &str,
+    base: Option<&str>,
+    branch: &str,
+) -> Vec<HttpRequestRule<'a>> {
     let mut rules: Vec<HttpRequestRule<'a>> = OPEN_OBJECT_PATHS
         .iter()
         .map(|suffix| exact_post(repository, suffix, Vec::new(), None))
@@ -98,19 +108,23 @@ fn repository_rules<'a>(repository: &str, base: &str, branch: &str) -> Vec<HttpR
         vec![locked(FIELD_REF, format!("{REFS_HEADS}{branch}"))],
         Some(&REF_FIELDS),
     ));
+    let mut pull_locked = vec![locked(FIELD_HEAD, branch.to_owned())];
+    let permitted: &[&'static str] = if let Some(base) = base {
+        pull_locked.push(locked(FIELD_BASE, base.to_owned()));
+        &PULL_FIELDS
+    } else {
+        &PULL_FIELDS_WITH_BASE
+    };
+    pull_locked.push(HttpJsonFieldRule {
+        name: FIELD_DRAFT.into(),
+        string_value: None,
+        boolean_value: Some(true),
+    });
     rules.push(exact_post(
         repository,
         PULLS_PATH,
-        vec![
-            locked(FIELD_HEAD, branch.to_owned()),
-            locked(FIELD_BASE, base.to_owned()),
-            HttpJsonFieldRule {
-                name: FIELD_DRAFT.into(),
-                string_value: None,
-                boolean_value: Some(true),
-            },
-        ],
-        Some(&PULL_FIELDS),
+        pull_locked,
+        Some(permitted),
     ));
     rules.push(ref_update(repository, branch));
     rules

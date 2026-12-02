@@ -159,9 +159,8 @@ A GitHub event never folds into a live run. A `synchronize` push queues behind t
 When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
 The daemon reads the fleet's approved grant and exchanges an installation token narrowed to its repositories ([credentials](runner_execution.md#credentials)).
 
-A read grant asks for `contents` read, plus `actions` and `checks` read where the installation holds them.
-A read grant's token carries no `pull_requests` permission.
-A write grant adds bounded write permissions and never `workflows`.
+A read grant asks for `contents` read, plus `actions`, `checks` and `pull_requests` read where the installation holds them.
+A write grant adds bounded write permissions (and `workflows: write` on durable task publication) while keeping durable task runner tokens read-only.
 
 The App private key and webhook secret never enter a run, the runner, a sandbox, a log or a response.
 

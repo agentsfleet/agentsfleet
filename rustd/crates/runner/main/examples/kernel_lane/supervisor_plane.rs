@@ -227,7 +227,7 @@ fn run(
         run.policy.repository_binding = Some(RepositoryBinding {
             repositories: vec!["acme/widget".into()],
             access: RepositoryAccess::Write,
-            base_branch: "main".into(),
+            bases: std::collections::BTreeMap::from([("acme/widget".into(), "main".into())]),
         });
     }
     if let Some(recovery) = recovery {

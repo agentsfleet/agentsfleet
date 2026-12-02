@@ -10,7 +10,7 @@
 //! run then ends waiting for that answer.
 
 use af_core::id::Uuid7;
-use af_fleet_runtime::config::{Reach, RepositoryBinding};
+use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::access_verb::AccessRequest;
 use afd_api_wire::grant::grant_type;
 use afd_approval::{Decision, GrantKind, Requested, Wanted};
@@ -39,8 +39,7 @@ const FIELD_HOST: &str = "host";
 /// Why a request's scope was refused.
 const DETAIL_SCOPE_NEEDED: &str = "a GitHub request names its repositories and read or write";
 /// See [`DETAIL_SCOPE_NEEDED`].
-const DETAIL_SCOPE_UNREAD: &str =
-    "the GitHub scope must name repositories as owner/name, read or write, and a write's base";
+const DETAIL_SCOPE_UNREAD: &str = "the GitHub scope must name repositories as owner/name, read or write, and optional base branch(es)";
 /// See [`DETAIL_SCOPE_NEEDED`].
 const DETAIL_SCOPE_REFUSED: &str = "only a GitHub request takes a scope";
 /// Why a secret could not be asked for.
@@ -56,6 +55,8 @@ pub struct AccessAsked {
     pub requested: Requested,
     /// Whether the grant is a secret or an integration.
     pub kind: GrantKind,
+    /// Whether the workspace's own connection already resolved the raised card.
+    pub approved_by_connection: bool,
 }
 
 /// What one request asks a person for, once checked.
@@ -103,9 +104,6 @@ impl RunService {
             ),
             _ => return Err(rejected("provide one credential name or one host")),
         };
-        // Read before the request, which moves a revoked grant back to
-        // pending: a person's refusal outranks the connection's approval.
-        let refused = asked.connected && self.refused_by_a_person(&standing, name).await?;
         let requested = self
             .grants
             .request(
@@ -121,14 +119,18 @@ impl RunService {
                 now,
             )
             .await?;
-        if asked.connected && !refused && !afd_turns::view::is_fleet_actor(&standing.actor) {
-            self.approve_by_connection(&standing, name, &requested)
-                .await?;
-        }
+        let approved_by_connection =
+            if asked.connected && !afd_turns::view::is_fleet_actor(&standing.actor) {
+                self.approve_by_connection(&standing, name, &requested)
+                    .await?
+            } else {
+                false
+            };
         Ok(AccessAsked {
             fleet: standing.fleet_id,
             requested,
             kind: asked.kind,
+            approved_by_connection,
         })
     }
 
@@ -137,52 +139,42 @@ impl RunService {
     /// so asking them again adds nothing. The answer goes through the same
     /// call a person's Approve makes, so the run that asked ends waiting and
     /// resumes with the access. A turn another fleet started leaves its card
-    /// to a person, and so does a deployment that wired no approval queue.
+    /// to a person, and so does a grant a person previously revoked or a
+    /// deployment that wired no approval queue.
     async fn approve_by_connection(
         &self,
         standing: &Standing,
         name: &str,
         requested: &Requested,
-    ) -> Result<()> {
-        // Only the card this request raised: an older open card holds the
-        // scope of whoever asked then, which this request did not ask for.
-        let (Some(approvals), Requested::Raised { gate, .. }) = (self.runs.approvals(), requested)
+    ) -> Result<bool> {
+        // Only a card this request raised on a grant no person revoked: an older
+        // open card holds the scope of whoever asked then, and a person's
+        // revocation outranks the connection's approval.
+        let (
+            Some(approvals),
+            Requested::Raised {
+                action,
+                reopened_revoked: false,
+                ..
+            },
+        ) = (self.runs.approvals(), requested)
         else {
-            return Ok(());
-        };
-        let Some(card) = approvals.one(&standing.workspace_id, gate).await? else {
-            return Ok(());
+            return Ok(false);
         };
         let by = format!("connection:{name}");
         let resolution = approvals
             .resolve(
-                card.action_id.as_str(),
+                action.as_str(),
                 Decision::Approved,
                 &by,
                 "",
                 Some(standing.fleet_id.as_str()),
             )
             .await?;
-        let (event, fleet_id, resolved) = (
-            &"access_approved_by_connection",
-            standing.fleet_id.as_str(),
-            matches!(resolution, afd_approval::Resolution::Resolved(_)),
-        );
+        let resolved = matches!(resolution, afd_approval::Resolution::Resolved(_));
+        let (event, fleet_id) = (&"access_approved_by_connection", standing.fleet_id.as_str());
         tracing::info!(event, fleet_id, connection = name, resolved);
-        Ok(())
-    }
-
-    /// Whether a person revoked the fleet's grant for `name`, by revoking it or
-    /// by denying its card. Only a person lifts their own refusal.
-    async fn refused_by_a_person(&self, standing: &Standing, name: &str) -> Result<bool> {
-        let grants = self
-            .grants
-            .page(&standing.workspace_id, &standing.fleet_id)
-            .await?
-            .unwrap_or_default();
-        Ok(grants.iter().any(|grant| {
-            grant.service == name && grant.status == afd_api_wire::grant::status::REVOKED
-        }))
+        Ok(resolved)
     }
 
     /// The grant's kind and the scope to ask for, from the vault entry `name`.
@@ -270,7 +262,7 @@ impl RunService {
             .holds(GITHUB, grant_type::INTEGRATION)
             .then(|| approved.repository_binding().ok().flatten())
             .flatten();
-        let held = approved_binding.clone().filter(|held| covers(held, &asked));
+        let held = approved_binding.clone().filter(|held| held.covers(&asked));
         // Asked beyond what is held: ask for both, so an approval widens the
         // grant and never narrows it.
         let wanted = match (held, approved_binding) {
@@ -281,24 +273,6 @@ impl RunService {
         let recorded = wanted.recorded();
         Ok(serde_json::to_string(&recorded).map_err(af_core::json::Unreadable::from)?)
     }
-}
-
-/// Whether the approved `held` scope already reaches everything `asked`
-/// asks for: every repository, and a write only at the base and publication
-/// held.
-fn covers(held: &RepositoryBinding, asked: &RepositoryBinding) -> bool {
-    let repositories = asked.repositories().iter().all(|wanted| {
-        held.repositories()
-            .iter()
-            .any(|have| have.eq_ignore_ascii_case(wanted))
-    });
-    let reach = match asked.reach() {
-        Reach::Read => true,
-        Reach::Write { .. } => {
-            held.reach() == asked.reach() && held.publication() == asked.publication()
-        }
-    };
-    repositories && reach
 }
 
 /// Refuses a static secret whose `host` names no host a request could reach.

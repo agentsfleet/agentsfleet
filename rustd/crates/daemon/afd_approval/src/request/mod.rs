@@ -172,6 +172,10 @@ pub enum Requested {
         grant: Uuid7,
         /// The card a person answers.
         gate: Uuid7,
+        /// The card's action id, so callers resolving the card need no second read.
+        action: Uuid7,
+        /// Whether this request reopened a grant that had been revoked/denied.
+        reopened_revoked: bool,
     },
     /// A card for this grant is already open, so none was raised.
     Pending {

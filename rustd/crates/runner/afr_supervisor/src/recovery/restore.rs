@@ -1,7 +1,7 @@
 //! Verify complete base and overlay roots, then land the tree through the
 //! sandbox's engine, before the task's history is trusted.
 
-use super::source::{Custody as _, Landing, TaskReading, land};
+use super::source::{Custody as _, Landing, TaskReading, land_measured};
 use super::{Object, Session, transfer::Transfers};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
@@ -225,12 +225,18 @@ impl Restore<'_> {
             .progress(Operation::Restore, Phase::Verifying, None)
             .await;
         let mut reading = TaskReading::new(&mut session);
+        let mut fetch_elapsed = std::time::Duration::ZERO;
         if let Some(landing) = landing {
-            reading = land(reading, (checkpoint, generation), taken?, landing).await?;
+            let (restored, fetched) =
+                land_measured(reading, (checkpoint, generation), taken?, landing).await?;
+            reading = restored;
+            fetch_elapsed = fetched;
         } else if !reading.tree().await?.entries().is_empty() {
             return Err(error::config("checkpoint files require a workspace"));
         }
         let landed = started.elapsed();
+        let files_elapsed = landed.saturating_sub(authorized);
+        let import_elapsed = files_elapsed.saturating_sub(fetch_elapsed);
         let TaskReading {
             history: history_ids,
             base_paths,
@@ -238,13 +244,15 @@ impl Restore<'_> {
         } = reading;
         let history = session.history(history_ids).await?;
         // Where a restore's time goes, so its cost is measured before it is
-        // tuned: authorization, fetching and importing files, then history.
+        // tuned: authorization, fetching vs importing files, then history.
         tracing::info!(
             event = "checkpoint_restore_measured",
             objects = session.progress.completed,
             acknowledged_bytes = session.progress.bytes.acknowledged,
             authorize_ms = millis(authorized),
-            files_ms = millis(landed.saturating_sub(authorized)),
+            files_ms = millis(files_elapsed),
+            fetch_ms = millis(fetch_elapsed),
+            import_ms = millis(import_elapsed),
             history_ms = millis(started.elapsed().saturating_sub(landed)),
             total_ms = millis(started.elapsed()),
         );

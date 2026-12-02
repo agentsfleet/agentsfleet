@@ -108,6 +108,7 @@ async fn locked_run(
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?

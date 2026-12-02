@@ -60,6 +60,15 @@ async fn a_created_request_is_a_card_the_run_waits_on() {
     .await;
     assert_eq!(answered, Ok(AccessAnswer::Asked));
     assert_eq!(sent, 1);
+
+    let (approved, sent) = requested(|| {
+        Answer::Created(Bytes::from_static(
+            br#"{"state":"approved","grant_id":"g","gate_id":"c"}"#,
+        ))
+    })
+    .await;
+    assert_eq!(approved, Ok(AccessAnswer::Approved));
+    assert_eq!(sent, 1);
 }
 
 /// A 200 naming no card is the approved grant covering the request; one

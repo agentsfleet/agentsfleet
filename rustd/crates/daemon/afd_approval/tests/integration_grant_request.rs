@@ -49,7 +49,9 @@ async fn a_first_request_writes_a_pending_grant_and_one_card_on_its_turn() {
         outcome,
         Requested::Raised {
             grant: held.id.clone(),
-            gate: card.gate.clone()
+            gate: card.gate.clone(),
+            action: card.action.clone(),
+            reopened_revoked: false,
         }
     );
     assert_eq!(
@@ -166,7 +168,9 @@ async fn a_request_after_a_deny_raises_a_new_card() {
         outcome,
         Requested::Raised {
             grant: held.id.clone(),
-            gate: new.gate.clone()
+            gate: new.gate.clone(),
+            action: new.action.clone(),
+            reopened_revoked: true,
         }
     );
     assert_eq!(held.status, status::PENDING);

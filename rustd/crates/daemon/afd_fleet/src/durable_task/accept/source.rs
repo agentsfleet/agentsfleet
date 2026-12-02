@@ -53,6 +53,8 @@ pub(in crate::durable_task) async fn fetch(
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(&current.source_turn_id)
+        .bind(af_core::turn::status::WAITING)
         .fetch_optional(connection)
         .await
         .map_err(query("read durable task source"))?

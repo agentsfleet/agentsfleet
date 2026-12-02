@@ -38,10 +38,12 @@ WITH requested AS MATERIALIZED (
   FROM reopened
   WHERE NOT EXISTS (SELECT 1 FROM open_card)
   ON CONFLICT (active_grant_id) DO NOTHING
-  RETURNING id
+  RETURNING id, action_id
 )
 SELECT r.id AS grant_id,
        EXISTS (SELECT 1 FROM asked) AS asked,
        (SELECT id FROM raised) AS raised,
-       (SELECT id FROM open_card) AS open
+       (SELECT action_id FROM raised) AS action,
+       (SELECT id FROM open_card) AS open,
+       r.status = $6 AS reopened_revoked
 FROM requested r

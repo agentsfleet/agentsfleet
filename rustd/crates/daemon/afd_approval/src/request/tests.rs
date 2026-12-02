@@ -19,6 +19,7 @@ fn id(text: &str) -> Result<Uuid7, Box<dyn std::error::Error>> {
 const GRANT: &str = "01890a5d-ac96-774b-bcce-b302099a8057";
 const CARD: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
 const OPEN: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
+const ACTION: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
 
 fn asked(
     asked: bool,
@@ -29,7 +30,9 @@ fn asked(
         grant_id: id(GRANT)?,
         asked,
         raised: raised.map(id).transpose()?,
+        action: raised.map(|_| id(ACTION)).transpose()?,
         open: open.map(id).transpose()?,
+        reopened_revoked: false,
     })
 }
 
@@ -38,6 +41,8 @@ fn a_raised_card_is_the_answer_whatever_else_was_open() -> Outcome {
     let expected = Requested::Raised {
         grant: id(GRANT)?,
         gate: id(CARD)?,
+        action: id(ACTION)?,
+        reopened_revoked: false,
     };
     assert_eq!(asked(true, Some(CARD), None)?.outcome(), expected);
     Ok(())

@@ -94,19 +94,19 @@ fn an_approved_write_scope_reaches_the_run_unchanged() -> Outcome {
 
     assert_eq!(carried.repositories, vec!["acme/payments", "acme/ledger"]);
     assert_eq!(carried.access, RepositoryAccess::Write);
-    assert_eq!(carried.base_branch, "main");
+    assert_eq!(carried.base_for("acme/payments"), Some("main"));
+    assert_eq!(carried.base_for("acme/ledger"), Some("main"));
     Ok(())
 }
 
 #[test]
-fn a_read_scope_names_no_base_and_says_so_as_empty() -> Outcome {
-    // The wire field is not optional, so "none" has exactly one spelling and a
-    // reader testing for it must not also have to test for null.
+fn a_read_scope_names_no_base() -> Outcome {
     let approved = Approved::parse(r#"{"repositories":["acme/widgets"],"access":"read"}"#)?;
     let carried = wire_binding(&approved);
 
     assert_eq!(carried.access, RepositoryAccess::Read);
-    assert_eq!(carried.base_branch, "");
+    assert!(carried.bases.is_empty());
+    assert_eq!(carried.base_for("acme/widgets"), None);
     Ok(())
 }
 

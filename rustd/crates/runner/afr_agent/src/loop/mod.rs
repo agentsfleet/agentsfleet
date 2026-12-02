@@ -142,20 +142,11 @@ impl AgentEngine for Loop {
         // borrows them. A recovered root brings its children back from its
         // saved state.
         let mut tools_run = shared::run_state(&run, memory, provider.as_ref(), self.limits);
-        let event = &run.run.event;
-        let chat_person = event.event_type == af_wire::turn::TurnKind::Chat
-            && event.actor != "steer:api"
-            && !event.actor.starts_with("fleet:");
-        let initial =
-            (chat_person || event.actor.starts_with("slack:")).then(|| af_wire::run::TaskSource {
-                turn_id: event.turn_id.to_string(),
-                bytes: af_wire::turn::message_of(&event.request_json).len(),
-            });
         *tools_run.task_source.get_mut() = match state.as_ref() {
             Some(saved) if saved.task_source.is_some() || !saved.folds.is_empty() => {
                 saved.task_source.clone()
             }
-            _ => initial,
+            _ => initial_task_source(run.run),
         };
         let caps = self.limits.caps;
         let (registry, requests) = state.as_ref().map_or_else(
@@ -236,6 +227,53 @@ fn saves_summary(run: &AgentRun<'_>) -> bool {
     run.run.event.event_type == af_wire::turn::TurnKind::Chat
         && loads_summary(run)
         && run.run.durable_task.is_none()
+}
+
+/// The human turn a fresh run may bind a durable task against.
+///
+/// Direct human chat and Slack mentions bind against their own turn. A
+/// checkpoint-less `QuestionAnswer` continuation (such as a resumed access
+/// request) carries the asking turn in `history` and binds against
+/// `asked_turn_id`.
+pub(super) fn initial_task_source(
+    run: &af_wire::run::RunPayload<'_>,
+) -> Option<af_wire::run::TaskSource> {
+    let is_human_turn = |event_type: af_wire::turn::TurnKind, actor: &str| {
+        (event_type == af_wire::turn::TurnKind::Chat
+            && actor != "steer:api"
+            && !actor.starts_with("fleet:"))
+            || actor.starts_with("slack:")
+    };
+    let event = &run.event;
+    if is_human_turn(event.event_type, &event.actor) {
+        return Some(af_wire::run::TaskSource {
+            turn_id: event.turn_id.to_string(),
+            bytes: af_wire::turn::message_of(&event.request_json).len(),
+        });
+    }
+    let answer = event.question_answer()?;
+    let asking = run.history.last()?;
+    let kind = asking.event_type.unwrap_or(af_wire::turn::TurnKind::Chat);
+    if !is_human_turn(kind, &asking.actor) {
+        return None;
+    }
+    let bytes = if asking.actor.starts_with("slack:") {
+        serde_json::from_str::<serde_json::Value>(&asking.message)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("human_message")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::len)
+            })
+            .unwrap_or(asking.message.len())
+    } else {
+        asking.message.len()
+    };
+    Some(af_wire::run::TaskSource {
+        turn_id: answer.asked_turn_id.into_owned(),
+        bytes,
+    })
 }
 
 /// One loop in progress: the root, or a child.

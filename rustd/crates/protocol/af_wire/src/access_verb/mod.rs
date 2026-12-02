@@ -78,8 +78,11 @@ fn valid_target(valid: bool) -> impl Fn(&Option<Cow<'_, str>>, &()) -> garde::Re
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccessOutcome {
-    /// This turn raised a new card and waits.
+    /// This turn raised a new card and waits on a person.
     Raised,
+    /// The workspace's connection approved this request; the run ends waiting
+    /// and resumes at once with the access.
+    Approved,
     /// Another turn raised the pending card.
     Pending,
     /// An approved grant already covers this request.

@@ -85,6 +85,7 @@ fn test_each_segment_lands_under_its_own_key() {
         checkpoint: Some(ms(9)),
         report: Some(ms(10)),
         first_token: Some(ms(11)),
+        first_command: None,
     };
 
     segments.record(&span);
@@ -136,6 +137,7 @@ fn save_time_is_reported_apart_from_model_time() {
         elapsed: ms(2_000),
         tools: ms(500),
         first_chunk: None,
+        first_command: None,
     });
 
     let reported = timeline.reported(Duration::ZERO);

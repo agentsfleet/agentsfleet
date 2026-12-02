@@ -3,7 +3,7 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
 
-use super::{Access, Reach, RepositoryBinding, RepositoryPublication};
+use super::{Access, RepositoryBinding};
 use crate::error::ErrorKind;
 
 /// A refused scope's error, so each refusal's kind is told apart.
@@ -18,25 +18,40 @@ fn a_read_scope_takes_no_base() {
     )
     .expect("a read scope is complete without a base");
 
-    assert_eq!(binding.reach(), &Reach::Read);
     assert_eq!(binding.access(), Access::Read);
-    assert_eq!(binding.publication(), RepositoryPublication::EventDraft);
+    assert_eq!(binding.base_for("agentsfleet/agentsfleet"), None);
 }
 
 #[test]
-fn a_write_scope_carries_its_base_and_reads_back_from_its_record() {
-    let binding =
+fn a_write_scope_works_with_or_without_a_base_and_round_trips() {
+    let plain = RepositoryBinding::parse(r#"{"repositories": ["a/b"], "access": "write"}"#)
+        .expect("a write scope without a base is complete");
+    assert_eq!(plain.access(), Access::Write);
+    assert_eq!(plain.base_for("a/b"), None);
+    let plain_recorded = serde_json::to_string(&plain.recorded()).expect("serializes");
+    assert_eq!(
+        plain_recorded,
+        r#"{"repositories":["a/b"],"access":"write"}"#
+    );
+    assert_eq!(
+        RepositoryBinding::parse(&plain_recorded).expect("round-trips"),
+        plain
+    );
+
+    let named =
         RepositoryBinding::parse(r#"{"repositories": ["a/b"], "access": "write", "base": "dev"}"#)
             .expect("a write scope with a base is complete");
-
-    assert_eq!(binding.reach(), &Reach::Write { base: "dev".into() });
-    let recorded = serde_json::to_string(&binding.recorded()).expect("a record serializes");
+    assert_eq!(named.base_for("a/b"), Some("dev"));
+    assert_eq!(named.base_for("A/B"), Some("dev"));
+    let recorded = serde_json::to_string(&named.recorded()).expect("serializes");
     assert_eq!(
         recorded,
         r#"{"repositories":["a/b"],"access":"write","base":"dev"}"#
     );
-    let again = RepositoryBinding::parse(&recorded).expect("a stored scope reads back");
-    assert_eq!(again, binding);
+    assert_eq!(
+        RepositoryBinding::parse(&recorded).expect("round-trips"),
+        named
+    );
 }
 
 #[test]
@@ -72,29 +87,51 @@ fn an_empty_list_is_refused_because_a_token_scoped_to_nothing_cannot_mint() {
 }
 
 #[test]
-fn a_read_scope_that_names_a_base_is_refused() {
+fn a_read_scope_that_names_a_base_or_bases_is_refused() {
     assert!(matches!(
         refused(r#"{"repositories": ["a/b"], "access": "read", "base": "main"}"#).kind(),
         ErrorKind::InvalidRepositoryBinding { .. }
     ));
-}
-
-#[test]
-fn a_write_scope_without_a_base_is_refused() {
     assert!(matches!(
-        refused(r#"{"repositories": ["a/b"], "access": "write"}"#).kind(),
+        refused(r#"{"repositories": ["a/b"], "access": "read", "bases": {"a/b": "main"}}"#).kind(),
         ErrorKind::InvalidRepositoryBinding { .. }
     ));
 }
 
 #[test]
-fn an_unknown_key_is_refused_by_its_path() {
-    let failure =
-        refused(r#"{"repositories": ["a/b"], "access": "read", "repository_base": "main"}"#);
-    assert!(
-        matches!(failure.kind(), ErrorKind::UnsupportedKey { path } if &**path == "repository_base"),
-        "{failure:?}"
-    );
+fn naming_both_base_and_bases_or_an_unlisted_repository_is_refused() {
+    assert!(matches!(
+        refused(
+            r#"{"repositories": ["a/b"], "access": "write", "base": "main", "bases": {"a/b": "dev"}}"#
+        )
+        .kind(),
+        ErrorKind::InvalidRepositoryBinding { .. }
+    ));
+    assert!(matches!(
+        refused(r#"{"repositories": ["a/b"], "access": "write", "bases": {"a/other": "dev"}}"#)
+            .kind(),
+        ErrorKind::InvalidRepositoryBinding { .. }
+    ));
+}
+
+#[test]
+fn an_unknown_key_including_retired_publication_is_refused_by_its_path() {
+    for (scope, expected) in [
+        (
+            r#"{"repositories": ["a/b"], "access": "read", "repository_base": "main"}"#,
+            "repository_base",
+        ),
+        (
+            r#"{"repositories": ["a/b"], "access": "write", "base": "main", "publication": "existing_pr"}"#,
+            "publication",
+        ),
+    ] {
+        let failure = refused(scope);
+        assert!(
+            matches!(failure.kind(), ErrorKind::UnsupportedKey { path } if &**path == expected),
+            "{failure:?}"
+        );
+    }
 }
 
 #[test]
@@ -114,39 +151,6 @@ fn a_repository_that_is_not_owner_and_name_is_refused() {
             "{repository}"
         );
     }
-}
-
-#[test]
-fn existing_pr_publication_needs_write_and_a_base() {
-    let read = r#"{"repositories": ["a/b"], "access": "read", "publication": "existing_pr"}"#;
-    assert!(matches!(
-        refused(read).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-
-    let write = r#"{"repositories": ["acme/widgets"], "access": "write", "base": "main", "publication": "existing_pr"}"#;
-    let binding = RepositoryBinding::parse(write).expect("write and a base are the whole scope");
-    assert_eq!(binding.publication(), RepositoryPublication::ExistingPr);
-    let recorded = serde_json::to_string(&binding.recorded()).expect("a record serializes");
-    assert_eq!(
-        recorded,
-        r#"{"repositories":["acme/widgets"],"access":"write","base":"main","publication":"existing_pr"}"#
-    );
-    assert_eq!(
-        RepositoryBinding::parse(&recorded).expect("a stored scope reads back"),
-        binding
-    );
-}
-
-#[test]
-fn a_scope_naming_validation_workflows_is_refused() {
-    let failure = refused(
-        r#"{"repositories": ["a/b"], "access": "write", "base": "main", "publication": "existing_pr", "validation_workflows": [{"path": ".github/workflows/ci.yml", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}]}"#,
-    );
-    assert!(
-        matches!(failure.kind(), ErrorKind::UnsupportedKey { path } if &**path == "validation_workflows"),
-        "{failure:?}"
-    );
 }
 
 #[test]
@@ -183,53 +187,71 @@ fn a_narrowed_binding_reads_one_repository() {
         .read_repository("org/app")
         .expect("held, compared without case");
     assert_eq!(narrowed.repositories(), [Box::from("Org/App")]);
-    assert_eq!(narrowed.reach(), &Reach::Read);
+    assert_eq!(narrowed.access(), Access::Read);
+    assert_eq!(narrowed.base_for("org/app"), None);
     assert!(binding.read_repository("org/missing").is_none());
-    assert_eq!(binding.read_only().reach(), &Reach::Read);
+    assert_eq!(binding.read_only().access(), Access::Read);
+    assert!(binding.read_only().bases().is_empty());
 }
 
-/// A request the workspace's connection authorizes widens what a fleet holds
-/// and never narrows it: a write without publication keeps the held
-/// existing-PR publication, and a read keeps the held write.
+/// Widening preserves each repository's own base and never drops write access
+/// or overwrites another repository's base.
 #[test]
-fn a_widened_binding_adds_repositories_and_never_drops_write_or_publication() {
-    let held = RepositoryBinding::parse(
-        r#"{"repositories":["agentsfleet/linkwarden"],"access":"write","base":"dev","publication":"existing_pr"}"#,
-    )
-    .expect("the scope parses");
-    let narrower = RepositoryBinding::parse(
+fn a_widened_binding_keeps_per_repository_bases_and_never_narrows() {
+    let linkwarden = RepositoryBinding::parse(
         r#"{"repositories":["agentsfleet/linkwarden"],"access":"write","base":"dev"}"#,
     )
-    .expect("the scope parses");
-    assert_eq!(
-        held.widened(&narrower),
-        held,
-        "a write without publication drops nothing"
-    );
-
-    let read_elsewhere =
-        RepositoryBinding::parse(r#"{"repositories":["agentsfleet/docs"],"access":"read"}"#)
-            .expect("the scope parses");
-    let widened = held.widened(&read_elsewhere);
+    .expect("parses");
+    let docs_main = RepositoryBinding::parse(
+        r#"{"repositories":["agentsfleet/docs"],"access":"write","base":"main"}"#,
+    )
+    .expect("parses");
+    let widened = linkwarden.widened(&docs_main);
     assert_eq!(
         widened.repositories(),
         ["agentsfleet/linkwarden".into(), "agentsfleet/docs".into()]
     );
-    assert_eq!(widened.reach().base(), Some("dev"));
-    assert_eq!(widened.publication(), RepositoryPublication::ExistingPr);
+    assert_eq!(widened.access(), Access::Write);
+    assert_eq!(widened.base_for("agentsfleet/linkwarden"), Some("dev"));
+    assert_eq!(widened.base_for("agentsfleet/docs"), Some("main"));
 
-    let read = RepositoryBinding::parse(r#"{"repositories":["agentsfleet/docs"],"access":"read"}"#)
-        .expect("the scope parses");
-    let write_main = RepositoryBinding::parse(
+    let recorded = serde_json::to_string(&widened.recorded()).expect("serializes");
+    assert_eq!(
+        recorded,
+        r#"{"repositories":["agentsfleet/linkwarden","agentsfleet/docs"],"access":"write","bases":{"agentsfleet/docs":"main","agentsfleet/linkwarden":"dev"}}"#
+    );
+    assert_eq!(
+        RepositoryBinding::parse(&recorded).expect("round-trips"),
+        widened
+    );
+
+    // Adding a read repo leaves linkwarden on dev and gives docs no base (default branch).
+    let read_docs =
+        RepositoryBinding::parse(r#"{"repositories":["agentsfleet/docs"],"access":"read"}"#)
+            .expect("parses");
+    let mixed = linkwarden.widened(&read_docs);
+    assert_eq!(mixed.access(), Access::Write);
+    assert_eq!(mixed.base_for("agentsfleet/linkwarden"), Some("dev"));
+    assert_eq!(mixed.base_for("agentsfleet/docs"), None);
+
+    // Asking for plain write without a base on linkwarden is already covered and drops nothing.
+    let plain_write =
+        RepositoryBinding::parse(r#"{"repositories":["agentsfleet/linkwarden"],"access":"write"}"#)
+            .expect("parses");
+    assert!(linkwarden.covers(&plain_write));
+    assert_eq!(linkwarden.widened(&plain_write), linkwarden);
+    assert!(!plain_write.covers(&linkwarden));
+
+    // Case-insensitive dedup and base upgrade.
+    let read_lower =
+        RepositoryBinding::parse(r#"{"repositories":["agentsfleet/docs"],"access":"read"}"#)
+            .expect("parses");
+    let write_upper = RepositoryBinding::parse(
         r#"{"repositories":["Agentsfleet/Docs"],"access":"write","base":"main"}"#,
     )
-    .expect("the scope parses");
-    let both = read.widened(&write_main);
-    assert_eq!(
-        both.repositories().len(),
-        1,
-        "repository names compare case-insensitively"
-    );
-    assert_eq!(both.reach().base(), Some("main"));
-    assert_eq!(both.publication(), RepositoryPublication::EventDraft);
+    .expect("parses");
+    let both = read_lower.widened(&write_upper);
+    assert_eq!(both.repositories().len(), 1);
+    assert_eq!(both.access(), Access::Write);
+    assert_eq!(both.base_for("agentsfleet/docs"), Some("main"));
 }

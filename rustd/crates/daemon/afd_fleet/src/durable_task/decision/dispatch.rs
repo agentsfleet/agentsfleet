@@ -264,6 +264,8 @@ impl Issuance<'_> {
             .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
             .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
             .bind(Json(&prepared.assignment))
-            .bind(DecisionCallState::Unknown.as_str()))
+            .bind(DecisionCallState::Unknown.as_str())
+            .bind(afd_turns::Producer::QuestionAnswer.as_str())
+            .bind(af_core::turn::status::WAITING))
     }
 }

@@ -96,9 +96,17 @@ async fn a_raised_card_ends_the_run_waiting_on_the_person() {
             name: Some("github".into()),
             host: None,
             evidence: None,
-            scope: Some(scope),
+            scope: Some(scope.clone()),
         })]
     );
+
+    let (approved, _asked) = requested(
+        Ok(AccessAnswer::Approved),
+        json!({"name": "github", "scope": scope}),
+    )
+    .await;
+    assert_eq!(approved.asks.as_deref(), Some(""));
+    assert_eq!(approved.error_code, None);
 }
 
 /// An approved grant, or a card an earlier request raised, lets the run go

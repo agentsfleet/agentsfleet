@@ -17,7 +17,9 @@ pub(super) struct RequestRow {
     pub(super) grant_id: Uuid7,
     pub(super) asked: bool,
     pub(super) raised: Option<Uuid7>,
+    pub(super) action: Option<Uuid7>,
     pub(super) open: Option<Uuid7>,
+    pub(super) reopened_revoked: bool,
 }
 
 impl RequestRow {
@@ -28,14 +30,19 @@ impl RequestRow {
     /// statement's snapshot could not see: that card stands, so it waits.
     pub(super) fn outcome(self) -> Requested {
         let grant = self.grant_id;
-        match (self.raised, self.open) {
-            (Some(gate), _) => Requested::Raised { grant, gate },
-            (None, Some(gate)) => Requested::Pending {
+        match (self.raised, self.action, self.open) {
+            (Some(gate), Some(action), _) => Requested::Raised {
+                grant,
+                gate,
+                action,
+                reopened_revoked: self.reopened_revoked,
+            },
+            (None, _, Some(gate)) => Requested::Pending {
                 grant,
                 gate: Some(gate),
             },
-            (None, None) if self.asked => Requested::Pending { grant, gate: None },
-            (None, None) => Requested::Covered { grant },
+            (None, _, None) if self.asked => Requested::Pending { grant, gate: None },
+            _ => Requested::Covered { grant },
         }
     }
 }
