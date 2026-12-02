@@ -89,7 +89,7 @@ impl RunService {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
-        let (name, asked) = match (&request.host, &request.name) {
+        let (name, asked, fleet_origin) = match (&request.host, &request.name) {
             (Some(host), None) => (
                 host.as_str(),
                 Asked {
@@ -97,16 +97,21 @@ impl RunService {
                     scope: None,
                     connected: false,
                 },
+                false,
             ),
-            (None, Some(name)) => (
-                name.as_ref(),
-                self.asked(&standing, name, request.scope.as_ref()).await?,
-            ),
+            (None, Some(name)) => {
+                let (asked, fleet_origin) = tokio::join!(
+                    self.asked(&standing, name, request.scope.as_ref()),
+                    self.fleet_origin_for_consent(&standing),
+                );
+                // Preserve refusal precedence: validate the requested name and
+                // scope before checking origin-turn datastore errors.
+                (name.as_ref(), asked?, fleet_origin?)
+            }
             _ => return Err(rejected("provide one credential name or one host")),
         };
-        let connection_consent = asked.connected
-            && self.runs.approvals().is_some()
-            && !self.is_fleet_origin(&standing).await?;
+        let connection_consent =
+            asked.connected && self.runs.approvals().is_some() && !fleet_origin;
         let requested = self
             .grants
             .request(
@@ -135,6 +140,15 @@ impl RunService {
             kind: asked.kind,
             approved_by_connection,
         })
+    }
+
+    /// Resolves `is_fleet_origin` only when connection consent is wired, so
+    /// deployments without an approval queue skip the origin query.
+    async fn fleet_origin_for_consent(&self, standing: &Standing) -> Result<bool> {
+        if self.runs.approvals().is_none() {
+            return Ok(false);
+        }
+        self.is_fleet_origin(standing).await
     }
 
     /// Whether this run's turn — or the turn its `QuestionAnswer` continuation
@@ -223,13 +237,19 @@ impl RunService {
                 connected: false,
             });
         }
-        self.require_connected(&standing.workspace_id, name, &stored)
-            .await?;
         let scope = if name == GITHUB {
-            Some(self.github_scope(standing, scope).await?)
-        } else if scope.is_some() {
-            return Err(rejected(DETAIL_SCOPE_REFUSED));
+            let (connected, scope) = tokio::join!(
+                self.require_connected(&standing.workspace_id, name, &stored),
+                self.github_scope(standing, scope),
+            );
+            connected?;
+            Some(scope?)
         } else {
+            self.require_connected(&standing.workspace_id, name, &stored)
+                .await?;
+            if scope.is_some() {
+                return Err(rejected(DETAIL_SCOPE_REFUSED));
+            }
             None
         };
         Ok(Asked {

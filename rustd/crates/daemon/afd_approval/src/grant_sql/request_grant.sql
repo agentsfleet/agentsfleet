@@ -12,7 +12,7 @@ WITH requested AS MATERIALIZED (
          g.action_id,
          (r.status != $6
           AND g.turn_id = $10
-          AND COALESCE((g.evidence->>'connection_consent')::boolean, false)
+          AND g.connection_consent
           AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)
                OR g.evidence->'scope' = $4::jsonb)) AS retry_connection_consent
   FROM fleet.approval_gates g
@@ -35,29 +35,24 @@ WITH requested AS MATERIALIZED (
   WHERE g.id = a.id
   RETURNING g.id, a.status AS prior_status
 ), cleared_consent AS (
-  -- A person revoked this grant while its card was open: strip connection
-  -- consent from that card in the same statement that moves the grant back to
+  -- A person revoked this grant while its card was open: clear connection
+  -- consent on that card in the same statement that moves the grant back to
   -- pending, so neither this retry nor any later retry can auto-approve it.
   UPDATE fleet.approval_gates g
-  SET evidence   = g.evidence - 'connection_consent',
-      updated_at = now()
+  SET connection_consent = false,
+      updated_at         = now()
   FROM reopened
   WHERE g.active_grant_id = reopened.id
     AND reopened.prior_status = $6
-    AND COALESCE((g.evidence->>'connection_consent')::boolean, false)
+    AND g.connection_consent
 ), raised AS (
   INSERT INTO fleet.approval_gates
     (id, fleet_id, workspace_id, action_id, tool_name, action_name,
      gate_type, proposed_action, evidence, blast_radius, expires_at,
-     status, detail, created_at, updated_at, turn_id, active_grant_id)
+     status, detail, connection_consent, created_at, updated_at, turn_id, active_grant_id)
   SELECT $7, $1, $8, $9, $2, $2,
-         $11, $12,
-         CASE WHEN $17 AND reopened.prior_status != $6
-              THEN $13::jsonb || jsonb_build_object('connection_consent', true)
-              ELSE $13::jsonb
-         END,
-         $14, clock_timestamp() + $15::interval,
-         $16, '', now(), now(), $10, reopened.id
+         $11, $12, $13::jsonb, $14, clock_timestamp() + $15::interval,
+         $16, '', ($17 AND reopened.prior_status != $6), now(), now(), $10, reopened.id
   FROM reopened
   WHERE NOT EXISTS (SELECT 1 FROM open_card)
   ON CONFLICT (active_grant_id) DO NOTHING
@@ -74,7 +69,7 @@ WITH requested AS MATERIALIZED (
     AND g.evidence->>'service' = $2
     AND g.evidence->>'kind' = $3
     AND g.status = $18
-    AND COALESCE((g.evidence->>'connection_consent')::boolean, false)
+    AND g.connection_consent
     AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)
          OR g.evidence->'scope' = $4::jsonb)
   ORDER BY g.resolved_at DESC, g.id DESC

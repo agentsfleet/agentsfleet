@@ -19,6 +19,7 @@ CREATE TABLE fleet.approval_gates (
     resolved_by       TEXT,
     resolved_by_name  TEXT,
     detail            TEXT   NOT NULL,
+    connection_consent BOOLEAN NOT NULL DEFAULT false,
     created_at        TIMESTAMPTZ(3) NOT NULL,
     updated_at        TIMESTAMPTZ(3) NOT NULL
 );
@@ -36,8 +37,14 @@ CREATE INDEX idx_approval_gates_fleet_id_status ON fleet.approval_gates (fleet_i
 CREATE INDEX idx_approval_gates_workspace_id_created_at_id
     ON fleet.approval_gates (workspace_id, created_at, id);
 
-CREATE INDEX idx_approval_gates_workspace_id_status_created_at
-    ON fleet.approval_gates (workspace_id, status, created_at);
+-- Ordered seek when filtering by stored status (`select_gate_page_by_status.sql`).
+CREATE INDEX idx_approval_gates_workspace_id_status_created_at_id
+    ON fleet.approval_gates (workspace_id, status, created_at, id);
+
+-- Ordered seek over unanswered gates (`select_gate_page_timed_out.sql`).
+CREATE INDEX idx_approval_gates_workspace_id_unanswered_created_at_id
+    ON fleet.approval_gates (workspace_id, created_at, id)
+    WHERE resolved_at IS NULL;
 
 CREATE FUNCTION fleet.approval_gates_guard_update() RETURNS trigger AS $$
 BEGIN
