@@ -173,8 +173,8 @@ impl RunService {
                 action,
                 reopened_revoked: false,
                 ..
-            } => action,
-            Requested::Pending {
+            }
+            | Requested::Pending {
                 retry_action: Some(action),
                 ..
             } => action,

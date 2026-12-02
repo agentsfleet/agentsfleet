@@ -108,10 +108,8 @@ fn answered(
     approved_by_connection: bool,
 ) -> (StatusCode, AccessRequested<'static>) {
     let (status, outcome, gate) = match requested {
-        Requested::Raised { gate, .. } if approved_by_connection => {
-            (StatusCode::CREATED, AccessOutcome::Approved, Some(gate))
-        }
-        Requested::Pending {
+        Requested::Raised { gate, .. }
+        | Requested::Pending {
             gate: Some(gate), ..
         } if approved_by_connection => (StatusCode::CREATED, AccessOutcome::Approved, Some(gate)),
         Requested::Covered {
