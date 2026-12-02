@@ -10,7 +10,8 @@ WITH requested AS MATERIALIZED (
 ), open_card AS MATERIALIZED (
   SELECT g.id,
          g.action_id,
-         (g.turn_id = $10
+         (r.status != $6
+          AND g.turn_id = $10
           AND COALESCE((g.evidence->>'connection_consent')::boolean, false)
           AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)
                OR g.evidence->'scope' = $4::jsonb)) AS retry_connection_consent
@@ -33,6 +34,17 @@ WITH requested AS MATERIALIZED (
   FROM asked a
   WHERE g.id = a.id
   RETURNING g.id, a.status AS prior_status
+), cleared_consent AS (
+  -- A person revoked this grant while its card was open: strip connection
+  -- consent from that card in the same statement that moves the grant back to
+  -- pending, so neither this retry nor any later retry can auto-approve it.
+  UPDATE fleet.approval_gates g
+  SET evidence   = g.evidence - 'connection_consent',
+      updated_at = now()
+  FROM reopened
+  WHERE g.active_grant_id = reopened.id
+    AND reopened.prior_status = $6
+    AND COALESCE((g.evidence->>'connection_consent')::boolean, false)
 ), raised AS (
   INSERT INTO fleet.approval_gates
     (id, fleet_id, workspace_id, action_id, tool_name, action_name,

@@ -830,7 +830,42 @@ async fn connection_consent_cannot_overwrite_a_person_revocation_under_lock() {
         "gate stays unanswered for a person rather than flipping to approved"
     );
 
+    let scope_value = json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"});
+    assert_retries_stay_person_gated(&fixtures, &live, &scope_value).await;
     fixtures.cleanup().await;
+}
+
+/// Retries `request_access` twice on the same turn after a person revoke and
+/// asserts neither attempt auto-approves (verifying `request_grant.sql` strips
+/// `connection_consent` atomically while reopening the revoked grant).
+async fn assert_retries_stay_person_gated(fixtures: &Fixtures, live: &Live, scope_value: &Value) {
+    let (run1_id, fence1) = run_identity(&live.payload);
+    for attempt in [2_u8, 3_u8] {
+        let retried = ask_connected(
+            fixtures,
+            &live.ready.runner,
+            run1_id.clone(),
+            fence1,
+            GITHUB,
+            Some(scope_value.clone()),
+        )
+        .await;
+        assert!(
+            !retried.approved_by_connection,
+            "retry attempt {attempt} after person revoke must not auto-approve"
+        );
+        assert!(
+            matches!(
+                retried.requested,
+                Requested::Pending {
+                    retry_action: None,
+                    ..
+                }
+            ),
+            "retry attempt {attempt} must return Pending with retry_action: None, got {:?}",
+            retried.requested
+        );
+    }
 }
 
 // Value: protects=retrying request_access on the same turn finishes connection
