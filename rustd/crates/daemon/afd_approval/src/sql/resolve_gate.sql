@@ -21,16 +21,17 @@ WITH fleet AS MATERIALIZED (
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
 ), grant_lock AS MATERIALIZED (
-  -- Connection consent locks the grant row before resolving the gate so a
-  -- concurrent person revocation is observed under the lock and never overwritten.
+  -- Lock the grant row before updating the gate on every integration_grant
+  -- resolution so human answers and connection consent share request_grant.sql's
+  -- lock order (integration_grants -> approval_gates) and never deadlock, while
+  -- also letting connection consent observe a concurrent revocation under lock.
   SELECT g.id, g.status
   FROM connector.integration_grants g
   JOIN fleet.approval_gates ag
     ON ag.fleet_id = g.fleet_id
    AND g.service = ag.evidence->>'service'
    AND g.grant_type = ag.evidence->>'kind'
-  WHERE $12
-    AND ag.action_id = $4 AND ag.resolved_at IS NULL
+  WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
     AND (ag.fleet_id = $5 OR $5 IS NULL)
     AND ag.fleet_id IN (SELECT id FROM thread)
     AND ag.gate_type = $9
