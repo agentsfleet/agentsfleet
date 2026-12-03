@@ -10,7 +10,8 @@
 //! and chains; `access_consent_person` holds what still waits on a person;
 //! `access_consent_mint` holds the token a write grant mints;
 //! `access_consent_revocation` sets a person's revocation against consent;
-//! `access_consent_retry` retries a request whose consent did not finish;
+//! `access_consent_answers` sets a person's answer against consent;
+//! `access_consent_retry` retries a request on the same turn;
 //! `access_consent_decision` reserves a goal check from the resumed run.
 
 use std::borrow::Cow;

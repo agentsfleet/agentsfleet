@@ -38,6 +38,7 @@
 
 mod access;
 mod access_consent;
+mod access_consent_answers;
 mod access_consent_decision;
 mod access_consent_mint;
 mod access_consent_person;
@@ -63,6 +64,7 @@ pub(crate) mod seed;
 mod slack;
 mod stops;
 mod tenant_keys;
+mod waiting_wake;
 mod web;
 mod window;
 mod witness;

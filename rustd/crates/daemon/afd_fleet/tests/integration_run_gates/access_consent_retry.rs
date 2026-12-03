@@ -1,16 +1,19 @@
 //! A retried `request_access` on the same turn finishes connection consent
 //! that an earlier attempt left undone: one that failed before it resolved the
-//! card, and one whose approval committed while its answer turn was lost.
+//! card, and one whose approval committed while its answer turn was lost. A
+//! retried widening the connection already approved answers approved once more.
 
 use af_crypto::entropy::Entropy;
 use afd_approval::{IntegrationGrants, Requested};
+use afd_fleet::run::access::AccessAsked;
 use serde_json::json;
 
 use super::access::Live;
 use super::access_consent::{
-    CONNECTION, ask_connected, connected_priya, continuations, inbox, raise_card, recorded_scope,
-    run_identity, turns,
+    CONNECTION, approve_linkwarden_and_wait, ask_connected, connected_priya, continuations,
+    deliver_next, inbox, raise_card, recorded_scope, run_identity, turns,
 };
+use super::access_consent_answers::stored_scope;
 use super::*;
 use crate::grants::GITHUB;
 
@@ -114,6 +117,62 @@ async fn connection_consent_repairs_lost_answer_turn_on_retry() {
     assert_eq!(repaired, 1, "repaired answer turn must land once");
 
     fixtures.cleanup().await;
+}
+
+// Value: protects=a resumed run that retries a widening the connection already
+// approved, on the same turn and scope, answers approved again through that
+// turn's approval, lands no second answer turn, and keeps the widened scope;
+// fails_when=the covered retry asks for its bare scope and narrows the grant,
+// raises a fresh card, or reads as unapproved; seam=RunService::request_access
+// -> IntegrationGrants::request -> Inbox::resolve_by_connection over Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retried_widening_answers_approved_with_one_answer_turn() {
+    let fixtures = Fixtures::create().await;
+    let live = connected_priya(&fixtures).await;
+    approve_linkwarden_and_wait(&fixtures, &live).await;
+    let (resumed, run2) = deliver_next(
+        &fixtures,
+        &live.ready,
+        "Run 2 selectable",
+        "Run 2 delivered",
+    )
+    .await;
+    let (run2_id, fence2) = run_identity(&run2);
+
+    let widened = ask_docs(&fixtures, &live, run2_id.clone(), fence2).await;
+    assert!(widened.approved_by_connection, "{widened:?}");
+    let retried = ask_docs(&fixtures, &live, run2_id, fence2).await;
+    assert!(
+        retried.approved_by_connection,
+        "the retry answers approved again"
+    );
+    assert!(
+        matches!(
+            retried.requested,
+            Requested::Covered {
+                approved_on_turn: Some(_),
+                ..
+            }
+        ),
+        "{retried:?}"
+    );
+    assert_eq!(
+        continuations(&fixtures, &resumed).await,
+        1,
+        "the retry lands no second answer turn"
+    );
+    assert_eq!(
+        stored_scope(&fixtures, &live.ready.fleet).await,
+        json!({"repositories": ["agentsfleet/linkwarden", "agentsfleet/docs"], "access": "write"})
+    );
+
+    fixtures.cleanup().await;
+}
+
+/// Asks from `run` to widen the GitHub grant to `agentsfleet/docs`.
+async fn ask_docs(fixtures: &Fixtures, live: &Live, run: Uuid7, fence: u64) -> AccessAsked {
+    let docs = json!({"repositories": ["agentsfleet/docs"], "access": "write"});
+    ask_connected(fixtures, &live.ready.runner, run, fence, GITHUB, Some(docs)).await
 }
 
 /// Approves `action` by connection through a ledger with no backlog to spare,

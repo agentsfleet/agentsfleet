@@ -11,8 +11,12 @@
 -- $1 the probed runners · $2 whether a checkpointed turn may be reassigned
 -- Live threads are read once. An anti-join per waiting turn rescans them, which is
 -- quadratic in concurrent runs; `id` is the fleet (`ck_threads_id_is_fleet`) and never NULL.
+-- Only threads with an unsettled turn are read: a fleet's thread row outlives its work, so
+-- reading every one would cost a pass more with each fleet ever made.
 WITH live AS MATERIALIZED (
-    SELECT s.id FROM thread.threads s WHERE s.run_expires_at > statement_timestamp()
+    SELECT s.id FROM thread.threads s
+    WHERE s.id IN (SELECT u.thread_id FROM thread.turns u WHERE u.settled_at IS NULL)
+      AND s.run_expires_at > statement_timestamp()
 ), probe AS MATERIALIZED (
     SELECT EXISTS (
         -- An admitted fleet turn with no live run on its thread.

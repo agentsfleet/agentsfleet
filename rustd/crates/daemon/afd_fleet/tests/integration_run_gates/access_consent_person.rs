@@ -66,7 +66,7 @@ async fn assert_secret_waits(fixtures: &Fixtures, live: &Live, fence: u64) {
 }
 
 /// Revokes the fleet's GitHub grant through the route a person's Revoke calls.
-async fn revoke_by_person(fixtures: &Fixtures, live: &Live, grant: &Uuid7) {
+pub(super) async fn revoke_by_person(fixtures: &Fixtures, live: &Live, grant: &Uuid7) {
     let revoked = IntegrationGrants::new(fixtures.database.clone(), Entropy::new())
         .revoke(&live.workspace, &live.ready.fleet, grant)
         .await
