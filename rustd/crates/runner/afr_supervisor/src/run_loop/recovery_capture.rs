@@ -104,11 +104,8 @@ impl<'a> BoundaryOwner<'a, '_> {
             Quiescing::Skipped(reason) => return Ok(skipped(reason)),
             Quiescing::Quiesced(quiesce) => quiesce,
         };
-        tracing::info!(
-            event = "checkpoint_quiesce_measured",
-            run_id = self.run.ids.run.as_str(),
-            quiesce_ms,
-        );
+        let run_id = self.run.ids.run.as_str();
+        tracing::info!(event = "checkpoint_quiesce_measured", run_id, quiesce_ms);
         Ok(Quiescence::Publish(Box::new(Publish {
             _reservation: reservation,
             state: snapshot.state,

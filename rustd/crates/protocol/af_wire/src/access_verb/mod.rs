@@ -36,7 +36,7 @@ pub struct AccessRequest<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[garde(skip)]
     pub evidence: Option<RedirectEvidence>,
-    /// The GitHub scope, `{repositories, access, base?}`; required for
+    /// The GitHub scope, `{repositories, access, base? | bases?}`; required for
     /// `github` and refused for any other name. The daemon reads it through
     /// `af_fleet_runtime::config::RepositoryBinding::parse`.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]

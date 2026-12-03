@@ -93,7 +93,7 @@ const CHECKOUT: Checkout<'static> = Checkout {
     repository: REPOSITORY,
     owner: OWNER,
     name: NAME,
-    base: BASE,
+    base: Some(BASE),
 };
 
 /// The supervisor's own checkout of [`REPOSITORY`], served from a directory

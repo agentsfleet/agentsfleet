@@ -128,11 +128,24 @@ impl Runs {
         account: &str,
     ) -> Result<bool> {
         let mut connection = self.pool().acquire().await?;
+        Self::install_held_on(&mut connection, workspace, provider, account).await
+    }
+
+    /// As [`Self::holds_install`], on the caller's connection.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    pub(crate) async fn install_held_on(
+        connection: &mut sqlx::PgConnection,
+        workspace: &Uuid7,
+        provider: &str,
+        account: &str,
+    ) -> Result<bool> {
         sqlx::query_scalar(sql::run::SELECT_CONNECTOR_INSTALL_HELD)
             .bind(provider)
             .bind(account)
             .bind(workspace)
-            .fetch_one(&mut *connection)
+            .fetch_one(connection)
             .await
             .map_err(query(CONTEXT_INSTALL_HELD))
     }

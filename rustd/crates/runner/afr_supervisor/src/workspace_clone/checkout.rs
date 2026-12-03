@@ -46,13 +46,13 @@ const COMMITTER_NAME: &str = "committer.name";
 const COMMITTER_EMAIL: &str = "committer.email";
 
 /// Makes `destination` a working copy of `mirror` at `base`, whose origin is
-/// `url`. A read binding names no base, so an empty `base` checks out the
+/// `url`. A read binding names no base, so a `None` base checks out the
 /// remote's default branch (`branch_of`).
 pub(super) fn check_out(
     mirror: &Path,
     destination: &Path,
     url: &str,
-    base: &str,
+    base: Option<&str>,
     stop: &AtomicBool,
 ) -> GitResult<()> {
     fs::create_dir(destination)?;
@@ -77,8 +77,8 @@ pub(super) fn check_out(
 /// `base`, or for a binding that names none, the branch the mirror's `HEAD`
 /// names: the remote's default branch when the mirror was first cloned, which
 /// is the one `git clone` would have checked out.
-fn branch_of(source: &gix::Repository, base: &str) -> GitResult<String> {
-    if !base.is_empty() {
+fn branch_of(source: &gix::Repository, base: Option<&str>) -> GitResult<String> {
+    if let Some(base) = base {
         return Ok(base.to_owned());
     }
     let head = source

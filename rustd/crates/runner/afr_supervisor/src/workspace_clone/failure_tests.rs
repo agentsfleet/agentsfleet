@@ -20,7 +20,7 @@ async fn the_token_is_written_nowhere() {
     let fixture = Fixture::new();
     let workspace = fixture.workspace("run_1");
 
-    fixture.check_out(&workspace, BASE).await.unwrap();
+    fixture.check_out(&workspace, Some(BASE)).await.unwrap();
 
     let header = authorization(TOKEN);
     for file in walk(&fixture.mirror()).into_iter().chain(walk(&workspace)) {
@@ -42,7 +42,7 @@ async fn a_missing_base_branch_refuses() {
     let fixture = Fixture::new();
 
     let refused = fixture
-        .check_out(&fixture.workspace("run_1"), "nope")
+        .check_out(&fixture.workspace("run_1"), Some("nope"))
         .await
         .unwrap_err();
 
@@ -65,7 +65,7 @@ async fn a_binding_with_no_base_refuses_a_remote_with_no_default_branch() {
     git(&fixture.remote(), &["checkout", "--quiet", "--detach"]);
 
     let refused = fixture
-        .check_out(&fixture.workspace("run_1"), "")
+        .check_out(&fixture.workspace("run_1"), None)
         .await
         .unwrap_err();
 
@@ -85,7 +85,7 @@ async fn an_unreadable_mirror_is_replaced() {
     fs::write(fixture.mirror().join("junk"), "not a repository").unwrap();
     let workspace = fixture.workspace("run_1");
 
-    let fetched = fixture.check_out(&workspace, BASE).await.unwrap();
+    let fetched = fixture.check_out(&workspace, Some(BASE)).await.unwrap();
 
     assert_eq!(fetched, Fetched::Cloned);
     assert!(!fixture.mirror().join("junk").exists());
@@ -95,14 +95,14 @@ async fn an_unreadable_mirror_is_replaced() {
 async fn an_unreachable_origin_keeps_the_mirror() {
     let fixture = Fixture::new();
     fixture
-        .check_out(&fixture.workspace("run_1"), BASE)
+        .check_out(&fixture.workspace("run_1"), Some(BASE))
         .await
         .unwrap();
     let head = git(&fixture.remote(), &["rev-parse", BASE]);
     fs::rename(fixture.remote(), fixture.root.path().join("gone")).unwrap();
 
     let refused = fixture
-        .check_out(&fixture.workspace("run_2"), BASE)
+        .check_out(&fixture.workspace("run_2"), Some(BASE))
         .await
         .unwrap_err();
 
@@ -114,7 +114,7 @@ async fn an_unreachable_origin_keeps_the_mirror() {
 async fn an_origin_without_fetch_refspecs_refuses_and_keeps_the_mirror() {
     let fixture = Fixture::new();
     fixture
-        .check_out(&fixture.workspace("run_1"), BASE)
+        .check_out(&fixture.workspace("run_1"), Some(BASE))
         .await
         .unwrap();
     git(
@@ -123,7 +123,7 @@ async fn an_origin_without_fetch_refspecs_refuses_and_keeps_the_mirror() {
     );
 
     let refused = fixture
-        .check_out(&fixture.workspace("run_2"), BASE)
+        .check_out(&fixture.workspace("run_2"), Some(BASE))
         .await
         .unwrap_err();
 
@@ -168,7 +168,7 @@ async fn a_symlink_with_a_nul_target_refuses_the_checkout() {
     );
 
     let refused = fixture
-        .check_out(&fixture.workspace("run_1"), BASE)
+        .check_out(&fixture.workspace("run_1"), Some(BASE))
         .await
         .unwrap_err();
 
@@ -232,11 +232,13 @@ async fn a_failed_first_clone_leaves_nothing_a_retry_trips_on() {
     fs::rename(fixture.remote(), &hidden).unwrap();
 
     let refused = fixture
-        .check_out(&fixture.workspace("run_1"), BASE)
+        .check_out(&fixture.workspace("run_1"), Some(BASE))
         .await
         .unwrap_err();
     fs::rename(&hidden, fixture.remote()).unwrap();
-    let retried = fixture.check_out(&fixture.workspace("run_2"), BASE).await;
+    let retried = fixture
+        .check_out(&fixture.workspace("run_2"), Some(BASE))
+        .await;
 
     assert!(refused.to_string().contains("fetched"), "{refused}");
     assert_eq!(retried.unwrap(), Fetched::Cloned, "the retry clones whole");
@@ -259,7 +261,9 @@ async fn an_interrupted_clone_leaves_nothing_a_retry_trips_on() {
         "X-Unused: 1",
         &AtomicBool::new(true),
     );
-    let retried = fixture.check_out(&fixture.workspace("run_1"), BASE).await;
+    let retried = fixture
+        .check_out(&fixture.workspace("run_1"), Some(BASE))
+        .await;
 
     assert!(
         interrupted.is_err(),
@@ -279,7 +283,7 @@ async fn an_origin_that_is_not_a_url_fails_the_fetch_and_makes_no_mirror() {
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
-            base: BASE,
+            base: Some(BASE),
         },
         token: TOKEN,
     };
@@ -321,7 +325,7 @@ async fn a_stopped_checkout_waits_for_no_other_run() {
 
     let stopped = tokio::time::timeout(
         Duration::from_secs(5),
-        fixture.check_out_under(&fixture.workspace("run_1"), BASE, &interrupt),
+        fixture.check_out_under(&fixture.workspace("run_1"), Some(BASE), &interrupt),
     )
     .await
     .unwrap();

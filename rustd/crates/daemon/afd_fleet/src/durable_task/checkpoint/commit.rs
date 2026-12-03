@@ -39,22 +39,7 @@ pub(in crate::durable_task) async fn publish(
         .ok_or(DurableTaskRefusal::NotFound)?;
     let previous = Plan::load(&mut tx, checkpoint, &task).await?;
     if previous.ready {
-        if previous.manifest_root.as_deref() != Some(input.manifest_root.as_str())
-            || previous.history_digest.as_deref() != Some(input.history_digest.as_str())
-            || counter(previous.covered_input_sequence, "checkpoint input cursor")?
-                != input.covered_input_sequence
-            || counter(previous.effect_watermark, "checkpoint effect cursor")?
-                != input.effect_watermark
-        {
-            return Err(DurableTaskRefusal::ReplayConflict.into());
-        }
-        let pin: Pin = sqlx::query_as(include_str!("sql/pin.sql"))
-            .bind(durable_task_guard::wire(&input.pin_id)?)
-            .bind(checkpoint)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(query("read committed checkpoint pin receipt"))?;
-        let response = previous.wire(&pin, true)?;
+        let response = replayed(&mut tx, &previous, checkpoint, input).await?;
         tx.commit()
             .await
             .map_err(query("read committed checkpoint replay"))?;
@@ -72,41 +57,7 @@ pub(in crate::durable_task) async fn publish(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    fresh(&owned, &plan, input)?;
-    accept(&mut tx, &plan, &pin, &input.uploaded).await?;
-    verify_manifest(&mut tx, &plan, input).await?;
-    sqlx::query(include_str!("sql/plan_ready.sql"))
-        .bind(&plan.id)
-        .bind(&input.manifest_root)
-        .bind(&input.history_digest)
-        .bind(sql_counter(input.covered_input_sequence, "input cursor")?)
-        .bind(sql_counter(input.effect_watermark, "effect cursor")?)
-        .execute(&mut *tx)
-        .await
-        .map_err(query("publish complete verified checkpoint manifest"))?;
-    if plan.mode()? == CheckpointMode::RetainBase {
-        sqlx::query(include_str!("sql/base_ready.sql"))
-            .bind(&plan.base_id)
-            .bind(&input.manifest_root)
-            .execute(&mut *tx)
-            .await
-            .map_err(query("retain independently owned verified repository base"))?;
-    } else {
-        sqlx::query(include_str!("sql/durable_task_checkpoint.sql"))
-            .bind(&plan.durable_task_id)
-            .bind(&plan.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(query("advance the task's recovery pointer once"))?;
-    }
-    sqlx::query(include_str!("sql/pin_release.sql"))
-        .bind(&pin.id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query(
-            "convert live writer pin to durable manifest references",
-        ))?;
-    let plan = Plan::load(&mut tx, checkpoint, &task).await?;
+    let plan = mark_ready(&mut tx, &owned, &plan, &pin, &task, input).await?;
     let response = plan.wire(&pin, false)?;
     let told = resumed(&mut tx, &owned, &plan).await?;
     tx.commit()
@@ -115,15 +66,85 @@ pub(in crate::durable_task) async fn publish(
     transaction::recycle(connection);
     told.announce_on(&tasks.runs.streams()).await;
     if plan.mode()? == CheckpointMode::Incremental {
+        let version = owned.snapshot.resource_version.saturating_add(1);
         tasks
-            .publish_changed(
-                &owned.scope,
-                &plan.durable_task_id,
-                owned.snapshot.resource_version.saturating_add(1),
-            )
+            .publish_changed(&owned.scope, &plan.durable_task_id, version)
             .await;
     }
     Ok(response)
+}
+
+/// A generation already published answers a replay of its own commit, and
+/// refuses one that names other contents or cursors.
+async fn replayed(
+    connection: &mut PgConnection,
+    previous: &Plan,
+    checkpoint: &Uuid7,
+    input: &CheckpointCommitInput,
+) -> Result<CheckpointPlan> {
+    if previous.manifest_root.as_deref() != Some(input.manifest_root.as_str())
+        || previous.history_digest.as_deref() != Some(input.history_digest.as_str())
+        || counter(previous.covered_input_sequence, "checkpoint input cursor")?
+            != input.covered_input_sequence
+        || counter(previous.effect_watermark, "checkpoint effect cursor")? != input.effect_watermark
+    {
+        return Err(DurableTaskRefusal::ReplayConflict.into());
+    }
+    let pin: Pin = sqlx::query_as(include_str!("sql/pin.sql"))
+        .bind(durable_task_guard::wire(&input.pin_id)?)
+        .bind(checkpoint)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(query("read committed checkpoint pin receipt"))?;
+    previous.wire(&pin, true)
+}
+
+/// Proves the plan's upload complete, makes it ready, moves the base or the
+/// task's recovery pointer to it, and turns the writer pin into durable
+/// references; then reads the plan back as it now stands.
+async fn mark_ready(
+    connection: &mut PgConnection,
+    owned: &execution::Owned,
+    plan: &Plan,
+    pin: &Pin,
+    task: &Uuid7,
+    input: &CheckpointCommitInput,
+) -> Result<Plan> {
+    fresh(owned, plan, input)?;
+    accept(connection, plan, pin, &input.uploaded).await?;
+    verify_manifest(connection, plan, input).await?;
+    sqlx::query(include_str!("sql/plan_ready.sql"))
+        .bind(&plan.id)
+        .bind(&input.manifest_root)
+        .bind(&input.history_digest)
+        .bind(sql_counter(input.covered_input_sequence, "input cursor")?)
+        .bind(sql_counter(input.effect_watermark, "effect cursor")?)
+        .execute(&mut *connection)
+        .await
+        .map_err(query("publish complete verified checkpoint manifest"))?;
+    if plan.mode()? == CheckpointMode::RetainBase {
+        sqlx::query(include_str!("sql/base_ready.sql"))
+            .bind(&plan.base_id)
+            .bind(&input.manifest_root)
+            .execute(&mut *connection)
+            .await
+            .map_err(query("retain independently owned verified repository base"))?;
+    } else {
+        sqlx::query(include_str!("sql/durable_task_checkpoint.sql"))
+            .bind(&plan.durable_task_id)
+            .bind(&plan.id)
+            .execute(&mut *connection)
+            .await
+            .map_err(query("advance the task's recovery pointer once"))?;
+    }
+    sqlx::query(include_str!("sql/pin_release.sql"))
+        .bind(&pin.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(query(
+            "convert live writer pin to durable manifest references",
+        ))?;
+    Plan::load(connection, &plan.id, task).await
 }
 
 /// A delta publishes only over the generation it was planned against, and a

@@ -31,14 +31,15 @@ const NO_BLAST_RADIUS: &str = "";
 /// it is answered. The hour the gate policy defaulted to before it was removed.
 const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
 
-/// Whether a turn holds an unanswered grant card.
+/// Whether a turn already holds a grant card, answered or not: its run asked
+/// for access, so the turn needs no question card beside it.
 ///
 /// `$1` fleet, `$2` turn, `$3` the grant card's gate type.
-const OPEN_GRANT_CARD: &str = include_str!("open_grant_card.sql");
+const GRANT_CARD_ON_TURN: &str = include_str!("grant_card_on_turn.sql");
 
 impl Runs {
-    /// Raise `question` as a pending gate on `run`'s turn, unless the turn
-    /// already waits on an access card. Answers whether a gate was raised.
+    /// Raise `question` as a pending gate on `run`'s turn, unless the turn's
+    /// run already asked for access. Answers whether a gate was raised.
     pub(super) async fn raise_question(
         &self,
         connection: &mut PgConnection,
@@ -46,7 +47,7 @@ impl Runs {
         question: &str,
         now: Timestamp,
     ) -> Result<bool> {
-        let asked_for_access: bool = sqlx::query_scalar(OPEN_GRANT_CARD)
+        let asked_for_access: bool = sqlx::query_scalar(GRANT_CARD_ON_TURN)
             .bind(&run.fleet_id)
             .bind(&run.turn_id)
             .bind(afd_approval::KIND_INTEGRATION_GRANT)

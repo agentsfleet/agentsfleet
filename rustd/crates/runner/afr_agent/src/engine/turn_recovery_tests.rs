@@ -6,11 +6,11 @@ use af_wire::run::{
 };
 use guffbolt::{Message, Replay};
 
-fn id(number: u32) -> CheckpointOperationId {
+pub(super) fn id(number: u32) -> CheckpointOperationId {
     CheckpointOperationId(format!("019f0000-0000-7000-8000-{number:012x}"))
 }
 
-fn payload() -> RunPayload<'static> {
+pub(super) fn payload() -> RunPayload<'static> {
     let mut run = crate::fixture::payload(&[], crate::fixture::unbounded());
     run.event.workspace_id = id(1).0.into();
     run.event.fleet_id = id(2).0.into();
@@ -19,7 +19,7 @@ fn payload() -> RunPayload<'static> {
     run
 }
 
-fn root() -> crate::Result<RootRecovery> {
+pub(super) fn root() -> crate::Result<RootRecovery> {
     let replay: Replay = serde_json::from_value(serde_json::json!({
         "content": [{"type": "reasoning", "text": "retained provider state"}]
     }))?;
@@ -300,55 +300,6 @@ fn history_bytes_that_match_their_digest_but_do_not_decode_refuse() -> crate::Re
     assert!(
         refused.to_string().contains("ordinary private history"),
         "{refused}"
-    );
-    Ok(())
-}
-
-#[test]
-fn chained_continuation_trusted_task_source_captures_and_restores() -> crate::Result<()> {
-    let mut run = payload();
-    run.event.event_type = af_wire::turn::TurnKind::Continuation;
-    run.event.turn_id = id(13).0.into();
-    run.event.request_json = serde_json::json!({"message": "approved", "asked_turn_id": id(12).0})
-        .to_string()
-        .into();
-    let origin = TaskSource {
-        turn_id: id(11).0,
-        bytes: 24,
-    };
-    run.task_source = Some(origin.clone());
-    let mut state = root()?;
-    state.folds.clear();
-    state.task_source = Some(origin.clone());
-    let snapshot = TurnSnapshot::capture(&run, TurnWorkspace::ApiOnly, None, state)?;
-    assert_eq!(snapshot.scope.turn_id, id(12));
-    let descriptor = TurnResume {
-        checkpoint_id: id(16),
-        generation: 1,
-        format_version: 1,
-        scope: snapshot.scope,
-        manifest_root: af_core::etag::sha256_hex(b"manifest"),
-        history_digest: af_core::etag::sha256_hex(&snapshot.history),
-    };
-    run.turn_resume = Some(descriptor.clone());
-    let recovered = TurnRecovery {
-        descriptor,
-        history: snapshot.history,
-        adopted: vec![],
-        workspace: TurnWorkspace::ApiOnly,
-    };
-    let restored = recovered.restore(&run, TurnWorkspace::ApiOnly, &crate::fixture::scrub())?;
-    assert_eq!(restored.task_source, Some(origin));
-    let mut wrong = root()?;
-    wrong.folds.clear();
-    wrong.task_source = Some(TaskSource {
-        turn_id: id(11).0,
-        bytes: 99,
-    });
-    assert!(
-        TurnSnapshot::capture(&run, TurnWorkspace::ApiOnly, None, wrong).is_err_and(|failure| {
-            failure.code() == af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
-        })
     );
     Ok(())
 }

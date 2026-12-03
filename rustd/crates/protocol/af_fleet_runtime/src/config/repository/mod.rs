@@ -15,9 +15,9 @@
 //! the App installation's full scope across every repository it covers — which
 //! is exactly what a scope exists to prevent. A GitHub grant always names one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use garde::Validate as _;
+use garde::{Unvalidated, Valid};
 use serde::Serialize;
 
 use crate::config::raw;
@@ -31,6 +31,12 @@ const REASON_READ_WITH_BASE: &str = "a read binding opens no Pull Request, so it
 const REASON_BOTH_BASES: &str = "a GitHub scope names either `base` or `bases`, not both";
 /// See [`REASON_HALF_DECLARED`].
 const REASON_UNLISTED_BASE: &str = "each entry in `bases` must name a bound repository";
+/// See [`REASON_HALF_DECLARED`].
+const REASON_REPEATED_BASE: &str =
+    "each repository in `bases` is named once, compared without case";
+/// See [`REASON_HALF_DECLARED`].
+const REASON_REPEATED_REPOSITORY: &str =
+    "each repository in `repositories` is named once, compared without case";
 
 /// How far a fleet's repository credentials reach.
 pub use crate::config::raw::Access;
@@ -130,44 +136,43 @@ impl RepositoryBinding {
     ///
     /// # Errors
     /// A shape failure or an unknown key, a bound the scope broke, or
-    /// `InvalidRepositoryBinding` for a half-declared scope or invalid base
-    /// pairing.
+    /// `InvalidRepositoryBinding` for a half-declared scope, an invalid base
+    /// pairing, or a repository `repositories` or `bases` names twice.
     pub fn parse(scope: &str) -> Result<Self> {
         let authored: raw::Scope = raw::strict(scope)?;
-        authored.validate()?;
-        Self::resolve(authored)
+        Self::resolve(&Unvalidated::new(authored).validate()?)
     }
 
-    /// Applies the rules serde and garde cannot know.
-    fn resolve(authored: raw::Scope) -> Result<Self> {
-        let refuse = |reason| ErrorKind::InvalidRepositoryBinding { reason }.into();
-        let (Some(list), Some(access)) = (authored.repositories, authored.access) else {
+    /// Applies the rules serde and garde cannot know, to a scope whose
+    /// bounds garde has already proved.
+    fn resolve(authored: &Valid<raw::Scope>) -> Result<Self> {
+        let (Some(list), Some(access)) = (authored.repositories.as_deref(), authored.access) else {
             return Err(refuse(REASON_HALF_DECLARED));
         };
-        if authored.base.is_some() && authored.bases.is_some() {
-            return Err(refuse(REASON_BOTH_BASES));
+        let repositories: Box<[Box<str>]> =
+            list.iter().map(String::as_str).map(Box::from).collect();
+        // One repository listed twice keys its base twice, and a scope recorded
+        // from such a binding would not read back.
+        let distinct: BTreeSet<String> =
+            list.iter().map(|repo| repo.to_ascii_lowercase()).collect();
+        if distinct.len() != repositories.len() {
+            return Err(refuse(REASON_REPEATED_REPOSITORY));
         }
-        if access == Access::Read && (authored.base.is_some() || authored.bases.is_some()) {
-            return Err(refuse(REASON_READ_WITH_BASE));
-        }
-        let repositories: Box<[Box<str>]> = list.into_iter().map(Into::into).collect();
-        let mut bases = BTreeMap::new();
-        if let Some(base) = authored.base {
-            let branch: Box<str> = base.into();
-            for repo in &repositories {
-                bases.insert(repo.clone(), branch.clone());
+        let bases = match (authored.base.as_deref(), authored.bases.as_ref()) {
+            (Some(_), Some(_)) => return Err(refuse(REASON_BOTH_BASES)),
+            (Some(_), None) | (None, Some(_)) if access == Access::Read => {
+                return Err(refuse(REASON_READ_WITH_BASE));
             }
-        } else if let Some(named) = authored.bases {
-            for (repo, branch) in named {
-                let Some(canonical) = repositories
+            (Some(base), None) => {
+                let branch = Box::<str>::from(base);
+                repositories
                     .iter()
-                    .find(|listed| listed.eq_ignore_ascii_case(&repo))
-                else {
-                    return Err(refuse(REASON_UNLISTED_BASE));
-                };
-                bases.insert(canonical.clone(), branch.into());
+                    .map(|repo| (repo.clone(), branch.clone()))
+                    .collect()
             }
-        }
+            (None, Some(named)) => keyed_by_binding(&repositories, named)?,
+            (None, None) => BTreeMap::new(),
+        };
         Ok(Self {
             repositories,
             access,
@@ -217,17 +222,20 @@ impl RepositoryBinding {
             (Access::Write, _) | (_, Access::Write) => Access::Write,
             (Access::Read, Access::Read) => Access::Read,
         };
-        let mut bases = self.bases.clone();
-        if access == Access::Write {
-            for (repo, branch) in &asked.bases {
-                let canonical = repositories
+        let bases = if access == Access::Write {
+            let named = asked.bases.iter().map(|(repo, branch)| {
+                let held = repositories
                     .iter()
                     .find(|have| have.eq_ignore_ascii_case(repo))
-                    .cloned()
-                    .unwrap_or_else(|| repo.clone());
-                bases.insert(canonical, branch.clone());
-            }
-        }
+                    .unwrap_or(repo);
+                (held.clone(), branch.clone())
+            });
+            // A `BTreeMap` collected from repeated keys keeps the last pair, so
+            // a base `asked` names replaces this binding's own for that repository.
+            self.bases.clone().into_iter().chain(named).collect()
+        } else {
+            self.bases.clone()
+        };
         Self {
             repositories: repositories.into(),
             access,
@@ -263,6 +271,38 @@ impl RepositoryBinding {
     }
 }
 
+/// A scope refused for `reason`, one of the `REASON_*` sentences above.
+fn refuse(reason: &'static str) -> crate::Error {
+    ErrorKind::InvalidRepositoryBinding { reason }.into()
+}
+
+/// Keys each `bases` entry by the stored spelling of the repository it names.
+///
+/// # Errors
+/// `InvalidRepositoryBinding` for an entry naming no bound repository, or for
+/// two entries naming one repository, as `acme/a` and `ACME/A` do; read as
+/// one, the base a write run targets would be whichever entry sorted last.
+fn keyed_by_binding(
+    repositories: &[Box<str>],
+    named: &raw::Bases,
+) -> Result<BTreeMap<Box<str>, Box<str>>> {
+    let keyed: BTreeMap<Box<str>, Box<str>> = named
+        .0
+        .iter()
+        .map(|entry| {
+            let held = repositories
+                .iter()
+                .find(|listed| listed.eq_ignore_ascii_case(&entry.repository))
+                .ok_or_else(|| refuse(REASON_UNLISTED_BASE))?;
+            Ok((held.clone(), Box::from(entry.branch.as_str())))
+        })
+        .collect::<Result<_>>()?;
+    if keyed.len() != named.0.len() {
+        return Err(refuse(REASON_REPEATED_BASE));
+    }
+    Ok(keyed)
+}
+
 /// A binding as a grant records it: the scope approved, which
 /// [`RepositoryBinding::parse`] reads back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -280,5 +320,7 @@ pub struct Recorded<'a> {
     bases: Option<&'a BTreeMap<Box<str>, Box<str>>>,
 }
 
+#[cfg(test)]
+mod bases_tests;
 #[cfg(test)]
 mod tests;

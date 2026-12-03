@@ -72,7 +72,7 @@ async fn a_pull_request_durable_task_checks_out_only_its_repository_at_its_branc
         .iter()
         .map(|checkout| (checkout.repository, checkout.base))
         .collect();
-    assert_eq!(planned, [("acme/gadget", "repair")]);
+    assert_eq!(planned, [("acme/gadget", Some("repair"))]);
     Ok(())
 }
 

@@ -38,6 +38,11 @@
 
 mod access;
 mod access_consent;
+mod access_consent_mint;
+mod access_consent_person;
+mod access_consent_resume;
+mod access_consent_retry;
+mod access_consent_revocation;
 mod access_hosts;
 mod access_later;
 mod access_refusals;

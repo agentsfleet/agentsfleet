@@ -110,7 +110,8 @@ Beside the chat, three short lists show rows that exist (`components/domain/flee
 
 The fleet adds its own schedules and triggers, pins its own memory and asks for its own access; the lists only show and remove.
 
-When the fleet calls `request_access`, an access card appears in the chat with **Approve** and **Deny**.
+When the fleet calls `request_access` and the request needs a person ([access](user_flow.md#access)), an access card appears in the chat with **Approve** and **Deny**.
+The workspace's connection answers the rest at once, and the approvals history names it `Workspace connection (<name>)`.
 A 403 leaves the card open with its message.
 
 The header's model picker sends one `PATCH F` with `model_ref`; the **Allow all** and **Packages** switches each send one `PATCH F` and start off.

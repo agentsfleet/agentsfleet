@@ -28,7 +28,7 @@
 ///
 /// # The keyset predicate compares uuid to uuid
 ///
-/// `($5 = false OR (created_at, id) < ($6, $7::uuid))` is a TUPLE comparison and
+/// `($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7::uuid))` is a TUPLE comparison and
 /// not two `AND`ed inequalities: gates raised in the same millisecond are common
 /// — one run parks several tools at once — and a naive `created_at < $6` would
 /// skip every sibling of the cursor row.

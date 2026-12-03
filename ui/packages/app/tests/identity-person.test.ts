@@ -19,6 +19,21 @@ describe("systemLabel", () => {
     expect(systemLabel("system:something_later")).toBe("System");
   });
 
+  it("names the connection that approved a request", () => {
+    expect(systemLabel("connection:github")).toBe("Workspace connection (github)");
+  });
+
+  // An empty name would print empty brackets, which read as a rendering fault.
+  it("reads a connection with no name as the connection alone", () => {
+    expect(systemLabel("connection:")).toBe("Workspace connection");
+  });
+
+  // The prefix is the daemon's exact spelling; anything else is a subject to look up.
+  it("treats a near-miss prefix as a person", () => {
+    expect(systemLabel("Connection:github")).toBeNull();
+    expect(systemLabel("connections:github")).toBeNull();
+  });
+
   it("returns null for a person, who has a real name to find", () => {
     expect(systemLabel(SUBJECT)).toBeNull();
   });

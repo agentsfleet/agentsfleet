@@ -42,14 +42,14 @@ impl OriginTurn {
     }
 }
 
-/// Walks `resumes_turn_id` from `turn_id` to the originating turn of the chain.
+/// Walks `resumes_turn_id` from `turn_id` to the originating turn of the chain,
+/// on the caller's connection.
 pub(super) async fn load(
-    pool: &afd_db::Db,
+    connection: &mut sqlx::PgConnection,
     turn_id: &Uuid7,
     fleet_id: &Uuid7,
     workspace_id: &Uuid7,
 ) -> Result<Option<OriginTurn>> {
-    let mut connection = pool.acquire().await?;
     sqlx::query_as(include_str!("select_origin_turn.sql"))
         .bind(turn_id)
         .bind(fleet_id)
@@ -57,7 +57,7 @@ pub(super) async fn load(
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
-        .fetch_optional(&mut *connection)
+        .fetch_optional(connection)
         .await
         .map_err(query("read the run turn's originating turn"))
 }

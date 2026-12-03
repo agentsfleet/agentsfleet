@@ -46,28 +46,39 @@ pub(crate) struct Scope {
     pub(crate) base: Option<String>,
     /// Per-repository base branches when repositories target different bases.
     /// Optional on `write`, refused on `read` or beside `base`.
-    #[garde(inner(custom(is_repository_bases)))]
-    pub(crate) bases: Option<BTreeMap<String, String>>,
+    #[garde(dive)]
+    pub(crate) bases: Option<Bases>,
 }
 
-/// Validates every `(repository, branch)` entry of `bases` with the same
-/// predicates that guard `repositories` and `base`.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "garde custom predicates take `&Context`"
-)]
-fn is_repository_bases(entries: &BTreeMap<String, String>, (): &()) -> garde::Result {
-    for (repository, base) in entries {
-        let repo_chars = repository.chars().count();
-        if repo_chars == 0 || repo_chars > MAX_REPOSITORY_LEN {
-            return Err(garde::Error::new("repository name is out of bounds"));
-        }
-        is_repository(repository, &())?;
-        let base_chars = base.chars().count();
-        if base_chars == 0 || base_chars > MAX_BASE_BRANCH_LEN {
-            return Err(garde::Error::new("base branch name is out of bounds"));
-        }
-        is_branch_name(base, &())?;
+/// `bases` as authored: a JSON object from each repository to its base branch.
+//
+// Read as entries because garde bounds a map's values and never its keys; as an
+// entry, the repository carries the bound `repositories` declares. A report
+// names an entry by its position in key order, never by its key, so an
+// oversized key does not ride the report.
+#[derive(Debug, Deserialize, Validate)]
+#[serde(from = "BTreeMap<String, String>")]
+#[garde(transparent)]
+pub(crate) struct Bases(#[garde(dive)] pub(crate) Vec<Base>);
+
+/// One `bases` entry: a repository and the branch its Pull Requests target.
+#[derive(Debug, Validate)]
+pub(crate) struct Base {
+    /// The repository, as `owner/name`.
+    #[garde(length(chars, min = 1, max = MAX_REPOSITORY_LEN), custom(is_repository))]
+    pub(crate) repository: String,
+    /// Its base branch.
+    #[garde(length(chars, min = 1, max = MAX_BASE_BRANCH_LEN), custom(is_branch_name))]
+    pub(crate) branch: String,
+}
+
+impl From<BTreeMap<String, String>> for Bases {
+    fn from(named: BTreeMap<String, String>) -> Self {
+        Self(
+            named
+                .into_iter()
+                .map(|(repository, branch)| Base { repository, branch })
+                .collect(),
+        )
     }
-    Ok(())
 }

@@ -17,6 +17,6 @@ WHERE g.workspace_id = $1
   AND ($10 = false OR g.expires_at <= statement_timestamp())
   AND (g.fleet_id = $3 OR $3 IS NULL)
   AND ($4 = '' OR g.gate_type = $4)
-  AND ($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7))
+  AND ($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7::uuid))
 ORDER BY g.created_at DESC, g.id DESC
 LIMIT $8

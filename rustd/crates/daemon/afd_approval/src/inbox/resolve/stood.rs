@@ -1,9 +1,13 @@
-//! A resolve that finds the gate already answered, and what the standing
+//! The resolve statement itself, a connection's approval, and what a standing
 //! answer still owes.
 //!
-//! Split from [`super`] at the 350-line cap, along the seam between the
-//! answer that wins the row and a retry that reads it: the winner lands the
-//! answer turn once, and a retry lands it when the first call lost it.
+//! Split from [`super`] at the 350-line cap. [`Inbox::resolve_by_connection`]
+//! answers a connected integration's card as the workspace's connection. The
+//! shared resolve runs the gate's statement; only when it wins no row does a
+//! second read run, so a winner never pays for it. That read tells a gate
+//! already answered, whose retry lands the answer turn the first call lost,
+//! from one still unanswered: an archived fleet, or a grant a person revoked
+//! under a connection's answer, both reported as `FleetArchived`.
 
 use af_core::id::Uuid7;
 use afd_api_wire::approval::status;

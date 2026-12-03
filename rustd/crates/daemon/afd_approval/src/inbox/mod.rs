@@ -44,11 +44,11 @@ use self::row::StoredGate;
 use crate::sql;
 use crate::{Result, error};
 
-/// The filter that means "every fleet" / "every type".
+/// The filter that means "every status" / "every type".
 ///
-/// An empty string rather than a `NULL`: the statement spells the disabled arm
-/// `$3 = ''`, so one binding serves both the filtered and unfiltered read and
-/// there is no second statement to keep in step.
+/// An empty string rather than a `NULL`: the statement spells the disabled arms
+/// `$2 = ''` and `$4 = ''`, so one binding serves both the filtered and
+/// unfiltered read and there is no second statement to keep in step.
 pub(super) const NO_FILTER: &str = "";
 
 const CONTEXT_PAGE: &str = "gate.inbox.page";

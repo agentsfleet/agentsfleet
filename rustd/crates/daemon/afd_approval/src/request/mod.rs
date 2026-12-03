@@ -139,7 +139,8 @@ pub struct Wanted<'a> {
     /// The turn whose run asked: the card carries it, and its answer resumes it.
     pub turn: &'a Uuid7,
     /// Whether the caller may resolve this card automatically through the
-    /// workspace's connection (human-origin turn on a connected integration).
+    /// workspace's connection: a connected integration, on a turn no fleet
+    /// started.
     pub connection_consent: bool,
 }
 

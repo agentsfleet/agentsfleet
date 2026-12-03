@@ -3,7 +3,7 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
 
-use super::{Access, RepositoryBinding};
+use super::{Access, REASON_REPEATED_REPOSITORY, RepositoryBinding};
 use crate::error::ErrorKind;
 
 /// A refused scope's error, so each refusal's kind is told apart.
@@ -254,4 +254,59 @@ fn a_widened_binding_keeps_per_repository_bases_and_never_narrows() {
     assert_eq!(both.repositories().len(), 1);
     assert_eq!(both.access(), Access::Write);
     assert_eq!(both.base_for("agentsfleet/docs"), Some("main"));
+}
+
+#[test]
+fn a_base_the_widening_asks_for_replaces_the_held_one_under_the_held_spelling() {
+    let held =
+        RepositoryBinding::parse(r#"{"repositories":["Org/App"],"access":"write","base":"dev"}"#)
+            .expect("parses");
+    let asked =
+        RepositoryBinding::parse(r#"{"repositories":["org/app"],"access":"write","base":"main"}"#)
+            .expect("parses");
+
+    let widened = held.widened(&asked);
+
+    assert_eq!(widened.repositories(), [Box::from("Org/App")]);
+    assert_eq!(
+        serde_json::to_string(&widened.recorded()).expect("serializes"),
+        r#"{"repositories":["Org/App"],"access":"write","base":"main"}"#
+    );
+}
+
+#[test]
+fn a_repository_listed_twice_in_any_case_is_refused() {
+    for scope in [
+        r#"{"repositories":["acme/a","ACME/A"],"access":"read"}"#,
+        r#"{"repositories":["acme/a","acme/a"],"access":"write","base":"x"}"#,
+    ] {
+        assert!(
+            matches!(
+                refused(scope).kind(),
+                ErrorKind::InvalidRepositoryBinding { reason } if *reason == REASON_REPEATED_REPOSITORY
+            ),
+            "{scope}"
+        );
+    }
+    RepositoryBinding::parse(r#"{"repositories":["acme/a","acme/b"],"access":"read"}"#)
+        .expect("two repositories parse");
+}
+
+#[test]
+fn a_widened_binding_always_reads_back() {
+    let held = RepositoryBinding::parse(
+        r#"{"repositories":["Acme/A","acme/b"],"access":"write","base":"x"}"#,
+    )
+    .expect("parses");
+    let asked =
+        RepositoryBinding::parse(r#"{"repositories":["acme/a"],"access":"write","base":"y"}"#)
+            .expect("parses");
+
+    let widened = held.widened(&asked);
+    let recorded = serde_json::to_string(&widened.recorded()).expect("serializes");
+
+    assert_eq!(
+        RepositoryBinding::parse(&recorded).expect("reads back"),
+        widened
+    );
 }

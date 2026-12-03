@@ -18,8 +18,9 @@ const CONTEXT: &str = "bind a task plan";
 /// the accepted text is the input's whole meaning.
 pub(in crate::durable_task) const NO_INTERPRETATION: &str = "";
 
-/// [`bind`] under the operation's trace and outcome label: the lifecycle's
-/// test-only entry point, kept beside what it wraps.
+/// A saved plan's replay, else [`bind`], under the operation's trace and
+/// outcome label: the lifecycle's test-only entry point, kept beside what it
+/// wraps.
 #[cfg(any(test, feature = "test-util"))]
 pub(super) fn observed_bind<'a>(
     tasks: &'a DurableTasks,

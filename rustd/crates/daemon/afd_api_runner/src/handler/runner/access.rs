@@ -1,12 +1,17 @@
-//! `POST /v1/runners/me/runs/{run_id}/access` — a running fleet asking a
-//! person for a host, secret or integration.
+//! `POST /v1/runners/me/runs/{run_id}/access` — a running fleet asking for a
+//! host, secret or integration.
 //!
 //! The fleet is the run's, proved from the path and the body's fence; nothing
 //! in the body names a fleet. A request the fleet's approved grant already
-//! covers answers 200 at once. Any other sets the grant pending and raises the
-//! card a person answers, carrying the run's turn, and answers 201 with the
-//! card; the run then ends waiting, as a question's does. A card already open
-//! for the name answers 200 and raises none beside it.
+//! covers answers 200 at once. For a connected integration, the workspace's
+//! connection approves the card and answers 201 `approved`. That holds on a
+//! turn no fleet started, for a grant no person revoked. The run ends waiting
+//! and resumes at once with the access. Any other sets the grant pending and
+//! raises the card a person answers, carrying the run's turn, and answers 201
+//! `raised`; the run then ends waiting, as a question's does. A card already
+//! open for the name answers 200 and raises none beside it. A retry the
+//! connection completes answers 201 `approved` again, whether its card was open
+//! or already approved.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -38,25 +43,31 @@ const DETAIL_MALFORMED: &str = "Malformed access body";
 const DETAIL_NAME: &str =
     "provide one credential name or one bare DNS hostname with matching evidence";
 
-/// Asks a person for a host, secret or integration on behalf of the run.
+/// Asks for a host, secret or integration on behalf of the run.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
     path = af_wire::paths::RUN_ACCESS,
     tag = afd_http::openapi::tag::INTEGRATION_GRANTS,
     operation_id = "runner_request_access",
-    summary = "Ask a person for a host, secret or integration",
+    summary = "Ask for a host, secret or integration",
     description = concat!(
-        "Asks a person to approve `name` for the assigned fleet: a workspace secret or a ",
-        "connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved ",
-        "grant already covers answers 200 with no card. Any other raises a card carrying ",
-        "the run's turn and answers 201; the run then ends waiting for the person's answer. ",
-        "A card already open for the name answers 200. A name the workspace lacks answers ",
-        "`UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`.",
+        "Asks for `name` for the assigned fleet: a workspace secret or a connected ",
+        "integration. An alternative `host` asks for a DNS hostname for web access. ",
+        "`github` names its `scope`. A request the fleet's approved grant already covers ",
+        "answers 200 with no card. For a connected integration, the workspace's connection ",
+        "approves the card and answers 201 with state `approved`. That holds on a turn no fleet ",
+        "started, for a grant no person revoked. The run then ends waiting and resumes with the ",
+        "access. ",
+        "Any other raises a card carrying the run's turn and answers 201 with state `raised`; ",
+        "the run then ends waiting for a person's answer. A card already open for the name ",
+        "answers 200. A retry the connection completes answers 201 `approved` again. ",
+        "A name the workspace lacks answers `UZ-AGT-022`, an integration it has ",
+        "not connected `UZ-AGT-023`.",
     ),
     request_body = AccessRequestSchema,
     params(afd_http::openapi::path::Run),
     responses(
-        (status = 201, description = "A card was raised", body = AccessRequested<'_>),
+        (status = 201, description = "A card was raised, or the workspace's connection approved the request", body = AccessRequested<'_>),
         (status = 200, description = "Covered, or a card is already open", body = AccessRequested<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),

@@ -271,11 +271,7 @@ impl fmt::Display for Workspace<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{WORKSPACE}")?;
         self.0.iter().try_for_each(|checkout| {
-            let branch = if checkout.base.is_empty() {
-                DEFAULT_BRANCH
-            } else {
-                checkout.base
-            };
+            let branch = checkout.base.unwrap_or(DEFAULT_BRANCH);
             write!(
                 f,
                 "\n{} is checked out at ./{} on {branch}, with origin set",

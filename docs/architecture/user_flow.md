@@ -21,7 +21,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
 | What does it hold at birth? | A name, a model, a thread and nothing else: no credential, no trigger, no schedule |
-| How does it get access? | It asks with `request_access`; a signed-in person approves the card once |
+| How does it get access? | It asks with `request_access`; the workspace's connection approves a connected integration, and a signed-in person approves the rest once |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
 | Who can see it? | Every member of its workspace, from the moment it exists |
 | What bounds its spending? | The payer's balance ([billing](billing.md)) |

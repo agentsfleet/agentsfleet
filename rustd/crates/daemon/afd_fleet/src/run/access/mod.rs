@@ -6,42 +6,32 @@
 //! is an integration, anything else a secret. A GitHub request names the scope
 //! it wants, read by the one scope parser. A request the approved grant already
 //! covers answers at once; any other sets the grant pending with the asked
-//! scope and raises the card a person answers, carrying the run's turn, and the
-//! run then ends waiting for that answer.
+//! scope and raises a card carrying the run's turn, and the run then ends
+//! waiting. The workspace's connection answers the card at once for a
+//! connected integration on a turn no fleet started; a person answers any
+//! other.
 
 use af_core::id::Uuid7;
-use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::access_verb::AccessRequest;
-use afd_api_wire::grant::grant_type;
 use afd_approval::{GrantKind, Requested, Wanted};
-use afd_credential::secrets::connector;
-use afd_gate::policy::approved::Approved;
 use jiff::Timestamp;
 use serde_json::Value;
+use sqlx::PgConnection;
 
-use crate::error::{Result, query, rejected, vault_data_invalid};
-use crate::run::mint::claim::{Claim, claim};
+use crate::error::{Result, query, rejected};
 use crate::run::pull::RunService;
-use crate::run::refusal::FleetRefusal;
 use crate::run::standing::Standing;
+
+mod asked;
 
 /// Whether a workspace connected a provider's account.
 ///
 /// `$1` workspace, `$2` provider.
 pub(crate) const PROVIDER_CONNECTED: &str = include_str!("provider_connected.sql");
 
-/// The connector whose grant takes a repository scope.
-const GITHUB: &str = "github";
-
 /// The field of a static secret naming the one host it is sent to.
 const FIELD_HOST: &str = "host";
 
-/// Why a request's scope was refused.
-const DETAIL_SCOPE_NEEDED: &str = "a GitHub request names its repositories and read or write";
-/// See [`DETAIL_SCOPE_NEEDED`].
-const DETAIL_SCOPE_UNREAD: &str = "the GitHub scope must name repositories as owner/name, read or write, and optional base branch(es)";
-/// See [`DETAIL_SCOPE_NEEDED`].
-const DETAIL_SCOPE_REFUSED: &str = "only a GitHub request takes a scope";
 /// Why a secret could not be asked for.
 const DETAIL_HOST_UNREAD: &str = "the secret's host field names no host a request could reach";
 
@@ -59,7 +49,7 @@ pub struct AccessAsked {
     pub approved_by_connection: bool,
 }
 
-/// What one request asks a person for, once checked.
+/// What one request asks for, once checked.
 struct Asked {
     kind: GrantKind,
     scope: Option<String>,
@@ -69,8 +59,8 @@ struct Asked {
 }
 
 impl RunService {
-    /// Asks a person for `request.name` on behalf of the run, or answers that
-    /// the approved grant already covers it.
+    /// Asks for `request.name` on behalf of the run, or answers that the
+    /// approved grant already covers it.
     ///
     /// # Errors
     /// Refuses a run that is not this runner's live holder at the presented
@@ -100,13 +90,18 @@ impl RunService {
                 false,
             ),
             (None, Some(name)) => {
-                let (asked, fleet_origin) = tokio::join!(
-                    self.asked(&standing, name, request.scope.as_ref()),
-                    self.fleet_origin_for_consent(&standing),
-                );
-                // Preserve refusal precedence: validate the requested name and
-                // scope before checking origin-turn datastore errors.
-                (name.as_ref(), asked?, fleet_origin?)
+                // One connection serves every read before the ask: the vault,
+                // the installation, the approved scope and the origin turn. The
+                // name and scope are judged first, so their refusal outranks an
+                // origin-turn datastore error.
+                let mut connection = self.runs.pool().acquire().await?;
+                let asked = self
+                    .asked(&mut connection, &standing, name, request.scope.as_ref())
+                    .await?;
+                let fleet_origin = self
+                    .fleet_origin_for_consent(&mut connection, &standing)
+                    .await?;
+                (name.as_ref(), asked, fleet_origin)
             }
             _ => return Err(rejected("provide one credential name or one host")),
         };
@@ -144,21 +139,25 @@ impl RunService {
 
     /// Resolves `is_fleet_origin` only when connection consent is wired, so
     /// deployments without an approval queue skip the origin query.
-    async fn fleet_origin_for_consent(&self, standing: &Standing) -> Result<bool> {
+    async fn fleet_origin_for_consent(
+        &self,
+        connection: &mut PgConnection,
+        standing: &Standing,
+    ) -> Result<bool> {
         if self.runs.approvals().is_none() {
             return Ok(false);
         }
-        self.is_fleet_origin(standing).await
+        Self::is_fleet_origin(connection, standing).await
     }
 
     /// Whether this run's turn — or the turn its `QuestionAnswer` continuation
     /// chain resumed — was started by another fleet.
-    async fn is_fleet_origin(&self, standing: &Standing) -> Result<bool> {
+    async fn is_fleet_origin(connection: &mut PgConnection, standing: &Standing) -> Result<bool> {
         if afd_turns::view::is_fleet_actor(&standing.actor) {
             return Ok(true);
         }
         Ok(crate::run::origin::load(
-            self.runs.pool(),
+            connection,
             &standing.turn_id,
             &standing.fleet_id,
             &standing.workspace_id,
@@ -206,109 +205,6 @@ impl RunService {
         tracing::info!(event, fleet_id, connection = name, resolved);
         Ok(resolved)
     }
-
-    /// The grant's kind and the scope to ask for, from the vault entry `name`.
-    async fn asked(
-        &self,
-        standing: &Standing,
-        name: &str,
-        scope: Option<&serde_json::Map<String, Value>>,
-    ) -> Result<Asked> {
-        let connectors = self.broker.connectors();
-        let Some(held) = self.vault.find(&standing.workspace_id, name).await? else {
-            // A connector's name the vault does not hold is an integration
-            // nobody connected; any other name is a secret nobody stored.
-            return Err(if connectors.resolve(name).is_some() {
-                FleetRefusal::ProviderNotConnected.into()
-            } else {
-                FleetRefusal::AccessNameNotFound.into()
-            });
-        };
-        let stored: Value =
-            serde_json::from_slice(held.expose()).map_err(|_shape| vault_data_invalid())?;
-        if connector::mintable(connectors, &stored).is_none() {
-            if scope.is_some() {
-                return Err(rejected(DETAIL_SCOPE_REFUSED));
-            }
-            readable_host(&stored)?;
-            return Ok(Asked {
-                kind: GrantKind::Secret,
-                scope: None,
-                connected: false,
-            });
-        }
-        let scope = if name == GITHUB {
-            let (connected, scope) = tokio::join!(
-                self.require_connected(&standing.workspace_id, name, &stored),
-                self.github_scope(standing, scope),
-            );
-            connected?;
-            Some(scope?)
-        } else {
-            self.require_connected(&standing.workspace_id, name, &stored)
-                .await?;
-            if scope.is_some() {
-                return Err(rejected(DETAIL_SCOPE_REFUSED));
-            }
-            None
-        };
-        Ok(Asked {
-            kind: GrantKind::Integration,
-            scope,
-            connected: true,
-        })
-    }
-
-    /// Refuses an on-demand handle whose installation the workspace never
-    /// connected, or one filed under another connector's name.
-    async fn require_connected(&self, workspace: &Uuid7, name: &str, stored: &Value) -> Result<()> {
-        let connected = match claim(self.broker.connectors(), name, stored) {
-            Ok(Claim::Unowned) => true,
-            Ok(Claim::Installation { provider, id }) => {
-                self.runs
-                    .holds_install(workspace, provider.id(), &id.to_string())
-                    .await?
-            }
-            Err(_unusable) => false,
-        };
-        if connected {
-            Ok(())
-        } else {
-            Err(FleetRefusal::ProviderNotConnected.into())
-        }
-    }
-
-    /// The GitHub scope to ask for, as a grant records it: the approved one
-    /// when it already covers the request, so the request raises no card, and
-    /// the requested one otherwise.
-    async fn github_scope(
-        &self,
-        standing: &Standing,
-        scope: Option<&serde_json::Map<String, Value>>,
-    ) -> Result<String> {
-        let scope = scope.ok_or_else(|| rejected(DETAIL_SCOPE_NEEDED))?;
-        let document = serde_json::to_string(scope).map_err(af_core::json::Unreadable::from)?;
-        let asked = RepositoryBinding::parse(&document)
-            .map_err(|_refused| rejected(DETAIL_SCOPE_UNREAD))?;
-        let approved = {
-            let mut connection = self.runs.pool().acquire().await?;
-            Approved::read_on(&mut connection, &standing.fleet_id).await?
-        };
-        let approved_binding = approved
-            .holds(GITHUB, grant_type::INTEGRATION)
-            .then(|| approved.repository_binding().ok().flatten())
-            .flatten();
-        let held = approved_binding.clone().filter(|held| held.covers(&asked));
-        // Asked beyond what is held: ask for both, so an approval widens the
-        // grant and never narrows it.
-        let wanted = match (held, approved_binding) {
-            (Some(held), _) => held,
-            (None, Some(current)) => current.widened(&asked),
-            (None, None) => asked,
-        };
-        let recorded = wanted.recorded();
-        Ok(serde_json::to_string(&recorded).map_err(af_core::json::Unreadable::from)?)
-    }
 }
 
 /// Refuses a static secret whose `host` names no host a request could reach.
@@ -331,7 +227,7 @@ fn readable_host(stored: &Value) -> Result<()> {
 /// # Errors
 /// Reports a statement that would not run.
 pub(crate) async fn provider_connected(
-    connection: &mut sqlx::PgConnection,
+    connection: &mut PgConnection,
     workspace: &Uuid7,
     provider: &str,
 ) -> Result<bool> {

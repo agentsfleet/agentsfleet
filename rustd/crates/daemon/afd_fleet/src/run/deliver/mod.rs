@@ -101,8 +101,9 @@ impl RunService {
 
     /// The branch a write-bound run may author on.
     ///
-    /// `None` for no binding, a read binding, or a durable task run (which
-    /// publishes through the daemon rather than opening a draft pull request).
+    /// `None` for no binding or a read binding. The caller skips it for a
+    /// durable task run, which publishes through the daemon rather than
+    /// opening a draft pull request.
     ///
     /// # The branch names the EVENT, and the grant is what authorises it
     ///

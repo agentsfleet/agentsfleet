@@ -60,7 +60,7 @@ impl Run<'_> {
                             "native task repository is outside checkout policy",
                         ))));
                     };
-                    checkout.base = branch;
+                    checkout.base = Some(branch.as_str());
                 }
             }
         }

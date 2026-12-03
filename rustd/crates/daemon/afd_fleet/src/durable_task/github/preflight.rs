@@ -70,8 +70,9 @@ impl Github {
                 &number.to_string(),
             ])?)
             .await?;
-        // The pull request's own base: the person named the pull request, and
-        // its base is part of it.
+        // Any open pull request in a bound repository may be the target: the
+        // workspace's installation is the consent. Its own base stands, so no
+        // base is checked here.
         check(&pr, repository, None)?;
         let branch: Branch = session
             .get(&path(&["repos", owner, name, "branches", &pr.head.name])?)
