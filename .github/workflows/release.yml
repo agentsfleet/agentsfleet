@@ -292,13 +292,13 @@ jobs:
       packages: read
     # The collector hop, production side. Same shape as deploy-dev-fly.yml: the
     # daemon's OTLP endpoint points at this app, and the collector holds the
-    # Grafana Cloud credentials and forwards. Named at job scope so a repoint
-    # cannot update one spelling and miss the other.
+    # Grafana Cloud credentials and forwards. The daemon reads that address from
+    # `telemetry.otlp_endpoint` in deploy/fly/agentsfleetd-prod/agentsfleetd.toml,
+    # so renaming this app means editing that line too.
     env:
       OTLP_COLLECTOR_APP: otelcol-prod
       OTLP_COLLECTOR_DIR: deploy/fly/otelcol-prod
       OTLP_COLLECTOR_MACHINES: "2"
-      OTLP_COLLECTOR_ENDPOINT: http://otelcol-prod.internal:4318
       # The event bus (M244 §8): core NATS, two nodes, no volume, like dev.
       # Fly app names are global; the product prefix keeps this one ours.
       NATS_APP: agentsfleet-nats-prod

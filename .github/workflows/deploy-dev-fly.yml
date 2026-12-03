@@ -21,16 +21,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The collector hop. The daemon's OTLP endpoint points HERE, and the
-    # collector holds the Grafana Cloud credentials and forwards. Named at job
-    # scope because the address is read by the daemon's staged secret and the
-    # app name by the collector's own deploy, and a repoint that updated one
-    # spelling and not the other would send telemetry to an app that is not
+    # collector holds the Grafana Cloud credentials and forwards. The daemon
+    # reads that address from `telemetry.otlp_endpoint` in
+    # deploy/fly/agentsfleetd-dev/agentsfleetd.toml, so renaming this app
+    # means editing that line too, or telemetry goes to an app that is not
     # listening.
     env:
       OTLP_COLLECTOR_APP: otelcol-dev
       OTLP_COLLECTOR_DIR: deploy/fly/otelcol-dev
       OTLP_COLLECTOR_MACHINES: "1"
-      OTLP_COLLECTOR_ENDPOINT: http://otelcol-dev.internal:4318
       # The event bus (M244 §8): core NATS, two nodes, no volume. Its build
       # context is its own directory; the image copies nothing.
       # Fly app names are global across every organisation, and `nats-dev` is
