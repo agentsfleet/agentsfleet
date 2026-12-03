@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // vi.mock is hoisted above the static actions import, so the mock fns must be
 // created via vi.hoisted() to exist when the factories run.
-const { withTokenMock, listApprovalsMock, approveApprovalMock, denyApprovalMock, answerApprovalMock } = vi.hoisted(() => ({
+const { withTokenMock, listApprovalsMock, getApprovalMock, approveApprovalMock, denyApprovalMock, answerApprovalMock } = vi.hoisted(() => ({
   withTokenMock: vi.fn(),
   listApprovalsMock: vi.fn(),
+  getApprovalMock: vi.fn(),
   approveApprovalMock: vi.fn(),
   denyApprovalMock: vi.fn(),
   answerApprovalMock: vi.fn(),
@@ -21,6 +22,7 @@ const { withTokenMock, listApprovalsMock, approveApprovalMock, denyApprovalMock,
 vi.mock("@/lib/actions/with-token", () => ({ withToken: withTokenMock }));
 vi.mock("@/lib/api/approvals", () => ({
   listApprovals: listApprovalsMock,
+  getApprovalStatus: getApprovalMock,
   approveApproval: approveApprovalMock,
   denyApproval: denyApprovalMock,
   answerApproval: answerApprovalMock,
@@ -28,6 +30,7 @@ vi.mock("@/lib/api/approvals", () => ({
 
 import {
   listApprovalsAction,
+  checkApprovalStatusAction,
   approveApprovalAction,
   denyApprovalAction,
   answerApprovalAction,
@@ -42,6 +45,14 @@ beforeEach(() => {
   }));
 });
 afterEach(() => vi.resetAllMocks());
+
+it("reads the requested identity with the current server credential", async () => {
+  const identity = {workspace_id: "ws", fleet_id: "fleet", gate_id: "gate"};
+  const data = {kind: "open", status: "pending"};
+  getApprovalMock.mockResolvedValueOnce(data);
+  await expect(checkApprovalStatusAction(identity)).resolves.toEqual({ok: true, data});
+  expect(getApprovalMock).toHaveBeenCalledExactlyOnceWith(identity, "tok");
+});
 
 describe("approval server actions — thin forwarders", () => {
   // The whole point of this action: ONE read, with no status, which the API

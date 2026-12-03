@@ -5,7 +5,8 @@ import type {InviteSummary} from "@/lib/api/invites";
 import type {Secret} from "@/lib/api/secrets";
 import type {TenantModelEntryPageResult} from "@/lib/api/tenant_model_entries";
 import type {ListApprovalsOpts} from "@/lib/api/approvals";
-import {listApprovals} from "@/lib/api/approvals";
+import type {ApprovalIdentity, CheckedApproval} from "@/lib/api/approval-resolution";
+import {getApprovalStatus, listApprovals} from "@/lib/api/approvals";
 import {ApiError} from "@/lib/api/errors";
 import {CATALOGUE_MODEL} from "@/tests/helpers/catalogue-fixtures";
 import {WORKSPACE, FLEET_ID} from "@/tests/helpers/fleet-fixtures";
@@ -41,6 +42,11 @@ export async function listApprovalsAction(workspace: string, opts: ListApprovals
   return {ok: true, data: {items, next_cursor: null}} as const;
 }
 async function refuse(): Promise<ActionResult<never>> {return {ok: false, status: 503, error: "Read-only component fixture. No changes were sent."};}
+export async function checkApprovalStatusAction(identity: ApprovalIdentity): Promise<ActionResult<CheckedApproval>> {
+  if (!new URLSearchParams(location.search).has("approvalRoute")) return refuse();
+  try {return {ok: true, data: await getApprovalStatus(identity, FIXTURE_TOKEN)};}
+  catch (error) {return {ok: false, status: error instanceof ApiError ? error.status : 503, error: "Approval status unavailable"};}
+}
 export const resetProviderAction = refuse;
 export const approveApprovalAction = refuse;
 export const denyApprovalAction = refuse;

@@ -8,7 +8,8 @@ import {
 import { ApiError } from "./errors";
 import { APPROVAL_DECISION } from "./approvals-types";
 import type { ApprovalDecision } from "./approvals-types";
-import { confirmedApprovalResolution } from "./approval-resolution";
+import { checkedApproval, confirmedApprovalResolution } from "./approval-resolution";
+import type { ApprovalIdentity, CheckedApproval } from "./approval-resolution";
 
 // Mirrors the server's inbox gate row
 // (`GateRow` in rustd/crates/daemon/afd_approval/src/inbox/row.rs)
@@ -103,8 +104,14 @@ export async function listApprovals(
     : `/v1/workspaces/${workspaceId}/approvals`;
   return request<ApprovalsListResponse>(path, { method: "GET" }, token);
 }
-
-
+/** Fetch the selected gate. Return only its verified status and decision attribution. */
+export async function getApprovalStatus(identity: ApprovalIdentity, token: string): Promise<CheckedApproval> {
+  const path = `/v1/workspaces/${encodeURIComponent(identity.workspace_id)}/approvals/${encodeURIComponent(identity.gate_id)}`;
+  const row = await request<unknown>(path, {method: "GET", cache: "no-store"}, token);
+  const checked = checkedApproval(row, identity);
+  if (!checked) throw new ApiError("The request status could not be confirmed.", 502, "UZ-UNKNOWN");
+  return checked;
+}
 
 // Resolve. The server returns 200 with ResolveResponse on success and 409 with
 // AlreadyResolvedResponse when another channel got there first. Both are

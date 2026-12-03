@@ -55,14 +55,24 @@ export function DurableTaskStatements({workspaceId, fleetId, detail, enabled, re
           onClick={() => {setEditing(null); setStatus({kind: "idle"});}}>Discard edits</Button>
       </div>
     </form> : <>
-      <List variant="plain" className="space-y-md">{detail.context.questions.map((statement, index) => <ListItem key={statement.name}>
-        <TaskStatement number={index + 1} statement={statement} />
-      </ListItem>)}</List>
+      <CompletionCheckList questions={detail.context.questions} />
       {editable ? <Button ref={editButton} variant="ghost" size="compact" className="pointer-coarse:min-h-11" wrap disabled={!enabled} onClick={() => setEditing(detail.context.questions)}>Edit completion checks</Button> : null}
     </>}
     {status.kind === "stale" ? <Alert variant="warning" className="wrap-anywhere px-lg py-md">{STALE}</Alert> : null}
     {status.kind === "failed" ? <Alert variant="destructive" className="wrap-anywhere px-lg py-md">{status.message}</Alert> : null}
   </Section>;
+}
+
+function CompletionCheckList({questions}: {questions: readonly DurableTaskStatement[]}) {
+  return (
+    <List variant="plain" className="space-y-md">
+      {questions.map((statement, index) => (
+        <ListItem key={statement.name}>
+          <TaskStatement number={index + 1} statement={statement} />
+        </ListItem>
+      ))}
+    </List>
+  );
 }
 
 function useStatementFocus(editing: boolean) {

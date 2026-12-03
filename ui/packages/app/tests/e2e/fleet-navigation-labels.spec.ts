@@ -46,6 +46,15 @@ test("Your Fleets reveals a long name while the status and delete action stay st
     expect(await positions()).toEqual(fixed);
   }
   await page.emulateMedia({reducedMotion: "reduce"});
+  await panToEndWithKeyboard(row, label, overflow);
+  expect(await positions()).toEqual(fixed);
+  await row.press("ArrowLeft");
+  expect(await label.evaluate(node => node.scrollLeft)).toBeLessThan(overflow);
+  await remove.click();
+  await expect(page.getByRole("alertdialog", {name: "Permanently delete fleet?"})).toBeVisible();
+});
+
+async function panToEndWithKeyboard(row: Locator, label: Locator, overflow: number) {
   await expect(label.locator("> span")).toHaveCSS("transform", "none");
   await expect(label.locator("> span")).toHaveCSS("mask-image", "none");
   await expect(label).toHaveCSS("overflow-x", "auto");
@@ -53,12 +62,7 @@ test("Your Fleets reveals a long name while the status and delete action stay st
   const width = await label.evaluate(node => node.clientWidth);
   for (let offset = 0; offset < overflow; offset += width) await row.press("ArrowRight");
   await expect.poll(() => label.evaluate(node => node.scrollLeft)).toBe(overflow);
-  expect(await positions()).toEqual(fixed);
-  await row.press("ArrowLeft");
-  expect(await label.evaluate(node => node.scrollLeft)).toBeLessThan(overflow);
-  await remove.click();
-  await expect(page.getByRole("alertdialog", {name: "Permanently delete fleet?"})).toBeVisible();
-});
+}
 
 function offset(label: Locator) {
   return label.evaluate(node => {

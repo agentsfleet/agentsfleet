@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approveApproval,
   denyApproval,
+  getApprovalStatus,
   listApprovals,
   type ApprovalGate,
 } from "./approvals";
@@ -57,6 +58,16 @@ function gateFixture(over: Partial<ApprovalGate> = {}): ApprovalGate {
 }
 
 // ── listApprovals ──────────────────────────────────────────────────────
+
+it("reads only the selected gate with the active credential and no cached response", async () => {
+  const scope = {workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID};
+  fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture()));
+  await expect(getApprovalStatus(scope, TOKEN)).resolves.toEqual({kind: "open", status: "pending"});
+  expect(fetchMock).toHaveBeenCalledWith(`${BACKEND_BASE}${PATH_PREFIX}/${GATE_ID}`,
+    expect.objectContaining({method: "GET", cache: "no-store", headers: expect.objectContaining({Authorization: `Bearer ${TOKEN}`})}));
+  fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture({fleet_id: "other"})));
+  await expect(getApprovalStatus(scope, TOKEN)).rejects.toMatchObject({status: 502});
+});
 
 describe("listApprovals", () => {
   it("calls /v1/workspaces/{ws}/approvals with no querystring by default", async () => {
