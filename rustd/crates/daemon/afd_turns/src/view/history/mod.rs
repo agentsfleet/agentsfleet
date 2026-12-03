@@ -35,16 +35,12 @@ pub(crate) mod statement;
 mod tool_call;
 
 use af_core::id::Uuid7;
-use af_core::turn::status;
 use afd_db::Db;
 use jiff_sqlx::ToSqlx as _;
 
 use crate::view::error::{self, Result};
 
-use self::statement::{
-    SELECT_DETAIL, SELECT_THREAD_FINISHED_BEFORE, SELECT_THREAD_PAGE, SELECT_THREAD_PAGE_AFTER,
-    listing_text,
-};
+use self::statement::{SELECT_DETAIL, SELECT_THREAD_PAGE, SELECT_THREAD_PAGE_AFTER, listing_text};
 
 pub use self::cursor::Cursor;
 pub use self::detail::TurnDetailRow;
@@ -59,7 +55,6 @@ const CONTEXT_WORKSPACE_PAGE: &str = "read a workspace's history";
 const CONTEXT_DETAIL: &str = "read one event";
 const CONTEXT_STOP: &str = "stop a fleet turn";
 const CONTEXT_THREAD: &str = "read a fleet's message thread";
-const CONTEXT_FINISHED: &str = "read a fleet's finished turns";
 
 /// The page a caller of the message thread gets when they name no size and
 /// `[api] default_thread_page_size` names nothing else.
@@ -214,37 +209,6 @@ impl History {
             .await
             .map_err(error::query(CONTEXT_THREAD))?;
         rows.iter().map(TurnDetailRow::read).collect()
-    }
-
-    /// The finished rows of a fleet's thread before `at`, newest first, bodies
-    /// included: what a chat run reads its turns from. Finished is the
-    /// statement's predicate, so `limit` counts finished rows only, and no
-    /// waiting message is merged in, since it has no answer yet.
-    ///
-    /// # Errors
-    /// As [`Self::thread_page`].
-    pub async fn finished_before(
-        &self,
-        workspace: &Uuid7,
-        fleet: &Uuid7,
-        at: &Cursor,
-        limit: i64,
-    ) -> Result<Vec<TurnDetailRow>> {
-        let mut connection = self.database.acquire().await?;
-        sqlx::query(SELECT_THREAD_FINISHED_BEFORE)
-            .bind(workspace)
-            .bind(fleet)
-            .bind(at.created_at.to_sqlx())
-            .bind(&at.turn_id)
-            .bind(status::PROCESSED)
-            .bind(status::FLEET_ERROR)
-            .bind(limit.max(1))
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(error::query(CONTEXT_FINISHED))?
-            .iter()
-            .map(TurnDetailRow::read)
-            .collect()
     }
 
     /// The listing both entry points run: the text their scope, cursor and
