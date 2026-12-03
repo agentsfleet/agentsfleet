@@ -38,7 +38,7 @@ export function ChatThread({children, footer, label, testId, centered = false}: 
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
         <div data-testid="fleet-chat-footer" className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
-          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : "sticky bottom-0 px-lg pb-5 pt-lg max-[359px]:px-sm",
+          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : "sticky bottom-0 px-lg pb-5 pt-lg narrow-phone:px-sm",
           summary && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]")}>
           <div className="@container/composer relative mx-auto flex w-full max-w-chat flex-col">
             {!centered && <ThreadPrimitive.ScrollToBottom asChild behavior="instant" onClick={() => setJumps(count => count + 1)}>

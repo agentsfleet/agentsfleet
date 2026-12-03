@@ -203,7 +203,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .fleet-toggle[aria-expanded=false] .fleet-list-caret{rotate:-90deg}
 .fleet-history .fleet-row{display:flex;align-items:center;gap:var(--s2);min-height:36px;width:100%;text-align:left;padding:var(--s1) var(--rail-row-inset);border-radius:var(--radius);font-size:var(--fs-control);line-height:var(--lh-control);font-weight:600}
 .fleet-history .fleet-row[aria-current=page]{background:var(--raised)}
-.composer{position:relative}.address-options{position:absolute;bottom:100%;left:0;right:0;z-index:3;max-height:32vh;overflow:auto;padding:var(--s2);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}.address-options button{display:block;width:100%;min-height:40px;padding:var(--s2);text-align:left}
+.composer{position:relative;container:composer / inline-size}.address-options{position:absolute;bottom:100%;left:0;right:0;z-index:3;max-height:32vh;overflow:auto;padding:var(--s2);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}.address-options button{display:block;width:100%;min-height:40px;padding:var(--s2);text-align:left}
 @media(max-width:680px){.expanded .fleet-history{position:fixed;z-index:20;top:100px;left:var(--rail);width:min(250px,calc(100vw - var(--rail) - 8px));max-height:60vh;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}}
 .fleet-history .fleet-row>.overflow-label{flex:1;min-width:0}
 .fleet-history .fleet-row i{width:14px;height:14px;flex:none;color:var(--muted)}
@@ -216,7 +216,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .composer-footer .icon-button,.composer-footer .send{flex:none}
 @media(max-width:680px){.composer{padding-inline:var(--s1)}.composer-footer .fleet-model-choice{padding-inline:var(--s5)}.model-control i{inset-inline-start:var(--s1)}.model-control i:last-child{inset-inline-start:auto;inset-inline-end:var(--s1)}}
 @media(max-width:680px),(pointer:coarse){.composer-footer .icon-button,.composer-footer .send{flex-shrink:0;width:44px;height:44px}.composer-footer .model-control{min-width:44px}}
-@media(max-width:359px){.composer:has(.stop-turn){margin-inline:calc(0px - var(--s2))}}
+@media(width < 22.5rem){.composer:has(.stop-turn){margin-inline:calc(0px - var(--s2))}}
+@container composer (width < 16rem){.composer-footer:has(.stop-turn:not([hidden])) .fleet-model-choice{color:transparent}.fleet-model-choice option{color:var(--text)}}
 @media(pointer:fine){.summary .summary-row{min-height:32px}}
 @media(pointer:coarse){.summary .summary-row{min-height:44px}}
 .empty-workspace .composer-caption>span:only-child{display:block}
@@ -1668,10 +1669,12 @@ function composerModel(view) {
   const platform = 'MiniMax M3.1 Flash';
   const workspaceDefault = view === 'empty' || view === 'curious-otter' || view === 'nosy-magpie';
   const selected = appState.models[view] || (workspaceDefault ? '' : platform);
+  const placeholder = view==='empty'?'Workspace model':'Runtime model';
+  const currentLabel = esc(selected || placeholder);
   const options = [...new Set([platform,...modelPreview.entries.map(entry=>entry.model)])];
-  return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model">
+  return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model" aria-description="${currentLabel}" title="${currentLabel}">
     <button><selectedcontent></selectedcontent></button>
-    ${workspaceDefault?`<option value="" disabled hidden ${selected===''?'selected':''}>${view==='empty'?'Workspace model':'Runtime model'}</option>`:''}
+    ${workspaceDefault?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
     ${options.map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
   </select>${icon('caret-down')}</span>`;
 }
@@ -2027,7 +2030,12 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(appState.secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}appState.secrets.push({name});$('#modal').close();showView('secrets');}
 });
 document.addEventListener('change',e=>{
-  if(e.target.matches('.fleet-model-choice')) appState.models[appState.view]=e.target.value;
+  if(e.target.matches('.fleet-model-choice')) {
+    const picker = e.target;
+    appState.models[appState.view] = picker.value;
+    picker.title = picker.selectedOptions[0].text;
+    picker.setAttribute('aria-description', picker.title);
+  }
   if(e.target.dataset.network){
     const network = appState.network[appState.view] ||= {public:false,packages:false};
     network[e.target.dataset.network] = e.target.checked;

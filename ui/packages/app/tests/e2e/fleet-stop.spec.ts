@@ -73,7 +73,15 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
   const model = composer.getByRole("combobox", {name: "Fleet model"});
   await expectComposerRow([attach, mention, model, stop, send], isMobile);
   expect(await composer.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-  if (isMobile) await page.screenshot({path: info.outputPath("running-app-320px.png"), scale: "css"});
+  if (isMobile) {
+    const selectedModel = "Claude Sonnet 4.7 Extended Thinking";
+    await expect(model).toHaveAccessibleDescription(selectedModel);
+    await expect(model.locator('[data-composer-part="model-name"]')).toHaveCSS("width", "1px");
+    await model.click();
+    await expect(page.getByRole("option", {name: selectedModel})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.screenshot({path: info.outputPath("running-app-320px.png"), scale: "css"});
+  }
 
   // Its answer lands. The queued turn behind it is next, so Stop stays for it.
   saved.set(STOP_TURNS.running, {status: "processed", response_text: ANSWER});
@@ -88,6 +96,10 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
   expect(errors).toEqual([]);
 
   if (isMobile) {
+    // Hold the reference's simulated turn while measuring its running controls.
+    const time = new Date("2026-11-15T12:00:00Z");
+    await page.clock.install({time});
+    await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
     await page.goto(new URL("../../../../../docs/ux.html#conversation", import.meta.url).href);
     const reference = page.locator(".composer");
     await reference.locator("textarea").fill("Check the staging deploy");
@@ -98,11 +110,19 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
     const referenceModel = reference.getByRole("combobox", {name: "Fleet model"});
     await expectComposerRow([reference.locator('[data-action="attach"]'), reference.locator('[data-action="mention"]'),
       referenceModel, referenceStop, referenceSend], true);
+    await expect(referenceModel).toHaveAccessibleDescription("MiniMax M3.1 Flash");
+    await expect(referenceModel).toHaveCSS("color", "rgba(0, 0, 0, 0)");
     const modelRight = await referenceModel.evaluate(node => node.getBoundingClientRect().right);
     expect(await referenceModel.locator("selectedcontent").evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(modelRight);
     expect(modelRight).toBeLessThan(await referenceStop.evaluate(node => node.getBoundingClientRect().left));
     expect(await reference.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await referenceStop.scrollIntoViewIfNeeded();
     await page.screenshot({path: info.outputPath("running-reference-320px.png"), scale: "css"});
+    const nextModel = await referenceModel.locator("option:not(:checked):not(:disabled)").first().innerText();
+    await referenceModel.selectOption({label: nextModel});
+    await expect(referenceModel).toHaveAccessibleDescription(nextModel);
+    await page.clock.runFor(4_000);
+    await expect(referenceStop).toBeHidden();
+    await expect(referenceModel).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
   }
 });
