@@ -48,8 +48,17 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     const repair = panel.getByRole("button", {name: /PR #123 repair/});
     if (await repair.getAttribute("aria-expanded") !== "true") {await repair.focus(); await page.keyboard.press("Enter");}
     const selectedDetail = panel.getByLabel("PR #123 repair details", {exact: true});
-    await expect(selectedDetail.getByText("What counts as done?", {exact: true})).toBeVisible();
-    await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
+    const disclosure = selectedDetail.locator("summary").filter({hasText: /^Task details$/u});
+    await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeHidden();
+    await disclosure.focus();
+    await page.keyboard.press("Enter");
+    await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
+    const objective = "Repair the callback redirect without weakening the check.";
+    await expect(repair.getByText(objective, {exact: true})).toHaveCSS("-webkit-line-clamp", "2");
+    await expect(selectedDetail.getByText(objective, {exact: true})).toBeVisible();
+    await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
+    await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
+    await disclosure.click();
     expect(await panel.evaluate(node => !!node.closest(".ph-no-capture.ph-no-record"))).toBe(true);
     expect(await page.getByTestId("fleet-chat-footer").evaluate(node => !!node.querySelector('[aria-label="Current work"]'))).toBe(false);
     if (window.width < 1024) await page.keyboard.press("Escape");

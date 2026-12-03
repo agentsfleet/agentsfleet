@@ -533,13 +533,22 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary-task .task-status i { width: 14px; height: 14px; }
 .summary-task .task-next { display: block; margin-top: var(--s2); color: var(--secondary); font-size: 0.8125rem; line-height: 1.25rem; }
 .summary-task-details { margin-inline: var(--s3); padding-block: var(--s3); border-top: 1px solid var(--soft-line); }
+.task-disclosure > summary { display: flex; align-items: center; gap: var(--s2); width: fit-content; min-height: 36px; color: var(--secondary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; list-style: none; }
+.task-disclosure > summary::-webkit-details-marker { display: none; }
+.task-disclosure > summary i { width: 14px; height: 14px; }
+.task-disclosure[open] > summary i { transform: rotate(90deg); }
+.task-disclosure[open] > summary { margin-bottom: var(--s2); }
 .task-detail-sections { display: grid; gap: var(--s3); }
+.task-facts { display: grid; gap: var(--s1); margin: var(--s2) 0 0; color: var(--secondary); font-size: 0.8125rem; line-height: 1.25rem; }
+.task-facts div { display: flex; gap: var(--s2); }
+.task-facts dt { font-weight: 600; flex-shrink: 0; }
+.task-facts dd { margin: 0; }
 .task-detail-section h4 { margin: 0 0 var(--s1); color: var(--muted); font-size: 0.8125rem; line-height: 1.25rem; font-weight: 600; }
 .summary-task-details p { margin: 0; color: var(--text); font-size: 0.875rem; line-height: 1.3125rem; }
 .summary-task-details .text-button { margin-top: var(--s1); min-height: 36px; }
 #completion-text { display: block; width: 100%; margin-top: var(--s2); resize: vertical; }
 @media (max-width: 680px), (pointer: coarse) {
-  .connection-flap .text-button, .summary-task-details .text-button { min-height: 44px; }
+  .connection-flap .text-button, .summary-task-details .text-button, .task-disclosure > summary { min-height: 44px; }
 }
 .empty-content { position: relative; }
 .saved-key-progress { display: flex; align-items: center; gap: var(--s2); color: var(--secondary); margin: 0; }
@@ -1359,19 +1368,24 @@ function previewReplyBody(reply) {
 function releaseSources() {
   return `<section class="summary-section"><div class="summary-label">Sources</div><details><summary class="summary-row">${icon("git-branch")}<span class="source-row-label" title="agentsfleet/platform-images"><strong>${summaryNameLabel('agentsfleet/platform-images')}</strong><small>Policy: Edit existing PRs</small></span>${icon("caret-down")}</summary><a class="summary-detail" href="https://github.com/agentsfleet/platform-images">agentsfleet/platform-images</a></details></section>`;
 }
-function releaseTask() {
-  const statement = appState.statements.conversation || 'A pull request contains the runner update and passing build and scan results.';
-  const next = appState.accessDenied
-    ? 'GitHub access was denied. The pull request is still pending.'
-    : 'Approve GitHub access to open the pull request.';
+function summaryTask(view) {
+  const scheduled = view === 'scheduled';
+  const title = scheduled ? 'Watch PR #58' : 'Publish the runner update';
+  const status = scheduled ? 'Waiting' : 'Blocked';
+  const next = scheduled
+    ? 'After the merge, check the image build and report in Slack.'
+    : (appState.accessDenied ? 'GitHub access was denied. The pull request is still pending.' : 'Approve GitHub access to open the pull request.');
+  const statement = appState.statements[view] || (scheduled
+    ? 'Is the build result for merged PR #58 posted in #releases?'
+    : 'A pull request contains the runner update and passing build and scan results.');
   return `<section class="summary-section" aria-labelledby="task-section-label">
     <h3 id="task-section-label" class="summary-label">Tasks</h3>
     <details class="summary-task" open>
-      <summary aria-labelledby="release-task-title" aria-describedby="release-task-status release-task-next">
+      <summary aria-labelledby="task-title" aria-describedby="task-status task-next">
         <span>
-          <strong id="release-task-title" class="task-title">Publish the runner update</strong>
-          <small id="release-task-status" class="task-status attention">${icon('warning-circle')}Blocked</small>
-          <span id="release-task-next" class="task-next">${next}</span>
+          <strong id="task-title" class="task-title">${title}</strong>
+          <small id="task-status" class="task-status attention">${icon(scheduled ? 'clock' : 'warning-circle')}${status}</small>
+          <span id="task-next" class="task-next">${next}</span>
         </span>
         ${icon('caret-down')}
       </summary>
@@ -1380,23 +1394,25 @@ function releaseTask() {
           <p>Couldn’t load task details.</p>
           <button class="text-button" data-action="reload-task-details">Reload details</button>
         </div>
-        <div id="completion-details" class="task-detail-sections" ${appState.taskDetailsUnavailable ? 'hidden' : ''}>
-          <div class="task-detail-section">
-            <h4>Task goal</h4>
-            <p>Build and scan the updated runner image, then publish the results in a pull request.</p>
-          </div>
-          <div class="task-detail-section">
-            <h4>What counts as done?</h4>
-            <div id="completion-read">
-              <p id="completion-value">${esc(statement)}</p>
-              <button class="text-button" data-action="edit-statements">Edit statements</button>
+        <details id="completion-details" class="task-disclosure" ${appState.taskDetailsUnavailable ? 'hidden' : ''}>
+          <summary>${icon('caret-right')}Task details</summary>
+          <div class="task-detail-sections">
+            ${scheduled ? '' : '<div class="task-detail-section"><h4>Goal</h4><p>Build and scan the updated runner image, then publish the results in a pull request.</p></div>'}
+            <div class="task-detail-section">
+              <h4>Completion checks</h4>
+              <div id="completion-read">
+                <p id="completion-value">${esc(statement)}</p>
+                ${scheduled ? '<dl class="task-facts"><div><dt>Yes</dt><dd>The channel contains the post-merge build result.</dd></div><div><dt>No</dt><dd>The PR is still open or the result has yet to be posted.</dd></div></dl>' : ''}
+                <button class="text-button" data-action="edit-statements">Edit statements</button>
+              </div>
+              <form id="completion-form" aria-label="Edit completion statements" hidden>
+                <label class="field">Statement 1<textarea id="completion-text" rows="2" required>${esc(statement)}</textarea></label>
+                <div class="summary-actions"><button class="primary" type="submit">Save statements</button><button class="text-button" type="button" data-action="cancel-statements">Cancel</button></div>
+              </form>
             </div>
-            <form id="completion-form" aria-label="Edit completion statements" hidden>
-              <label class="field">Statement 1<textarea id="completion-text" rows="2" required>${esc(statement)}</textarea></label>
-              <div class="summary-actions"><button class="primary" type="submit">Save statements</button><button class="text-button" type="button" data-action="cancel-statements">Cancel</button></div>
-            </form>
+            ${scheduled ? '<dl class="task-facts"><div><dt>Attempts used</dt><dd>2 of 12</dd></div><div><dt>Recovery point</dt><dd>None saved</dd></div></dl>' : ''}
           </div>
-        </div>
+        </details>
       </div>
     </details>
   </section>`;
@@ -1542,11 +1558,11 @@ function summary(view) {
     return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2><section class="summary-section"><div class="summary-label">Outcome</div><strong>Receipt confirmed</strong><p>Bob acknowledged the morning handoff.</p></section><section class="summary-section"><div class="summary-label">Related conversation</div><button class="summary-row" data-view="${chief?'bob':'chief'}">${icon('stack')}<span>${chief?'Bob':'Chief of Staff'}</span>${icon('arrow-up-right')}</button></section>${fleetLists(view)}</aside>`;
   }
   if(view==='activity') return activitySummary();
-  const decision=view==='conversation'&&!appState.approved&&!appState.accessDenied ? accessRequest() : view==='failure' ? `<section class="summary-section"><div class="summary-label ${appState.retried?'':'attention'}">${appState.retried?'Recovered':'Needs attention'}</div><strong>${appState.retried?'Health check passed':'Deploy connection expired'}</strong><p>${appState.retried?'Recovery recorded in the conversation.':'Reconnect in the conversation to continue.'}</p></section>` : `<section class="summary-section"><div class="summary-label">Status</div><strong>${view==='scheduled'?(scheduleFor().state==='active'?'Watching pull request #58':'Schedule '+scheduleFor().state):(view==='conversation' ? (appState.accessDenied ? 'Access denied' : appState.removed[view]?.has('github') ? 'Active' : 'Access approved') : 'Active')}</strong></section>`;
+  const decision=view==='scheduled' ? summaryTask(view) : view==='conversation'&&!appState.approved&&!appState.accessDenied ? accessRequest() : view==='failure' ? `<section class="summary-section"><div class="summary-label ${appState.retried?'':'attention'}">${appState.retried?'Recovered':'Needs attention'}</div><strong>${appState.retried?'Health check passed':'Deploy connection expired'}</strong><p>${appState.retried?'Recovery recorded in the conversation.':'Reconnect in the conversation to continue.'}</p></section>` : `<section class="summary-section"><div class="summary-label">Status</div><strong>${view==='conversation' ? (appState.accessDenied ? 'Access denied' : appState.removed[view]?.has('github') ? 'Active' : 'Access approved') : 'Active'}</strong></section>`;
   const output = appState.approved
     ? `<button class="summary-row" data-action="output">${icon('git-pull-request')}<span>Pull request #58<small>Changes published</small></span>${icon('arrow-up-right')}</button>`
     : '<p>No pull request yet.</p>';
-  const release = view === 'conversation' ? `${appState.approved ? '' : releaseTask()}<section class="summary-section"><div class="summary-label">Changes</div><button class="summary-row" data-action="changes">${icon('git-diff')}${summaryNameLabel('3 files changed')}<span class="diff-stat">At least +1 <b>−1</b></span>${icon('caret-right')}</button></section><section class="summary-section"><div class="summary-label">Output</div>${output}</section>${releaseSources()}` : '';
+  const release = view === 'conversation' ? `${appState.approved ? '' : summaryTask(view)}<section class="summary-section"><div class="summary-label">Changes</div><button class="summary-row" data-action="changes">${icon('git-diff')}${summaryNameLabel('3 files changed')}<span class="diff-stat">At least +1 <b>−1</b></span>${icon('caret-right')}</button></section><section class="summary-section"><div class="summary-label">Output</div>${output}</section>${releaseSources()}` : '';
   return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>${decision}${release}${view==='scheduled'||['active','paused'].includes(scheduleFor().state)?`<section class="summary-section"><div class="summary-label">Next wake-up</div><button class="summary-row" data-action="schedule">${icon('clock')}<span>${scheduleFor().state==='active'?`${esc(scheduleFor().wake)} UTC`:'Not scheduled'}<small>${scheduleFor().state==='active'?'Every 30 minutes':scheduleFor().state==='paused'?'Paused by you':'Cancelled by you'}</small></span></button></section>${view==='scheduled'?`<section class="summary-section"><div class="summary-label">Watching</div><button class="summary-row" data-action="output">${icon('git-pull-request')}<span>Pull request #58<small>Open · Checks passed</small></span></button></section>`:''}`:''}${fleetLists(view)}</aside>`;
 }
 // Stop shows beside Send only while a turn of this conversation runs or waits.
@@ -1814,7 +1830,7 @@ document.addEventListener('click', e=>{
     case 'reload-task-details':
       appState.taskDetailsUnavailable=false;
       $('#completion-details').hidden=false;
-      $('[data-action="edit-statements"]').focus({preventScroll:true});
+      $('#completion-details > summary').focus({preventScroll:true});
       $('#completion-unavailable').hidden=true;
       $('#action-announcement').textContent='Task details loaded.';
       break;
@@ -1885,7 +1901,7 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='completion-form'){
     const text = $('#completion-text').value.trim();
     if (!text) return;
-    appState.statements.conversation = text;
+    appState.statements[appState.view] = text;
     $('#completion-value').textContent = text;
     editCompletion(false);
   }

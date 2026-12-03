@@ -36,7 +36,7 @@ export function DurableTaskStatements({workspaceId, fleetId, detail, enabled, re
     onChanged();
   };
   return <Section className="block space-y-xs">
-    <h3 className="text-label font-semibold leading-label text-text-dim">What counts as done?</h3>
+    <h3 className="text-label font-semibold leading-label text-text-dim">Completion checks</h3>
     {editing ? <form className="space-y-md" aria-label="Edit completion statements" onSubmit={event => {event.preventDefault(); void save(editing);}}>
       {editing.map((statement, index) => <div key={statement.name} className="space-y-xs">
         <Label htmlFor={`${id}-${index}`}>Statement {index + 1}</Label>

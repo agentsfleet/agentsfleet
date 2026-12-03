@@ -363,10 +363,18 @@ test("the reference shows requested scope and lets the user revoke approved acce
   await expect(access).toContainText("No access approved yet");
 });
 
-test("the reference keeps completion editing in the fleet summary", async ({page}) => {
-  await page.goto(review("conversation"));
-  await expect(page.getByRole("region", {name: "Tasks"}).locator("details")).toHaveJSProperty("open", true);
-  const edit = page.getByRole("button", {name: "Edit statements"});
+test("the reference reloads task details and keeps completion editing in the fleet summary", async ({page}) => {
+  const url = new URL(review("conversation"));
+  url.searchParams.set("task-details", "unavailable");
+  await page.goto(url.href);
+  const tasks = page.getByRole("region", {name: "Tasks"});
+  await expect(tasks.getByText("Approve GitHub access to open the pull request.")).toBeVisible();
+  const disclosure = tasks.locator("summary").filter({hasText: /^Task details$/u});
+  const edit = tasks.getByRole("button", {name: "Edit statements"});
+  await expect(edit).toBeHidden();
+  await tasks.getByRole("button", {name: "Reload details"}).click();
+  await expect(disclosure).toBeFocused();
+  await page.keyboard.press("Enter");
   await edit.click();
   const form = page.getByRole("form", {name: "Edit completion statements"});
   await expect(form.getByRole("textbox", {name: "Statement 1"})).toBeFocused();
@@ -375,4 +383,22 @@ test("the reference keeps completion editing in the fleet summary", async ({page
   await expect(form).toBeHidden();
   await expect(edit).toBeFocused();
   await expect(page.getByText("The image builds on Linux.", {exact: true})).toBeVisible();
+});
+
+test("Merge watch keeps the next action visible and puts its checks one click away", async ({page}) => {
+  await page.goto(review("scheduled"));
+  const tasks = page.getByRole("region", {name: "Tasks"});
+  await expect(tasks.getByText("Watch PR #58", {exact: true})).toBeVisible();
+  await expect(tasks.getByText("Waiting", {exact: true})).toBeVisible();
+  await expect(tasks.getByText("After the merge, check the image build and report in Slack.")).toBeVisible();
+  const checks = tasks.getByRole("heading", {name: "Completion checks"});
+  await expect(checks).toBeHidden();
+  await tasks.locator("summary").filter({hasText: /^Task details$/u}).click();
+  await expect(checks).toBeVisible();
+  await expect(tasks.getByText("2 of 12", {exact: true})).toBeVisible();
+  await expect(tasks.getByText("None saved", {exact: true})).toBeVisible();
+  await page.getByRole("button", {name: "Pause scheduled wake-up"}).click();
+  await expect(page.getByRole("button", {name: "Resume scheduled wake-up"})).toBeVisible();
+  await expect(tasks.getByText("Waiting", {exact: true})).toBeVisible();
+  await expect(tasks.getByText("After the merge, check the image build and report in Slack.")).toBeVisible();
 });

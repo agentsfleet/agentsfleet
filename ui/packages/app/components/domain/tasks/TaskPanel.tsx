@@ -77,6 +77,7 @@ function WorkReadStatus({resource, retry}: {resource: DurableTaskResource<Durabl
 }
 
 function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDetails}: RowsProps) {
+  const archived = useFleetDurableTaskView()?.readOnly;
   const ordered = tasks.toSorted((a, b) => Number(Boolean(TASK_STATUS[b.status].attention)) - Number(Boolean(TASK_STATUS[a.status].attention)));
   const first = ordered[0]?.id;
   const [selected, setSelected] = useState(first);
@@ -86,7 +87,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
     {ordered.map(task => {
       const status = TASK_STATUS[task.status];
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
-      const next = dependencySummary(resource, task.resource_version) ?? status.next;
+      const note = archived ? {} : taskNote(task, resource);
       return <AccordionItem key={task.id} value={task.id} className="rounded-md border border-border">
         <AccordionTrigger className="min-h-11 min-w-0 items-start gap-md p-lg text-description leading-normal hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 summary:min-h-9 [&>svg:last-child]:ml-0 [&>svg]:mt-xs">
           <span className="min-w-0 flex-1 wrap-anywhere">
@@ -94,7 +95,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
             <span className={cn("mt-xs flex items-center gap-xs text-eyebrow leading-eyebrow", status.color)}>
               <status.Icon size={14} className="shrink-0" aria-hidden="true" />{status.label}
             </span>
-            {next ? <span className="mt-md block text-label leading-label text-muted-foreground">{next}</span> : null}
+            {note.text ? <span className={cn("mt-md text-label leading-label text-muted-foreground", note.goal ? "line-clamp-2" : "block")}>{note.text}</span> : null}
           </span>
         </AccordionTrigger>
         <AccordionContent className="mx-lg border-t border-border-subtle pt-lg pb-lg"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
@@ -104,12 +105,21 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
   </Accordion>;
 }
 
-function dependencySummary(resource: DurableTaskResource<DurableTaskDetail>, version: number): string | undefined {
+function taskNote(task: DurableTaskSummary, resource: DurableTaskResource<DurableTaskDetail>): {text?: string; goal?: true} {
+  const fallback = {text: TASK_STATUS[task.status].next};
   const detail = confirmed(resource);
-  if (!detail?.dependency?.active || detail.resource_version !== version) return undefined;
+  if (!detail || detail.resource_version !== task.resource_version) return fallback;
+  const active = task.status === "ready" || task.status === "running" || task.status === "waiting";
   const dependency = detail.dependency;
-  const pending = dependency.checks.find(check => check.status !== "completed");
-  const wait = pending ? `Waiting for ${pending.name || "recorded checks"} on ${dependency.head.slice(0, 7)}.`
-    : "Waiting for the fleet to confirm the checks.";
-  return resource.kind === "ready" ? wait : `Last confirmed: ${wait}`;
+  if (dependency?.active && (active || task.status === "blocked")) {
+    const pending = dependency.checks.find(check => check.status !== "completed");
+    const wait = pending ? `Waiting for ${pending.name || "recorded checks"} on ${dependency.head.slice(0, 7)}.`
+      : "Waiting for the fleet to confirm the checks.";
+    return {text: resource.kind === "ready" ? wait : `Last confirmed: ${wait}`};
+  }
+  const objective = detail.context.objective.trim();
+  if (active && objective && objective !== task.title.trim()) {
+    return {text: resource.kind === "ready" ? objective : `Last confirmed: ${objective}`, goal: true};
+  }
+  return fallback;
 }

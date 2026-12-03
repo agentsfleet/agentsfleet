@@ -108,7 +108,8 @@ it("keeps archived task history readable without stale approval or task mutation
     <DurableTaskPanel {...SCOPE} />
   </FleetDurableTaskProvider>);
   await screen.findByRole("region", {name: "Tasks"});
-  expect(await screen.findByText("What counts as done?")).toBeTruthy();
+  await userEvent.click(await screen.findByText("Task details", {selector: "summary"}));
+  expect(await screen.findByText("Completion checks")).toBeTruthy();
   expect(screen.getByText(saved.context.objective)).toBeTruthy();
   for (const name of ["Approve", "Deny", "Pause", "Resume", "Stop", "Review latest saved criteria"])
     expect(screen.queryByRole("button", {name})).toBeNull();

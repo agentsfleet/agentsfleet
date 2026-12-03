@@ -31,11 +31,11 @@ it("reconciles stream readiness and opens the first task without a click", async
   act(() => {FakeEventSource.instances[0]!.open(); FakeEventSource.instances[0]!.emit({kind: FRAME_KIND.HELLO, fleet_ids: [SCOPE.fleetId]});});
   const task = await screen.findByRole("button", {name: /PR #123 repair/});
   expect(task.getAttribute("aria-expanded")).toBe("true");
-  expect(await within(screen.getByLabelText("PR #123 repair details")).findByText(detail().context.objective)).toBeTruthy();
+  expect(await within(task).findByText(detail().context.objective)).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Refresh current work"})).toBeNull();
   await userEvent.click(task);
   expect(task.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText("What counts as done?")).toBeNull();
+  expect(screen.queryByText("Completion checks")).toBeNull();
   expect(network).toHaveBeenCalledTimes(3);
 });
 
@@ -88,11 +88,11 @@ it("retains confirmed work during a failed read, then clears it on access loss",
   const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? list.clone() : Response.json(detail()));
   vi.stubGlobal("fetch", network);
   const view = render(<DurableTaskPanel {...SCOPE} />);
-  await screen.findByText("What counts as done?");
+  await screen.findByText("Completion checks");
   list = new Response(null, {status: 503});
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
   expect(await screen.findByText(/Last confirmed progress is shown/)).toBeTruthy();
-  expect(within(screen.getByLabelText("PR #123 repair details")).getByText(detail().context.objective)).toBeTruthy();
+  expect(screen.getByRole("button", {name: /PR #123 repair/}).textContent).toContain(detail().context.objective);
   list = new Response(null, {status: 403});
   await userEvent.click(screen.getByRole("button", {name: "Reload current work"}));
   expect(await screen.findByText("Current work is unavailable.")).toBeTruthy();
@@ -142,14 +142,14 @@ it("recovers failed details and preserves previous evidence until a missing resp
   expect(await screen.findByText("Couldn’t load task details.")).toBeTruthy();
   response = Response.json(detail());
   await userEvent.click(screen.getByRole("button", {name: "Reload details"}));
-  expect(await screen.findByText("What counts as done?")).toBeTruthy();
+  expect(await screen.findByText("Completion checks")).toBeTruthy();
   response = new Response(null, {status: 503});
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
   expect(await screen.findByText(/Last confirmed details are shown/)).toBeTruthy();
   response = new Response(null, {status: 404});
   view.rerender(<DurableTaskPanel {...SCOPE} revision={2} />);
   expect(await screen.findByText("Couldn’t load task details.")).toBeTruthy();
-  expect(screen.queryByText("What counts as done?")).toBeNull();
+  expect(screen.queryByText("Completion checks")).toBeNull();
 });
 
 it("aborts stale account/fleet reads and ignores late replies", async () => {
@@ -188,7 +188,7 @@ it("shares exact native target and wait evidence between closed rows and outputs
   const row = await screen.findByRole("button", {name: /Waiting for check-42 on aaaaaaa/});
   expect(row.getAttribute("aria-expanded")).toBe("true");
   expect(within(screen.getByRole("region", {name: "Pull requests"})).getByRole("link").getAttribute("href")).toBe(target.url);
-  expect(await screen.findByText("What counts as done?")).toBeTruthy();
+  expect(await screen.findByText("Completion checks")).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
   await userEvent.click(row);
   expect(row.getAttribute("aria-expanded")).toBe("false");
@@ -221,8 +221,11 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
     expect.stringMatching(/PR #125 repair.*Attempts exhausted/), expect.stringMatching(/PR #123 repair.*Paused/)]);
   const paused = within(taskList).getByRole("button", {name: /PR #123 repair.*Paused/});
   await userEvent.click(paused);
-  expect(await screen.findByText(/Saved recovery point available/)).toBeTruthy();
-  expect(screen.queryByText(/No recovery point has been saved/)).toBeNull();
+  const disclosure = await screen.findByText("Task details", {selector: "summary"});
+  expect(disclosure.closest("details")?.open).toBe(false);
+  await userEvent.click(disclosure);
+  expect(await screen.findByText("Saved", {selector: "dd"})).toBeTruthy();
+  expect(screen.queryByText("None saved")).toBeNull();
 });
 
 
@@ -236,9 +239,32 @@ it("shows one blocked task with its next step before opening details", async () 
   expect(row.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getAllByText(task.title)).toHaveLength(1);
   await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
-  expect(await screen.findByText("What counts as done?")).toBeTruthy();
+  const disclosure = await screen.findByText("Task details", {selector: "summary"});
+  const details = disclosure.closest("details")!;
+  expect(details.open).toBe(false);
+  expect(within(details).getByText("Completion checks")).toBeTruthy();
+  expect(within(details).getByText("2 of 12")).toBeTruthy();
+  expect(within(details).getByText("None saved")).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Resume"}).closest("details")).toBeNull();
+  await userEvent.click(disclosure);
+  expect(details.open).toBe(true);
+  expect(within(details).getByRole("button", {name: "Edit statements"})).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
-  expect(row.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("keeps the full instructions in the summary text and disclosure for a multi-line goal", async () => {
+  const task = summary(DURABLE_TASK_IDS[0], "waiting");
+  const value = detail(task);
+  const objective = "Check the builds on all supported platforms.\nPost the results in the release channel after the PR merges.";
+  const saved = {...value, context: {...value.context, objective}};
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(saved)));
+  render(<DurableTaskPanel {...SCOPE} />);
+  const row = await screen.findByRole("button", {name: /PR #123 repair/});
+  const toggle = await screen.findByText("Task details", {selector: "summary"});
+  expect(row.textContent).toContain(objective);
+  expect(toggle.closest("details")?.open).toBe(false);
+  await userEvent.click(toggle);
+  expect(screen.getByRole("heading", {name: "Goal"}).nextElementSibling?.textContent).toBe(objective);
 });
 
 it("keeps open work details usable when another queued task arrives before its detail", async () => {
@@ -265,6 +291,6 @@ it("keeps open work details usable when another queued task arrives before its d
   await userEvent.click(queued);
   expect(await within(screen.getByLabelText("PR #124 repair details")).findByText("Loading task details…")).toBeTruthy();
   await act(async () => second.resolve(Response.json(detail(tasks[1]!))));
-  expect(await within(screen.getByLabelText("PR #124 repair details")).findByText("What counts as done?")).toBeTruthy();
+  expect(await within(screen.getByLabelText("PR #124 repair details")).findByText("Completion checks")).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(5);
 });
