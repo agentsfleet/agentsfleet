@@ -532,6 +532,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary-task .task-status { display: flex; align-items: center; gap: var(--s1); margin-top: var(--s1); font-size: 0.75rem; line-height: 1.125rem; }
 .summary-task .task-status i { width: 14px; height: 14px; }
 .summary-task .task-next { display: block; margin-top: var(--s2); color: var(--secondary); font-size: 0.8125rem; line-height: 1.25rem; }
+.summary-task .task-goal-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .summary-task-details { margin-inline: var(--s3); padding-block: var(--s3); border-top: 1px solid var(--soft-line); }
 .task-disclosure > summary { display: flex; align-items: center; gap: var(--s2); width: fit-content; min-height: 36px; color: var(--secondary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; list-style: none; }
 .task-disclosure > summary::-webkit-details-marker { display: none; }
@@ -1000,6 +1001,7 @@ const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 const icon = name => `<i data-icon="${name}"></i>`;
 const appState = {
   view: 'conversation', approved: false, retrying: false, retried: false, schedules: {scheduled:{state:'active',wake:'12:30'}},
+  taskStates: {scheduled: 'waiting', conversation: 'blocked'},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
   inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false},'nosy-magpie': {public:true, packages:false}}, statements: {},
   memoryAccess: {conversation: {read:true, publish:true}},
@@ -1199,6 +1201,7 @@ function previewNote(text='Preview only. These actions change sample data in thi
 function modalActions(html) { return `<div class="modal-actions"><button class="secondary" type="button" data-action="close">Cancel</button>${html}</div>`; }
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
 function showView(view, focus=false) {
+  const previousTask = view === appState.view ? $('.summary-task') : null;
   if (view!==appState.view && $('#modal').open) closePreviewDialog();
   clearTimeout(authorizeTimer);
   clearTimeout(terminalTimer);
@@ -1226,6 +1229,11 @@ function showView(view, focus=false) {
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
   $('#main').innerHTML = authLoading ? authLoadingView(loadingLabel) : appLoading ? appLoadingView(loadingLabel, view === 'app-loading-full') : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
+  const currentTask = $('.summary-task');
+  if (previousTask && currentTask) {
+    currentTask.open = previousTask.open;
+    $('.task-disclosure', currentTask).open = $('.task-disclosure', previousTask).open;
+  }
   if($('#message')) $('#message').value=appState.inputs[view] || '';
   const archived=appState.lifecycle[view]==='archived';
   if(archived){$('#header-state').textContent='Archived';$('#header-state').classList.add('neutral');$$('#transcript button').forEach(b=>b.disabled=true);}
@@ -1371,21 +1379,28 @@ function releaseSources() {
 function summaryTask(view) {
   const scheduled = view === 'scheduled';
   const title = scheduled ? 'Watch PR #58' : 'Publish the runner update';
-  const status = scheduled ? 'Waiting' : 'Blocked';
-  const next = scheduled
-    ? 'After the merge, check the image build and report in Slack.'
-    : (appState.accessDenied ? 'GitHub access was denied. The pull request is still pending.' : 'Approve GitHub access to open the pull request.');
+  const state = appState.taskStates[view];
+  const status = {waiting: 'Waiting', blocked: 'Blocked', paused: 'Paused', ready: 'Queued', cancelled: 'Canceled'}[state];
+  const glyph = {waiting: 'clock', blocked: 'warning-circle', paused: 'pause', ready: 'clock', cancelled: 'x'}[state];
+  const goal = scheduled ? 'After the merge, check the image build and report in Slack.'
+    : 'Build and scan the updated runner image, then publish the results in a pull request.';
+  const readOnly = appState.lifecycle[view] === 'archived';
+  const editable = !readOnly && state !== 'cancelled';
+  const needsAccess = state === 'blocked';
+  const next = readOnly ? '' : needsAccess ? (appState.accessDenied ? 'GitHub access was denied. The pull request is still pending.' : 'Approve GitHub access to open the pull request.')
+    : state === 'waiting' || state === 'ready' ? goal : '';
+  const resume = state === 'paused' || needsAccess;
   const statement = appState.statements[view] || (scheduled
     ? 'Is the build result for merged PR #58 posted in #releases?'
     : 'A pull request contains the runner update and passing build and scan results.');
   return `<section class="summary-section" aria-labelledby="task-section-label">
     <h3 id="task-section-label" class="summary-label">Tasks</h3>
     <details class="summary-task" open>
-      <summary aria-labelledby="task-title" aria-describedby="task-status task-next">
+      <summary aria-labelledby="task-title" aria-describedby="task-status${next ? ' task-next' : ''}">
         <span>
           <strong id="task-title" class="task-title">${title}</strong>
-          <small id="task-status" class="task-status attention">${icon(scheduled ? 'clock' : 'warning-circle')}${status}</small>
-          <span id="task-next" class="task-next">${next}</span>
+          <small id="task-status" class="task-status${needsAccess || state === 'waiting' || state === 'paused' ? ' attention' : ''}">${icon(glyph)}${status}</small>
+          ${next ? `<span id="task-next" class="task-next${needsAccess ? '' : ' task-goal-preview'}">${next}</span>` : ''}
         </span>
         ${icon('caret-down')}
       </summary>
@@ -1397,13 +1412,13 @@ function summaryTask(view) {
         <details id="completion-details" class="task-disclosure" ${appState.taskDetailsUnavailable ? 'hidden' : ''}>
           <summary>${icon('caret-right')}Task details</summary>
           <div class="task-detail-sections">
-            ${scheduled ? '' : '<div class="task-detail-section"><h4>Goal</h4><p>Build and scan the updated runner image, then publish the results in a pull request.</p></div>'}
+            <div class="task-detail-section"><h4>Goal</h4><p>${goal}</p></div>
             <div class="task-detail-section">
               <h4>Completion checks</h4>
               <div id="completion-read">
                 <p id="completion-value">${esc(statement)}</p>
                 ${scheduled ? '<dl class="task-facts"><div><dt>Yes</dt><dd>The channel contains the post-merge build result.</dd></div><div><dt>No</dt><dd>The PR is still open or the result has yet to be posted.</dd></div></dl>' : ''}
-                <button class="text-button" data-action="edit-statements">Edit statements</button>
+                ${editable ? '<button class="text-button" data-action="edit-statements">Edit statements</button>' : ''}
               </div>
               <form id="completion-form" aria-label="Edit completion statements" hidden>
                 <label class="field">Statement 1<textarea id="completion-text" rows="2" required>${esc(statement)}</textarea></label>
@@ -1413,6 +1428,10 @@ function summaryTask(view) {
             ${scheduled ? '<dl class="task-facts"><div><dt>Attempts used</dt><dd>2 of 12</dd></div><div><dt>Recovery point</dt><dd>None saved</dd></div></dl>' : ''}
           </div>
         </details>
+        ${editable ? `<div id="task-controls" class="summary-actions" role="group" aria-label="Work controls" ${appState.taskDetailsUnavailable ? 'hidden' : ''}>
+          <button class="text-button" data-task-state="${resume ? 'ready' : 'paused'}">${resume ? 'Resume' : 'Pause'}</button>
+          <button class="text-button" data-task-state="cancelled">Cancel work</button>
+        </div>` : ''}
       </div>
     </details>
   </section>`;
@@ -1804,6 +1823,13 @@ document.addEventListener('click', e=>{
   }
   if(b.dataset.revokeKey){appState.pendingKey=b.dataset.revokeKey;confirmLocal('Revoke API key?',`Tools using ${esc(b.dataset.revokeKey)} will lose access.`,'confirm-revoke-key','Revoke key');return;}
   if(b.dataset.revokeSession){appState.pendingSession=b.dataset.revokeSession;confirmLocal('Sign out this session?',`${esc(b.dataset.revokeSession)} will need to sign in again.`,'confirm-revoke-session','Sign out session');return;}
+  if (b.dataset.taskState) {
+    appState.taskStates[appState.view] = b.dataset.taskState;
+    showView(appState.view);
+    ($('#task-controls button') || $('.summary-task > summary')).focus({preventScroll: true});
+    $('#action-announcement').textContent = $('#task-title').textContent + '. ' + $('#task-status').textContent + '.';
+    return;
+  }
   const action=b.dataset.action||b.id;
   switch(action){
     case 'fleet-toggle':
@@ -1830,6 +1856,7 @@ document.addEventListener('click', e=>{
     case 'reload-task-details':
       appState.taskDetailsUnavailable=false;
       $('#completion-details').hidden=false;
+      if ($('#task-controls')) $('#task-controls').hidden=false;
       $('#completion-details > summary').focus({preventScroll:true});
       $('#completion-unavailable').hidden=true;
       $('#action-announcement').textContent='Task details loaded.';

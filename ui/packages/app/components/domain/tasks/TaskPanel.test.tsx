@@ -267,6 +267,23 @@ it("keeps the full instructions in the summary text and disclosure for a multi-l
   expect(screen.getByRole("heading", {name: "Goal"}).nextElementSibling?.textContent).toBe(objective);
 });
 
+it("shows a blocked task’s recorded wait without repeating its title as a goal", async () => {
+  const task = summary(DURABLE_TASK_IDS[0], "blocked");
+  const value = detail(task);
+  const dependency = {active: true, head: "a".repeat(40), updated_at: task.created_at, checks: []};
+  const saved = {...value, context: {...value.context, objective: task.title}, dependency};
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(saved)));
+  const view = render(<DurableTaskPanel {...SCOPE} />);
+  const row = await screen.findByRole("button", {name: /Blocked.*Waiting for the fleet to confirm the checks/});
+  await userEvent.click(screen.getByText("Task details", {selector: "summary"}));
+  expect(screen.queryByRole("heading", {name: "Goal"})).toBeNull();
+  saved.dependency.active = false;
+  view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
+  await waitFor(() => expect(row.textContent).toContain("Check the conversation"));
+  expect(screen.queryByText(/Waiting for the fleet to confirm the checks/)).toBeNull();
+  expect(screen.getAllByText(task.title)).toHaveLength(1);
+});
+
 it("keeps open work details usable when another queued task arrives before its detail", async () => {
   const second = Promise.withResolvers<Response>();
   let tasks = [summary()];

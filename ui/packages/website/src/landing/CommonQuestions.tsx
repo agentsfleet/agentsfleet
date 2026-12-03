@@ -2,7 +2,8 @@ import { faq } from "./faq";
 
 export function CommonQuestions() {
   return (
-    <section id="pricing" className="questions" aria-label="Workspace questions">
+    <section id="pricing" className="questions" aria-labelledby="workspace-questions">
+      <h2 className="sr-only" id="workspace-questions">Workspace questions</h2>
       <div className="wrap question-list">
         {faq.map(({ id, question, answer }) => (
           <details key={id} id={id}>
