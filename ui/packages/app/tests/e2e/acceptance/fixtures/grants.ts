@@ -99,8 +99,8 @@ export async function ensureConnectorHandle(
   }
 }
 
-/** Every gate the workspace holds for one fleet, newest first. */
-async function listGatesForFleet(
+/** Every access card the workspace holds for one fleet, decided or not, newest first. */
+export async function listGatesForFleet(
   handle: ClientHandle,
   workspaceId: string,
   fleetId: string,

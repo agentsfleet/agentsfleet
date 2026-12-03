@@ -3,8 +3,9 @@
  * only: GitHub delivers its events there and never to a stack a machine
  * started for itself.
  *
- * A fleet asks to read one repository and subscribes to its pull requests; a
- * person opens a pull request there, and GitHub's own event for it wakes the
+ * A fleet asks to read one repository, and the workspace's GitHub connection
+ * approves it with no person asked; the fleet subscribes to its pull requests,
+ * a person opens a pull request there, and GitHub's own event for it wakes the
  * fleet, which names it. The fleet, the repository and the four lines this
  * journey proves are `tests/fixtures/fleets/watch-dog.json`; each test is
  * named by the line it asserts.
@@ -20,16 +21,17 @@
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import type { TurnDetail } from "@/lib/api/turns";
+import { APPROVAL_STATUS } from "@/lib/api/approvals-types";
 import { GITHUB_GRANT, githubScope, TRIGGER_KIND, TriggerSchema } from "@/lib/api/fleet-detail";
 import { signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { connectedWorkspaceId } from "./fixtures/connected-workspace";
 import { awaitTerminalTurn } from "./fixtures/chat-walk";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, threadTurnIds, TURN_KIND_CONTINUATION, TURN_STATUS } from "./fixtures/execution";
-import { CARD_DECISION, decideFleetRequest, openFleetRequest } from "./fixtures/fleet-approval";
-import { GRANT_STATUS, listGrantsForFleet, pendingGateFor, type IntegrationGrant } from "./fixtures/grants";
+import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, TURN_KIND_CONTINUATION, TURN_STATUS } from "./fixtures/execution";
+import { GRANT_STATUS, listGatesForFleet, listGrantsForFleet, serviceOn, type IntegrationGrant } from "./fixtures/grants";
 import { callGithub, requiredVariable } from "./fixtures/live-services";
+import { workspaceHref } from "./fixtures/nav";
 import { observed, POLL_INTERVAL_MS, uniqueTag } from "./fixtures/observation";
 import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs, wake, type PrimedFleet } from "./fixtures/prime-fleets";
 import { callTo, PRIME_PERSON, settledTurn, threadOf } from "./fixtures/prime-walk";
@@ -56,8 +58,11 @@ const GITHUB_ACTOR = "github-app";
 const PERSON_ACCOUNT = "User";
 /** GitHub's action for a pull request that has just opened. */
 const PULL_OPENED = "opened";
-/** What the access card shows for each reach a GitHub grant can ask (`AccessRequest`). */
+/** What "Can access" shows for each reach a GitHub grant holds (`FleetListSections`). */
 const REACH_SHOWN = {read: "Read only", write: "Read and write"} as const;
+/** Who a card the workspace's GitHub connection answered names as its resolver:
+ * `connection:<name>` in `approve_by_connection` (afd_fleet/src/run/access/mod.rs). */
+const CONNECTION_RESOLVER = "connection:github";
 // The one-file change and the pull request say what they are, for anyone who finds them before the journey closes them.
 const CHANGE_NOTE = `Opened by the ${fixture.name} acceptance journey, which closes it and deletes its branch.`;
 const TriggersSchema = z.object({items: z.array(TriggerSchema)});
@@ -114,30 +119,28 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test(proof(0), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     const first = entry(fixture, (await threadOf(workspaceId, primed().id)).filter((turn) => turn.turn_id === primed().turnId), 0, "first turn");
-    expect(first.status, "the asking run ends waiting on a person").toBe(TURN_STATUS.waiting);
+    // The connection answers inside the request, so the run that asked ends waiting on an answer already given.
+    expect(first.status, "the asking run ends waiting on the connection's answer").toBe(TURN_STATUS.waiting);
     expect(callTo(first, REQUEST_ACCESS)).toMatchObject({name: wanted.name});
-    const gate = await observed(JOURNEY_LEG.observe, () => pendingGateFor(PRIME_PERSON, workspaceId, primed().id));
-    if (gate === null) throw new Error(`the first turn called ${REQUEST_ACCESS} and no card is pending`);
-    const asked = await grant();
-    expect(asked).toMatchObject({kind: KIND_INTEGRATION, status: GRANT_STATUS.pending});
-    expect(githubScope(asked.requested_scope)).toEqual({repositories: [repository], access: reach});
-    const card = await openFleetRequest(page, workspaceId, primed().id, gate, RENDER_TIMEOUT_MS);
-    await expect(page.locator("#fleet-approvals [data-approval-gate]")).toHaveCount(1);
-    await expect(card.getByRole("definition").filter({hasText: repository})).toBeVisible();
-    await expect(card.getByRole("definition").filter({hasText: REACH_SHOWN[reach]})).toBeVisible();
+    const gates = await observed(JOURNEY_LEG.observe, () => listGatesForFleet(PRIME_PERSON, workspaceId, primed().id));
+    expect(gates.map((gate) => gate.status), "one request raises one card, and the connection approved it").toEqual([APPROVAL_STATUS.APPROVED]);
+    const gate = entry(fixture, gates, 0, "card");
+    expect(gate.resolved_by, "the workspace's connection decided, not a person").toBe(CONNECTION_RESOLVER);
+    expect(serviceOn(gate)).toBe(wanted.name);
+    expect(githubScope(gate.evidence.scope)).toEqual({repositories: [repository], access: reach});
+    await page.goto(workspaceHref(workspaceId, `fleets/${primed().id}`));
+    const access = page.getByRole("region", {name: "Can access"});
+    await expect(access.getByText(`${repository} · ${REACH_SHOWN[reach]}`, {exact: true})).toBeVisible({timeout: RENDER_TIMEOUT_MS});
+    await expect(page.locator("#fleet-approvals [data-approval-gate]")).toHaveCount(0);
   });
 
-  test(proof(1), async ({page}) => {
-    await signInAs(page, PRIME_PERSON);
-    const gate = await pendingGateFor(PRIME_PERSON, workspaceId, primed().id);
-    if (gate === null) throw new Error("no card is pending; nothing to approve");
-    const before = await threadTurnIds(PRIME_PERSON, workspaceId, primed().id);
-    await decideFleetRequest(page, workspaceId, primed().id, gate, CARD_DECISION.approve, RENDER_TIMEOUT_MS);
-    const resumed = await awaitTerminalTurn(workspaceId, primed().id, before, TURN_KIND_CONTINUATION);
+  test(proof(1), async () => {
+    // The connection's answer wrote the continuation before this test began, so only the asking turn is set aside.
+    const resumed = await awaitTerminalTurn(workspaceId, primed().id, new Set([primed().turnId]), TURN_KIND_CONTINUATION);
     assertPassed(classifyTerminalTurn(resumed));
-    expect(resumed.resumes_turn_id, "the answer resumes the turn that asked").toBe(primed().turnId);
+    expect(resumed.resumes_turn_id, "the connection's answer resumes the turn that asked").toBe(primed().turnId);
     const approved = await grant();
-    expect(approved.status).toBe(GRANT_STATUS.approved);
+    expect(approved).toMatchObject({kind: KIND_INTEGRATION, status: GRANT_STATUS.approved});
     expect(githubScope(approved.scope)).toEqual({repositories: [repository], access: reach});
     // The resumed turn goes on to what the first message asked next: the fleet's own GitHub trigger.
     const triggers = TriggersSchema.parse(await clientFor(PRIME_PERSON).get<unknown>(`/v1/workspaces/${workspaceId}/fleets/${primed().id}/triggers`)).items;
