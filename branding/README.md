@@ -35,7 +35,11 @@ The `agentsfleet-mark-glow.svg` and `.png` files now contain the same static sig
 | Main text | `#f2f0e9` | `#14251f` |
 | Signal / link | `#b8f0ce` | `#06695e` |
 
-The website and app use Manrope for headings and interface text. Code uses Commit Mono. The exported SVG wordmarks outline Instrument Sans at weight 500. Social previews outline Bricolage Grotesque headings and Instrument Sans labels. SVG and PNG exports retain that lettering without installed fonts. Keep the brand lockup static and avoid stretching, gradients, and shadows. The chat activity loader can rotate the signal while it describes work. Keep at least one quarter of the mark’s width clear around it.
+The website and app use Manrope for headings and interface text. Code uses Commit Mono.
+
+The exported wordmarks outline Instrument Sans at weight 500. Social previews outline Bricolage Grotesque headings and Instrument Sans labels. Both exports retain their lettering without installed fonts.
+
+Use the static brand lockup at its original proportions, with at least a quarter of the mark’s width clear around it. Keep gradients and shadows off the mark. The chat activity loader can rotate the signal while it describes work.
 
 ## Propagation
 

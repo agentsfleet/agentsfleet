@@ -23,7 +23,9 @@ Meet Guffy, the agentsfleet paper bird.
 
 </div>
 
-**agentsfleet** is an open-source runtime for personal AI agents. A fleet is one agent with an ongoing job. Send it a message, set a schedule, or connect an app that wakes it when something happens. Return to the same conversation to see the result.
+**agentsfleet** is an open-source runtime for personal AI agents. A fleet is one agent with an ongoing job.
+
+Send it a message, set a schedule, or connect an app that wakes it when something happens. Return to the same conversation to see the result.
 
 - **Access.** You choose which tools, secrets, and network access the fleet can use.
 - **Memory.** Each fleet keeps its own history. Pin instructions you want it to use in later runs.
