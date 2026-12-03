@@ -70,7 +70,8 @@ export default defineConfig(({ mode }) => {
       maxWorkers: 2,
       minWorkers: 1,
       coverage: {
-        provider: "v8",
+        // Source counters retain every browser startup and hydration under Bun.
+        provider: "istanbul",
         reporter: ["text", "json-summary", "lcov"],
         include: ["src/**/*.{ts,tsx}", "scripts/page-routing.ts"],
         exclude: [
