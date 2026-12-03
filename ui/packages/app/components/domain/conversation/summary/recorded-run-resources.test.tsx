@@ -55,6 +55,17 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
   expect(recordedRunResources({...event,tools:[call("spawn",{},"{\"child_id\":2}")]}).rows[0]?.label).toBe("Agent 2");
 });
 
+it("shows the recorded process outcome and its corresponding status color", () => {
+  const states = [
+    ["Running", "Running", "text-info"], ["Done", "Done", "text-success"], ["Failed", "Failed", "text-destructive"],
+    ["Interrupted", "Interrupted", "text-warning"], ["Last seen running", "Was running", "text-muted-foreground"],
+  ] as const;
+  render(<RunResources rows={states.map(([state]) => ({key: state, kind: "process", label: "Preview server", state, detail: ""}))} />);
+  for (const [, label, tone] of states) {
+    expect(screen.getByText(label, {selector: "summary span"}).classList.contains(tone)).toBe(true);
+  }
+});
+
 it("rejects uncorroborated URLs, malformed hosts and credentials", () => {
   const urls=["https://[","https://name@preview.example.test","https://:password@preview.example.test","http://localhost:4173","http://127.0.0.1","https://unconfirmed.example.test"];
   const event=ev({actor:"operator",role:"user",status:"processed",reply:urls.map(url=>'[Open preview]('+url+')').join('\n'),tools:[preview(urls.slice(0,-1).join('\n'))]});

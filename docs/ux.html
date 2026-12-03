@@ -32,7 +32,7 @@ dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);bo
 @media(max-width:680px){.summary{display:block}.summary-section{padding:8px 0}.summary-row small{display:inline;margin-left:6px}.summary-row{min-height:32px}.summary h2{margin-bottom:8px}}
 
 .summary-row>.diff-stat{flex:0 0 auto}
-.activity-stream{margin:var(--s4) 0 var(--s6)}.trace{font-size:13px;color:var(--secondary);line-height:1.5}.trace>summary{display:flex;align-items:center;gap:var(--s2);min-height:36px;padding:var(--s2) 0;cursor:pointer;list-style:none;border-radius:6px}.trace>summary::-webkit-details-marker{display:none}.trace>summary:hover{color:var(--text)}.trace>summary i{width:16px;height:16px}.trace>summary i:last-child{width:12px;height:12px;opacity:0;margin-left:var(--s1)}.trace>summary:hover i:last-child,.trace>summary:focus-visible i:last-child,.trace[open]>summary i:last-child{opacity:1}.trace[open]>summary i:last-child{transform:rotate(180deg)}.trace-detail{padding:var(--s2) var(--s4) var(--s3) var(--s6);font-size:12px;color:var(--muted);border-left:1px solid var(--line);margin:0 0 var(--s2) var(--s2)}.agent-trace>summary>i:first-child{color:#c4b4e7}.flap-wrap{display:flex;justify-content:center;padding-bottom:var(--s2)}.work-flap{display:flex;align-items:center;gap:var(--s2);min-height:36px;border:1px solid var(--line);border-radius:var(--radius);padding:var(--s2) var(--s3);background:var(--raised);font-size:12px;color:var(--secondary)}.work-flap i{width:15px;height:15px}.work-flap strong{font-weight:600}.work-flap .diff-stat{color:var(--success)}.work-flap .diff-stat b{color:var(--error);font-weight:500}.summary .running-label{color:var(--success)}
+.activity-stream{margin:var(--s4) 0 var(--s6)}.trace{font-size:13px;color:var(--secondary);line-height:1.5}.trace>summary{display:flex;align-items:center;gap:var(--s2);min-height:36px;padding:var(--s2) 0;cursor:pointer;list-style:none;border-radius:6px}.trace>summary::-webkit-details-marker{display:none}.trace>summary:hover{color:var(--text)}.trace>summary i{width:16px;height:16px}.trace>summary i:last-child{width:12px;height:12px;opacity:0;margin-left:var(--s1)}.trace>summary:hover i:last-child,.trace>summary:focus-visible i:last-child,.trace[open]>summary i:last-child{opacity:1}.trace[open]>summary i:last-child{transform:rotate(180deg)}.trace-detail{padding:var(--s2) var(--s4) var(--s3) var(--s6);font-size:12px;color:var(--muted);border-left:1px solid var(--line);margin:0 0 var(--s2) var(--s2)}.agent-trace>summary>i:first-child{color:#c4b4e7}.flap-wrap{display:flex;justify-content:center;padding-bottom:var(--s2)}.work-flap{display:flex;align-items:center;gap:var(--s2);min-height:36px;border:1px solid var(--line);border-radius:var(--radius);padding:var(--s2) var(--s3);background:var(--raised);font-size:12px;color:var(--secondary)}.work-flap i{width:15px;height:15px}.work-flap strong{font-weight:600}.work-flap .diff-stat{color:var(--success)}.work-flap .diff-stat b{color:var(--error);font-weight:500}
 [data-theme=light] .agent-trace>summary>i:first-child{color:#6a4e8b}
 
 .review-caption{margin-left:12px;padding-left:12px;border-left:1px solid var(--line)}
@@ -178,7 +178,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .fleet-create-refusal{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);margin-top:var(--s3);padding:var(--s2) var(--s3);border:1px solid var(--error);border-radius:var(--radius);color:var(--error);font-size:var(--fs-control)}
 .summary-actions{display:flex;flex-wrap:wrap;gap:var(--s2)}
 @media(pointer:coarse){.network-option,.summary-resource .icon-button,.composer-footer .fleet-model-choice{min-height:44px}}
-:root{--strong-line:#828e9e}[data-theme=light]{--strong-line:#697586}
+:root{--strong-line:#828e9e;--info:#93c5fd}[data-theme=light]{--strong-line:#697586;--info:#2455ac}
 .summary-detail{display:block;padding-inline-start:var(--s6);overflow-wrap:anywhere}
 @media(max-width:1100px){.review-caption{display:none}.review-bar{padding-left:12px;padding-right:12px}}
 @media(max-width:680px){.review-bar{height:auto;min-height:82px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.review-bar>span{width:100%;justify-content:space-between}.review-links{width:100%}.app{height:calc(100dvh - 82px)}}
@@ -537,7 +537,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary .summary-row > :is(i, .row-state, .diff-stat) { flex: none; margin: 0; }
 .summary .summary-row > .row-state { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
 .summary .summary-row > .attention, .summary .attention { color: var(--warning); }
-.summary .summary-row > .running-label { color: var(--success); }
+.summary .row-state[data-activity="Running"] { color: var(--info); }
+.summary .row-state[data-activity="Done"] { color: var(--success); }
 .summary details > summary { cursor: pointer; list-style: none; }
 .summary details > summary::-webkit-details-marker { display: none; }
 .summary details > summary > i:last-child { color: var(--muted); }
@@ -1290,7 +1291,7 @@ function activitySummary() {
     ['terminal-window', 'Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']
   ];
   const processes = workers.map(([glyph, label, state, detail]) =>
-    `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${summaryNameLabel(label)}<small class="row-state ${state === 'Running' ? 'running-label' : ''}">${state}</small></summary>
+    `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${summaryNameLabel(label)}<small class="row-state" data-activity="${state}">${state}</small></summary>
       <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
   return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
     ${summarySection('Changes', changes)}

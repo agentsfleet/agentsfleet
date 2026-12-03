@@ -23,6 +23,7 @@ test("an_expired_gate_card_still_offers_direct_approval", async ({page, chatProb
   const card = page.locator(`[data-approval-gate="${gate.gate_id}"]`);
   await expect(card.getByText(gate.proposed_action, {exact: true})).toBeVisible();
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
+  await expect(card.locator("summary")).toContainText("Deadline passed");
   await card.locator("summary").press("Enter");
   await expect(card.getByText("Deadline passed", {exact: true})).toBeVisible();
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeEnabled();

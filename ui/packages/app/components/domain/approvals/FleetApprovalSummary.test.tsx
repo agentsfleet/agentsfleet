@@ -18,8 +18,8 @@ const page = (items: Array<typeof GATE & {fleet_name?: string; detail?: string; 
 beforeEach(() => {vi.clearAllMocks(); mocks.list.mockReset(); mocks.deny.mockReset(); mocks.approve.mockReset(); mocks.answer.mockReset(); mocks.list.mockResolvedValue(page());});
 afterEach(cleanup);
 
-async function openRequest() {
-  const state = await screen.findByText("Pending", {selector: "summary span"});
+async function openRequest(label = "Pending") {
+  const state = await screen.findByText(label, {selector: "summary span"});
   const summary = state.closest("summary")!;
   fireEvent.click(summary);
   await waitFor(() => expect(summary.nextElementSibling).not.toBeNull());
@@ -74,7 +74,7 @@ it("denies directly, blocks repeat submissions, then shows the confirmed outcome
     gate_id: "gate-one", action_id: "publish", outcome: "denied", resolved_at: "2026-11-12T10:00:00Z", resolved_by: "reviewer",
   }}}));
   expect(await screen.findByText(/Request denied/)).toBeTruthy();
-  expect(screen.getByText("Decided", {selector:"summary span"})).toBeTruthy();
+  expect(screen.getByText("Denied", {selector:"summary span"})).toBeTruthy();
   expect(screen.getByRole("region", {name: "Approval decision"})).toBeTruthy();
   expect(screen.queryByRole("region", {name: "Needs your approval"})).toBeNull();
   expect(screen.queryByText("1", {selector: "h2 span"})).toBeNull();
@@ -301,7 +301,7 @@ it("keeps Approve available after the deadline passes", async () => {
   mocks.list.mockResolvedValue(page([{...GATE, status: "timed_out", expires_at: "2026-11-21T08:00:00Z"}]));
   mocks.approve.mockResolvedValue(receipt("gate-one", "approved"));
   render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest();
+  await openRequest("Deadline passed");
   expect(await screen.findByText("Deadline passed")).toBeTruthy();
   expect(screen.getByRole("button", {name: "Approve"})).toHaveProperty("disabled", false);
   expect(screen.queryByRole("button", {name: "Deny"})).toBeNull();
@@ -321,7 +321,7 @@ it("answers a question in place and never offers approval", async () => {
   mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out"}]));
   mocks.answer.mockResolvedValue(receipt("question-one", "answered"));
   render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest();
+  await openRequest("Deadline passed");
   expect(await screen.findByText(QUESTION.proposed_action)).toBeTruthy();
   expect(screen.getByText("Deadline passed")).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
@@ -399,7 +399,7 @@ it("a direct host request can still be approved after its response date", async 
     evidence: {kind: "host", service: host}, expires_at: "2026-11-12T12:00:00Z"}]));
   mocks.approve.mockResolvedValue(receipt("gate-one", "approved"));
   render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest();
+  await openRequest("Deadline passed");
   expect(await screen.findByText(`Allow release-assistant to reach ${host}?`)).toBeTruthy();
   expect(screen.queryByText(/received a redirect/)).toBeNull();
   expect(screen.getByText("Respond by", {exact: false})).toBeTruthy();

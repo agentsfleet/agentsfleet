@@ -1,7 +1,7 @@
 "use client";
 
 import type { ApprovalDecision } from "@/lib/api/approvals-types";
-import type { ResolveOutcome } from "@/lib/api/approvals";
+import type { ApprovalStatus, ResolveOutcome } from "@/lib/api/approvals";
 import type { SummaryApproval } from "./use-fleet-approval";
 import { useId, useState } from "react";
 import { Alert, Button, Label, Textarea, Time, cn } from "@agentsfleet/design-system";
@@ -13,6 +13,11 @@ import { ApprovalRequestDetails } from "./ApprovalRequestDetails";
 import { PersonLabel } from "../shared/identity/PersonLabel";
 
 type Props = {gate: SummaryApproval; onStart: () => void; onNext: () => void; onResolved: (fleetId: string) => void};
+
+const REQUEST_STATUS: Record<ApprovalStatus, string> = {
+  pending: "Pending", timed_out: "Deadline passed", approved: "Approved",
+  denied: "Denied", answered: "Answered", archived: "Archived",
+};
 
 const BUTTON = "min-h-11 summary:min-h-10";
 const SECONDARY_BUTTON = `${BUTTON} border-border`;
@@ -38,7 +43,7 @@ export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
     <summary onKeyDown={panSummaryLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
       <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" />
       <span className="summary-action-label min-w-0 flex-1 font-medium" title={title}><span>{title}</span></span>
-      <span className={cn("shrink-0 text-eyebrow", outcome ? "text-muted-foreground" : "text-warning")}>{outcome ? "Decided" : "Pending"}</span>
+      <span className={cn("shrink-0 whitespace-nowrap text-eyebrow", outcome ? "text-muted-foreground" : "text-warning")}>{REQUEST_STATUS[outcome?.data.outcome ?? gate.status]}</span>
       <CaretDownIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/approval:rotate-180" />
     </summary>
     {open ? <div className="space-y-md py-sm text-label leading-label">
