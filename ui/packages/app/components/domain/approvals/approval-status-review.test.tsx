@@ -77,13 +77,14 @@ it.each([401, 403, 404])("clears cached details on %i and restores them only aft
   expect(mocks.capture).not.toHaveBeenCalled();
 });
 
-it("retains the original gate after an unavailable status read and can retry checking", async () => {
+it("can check the original gate again after a timeout or unavailable status read", async () => {
   mocks.list.mockResolvedValue(page([gate]));
-  mocks.check.mockResolvedValueOnce({ok: false, status: 503, error: "Unavailable"})
+  mocks.check.mockResolvedValueOnce({ok: false, status: 408, errorCode: "TIMEOUT", error: "Request timed out"})
+    .mockResolvedValueOnce({ok: false, status: 503, error: "Unavailable"})
     .mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce(decided);
   render(<FleetApprovalSummary {...PROPS} />);
   await loseDecision();
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     fireEvent.click(button("Check status"));
     await waitFor(() => expect(button("Check status")).toHaveProperty("disabled", false));
     expect(screen.getByRole("alert").textContent).toMatch(/confirm this request’s status/);

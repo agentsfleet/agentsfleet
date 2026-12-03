@@ -69,6 +69,24 @@ it("reads only the selected gate with the active credential and no cached respon
   await expect(getApprovalStatus(scope, TOKEN)).rejects.toMatchObject({status: 502});
 });
 
+it("aborts an unanswered status GET at its ten-second deadline", async () => {
+  const controller = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(controller.signal);
+  try {
+    fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      expect(init.signal).toBe(controller.signal);
+      controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {once: true});
+    }));
+    const read = getApprovalStatus({workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID}, TOKEN);
+    expect(deadline).toHaveBeenCalledExactlyOnceWith(10_000);
+    const timedOut = expect(read).rejects.toMatchObject({status: 408, code: "TIMEOUT"});
+    controller.abort(new DOMException("Deadline reached", "TimeoutError"));
+    await timedOut;
+  } finally {
+    deadline.mockRestore();
+  }
+});
+
 describe("listApprovals", () => {
   it("calls /v1/workspaces/{ws}/approvals with no querystring by default", async () => {
     fetchMock.mockResolvedValueOnce(
