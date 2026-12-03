@@ -72,10 +72,8 @@ export default defineConfig(({ mode }) => {
       coverage: {
         provider: "v8",
         reporter: ["text", "json-summary", "lcov"],
-        include: ["src/**/*.{ts,tsx}"],
+        include: ["src/**/*.{ts,tsx}", "scripts/page-routing.ts"],
         exclude: [
-          "src/main.tsx",
-          "src/landing/entry.tsx",
           "src/test-setup.ts",
           "src/vite-env.d.ts",
           TEST_FILE_PATTERN,

@@ -20,6 +20,7 @@ export function footerLinkTracking(target: string) {
 
 export function bindStaticFooterLinks(root: ParentNode) {
   for (const link of root.querySelectorAll<HTMLAnchorElement>("footer a[data-footer-target]")) {
-    link.onclick = footerLinkTracking(link.dataset.footerTarget!).onClick;
+    const target = link.dataset.footerTarget;
+    if (target) link.onclick = footerLinkTracking(target).onClick;
   }
 }

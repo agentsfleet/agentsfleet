@@ -1,10 +1,15 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { Connect, Plugin } from "vite";
+import type { Connect, Plugin, ViteDevServer } from "vite";
+
+interface PageServer {
+  middlewares: { use(handler: Connect.NextHandleFunction): void };
+  config: { root: string; build: { outDir: string } };
+}
 
 function registerRoutes(
-  middleware: Connect.Server,
+  middleware: PageServer["middlewares"],
   directory: string,
   transform?: (url: string, html: string) => Promise<string>,
 ) {
@@ -44,14 +49,14 @@ function registerRoutes(
   });
 }
 
-export function websiteRouting(): Plugin {
+export function websiteRouting() {
   return {
     name: "website-routing",
-    configureServer(server) {
+    configureServer(server: PageServer & Pick<ViteDevServer, "transformIndexHtml">) {
       return registerRoutes(server.middlewares, server.config.root, (url, html) => server.transformIndexHtml(url, html));
     },
-    configurePreviewServer(server) {
+    configurePreviewServer(server: PageServer) {
       return registerRoutes(server.middlewares, resolve(server.config.root, server.config.build.outDir));
     },
-  };
+  } satisfies Plugin;
 }

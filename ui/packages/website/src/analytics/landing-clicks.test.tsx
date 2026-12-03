@@ -73,9 +73,12 @@ describe("website click attribution", () => {
   it("binds attributed footer links on server-rendered HTML once", async () => {
     const guide = document.createElement("div");
     guide.innerHTML = renderToStaticMarkup(<GuideFooter />);
-    bindStaticFooterLinks(guide);
-    bindStaticFooterLinks(guide);
     const footer = within(guide);
+    const emptyTarget = footer.getByRole("link", { name: "API documentation" });
+    emptyTarget.setAttribute("data-footer-target", "");
+    bindStaticFooterLinks(guide);
+    bindStaticFooterLinks(guide);
+    expect(emptyTarget.onclick).toBeNull();
     expect(footer.getByRole("link", { name: "Created by @indykish" }).onclick).toBeNull();
     fireEvent.click(footer.getByRole("link", { name: "Join agentsfleet on Discord" }));
     await expectEvent(NAVIGATION, { source: "footer_discord", surface: "footer", target: "discord" });
