@@ -38,6 +38,7 @@
 
 mod access;
 mod access_consent;
+mod access_consent_decision;
 mod access_consent_mint;
 mod access_consent_person;
 mod access_consent_resume;

@@ -2,6 +2,7 @@
 //! binding, `task_start` binds the asking turn across any chain of answers,
 //! and a wider request keeps each repository's own base.
 
+use af_core::test_util::trace::Capture;
 use afd_approval::Requested;
 use afd_fleet::run::{Committed, Verdict};
 use serde_json::{Value, json};
@@ -11,6 +12,7 @@ use super::access_consent::{
     PRIYA_MESSAGE, approve_linkwarden_and_wait, ask_connected, bind_task_from_resumed_run,
     deliver_next, priya_with_tasks, report_delivered, report_silent_waiting, run_identity,
 };
+use super::access_consent_decision::attach_decision_model;
 use super::*;
 use crate::grants::GITHUB;
 
@@ -218,6 +220,63 @@ async fn chained_access_continuations_preserve_originating_human_turn_for_task_s
     fixtures.cleanup().await;
 }
 
+// Value: protects=the origin read only fills an optional default, so a read
+// that fails still delivers Run 2, without `task_source`, and logs the failure
+// once; fails_when=delivery returns the origin read's error and the resumed
+// run never reaches its runner; seam=RunService delivery over live Postgres
+// with an origin turn whose producer no longer reads back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unreadable_origin_costs_the_run_its_task_source_not_the_run() {
+    let fixtures = Fixtures::create().await;
+    let live = priya_with_tasks(&fixtures).await;
+    let model = attach_decision_model(&fixtures, &live.ready).await;
+    approve_linkwarden_and_wait(&fixtures, &live).await;
+    unreadable_origin(&fixtures, &live.ready.turn_id).await;
+
+    let log = Capture::install();
+    let (_, run2) = deliver_next(
+        &fixtures,
+        &live.ready,
+        "Run 2 selectable",
+        "Run 2 delivered",
+    )
+    .await;
+    let failed = log.only("run_task_source_read_failed");
+    drop(log);
+
+    assert!(
+        run2.get("decision").is_some(),
+        "Run 2 holds a decision profile"
+    );
+    assert_eq!(
+        (
+            run2.get("task_source"),
+            failed
+                .field("error_code")
+                .is_some_and(|code| code.starts_with("UZ-")),
+            failed.field("fleet_id").map(str::to_owned),
+        ),
+        (None, true, Some(live.ready.fleet.as_str().to_owned()))
+    );
+
+    decision::select(&fixtures, &live.ready.runner, None).await;
+    model.finish().await.expect("decision model cleaned up");
+    fixtures.cleanup().await;
+}
+
+/// Leaves `turn` with no producer, as a history-only receipt is written, so
+/// the origin read cannot decode it.
+async fn unreadable_origin(fixtures: &Fixtures, turn: &Uuid7) {
+    sqlx::query(
+        "UPDATE thread.turns SET producer = NULL, producer_key = NULL, payload_digest = NULL \
+         WHERE id = $1",
+    )
+    .bind(turn)
+    .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("origin turn loses its producer");
+}
+
 /// Asserts `run` carries Priya's Turn 1 first in its history and as its
 /// server-derived `task_source`.
 fn assert_originating_turn(run: &Value, turn: &Uuid7) {
@@ -235,20 +294,4 @@ fn assert_originating_turn(run: &Value, turn: &Uuid7) {
             "bytes": PRIYA_MESSAGE.len(),
         }))
     );
-}
-
-/// Attaches a reviewed decision model to `ready.runner` and funds `ready.tenant`
-/// so delivered runs carry `decision` and server-derived `task_source`.
-async fn attach_decision_model(
-    fixtures: &Fixtures,
-    ready: &Ready,
-) -> afd_admin::test_util::DecisionModelFixture {
-    fixtures
-        .seed_wallet(&ready.tenant, crate::report_seed::DEEP_POOL)
-        .await;
-    let model = afd_admin::test_util::DecisionModelFixture::create(&fixtures.database)
-        .await
-        .expect("reviewed decision model fixture");
-    decision::select(fixtures, &ready.runner, Some(&model.model.id)).await;
-    model
 }

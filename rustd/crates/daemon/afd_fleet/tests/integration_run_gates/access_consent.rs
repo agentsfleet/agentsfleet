@@ -10,7 +10,8 @@
 //! and chains; `access_consent_person` holds what still waits on a person;
 //! `access_consent_mint` holds the token a write grant mints;
 //! `access_consent_revocation` sets a person's revocation against consent;
-//! `access_consent_retry` retries a request whose consent did not finish.
+//! `access_consent_retry` retries a request whose consent did not finish;
+//! `access_consent_decision` reserves a goal check from the resumed run.
 
 use std::borrow::Cow;
 
@@ -212,13 +213,14 @@ async fn enable_durable_tasks(fixtures: &Fixtures, runner: &Uuid7) {
 
 /// Calls `DurableTasks::interpret` (`task_start`) from `run_id` targeting
 /// `source_turn`, proving a resumed `QuestionAnswer` run binds the asking turn.
+/// Answers the task it bound.
 pub(super) async fn bind_task_from_resumed_run(
     fixtures: &Fixtures,
     runner: &Uuid7,
     run_id: &Uuid7,
     fence: u64,
     source_turn: &Uuid7,
-) {
+) -> Uuid7 {
     let valid_bind = priya_binding(fence, source_turn);
     let bound = durable_tasks(fixtures)
         .interpret(
@@ -232,13 +234,12 @@ pub(super) async fn bind_task_from_resumed_run(
         .await
         .expect("task_start on resumed QuestionAnswer run binds Turn 1 cleanly");
     assert_eq!(bound.items.len(), 1);
-    assert!(
-        bound
-            .items
-            .first()
-            .and_then(|item| item.durable_task_id.as_ref())
-            .is_some()
-    );
+    let task = bound
+        .items
+        .first()
+        .and_then(|item| item.durable_task_id.as_deref())
+        .expect("the binding owns a task");
+    Uuid7::parse(task).expect("a task UUIDv7")
 }
 
 /// One new-work binding over all of Priya's message from `source_turn`, under
