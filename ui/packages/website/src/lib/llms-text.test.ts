@@ -1,44 +1,60 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DOCS_URL, GITHUB_URL, MARKETING_SITE_URL } from "../config";
-import { buildLlmsFullText, buildLlmsIndexText } from "./llms-text";
-import { FIRST_MESSAGE_FLOW, LOOP_ANCHOR_ID, PRICING_COPY } from "./marketing-copy";
+import Home from "../pages/Home";
+import Fleets from "../pages/Fleets";
+import { buildLlmsText } from "./llms-text";
 
-const inputs = { docsUrl: DOCS_URL, githubUrl: GITHUB_URL, siteUrl: MARKETING_SITE_URL } as const;
+const root = "https://www.agentsfleet.net/";
+function parsePage(markup: string) {
+  return new DOMParser().parseFromString(markup, "text/html");
+}
 
-describe("llms text builders", () => {
-  it("renders an index of the product and developer resources", () => {
-    const body = buildLlmsIndexText(inputs);
-    expect(body).toMatch(/^# agentsfleet\n\n> /);
-    expect(body).toContain("## Product");
-    expect(body).toContain(`https://www.agentsfleet.net/#${LOOP_ANCHOR_ID}`);
-    expect(body).toContain("https://www.agentsfleet.net/examples");
-    expect(body).toContain(`[Docs](${DOCS_URL})`);
-    expect(body).toContain("[OpenAPI](/openapi.json)");
-    expect(body).toContain(`[Source](${GITHUB_URL})`);
-  });
-
-  it("trims a trailing slash from the site URL when building anchors", () => {
-    const body = buildLlmsIndexText({ ...inputs, siteUrl: "https://example.test/" });
-    expect(body).toContain(`https://example.test/#${LOOP_ANCHOR_ID}`);
-    expect(body).toContain("https://example.test/#pricing");
-  });
-
-  it("explains first-message creation and in-chat access approval", () => {
-    for (const body of [buildLlmsIndexText(inputs), buildLlmsFullText(inputs)]) {
-      expect(body).toContain("Your first message creates the fleet.");
-      expect(body).toContain("A fleet is an AI agent for a recurring job.");
-      expect(body).toContain("You can approve the request or deny it.");
-      expect(body).not.toMatch(/save creates|approval rules|fleet budget/i);
+describe("machine-readable website content", () => {
+  it("uses the same audience, memory policy, destinations and account controls as the homepage", () => {
+    const waitlistUrl = "https://preview.example.org/waitlist";
+    const page = parsePage(renderToStaticMarkup(createElement(Home, { waitlistUrl })));
+    const text = buildLlmsText(page, root);
+    for (const node of page.querySelectorAll("h1, h2, h3, main p, dt, dd, summary")) {
+      expect(text).toContain(node.textContent);
     }
+    expect(text).toContain(`[Get in touch](${waitlistUrl})`);
+    expect(text).toContain("[How to send work through the API](https://www.agentsfleet.net/agents)");
+    expect(text).toContain("ask for a durable task");
+    const jobs = Array.from(page.querySelectorAll(".job-panel"));
+    expect(jobs).toHaveLength(5);
+    for (const job of jobs) {
+      const title = job.querySelector("h3")!.textContent;
+      const section = text.split(`### ${title}\n\n`)[1].split(/^#{1,3} /m)[0];
+      const apps = Array.from(job.querySelectorAll(".work-apps span"), app => app.textContent).join(" / ");
+      expect(section).toContain("Starts with\n\n" + apps);
+      expect(section).toContain(job.querySelector(".job-core p")?.textContent);
+      expect(section).toContain("What you get\n\n" + job.querySelector(".job-result p")?.textContent);
+      expect(section).toContain(job.querySelector("figcaption")?.textContent);
+      expect(section).toContain(job.querySelector(".fleet-screen img")?.getAttribute("alt"));
+      for (const candidate of jobs) {
+        const input = candidate.querySelector(".job-start p")!.textContent;
+        expect(section.includes(input)).toBe(candidate === job);
+      }
+    }
+    expect(text).not.toMatch(/terminal|example conversations|MCP/i);
   });
 
-  it("covers recurring work, longer tasks, draft pull requests, and pricing in the full text", () => {
-    const body = buildLlmsFullText(inputs);
-    expect(body).toContain("a GitHub event, a Slack mention, a webhook, or a schedule");
-    expect(body).toContain("start a task that takes several runs");
-    expect(body).toContain("a draft pull request for your team to review");
-    for (const step of FIRST_MESSAGE_FLOW) expect(body).toContain(step.title);
-    expect(body).toContain(PRICING_COPY.note);
-    expect(body).not.toMatch(/starter credit|zero markup|unlimited/i);
+  it("uses accessible names for icon links and skips nameless links", () => {
+    const page = parsePage('<a aria-label="Project repository" href="/source"></a><a href="/unnamed"></a><a>Section</a>');
+    const text = buildLlmsText(page, root);
+    expect(text).toContain("[Project repository](https://www.agentsfleet.net/source)");
+    expect(text).not.toContain("/unnamed");
+  });
+
+  it("includes all documented operations and makes API links absolute", () => {
+    const page = parsePage("<main>" + renderToStaticMarkup(createElement(Fleets)) + "</main>");
+    const text = buildLlmsText(page, root);
+    const operations = page.querySelectorAll("li code");
+    expect(operations).toHaveLength(5);
+    for (const node of operations) expect(text).toContain(node.textContent);
+    expect(text).toContain("Bearer <api_key>");
+    expect(text).toContain("operation_id");
+    expect(text).toContain("[OpenAPI specification](https://www.agentsfleet.net/openapi.json)");
   });
 });

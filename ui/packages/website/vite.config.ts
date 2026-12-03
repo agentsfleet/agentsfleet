@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
+import Fleets from "./src/pages/Fleets";
 import Home from "./src/pages/Home";
 import { structuredData } from "./src/landing/metadata";
 import { DEFAULT_WAITLIST_URL } from "./src/lib/site-links";
@@ -20,15 +21,17 @@ const SYSTEM_THEME = `<script>
   })();
 </script>`;
 
-// The homepage ships its complete content as HTML. The other page URLs use
-// the React Router entry, just as they do behind the production rewrite.
+// The homepage and API guide are readable before JavaScript runs. All other
+// extensionless page routes use the same app entry as the deployment rewrite.
 const routeApplication: Connect.NextHandleFunction = (
   request,
   _response,
   next,
 ) => {
   const pathname = request.url?.split("?")[0];
-  if (
+  if (pathname === "/agents" || pathname === "/agents/") {
+    request.url = "/agents/index.html";
+  } else if (
     pathname &&
     /^\/(?!@)[^.?]+$/.test(pathname) &&
     request.headers.accept?.includes("text/html")
@@ -58,6 +61,9 @@ export default defineConfig(({ mode }) => {
         },
         transformIndexHtml(html) {
           const themed = html.replace("<!--system-theme-->", () => SYSTEM_THEME);
+          if (themed.includes("<!--connection-guide-->")) {
+            return themed.replace("<!--connection-guide-->", () => renderToString(createElement(Fleets)));
+          }
           if (!themed.includes("<!--landing-page-->")) return themed;
           const page = renderToString(createElement(Home, { waitlistUrl: signup }));
           const schema = JSON.stringify(structuredData).replaceAll("<", "\\u003c");
@@ -70,6 +76,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           index: resolve(import.meta.dirname, "index.html"),
+          agents: resolve(import.meta.dirname, "agents/index.html"),
           app: resolve(import.meta.dirname, "app.html"),
         },
       },

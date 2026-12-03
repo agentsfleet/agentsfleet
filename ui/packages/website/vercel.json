@@ -1,6 +1,7 @@
 {
   "routes": [
     { "src": "/", "dest": "/index.html" },
+    { "src": "/agents/?", "dest": "/agents/index.html" },
     { "handle": "filesystem" },
     { "src": "/[^.]*", "dest": "/app.html" }
   ]

@@ -31,11 +31,11 @@ describe("Public access follows the configured waitlist destination", () => {
 });
 
 describe("Public access destinations in the local website", () => {
-  it.each(["/examples", "/examples#how-it-works"])("opens the waitlist from every entrance on %s", async (path) => {
+  it.each(["/agents", "/privacy"])("opens the waitlist from every entrance on %s", async (path) => {
     const router = createMemoryRouter([{ path: "*", element: createElement(App) }], { initialEntries: [path] });
     render(createElement(RouterProvider, { router }));
-    await screen.findByTestId("hero", {}, { timeout: 10_000 });
-    for (const link of screen.getAllByRole("link", { name: /^Join waitlist/i })) {
+    await screen.findByRole("main", {}, { timeout: 10_000 });
+    for (const link of screen.getAllByRole("link", { name: /^Get in touch/i })) {
       expect(link).toHaveAttribute("href", WAITLIST);
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noopener noreferrer");

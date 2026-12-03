@@ -21,7 +21,7 @@ export default function NotFound() {
             </Link>
           </Button>
           <Button asChild variant="outline" className="min-h-11">
-            <Link to="/agents">Explore agents</Link>
+            <Link reloadDocument to="/agents">Explore agents</Link>
           </Button>
         </div>
       </div>

@@ -3,7 +3,6 @@ import { Route, Routes, ScrollRestoration } from "react-router-dom";
 import { SiteLayout } from "./components/SiteLayout";
 import { PUBLIC_ACCESS_URL } from "./config";
 
-const Examples = lazy(() => import("./pages/Examples"));
 const Fleets = lazy(() => import("./pages/Fleets"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -17,7 +16,6 @@ export default function App() {
     <SiteLayout waitlistUrl={PUBLIC_ACCESS_URL}>
       <ScrollRestoration />
       <Routes>
-        <Route path="/examples" element={<Examples />} />
         <Route path="/agents" element={<Fleets />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />

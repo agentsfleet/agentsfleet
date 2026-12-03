@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 
 const analytics = vi.hoisted(() => ({
   trackNavigationClicked: vi.fn(),
@@ -11,7 +11,7 @@ vi.mock("./analytics/posthog", () => analytics);
 import App from "./App";
 import { PUBLIC_ACCESS_URL } from "./config";
 
-async function renderApp(initialRoute = "/examples") {
+async function renderApp(initialRoute = "/agents") {
   const router = createMemoryRouter(
     [{ path: "*", element: <App /> }],
     { initialEntries: [initialRoute] }
@@ -58,9 +58,8 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
   it("renders primary navigation in topbar", async () => {
     await renderApp();
     const nav = screen.getByRole("navigation", { name: /primary/i });
-    expect(within(nav).getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/#pricing");
+    expect(within(nav).getByRole("link", { name: "Costs" })).toHaveAttribute("href", "/#billing");
     expect(within(nav).getByRole("link", { name: /^Product$/i })).toHaveAttribute("href", "/#how-it-works");
-    expect(within(nav).getByRole("link", { name: "Examples" })).toHaveAttribute("href", "/examples");
     expect(within(nav).getByRole("link", { name: /docs/i })).toHaveAttribute(
       "href",
       "https://docs.agentsfleet.net",
@@ -75,10 +74,10 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
     expect(cta).toHaveAttribute("href", PUBLIC_ACCESS_URL);
     expect(cta).toHaveAttribute("target", "_blank");
     expect(cta).toHaveAttribute("rel", "noopener noreferrer");
-    expect(cta.textContent).toContain("Join waitlist");
+    expect(cta.textContent).toContain("Get in touch");
   });
 
-  it("records signup intent when clicking Join waitlist", async () => {
+  it("records signup intent when clicking Get in touch", async () => {
     await renderApp();
     fireEvent.click(screen.getByTestId("header-install-cta"));
     expect(analytics.trackSignupStarted).toHaveBeenCalledWith({
@@ -97,14 +96,6 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
       surface: "header",
       target: "docs",
     });
-  });
-
-  it("renders the job composer at /examples", async () => {
-    await renderApp("/examples");
-    expect(await screen.findByTestId("hero", {}, { timeout: LAZY_ROUTE_TIMEOUT_MS })).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Try a fleet conversation" }),
-    ).toBeInTheDocument();
   });
 
   it("renders agents page at /agents", async () => {
@@ -139,56 +130,12 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
   });
 
   it("renders the shared footer when the route is ready", async () => {
-    await renderApp("/examples");
+    await renderApp();
     expect(await screen.findByRole("contentinfo", {}, { timeout: LAZY_ROUTE_TIMEOUT_MS })).toBeInTheDocument();
-  });
-
-  describe("hash anchor scroll", () => {
-    let scrollIntoViewSpy: ReturnType<typeof vi.fn>;
-    let rafSpy: ReturnType<typeof vi.spyOn>;
-
-    beforeEach(() => {
-      scrollIntoViewSpy = vi.fn();
-      // jsdom doesn't implement scrollIntoView; install a spy on the prototype.
-      Element.prototype.scrollIntoView =
-        scrollIntoViewSpy as unknown as Element["scrollIntoView"];
-      // Run requestAnimationFrame callbacks synchronously so the effect
-      // fires inside the test rather than after teardown.
-      rafSpy = vi
-        .spyOn(window, "requestAnimationFrame")
-        .mockImplementation((cb: FrameRequestCallback) => {
-          cb(0);
-          return 0;
-        });
-    });
-
-    afterEach(() => {
-      rafSpy.mockRestore();
-    });
-
-    it("scrolls #pricing into view when arriving directly at /examples#pricing", async () => {
-      await renderApp("/examples#pricing");
-      const pricingBlock = await screen.findByTestId("pricing-block", {}, { timeout: LAZY_ROUTE_TIMEOUT_MS });
-      expect(scrollIntoViewSpy).toHaveBeenCalled();
-      // The element scrolled into view IS the #pricing section
-      // (not some other id we happen to render).
-      expect(scrollIntoViewSpy.mock.instances[0]).toBe(pricingBlock);
-    });
-
-    it("does not call scrollIntoView when location has no hash", async () => {
-      await renderApp("/examples");
-      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
-    });
-
-    it("does not crash when the hash targets an id that is not in the DOM", async () => {
-      await renderApp("/examples#does-not-exist");
-      // Hook should bail silently — no scroll, no throw.
-      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
-    });
   });
 });
 
-it.each(["/fleets", "/pricing"])("renders not-found at %s", async (path) => {
+it.each(["/examples", "/fleets", "/pricing"])("renders not-found at %s", async (path) => {
   await renderApp(path);
   expect(await screen.findByRole("heading", { level: 1, name: "This page isn’t here." }, { timeout: LAZY_ROUTE_TIMEOUT_MS })).toBeInTheDocument();
 });

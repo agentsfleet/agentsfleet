@@ -21,9 +21,8 @@ type Posthog = typeof import("posthog-js").default;
 // design; see docs/architecture/product_analytics.md.
 export const EVENT_SIGNUP_STARTED = "signup_started";
 export const EVENT_NAVIGATION_CLICKED = "navigation_clicked";
-export const EVENT_INTERACTION_CLICKED = "interaction_clicked";
 
-type AnalyticsEventName = typeof EVENT_SIGNUP_STARTED | typeof EVENT_NAVIGATION_CLICKED | typeof EVENT_INTERACTION_CLICKED;
+type AnalyticsEventName = typeof EVENT_SIGNUP_STARTED | typeof EVENT_NAVIGATION_CLICKED;
 
 type AnalyticsPrimitive = string | number | boolean;
 type AnalyticsProps = Record<string, AnalyticsPrimitive>;
@@ -207,10 +206,6 @@ export function trackNavigationClicked(properties: Omit<AnalyticsProps, "path">)
     ...properties,
     path: window.location.pathname,
   });
-}
-
-export function trackInteractionClicked(properties: Omit<AnalyticsProps, "path">): void {
-  track(EVENT_INTERACTION_CLICKED, { ...properties, path: window.location.pathname });
 }
 
 /** Await-able test hook: resolves once the lazy posthog-js import has

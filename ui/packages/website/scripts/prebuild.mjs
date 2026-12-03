@@ -1,44 +1,32 @@
 #!/usr/bin/env bun
-//
-// Pre-build website asset prep — places `public/openapi.json` (the canonical
-// OpenAPI bundle at repo root) into the website package's `public/` and writes
-// the llms.txt / llms-full.txt text surfaces so Vite picks them up at
-// static-asset bundling time.
-//
-// Why a script file rather than an inline `bun -e` in package.json?
-// `bun run <script>` in a workspace package runs the script with
-// cwd = workspace root, not the package dir. An inline `../../../public/...`
-// resolved from the package dir, but from the workspace root that path
-// climbs above the repo and ENOENTs. Resolving from `import.meta.url`
-// makes the source path independent of whatever cwd the runner picks.
-
-import { mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { DOCS_URL, GITHUB_URL, MARKETING_SITE_URL } from "../src/config";
-import { buildLlmsFullText, buildLlmsIndexText } from "../src/lib/llms-text";
+import { fileURLToPath } from "node:url";
+import { mkdirSync, readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { JSDOM } from "jsdom";
+import { loadEnv } from "vite";
+import Home from "../src/pages/Home";
+import Fleets from "../src/pages/Fleets";
+import { buildLlmsText } from "../src/lib/llms-text";
+import { DEFAULT_WAITLIST_URL, DOCS_URL, MARKETING_SITE_URL } from "../src/lib/site-links";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pkgRoot = resolve(__dirname, "..");
-const repoRoot = resolve(pkgRoot, "..", "..", "..");
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const publicRoot = resolve(packageRoot, "public");
+const root = MARKETING_SITE_URL + "/";
+const env = loadEnv(process.argv[2] || "production", packageRoot, "VITE_");
+const waitlistUrl = env.VITE_WAITLIST_URL?.trim() || DEFAULT_WAITLIST_URL;
+const homepage = new JSDOM(renderToStaticMarkup(createElement(Home, { waitlistUrl }))).window.document;
+const template = readFileSync(resolve(packageRoot, "agents/index.html"), "utf8");
+const article = renderToStaticMarkup(createElement(Fleets));
+const guide = new JSDOM(template.replace("<!--connection-guide-->", () => article)).window.document;
+const productText = "# agentsfleet\n\n" + buildLlmsText(homepage, root).replace(/^# /, "> ") +
+  `- [Answer mentions in Slack](${DOCS_URL}/fleets/slack)\n` +
+  `- [Plain-text documentation index](${DOCS_URL}/llms.txt)\n`;
+const guideText = buildLlmsText(guide, root);
 
-const src = resolve(repoRoot, "public", "openapi.json");
-const dstDir = resolve(pkgRoot, "public");
-const dst = resolve(dstDir, "openapi.json");
-const llmsTxt = resolve(dstDir, "llms.txt");
-const llmsFullTxt = resolve(dstDir, "llms-full.txt");
-
-// `ui/packages/website/public/` may not exist on a fresh checkout because git
-// does not track empty directories. Recreate it before writing generated files
-// so local checkouts and Continuous Integration (CI) do not fail with ENOENT.
-mkdirSync(dstDir, { recursive: true });
-await Bun.write(dst, Bun.file(src));
-
-const llmsInputs = {
-  docsUrl: DOCS_URL,
-  githubUrl: GITHUB_URL,
-  siteUrl: MARKETING_SITE_URL,
-};
-
-await Bun.write(llmsTxt, buildLlmsIndexText(llmsInputs));
-await Bun.write(llmsFullTxt, buildLlmsFullText(llmsInputs));
+mkdirSync(publicRoot, { recursive: true });
+await Bun.write(resolve(publicRoot, "openapi.json"), Bun.file(resolve(packageRoot, "../../../public/openapi.json")));
+await Bun.write(resolve(publicRoot, "llms.txt"), productText +
+  `- [Full plain-text guide](${root}llms-full.txt)\n`);
+await Bun.write(resolve(publicRoot, "llms-full.txt"), productText + "\n" + guideText);

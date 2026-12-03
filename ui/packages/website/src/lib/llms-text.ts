@@ -1,56 +1,35 @@
-import { FIRST_MESSAGE_FLOW, FLEET_DEFINITION, LOOP_ANCHOR_ID, PRICING_COPY, PRODUCT_NAME } from "./marketing-copy";
+/** Read copy and destinations from the rendered pages so crawlers see the same claims as visitors. */
+export function buildLlmsText(page: Document, baseUrl: string): string {
+  const lines: string[] = [];
+  const blocks = page.querySelectorAll(
+    "main h1, main h2, main h3:not(.job-panel h3), .job-panel, main p, main dt, main dd, main summary, main figcaption, " +
+    ".exchange-trips li, .operations li, .edge-label, .work-apps, .fleet-screen img",
+  );
+  // The visual layout starts each job with its input. Markdown starts each section with its heading.
+  const content = Array.from(blocks).flatMap((block) =>
+    block.matches(".job-panel") ? Array.from(block.querySelectorAll("h3")) : [block],
+  );
+  for (const element of content) {
+    const prefix = HEADING_PREFIX[element.tagName] ?? "";
+    const label = element.matches(".work-apps")
+      ? Array.from(element.querySelectorAll("span"), (app) => app.textContent).join(" / ")
+      : element.getAttribute("alt") ?? element.textContent;
+    lines.push(prefix + label.trim().replace(/\s+/g, " "), "");
+  }
 
-type LlmsTextInputs = {
-  docsUrl: string;
-  githubUrl: string;
-  siteUrl: string;
+  const destinations = new Map<string, string>();
+  for (const link of page.querySelectorAll<HTMLAnchorElement>("a")) {
+    const href = link.getAttribute("href");
+    if (!href || href.startsWith("#")) continue;
+    const url = new URL(href, baseUrl).href;
+    const label = link.textContent.trim() || link.getAttribute("aria-label");
+    if (label) destinations.set(url, label);
+  }
+  lines.push("## Resources", "");
+  for (const [url, label] of destinations) lines.push(`- [${label}](${url})`);
+  return lines.join("\n") + "\n";
+}
+
+const HEADING_PREFIX: Record<string, string> = {
+  H1: "# ", H2: "## ", H3: "### ", DT: "### ", SUMMARY: "### ", LI: "- ",
 };
-
-export const MARKETING_POSITIONING_SUMMARY =
-  `agentsfleet is open-source software for engineering work. ${FLEET_DEFINITION} ${FIRST_MESSAGE_FLOW[0].description} ${FIRST_MESSAGE_FLOW[1].description} ${FIRST_MESSAGE_FLOW[2].description}`;
-
-export const LLMS_FULL_INTRO =
-  `${MARKETING_POSITIONING_SUMMARY} Ask a fleet to wake on a GitHub event, a Slack mention, a webhook, or a schedule. You can ask it to start a task that takes several runs. With approved write access, it can open a draft pull request for your team to review.`;
-
-export function buildLlmsIndexText({ docsUrl, githubUrl, siteUrl }: LlmsTextInputs): string {
-  const root = siteUrl.replace(/\/$/, "");
-  return [
-    `# ${PRODUCT_NAME}`,
-    "",
-    `> ${MARKETING_POSITIONING_SUMMARY}`,
-    "",
-    "## Product",
-    `- [How fleets work](${root}/#${LOOP_ANCHOR_ID})`,
-    `- [Example conversations](${root}/examples)`,
-    `- [Early access pricing](${root}/#pricing)`,
-    "",
-    "## Resources",
-    `- [Docs](${docsUrl})`,
-    "- [OpenAPI](/openapi.json)",
-    `- [Source](${githubUrl})`,
-    "",
-  ].join("\n");
-}
-
-export function buildLlmsFullText(inputs: LlmsTextInputs): string {
-  return [
-    `# ${PRODUCT_NAME} full context`,
-    "",
-    LLMS_FULL_INTRO,
-    "",
-    "## How fleets work",
-    ...FIRST_MESSAGE_FLOW.map(({ title, description }) => `- **${title}.** ${description}`),
-    "",
-    "## Model and source code",
-    "Choose a hosted model or bring your own model key. The source code is open under the MIT license.",
-    "",
-    "## Pricing",
-    PRICING_COPY.runtime,
-    PRICING_COPY.note,
-    "",
-    "## Links",
-    `- Docs: ${inputs.docsUrl}`,
-    `- Source: ${inputs.githubUrl}`,
-    "",
-  ].join("\n");
-}

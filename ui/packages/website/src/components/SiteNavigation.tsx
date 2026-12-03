@@ -29,12 +29,9 @@ function Wordmark({ surface }: { surface: "header" | "footer" }) {
 
 export function SiteHeader({
   waitlistUrl,
-  landing,
 }: {
   waitlistUrl: string;
-  landing: boolean;
 }) {
-  const home = landing ? "" : "/";
   return (
     <header className="border-b border-border bg-surface-deep">
       <div
@@ -50,24 +47,17 @@ export function SiteHeader({
         >
           <a
             className={NAV_LINK}
-            href={`${home}#how-it-works`}
-            {...linkTracking("header_nav_product", "header", "example")}
+            href="/#how-it-works"
+            {...linkTracking("header_nav_product", "header", "product")}
           >
             Product
           </a>
           <a
             className={NAV_LINK}
-            href="/examples"
-            {...linkTracking("header_examples", "header", "examples")}
+            href="/#billing"
+            {...linkTracking("header_billing", "header", "billing")}
           >
-            Examples
-          </a>
-          <a
-            className={NAV_LINK}
-            href={`${home}#pricing`}
-            {...linkTracking("header_pricing", "header", "pricing")}
-          >
-            Pricing
+            Costs
           </a>
           <a
             className={NAV_LINK}
@@ -84,7 +74,7 @@ export function SiteHeader({
             data-testid="header-install-cta"
             {...linkTracking("header_signup", "header", "signup")}
           >
-            Join waitlist
+            Get in touch
           </a>
         </Button>
       </div>
@@ -93,7 +83,6 @@ export function SiteHeader({
 }
 
 const footerLinks = [
-  { label: "Examples", href: "/examples", target: "examples" },
   { label: "Docs", href: DOCS_URL, target: "docs" },
   { label: "Agents", href: "/agents", target: "agents" },
   { label: "OpenAPI", href: "/openapi.json", target: "openapi_json" },
@@ -135,7 +124,7 @@ export function SiteFooter({ waitlistUrl }: { waitlistUrl: string }) {
             {...EXTERNAL_LINK}
             {...linkTracking("footer_signup", "footer", "signup")}
           >
-            Join waitlist
+            Get in touch
           </a>
         </Nav>
       </div>

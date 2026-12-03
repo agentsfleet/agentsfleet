@@ -3,11 +3,9 @@ import { SiteFooter, SiteHeader } from "./SiteNavigation";
 
 export function SiteLayout({
   waitlistUrl,
-  landing = false,
   children,
 }: {
   waitlistUrl: string;
-  landing?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -19,7 +17,7 @@ export function SiteLayout({
         >
           Skip to content
         </a>
-        <SiteHeader waitlistUrl={waitlistUrl} landing={landing} />
+        <SiteHeader waitlistUrl={waitlistUrl} />
         <main id="main-content" className="min-w-0 grow" tabIndex={-1}>
           {children}
         </main>

@@ -3,29 +3,22 @@ import { test, expect } from "@playwright/test";
 /** Footer links reach current pages; removed routes show the recovery page. */
 
 test.describe("Footer navigation", () => {
-  test("footer agents link navigates to /agents", async ({ page }) => {
+  test("handoff guide link navigates to /agents", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("contentinfo").getByRole("link", { name: /^Agents$/i }).click();
+    await page.getByRole("link", { name: "How to send work through the API" }).click();
     await expect(page).toHaveURL(/\/agents/);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
-      "Start a fleet from your terminal",
+      "Connect another AI agent to your fleet",
     );
   });
 
   test("footer access link matches the waitlist destination", async ({ page }) => {
-    await page.goto("/agents");
+    await page.goto("/privacy");
     const header = page.getByTestId("header-install-cta");
-    await expect(header).toHaveText("Join waitlist");
+    await expect(header).toHaveText("Get in touch");
     const href = await header.getAttribute("href");
     expect(href).toMatch(/\/waitlist$/);
-    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Join waitlist", exact: true })).toHaveAttribute("href", href!);
-  });
-
-  test("footer Examples link opens the example composer", async ({ page }) => {
-    await page.goto("/agents");
-    await page.getByRole("contentinfo").getByRole("link", { name: /^Examples$/i }).click();
-    await expect(page).toHaveURL(/\/examples$/);
-    await expect(page.getByRole("textbox", { name: "What should your fleet handle?" })).toBeVisible();
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Get in touch", exact: true })).toHaveAttribute("href", href!);
   });
 
   test("footer privacy link navigates to /privacy", async ({ page }) => {
@@ -44,19 +37,19 @@ test.describe("Footer navigation", () => {
 
   test("footer GitHub link opens in new tab", async ({ page }) => {
     await page.goto("/");
-    const github = page.getByRole("contentinfo").getByRole("link", { name: /^github$/i });
+    const github = page.getByRole("contentinfo").getByRole("link", { name: /^Source on GitHub$/i });
     await expect(github).toHaveAttribute("target", "_blank");
     await expect(github).toHaveAttribute("rel", "noopener noreferrer");
   });
 });
 
 test("removed page URLs show not-found with working recovery links", async ({ page }) => {
-  for (const path of ["/fleets", "/pricing"]) {
+  for (const path of ["/examples", "/fleets", "/pricing"]) {
     await page.goto(path);
     await expect(page).toHaveURL(path);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn’t here.");
     await page.getByRole("link", { name: "Explore agents", exact: true }).click();
     await expect(page).toHaveURL(/\/agents$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start a fleet from your terminal");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect another AI agent to your fleet");
   }
 });
