@@ -124,21 +124,23 @@ test("repository Sources keeps each label on one line and opens with the keyboar
     await sources.screenshot({path: info.outputPath("app-sources-narrow.png"), scale: "css", animations: "disabled"});
   }
 
-  for (const [region, surface] of [[sources, page], [design, reference]] as const) {
-    const disclosure = region.locator("summary");
-    const link = region.getByRole("link", {name: repository, exact: true});
-    await expect(link).toBeHidden();
-    await disclosure.focus();
-    await surface.keyboard.press("Enter");
-    await expect(disclosure).toBeFocused();
-    await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute("href", `https://github.com/${repository}`);
-    await expect(region.getByText("Policy: Edit existing PRs", {exact: true})).toBeVisible();
-    await surface.keyboard.press("Space");
-    await expect(link).toBeHidden();
-  }
+  for (const region of [sources, design]) await expectSourceKeyboardDisclosure(region, repository);
   await reference.close();
 });
+
+async function expectSourceKeyboardDisclosure(region: Locator, repository: string) {
+  const disclosure = region.locator("summary");
+  const link = region.getByRole("link", {name: repository, exact: true});
+  await expect(link).toBeHidden();
+  await disclosure.focus();
+  await region.page().keyboard.press("Enter");
+  await expect(disclosure).toBeFocused();
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute("href", `https://github.com/${repository}`);
+  await expect(region.getByText("Policy: Edit existing PRs", {exact: true})).toBeVisible();
+  await region.page().keyboard.press("Space");
+  await expect(link).toBeHidden();
+}
 
 async function expectCompactSourceLabel(row: Locator) {
   const viewport = row.locator(".summary-action-label");

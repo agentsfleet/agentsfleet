@@ -26,34 +26,7 @@ export default function Fleets() {
             header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
           </p>
         </section>
-        <section id="conversation" aria-labelledby="conversation-title">
-          <h2 id="conversation-title">Send a job and read the reply</h2>
-          <p>
-            Send a message using the fleet ID. The API returns a <code>turn_id</code> when it accepts the message.
-            Read the messages for the reply. Create a new fleet if the job needs its own instructions and history.
-          </p>
-          <ul className="operations">
-            <li>
-              <strong>Send work to an existing fleet</strong>{" "}
-              <code>{"POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
-            </li>
-            <li>
-              <strong>Read messages and replies</strong>{" "}
-              <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
-            </li>
-            <li>
-              <strong>Read the turn history</strong>{" "}
-              <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns"}</code>
-            </li>
-            <li>
-              <strong>Create a new fleet</strong> <code>{"POST /v1/workspaces/{workspace_id}/fleets"}</code>
-            </li>
-          </ul>
-          <p>
-            If you retry a create or message request, send the same <code>operation_id</code> and request body.{" "}
-            <a href="/openapi.json">OpenAPI specification</a>
-          </p>
-        </section>
+        <ConversationGuide />
         <section id="saved-memory" aria-labelledby="saved-memory-title">
           <h2 id="saved-memory-title">Read saved notes</h2>
           <p>
@@ -69,5 +42,38 @@ export default function Fleets() {
         </section>
       </div>
     </>
+  );
+}
+
+function ConversationGuide() {
+  return (
+    <section id="conversation" aria-labelledby="conversation-title">
+      <h2 id="conversation-title">Send a job and read the reply</h2>
+      <p>
+        Send a message using the fleet ID. The API returns a <code>turn_id</code> when it accepts the message.
+        Read the messages for the reply. Create a new fleet if the job needs its own instructions and history.
+      </p>
+      <ul className="operations">
+        <li>
+          <strong>Send work to an existing fleet</strong>{" "}
+          <code>{"POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
+        </li>
+        <li>
+          <strong>Read messages and replies</strong>{" "}
+          <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
+        </li>
+        <li>
+          <strong>Read the turn history</strong>{" "}
+          <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns"}</code>
+        </li>
+        <li>
+          <strong>Create a new fleet</strong> <code>{"POST /v1/workspaces/{workspace_id}/fleets"}</code>
+        </li>
+      </ul>
+      <p>
+        If you retry a create or message request, send the same <code>operation_id</code> and request body.{" "}
+        <a href="/openapi.json">OpenAPI specification</a>
+      </p>
+    </section>
   );
 }

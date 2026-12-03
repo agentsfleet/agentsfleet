@@ -163,18 +163,7 @@ const jobs: FleetJob[] = [
 ];
 
 function JobPanel({ job }: { job: FleetJob }) {
-  const { screenshot } = job;
   const screenId = `screen-${job.id}`;
-  const image = (
-    <img
-      src={`/illustrations/${screenshot.file}`}
-      width={screenshot.width}
-      height={screenshot.height}
-      alt={screenshot.alt}
-      loading="lazy"
-      decoding="async"
-    />
-  );
   return (
     <article className="job-panel" id={`job-${job.id}`} aria-labelledby={`job-${job.id}-title`}>
       <div className="job-edge job-start">
@@ -196,34 +185,7 @@ function JobPanel({ job }: { job: FleetJob }) {
         </div>
         <h3 id={`job-${job.id}-title`}>{job.title}</h3>
         <p>{job.action}</p>
-        <figure className="fleet-screen">
-          <button
-            className="open-screen"
-            type="button"
-            popoverTarget={screenId}
-            aria-label={`Enlarge the ${job.label.toLowerCase()} screenshot`}
-          >
-            {screenshot.mobile ? (
-              <picture>
-                <source
-                  media="(max-width: 32rem)"
-                  srcSet={`/illustrations/${screenshot.mobile.file}`}
-                  width={screenshot.mobile.width}
-                  height={screenshot.mobile.height}
-                />
-                {image}
-              </picture>
-            ) : (
-              image
-            )}
-            <span className="expand-icon">
-              <Glyph>
-                <path d="M14 5h5v5M19 5l-6 6M10 19H5v-5m0 5 6-6" />
-              </Glyph>
-            </span>
-          </button>
-          <figcaption>{screenshot.caption}</figcaption>
-        </figure>
+        <ScreenshotPreview job={job} screenId={screenId} />
       </div>
       <div className="job-edge job-result">
         <span className="edge-label">
@@ -236,28 +198,7 @@ function JobPanel({ job }: { job: FleetJob }) {
         </span>
         <p>{job.result}</p>
       </div>
-      <dialog
-        id={screenId}
-        className={screenshot.mobile ? "full-screen wide-screen" : "full-screen"}
-        popover="auto"
-        aria-labelledby={`${screenId}-title`}
-      >
-        <div className="screen-bar">
-          <span id={`${screenId}-title`}>
-            {job.label} <span aria-hidden="true">·</span> {screenshot.caption}
-          </span>
-          <button type="button" popoverTarget={screenId} popoverTargetAction="hide" aria-label="Close screenshot">
-            Close
-          </button>
-        </div>
-        <section
-          className="screen-scroll"
-          aria-label="Full screenshot, scroll to explore"
-          tabIndex={0} // oxlint-disable-line jsx-a11y/no-noninteractive-tabindex -- The overflow region needs a tab stop for keyboard panning.
-        >
-          {image}
-        </section>
-      </dialog>
+      <ScreenshotDialog job={job} screenId={screenId} />
     </article>
   );
 }
@@ -290,5 +231,83 @@ export function UseCases() {
         ))}
       </div>
     </div>
+  );
+}
+
+type ScreenshotProps = { job: FleetJob; screenId: string };
+
+function ScreenshotImage({ screenshot }: { screenshot: FleetJob["screenshot"] }) {
+  return (
+    <img
+      src={`/illustrations/${screenshot.file}`}
+      width={screenshot.width}
+      height={screenshot.height}
+      alt={screenshot.alt}
+      loading="lazy"
+      decoding="async"
+    />
+  );
+}
+
+function ScreenshotPreview({ job, screenId }: ScreenshotProps) {
+  const { screenshot } = job;
+  const image = <ScreenshotImage screenshot={screenshot} />;
+  return (
+    <figure className="fleet-screen">
+      <button
+        className="open-screen"
+        type="button"
+        popoverTarget={screenId}
+        aria-label={`Enlarge the ${job.label.toLowerCase()} screenshot`}
+      >
+        {screenshot.mobile ? (
+          <picture>
+            <source
+              media="(max-width: 32rem)"
+              srcSet={`/illustrations/${screenshot.mobile.file}`}
+              width={screenshot.mobile.width}
+              height={screenshot.mobile.height}
+            />
+            {image}
+          </picture>
+        ) : (
+          image
+        )}
+        <span className="expand-icon">
+          <Glyph>
+            <path d="M14 5h5v5M19 5l-6 6M10 19H5v-5m0 5 6-6" />
+          </Glyph>
+        </span>
+      </button>
+      <figcaption>{screenshot.caption}</figcaption>
+    </figure>
+  );
+}
+
+function ScreenshotDialog({ job, screenId }: ScreenshotProps) {
+  const { screenshot } = job;
+  return (
+    <dialog
+      id={screenId}
+      className={screenshot.mobile ? "full-screen wide-screen" : "full-screen"}
+      popover="auto"
+      aria-labelledby={`${screenId}-title`}
+    >
+      <div className="screen-bar">
+        <span id={`${screenId}-title`}>
+          {job.label} <span aria-hidden="true">·</span> {screenshot.caption}
+        </span>
+        <button type="button" popoverTarget={screenId} popoverTargetAction="hide" aria-label="Close screenshot">
+          Close
+        </button>
+      </div>
+      <section
+        className="screen-scroll"
+        aria-label="Full screenshot, scroll to explore"
+        tabIndex={0} // oxlint-disable-line jsx-a11y/no-noninteractive-tabindex -- The overflow region needs a tab stop for keyboard panning.
+      >
+        <ScreenshotImage screenshot={screenshot} />
+      </section>
+    </dialog>
   );
 }

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 const SCREENSHOT_HEIGHT = 1000;
 test("captures desktop, tablet, and mobile evidence", async ({ page }) => {
@@ -66,6 +66,39 @@ const jobs = [
   ["Answer in Slack", "Answer a team question", ["Slack"], "slack-brief.webp"],
 ] as const;
 
+async function expectKeyboardScreenshot(page: Page, panel: Locator, label: string, file: string, width: number) {
+  const merged = file === "merge-watch.webp";
+  const imageFile = merged && width === 390 ? "merge-watch-detail.webp" : file;
+  const opener = panel.getByRole("button", { name: /Enlarge/i });
+  await opener.scrollIntoViewIfNeeded();
+  const image = opener.locator("img");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  expect(await image.evaluate((img: HTMLImageElement) => img.currentSrc.split("/").at(-1))).toBe(imageFile);
+  await expect(image).toHaveAttribute("alt", merged ? /Merge watch is waiting/ : /Unsent task in the New fleet composer/);
+  await expect(panel.locator("figcaption")).toHaveText(merged ? "Merge watch in agentsfleet" : "Task setup in agentsfleet");
+
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", {name: new RegExp(label)});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("img")).toHaveAttribute("src", "/illustrations/" + file);
+  await expect(dialog.locator("img")).toHaveAttribute("width", merged ? "1800" : "984");
+  await expect(dialog.locator("img")).toHaveAttribute("height", merged ? "1028" : "464");
+  const imageArea = dialog.getByRole("region", { name: "Full screenshot, scroll to explore" });
+  if (width === 390) {
+    expect(await imageArea.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    await imageArea.focus();
+    await imageArea.press("ArrowRight");
+    await expect.poll(() => imageArea.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.press("Space");
+  await dialog.getByRole("button", { name: "Close screenshot" }).click();
+  await expect(dialog).toBeHidden();
+}
+
 test.describe("Product screenshots and use cases without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -88,36 +121,7 @@ test.describe("Product screenshots and use cases without JavaScript", () => {
         await expect(panel.locator(".job-core > p")).not.toBeEmpty();
         await expect(panel.locator(".job-result p")).not.toBeEmpty();
         await expect(panel.locator(".edge-label")).toHaveText(["Starts with", "What you get"]);
-        const merged = file === "merge-watch.webp";
-        const imageFile = merged && width === 390 ? "merge-watch-detail.webp" : file;
-        const opener = panel.getByRole("button", { name: /Enlarge/i });
-        await opener.scrollIntoViewIfNeeded();
-        const image = opener.locator("img");
-        await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-        expect(await image.evaluate((img: HTMLImageElement) => img.currentSrc.split("/").at(-1))).toBe(imageFile);
-        await expect(image).toHaveAttribute("alt", merged ? /Merge watch is waiting/ : /Unsent task in the New fleet composer/);
-        await expect(panel.locator("figcaption")).toHaveText(merged ? "Merge watch in agentsfleet" : "Task setup in agentsfleet");
-
-        await opener.press("Enter");
-        const dialog = page.getByRole("dialog", {name: new RegExp(label)});
-        await expect(dialog).toBeVisible();
-        await expect(dialog.locator("img")).toHaveAttribute("src", "/illustrations/" + file);
-        await expect(dialog.locator("img")).toHaveAttribute("width", merged ? "1800" : "984");
-        await expect(dialog.locator("img")).toHaveAttribute("height", merged ? "1028" : "464");
-        const imageArea = dialog.getByRole("region", { name: "Full screenshot, scroll to explore" });
-        if (width === 390) {
-          expect(await imageArea.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
-          await imageArea.focus();
-          await imageArea.press("ArrowRight");
-          await expect.poll(() => imageArea.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
-          expect(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true);
-        }
-        await page.keyboard.press("Escape");
-        await expect(dialog).toBeHidden();
-        await expect(opener).toBeFocused();
-        await opener.press("Space");
-        await dialog.getByRole("button", { name: "Close screenshot" }).click();
-        await expect(dialog).toBeHidden();
+        await expectKeyboardScreenshot(page, panel, label, file, width);
         await selected.press("ArrowRight");
       }
       await expect(choices.getByRole("radio", { name: jobs[0][0] })).toBeChecked();

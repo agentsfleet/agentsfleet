@@ -28,17 +28,7 @@ function AgentHandoff() {
         <figcaption id="exchange-title" className="sr-only">
           A job and its reply through the workspace API
         </figcaption>
-        <div className="exchange-actor">
-          <img
-            src="/illustrations/dispatch.webp"
-            width="512"
-            height="512"
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-          <span>Other agent</span>
-        </div>
+        <HandoffActor src="/illustrations/dispatch.webp" label="Other agent" />
         <ol className="exchange-trips">
           <li className="outbound">
             <span>Send a job</span>
@@ -57,17 +47,7 @@ function AgentHandoff() {
             <span className="sr-only"> from the fleet when it is ready.</span>
           </li>
         </ol>
-        <div className="exchange-actor">
-          <img
-            src="/illustrations/fleet-desk.webp"
-            width="512"
-            height="512"
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-          <span>Your fleet</span>
-        </div>
+        <HandoffActor src="/illustrations/fleet-desk.webp" label="Your fleet" />
       </figure>
       <div className="exchange-copy">
         <p>
@@ -79,5 +59,21 @@ function AgentHandoff() {
         </a>
       </div>
     </article>
+  );
+}
+
+function HandoffActor({ src, label }: { src: string; label: string }) {
+  return (
+    <div className="exchange-actor">
+      <img
+        src={src}
+        width="512"
+        height="512"
+        alt=""
+        loading="lazy"
+        decoding="async"
+      />
+      <span>{label}</span>
+    </div>
   );
 }

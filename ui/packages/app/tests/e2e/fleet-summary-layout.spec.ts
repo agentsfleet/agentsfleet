@@ -46,35 +46,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     await expect(panel.getByRole("region", {name: "Pull requests", exact: true})).toBeAttached();
     await expectSourceHierarchy(panel);
     if (window.height === 800) await page.screenshot({path: info.outputPath("context-sidebar-desktop.png"), scale: "css", animations: "disabled"});
-    const repair = panel.getByRole("button", {name: /PR #123 repair/});
-    await expect(repair).toHaveAttribute("aria-expanded", "false");
-    const title = repair.locator(".summary-action-label > span");
-    await expect(title).toHaveCSS("white-space", "nowrap");
-    await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
-    expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
-    if (window.height === 800 && info.project.name === "chromium") {
-      const status = repair.getByText("Waiting", {exact: true});
-      const before = await status.boundingBox();
-      await repair.hover();
-      await expect.poll(() => title.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).m41)).toBeLessThan(0);
-      expect((await status.boundingBox())?.x).toBe(before?.x);
-      await page.emulateMedia({reducedMotion: "reduce"});
-      await expect(title).toHaveCSS("transform", "none");
-      await repair.focus();
-      await page.keyboard.press("ArrowRight");
-      expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBeGreaterThan(0);
-      await page.keyboard.press("ArrowLeft");
-      expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBe(0);
-    }
-    const selectedDetail = panel.getByLabel(`${longTitle} details`, {exact: true});
-    await expect(selectedDetail).toBeHidden();
-    await repair.focus();
-    await page.keyboard.press("Enter");
-    await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
-    await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
-    await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
-    await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
-    await repair.click();
+    await expectCompactTask(panel, longTitle, window.height === 800 && info.project.name === "chromium");
     expect(await panel.evaluate(node => !!node.closest(".ph-no-capture.ph-no-record"))).toBe(true);
     expect(await page.getByTestId("fleet-chat-footer").evaluate(node => !!node.querySelector('[aria-label="Current work"]'))).toBe(false);
     if (window.width < 1024) await page.keyboard.press("Escape");
@@ -91,6 +63,39 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("fleet-sidebar-mobile", {path: screenshot, contentType: "image/png"});
 });
+
+async function expectCompactTask(panel: Locator, longTitle: string, testPointerAndMotion: boolean) {
+  const page = panel.page();
+  const repair = panel.getByRole("button", {name: /PR #123 repair/});
+  await expect(repair).toHaveAttribute("aria-expanded", "false");
+  const title = repair.locator(".summary-action-label > span");
+  await expect(title).toHaveCSS("white-space", "nowrap");
+  await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
+  expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
+  if (testPointerAndMotion) {
+    const status = repair.getByText("Waiting", {exact: true});
+    const before = await status.boundingBox();
+    await repair.hover();
+    await expect.poll(() => title.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).m41)).toBeLessThan(0);
+    expect((await status.boundingBox())?.x).toBe(before?.x);
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await expect(title).toHaveCSS("transform", "none");
+    await repair.focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBeGreaterThan(0);
+    await page.keyboard.press("ArrowLeft");
+    expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBe(0);
+  }
+  const selectedDetail = panel.getByLabel(`${longTitle} details`, {exact: true});
+  await expect(selectedDetail).toBeHidden();
+  await repair.focus();
+  await page.keyboard.press("Enter");
+  await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
+  await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
+  await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
+  await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
+  await repair.click();
+}
 
 async function expectSourceHierarchy(panel: Locator) {
   const sourcesHeading = panel.getByRole("heading", {name: "Sources", exact: true});
