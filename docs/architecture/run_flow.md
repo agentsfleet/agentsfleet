@@ -23,7 +23,7 @@ It asks for read access to that repository, subscribes to its pull request event
 | Access it asks for | `github`, scope `agentsfleet/linkwarden`, read |
 | Trigger it adds | Kind `app_event`, source `github`, events `pull_request` |
 | What it pins | "Say the pull request's number when one wakes you." |
-| What a run proves | One card, one approval, one wake per opened PR, and a reply naming the PR's number |
+| What a run proves | One card the workspace's connection approves, one wake per opened PR, and a reply naming the PR's number |
 
 The workspace has already connected GitHub, and the platform's GitHub App is installed on the repository ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
 
@@ -43,9 +43,9 @@ Person            agentsfleetd                    Runner (model)
   |                    | fleet + thread + turn 1        |
   |                    |-- run 1 ---------------------->|
   |                    |<-- request_access github ------| scope: linkwarden, read
-  |<-- access card ----| grant pending                  |
+  |                    | card approved by connection:github
+  |                    | grant approved                 |
   |                    |                                | run 1 ends waiting
-  |-- Approve -------->| grant approved                 |
   |                    | answer turn (continuation)     |
   |                    |-- run 2 ---------------------->|
   |                    |<-- trigger_add app_event ------| pull_request, linkwarden

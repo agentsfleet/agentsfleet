@@ -3,8 +3,10 @@
  *
  * A fleet asks for a secret or an integration with `request_access`. The
  * request raises one card in `fleet approvals` and writes one grant in
- * `fleet grants`; the asking turn ends waiting, and a person's answer on the
- * card resumes the run in a turn sent by `continuation:<the turn that waited>`.
+ * `fleet grants`; the asking turn ends waiting, and the card's answer resumes
+ * the run in a turn sent by `continuation:<the turn that waited>`. A person
+ * answers a secret's card. An integration the workspace connected is answered
+ * by that connection inside the request, on a turn a person started.
  */
 
 import assert from "node:assert/strict";
@@ -107,7 +109,7 @@ export async function decide(session: PrimeSession, verb: "approve" | "deny", ga
 }
 
 export interface Asked {
-  /** The one pending card the request raised. */
+  /** The one card the request raised. */
   readonly card: Card;
   /** The turn whose run asked, which ended waiting on the card. */
   readonly waiting: Turn;
@@ -135,7 +137,20 @@ export async function raisedCard(session: PrimeSession, fleetId: string, sent: P
   return { card: pending[0] as Card, waiting };
 }
 
-/** The turn a person's answer wrote for the run `waiting` left, once that run has answered. */
+/**
+ * The one card a connected integration's request raised, and the turn that
+ * asked. The workspace's connection answers the card inside the request, before
+ * the run ends waiting, so the card is read once that turn is waiting.
+ */
+export async function connectionAnswered(session: PrimeSession, fleetId: string): Promise<Asked> {
+  const waiting = await awaitTurn(session, fleetId,
+    (turns) => turns.find((turn) => turn.status === TURN_WAITING), "turn waiting on the connection's answer");
+  const cards = await accessCards(session, fleetId);
+  assert.equal(cards.length, 1, `one request raises one card: ${JSON.stringify(cards)}`);
+  return { card: cards[0] as Card, waiting };
+}
+
+/** The turn the card's answer wrote for the run `waiting` left, once that run has answered. */
 export async function resumedTurn(session: PrimeSession, fleetId: string, waiting: Turn): Promise<Turn> {
   return awaitTurn(session, fleetId,
     processed((turn) => turn.actor === `${CONTINUATION_ACTOR_PREFIX}${waiting.turn_id}`), "answered turn resuming the request");
