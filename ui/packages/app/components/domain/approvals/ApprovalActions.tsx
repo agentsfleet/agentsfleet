@@ -6,7 +6,8 @@ import type { SummaryApproval } from "./use-fleet-approval";
 import { useId, useState } from "react";
 import { Alert, Button, Label, Textarea, Time, cn } from "@agentsfleet/design-system";
 import { CaretDownIcon, ShieldCheckIcon } from "@phosphor-icons/react/ssr";
-import { SUMMARY_ICON, SUMMARY_ROW, panSummaryLabel } from "../shared/summary/summary-row";
+import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { APPROVAL_DECISION, APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { useApprovalDecision } from "./use-approval-decision";
 import { ApprovalRequestDetails } from "./ApprovalRequestDetails";
@@ -40,9 +41,9 @@ export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
   const deny = (question || access) && <Button variant="outline" className={SECONDARY_BUTTON} disabled={pending} aria-busy={pending}
     onClick={() => decide(APPROVAL_DECISION.DENY, reason)}>{question ? "Dismiss" : "Deny"}</Button>;
   return <details className="group/approval" data-approval-gate={gate.gate_id} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary onKeyDown={panSummaryLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
+    <summary onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
       <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <span className="summary-action-label min-w-0 flex-1 font-medium" title={title}><span>{title}</span></span>
+      <OverflowLabel className="min-w-0 flex-1 font-medium" title={title}>{title}</OverflowLabel>
       <span className={cn("shrink-0 whitespace-nowrap text-eyebrow", outcome ? "text-muted-foreground" : "text-warning")}>{REQUEST_STATUS[outcome?.data.outcome ?? gate.status]}</span>
       <CaretDownIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/approval:rotate-180" />
     </summary>

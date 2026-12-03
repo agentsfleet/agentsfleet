@@ -8,7 +8,9 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await page.setViewportSize({width: 1120, height: 660});
   await page.goto(review("chief"));
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  await expect(nav.getByRole("button", {name: "Chief of Staff", exact: true})).toBeVisible();
+  const chief = nav.getByRole("button", {name: "Chief of Staff", exact: true});
+  await expect(chief).toBeVisible();
+  await expect(chief.locator(".overflow-label > span")).toHaveText("Chief of Staff");
   await expect(nav.getByRole("button", {name: /Edit Chief of Staff/})).toHaveCount(0);
   await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);

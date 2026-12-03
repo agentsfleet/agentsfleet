@@ -38,7 +38,7 @@ export function page(children: ReactNode = <><FleetListSections /><FleetNetworkS
   return render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={fleet} models={[MODEL, {...MODEL, ref: "model:other", label: "Other model"}]} viewer="person">{children}</FleetWorkspace></TooltipProvider>);
 }
 export const section = (name: string) => screen.getByRole("region", {name});
-export const rowLabel = {selector: "summary .summary-action-label > span"};
+export const rowLabel = {selector: "summary .overflow-label > span"};
 
 beforeEach(() => {
   routes = new Map(); calls = []; detail = FleetDetailSchema.parse(FLEET_DETAIL); identity.userId = "person"; identity.isLoaded = true; router.refresh.mockClear();

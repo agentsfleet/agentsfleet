@@ -2,7 +2,8 @@
 
 import { ArrowUpRightIcon, CaretRightIcon, GlobeIcon, PaperclipIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
 import { List, ListItem, cn } from "@agentsfleet/design-system";
-import { SUMMARY_ICON, SUMMARY_ROW, panSummaryLabel } from "@/components/domain/shared/summary/summary-row";
+import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { WorkSection } from "../../shared/summary/WorkSection";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
@@ -18,8 +19,8 @@ const RESOURCE_DISCLOSURE = `${RESOURCE_ROW} cursor-pointer list-none [&::-webki
 export function PreviewOutputs({links}: {links: readonly string[]}) {
   if (!links.length) return null;
   return <>{links.map(href =>
-    <a key={href} href={href} target="_blank" rel="noopener noreferrer" onKeyDown={panSummaryLabel} className={RESOURCE_ROW}>
-      <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" /><span className="summary-action-label flex-1 font-medium"><span>Launch preview</span></span><ArrowUpRightIcon className={SUMMARY_ICON} aria-hidden="true" />
+    <a key={href} href={href} target="_blank" rel="noopener noreferrer" onKeyDown={panOverflowLabel} className={RESOURCE_ROW}>
+      <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1 font-medium">Launch preview</OverflowLabel><ArrowUpRightIcon className={SUMMARY_ICON} aria-hidden="true" />
     </a>)}</>;
 }
 
@@ -33,12 +34,12 @@ export function WebSources({pages}: {pages: readonly WebSource[]}) {
     const label = hidden ? location.origin : title || url;
     const link = web && !hidden;
     return <ListItem key={url}>{link ?
-      <a href={location.href} target="_blank" rel="noopener noreferrer" onKeyDown={panSummaryLabel} className={RESOURCE_ROW}>
-        <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" /><span className="summary-action-label flex-1" title={label}><span>{label}</span></span>
+      <a href={location.href} target="_blank" rel="noopener noreferrer" onKeyDown={panOverflowLabel} className={RESOURCE_ROW}>
+        <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1" title={label}>{label}</OverflowLabel>
         <ArrowUpRightIcon className={SUMMARY_ICON} aria-hidden="true" />
       </a> : <details className="group min-w-0">
-        <summary onKeyDown={panSummaryLabel} className={RESOURCE_DISCLOSURE}>
-          <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" /><span className="summary-action-label flex-1" title={label}><span>{label}</span></span>
+        <summary onKeyDown={panOverflowLabel} className={RESOURCE_DISCLOSURE}>
+          <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1" title={label}>{label}</OverflowLabel>
           <CaretRightIcon className={cn(SUMMARY_ICON, "group-open:rotate-90")} aria-hidden="true" />
         </summary>
         <p className="break-all pl-6 text-label leading-label text-muted-foreground">{label}</p>
@@ -51,8 +52,8 @@ export function RunResources({rows}: {rows: readonly RunResource[]}) {
   return <WorkSection title="Agents & processes">{rows.map(row => {
     const Icon = row.kind === "agent" ? UsersIcon : TerminalWindowIcon;
     return <details key={row.key} className="min-w-0">
-      <summary onKeyDown={panSummaryLabel} className={RESOURCE_DISCLOSURE}>
-        <Icon className={SUMMARY_ICON} aria-hidden="true" /><span className="summary-action-label flex-1" title={row.label}><span>{row.label}</span></span>
+      <summary onKeyDown={panOverflowLabel} className={RESOURCE_DISCLOSURE}>
+        <Icon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1" title={row.label}>{row.label}</OverflowLabel>
         <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>
       </summary>
       <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-l border-border pl-md text-eyebrow text-muted-foreground">{row.state === "Last seen running" ? "Last reported running during this run.\n" : ""}{row.detail || row.state}</pre>
@@ -61,8 +62,8 @@ export function RunResources({rows}: {rows: readonly RunResource[]}) {
 }
 
 export function AttachedSources({files}: {files: readonly {id: string; name: string}[]}) {
-  return <details className="group min-w-0"><summary onKeyDown={panSummaryLabel} className={RESOURCE_DISCLOSURE}>
-    <PaperclipIcon className={SUMMARY_ICON} aria-hidden="true" /><span className="summary-action-label flex-1 font-medium"><span>{files.length} attached {files.length === 1 ? "file" : "files"}</span></span><CaretRightIcon className={cn(SUMMARY_ICON, "group-open:rotate-90")} aria-hidden="true" />
+  return <details className="group min-w-0"><summary onKeyDown={panOverflowLabel} className={RESOURCE_DISCLOSURE}>
+    <PaperclipIcon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1 font-medium">{files.length} attached {files.length === 1 ? "file" : "files"}</OverflowLabel><CaretRightIcon className={cn(SUMMARY_ICON, "group-open:rotate-90")} aria-hidden="true" />
   </summary><List variant="plain" className="space-y-xs pl-6 text-label leading-label text-muted-foreground">
     {files.map(file => <ListItem key={file.id} className="break-all">{file.name}</ListItem>)}
   </List></details>;

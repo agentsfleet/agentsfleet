@@ -116,7 +116,8 @@ it("shows attached files beside the repositories approved for the fleet", async 
   const section = await screen.findByRole("region", {name: "Sources"});
   await userEvent.click(section.querySelector("summary")!);
   expect(within(section).getByText("release.txt")).toBeTruthy();
-  expect(within(section).getByRole("link", {name: sources.repositories[0]})).toBeTruthy();
+  await userEvent.click(within(section).getByText(sources.repositories[0]).closest("summary")!);
+  expect(within(section).getByRole("link", {name: "Open agentsfleet/docs on GitHub"})).toHaveProperty("href", "https://github.com/agentsfleet/docs");
 });
 
 it.each([[1, "Request details unavailable."], [2, "Request details unavailable."]] as const)("keeps %s stream-confirmed approvals through task failures but clears them on access loss", async (count, label) => {
@@ -225,7 +226,7 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
   });
   vi.stubGlobal("fetch", network);
   render(<DurableTaskPanel {...SCOPE} />);
-  const taskList = await screen.findByRole("region", {name: "Tasks"});
+  const taskList = await screen.findByRole("region", {name: "Background Tasks"});
   const titles = within(taskList).getAllByRole("button", {name: /PR #\d+ repair/}).map(button => button.textContent);
   expect(titles).toEqual([expect.stringMatching(/PR #124 repair.*Blocked/),
     expect.stringMatching(/PR #125 repair.*Attempts exhausted/), expect.stringMatching(/PR #123 repair.*Paused/)]);
@@ -241,7 +242,7 @@ it("puts a blocked task’s next step and controls behind its single row", async
   const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(detail(task)));
   vi.stubGlobal("fetch", network);
   render(<DurableTaskPanel {...SCOPE} />);
-  const taskList = await screen.findByRole("region", {name: "Tasks"});
+  const taskList = await screen.findByRole("region", {name: "Background Tasks"});
   const row = within(taskList).getByRole("button", {name: /PR #123 repair.*Blocked/});
   expect(row.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText(/Check the conversation/)).toBeNull();
@@ -253,7 +254,7 @@ it("puts a blocked task’s next step and controls behind its single row", async
   expect(details.getByText("2 of 12")).toBeTruthy();
   expect(details.getByText("None saved")).toBeTruthy();
   expect(details.getByRole("button", {name: "Resume"})).toBeTruthy();
-  expect(details.getByRole("button", {name: "Edit statements"})).toBeTruthy();
+  expect(details.getByRole("button", {name: "Edit completion checks"})).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
 });
 

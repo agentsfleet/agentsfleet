@@ -6,7 +6,8 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { Button, List, ListItem, cn } from "@agentsfleet/design-system";
 import { ArrowUpRightIcon, CaretDownIcon, CaretRightIcon, GitBranchIcon, GitDiffIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
-import { SUMMARY_ICON, SUMMARY_ROW, panSummaryLabel } from "@/components/domain/shared/summary/summary-row";
+import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { confirmed } from "../../tasks/use-task-read";
 import { FleetApprovalSummary } from "../../approvals/FleetApprovalSummary";
 import { useFleetLists } from "../../fleet/FleetListsProvider";
@@ -52,9 +53,9 @@ export function WorkOutputs({details, expectedDetails = details.size, hideEmpty 
 type PullRequestRecord = {target: {url: string; number: number; repository: string}; published: boolean; stale: boolean};
 function PullRequestRows({records}: {records: PullRequestRecord[]}) {
   return <List variant="plain" className="space-y-sm text-label leading-label">{records.map(({target, published, stale}) => <ListItem key={target.url}>
-    <a onKeyDown={panSummaryLabel} className={cn(SUMMARY_ROW, "min-h-9 py-sm text-label font-medium leading-label hover:underline pointer-coarse:min-h-11")} href={target.url} target="_blank" rel="noopener noreferrer">
+    <a onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 py-sm text-label font-medium leading-label hover:underline pointer-coarse:min-h-11")} href={target.url} target="_blank" rel="noopener noreferrer">
       <GitPullRequestIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <span className="summary-action-label flex-1"><span>Pull request #{target.number} · <span className="font-normal text-text-dim">{published ? "Changes published" : target.repository}</span></span></span>
+      <OverflowLabel className="flex-1">Pull request #{target.number} · <span className="font-normal text-text-dim">{published ? "Changes published" : target.repository}</span></OverflowLabel>
       {stale ? <span className="shrink-0 whitespace-nowrap text-eyebrow font-normal text-text-dim">Last confirmed</span> : null}
       <ArrowUpRightIcon className={SUMMARY_ICON} aria-hidden="true" /></a>
   </ListItem>)}</List>;
@@ -69,11 +70,11 @@ export function WorkChanges({turns, repositories}: {turns: readonly FleetTurn[];
 export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) {
   if (!changes.length) return null;
   return <WorkSection title="Changes">{groupRecordedChanges(changes).map(group => <RecordedChangesDialog key={group.repository?.id ?? "unbound"} groups={[group]}>
-    <Button onKeyDown={panSummaryLabel} variant="ghost" size="compact" className={cn(SUMMARY_ROW, "h-auto min-h-11 w-full justify-start whitespace-normal px-0 py-xs text-left text-foreground summary:min-h-9")}>
+    <Button onKeyDown={panOverflowLabel} variant="ghost" size="compact" className={cn(SUMMARY_ROW, "h-auto min-h-11 w-full justify-start whitespace-normal px-0 py-xs text-left text-foreground summary:min-h-9")}>
       <GitDiffIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <span className="summary-action-label flex-1 font-medium" title={group.repository?.fullName}><span>
+      <OverflowLabel className="flex-1 font-medium" title={group.repository?.fullName}>
         {group.label && `${group.label} · `}{group.changes.length} {group.changes.length === 1 ? "file" : "files"}{group.changes.some(change => change.running) ? "" : " changed"}
-      </span></span>
+      </OverflowLabel>
       {group.lines.kind !== "unknown" ? <RecordedChangeCounts lines={group.lines} /> : null}
       <CaretRightIcon size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
     </Button>
@@ -95,25 +96,26 @@ export function WorkSources({sources, files, turns = []}: {turns?: readonly Flee
 
 function RepositorySources({sources}: {sources: FleetSources}) {
   const {repositories} = sources;
-  const label = repositories.length === 1 ? repositories.join("") : `${repositories.length} repositories`;
+  const single = repositories.length === 1;
+  const label = single ? repositories[0] : `${repositories.length} repositories`;
   return <details className="group">
-    <summary onKeyDown={panSummaryLabel} className={cn(SUMMARY_ROW, "min-h-9 cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
+    <summary onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
       <GitBranchIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <strong className="summary-action-label flex-1 font-medium" title={label}><span>{label}</span></strong>
+      <OverflowLabel className="flex-1 font-medium" title={label}>{label}</OverflowLabel>
       <CaretDownIcon className={cn(SUMMARY_ICON, "transition-transform group-open:rotate-180 motion-reduce:transition-none")} aria-hidden="true" />
     </summary>
-    <p className="mt-sm pl-6 text-eyebrow leading-eyebrow text-text-dim">Policy: {repositoryPolicyLabel(sources)}</p>
+    <p className="mt-sm pl-6 text-eyebrow leading-eyebrow text-text-dim">{repositoryAccessDescription(sources)}</p>
     <List variant="plain" className="mt-sm space-y-sm pl-6 text-label leading-label">{repositories.map(repository => <ListItem key={repository} className="break-words">
-      <a href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{repository}</a>
+      <a href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer" aria-label={single ? `Open ${repository} on GitHub` : undefined} className="hover:underline">{single ? "Open on GitHub" : repository}</a>
     </ListItem>)}</List>
   </details>;
 }
 
-function repositoryPolicyLabel({access, publication}: FleetSources): string {
-  if (access === "read") return "Read only";
-  if (publication === "existing_pr") return access === "write" ? "Edit existing PRs" : "Existing PRs";
-  if (publication === "event_draft") return access === "write" ? "Open draft PRs" : "Draft PRs";
-  return access === "write" ? "Write access" : "Not specified";
+function repositoryAccessDescription({access, publication}: FleetSources): string {
+  if (access === "read") return "Set up for read-only access.";
+  if (publication === "existing_pr") return access === "write" ? "Set up to update existing pull requests." : "Changes target existing pull requests.";
+  if (publication === "event_draft") return access === "write" ? "Set up to open draft pull requests from events." : "Events target draft pull requests.";
+  return access === "write" ? "Set up for write access." : "Repository permissions are unspecified.";
 }
 
 export function WorkApprovals({approvals, scope}: {approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number}}) {

@@ -149,7 +149,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary-resource > .icon-button { width: 36px; height: 36px; }
 .summary .summary-resource .summary-detail { padding-inline-start: 0; }
 .summary .summary-resource details[open] > summary > i:last-child { transform: rotate(90deg); }
-.summary .summary-resource details[open] .summary-action-label > span { width: 100%; transform: none; white-space: normal; overflow-wrap: anywhere; }
+.summary .summary-resource details[open] .overflow-label > span { width: 100%; transform: none; white-space: normal; overflow-wrap: anywhere; }
 @media(max-width:680px), (pointer:coarse) {
   .summary-resource > .icon-button { width: 44px; height: 44px; }
   .summary-resource > i { margin-block-start: 14px; }
@@ -196,7 +196,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .fleet-history .fleet-row[aria-current=page]{background:var(--raised)}
 .composer{position:relative}.address-options{position:absolute;bottom:100%;left:0;right:0;z-index:3;max-height:32vh;overflow:auto;padding:var(--s2);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}.address-options button{display:block;width:100%;min-height:40px;padding:var(--s2);text-align:left}
 @media(max-width:680px){.expanded .fleet-history{position:fixed;z-index:20;top:100px;left:var(--rail);width:min(250px,calc(100vw - var(--rail) - 8px));max-height:60vh;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}}
-.fleet-history .fleet-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fleet-history .fleet-row>.overflow-label{flex:1;min-width:0}
 .fleet-history .fleet-row i{width:14px;height:14px;flex:none;color:var(--muted)}
 .address-options{box-shadow:0 4px 16px #0002}.address-options .eyebrow,.address-options p{margin:0;padding:var(--s2)}
 .address-options button[aria-selected=true]{background:var(--raised);color:var(--text);border-radius:var(--radius-sm)}
@@ -216,7 +216,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media(max-width:680px){.rail .brand,.rail .brand img{width:44px;height:44px;min-height:44px}}
 
 /* Only the label moves. Counts, status indicators and actions stay in place. */
-.summary-action-label {
+.overflow-label {
   display: block;
   min-width: 0;
   max-width: 100%;
@@ -225,7 +225,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   scrollbar-width: none;
   container-type: inline-size;
 }
-.summary-action-label > span {
+.overflow-label > span {
   display: block;
   width: max-content;
   min-width: 100%;
@@ -233,15 +233,19 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .summary-action-label > span { transition: transform 1.7s linear .3s; }
-  :is(a, button, summary):focus-visible .summary-action-label { overflow: clip; }
-  :is(a, button, summary):focus-visible .summary-action-label > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+  .overflow-label > span { transition: transform 1.7s linear .3s; }
+  :is(a, button, summary):focus-visible .overflow-label { overflow: clip; }
+  :is(a, button, summary):focus-visible .overflow-label > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .summary-action-label { overflow: clip; }
-  :is(a, button, summary):hover .summary-action-label > span,
-  label.summary-action-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+  .overflow-label { overflow: clip; }
+  :is(a, button, summary, label):not(:hover, :focus-visible) .overflow-label > span,
+  label.overflow-label:not(:hover, :focus-visible) > span {
+    mask-image: linear-gradient(to right, black calc(100cqw - clamp(0px, 100% - 100cqw, .75rem)), transparent 100cqw);
+  }
+  :is(a, button, summary):hover .overflow-label > span,
+  label.overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
 .brand .nav-label,.address-options button{font-weight:600;color:var(--text)}
 .web-sources,.web-steps{margin:0;padding:0;list-style:none}
@@ -533,7 +537,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   line-height: var(--lh-control);
   font-weight: 500;
 }
-.summary .summary-row > .summary-action-label { flex: 1; min-width: 0; }
+.summary .summary-row > .overflow-label { flex: 1; min-width: 0; }
 .summary .summary-row > :is(i, .row-state, .diff-stat) { flex: none; margin: 0; }
 .summary .summary-row > .row-state { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
 .summary .summary-row > .attention, .summary .attention { color: var(--warning); }
@@ -1014,7 +1018,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
 const appState = {
-  view: 'conversation', approved: false, retrying: false, retried: false, schedules: {scheduled:{state:'active',wake:'12:30'}},
+  view: 'conversation', approved: false, approvalReceipt: null, publication: null, retrying: false, retried: false, schedules: {scheduled:{state:'active',wake:'12:30'}},
   taskStates: {scheduled: 'waiting', conversation: 'blocked'},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
   inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false},'nosy-magpie': {public:true, packages:false}}, statements: {},
@@ -1117,8 +1121,8 @@ function authLoadingView(label) {
 window.FLEET_ICONS.info = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z\"></path></svg>";
 window.FLEET_ICONS["circle-notch"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\"><path d=\"M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z\"></path></svg>";
 window.FLEET_ICONS.hash = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M224,88H175.4l8.47-46.57a8,8,0,0,0-15.74-2.86l-9,49.43H111.4l8.47-46.57a8,8,0,0,0-15.74-2.86L95.14,88H48a8,8,0,0,0,0,16H92.23L83.5,152H32a8,8,0,0,0,0,16H80.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,80,224a8,8,0,0,0,7.86-6.57l9-49.43H144.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,144,224a8,8,0,0,0,7.86-6.57l9-49.43H208a8,8,0,0,0,0-16H163.77l8.73-48H224a8,8,0,0,0,0-16Zm-76.5,64H99.77l8.73-48h47.73Z"></path></svg>`;
-function summaryNameLabel(name) {
-  return `<span class="summary-action-label"><span>${esc(name)}</span></span>`;
+function overflowLabel(name) {
+  return `<span class="overflow-label"><span>${esc(name)}</span></span>`;
 }
 function icons(root = document) { $$('[data-icon]', root).forEach(el => { const key = el.dataset.icon + (el.closest('.rail-button.selected') ? '_bold' : ''); el.innerHTML = window.FLEET_ICONS[key] || window.FLEET_ICONS[el.dataset.icon] || ''; el.setAttribute('aria-hidden','true'); }); }
 function setSidebarExpanded(expanded) {
@@ -1218,6 +1222,7 @@ function modalActions(html) { return `<div class="modal-actions"><button class="
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
 function showView(view, focus=false) {
   const previousTask = view === appState.view ? $('.summary-task') : null;
+  if (view !== appState.view) appState.approvalReceipt = null;
   if (view!==appState.view && $('#modal').open) closePreviewDialog();
   clearTimeout(authorizeTimer);
   clearTimeout(terminalTimer);
@@ -1278,10 +1283,10 @@ function summarySection(title, body, tone = '', count = '') {
   return `<section class="summary-section" aria-label="${esc(title)}"><h3 class="summary-label ${tone}">${esc(title)}${count ? `<span class="section-count">${count}</span>` : ''}</h3>${body}</section>`;
 }
 function summaryButton(action, glyph, label, tail = icon('caret-right')) {
-  return `<button class="summary-row" data-action="${action}" title="${esc(label)}">${icon(glyph)}${summaryNameLabel(label)}${tail}</button>`;
+  return `<button class="summary-row" data-action="${action}" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${tail}</button>`;
 }
 function summaryFact(glyph, label, body) {
-  return `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${summaryNameLabel(label)}${icon('caret-down')}</summary><div class="summary-detail">${body}</div></details>`;
+  return `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary><div class="summary-detail">${body}</div></details>`;
 }
 function activitySummary() {
   const changes = summaryButton('activity-changes', 'git-diff', 'web · 4 files changed', '<span class="diff-stat">+248 <b>−3</b></span>' + icon('caret-right'))
@@ -1291,7 +1296,7 @@ function activitySummary() {
     ['terminal-window', 'Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']
   ];
   const processes = workers.map(([glyph, label, state, detail]) =>
-    `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${summaryNameLabel(label)}<small class="row-state" data-activity="${state}">${state}</small></summary>
+    `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${state}">${state}</small></summary>
       <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
   return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
     ${summarySection('Changes', changes)}
@@ -1332,7 +1337,7 @@ const exampleDomainPages = [
 ];
 const exampleDomainScreenshot = './ux-assets/iana-reserved-domains.png';
 function webSourceRows(pages) {
-  return pages.map(page => `<li><a class="summary-row" title="${esc(page.title)}" href="${esc(page.url)}" target="_blank" rel="noopener noreferrer">${icon('globe')}${summaryNameLabel(page.title)}${icon('arrow-up-right')}</a></li>`).join('');
+  return pages.map(page => `<li><a class="summary-row" title="${esc(page.title)}" href="${esc(page.url)}" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel(page.title)}${icon('arrow-up-right')}</a></li>`).join('');
 }
 function webStep(glyph, label, target, detail) {
   return `<li><details class="trace web-step">
@@ -1395,7 +1400,7 @@ function conversation(view) {
   if(view==='failure') return retryConversation();
   if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div><details class="work-group"><summary>${icon('check-circle')}<span>Worked for 8s · 2 checks</span>${icon('caret-down')}</summary><div class="work-content"><div class="tool-row">${icon('git-pull-request')}Checked pull request #58<span class="result">Open</span></div><div class="tool-row">${icon('terminal-window')}Checked latest workflow<span class="result">Passed</span></div></div></details><p>${scheduleFor().state==='active'?`Next check at <strong>${esc(scheduleFor().wake)} UTC</strong>. I’ll only notify you when something needs your attention.`:scheduleFor().state==='paused'?'The schedule is paused. Resume it when you want me to check again.':'The scheduled wake-up was cancelled.'}</p><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong><br>Notification will be sent after the merge and build checks.</span></div>${actions()}</article>${localMessages(view)}`;
   if(view!=='conversation') return localMessages(view);
-  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Update the runner image using the release checklist. Run the scans and open a pull request.','You · 11:42','release-notes.md')}<article class="assistant-turn">${assistantMeta('conversation','11:44')}<p>The runner update is ready. The image builds for both architectures, and both security scans passed.</p>${workGroup()}<p>${appState.approved ? 'I opened the pull request with the changes and scan results.' : appState.accessDenied ? 'GitHub access was denied. The update and scan results are here in the chat.' : 'I need GitHub access to open a pull request with the changes and scan results.'}</p>${appState.approved ? `<button class="artifact" data-action="output">${icon('git-pull-request')}<span><strong>Update runner image</strong><small>platform-images · Pull request #58 · 3 files changed</small></span>${icon('arrow-up-right')}</button><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong> — Review link delivered.</span><time>11:44</time></div>` : ''}${actions()}</article>${appState.approved?`<div class="event-line" role="status">${icon('check-circle')}<span><strong>You approved GitHub access.</strong></span></div>`:''}${localMessages(view)}`;
+  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Update the runner image using the release checklist. Run the scans and open a pull request.','You · 11:42','release-notes.md')}<article class="assistant-turn">${assistantMeta('conversation','11:44')}<p>The runner update is ready. The image builds for both architectures, and both security scans passed.</p>${workGroup()}<p>${appState.publication ? 'I opened the pull request with the changes and scan results.' : appState.approved ? 'GitHub access was approved.' : appState.accessDenied ? 'GitHub access was denied. The update and scan results are here in the chat.' : 'I need GitHub access to open a pull request with the changes and scan results.'}</p>${appState.publication ? `<a class="artifact" href="${appState.publication}" target="_blank" rel="noopener noreferrer">${icon('git-pull-request')}<span><strong>Update runner image</strong><small>platform-images · Pull request #58 · 3 files changed</small></span>${icon('arrow-up-right')}</a><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong> — Review link delivered.</span><time>11:44</time></div>` : ''}${actions()}</article>${appState.approved?`<div class="event-line" role="status">${icon('check-circle')}<span><strong>You approved GitHub access.</strong></span></div>`:''}${localMessages(view)}`;
 }
 function replyProgress(label) {
   return `<output class="reply-progress" aria-label="${esc(label)}"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="sr-only">${esc(label)}</span></output>`;
@@ -1411,22 +1416,23 @@ function previewReplyBody(reply) {
   if(!reply.text)return replyProgress('Working');
   return `<p class="preview-reply-text">${esc(reply.text)}</p>${reply.status==='settled'?actions():''}`;
 }
-function releaseSources() {
+const releasePullRequest = 'https://github.com/agentsfleet/platform-images/pull/58';
+function repositorySources() {
   const repository = 'agentsfleet/platform-images';
   return summarySection('Sources', `<details><summary class="summary-row">${icon('git-branch')}
-    <strong class="summary-action-label" title="${repository}"><span>${repository}</span></strong>${icon('caret-down')}</summary>
-    <div class="summary-detail"><p>Policy: Edit existing PRs</p><a href="https://github.com/agentsfleet/platform-images" target="_blank" rel="noopener noreferrer">${repository}</a></div></details>`);
+    <strong class="overflow-label" title="${repository}"><span>${repository}</span></strong>${icon('caret-down')}</summary>
+    <div class="summary-detail"><p>Set up to update existing pull requests.</p><a href="https://github.com/agentsfleet/platform-images" aria-label="Open ${repository} on GitHub" target="_blank" rel="noopener noreferrer">Open on GitHub</a></div></details>`);
 }
 function summaryTask(view) {
   const scheduled = view === 'scheduled';
-  const title = scheduled ? 'Watch PR #58' : 'Publish the runner update';
+  const title = scheduled ? 'Watch PR #58' : 'Verify the runner image and publish its build and scan results';
   const state = appState.taskStates[view];
-  const status = {waiting: 'Waiting', blocked: 'Blocked', paused: 'Paused', ready: 'Queued', cancelled: 'Canceled'}[state];
-  const glyph = {waiting: 'clock', blocked: 'warning-circle', paused: 'pause', ready: 'clock', cancelled: 'x'}[state];
+  const status = {waiting: 'Waiting', blocked: 'Blocked', paused: 'Paused', ready: 'Queued', done: 'Done', cancelled: 'Canceled'}[state];
+  const glyph = {waiting: 'clock', blocked: 'warning-circle', paused: 'pause', ready: 'clock', done: 'check-circle', cancelled: 'x'}[state];
   const goal = scheduled ? 'After the merge, check the image build and report in Slack.'
     : 'Build and scan the updated runner image, then publish the results in a pull request.';
   const readOnly = appState.lifecycle[view] === 'archived';
-  const editable = !readOnly && state !== 'cancelled';
+  const editable = !readOnly && state !== 'cancelled' && state !== 'done';
   const needsAccess = state === 'blocked';
   const next = readOnly ? '' : needsAccess ? (appState.accessDenied ? 'GitHub access was denied. The pull request is still pending.' : 'Approve GitHub access to open the pull request.')
     : state === 'waiting' || state === 'ready' ? goal : '';
@@ -1435,11 +1441,11 @@ function summaryTask(view) {
     ? 'Is the build result for merged PR #58 posted in #releases?'
     : 'A pull request contains the runner update and passing build and scan results.');
   return `<section class="summary-section" aria-labelledby="task-section-label">
-    <h3 id="task-section-label" class="summary-label">Tasks</h3>
+    <h3 id="task-section-label" class="summary-label">Background Tasks</h3>
     <details class="summary-task">
       <summary class="summary-row" title="${esc(title)}" aria-labelledby="task-title task-status">
         ${icon(glyph)}
-        <span id="task-title" class="summary-action-label"><span>${esc(title)}</span></span>
+        <span id="task-title" class="overflow-label"><span>${esc(title)}</span></span>
         <small id="task-status" class="row-state${needsAccess || state === 'waiting' || state === 'paused' ? ' attention' : ''}">${status}</small>
         ${icon('caret-down')}
       </summary>
@@ -1457,11 +1463,12 @@ function summaryTask(view) {
               <div id="completion-read">
                 <p id="completion-value">${esc(statement)}</p>
                 ${scheduled ? '<dl class="task-facts"><div><dt>Yes</dt><dd>The channel contains the post-merge build result.</dd></div><div><dt>No</dt><dd>The PR is still open or the result has yet to be posted.</dd></div></dl>' : ''}
-                ${editable ? '<button class="text-button" data-action="edit-statements">Edit statements</button>' : ''}
+                ${editable ? '<button class="text-button" data-action="edit-statements">Edit completion checks</button>' : ''}
               </div>
-              <form id="completion-form" aria-label="Edit completion statements" hidden>
-                <label class="field">Statement 1<textarea id="completion-text" rows="2" required>${esc(statement)}</textarea></label>
-                <div class="summary-actions"><button class="primary" type="submit">Save statements</button><button class="text-button" type="button" data-action="cancel-statements">Cancel</button></div>
+              <form id="completion-form" aria-label="Edit completion checks" hidden>
+                <p>The fleet marks this task complete when every check passes.</p>
+                <label class="field">Check 1<textarea id="completion-text" rows="2" required>${esc(statement)}</textarea></label>
+                <div class="summary-actions"><button class="primary" type="submit">Save checks</button><button class="text-button" type="button" data-action="cancel-statements">Discard edits</button></div>
               </form>
             </div>
             ${scheduled ? '<dl class="task-facts"><div><dt>Attempts used</dt><dd>2 of 12</dd></div><div><dt>Recovery point</dt><dd>None saved</dd></div></dl>' : ''}
@@ -1469,7 +1476,7 @@ function summaryTask(view) {
         </div>
         ${editable ? `<div id="task-controls" class="summary-actions" role="group" aria-label="Work controls" ${appState.taskDetailsUnavailable ? 'hidden' : ''}>
           <button class="text-button" data-task-state="${resume ? 'ready' : 'paused'}">${resume ? 'Resume' : 'Pause'}</button>
-          <button class="text-button" data-task-state="cancelled">Cancel work</button>
+          <button class="text-button" data-task-state="cancelled">Cancel</button>
         </div>` : ''}
       </div>
     </details>
@@ -1486,17 +1493,21 @@ function editCompletion(editing) {
   }
 }
 function accessRequest() {
-  const request = `<details><summary class="summary-row" title="Request access to GitHub">${icon('shield-check')}${summaryNameLabel('Request access to GitHub')}<small class="row-state attention">Pending</small>${icon('caret-down')}</summary>
+  const receipt = appState.approvalReceipt;
+  if (!receipt && (appState.approved || appState.accessDenied)) return '';
+  const request = `<details ${receipt ? 'open' : ''}><summary class="summary-row" title="Request access to GitHub">${icon('shield-check')}${overflowLabel('Request access to GitHub')}<small class="row-state${receipt ? '' : ' attention'}">${receipt ? receipt.status : 'Pending'}</small>${icon('caret-down')}</summary>
     <div class="summary-detail"><dl class="access-details">
       <div><dt>Access</dt><dd>GitHub</dd></div>
       <div><dt>Repositories</dt><dd>agentsfleet/platform-images</dd></div>
       <div><dt>Permissions</dt><dd>Read and write</dd></div>
-    </dl><div class="approval-actions"><button class="primary" data-action="approve">Approve</button><button class="secondary" data-action="deny">Deny</button></div></div></details>`;
-  return summarySection('Needs your approval', request, 'attention', '1');
+    </dl>${receipt
+      ? `<output>Request ${receipt.status.toLowerCase()}.</output><p>Decided <time datetime="${receipt.at.toISOString()}">${esc(receipt.at.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}))}</time> by you.</p><button class="text-button" data-action="check-requests">Check remaining requests</button>`
+      : '<div class="approval-actions"><button class="primary" data-action="approve">Approve</button><button class="secondary" data-action="deny">Deny</button></div>'}</div></details>`;
+  return receipt ? summarySection('Approval decision', request) : summarySection('Needs your approval', request, 'attention', '1');
 }
 function fleetList(title, resources, empty) {
   const items = resources.map(([key, glyph, label, detail, action, actionGlyph, status]) => {
-    const content = `<details><summary class="summary-row" title="${esc(label)}">${summaryNameLabel(label)}${status ? `<small class="row-state">${esc(status)}</small>` : ''}${icon('caret-right')}</summary>
+    const content = `<details><summary class="summary-row" title="${esc(label)}">${overflowLabel(label)}${status ? `<small class="row-state">${esc(status)}</small>` : ''}${icon('caret-right')}</summary>
       <div class="summary-detail">${esc(detail)}</div></details>`;
     return `<div class="summary-resource">${icon(glyph)}${content}
       <button class="icon-button" data-resource="${esc(key)}" aria-label="${esc(action)}" title="${esc(action)}">${icon(actionGlyph)}</button></div>`;
@@ -1596,9 +1607,9 @@ function fleetLists(view) {
     + pinnedMemories(view)
     + `<section class="summary-section" aria-label="Network">
       <h3 class="summary-label">Network</h3>
-      <div class="summary-row network-option">${icon('globe')}<label class="summary-action-label" for="network-public"><span>Public internet</span></label>
+      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Public internet</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
-      <div class="summary-row network-option">${icon('package')}<label class="summary-action-label" for="network-packages"><span>Packages</span></label>
+      <div class="summary-row network-option">${icon('package')}<label class="overflow-label" for="network-packages"><span>Packages</span></label>
         <button class="icon-button" data-action="package-help" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
         <input id="network-packages" type="checkbox" role="switch" data-network="packages" ${network.packages ? 'checked' : ''} ${network.public ? 'disabled' : ''}></div>
     </section>`;
@@ -1610,48 +1621,27 @@ function summary(view) {
       <section class="summary-section" aria-label="Sources"><h3 class="summary-label">Sources</h3><ul class="web-sources">${links}</ul></section>
       ${fleetLists(view)}</aside>`;
   }
-  if(view==='chief'||view==='bob'){
-    const recipient = view === 'chief' ? 'bob' : 'chief';
-    const related = `<button class="summary-row" data-view="${recipient}">${icon('stack')}${summaryNameLabel(fleetNames[recipient])}${icon('arrow-up-right')}</button>`;
-    return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
-      ${summarySection('Outcome', summaryFact('check-circle','Receipt confirmed','<p>Bob acknowledged the morning handoff.</p>'))}
-      ${summarySection('Related conversation', related)}${fleetLists(view)}</aside>`;
-  }
   if(view==='activity') return activitySummary();
-  const release = view === 'conversation';
-  const watching = view === 'scheduled';
-  let decision;
-  if (watching) decision = summaryTask(view);
-  else if (release && !appState.approved && !appState.accessDenied) decision = accessRequest();
-  else if (view === 'failure') {
-    const recovered = appState.retried;
-    decision = summarySection(recovered ? 'Recovered' : 'Needs attention', summaryFact(
-      recovered ? 'check-circle' : 'warning-circle', recovered ? 'Health check passed' : 'Deploy connection expired',
-      recovered ? '<p>Recovery recorded in the conversation.</p>' : '<p>Reconnect in the conversation to continue.</p>'),
-    recovered ? '' : 'attention');
-  } else {
-    const denied = release && appState.accessDenied;
-    const approved = release && appState.approved && !appState.removed[view]?.has('github');
-    const label = denied ? 'Access denied' : approved ? 'Access approved' : 'Active';
-    decision = summarySection('Status', `<div class="summary-row">${icon(denied ? 'lock-key' : 'check-circle')}<span class="${denied ? 'attention' : ''}">${label}</span></div>`);
-  }
   const work = [];
-  if (release) {
-    if (!appState.approved) work.push(summaryTask(view));
+  if (view === 'conversation') {
+    work.push(accessRequest(), summaryTask(view));
     work.push(summarySection('Changes', summaryButton('changes', 'git-diff', '3 files changed',
       '<span class="diff-stat">At least +1 <b>−1</b></span>' + icon('caret-right'))));
-    work.push(summarySection('Output', appState.approved
-      ? summaryButton('output','git-pull-request','Pull request #58 · Changes published',icon('arrow-up-right'))
-      : '<p>No pull request yet.</p>'));
-    work.push(releaseSources());
+    if (appState.publication) work.push(summarySection('Output', `<a class="summary-row" href="${appState.publication}" target="_blank" rel="noopener noreferrer">
+      ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`));
+    work.push(repositorySources());
+  } else if (view === 'scheduled') {
+    work.push(summaryTask(view), repositorySources());
+  } else if (view === 'failure') {
+    const recovered = appState.retried;
+    work.push(summarySection(recovered ? 'Recovered' : 'Needs attention', summaryFact(
+      recovered ? 'check-circle' : 'warning-circle', recovered ? 'Health check passed' : 'Deploy connection expired',
+      recovered ? '<p>Recovery recorded in the conversation.</p>' : '<p>Reconnect in the conversation to continue.</p>'),
+    recovered ? '' : 'attention'));
+  } else {
+    work.push(summarySection('Sources','<p>No sources configured.</p>'));
   }
-  const schedule = scheduleFor(view);
-  if (watching || ['active','paused'].includes(schedule.state)) {
-    const wake = schedule.state === 'active' ? `${schedule.wake} UTC` : schedule.state === 'paused' ? 'Paused' : 'Canceled';
-    work.push(summarySection('Next wake-up', summaryButton('schedule','clock',wake)));
-    if (watching) work.push(summarySection('Watching',summaryButton('output','git-pull-request','Pull request #58 · Checks passed')));
-  }
-  return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>${decision}${work.join('')}${fleetLists(view)}</aside>`;
+  return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>${work.join('')}${fleetLists(view)}</aside>`;
 }
 // Stop shows beside Send only while a turn of this conversation runs or waits.
 function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLast(message=>message.reply?.status==='running')?.reply;}
@@ -1918,8 +1908,25 @@ document.addEventListener('click', e=>{
       $('#modal').close();
       showView(appState.view);
       break;
-    case 'approve':appState.approved=true;showView('conversation');break;
-    case 'deny':appState.accessDenied=true;showView('conversation');break;
+    case 'approve':
+    case 'deny': {
+      const granted = action === 'approve';
+      appState.approved = granted;
+      appState.accessDenied = !granted;
+      appState.approvalReceipt = {status: granted ? 'Approved' : 'Denied', at: new Date()};
+      // In this fixture the next recorded reply contains a published PR. A paused or canceled task has no such result.
+      if (granted && ['blocked','ready'].includes(appState.taskStates.conversation)) {
+        appState.publication = releasePullRequest;
+        appState.taskStates.conversation = 'done';
+      }
+      showView('conversation');
+      $('[data-action="check-requests"]').focus({preventScroll:true});
+      break;
+    }
+    case 'check-requests':
+      appState.approvalReceipt = null;
+      showView('conversation', true);
+      break;
     case 'edit-statements':editCompletion(true);break;
     case 'cancel-statements':editCompletion(false);break;
     case 'reload-task-details':
@@ -1939,7 +1946,6 @@ launch-checklist.md</pre></div>${previewNote('Illustrative changes for the activ
     case 'activity-output':dialog('Launch preview','<p>The updated launch page is ready to review.</p>'+previewNote('This output is illustrative and has no external URL.'));break;
     case 'open-browser-screenshot':dialog(exampleDomainPages[1].title,`<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page">`);break;
     case 'changes':dialog('3 files changed',`<p>platform-images · Runner update</p><div class="tool-output"><header>Dockerfile</header><pre><span class="diff-remove">− FROM rust:1.97</span>\n<span class="diff-add">+ FROM rust:1.98</span></pre></div><p class="preview-note">Also changed: release.yml and README.md. Illustrative diff.</p>`);break;
-    case 'output':dialog('Update runner image',`<p>Pull request #58 · platform-images</p><p>3 files changed. Build and security scans passed.</p>${previewNote('This is an illustrative pull request; it has no external destination.')}`);break;
     case 'reconnect':retryHealthCheck();break;
     case 'reconnect-live-updates':reconnectLiveUpdates(b);break;
     case 'schedule':scheduleDialog();break;
@@ -2041,16 +2047,16 @@ function handleFleetMenuKey(event) {
     : (current + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
   items[next]?.focus();
 }
+function panOverflowLabel(event) {
+  if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  const label = event.target.closest('a,button,summary')?.querySelector('.overflow-label');
+  if (!label || label.scrollWidth <= label.clientWidth || getComputedStyle(label).overflowX !== 'auto') return false;
+  label.scrollLeft += (event.key === 'ArrowLeft' ? -1 : 1) * label.clientWidth;
+  event.preventDefault();
+  return true;
+}
 document.addEventListener('keydown',e=>{
-  const sidebar = e.target.closest('.summary');
-  if (sidebar && ['ArrowLeft','ArrowRight'].includes(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-    const label = sidebar.querySelector(':focus .summary-action-label');
-    if (label && label.scrollWidth > label.clientWidth && getComputedStyle(label).overflowX === 'auto') {
-      label.scrollLeft += (e.key === 'ArrowLeft' ? -1 : 1) * label.clientWidth;
-      e.preventDefault();
-      return;
-    }
-  }
+  if (panOverflowLabel(e)) return;
 
   if(e.isComposing)return;
   handleFleetMenuKey(e);
@@ -2106,7 +2112,7 @@ function showActionNotice(message,view,deleted){
 function syncFleetList(){
   const active=eligibleFleets();
   const current=view=>appState.view===view?'aria-current="page"':'';
-  const row=(view,label)=>`<button class="fleet-row" data-view="${esc(view)}" ${current(view)}><span>${esc(label)}</span></button>`;
+  const row=(view,label)=>`<button class="fleet-row" data-view="${esc(view)}" title="${esc(label)}" ${current(view)}>${overflowLabel(label)}</button>`;
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join('');
   const archived=workspaceFleets.filter(fleet=>appState.lifecycle[fleet.view]==='archived');
   $('#archived-fleets').innerHTML=archived.length?'<p class="eyebrow">Archived</p>'+archived.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join(''):'';

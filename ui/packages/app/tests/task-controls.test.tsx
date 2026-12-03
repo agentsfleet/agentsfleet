@@ -17,7 +17,7 @@ it("serializes pause and resumes only after confirmed refresh", async () => {
   const view = render(<DurableTaskControls {...p} />);
   fireEvent.click(screen.getByRole("button", {name: "Pause"}));
   expect(screen.getByRole("status").textContent).toContain("Pause");
-  fireEvent.click(screen.getByRole("button", {name: "Cancel work"}));
+  fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
   view.rerender(<DurableTaskControls {...p} detail={{...p.detail}} />);
   expect(change).toHaveBeenCalledTimes(1);
   await act(async () => finish({kind: "confirmed", value: p.detail}));
@@ -33,7 +33,8 @@ it.each(["access", "changed", "limited", "invalid", "unconfirmed"] as const)("re
   change.mockResolvedValueOnce({kind: "failed", reason});
   const p = props();
   const view = render(<DurableTaskControls {...p} />);
-  fireEvent.click(screen.getByRole("button", {name: "Cancel work"}));
+  fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+  expect(change.mock.calls[0]?.[3]).toBe("cancelled");
   await act(async () => {});
   expect(screen.getByRole("status").textContent).toBeTruthy();
   expect(screen.getByRole("button", {name: "Pause"})).toHaveProperty("disabled", true);

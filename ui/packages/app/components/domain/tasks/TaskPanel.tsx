@@ -15,8 +15,8 @@ import { FleetDurableTaskProvider, useFleetDurableTaskView } from "./FleetTaskPr
 import { WorkApprovals, WorkChanges, WorkOutputs, WorkSources } from "../conversation/summary/WorkContextSections";
 import { RunResources } from "../conversation/summary/RunResources";
 import { recordedRunResources } from "../conversation/summary/recorded-run-resources";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
-import { panSummaryLabel } from "../shared/summary/summary-row";
 import { WorkSection } from "../shared/summary/WorkSection";
 
 type RowsProps = {workspaceId: string; fleetId: string; tasks: readonly DurableTaskSummary[]; details: DurableTaskDetails; retry: () => void; retryDetails: () => void};
@@ -60,7 +60,7 @@ function CurrentWork() {
     {!view.readOnly && (!read || !accessLost(read.resource)) ? <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {read ? <WorkReadStatus resource={read.resource} retry={read.retry} /> : <WorkLoading />}
     {read && page ? <>
-    {tasks.length ? <WorkSection title="Tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
+    {tasks.length ? <WorkSection title="Background Tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
       details={read.details} retry={read.retry} retryDetails={read.retryDetails} /></WorkSection> : null}
     <WorkChanges turns={turns} repositories={view.changeRepositories} />
     <WorkOutputs previews={resources.previews} details={read.details} expectedDetails={read.references.length} hideEmpty={turns.length > 0} />
@@ -92,9 +92,9 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const status = TASK_STATUS[task.status];
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
       return <AccordionItem key={task.id} value={task.id} className="border-0">
-        <AccordionTrigger onKeyDown={panSummaryLabel} className="min-h-9 min-w-0 items-center gap-sm rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0">
+        <AccordionTrigger onKeyDown={panOverflowLabel} className="min-h-9 min-w-0 items-center gap-sm rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0">
           <span className={cn("shrink-0", status.color)}><status.Icon size={16} aria-hidden="true" /></span>
-          <span className="summary-action-label min-w-0 flex-1 font-medium" title={task.title}><span>{task.title}</span></span>
+          <OverflowLabel className="min-w-0 flex-1 font-medium" title={task.title}>{task.title}</OverflowLabel>
           <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", status.color)}>{status.label}</span>
         </AccordionTrigger>
         <AccordionContent className="pb-lg pt-sm"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}

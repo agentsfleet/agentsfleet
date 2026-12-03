@@ -9,6 +9,7 @@ import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import type { RecentCollection } from "@/lib/api/recent-collection";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { FleetLifecycleDialog } from "./FleetLifecycleDialog";
 
 // Reuse a recent list during rapid switches and reconcile server-side changes on later navigation.
@@ -56,8 +57,8 @@ function FleetRow({fleet, workspace, pathname, onNavigate, deleting, onDelete}: 
 }) {
   return <div className="group flex min-w-0 items-center">
     <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg" onClick={onNavigate}>
-      <Link href={`/w/${workspace}/fleets/${fleet.id}`} prefetch={false} title={`${fleet.name} · ${fleet.status}`}>
-        <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{fleet.name}</span>
+      <Link href={`/w/${workspace}/fleets/${fleet.id}`} prefetch={false} onKeyDown={panOverflowLabel} title={`${fleet.name} · ${fleet.status}`}>
+        <OverflowLabel className="flex-1 font-semibold text-foreground">{fleet.name}</OverflowLabel>
         {fleet.status === AGENTSFLEET_STATUS.ARCHIVED ? <span className="shrink-0 text-eyebrow text-text-dim">Archived</span> : null}
       </Link>
     </NavItem>

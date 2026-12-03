@@ -28,7 +28,7 @@ test("configuration rows keep long text and controls reachable with reduced moti
 
   const memory = page.getByRole("region", {name: "Remembers"});
   const trigger = memory.locator("summary");
-  const label = trigger.locator(".summary-action-label");
+  const label = trigger.locator(".overflow-label");
   const full = memory.locator("details > div").getByText(content, {exact: true});
   const remove = memory.getByRole("button", {name: "Remove pinned memory: check-report"});
   await expect(label.locator("span")).toHaveCSS("white-space", "nowrap");

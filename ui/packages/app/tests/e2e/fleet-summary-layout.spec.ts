@@ -3,6 +3,24 @@ import { expect } from "@playwright/test";
 import { DURABLE_TASK_IDS, detail, summary } from "@/tests/helpers/task-reads";
 import { test } from "./fixtures/chat-probe";
 
+test("Merge watch uses the same Summary sections in the dashboard and the design reference", async ({page, chatProbe}) => {
+  const reference = await page.context().newPage();
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=wake-up"),
+    reference.goto(new URL("../../../../../docs/ux.html#scheduled", import.meta.url).href),
+  ]);
+  const app = page.getByRole("complementary", {name: "Summary", exact: true});
+  const design = reference.getByRole("complementary", {name: "Fleet summary"});
+  for (const panel of [app, design]) {
+    const headings = panel.locator(":scope > h2, section:is([aria-label],[aria-labelledby]) > :is(h2,h3)");
+    await expect(headings).toHaveText(["Summary", "Background Tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+    await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
+    await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
+    await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
+  }
+  await reference.close();
+});
+
 test("Send stays in the conversation with a tall draft while reconnecting", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 1280, height: 360});
   await page.goto(`${chatProbe}?visual=1&state=activity&reconnecting=1`);
@@ -39,7 +57,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     await page.setViewportSize(window);
     await expect(page.getByRole("region", {name: "Pull requests"}).getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
     const panel = page.getByRole("region", {name: "Current work"});
-    await expect(panel.getByRole("heading", {name: "Tasks", exact: true})).toBeVisible();
+    await expect(panel.getByRole("heading", {name: "Background Tasks", exact: true})).toBeVisible();
     for (const section of ["Pull requests", "Sources"]) await expect(panel.getByRole("heading", {name: section, exact: true})).toBeAttached();
     await expect(panel.getByRole("heading", {name: "Output", exact: true})).toHaveCount(0);
     await expect(panel.getByRole("heading", {name: "Changes", exact: true})).toHaveCount(0);
@@ -68,7 +86,7 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
   const page = panel.page();
   const repair = panel.getByRole("button", {name: /PR #123 repair/});
   await expect(repair).toHaveAttribute("aria-expanded", "false");
-  const title = repair.locator(".summary-action-label > span");
+  const title = repair.locator(".overflow-label > span");
   await expect(title).toHaveCSS("white-space", "nowrap");
   await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
   expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
@@ -112,8 +130,8 @@ async function expectSourceHierarchy(panel: Locator) {
   expect(metrics.icon).toBe(16);
   expect(metrics.gap).toBeGreaterThanOrEqual(4); expect(metrics.gap).toBeLessThanOrEqual(8);
   if (!(await sources.locator("details").evaluate(node => node.hasAttribute("open")))) await disclosure.click();
-  await expect(sources.getByRole("link", {name: "linkwarden/linkwarden", exact: true})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden");
-  await expect(sources.getByText("Policy: Edit existing PRs", {exact: true})).toBeVisible();
+  await expect(sources.getByRole("link", {name: "Open linkwarden/linkwarden on GitHub", exact: true})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden");
+  await expect(sources.getByText("Set up to update existing pull requests.", {exact: true})).toBeVisible();
   await disclosure.click();
 }
 

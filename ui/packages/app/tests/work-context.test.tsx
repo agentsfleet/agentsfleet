@@ -1,7 +1,7 @@
 import type { DurableTaskActivity } from "@/lib/task-activity";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { panSummaryLabel } from "@/components/domain/shared/summary/summary-row";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { FleetWorkSidebar } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { workActivity } from "@/components/domain/conversation/summary/WorkActivity";
 import { DurableTaskNextStep } from "@/components/domain/tasks/TaskNextStep";
@@ -28,8 +28,8 @@ it("mounts one desktop sidebar, and no work surface when no child exists", () =>
 
 it("pans only an overflowing, manually scrollable summary label with unmodified arrow keys", () => {
   render(<FleetWorkSidebar>
-    <button onKeyDown={panSummaryLabel} aria-label="Open repository"><span className="summary-action-label"><span>Repository name</span></span></button>
-    <button onKeyDown={panSummaryLabel}>Review</button>
+    <button onKeyDown={panOverflowLabel} aria-label="Open repository"><OverflowLabel>Repository name</OverflowLabel></button>
+    <button onKeyDown={panOverflowLabel}>Review</button>
   </FleetWorkSidebar>);
   const row = screen.getByRole("button", {name: "Open repository"});
   const label = screen.getByText("Repository name").parentElement as HTMLElement;

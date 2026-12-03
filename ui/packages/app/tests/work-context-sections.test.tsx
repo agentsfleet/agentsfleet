@@ -21,20 +21,25 @@ it("labels sources as saved policy without claiming fresh connected permissions"
   const view = render(<WorkSources />);
   expect(screen.getByText("No sources configured.")).toBeTruthy();
   view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"]})} />);
-  fireEvent.click(screen.getByRole("region", {name: "Sources"}).querySelector("summary")!);
-  expect(screen.getByRole("link", {name: "a/b"}).getAttribute("href")).toBe("https://github.com/a/b");
-  expect(screen.getByText("Policy: Not specified")).toBeTruthy();
+  const disclosure = screen.getByRole("region", {name: "Sources"}).querySelector("summary")!;
+  expect(disclosure.closest("details")?.open).toBe(false);
+  fireEvent.click(disclosure);
+  const link = screen.getByRole("link", {name: "Open a/b on GitHub"});
+  expect(link.textContent).toBe("Open on GitHub");
+  expect(link.getAttribute("href")).toBe("https://github.com/a/b");
+  expect(screen.getAllByText("a/b")).toHaveLength(1);
+  expect(screen.getByText("Repository permissions are unspecified.")).toBeTruthy();
   const policies = [
-    ["read", "existing_pr", "Read only"],
-    ["write", null, "Write access"],
-    ["write", "existing_pr", "Edit existing PRs"],
-    ["write", "event_draft", "Open draft PRs"],
-    [null, "existing_pr", "Existing PRs"],
-    [null, "event_draft", "Draft PRs"],
+    ["read", "existing_pr", "Set up for read-only access."],
+    ["write", null, "Set up for write access."],
+    ["write", "existing_pr", "Set up to update existing pull requests."],
+    ["write", "event_draft", "Set up to open draft pull requests from events."],
+    [null, "existing_pr", "Changes target existing pull requests."],
+    [null, "event_draft", "Events target draft pull requests."],
   ] as const;
   for (const [access, publication, label] of policies) {
-    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access: access, publication: publication})} />);
-    expect(screen.getByText(`Policy: ${label}`)).toBeTruthy();
+    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access, publication})} />);
+    expect(screen.getByText(label)).toBeTruthy();
   }
 });
 

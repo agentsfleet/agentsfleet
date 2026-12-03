@@ -99,8 +99,8 @@ test("repository Sources keeps each label on one line and opens with the keyboar
   const repository = "agentsfleet/platform-images";
   await expectRepositoryColumns(sources, reference.getByRole("complementary", {name: "Fleet summary"}), row, designRow);
   for (const region of [sources, design]) {
-    await expect(region.locator("summary .summary-action-label")).toHaveText(repository);
-    await expect(region.getByText("Policy: Edit existing PRs", {exact: true})).toBeHidden();
+    await expect(region.locator("summary .overflow-label")).toHaveText(repository);
+    await expect(region.getByText("Set up to update existing pull requests.", {exact: true})).toBeHidden();
   }
 
   for (const theme of ["dark", "light"]) {
@@ -130,20 +130,20 @@ test("repository Sources keeps each label on one line and opens with the keyboar
 
 async function expectSourceKeyboardDisclosure(region: Locator, repository: string) {
   const disclosure = region.locator("summary");
-  const link = region.getByRole("link", {name: repository, exact: true});
+  const link = region.getByRole("link", {name: `Open ${repository} on GitHub`, exact: true});
   await expect(link).toBeHidden();
   await disclosure.focus();
   await region.page().keyboard.press("Enter");
   await expect(disclosure).toBeFocused();
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", `https://github.com/${repository}`);
-  await expect(region.getByText("Policy: Edit existing PRs", {exact: true})).toBeVisible();
+  await expect(region.getByText("Set up to update existing pull requests.", {exact: true})).toBeVisible();
   await region.page().keyboard.press("Space");
   await expect(link).toBeHidden();
 }
 
 async function expectCompactSourceLabel(row: Locator) {
-  const viewport = row.locator(".summary-action-label");
+  const viewport = row.locator(".overflow-label");
   const title = viewport.locator("> span");
   await expect(viewport).toHaveCSS("overflow-x", "clip");
   await expect(title).toHaveCSS("white-space", "nowrap");
@@ -204,7 +204,7 @@ test("long repository names reveal their ending without moving icons or counts",
   await page.emulateMedia({reducedMotion: "no-preference"});
   await page.goto(chatProbe + "?visual=1&state=activity&repositoryLabel=" + encodeURIComponent(repository));
   const row = page.getByRole("button", {name: new RegExp(repository)});
-  const viewport = row.locator(".summary-action-label");
+  const viewport = row.locator(".overflow-label");
   const label = viewport.locator("span");
   const bounds = () => row.evaluate(node => ({
     icon: node.querySelector("svg")!.getBoundingClientRect().x,

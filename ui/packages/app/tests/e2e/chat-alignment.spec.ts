@@ -31,7 +31,7 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(page.getByRole("menuitem", {name: "Edit setup", exact: true})).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.screenshot({path: info.outputPath("fleet-conversation.png"), scale: "css", animations: "disabled"});
-  const task = page.getByRole("region", {name: "Tasks"}).getByRole("button", {name: /Validate the Linkwarden repair/});
+  const task = page.getByRole("region", {name: "Background Tasks"}).getByRole("button", {name: /Validate the Linkwarden repair/});
   await expect(task).toBeVisible();
   await expect(task).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("heading", {name: "Completion checks"})).toBeHidden();

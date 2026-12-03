@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { FleetGrant, FleetTrigger } from "@/lib/api/fleet-detail";
 import type { ListResource, Removal } from "./FleetListsProvider";
 import { useState } from "react";
-import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner } from "@agentsfleet/design-system";
+import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
 import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { GRANT_STATUS, GITHUB_GRANT, TRIGGER_KIND, githubScope } from "@/lib/api/fleet-detail";
 import { SCHEDULE_SYNC, type Schedule } from "@/lib/api/schedule-types";
@@ -12,7 +12,8 @@ import { scheduleOwed, scheduleStateText } from "@/lib/api/schedule-status";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { ScheduleSync } from "../schedules/ScheduleSync";
-import { panSummaryLabel, SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
+import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { useFleetLists } from "./FleetListsProvider";
 
 type Row = {key: string; icon: ReactNode; label: string; status?: string; detail?: ReactNode; removal: Removal; removeLabel: string};
@@ -87,8 +88,8 @@ function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) =>
   return <ListItem className={`${SUMMARY_ROW} min-h-9 items-start gap-sm pointer-coarse:min-h-11`}>
     <span className="flex h-9 shrink-0 items-center pointer-coarse:h-11">{row.icon}</span>
     <details className="group/resource min-w-0 flex-1">
-      <summary onKeyDown={panSummaryLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-        <span className="summary-action-label flex-1 font-medium"><span className={row.detail ? "group-open/resource:w-full! group-open/resource:transform-none! group-open/resource:whitespace-normal! group-open/resource:wrap-anywhere" : undefined}>{row.label}</span></span>
+      <summary onKeyDown={panOverflowLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <OverflowLabel className={cn("flex-1 font-medium", row.detail && "group-open/resource:*:w-full! group-open/resource:*:transform-none! group-open/resource:*:whitespace-normal! group-open/resource:*:wrap-anywhere")} title={row.label}>{row.label}</OverflowLabel>
         {row.status ? <span className="max-w-1/2 truncate text-eyebrow text-muted-foreground group-open/resource:whitespace-normal">{row.status}</span> : null}
         <CaretRightIcon aria-hidden="true" className={`${SUMMARY_ICON} group-open/resource:rotate-90`} />
       </summary>
