@@ -36,7 +36,7 @@ pub struct AccessRequest<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[garde(skip)]
     pub evidence: Option<RedirectEvidence>,
-    /// The GitHub scope, `{repositories, access, base?}`; required for
+    /// The GitHub scope, `{repositories, access, base? | bases?}`; required for
     /// `github` and refused for any other name. The daemon reads it through
     /// `af_fleet_runtime::config::RepositoryBinding::parse`.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
@@ -78,8 +78,11 @@ fn valid_target(valid: bool) -> impl Fn(&Option<Cow<'_, str>>, &()) -> garde::Re
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccessOutcome {
-    /// This turn raised a new card and waits.
+    /// This turn raised a new card and waits on a person.
     Raised,
+    /// The workspace's connection approved this request; the run ends waiting
+    /// and resumes at once with the access.
+    Approved,
     /// Another turn raised the pending card.
     Pending,
     /// An approved grant already covers this request.

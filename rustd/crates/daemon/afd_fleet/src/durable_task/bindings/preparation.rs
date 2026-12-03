@@ -1,6 +1,6 @@
 //! One binding item's checks and target reads, before the bind transaction.
 
-use af_fleet_runtime::config::{Access, RepositoryBinding, RepositoryPublication};
+use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskRequestedTarget};
 
 use super::super::{
@@ -37,7 +37,7 @@ pub(super) async fn prepare(
                 .new_work(title, objective, &parsed)?;
             let questions = decision::compile::questions(&parsed)?;
             let binding = approved_binding(tasks, run).await?;
-            let target = self::target(tasks, run, target, binding.as_ref(), objective).await?;
+            let target = self::target(tasks, run, target, binding.as_ref()).await?;
             let goal_digest = af_core::etag::sha256_hex(
                 &serde_json::to_vec(&(objective, &questions))
                     .map_err(af_core::json::Unreadable::from)?,
@@ -87,20 +87,9 @@ async fn target(
     run: DurableTaskRun<'_>,
     target: &DurableTaskRequestedTarget,
     binding: Option<&RepositoryBinding>,
-    objective: &str,
 ) -> Result<serde_json::Value> {
     match target {
-        DurableTaskRequestedTarget::ApiOnly => {
-            // An approved existing-PR write scope reserves its repositories for
-            // tasks that publish to them, so API-only work cannot hold it.
-            if binding.is_some_and(|binding| {
-                binding.publication() == RepositoryPublication::ExistingPr
-                    && binding.access() == Access::Write
-            }) {
-                return Err(DurableTaskRefusal::InvalidTarget.into());
-            }
-            Ok(serde_json::json!({"kind":"api_only"}))
-        }
+        DurableTaskRequestedTarget::ApiOnly => Ok(serde_json::json!({"kind":"api_only"})),
         DurableTaskRequestedTarget::ExistingPr { repository, number } => {
             tasks
                 .dependencies
@@ -114,12 +103,8 @@ async fn target(
                 .github
                 .as_ref()
                 .ok_or(DurableTaskRefusal::InvalidTarget)?;
-            serde_json::to_value(
-                github
-                    .prepare(run, binding, repository, *number, objective)
-                    .await?,
-            )
-            .map_err(|source| af_core::json::Unreadable::from(source).into())
+            serde_json::to_value(github.prepare(run, binding, repository, *number).await?)
+                .map_err(|source| af_core::json::Unreadable::from(source).into())
         }
     }
 }

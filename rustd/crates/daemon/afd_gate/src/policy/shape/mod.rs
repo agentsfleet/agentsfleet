@@ -77,9 +77,11 @@ pub(super) fn wire_binding(approved: &Approved) -> RepositoryBinding<'static> {
             Access::Read => RepositoryAccess::Read,
             Access::Write => RepositoryAccess::Write,
         },
-        // A read binding opens no Pull Request, so it has no base to name. The
-        // wire field is not optional, and empty is how "none" is spelled there.
-        base_branch: Cow::Owned(approved.reach().base().unwrap_or_default().to_owned()),
+        bases: approved
+            .bases()
+            .iter()
+            .map(|(repo, base)| (Cow::Owned(repo.to_string()), Cow::Owned(base.to_string())))
+            .collect(),
     }
 }
 

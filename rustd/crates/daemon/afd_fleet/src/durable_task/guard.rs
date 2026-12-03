@@ -10,7 +10,7 @@ use crate::run::{sql::RUN_STATUS_ACTIVE, standing::fence_holds};
 
 const CONTEXT: &str = "prove durable task run ownership";
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(super) struct RunRow {
     pub run_id: Uuid7,
     pub fleet_id: Uuid7,
@@ -108,6 +108,7 @@ async fn locked_run(
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?

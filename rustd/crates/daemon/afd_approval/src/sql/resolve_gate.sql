@@ -20,6 +20,23 @@ WITH fleet AS MATERIALIZED (
   WHERE s.id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
+), grant_lock AS MATERIALIZED (
+  -- Lock the grant row before updating the gate on every integration_grant
+  -- resolution so human answers and connection consent share request_grant.sql's
+  -- lock order (integration_grants -> approval_gates) and never deadlock, while
+  -- also letting connection consent observe a concurrent revocation under lock.
+  SELECT g.id, g.status
+  FROM connector.integration_grants g
+  JOIN fleet.approval_gates ag
+    ON ag.fleet_id = g.fleet_id
+   AND g.service = ag.evidence->>'service'
+   AND g.grant_type = ag.evidence->>'kind'
+  WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
+    AND (ag.fleet_id = $5 OR $5 IS NULL)
+    AND ag.fleet_id IN (SELECT id FROM thread)
+    AND ag.gate_type = $9
+  ORDER BY g.id
+  FOR UPDATE OF g
 ), resolved AS (
   UPDATE fleet.approval_gates
   SET status = $1, detail = $2, resolved_by = $3,
@@ -33,6 +50,9 @@ WITH fleet AS MATERIALIZED (
     AND fleet_id IN (SELECT id FROM thread)
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
                      WHERE z.id = fleet.approval_gates.fleet_id AND z.status = $10)
+    -- An aggregate reads every `grant_lock` row, so the grant is locked before any gate is
+    -- written, whatever `$12` is.
+    AND (SELECT NOT $12 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
   RETURNING id, action_id, workspace_id, fleet_id, status, resolved_at,
             resolved_by, detail, gate_type, evidence, turn_id
 ), granted AS (

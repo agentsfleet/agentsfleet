@@ -56,7 +56,7 @@ Person            agentsfleetd                    Runner (model)
 1. The person sends the first message on **New fleet**. One transaction writes the fleet, its thread and turn 1 ([create and recovery](data_flow.md#create-and-recovery)).
 2. Run 1 calls `request_access` for `github` with a read scope on the repository. The card names the repository and read.
 3. Run 1 ends waiting, and turn 1 settles `waiting` ([access](user_flow.md#access)).
-4. The person selects Approve once. The grant becomes `approved`, and the daemon writes a continuation turn.
+4. The workspace connected GitHub and a person started turn 1, so the workspace's connection approves the card at once. The grant becomes `approved`, and the daemon writes a continuation turn.
 5. Run 2 resumes the work. It adds the `app_event` row and pins its standing guidance.
 
 The `app_event` row names `repositories: ["agentsfleet/linkwarden"]` and `events: ["pull_request"]` ([wakes on](user_flow.md#wakes-on)).

@@ -127,7 +127,8 @@ pub struct ApprovalSummary<'a> {
     /// When it was resolved, or `null` while pending.
     #[serde(with = "af_wire::instant::option", default)]
     pub resolved_at: Option<jiff::Timestamp>,
-    /// Who resolved it, empty while pending.
+    /// Who resolved it, empty while pending: a person, a `system:` sentinel, or
+    /// `connection:<name>` when the workspace's connection approved it.
     pub resolved_by: Cow<'a, str>,
     /// Resolver's display name, or an empty string when unavailable. Fall back to
     /// `resolved_by` when empty.

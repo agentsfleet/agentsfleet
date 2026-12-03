@@ -117,8 +117,9 @@ pub mod label {
     /// A write binding could not be turned into rules that bound anything.
     ///
     /// Also new, and also a fleet author's mistake rather than an operational
-    /// fault: no repair branch was authorised, no base was named, or the
-    /// binding covers more than the one repository the locked rules bound.
+    /// fault: the write binding has no repair branch authorised for its run,
+    /// so the locked rules would have no branch to bound, or the approved
+    /// GitHub scope does not read back.
     /// Nothing is missing from the vault: the fleet's own configuration cannot
     /// be enforced.
     pub const BINDING_UNENFORCEABLE: &str = "binding_unenforceable";

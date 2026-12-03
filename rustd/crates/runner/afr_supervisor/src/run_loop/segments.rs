@@ -76,6 +76,7 @@ pub(super) struct Segments {
     checkpoint: Option<Duration>,
     report: Option<Duration>,
     first_token: Option<Duration>,
+    first_command: Option<Duration>,
 }
 
 impl Segments {
@@ -119,14 +120,16 @@ impl Timeline {
         }
     }
 
-    /// The run's own timing: the model's time, its tools' and its first
-    /// token. What the run waited on its saves is not the model's.
+    /// The run's own timing: the model's time, its tools', its first token,
+    /// and its first tool call. What the run waited on its saves is not the
+    /// model's.
     pub(super) fn ran(&self, timing: RunTiming) {
         let mut segments = self.lock();
         let saving = segments.checkpoint.unwrap_or_default();
         segments.model = Some(timing.model().saturating_sub(saving));
         segments.tools = Some(timing.tools);
         segments.first_token = timing.first_chunk;
+        segments.first_command = timing.first_command;
     }
 
     /// The segments a report carries to the daemon, with `settle` as the
@@ -223,6 +226,7 @@ impl Run<'_> {
         let checkpoint_ms = segments.checkpoint.map(saturating_millis);
         let report_ms = segments.report.map(saturating_millis);
         let first_token_ms = segments.first_token.map(saturating_millis);
+        let first_command_ms = segments.first_command.map(saturating_millis);
         // A failure carries its class in the spelling the report carries, so
         // the log and the report name it alike; a completion carries neither
         // field, and tracing leaves a `None` off the line.
@@ -248,6 +252,7 @@ impl Run<'_> {
             checkpoint_ms,
             report_ms,
             first_token_ms,
+            first_command_ms,
             event
         );
     }

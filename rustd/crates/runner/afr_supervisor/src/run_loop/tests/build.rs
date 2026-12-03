@@ -52,7 +52,7 @@ pub(super) fn bound() -> RunPayload<'static> {
     payload.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
-        base_branch: FIXTURE_BRANCH.into(),
+        bases: std::collections::BTreeMap::from([(REPOSITORY.into(), FIXTURE_BRANCH.into())]),
     });
     payload
 }

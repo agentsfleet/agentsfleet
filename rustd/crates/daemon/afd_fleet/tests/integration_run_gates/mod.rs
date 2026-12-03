@@ -37,6 +37,14 @@
 )]
 
 mod access;
+mod access_consent;
+mod access_consent_answers;
+mod access_consent_decision;
+mod access_consent_mint;
+mod access_consent_person;
+mod access_consent_resume;
+mod access_consent_retry;
+mod access_consent_revocation;
 mod access_hosts;
 mod access_later;
 mod access_refusals;
@@ -56,6 +64,7 @@ pub(crate) mod seed;
 mod slack;
 mod stops;
 mod tenant_keys;
+mod waiting_wake;
 mod web;
 mod window;
 mod witness;
@@ -78,15 +87,23 @@ fn write_bound() -> serde_json::Value {
     serde_json::json!({"repositories":["agentsfleet/probe"],"access":"write","base":"main"})
 }
 
-/// [`write_bound`] with a second repository, which no write binding may carry.
+/// [`write_bound`] with a second repository and its own base.
 ///
-/// `egress::write` locks its rules to ONE repository by construction: naming
-/// several would bind the first and leave the rest reachable. The parser admits
-/// the list, so the refusal lands at assembly, and that is the reachable
-/// trigger for `BINDING_UNENFORCEABLE`.
+/// `egress::write` compiles its locked write rule set for each bound
+/// repository with its own optional base, so multi-repository writes are
+/// enforceable and delivered cleanly.
 fn multi_repository_write() -> serde_json::Value {
-    serde_json::json!({"repositories":["agentsfleet/probe","agentsfleet/second"],
-        "access":"write","base":"main"})
+    serde_json::json!({
+        "repositories": ["agentsfleet/probe", "agentsfleet/second"],
+        "access": "write",
+        "bases": {"agentsfleet/probe": "main", "agentsfleet/second": "dev"}
+    })
+}
+
+/// A malformed GitHub scope row that cannot parse at delivery assembly,
+/// triggering `BINDING_UNENFORCEABLE`.
+fn unreadable_scope() -> serde_json::Value {
+    serde_json::json!({"repositories": [], "access": "write"})
 }
 
 /// [`write_bound`] differing in its reach, which is READ and carries no base.

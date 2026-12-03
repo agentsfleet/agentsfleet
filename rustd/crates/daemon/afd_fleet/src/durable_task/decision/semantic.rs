@@ -97,6 +97,8 @@ pub(super) async fn current_on(connection: &mut PgConnection, call: &Call) -> Re
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(af_core::turn::status::WAITING)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query("read current decision owner without financial locks"))?;

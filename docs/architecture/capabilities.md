@@ -84,14 +84,14 @@ A person's answer to a question or an access card writes a `continuation` turn, 
 
 The daemon and the runner's supervisor enforce these outside the model:
 
-- A run holds only credentials a person approved for its fleet, and a stored secret goes only to its own `host` ([access](user_flow.md#access)).
+- A run holds only approved grants for its fleet: workspace connections for integrations, and person approvals for secrets and hosts. A stored secret goes only to its own `host` ([access](user_flow.md#access)).
 - A private fleet's HTTP tools reach only its approved secrets' hosts and, once approved, GitHub. No fleet's network exceeds the runner's assigned posture ([network egress](runner_execution.md#network-egress)).
 - Vault rows are encrypted per row, and a mintable integration stores a handle, never a token ([connectors](connectors.md#connecting-a-provider)).
 - The platform never logs raw secret bytes, echoes a secret into the fleet's context or saves one in `thread.turns`.
 - The GitHub App private key never leaves the daemon; the run envelope, the `secrets_map` and the runner never carry it ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
 - A provider key goes from the vault to the policy to the supervisor to HTTPS, never to a user-facing surface ([models](models.md#where-the-provider-key-lives)).
 - A turn is refused `balance_exhausted` when the payer's balance is empty or no wallet row exists ([the funds check](billing.md#the-funds-check)).
-- A question or an access card ends the run waiting, and the answer writes a continuation turn ([waiting on a person](data_flow.md#waiting-on-a-person)).
+- A question or an access request ends the run waiting, and the answer writes a continuation turn ([waiting on a person](data_flow.md#waiting-on-a-person)).
 
 The fence and the queue are in [data flow](data_flow.md#assignment-and-the-fence), signed ingress in [connectors](connectors.md#webhook-signing-recipes) and compaction in [context lifecycle](context_lifecycle.md).
 

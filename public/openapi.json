@@ -4312,8 +4312,8 @@
         "tags": [
           "Integration Grants"
         ],
-        "summary": "Ask a person for a host, secret or integration",
-        "description": "Asks a person to approve `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. Any other raises a card carrying the run's turn and answers 201; the run then ends waiting for the person's answer. A card already open for the name answers 200. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`.",
+        "summary": "Ask for a host, secret or integration",
+        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration, the workspace's connection approves the card and answers 201 with state `approved`. That holds on a turn no fleet started, for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`.",
         "operationId": "runner_request_access",
         "parameters": [
           {
@@ -4348,7 +4348,7 @@
             }
           },
           "201": {
-            "description": "A card was raised",
+            "description": "A card was raised, or the workspace's connection approved the request",
             "content": {
               "application/json": {
                 "schema": {
@@ -9341,7 +9341,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v8"
+            "example": "agentsfleet.runner.v9"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -18500,6 +18500,7 @@
         "description": "Which run owns the decision card, or whether the grant already covers this request.",
         "enum": [
           "raised",
+          "approved",
           "pending",
           "covered"
         ]
@@ -18553,7 +18554,7 @@
                   "object",
                   "null"
                 ],
-                "description": "The GitHub scope, `{repositories, access, base?}`; required for\n`github` and refused for any other name. The daemon reads it through\n`af_fleet_runtime::config::RepositoryBinding::parse`."
+                "description": "The GitHub scope, `{repositories, access, base? | bases?}`; required for\n`github` and refused for any other name. The daemon reads it through\n`af_fleet_runtime::config::RepositoryBinding::parse`."
               }
             },
             "additionalProperties": false
@@ -19063,7 +19064,7 @@
           },
           "resolved_by": {
             "type": "string",
-            "description": "Who resolved it, empty while pending."
+            "description": "Who resolved it, empty while pending: a person, a `system:` sentinel, or\n`connection:<name>` when the workspace's connection approved it."
           },
           "resolved_by_name": {
             "type": "string",
@@ -24827,7 +24828,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When a person approved it, or `null`."
+            "description": "When a person or the workspace's connection approved it, or `null`."
           },
           "id": {
             "type": "string",
@@ -24846,14 +24847,14 @@
               "object",
               "null"
             ],
-            "description": "A wider GitHub scope waiting on a person, or `null`."
+            "description": "A wider GitHub scope asked for and not yet approved, or `null`."
           },
           "scope": {
             "type": [
               "object",
               "null"
             ],
-            "description": "The GitHub scope in force, `{repositories, access, base?}`, or `null`."
+            "description": "The GitHub scope in force, `{repositories, access, base? | bases?}`, or `null`."
           },
           "status": {
             "type": "string",
@@ -27020,17 +27021,22 @@
         "description": "The repositories a run is bound to, and how it may use them.",
         "required": [
           "repositories",
-          "access",
-          "base_branch"
+          "access"
         ],
         "properties": {
           "access": {
             "$ref": "#/components/schemas/RepositoryAccess",
             "description": "Whether the run may write to them."
           },
-          "base_branch": {
-            "type": "string",
-            "description": "Branch a write is based on."
+          "bases": {
+            "type": "object",
+            "description": "Optional base branch per bound repository; absent means the remote's default branch.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "repositories": {
             "type": "array",
@@ -27305,6 +27311,17 @@
           "run_id": {
             "type": "string",
             "description": "Identifier for this run."
+          },
+          "task_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskSource",
+                "description": "Server-resolved originating human turn and UTF-8 byte length that\n`task_start` binds by default when no explicit source turn is named.\nResolved by the daemon across `resumes_turn_id` chains and Slack\n`human_message` payloads; absent when the run may not bind a task."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "turn_resume": {
             "oneOf": [
@@ -28700,6 +28717,26 @@
             "format": "int64",
             "description": "Logical length; empty files require no objects.",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "TaskSource": {
+        "type": "object",
+        "description": "The latest human message and its original byte length, retained for task tools on restore.",
+        "required": [
+          "turn_id",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "description": "An assignment or fold carries this message inside a native frame.",
+            "minimum": 0
+          },
+          "turn_id": {
+            "type": "string",
+            "description": "An ordinary checkpoint binds this to its head or latest incorporated turn."
           }
         },
         "additionalProperties": false

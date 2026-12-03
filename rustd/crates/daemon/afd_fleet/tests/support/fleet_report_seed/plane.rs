@@ -129,4 +129,16 @@ impl Fixtures {
             ..self.plane()
         }
     }
+
+    /// The same plane with `afd_approval::Inbox` wired onto `Runs`, matching
+    /// production `agentsfleetd` so connected integrations auto-approve.
+    pub(crate) fn plane_with_approvals(&self) -> RunService {
+        let turns =
+            afd_turns::Turns::new(self.database.clone(), self.bus().clone(), Entropy::new());
+        let inbox = afd_approval::Inbox::new(self.database.clone(), self.bus().clone(), turns);
+        RunService {
+            runs: self.runs().with_approvals(inbox),
+            ..self.plane()
+        }
+    }
 }

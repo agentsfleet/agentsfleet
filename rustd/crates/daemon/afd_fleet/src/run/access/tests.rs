@@ -8,7 +8,7 @@
 use af_fleet_runtime::config::RepositoryBinding;
 use serde_json::json;
 
-use super::{covers, readable_host};
+use super::readable_host;
 
 fn scope(value: &serde_json::Value) -> RepositoryBinding {
     RepositoryBinding::parse(&value.to_string()).expect("a scope the parser reads")
@@ -18,21 +18,26 @@ fn read(repositories: &[&str]) -> RepositoryBinding {
     scope(&json!({"repositories": repositories, "access": "read"}))
 }
 
-fn write(repositories: &[&str], base: &str) -> RepositoryBinding {
-    scope(&json!({"repositories": repositories, "access": "write", "base": base}))
+fn write(repositories: &[&str], base: Option<&str>) -> RepositoryBinding {
+    let value = base.map_or_else(
+        || json!({"repositories": repositories, "access": "write"}),
+        |base| json!({"repositories": repositories, "access": "write", "base": base}),
+    );
+    scope(&value)
 }
 
 #[test]
 fn an_approved_scope_covers_a_request_inside_it() {
-    let held = write(&["org/app", "org/lib"], "main");
+    let held = write(&["org/app", "org/lib"], Some("main"));
 
-    assert!(covers(&held, &read(&["org/app"])));
+    assert!(held.covers(&read(&["org/app"])));
     assert!(
-        covers(&held, &read(&["ORG/App"])),
+        held.covers(&read(&["ORG/App"])),
         "repositories match without case"
     );
-    assert!(covers(&held, &write(&["org/lib"], "main")));
-    assert!(covers(&read(&["org/app"]), &read(&["org/app"])));
+    assert!(held.covers(&write(&["org/lib"], Some("main"))));
+    assert!(held.covers(&write(&["org/lib"], None)));
+    assert!(read(&["org/app"]).covers(&read(&["org/app"])));
 }
 
 #[test]
@@ -40,18 +45,15 @@ fn a_wider_request_is_not_covered() {
     let held = read(&["org/app"]);
 
     assert!(
-        !covers(&held, &write(&["org/app"], "main")),
+        !held.covers(&write(&["org/app"], Some("main"))),
         "write past read"
     );
     assert!(
-        !covers(&held, &read(&["org/app", "org/other"])),
+        !held.covers(&read(&["org/app", "org/other"])),
         "another repository"
     );
     assert!(
-        !covers(
-            &write(&["org/app"], "main"),
-            &write(&["org/app"], "release")
-        ),
+        !write(&["org/app"], Some("main")).covers(&write(&["org/app"], Some("release"))),
         "another base"
     );
 }

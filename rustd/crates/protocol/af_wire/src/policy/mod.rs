@@ -5,6 +5,7 @@
 //! context budget. Pure data — nothing here interprets a value.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -153,9 +154,21 @@ pub struct RepositoryBinding<'a> {
     pub repositories: Vec<Cow<'a, str>>,
     /// Whether the run may write to them.
     pub access: RepositoryAccess,
-    /// Branch a write is based on.
-    #[serde(borrow)]
-    pub base_branch: Cow<'a, str>,
+    /// Optional base branch per bound repository; absent means the remote's default branch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bases: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
+}
+
+impl RepositoryBinding<'_> {
+    /// Named base branch for `repository`, compared without case; `None` when
+    /// no base was named (so checkout uses the remote's default branch).
+    #[must_use]
+    pub fn base_for(&self, repository: &str) -> Option<&str> {
+        self.bases
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(repository))
+            .map(|(_, base)| base.as_ref())
+    }
 }
 
 /// Context-budget knobs. `model` and `context_cap_tokens` are upstream-populated

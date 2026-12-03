@@ -46,10 +46,10 @@ pub(super) async fn verify_manifest(
     if history != input.history_digest {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
+    let base = plan.mode()? == CheckpointMode::RetainBase;
     let complete: bool = sqlx::query_scalar(include_str!("sql/objects_complete.sql"))
-        .bind(&plan.id)
-        .bind(&plan.base_id)
-        .bind(plan.mode()? == CheckpointMode::RetainBase)
+        .bind((!base).then_some(&plan.id))
+        .bind(plan.base_id.as_ref().filter(|_| base))
         .bind(&plan.workspace_id)
         .fetch_one(&mut *connection)
         .await
@@ -112,9 +112,8 @@ async fn scan_pages(
     manifest_bytes: &mut usize,
 ) -> Result<Manifest> {
     let mut rows = sqlx::query_as::<_, Page>(include_str!("sql/pages_complete.sql"))
-        .bind(&plan.id)
-        .bind(&plan.base_id)
-        .bind(base)
+        .bind((!base).then_some(&plan.id))
+        .bind(plan.base_id.as_ref().filter(|_| base))
         .fetch(connection);
     let mut manifest = Manifest {
         pages: Vec::with_capacity(ids.len()),

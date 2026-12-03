@@ -278,7 +278,7 @@ async fn nonempty_file_restore_preserves_exact_bytes_and_executable_mode() -> Te
     let generation = plan.generation;
     let mut session = session(&plane, &identity, plan, &mut progress, &stop, &server);
     let reading = TaskReading::new(&mut session);
-    land(
+    crate::recovery::source::land(
         reading,
         (identity.clone(), generation),
         lander.environment(),

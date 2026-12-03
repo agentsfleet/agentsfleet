@@ -115,7 +115,7 @@ function turn(reply: string, status: FleetTurn["status"]): FleetTurn {
 }
 
 function thread(lists?: React.ReactNode) {
-  return <FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel={SENDER} initial={[]} viewer={shell.user} senderNames={[]} lists={lists} sources={{repositories: ["agentsfleet/agentsfleet"], access: "write", publication: "existing_pr"}} />;
+  return <FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel={SENDER} initial={[]} viewer={shell.user} senderNames={[]} lists={lists} sources={{repositories: ["agentsfleet/agentsfleet"], access: "write"}} />;
 }
 
 function flush(view: ReturnType<typeof render>, turn: FleetTurn) {

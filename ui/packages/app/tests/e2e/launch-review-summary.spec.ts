@@ -98,7 +98,7 @@ test("repository Sources keeps each label on one line and opens with the keyboar
   await expectRepositoryColumns(sources, reference.getByRole("complementary", {name: "Fleet summary"}), row, designRow);
   for (const disclosure of [row, designRow]) {
     await expect(disclosure.locator("strong")).toHaveText(repository);
-    await expect(disclosure.locator("small")).toHaveText("Policy: Edit existing PRs");
+    await expect(disclosure.locator("small")).toHaveText("Policy: Write access");
   }
 
   for (const theme of ["dark", "light"]) {

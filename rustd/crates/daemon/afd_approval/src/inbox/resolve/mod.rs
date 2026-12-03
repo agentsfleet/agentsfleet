@@ -10,11 +10,10 @@ use afd_api_wire::grant::status as grant_status;
 use afd_api_wire::tail::{FleetCounters, TailFrame};
 
 use super::announce::Answer;
-use super::row::{StoredLoss, StoredWin};
+use super::row::StoredWin;
 use super::{Inbox, Resolution, Resolved};
 use crate::decision::Decision;
 use crate::request::KIND_INTEGRATION_GRANT;
-use crate::sql;
 use crate::{Result, error};
 
 /// The grant spellings the resolve's second arm writes.
@@ -137,55 +136,8 @@ impl Inbox {
         detail: &str,
         fleet: Option<&str>,
     ) -> Result<Resolution> {
-        // Every gate's action and fleet are UUIDs: anything else names no gate.
-        let Ok(action) = Uuid7::parse(action) else {
-            return Ok(Resolution::NotFound);
-        };
-        let Ok(scope) = fleet.map(Uuid7::parse).transpose() else {
-            return Ok(Resolution::NotFound);
-        };
-        let (action, scope) = (&action, scope.as_ref());
-        let mut connection = self.database.acquire().await?;
-
-        let won = sqlx::query_as::<_, StoredWin>(sql::RESOLVE_GATE)
-            .bind(outcome.as_str())
-            .bind(detail)
-            .bind(by)
-            .bind(action)
-            .bind(scope)
-            .bind(status::APPROVED)
-            .bind(GRANT_APPROVED)
-            .bind(GRANT_REVOKED)
-            .bind(KIND_INTEGRATION_GRANT)
-            .bind(afd_state::FleetStatus::Archived.as_str())
-            .bind(afd_api_wire::grant::grant_type::HOST)
-            .fetch_optional(&mut *connection)
+        self.resolve_inner(action, outcome, by, detail, fleet, false)
             .await
-            .map_err(error::query(CONTEXT_RESOLVE))?;
-
-        if let Some(row) = won {
-            drop(connection);
-            let resolved = self.won(row).await?;
-            return Ok(Resolution::Resolved(resolved));
-        }
-
-        // Nothing updated: somebody answered first, the fleet is archived, or
-        // there was never a gate. The second read is what tells those apart,
-        // and it runs only on the losing path so the winner pays one statement.
-        let existing = sqlx::query_as::<_, StoredLoss>(sql::SELECT_GATE_BY_ACTION)
-            .bind(action)
-            .bind(scope)
-            .bind(afd_api_wire::grant::grant_type::HOST)
-            .fetch_optional(&mut *connection)
-            .await
-            .map_err(error::query(CONTEXT_RESOLVE))?;
-
-        drop(connection);
-        Ok(match existing {
-            Some(row) if row.unanswered => Resolution::FleetArchived,
-            Some(row) => Resolution::AlreadyResolved(self.stood(row.resolution.into()).await?),
-            None => Resolution::NotFound,
-        })
     }
 
     /// What winning the race owes: the answer turn a waiting run is owed,

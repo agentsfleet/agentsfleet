@@ -57,7 +57,13 @@ impl RunService {
         .await?;
         // An unreadable approved scope ends the event in the assembly below.
         let binding = approved.repository_binding().ok().flatten();
-        let branch = Self::repair_branch(checked.acquired.turn_id.as_str(), binding.as_ref());
+        let durable_task =
+            checked.acquired.opened.head == crate::run::envelope::HeadKind::DurableTask;
+        let branch = if durable_task {
+            None
+        } else {
+            Self::repair_branch(checked.acquired.turn_id.as_str(), binding.as_ref())
+        };
         let policy = match build::assemble(build::Inputs {
             network: Network {
                 http_egress: checked.installed.http_egress,
@@ -69,6 +75,7 @@ impl RunService {
             repair_branch: branch.as_deref(),
             windows: self.runs.limits().tool_windows,
             judged: checked.acquired.opened.judged,
+            durable_task,
         }) {
             Ok(policy) => policy,
             // Assembly reads nothing and refuses only an approved scope it
@@ -94,7 +101,9 @@ impl RunService {
 
     /// The branch a write-bound run may author on.
     ///
-    /// `None` for no binding or a read binding, which needs none.
+    /// `None` for no binding or a read binding. The caller skips it for a
+    /// durable task run, which publishes through the daemon rather than
+    /// opening a draft pull request.
     ///
     /// # The branch names the EVENT, and the grant is what authorises it
     ///

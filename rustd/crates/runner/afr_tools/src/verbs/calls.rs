@@ -130,6 +130,9 @@ pub enum AccessAnswer {
     /// A card now waits on a person for this run's turn: the run ends
     /// waiting, and the person's Approve or Deny resumes it.
     Asked,
+    /// The workspace's own connection already approved the request: the run
+    /// ends waiting with no prompt to a person and resumes with the new access.
+    Approved,
     /// The fleet's approved grant already covers the request.
     Covered,
     /// An earlier request's card for the same name still waits on a person.

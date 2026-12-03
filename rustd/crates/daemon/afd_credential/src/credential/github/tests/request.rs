@@ -14,8 +14,8 @@ fn sent(request: &ScopedRequest) -> serde_json::Value {
     serde_json::to_value(request).expect("the request serialises")["permissions"].clone()
 }
 
-/// A read mint asks for the repository and the CI evidence,
-/// all at read, and nothing else: no write, no `pull_requests`, no `workflows`.
+/// A read mint asks for the repository and read-only evidence (actions, checks,
+/// pull requests), and nothing writable.
 #[test]
 fn read_mint_requests_ci_evidence_reads() {
     let request = scoped(&binding(Access::Read));
@@ -25,7 +25,12 @@ fn read_mint_requests_ci_evidence_reads() {
     assert_eq!(body["repositories"], json!(["widgets"]));
     assert_eq!(
         sent(&request),
-        json!({"actions": "read", "checks": "read", "contents": "read"})
+        json!({
+            "actions": "read",
+            "checks": "read",
+            "contents": "read",
+            "pull_requests": "read",
+        })
     );
 }
 

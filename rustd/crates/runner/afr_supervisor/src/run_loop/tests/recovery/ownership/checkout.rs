@@ -9,7 +9,10 @@ fn bound(fixture: &mut Fixture) {
     fixture.run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec!["acme/widget".into(), "acme/gadget".into()],
         access: RepositoryAccess::Write,
-        base_branch: "main".into(),
+        bases: std::collections::BTreeMap::from([
+            ("acme/widget".into(), "main".into()),
+            ("acme/gadget".into(), "main".into()),
+        ]),
     });
 }
 
@@ -69,7 +72,7 @@ async fn a_pull_request_durable_task_checks_out_only_its_repository_at_its_branc
         .iter()
         .map(|checkout| (checkout.repository, checkout.base))
         .collect();
-    assert_eq!(planned, [("acme/gadget", "repair")]);
+    assert_eq!(planned, [("acme/gadget", Some("repair"))]);
     Ok(())
 }
 

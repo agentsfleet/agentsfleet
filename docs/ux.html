@@ -1357,7 +1357,7 @@ function previewReplyBody(reply) {
   return `<p class="preview-reply-text">${esc(reply.text)}</p>${reply.status==='settled'?actions():''}`;
 }
 function releaseSources() {
-  return `<section class="summary-section"><div class="summary-label">Sources</div><details><summary class="summary-row">${icon("git-branch")}<span class="source-row-label" title="agentsfleet/platform-images"><strong>${summaryNameLabel('agentsfleet/platform-images')}</strong><small>Policy: Edit existing PRs</small></span>${icon("caret-down")}</summary><a class="summary-detail" href="https://github.com/agentsfleet/platform-images">agentsfleet/platform-images</a></details></section>`;
+  return `<section class="summary-section"><div class="summary-label">Sources</div><details><summary class="summary-row">${icon("git-branch")}<span class="source-row-label" title="agentsfleet/platform-images"><strong>${summaryNameLabel('agentsfleet/platform-images')}</strong><small>Policy: Write access</small></span>${icon("caret-down")}</summary><a class="summary-detail" href="https://github.com/agentsfleet/platform-images">agentsfleet/platform-images</a></details></section>`;
 }
 function releaseTask() {
   const statement = appState.statements.conversation || 'A pull request contains the runner update and passing build and scan results.';

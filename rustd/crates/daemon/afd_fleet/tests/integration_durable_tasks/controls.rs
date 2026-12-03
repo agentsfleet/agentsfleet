@@ -4,11 +4,64 @@ use af_core::{error_code, id::Uuid7};
 use af_wire::durable_task::DurableTaskState;
 use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _, DurableTaskSnapshot};
 
+use sqlx::Connection as _;
+
 use super::fixture::{Case, exercise};
 
 #[tokio::test]
 async fn pause_resume_and_cancel_preserve_progress_and_enqueue_only_real_transitions() {
     exercise(control).await;
+}
+
+/// A turn being admitted holds its thread's key share, through the turn's foreign
+/// key, until it commits. A control that locked the thread any harder would wait
+/// behind it, and the two would deadlock once the control asked for the fleet row
+/// the admission holds.
+#[tokio::test]
+async fn a_control_proceeds_while_a_turn_insert_holds_the_threads_key_share() {
+    exercise(async |case: &Case| {
+        let (tasks, scope) = (&case.tasks, &case.scope);
+        let bindings = tasks
+            .bind(case.run(), &case.plan("held-thread-goal", 1))
+            .await
+            .expect("initial goal");
+        let task = bindings
+            .items
+            .first()
+            .expect("active task")
+            .durable_task_id
+            .as_ref()
+            .expect("accepted new-work item owns a task");
+        let initial = tasks.read(scope, task).await.expect("current goal");
+        let mut holder = case
+            .held
+            .fixtures
+            .database
+            .acquire()
+            .await
+            .expect("a connection");
+        let mut admitting = holder.begin().await.expect("the admission's transaction");
+        sqlx::query("SELECT fleet_id FROM thread.threads WHERE fleet_id = $1 FOR KEY SHARE")
+            .bind(&case.held.fleet)
+            .execute(&mut *admitting)
+            .await
+            .expect("a turn insert holds the thread's key share");
+
+        let paused = tasks
+            .control(
+                scope,
+                task,
+                &initial.etag(),
+                initial.context.generation,
+                DurableTaskControl::Pause,
+            )
+            .await
+            .expect("a key share on the thread does not hold a control up");
+
+        assert_eq!(paused.context.state, DurableTaskState::Paused);
+        admitting.rollback().await.expect("the admission ends");
+    })
+    .await;
 }
 
 async fn control(case: &Case) {

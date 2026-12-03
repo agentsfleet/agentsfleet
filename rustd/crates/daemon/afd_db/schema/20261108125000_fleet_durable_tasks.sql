@@ -65,7 +65,8 @@ CREATE TABLE fleet.durable_tasks (
 CREATE INDEX idx_durable_tasks_live_wait_head ON fleet.durable_tasks (workspace_id, wait_expected_head)
     WHERE wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL;
 
-CREATE INDEX idx_durable_tasks_fleet_created_at_id ON fleet.durable_tasks (fleet_id, created_at DESC, id DESC);
+-- Serves the fleet's ON DELETE CASCADE (`fk_durable_tasks_fleet_scope`).
+CREATE INDEX idx_durable_tasks_fleet_id ON fleet.durable_tasks (fleet_id);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON fleet.durable_tasks TO api_runtime;
 

@@ -53,7 +53,6 @@ CREATE TABLE runner.decision_calls (
     CONSTRAINT uq_decision_calls_scope UNIQUE (id, fleet_id, workspace_id, tenant_id),
     CONSTRAINT uq_decision_calls_operation UNIQUE (original_run_id, operation_id),
     CONSTRAINT uq_decision_calls_assessment UNIQUE (assessment_key, attempt_number),
-    CONSTRAINT uq_decision_calls_retry UNIQUE (retry_of_decision_call_id),
     CONSTRAINT uq_decision_calls_usage UNIQUE (original_run_id, usage_sequence),
     CONSTRAINT ck_decision_calls_attempt CHECK (
         (attempt_number = 0 AND retry_of_decision_call_id IS NULL)
@@ -73,9 +72,9 @@ CREATE INDEX idx_decision_calls_unresolved_run
 CREATE INDEX idx_decision_calls_unresolved_fleet
     ON runner.decision_calls (fleet_id, workspace_id) WHERE accounted_at IS NULL;
 
-CREATE INDEX idx_decision_calls_durable_task ON runner.decision_calls (durable_task_id, created_at);
-
-CREATE INDEX idx_decision_calls_source ON runner.decision_calls (source_turn_id, created_at);
+-- One retry per call. Only a retry names a parent, so only retries are stored.
+CREATE UNIQUE INDEX uq_decision_calls_retry ON runner.decision_calls (retry_of_decision_call_id)
+    WHERE retry_of_decision_call_id IS NOT NULL;
 
 CREATE INDEX idx_decision_calls_overage_fleet ON runner.decision_calls (fleet_id, workspace_id)
     WHERE charged_nanos > reserved_nanos;

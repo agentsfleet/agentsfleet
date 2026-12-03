@@ -190,3 +190,59 @@ async fn the_cursor_walks_every_gate_raised_in_one_millisecond() {
         "every sibling comes back exactly once across the walk"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn timed_out_filter_returns_only_unanswered_past_deadline_gates() {
+    let lane = Lane::isolated().await;
+    let lapsed = lane.seed_gate(Window::Lapsed).await;
+    let open = lane.seed_gate(Window::Open).await;
+    let answered_lapsed = lane.seed_gate(Window::Lapsed).await;
+    let resolved = lane
+        .inbox
+        .resolve(
+            answered_lapsed.as_str(),
+            Decision::Approved,
+            OPERATOR,
+            NOTE,
+            None,
+        )
+        .await
+        .expect("late resolve succeeds");
+    assert!(matches!(resolved, Resolution::Resolved(_)));
+
+    let timed_out = lane
+        .inbox
+        .page(
+            &lane.workspace,
+            Filter {
+                status: Some(GateStatus::TimedOut),
+                ..Filter::default()
+            },
+            None,
+            WHOLE_PAGE,
+        )
+        .await
+        .expect("timed_out page reads");
+    assert_eq!(timed_out.len(), 1);
+    let row = timed_out.first().expect("one lapsed unanswered row");
+    assert_eq!(row.action_id, lapsed);
+    assert_eq!(row.status, GateStatus::TimedOut.as_str());
+
+    let pending = lane
+        .inbox
+        .page(
+            &lane.workspace,
+            Filter {
+                status: Some(GateStatus::Pending),
+                ..Filter::default()
+            },
+            None,
+            WHOLE_PAGE,
+        )
+        .await
+        .expect("pending page includes lapsed unanswered gates");
+    let ids: Vec<&str> = pending.iter().map(|r| r.action_id.as_str()).collect();
+    assert!(ids.contains(&lapsed.as_str()), "{ids:?}");
+    assert!(ids.contains(&open.as_str()), "{ids:?}");
+    assert!(!ids.contains(&answered_lapsed.as_str()), "{ids:?}");
+}

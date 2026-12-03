@@ -39,7 +39,7 @@ fn should_check_out_every_bound_repository_for_any_tool_in_the_sandbox() {
                 repository: REPOSITORY,
                 owner: "acme",
                 name: "widgets",
-                base: BASE,
+                base: Some(BASE),
             }],
             "{tool}"
         );

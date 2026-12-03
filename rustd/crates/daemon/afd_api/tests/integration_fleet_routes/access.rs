@@ -39,12 +39,13 @@ async fn asked(f: &Fixture, router: &Router, bearer: &str) -> (Uuid7, Uuid7, Uui
                 scope: None,
                 redirect: None,
                 turn: &turn,
+                connection_consent: false,
             },
             af_core::clock::now(),
         )
         .await
         .expect("the request raises a card");
-    let Requested::Raised { grant, gate } = requested else {
+    let Requested::Raised { grant, gate, .. } = requested else {
         panic!("a first request raises a card: {requested:?}");
     };
     (fleet, grant, gate)

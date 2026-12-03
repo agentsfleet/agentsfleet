@@ -2,8 +2,13 @@
 
 use std::time::Instant;
 
+use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
-use af_wire::{policy::ExecutionPolicy, run::RunPayload};
+use af_wire::{
+    durable_task::DurableTaskInputCandidate,
+    policy::ExecutionPolicy,
+    run::{RunPayload, TaskSource},
+};
 use futures_util::future;
 use jiff::Timestamp;
 
@@ -12,10 +17,14 @@ use crate::{
     run::{
         AssignedRun, Billed, Issued, Target,
         answer::{Context, payload},
+        envelope::Acquired,
         history,
         pull::{Assigned, CheckedFleetWork, RunService, Step, assignment_lost},
     },
 };
+
+/// The default task source could not be read; the run issues without one.
+const EVENT_TASK_SOURCE_UNREAD: &str = "run_task_source_read_failed";
 
 impl RunService {
     pub(super) async fn issue_ready<T, F>(
@@ -81,19 +90,7 @@ impl RunService {
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
         withhold_task_tools(&mut policy.tools, issued.decision.is_some());
-        let unfinished_tasks =
-            if issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged
-            {
-                let mut connection = self.runs.pool().acquire().await?;
-                crate::durable_task::inputs::unfinished(
-                    &mut connection,
-                    &checked.acquired.fleet_id,
-                    &checked.acquired.workspace_id,
-                )
-                .await?
-            } else {
-                Vec::new()
-            };
+        let unfinished_tasks = self.unfinished_tasks(checked, &issued).await?;
         let turn_resume = if issued.task.is_none() {
             let run = super::super::turn_checkpoint::TurnRun {
                 runner_id: runner,
@@ -117,6 +114,7 @@ impl RunService {
             self.window_for(&checked.acquired),
         )
         .await;
+        let task_source = self.task_source(checked, &issued).await;
         let metadata = metadata(&issued, checked);
         let body = history::fit_frame(payload(
             &issued.run_id,
@@ -129,6 +127,7 @@ impl RunService {
                 memory,
                 decision: issued.decision,
                 task: issued.task,
+                task_source,
                 turn_resume,
                 finished_calls,
                 expires_at: issued.expires_at,
@@ -137,6 +136,62 @@ impl RunService {
             },
         ));
         Ok(Step::Go(Assigned(emit(body, metadata))))
+    }
+
+    /// The fleet's unfinished tasks, which a person's message may steer: read
+    /// only for a judged run that holds no task, so any other run skips it.
+    async fn unfinished_tasks(
+        &self,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+    ) -> Result<Vec<DurableTaskInputCandidate>> {
+        if issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged {
+            let mut connection = self.runs.pool().acquire().await?;
+            crate::durable_task::inputs::unfinished(
+                &mut connection,
+                &checked.acquired.fleet_id,
+                &checked.acquired.workspace_id,
+            )
+            .await
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    /// The default `task_source` for `task_start`, from the turn that opened
+    /// the run's chain: read only for a run that holds a decision profile and
+    /// no task, so any other run skips the origin read.
+    ///
+    /// The default is optional, so a read that fails costs the run its
+    /// default, never the run: `task_start` then names its source turn itself.
+    async fn task_source(&self, checked: &CheckedFleetWork, issued: &Issued) -> Option<TaskSource> {
+        if issued.decision.is_none() || issued.task.is_some() {
+            return None;
+        }
+        let acquired = &checked.acquired;
+        self.origin_task_source(acquired)
+            .await
+            .unwrap_or_else(|failure| {
+                let Logged { error_code, reason } = failure.logged();
+                let (event, fleet_id) = (EVENT_TASK_SOURCE_UNREAD, acquired.fleet_id.as_str());
+                let message =
+                    format_args!("the run issues without a default task source; the read failed");
+                tracing::warn!(message, event, error_code, fleet_id, reason);
+                None
+            })
+    }
+
+    /// The task source of the turn that opened `acquired`'s chain, if it has one.
+    async fn origin_task_source(&self, acquired: &Acquired) -> Result<Option<TaskSource>> {
+        let mut connection = self.runs.pool().acquire().await?;
+        Ok(crate::run::origin::load(
+            &mut connection,
+            &acquired.turn_id,
+            &acquired.fleet_id,
+            &acquired.workspace_id,
+        )
+        .await?
+        .and_then(|origin| origin.task_source()))
     }
 }
 

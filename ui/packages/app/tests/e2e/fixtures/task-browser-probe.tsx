@@ -32,8 +32,8 @@ export function DurableTaskFixture() {
   return <AppRouterContext value={router}><TooltipProvider><main className="flex h-dvh flex-col bg-background text-foreground">
     <header className="shrink-0 border-b border-border px-xl py-lg"><h1 className="font-semibold">Linkwarden repairs</h1></header>
     <AssistantRuntimeProvider runtime={runtime}><SenderLabelProvider senderLabel="Linkwarden repair fleet across connected repositories">
-      <FleetDurableTaskProvider workspaceId="workspace" fleetId="linkwarden" subject="fixture-owner" revision={0} schedules={schedules} sources={{repositories: ["linkwarden/linkwarden"], access: "write", publication: "existing_pr"}}>
-      <FleetConversationLayout work={<DurableTaskPanel workspaceId="workspace" fleetId="linkwarden" subject="fixture-owner" revision={0} schedules={schedules} sources={{repositories: ["linkwarden/linkwarden"], access: "write", publication: "existing_pr"}} />}><FleetThreadViewport turnsCount={2} connectionStatus={CONNECTION_STATUS.LIVE}
+      <FleetDurableTaskProvider workspaceId="workspace" fleetId="linkwarden" subject="fixture-owner" revision={0} schedules={schedules} sources={{repositories: ["linkwarden/linkwarden"], access: "write"}}>
+      <FleetConversationLayout work={<DurableTaskPanel workspaceId="workspace" fleetId="linkwarden" subject="fixture-owner" revision={0} schedules={schedules} sources={{repositories: ["linkwarden/linkwarden"], access: "write"}} />}><FleetThreadViewport turnsCount={2} connectionStatus={CONNECTION_STATUS.LIVE}
         pending={[]} onRetry={() => {}} onResend={() => {}} onDismiss={() => {}}
         onRestored={() => {}} onDraft={() => {}} modelLabel="Selected coding model" /></FleetConversationLayout>
       </FleetDurableTaskProvider>

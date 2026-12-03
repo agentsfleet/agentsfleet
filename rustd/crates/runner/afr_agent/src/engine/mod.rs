@@ -19,6 +19,8 @@ mod boundary_tests;
 #[cfg(test)]
 pub(crate) mod recovery_tests;
 #[cfg(test)]
+mod turn_recovery_chain_tests;
+#[cfg(test)]
 mod turn_recovery_tests;
 pub use recovery::DurableTaskRecovery;
 

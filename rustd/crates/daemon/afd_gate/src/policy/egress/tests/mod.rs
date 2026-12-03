@@ -6,9 +6,7 @@
     clippy::panic,
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
-use super::{
-    API_HOST, CREDENTIAL_GITHUB, DETAIL_NO_REPAIR_BRANCH, DETAIL_NOT_EXACTLY_ONE_REPOSITORY, build,
-};
+use super::{API_HOST, CREDENTIAL_GITHUB, DETAIL_NO_REPAIR_BRANCH, build};
 use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::policy::{HttpMethod, HttpPathMatch, HttpRequestRule};
 
@@ -29,7 +27,7 @@ fn binding(repositories: &[&str], access: &str, base: Option<&str>) -> Repositor
 
 /// The rules for a binding, or a panic naming what refused.
 fn rules(binding: &RepositoryBinding, branch: Option<&str>) -> Vec<HttpRequestRule<'static>> {
-    let origins = build(binding, branch).expect("this binding is bounded");
+    let origins = build(binding, branch, false).expect("this binding is bounded");
     let [origin] = origins.as_slice() else {
         panic!("one host, one policy; got {}", origins.len())
     };
@@ -249,39 +247,97 @@ fn a_write_binding_keeps_its_read_rules_too() {
 
 #[test]
 fn a_write_binding_this_cannot_bound_is_refused_by_kind() {
-    // Typed, so the caller tells a fleet author's mistake from a datastore
-    // fault without reading a message. Every available default here is a
-    // WIDENING — no branch would mean any branch, several repositories any of
-    // them — which is why both refuse. A write binding with no base never
-    // reaches this builder: the scope parser refuses it, and `Reach::Write`
-    // cannot be built without one.
-    RepositoryBinding::parse(&scope(&["acme/payments"], "write", None))
-        .expect_err("a write binding without a base never becomes a binding");
     let bounded = binding(&["acme/payments"], "write", Some("main"));
-    let several = binding(&["acme/payments", "acme/widgets"], "write", Some("main"));
-    let refusals = [
-        (build(&bounded, None), DETAIL_NO_REPAIR_BRANCH),
-        (
-            build(&several, Some(BRANCH)),
-            DETAIL_NOT_EXACTLY_ONE_REPOSITORY,
-        ),
-    ];
+    let refused =
+        build(&bounded, None, false).expect_err("an ordinary write without a branch is refused");
+    assert!(
+        refused.is_rejected(),
+        "{DETAIL_NO_REPAIR_BRANCH} reads as a fault"
+    );
+    assert_eq!(refused.detail(), DETAIL_NO_REPAIR_BRANCH);
+}
 
-    for (built, expected) in refusals {
-        let refused = built.expect_err("a binding this cannot bound is refused");
-        assert!(refused.is_rejected(), "{expected} reads as a fault");
-        assert_eq!(refused.detail(), expected);
+#[test]
+fn a_durable_task_on_a_write_binding_gets_only_read_rules() {
+    let write = binding(&["acme/payments"], "write", Some("main"));
+    let origins = build(&write, None, true).expect("a durable task run stays read-only");
+    let [origin] = origins.as_slice() else {
+        panic!("one origin policy");
+    };
+    assert_eq!(origin.requests.len(), 2);
+    assert!(
+        origin
+            .requests
+            .iter()
+            .all(|rule| matches!(rule.method, HttpMethod::Get | HttpMethod::Head))
+    );
+}
+
+#[test]
+fn a_write_binding_without_a_base_locks_head_and_draft_and_permits_base() {
+    let unpinned = binding(&["acme/payments"], "write", None);
+    let rules = rules(&unpinned, Some(BRANCH));
+    let pulls = rules
+        .iter()
+        .find(|rule| rule.path == "/repos/acme/payments/pulls")
+        .expect("a pull rule");
+    let locked: Vec<_> = pulls
+        .json_fields
+        .iter()
+        .map(|f| (f.name.as_ref(), f.string_value.as_deref(), f.boolean_value))
+        .collect();
+    assert_eq!(
+        locked,
+        vec![("head", Some(BRANCH), None), ("draft", None, Some(true))]
+    );
+    let permitted: Vec<&str> = pulls
+        .permitted_fields
+        .iter()
+        .flatten()
+        .map(AsRef::as_ref)
+        .collect();
+    assert_eq!(
+        permitted,
+        vec!["base", "title", "body", "maintainer_can_modify"]
+    );
+}
+
+/// A write over several repositories locks the same set in each, using each
+/// repository's own base when named.
+#[test]
+fn a_write_binding_over_several_repositories_locks_each_one() {
+    let several = RepositoryBinding::parse(
+        r#"{"repositories":["acme/payments","acme/widgets"],"access":"write","bases":{"acme/payments":"dev","acme/widgets":"main"}}"#,
+    )
+    .expect("parses");
+    let rules = rules(&several, Some(BRANCH));
+
+    assert_eq!(rules.len(), 16);
+    for (repository, expected_base) in [("acme/payments", "dev"), ("acme/widgets", "main")] {
+        let named = rules
+            .iter()
+            .filter(|rule| rule.path.contains(repository))
+            .count();
+        assert_eq!(named, 8, "{repository}");
+        let pulls = rules
+            .iter()
+            .find(|rule| rule.path == format!("/repos/{repository}/pulls"))
+            .expect("pull rule");
+        assert!(
+            pulls
+                .json_fields
+                .iter()
+                .any(|f| f.name == "base" && f.string_value.as_deref() == Some(expected_base)),
+            "{repository} base {expected_base}"
+        );
     }
 }
 
 #[test]
 fn a_read_binding_needs_no_branch_and_no_base() {
-    // The refusals above are the WRITE path's alone: a read binding opens
-    // no Pull Request, so demanding a branch from it would strand every
-    // read-only fleet.
     let read = binding(&["acme/widgets"], "read", None);
 
-    build(&read, None).expect("a read binding is always bounded");
+    build(&read, None, false).expect("a read binding is always bounded");
 }
 
 mod slack;

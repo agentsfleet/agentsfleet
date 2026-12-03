@@ -7,7 +7,7 @@
 //! A minted GitHub token scoped to one repository can force-push to `main` as
 //! easily as it can open a draft Pull Request. These rules are the second
 //! boundary, and they are where the approval a human gave becomes enforceable:
-//! the card said "one branch, one draft Pull Request in the bound repository",
+//! the grant says "one branch, one draft Pull Request in each bound repository",
 //! and the only way that sentence is true is if no other request is admitted.
 //!
 //! # Blobs and trees are open; the ref is not
@@ -37,7 +37,7 @@ use af_wire::policy::repository::{
 };
 use af_wire::policy::{HttpJsonFieldRule, HttpMethod, HttpPathMatch, HttpRequestRule};
 
-use super::{DETAIL_NO_REPAIR_BRANCH, DETAIL_NOT_EXACTLY_ONE_REPOSITORY};
+use super::DETAIL_NO_REPAIR_BRANCH;
 use crate::error::{Result, rejected};
 
 /// The endpoints a write binding may POST to with nothing locked.
@@ -53,28 +53,44 @@ const COMMIT_FIELDS: [&str; 3] = [FIELD_MESSAGE, FIELD_TREE, FIELD_PARENTS];
 /// What a ref creation may carry beside the ref it is locked to.
 const REF_FIELDS: [&str; 1] = [FIELD_SHA];
 
-/// What a Pull Request may carry beside its three locked fields.
+/// What a Pull Request may carry beside its three locked fields when `base` is locked.
 const PULL_FIELDS: [&str; 3] = [FIELD_TITLE, FIELD_BODY, FIELD_MAINTAINER_CAN_MODIFY];
 
-/// The requests a write binding admits, beyond its reads.
+/// What a Pull Request may carry beside `head` and `draft` when no `base` was pinned.
+const PULL_FIELDS_WITH_BASE: [&str; 4] = [
+    FIELD_BASE,
+    FIELD_TITLE,
+    FIELD_BODY,
+    FIELD_MAINTAINER_CAN_MODIFY,
+];
+
+/// The requests a write binding admits, beyond its reads: the same locked set
+/// for each bound repository, using each repository's own base when named.
 ///
 /// # Errors
-/// A rejection when the binding cannot be bounded — every available default
-/// would be a widening, so both refuse. `base` comes from the binding's
-/// `Reach::Write`, which cannot exist without one.
+/// A rejection when the binding names no branch for its run to write on:
+/// the only default would be any branch.
 pub(super) fn rules<'a>(
     binding: &RepositoryBinding,
-    base: &str,
     repair_branch: Option<&str>,
 ) -> Result<Vec<HttpRequestRule<'a>>> {
     let branch = repair_branch.ok_or_else(|| rejected(DETAIL_NO_REPAIR_BRANCH))?;
-    // The locked rules below name ONE repository. Several would mean they bound
-    // the first and left the rest reachable — safe by accident rather than by
-    // construction, and no longer safe the moment someone extends this.
-    let [repository] = binding.repositories() else {
-        return Err(rejected(DETAIL_NOT_EXACTLY_ONE_REPOSITORY));
-    };
+    // Every rule names its repository in its path, so each bound repository
+    // gets its own locked set and no request reaches one outside the binding.
+    Ok(binding
+        .repositories()
+        .iter()
+        .flat_map(|repository| repository_rules(repository, binding.base_for(repository), branch))
+        .collect())
+}
 
+/// One repository's locked set: its objects, the run's branch, and one draft
+/// Pull Request from that branch (into `base` when pinned).
+fn repository_rules<'a>(
+    repository: &str,
+    base: Option<&str>,
+    branch: &str,
+) -> Vec<HttpRequestRule<'a>> {
     let mut rules: Vec<HttpRequestRule<'a>> = OPEN_OBJECT_PATHS
         .iter()
         .map(|suffix| exact_post(repository, suffix, Vec::new(), None))
@@ -92,22 +108,26 @@ pub(super) fn rules<'a>(
         vec![locked(FIELD_REF, format!("{REFS_HEADS}{branch}"))],
         Some(&REF_FIELDS),
     ));
+    let mut pull_locked = vec![locked(FIELD_HEAD, branch.to_owned())];
+    let permitted: &[&'static str] = if let Some(base) = base {
+        pull_locked.push(locked(FIELD_BASE, base.to_owned()));
+        &PULL_FIELDS
+    } else {
+        &PULL_FIELDS_WITH_BASE
+    };
+    pull_locked.push(HttpJsonFieldRule {
+        name: FIELD_DRAFT.into(),
+        string_value: None,
+        boolean_value: Some(true),
+    });
     rules.push(exact_post(
         repository,
         PULLS_PATH,
-        vec![
-            locked(FIELD_HEAD, branch.to_owned()),
-            locked(FIELD_BASE, base.to_owned()),
-            HttpJsonFieldRule {
-                name: FIELD_DRAFT.into(),
-                string_value: None,
-                boolean_value: Some(true),
-            },
-        ],
-        Some(&PULL_FIELDS),
+        pull_locked,
+        Some(permitted),
     ));
     rules.push(ref_update(repository, branch));
-    Ok(rules)
+    rules
 }
 
 /// One POST admitted at an exact path, with `fields` locked and `permitted`

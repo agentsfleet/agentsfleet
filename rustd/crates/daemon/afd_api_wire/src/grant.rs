@@ -63,13 +63,13 @@ pub struct Grant<'a> {
     pub name: Cow<'a, str>,
     /// Where the decision stands, from [`status`].
     pub status: Cow<'a, str>,
-    /// The GitHub scope in force, `{repositories, access, base?}`, or `null`.
+    /// The GitHub scope in force, `{repositories, access, base? | bases?}`, or `null`.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub scope: Option<serde_json::Value>,
-    /// A wider GitHub scope waiting on a person, or `null`.
+    /// A wider GitHub scope asked for and not yet approved, or `null`.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub requested_scope: Option<serde_json::Value>,
-    /// When a person approved it, or `null`.
+    /// When a person or the workspace's connection approved it, or `null`.
     #[serde(with = "af_wire::instant::option", default)]
     pub approved_at: Option<jiff::Timestamp>,
 }

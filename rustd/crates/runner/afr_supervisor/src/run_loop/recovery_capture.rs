@@ -97,11 +97,15 @@ impl<'a> BoundaryOwner<'a, '_> {
         let parent = self.parent(&snapshot.state)?;
         let spools = self.run.lessee.staging.root();
         let quiesce = afr_engine::quiesce_workspace(sandbox, spools, parent.as_ref());
+        let quiesce_started = std::time::Instant::now();
         let quiescing = quiesce_sandbox(sandbox, quiesce).await?;
+        let quiesce_ms = u64::try_from(quiesce_started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let quiesce = match quiescing {
             Quiescing::Skipped(reason) => return Ok(skipped(reason)),
             Quiescing::Quiesced(quiesce) => quiesce,
         };
+        let run_id = self.run.ids.run.as_str();
+        tracing::info!(event = "checkpoint_quiesce_measured", run_id, quiesce_ms);
         Ok(Quiescence::Publish(Box::new(Publish {
             _reservation: reservation,
             state: snapshot.state,

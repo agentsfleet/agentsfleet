@@ -108,14 +108,6 @@ pub(super) const SELECT_THREAD_PAGE: &str = include_str!("select_thread_page.sql
 /// `$5` limit.
 pub(super) const SELECT_THREAD_PAGE_AFTER: &str = include_str!("select_thread_page_after.sql");
 
-/// A thread's finished rows before a cursor, the turns a chat run carries:
-/// `$3` cursor instant, `$4` cursor event id, `$5` and `$6` the two finished
-/// statuses, `$7` limit. The statuses are a predicate so the limit counts
-/// finished rows: running or refused rows among the newest would otherwise
-/// shrink the window while older finished turns exist.
-pub(super) const SELECT_THREAD_FINISHED_BEFORE: &str =
-    include_str!("select_thread_finished_before.sql");
-
 // One actor's texts and the waiting read's live beside this file.
 mod actor;
 pub(super) use self::actor::{SELECT_FLEET_PAGE_OF_ACTOR, SELECT_FLEET_PAGE_OF_ACTOR_AFTER};
@@ -130,7 +122,7 @@ pub const QUEUED_READ_TEXTS: [(&str, &str); 2] = [
 /// Every listing and thread text, named, for the suite that asks Postgres how
 /// it plans each one.
 #[cfg(feature = "test-util")]
-pub const READ_TEXTS: [(&str, &str); 15] = [
+pub const READ_TEXTS: [(&str, &str); 14] = [
     ("fleet page", SELECT_FLEET_PAGE),
     ("fleet page by actor", SELECT_FLEET_PAGE_BY_ACTOR),
     ("fleet page after", SELECT_FLEET_PAGE_AFTER),
@@ -149,7 +141,6 @@ pub const READ_TEXTS: [(&str, &str); 15] = [
     ("thread page after", SELECT_THREAD_PAGE_AFTER),
     ("thread filtered", SELECT_THREAD_FILTERED),
     ("thread filtered after", SELECT_THREAD_FILTERED_AFTER),
-    ("thread finished before", SELECT_THREAD_FINISHED_BEFORE),
     ("fleet page of actor", SELECT_FLEET_PAGE_OF_ACTOR),
     (
         "fleet page of actor after",

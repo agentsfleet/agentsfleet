@@ -40,7 +40,7 @@ const fn request() -> Request<'static> {
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
-            base: FIXTURE_BRANCH,
+            base: Some(FIXTURE_BRANCH),
         },
         token: TOKEN,
     }

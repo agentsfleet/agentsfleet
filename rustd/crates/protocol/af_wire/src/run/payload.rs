@@ -114,6 +114,12 @@ pub struct RunPayload<'a> {
     /// Native task ownership and saved recovery cursors, frozen at issuance.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub durable_task: Option<crate::durable_task::DurableTaskContext<'a>>,
+    /// Server-resolved originating human turn and UTF-8 byte length that
+    /// `task_start` binds by default when no explicit source turn is named.
+    /// Resolved by the daemon across `resumes_turn_id` chains and Slack
+    /// `human_message` payloads; absent when the run may not bind a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_source: Option<super::TaskSource>,
     /// The fleet's unfinished tasks, newest first, so the run's model can name
     /// the one a person's message steers. Empty on a task-bound run, and on a
     /// run that is offered no task tools.

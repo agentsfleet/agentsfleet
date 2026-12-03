@@ -2,7 +2,6 @@
 export type FleetSources = {
   repositories: readonly string[];
   access: "read" | "write" | null;
-  publication: "existing_pr" | "event_draft" | null;
 };
 
 export function fleetSources(config: unknown): FleetSources {
@@ -10,6 +9,5 @@ export function fleetSources(config: unknown): FleetSources {
   const repositories = Array.isArray(policy.repositories) ? policy.repositories.filter((value): value is string =>
     typeof value === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value) && !value.split("/").some(part => part === "." || part === "..")) : [];
   return {repositories: [...new Set(repositories)],
-    access: policy.access === "read" || policy.access === "write" ? policy.access : null,
-    publication: policy.publication === "existing_pr" || policy.publication === "event_draft" ? policy.publication : null};
+    access: policy.access === "read" || policy.access === "write" ? policy.access : null};
 }

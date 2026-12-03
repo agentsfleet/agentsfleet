@@ -184,8 +184,12 @@ When the run succeeds, each folded message a model call read gets the run's answ
 A run that asks a question, or calls `request_access` for an unapproved credential, ends waiting.
 Its turn settles `waiting`, and a card carries the turn, so the fleet's later turns are not held behind it.
 
-The person's answer, Approve or Deny writes a new `question_answer` turn, with actor `continuation:<waiting_turn_id>` and `resumes_turn_id` set.
+For a connected integration, the workspace connection resolves the card during `request_access`.
+The run settles `waiting` with no message, raises no fallback question card, and wakes runners for the answer turn.
+
+The person's answer or the connection's Approve writes a `question_answer` turn with actor `continuation:<waiting_turn_id>` and `resumes_turn_id` set.
 The waiting row is never reopened, and the continuation actor never nests.
+A resumed `question_answer` run may bind durable tasks (`task_start`) against the asking turn by walking `resumes_turn_id`.
 
 Nothing expires a card. One past its deadline reads `timed_out` and stays answerable ([access](user_flow.md#access)).
 

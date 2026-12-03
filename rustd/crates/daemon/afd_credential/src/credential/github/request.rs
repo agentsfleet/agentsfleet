@@ -3,29 +3,27 @@
 
 use std::collections::BTreeMap;
 
-use af_fleet_runtime::config::{Access, RepositoryBinding, RepositoryPublication};
+use af_fleet_runtime::config::{Access, RepositoryBinding};
 use serde::{Deserialize, Serialize};
 
 use super::{GithubPermission, Permission};
 
-/// The CI evidence a failed run leaves: its runs, jobs and job-log requests,
-/// and its check annotations. Asked for at read, and only where held.
-const EVIDENCE_READS: [GithubPermission; 2] = [GithubPermission::Actions, GithubPermission::Checks];
-
-/// What a read binding's own work needs: the repository's files.
-///
-/// No `pull_requests` entry at all, because the absence is the read scope.
-const READ_REACH: [(GithubPermission, Permission); 1] =
-    [(GithubPermission::Contents, Permission::Read)];
-/// Existing-PR evidence needs private PR metadata while retaining no write permission.
-const DURABLE_TASK_READ_REACH: [(GithubPermission, Permission); 2] = [
-    (GithubPermission::Contents, Permission::Read),
-    (GithubPermission::PullRequests, Permission::Read),
+/// Read-only evidence a fleet inspects on a repository: CI runs, checks, and
+/// pull request metadata. Asked for at read wherever the installation holds
+/// them; a write binding upgrades `pull_requests` to write below.
+const EVIDENCE_READS: [GithubPermission; 3] = [
+    GithubPermission::Actions,
+    GithubPermission::Checks,
+    GithubPermission::PullRequests,
 ];
 
-/// What a repair needs: the Git objects and ref it pushes, the draft Pull
-/// Request it opens, and the workflow files it may change, which the fleet's
-/// owner granted with write access (`M261_001`).
+/// What a read binding's own work needs: the repository's files.
+const READ_REACH: [(GithubPermission, Permission); 1] =
+    [(GithubPermission::Contents, Permission::Read)];
+
+/// What a repair needs: the Git objects and ref it pushes, the Pull Request it
+/// opens or updates, and the workflow files it may change, which the fleet's
+/// owner granted with write access.
 const WRITE_REACH: [(GithubPermission, Permission); 3] = [
     (GithubPermission::Contents, Permission::Write),
     (GithubPermission::PullRequests, Permission::Write),
@@ -86,14 +84,11 @@ impl ScopedRequest {
     /// The binding's own reach is asked for whether `installed` holds it or
     /// not, so a repair the installation cannot make fails at the mint instead
     /// of quietly narrowing. [`EVIDENCE_READS`] are asked for only where held:
-    /// a missing one leaves the fleet's CI read to answer 403, which the fleet
+    /// a missing one leaves the fleet's read to answer 403, which the fleet
     /// can report.
     #[must_use]
     pub fn for_binding(binding: &RepositoryBinding, installed: &Installed) -> Self {
         let reach: &[(GithubPermission, Permission)] = match binding.access() {
-            Access::Read if binding.publication() == RepositoryPublication::ExistingPr => {
-                &DURABLE_TASK_READ_REACH
-            }
             Access::Read => &READ_REACH,
             Access::Write => &WRITE_REACH,
         };

@@ -187,56 +187,67 @@ impl fmt::Display for Pinned<'_> {
     }
 }
 
-/// What a write-bound run may publish.
-///
-/// Read from the daemon's binding and the ref rule it locked, never from the
-/// event: the branch is the one value the model must not choose.
-struct RepairContext<'p> {
-    /// The one repository the binding names.
+/// One repository a write-bound run may publish to.
+struct RepairEntry<'p> {
+    /// The repository the binding names.
     repository: &'p str,
     /// The branch the locked `git/refs` rule admits.
     branch: &'p str,
-    /// The branch a Pull Request opens into.
-    base: &'p str,
+    /// The branch a Pull Request opens into, when the binding pinned one.
+    base: Option<&'p str>,
 }
+
+/// What a write-bound run may publish.
+///
+/// Read from the daemon's binding and the ref rules it locked, never from the
+/// event: the branch is the one value the model must not choose.
+struct RepairContext<'p>(Vec<RepairEntry<'p>>);
 
 impl<'p> RepairContext<'p> {
     /// The context `policy` authorises; `None` for a read-bound or unbound
-    /// run, and for a write binding the daemon compiled no ref rule for.
+    /// run, and for a write binding the daemon compiled no ref rules for.
     fn of(policy: &'p ExecutionPolicy<'_>) -> Option<Self> {
         let binding = policy
             .repository_binding
             .as_ref()
             .filter(|binding| binding.access == RepositoryAccess::Write)?;
-        let [repository] = binding.repositories.as_slice() else {
-            return None;
-        };
-        let refs = repository::path(repository, REFS_PATH);
-        let branch = policy
-            .http_origin_policies
+        let entries: Vec<RepairEntry<'p>> = binding
+            .repositories
             .iter()
-            .flat_map(|origin| &origin.requests)
-            .filter(|rule| rule.method == HttpMethod::Post && rule.path == refs)
-            .flat_map(|rule| &rule.json_fields)
-            .find(|field| field.name == FIELD_REF)?
-            .string_value
-            .as_deref()?
-            .strip_prefix(REFS_HEADS)?;
-        Some(Self {
-            repository,
-            branch,
-            base: &binding.base_branch,
-        })
+            .filter_map(|repository| {
+                let refs = repository::path(repository, REFS_PATH);
+                let branch = policy
+                    .http_origin_policies
+                    .iter()
+                    .flat_map(|origin| &origin.requests)
+                    .filter(|rule| rule.method == HttpMethod::Post && rule.path == refs)
+                    .flat_map(|rule| &rule.json_fields)
+                    .find(|field| field.name == FIELD_REF)?
+                    .string_value
+                    .as_deref()?
+                    .strip_prefix(REFS_HEADS)?;
+                Some(RepairEntry {
+                    repository: repository.as_ref(),
+                    branch,
+                    base: binding.base_for(repository),
+                })
+            })
+            .collect();
+        (!entries.is_empty()).then_some(Self(entries))
     }
 }
 
 impl fmt::Display for RepairContext<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{TRUSTED_REPAIR_CONTEXT}\nrepository: {}\nrepair branch: {}\ntrusted base: {}",
-            self.repository, self.branch, self.base
-        )
+        write!(f, "{TRUSTED_REPAIR_CONTEXT}")?;
+        self.0.iter().try_for_each(|entry| {
+            let base = entry.base.unwrap_or(DEFAULT_BRANCH);
+            write!(
+                f,
+                "\nrepository: {}\nrepair branch: {}\ntrusted base: {base}",
+                entry.repository, entry.branch
+            )
+        })
     }
 }
 
@@ -260,11 +271,7 @@ impl fmt::Display for Workspace<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{WORKSPACE}")?;
         self.0.iter().try_for_each(|checkout| {
-            let branch = if checkout.base.is_empty() {
-                DEFAULT_BRANCH
-            } else {
-                checkout.base
-            };
+            let branch = checkout.base.unwrap_or(DEFAULT_BRANCH);
             write!(
                 f,
                 "\n{} is checked out at ./{} on {branch}, with origin set",

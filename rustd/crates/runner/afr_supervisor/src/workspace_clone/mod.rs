@@ -150,10 +150,10 @@ impl Mirrors {
             .map_err(error::git(repository, STEP_FETCH))?
         };
         let destination = into.join(name);
-        let base = base.to_owned();
+        let base = base.map(str::to_owned);
         let stop_checkout = Arc::clone(&stop);
         blocking(interrupt, &stop, move || {
-            checkout::check_out(&mirror, &destination, &url, &base, &stop_checkout)
+            checkout::check_out(&mirror, &destination, &url, base.as_deref(), &stop_checkout)
         })
         .await
         .map_err(error::git(repository, STEP_CHECKOUT))?;

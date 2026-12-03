@@ -9,12 +9,12 @@ import { detail, DURABLE_TASK_IDS } from "./helpers/task-reads";
 afterEach(cleanup);
 
 it("projects only explicitly saved repository policy and rejects malformed repository links", () => {
-  for (const config of [null, [], "bad", {}, {repositories: true}]) expect(fleetSources(config)).toEqual({repositories: [], access: null, publication: null});
+  for (const config of [null, [], "bad", {}, {repositories: true}]) expect(fleetSources(config)).toEqual({repositories: [], access: null});
   const saved = fleetSources({repositories: ["agentsfleet/agentsfleet", "agentsfleet/agentsfleet", "a/b", "../bad", "a/..", "https://evil.test", "a/b/c", 9],
-    access: "write", publication: "existing_pr", installation_token: "secret", webhook_ingress: ["other/repo"]});
-  expect(saved).toEqual({repositories: ["agentsfleet/agentsfleet", "a/b"], access: "write", publication: "existing_pr"});
-  expect(fleetSources({access: "read", publication: "event_draft"})).toEqual({repositories: [], access: "read", publication: "event_draft"});
-  expect(fleetSources({access: "admin", publication: "push"})).toEqual({repositories: [], access: null, publication: null});
+    access: "write", installation_token: "secret", webhook_ingress: ["other/repo"]});
+  expect(saved).toEqual({repositories: ["agentsfleet/agentsfleet", "a/b"], access: "write"});
+  expect(fleetSources({access: "read"})).toEqual({repositories: [], access: "read"});
+  expect(fleetSources({access: "admin"})).toEqual({repositories: [], access: null});
 });
 
 it("labels sources as saved policy without claiming fresh connected permissions", () => {
@@ -25,15 +25,12 @@ it("labels sources as saved policy without claiming fresh connected permissions"
   expect(screen.getByRole("link", {name: "a/b"}).getAttribute("href")).toBe("https://github.com/a/b");
   expect(screen.getByText("Policy: Not specified")).toBeTruthy();
   const policies = [
-    ["read", "existing_pr", "Read only"],
-    ["write", null, "Write access"],
-    ["write", "existing_pr", "Edit existing PRs"],
-    ["write", "event_draft", "Open draft PRs"],
-    [null, "existing_pr", "Existing PRs"],
-    [null, "event_draft", "Draft PRs"],
+    ["read", "Read only"],
+    ["write", "Write access"],
+    [null, "Not specified"],
   ] as const;
-  for (const [access, publication, label] of policies) {
-    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access: access, publication: publication})} />);
+  for (const [access, label] of policies) {
+    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access: access})} />);
     expect(screen.getByText(`Policy: ${label}`)).toBeTruthy();
   }
 });

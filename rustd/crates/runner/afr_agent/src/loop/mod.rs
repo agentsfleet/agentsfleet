@@ -121,7 +121,7 @@ impl AgentEngine for Loop {
         // A fresh fleet chat and a fresh task run open on the thread's saved
         // summary; only the chat saves the next one as its compactions cover
         // earlier turns.
-        let mut saved = saved_summary(&run, &prompt.fixed).await?;
+        let mut saved = summary::saved_summary(&run, &prompt.fixed).await?;
         let opening = construction::opening(
             &scrub,
             saved.as_mut(),
@@ -139,20 +139,11 @@ impl AgentEngine for Loop {
         // borrows them. A recovered root brings its children back from its
         // saved state.
         let mut tools_run = shared::run_state(&run, memory, provider.as_ref(), self.limits);
-        let event = &run.run.event;
-        let chat_person = event.event_type == af_wire::turn::TurnKind::Chat
-            && event.actor != "steer:api"
-            && !event.actor.starts_with("fleet:");
-        let initial =
-            (chat_person || event.actor.starts_with("slack:")).then(|| af_wire::run::TaskSource {
-                turn_id: event.turn_id.to_string(),
-                bytes: af_wire::turn::message_of(&event.request_json).len(),
-            });
         *tools_run.task_source.get_mut() = match state.as_ref() {
             Some(saved) if saved.task_source.is_some() || !saved.folds.is_empty() => {
                 saved.task_source.clone()
             }
-            _ => initial,
+            _ => task_source::initial_task_source(run.run),
         };
         let caps = self.limits.caps;
         let (registry, requests) = state.as_ref().map_or_else(
@@ -195,44 +186,6 @@ impl AgentEngine for Loop {
         };
         Ok(driven.instrument(span).await)
     }
-}
-
-/// The thread's saved summary `run` opens on, read-only unless it saves.
-async fn saved_summary(run: &AgentRun<'_>, fixed: &str) -> Result<Option<context::Saved>> {
-    if !loads_summary(run) {
-        return Ok(None);
-    }
-    let policy = &run.run.policy;
-    let (model, pinned) = context::digests(
-        &policy.context.model,
-        policy.inference.as_ref(),
-        policy.model_context_tokens,
-        fixed,
-    )?;
-    let saved = context::Saved::load(run.verbs, &run.run.run_id, model, pinned).await;
-    Ok(saved.map(|saved| {
-        if saves_summary(run) {
-            saved
-        } else {
-            saved.read_only()
-        }
-    }))
-}
-
-/// Whether `run` opens on its thread's saved summary: a fresh root, a chat's
-/// or a task's. A recovered root resumes its own saved history instead.
-fn loads_summary(run: &AgentRun<'_>) -> bool {
-    (run.run.event.event_type == af_wire::turn::TurnKind::Chat || run.run.durable_task.is_some())
-        && run.recovered_durable_task.is_none()
-        && run.recovered_turn.is_none()
-}
-
-/// Whether `run` saves the thread's next summary: a fleet chat's root only,
-/// so a task's run reads the chat's memory and never rewrites it.
-fn saves_summary(run: &AgentRun<'_>) -> bool {
-    run.run.event.event_type == af_wire::turn::TurnKind::Chat
-        && loads_summary(run)
-        && run.run.durable_task.is_none()
 }
 
 /// One loop in progress: the root, or a child.
@@ -322,6 +275,8 @@ mod publication;
 mod recovery_boundary;
 mod recovery_receipt;
 pub(crate) mod shared;
+mod summary;
+mod task_source;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -337,6 +292,9 @@ mod budget_tests;
 
 #[cfg(test)]
 mod history_tests;
+
+#[cfg(test)]
+mod task_source_tests;
 
 #[cfg(test)]
 mod guidance_tests;

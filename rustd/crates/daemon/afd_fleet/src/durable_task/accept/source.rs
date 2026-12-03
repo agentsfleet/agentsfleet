@@ -53,6 +53,8 @@ pub(in crate::durable_task) async fn fetch(
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(&current.source_turn_id)
+        .bind(af_core::turn::status::WAITING)
         .fetch_optional(connection)
         .await
         .map_err(query("read durable task source"))?
@@ -74,21 +76,41 @@ pub(in crate::durable_task) fn check_assignment(
     Ok(())
 }
 
+fn is_human_source(actor: &str, producer: &str, slack_person_allowed: bool) -> bool {
+    if producer == Producer::SlackMention.as_str() {
+        return slack_person_allowed;
+    }
+    producer == Producer::Steer.as_str()
+        && afd_turns::view::is_steer_actor(actor)
+        && actor != afd_turns::view::ACTOR_MACHINE
+}
+
 pub(in crate::durable_task) fn check_human(source: &Source) -> Result<()> {
-    if source.producer == Producer::SlackMention.as_str() {
-        return if source.slack_person_allowed {
-            Ok(())
-        } else {
-            Err(DurableTaskRefusal::InvalidTarget.into())
-        };
+    if is_human_source(&source.actor, &source.producer, source.slack_person_allowed) {
+        Ok(())
+    } else {
+        Err(DurableTaskRefusal::InvalidTarget.into())
     }
-    if source.producer != Producer::Steer.as_str()
-        || !afd_turns::view::is_steer_actor(&source.actor)
-        || source.actor == afd_turns::view::ACTOR_MACHINE
-    {
-        return Err(DurableTaskRefusal::InvalidTarget.into());
+}
+
+/// Server-derived default `TaskSource` for a turn whose `resumes_turn_id`
+/// chain starts at `id`, using the exact human-turn check and UTF-8 message
+/// length that [`check`] validates at `task_start`.
+pub(crate) fn human_task_source(
+    id: &Uuid7,
+    actor: &str,
+    producer: &str,
+    slack_person_allowed: bool,
+    request_json: &str,
+) -> Option<af_wire::run::TaskSource> {
+    if !is_human_source(actor, producer, slack_person_allowed) {
+        return None;
     }
-    Ok(())
+    let message = message_for(producer, request_json).ok()?;
+    Some(af_wire::run::TaskSource {
+        turn_id: id.to_string(),
+        bytes: message.len(),
+    })
 }
 
 pub(super) fn check(source: &Source, plan: &PreparedPlan) -> Result<()> {
@@ -227,6 +249,49 @@ mod tests {
                 .message()
                 .expect("a steer reads its message"),
             "fix it"
+        );
+    }
+
+    // Value: protects=server-derived task_source uses Slack's human_message
+    // UTF-8 byte length (not the longer composed message text) and returns None
+    // for fleet or disallowed actors; fails_when=composed length is measured or
+    // non-human actors receive a task_source; seam=human_task_source.
+    #[test]
+    fn human_task_source_uses_slack_human_message_bytes_and_refuses_non_human() {
+        let id =
+            af_core::id::Uuid7::parse("01960000-0000-7000-8000-000000000001").expect("valid uuid");
+        let mention_body =
+            r#"{"message":"[Slack #ops] <@U1>: fix PR #11","human_message":"fix PR #11"}"#;
+        let slack_source = super::human_task_source(
+            &id,
+            "slack:T0001:U0001",
+            Producer::SlackMention.as_str(),
+            true,
+            mention_body,
+        )
+        .expect("allowed Slack mention yields task_source");
+        assert_eq!(slack_source.turn_id, id.as_str());
+        assert_eq!(slack_source.bytes, "fix PR #11".len());
+
+        assert!(
+            super::human_task_source(
+                &id,
+                "slack:T0001:U0001",
+                Producer::SlackMention.as_str(),
+                false,
+                mention_body,
+            )
+            .is_none()
+        );
+        assert!(
+            super::human_task_source(
+                &id,
+                "fleet:other-fleet",
+                Producer::Steer.as_str(),
+                false,
+                r#"{"message":"fix PR #11"}"#,
+            )
+            .is_none()
         );
     }
 }

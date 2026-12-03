@@ -6,11 +6,11 @@ use af_wire::run::{
 };
 use guffbolt::{Message, Replay};
 
-fn id(number: u32) -> CheckpointOperationId {
+pub(super) fn id(number: u32) -> CheckpointOperationId {
     CheckpointOperationId(format!("019f0000-0000-7000-8000-{number:012x}"))
 }
 
-fn payload() -> RunPayload<'static> {
+pub(super) fn payload() -> RunPayload<'static> {
     let mut run = crate::fixture::payload(&[], crate::fixture::unbounded());
     run.event.workspace_id = id(1).0.into();
     run.event.fleet_id = id(2).0.into();
@@ -19,7 +19,7 @@ fn payload() -> RunPayload<'static> {
     run
 }
 
-fn root() -> crate::Result<RootRecovery> {
+pub(super) fn root() -> crate::Result<RootRecovery> {
     let replay: Replay = serde_json::from_value(serde_json::json!({
         "content": [{"type": "reasoning", "text": "retained provider state"}]
     }))?;

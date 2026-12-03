@@ -15,96 +15,57 @@
 //! the App installation's full scope across every repository it covers — which
 //! is exactly what a scope exists to prevent. A GitHub grant always names one.
 
-use garde::Validate as _;
-use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+use garde::{Unvalidated, Valid};
+use serde::Serialize;
 
 use crate::config::raw;
 use crate::error::{ErrorKind, Result};
 
 /// Why a scope was refused.
-const REASON_EXISTING_PR_WRITE: &str =
-    "existing PR publication requires an explicit repository write binding";
-/// See [`REASON_EXISTING_PR_WRITE`].
 const REASON_HALF_DECLARED: &str = "a GitHub scope names both `repositories` and `access`";
-/// See [`REASON_EXISTING_PR_WRITE`].
+/// See [`REASON_HALF_DECLARED`].
 const REASON_READ_WITH_BASE: &str = "a read binding opens no Pull Request, so it takes no base";
-/// See [`REASON_EXISTING_PR_WRITE`].
-const REASON_WRITE_WITHOUT_BASE: &str = "a write binding must name the base it opens against";
-
-/// Publication authority a person approved with the GitHub grant.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RepositoryPublication {
-    /// Existing ordinary behavior: one event-owned branch and draft PR.
-    #[default]
-    EventDraft,
-    /// Native task publication to an exact human-assigned existing PR.
-    ExistingPr,
-}
+/// See [`REASON_HALF_DECLARED`].
+const REASON_BOTH_BASES: &str = "a GitHub scope names either `base` or `bases`, not both";
+/// See [`REASON_HALF_DECLARED`].
+const REASON_UNLISTED_BASE: &str = "each entry in `bases` must name a bound repository";
+/// See [`REASON_HALF_DECLARED`].
+const REASON_REPEATED_BASE: &str =
+    "each repository in `bases` is named once, compared without case";
+/// See [`REASON_HALF_DECLARED`].
+const REASON_REPEATED_REPOSITORY: &str =
+    "each repository in `repositories` is named once, compared without case";
 
 /// How far a fleet's repository credentials reach.
 pub use crate::config::raw::Access;
 
-/// How far a binding reaches, with a write's base carried by the write itself.
+/// Which repositories a fleet may reach, how far, and any named base per
+/// repository.
 ///
-/// A read binding with a base, or a write binding without one, cannot be
-/// built: [`RepositoryBinding::parse`] refuses both at the boundary, so no
-/// reader below it re-checks the pairing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reach {
-    /// Fetch history, and nothing more.
-    Read,
-    /// Everything `Read` allows, plus opening a draft Pull Request.
-    Write {
-        /// The trusted branch every Pull Request opens against.
-        base: Box<str>,
-    },
-}
-
-impl Reach {
-    /// The access level a grant records and the GitHub mint scopes by.
-    #[must_use]
-    pub const fn access(&self) -> Access {
-        match self {
-            Self::Read => Access::Read,
-            Self::Write { .. } => Access::Write,
-        }
-    }
-
-    /// The base a write opens against; a read has none.
-    #[must_use]
-    pub fn base(&self) -> Option<&str> {
-        match self {
-            Self::Read => None,
-            Self::Write { base } => Some(base.as_ref()),
-        }
-    }
-}
-
-/// Which repositories a fleet may reach, and how far.
+/// A single `Access::Write` binding serves both ordinary draft-PR runs and
+/// native durable-task runs; the run itself decides whether the runner gets a
+/// write token or stays read-only behind the daemon publisher.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryBinding {
     /// The repositories, as `owner/name`.
     repositories: Box<[Box<str>]>,
-    /// How far the reach goes, and against which base a write opens.
-    reach: Reach,
-    publication: RepositoryPublication,
+    /// How far the credentials reach.
+    access: Access,
+    /// Optional base branch per bound repository, keyed by the repository's
+    /// stored spelling. Always empty for [`Access::Read`].
+    bases: BTreeMap<Box<str>, Box<str>>,
 }
 
 impl RepositoryBinding {
-    /// Whether only the native publisher may advance an assigned existing PR.
-    #[must_use]
-    pub const fn publication(&self) -> RepositoryPublication {
-        self.publication
-    }
-
-    /// Narrows a native runner-visible token without widening repository scope.
+    /// Narrows a runner-visible token to read-only without widening repository scope.
     #[must_use]
     pub fn read_only(&self) -> Self {
         Self {
             repositories: self.repositories.clone(),
-            reach: Reach::Read,
-            publication: self.publication,
+            access: Access::Read,
+            bases: BTreeMap::new(),
         }
     }
 
@@ -117,8 +78,8 @@ impl RepositoryBinding {
             .find(|held| held.eq_ignore_ascii_case(repository))?;
         Some(Self {
             repositories: vec![held.clone()].into_boxed_slice(),
-            reach: Reach::Read,
-            publication: self.publication,
+            access: Access::Read,
+            bases: BTreeMap::new(),
         })
     }
 
@@ -128,33 +89,45 @@ impl RepositoryBinding {
         &self.repositories
     }
 
-    /// How far the reach goes, and against which base a write opens.
-    #[must_use]
-    pub const fn reach(&self) -> &Reach {
-        &self.reach
-    }
-
     /// The access level alone, for readers that scope by it.
     #[must_use]
     pub const fn access(&self) -> Access {
-        self.reach.access()
+        self.access
+    }
+
+    /// The named base branch for `repository`, compared without case.
+    #[must_use]
+    pub fn base_for(&self, repository: &str) -> Option<&str> {
+        self.bases
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(repository))
+            .map(|(_, base)| base.as_ref())
+    }
+
+    /// Every repository with an explicitly named base branch.
+    #[must_use]
+    pub const fn bases(&self) -> &BTreeMap<Box<str>, Box<str>> {
+        &self.bases
     }
 
     /// Builds a binding directly from its parts.
     ///
     /// Behind `test-util` (`M-TEST-UTIL`): the production door is
-    /// [`Self::parse`] and it is the one that VALIDATES — half-declared
-    /// refused, an empty list refused. [`Reach`] already rules out a read with
-    /// a base and a write without one, so a test cannot build that pairing
-    /// here either. The consumer is the credential mint, whose subject is what
-    /// a GitHub token came back reaching, not how a scope is spelled.
+    /// [`Self::parse`] and it is the one that validates.
     #[cfg(feature = "test-util")]
     #[must_use]
-    pub fn from_parts(repositories: Vec<Box<str>>, reach: Reach) -> Self {
+    pub fn from_parts(repositories: Vec<Box<str>>, access: Access, base: Option<&str>) -> Self {
+        let bases = match (access, base) {
+            (Access::Write, Some(branch)) => repositories
+                .iter()
+                .map(|repo| (repo.clone(), Box::from(branch)))
+                .collect(),
+            _ => BTreeMap::new(),
+        };
         Self {
             repositories: repositories.into_boxed_slice(),
-            reach,
-            publication: RepositoryPublication::EventDraft,
+            access,
+            bases,
         }
     }
 
@@ -163,100 +136,191 @@ impl RepositoryBinding {
     ///
     /// # Errors
     /// A shape failure or an unknown key, a bound the scope broke, or
-    /// `InvalidRepositoryBinding` for a half-declared scope or a pairing of
-    /// access and base that cannot hold.
+    /// `InvalidRepositoryBinding` for a half-declared scope, an invalid base
+    /// pairing, or a repository `repositories` or `bases` names twice.
     pub fn parse(scope: &str) -> Result<Self> {
         let authored: raw::Scope = raw::strict(scope)?;
-        authored.validate()?;
-        Self::resolve(authored)
+        Self::resolve(&Unvalidated::new(authored).validate()?)
     }
 
-    /// Applies the rules serde and garde cannot know.
-    fn resolve(authored: raw::Scope) -> Result<Self> {
-        let publication = authored.publication.unwrap_or_default();
-        if publication == RepositoryPublication::ExistingPr
-            && authored.access != Some(Access::Write)
-        {
-            return Err(ErrorKind::InvalidRepositoryBinding {
-                reason: REASON_EXISTING_PR_WRITE,
-            }
-            .into());
+    /// Applies the rules serde and garde cannot know, to a scope whose
+    /// bounds garde has already proved.
+    fn resolve(authored: &Valid<raw::Scope>) -> Result<Self> {
+        let (Some(list), Some(access)) = (authored.repositories.as_deref(), authored.access) else {
+            return Err(refuse(REASON_HALF_DECLARED));
+        };
+        let repositories: Box<[Box<str>]> =
+            list.iter().map(String::as_str).map(Box::from).collect();
+        // One repository listed twice keys its base twice, and a scope recorded
+        // from such a binding would not read back.
+        let distinct: BTreeSet<String> =
+            list.iter().map(|repo| repo.to_ascii_lowercase()).collect();
+        if distinct.len() != repositories.len() {
+            return Err(refuse(REASON_REPEATED_REPOSITORY));
         }
-        let (Some(list), Some(access)) = (authored.repositories, authored.access) else {
-            return Err(ErrorKind::InvalidRepositoryBinding {
-                reason: REASON_HALF_DECLARED,
+        let bases = match (authored.base.as_deref(), authored.bases.as_ref()) {
+            (Some(_), Some(_)) => return Err(refuse(REASON_BOTH_BASES)),
+            (Some(_), None) | (None, Some(_)) if access == Access::Read => {
+                return Err(refuse(REASON_READ_WITH_BASE));
             }
-            .into());
+            (Some(base), None) => {
+                let branch = Box::<str>::from(base);
+                repositories
+                    .iter()
+                    .map(|repo| (repo.clone(), branch.clone()))
+                    .collect()
+            }
+            (None, Some(named)) => keyed_by_binding(&repositories, named)?,
+            (None, None) => BTreeMap::new(),
         };
         Ok(Self {
-            // Bounded and shape-checked by the schema, including the refusal
-            // of an empty list — a token scoped to nothing cannot mint, so
-            // "names nothing" is not "every repository".
-            repositories: list.into_iter().map(Into::into).collect(),
-            reach: reach(access, authored.base)?,
-            publication,
+            repositories,
+            access,
+            bases,
         })
+    }
+
+    /// Whether this approved binding already reaches everything `asked` asks
+    /// for: every repository, write access when asked, and every base `asked`
+    /// explicitly names.
+    #[must_use]
+    pub fn covers(&self, asked: &Self) -> bool {
+        let repositories = asked.repositories.iter().all(|wanted| {
+            self.repositories
+                .iter()
+                .any(|have| have.eq_ignore_ascii_case(wanted))
+        });
+        let access = match asked.access {
+            Access::Read => true,
+            Access::Write => {
+                self.access == Access::Write
+                    && asked
+                        .bases
+                        .iter()
+                        .all(|(repo, wanted)| self.base_for(repo) == Some(wanted.as_ref()))
+            }
+        };
+        repositories && access
+    }
+
+    /// This binding widened by `asked`, never narrowed: every repository of
+    /// either, `Write` when either writes, and each repository's own base
+    /// preserved (updating a repository's base only when `asked` explicitly
+    /// names one for that repository).
+    #[must_use]
+    pub fn widened(&self, asked: &Self) -> Self {
+        let mut repositories: Vec<Box<str>> = self.repositories.to_vec();
+        for wanted in &asked.repositories {
+            if !repositories
+                .iter()
+                .any(|have| have.eq_ignore_ascii_case(wanted))
+            {
+                repositories.push(wanted.clone());
+            }
+        }
+        let access = match (self.access, asked.access) {
+            (Access::Write, _) | (_, Access::Write) => Access::Write,
+            (Access::Read, Access::Read) => Access::Read,
+        };
+        let bases = if access == Access::Write {
+            let named = asked.bases.iter().map(|(repo, branch)| {
+                let held = repositories
+                    .iter()
+                    .find(|have| have.eq_ignore_ascii_case(repo))
+                    .unwrap_or(repo);
+                (held.clone(), branch.clone())
+            });
+            // A `BTreeMap` collected from repeated keys keeps the last pair, so
+            // a base `asked` names replaces this binding's own for that repository.
+            self.bases.clone().into_iter().chain(named).collect()
+        } else {
+            self.bases.clone()
+        };
+        Self {
+            repositories: repositories.into(),
+            access,
+            bases,
+        }
+    }
+
+    /// This binding in the one shape a grant stores it in.
+    ///
+    /// Uses `"base"` when every bound repository shares one named base,
+    /// `"bases"` when repositories carry distinct or partial bases, and omits
+    /// both when no base is named.
+    #[must_use]
+    pub fn recorded(&self) -> Recorded<'_> {
+        let uniform = self.uniform_base();
+        Recorded {
+            repositories: &self.repositories,
+            access: self.access,
+            base: uniform,
+            bases: (uniform.is_none() && !self.bases.is_empty()).then_some(&self.bases),
+        }
+    }
+
+    /// The single shared base when every bound repository carries the exact
+    /// same named base.
+    fn uniform_base(&self) -> Option<&str> {
+        if self.bases.len() != self.repositories.len() {
+            return None;
+        }
+        let mut values = self.bases.values();
+        let first = values.next()?;
+        values.all(|other| other == first).then_some(first.as_ref())
     }
 }
 
-/// A binding as a grant RECORDS it: the scope a person approved, which
+/// A scope refused for `reason`, one of the `REASON_*` sentences above.
+fn refuse(reason: &'static str) -> crate::Error {
+    ErrorKind::InvalidRepositoryBinding { reason }.into()
+}
+
+/// Keys each `bases` entry by the stored spelling of the repository it names.
+///
+/// # Errors
+/// `InvalidRepositoryBinding` for an entry naming no bound repository, or for
+/// two entries naming one repository, as `acme/a` and `ACME/A` do; read as
+/// one, the base a write run targets would be whichever entry sorted last.
+fn keyed_by_binding(
+    repositories: &[Box<str>],
+    named: &raw::Bases,
+) -> Result<BTreeMap<Box<str>, Box<str>>> {
+    let keyed: BTreeMap<Box<str>, Box<str>> = named
+        .0
+        .iter()
+        .map(|entry| {
+            let held = repositories
+                .iter()
+                .find(|listed| listed.eq_ignore_ascii_case(&entry.repository))
+                .ok_or_else(|| refuse(REASON_UNLISTED_BASE))?;
+            Ok((held.clone(), Box::from(entry.branch.as_str())))
+        })
+        .collect::<Result<_>>()?;
+    if keyed.len() != named.0.len() {
+        return Err(refuse(REASON_REPEATED_BASE));
+    }
+    Ok(keyed)
+}
+
+/// A binding as a grant records it: the scope approved, which
 /// [`RepositoryBinding::parse`] reads back.
-///
-/// # Why it is a serde type and not a writer
-///
-/// A writer that builds this object a byte at a time owns the escaping, the
-/// separator placement and the optional trailing member, and each is a hazard
-/// this derive does not have. What is fixed is the SHAPE: the parse reads
-/// these key names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Recorded<'a> {
-    /// The repositories, verbatim.
-    ///
-    /// Case is preserved rather than normalised: the MATCHER owns
-    /// case-insensitivity, because that is where GitHub's own comparison rules
-    /// apply, and a record that normalised would no longer say what was
-    /// approved.
+    /// The repositories, verbatim. Case is preserved; matchers compare
+    /// case-insensitively.
     repositories: &'a [Box<str>],
     /// How far the approved reach goes.
     access: Access,
-    /// The base a write binding opens against.
-    ///
-    /// Omitted rather than null when absent, which is the shape the mint's
-    /// matcher reads.
+    /// Shared base when every bound repository names the same one.
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<&'a str>,
+    /// Per-repository bases when repositories name different or partial bases.
     #[serde(skip_serializing_if = "Option::is_none")]
-    publication: Option<RepositoryPublication>,
+    bases: Option<&'a BTreeMap<Box<str>, Box<str>>>,
 }
 
-impl RepositoryBinding {
-    /// This binding in the one shape a grant stores it in.
-    ///
-    /// Borrowed, so recording costs no copy of the repository list — the row
-    /// write serialises straight out of the binding it resolved.
-    #[must_use]
-    pub fn recorded(&self) -> Recorded<'_> {
-        Recorded {
-            repositories: &self.repositories,
-            access: self.reach.access(),
-            base: self.reach.base(),
-            publication: (self.publication == RepositoryPublication::ExistingPr)
-                .then_some(self.publication),
-        }
-    }
-}
-
-/// Pairs the authored access level with its base, refusing either mismatch.
-fn reach(access: Access, authored: Option<String>) -> Result<Reach> {
-    let refuse = |reason| ErrorKind::InvalidRepositoryBinding { reason }.into();
-
-    match (access, authored) {
-        (Access::Read, None) => Ok(Reach::Read),
-        (Access::Read, Some(_)) => Err(refuse(REASON_READ_WITH_BASE)),
-        (Access::Write, None) => Err(refuse(REASON_WRITE_WITHOUT_BASE)),
-        (Access::Write, Some(base)) => Ok(Reach::Write { base: base.into() }),
-    }
-}
-
+#[cfg(test)]
+mod bases_tests;
 #[cfg(test)]
 mod tests;

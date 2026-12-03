@@ -49,7 +49,9 @@ async fn a_first_request_writes_a_pending_grant_and_one_card_on_its_turn() {
         outcome,
         Requested::Raised {
             grant: held.id.clone(),
-            gate: card.gate.clone()
+            gate: card.gate.clone(),
+            action: card.action.clone(),
+            reopened_revoked: false,
         }
     );
     assert_eq!(
@@ -102,7 +104,8 @@ async fn a_second_request_while_pending_raises_no_second_card() {
         second,
         Requested::Pending {
             grant: held.id,
-            gate: Some(card.gate)
+            gate: Some(card.gate),
+            retry_action: None,
         }
     );
     assert_eq!(card.turn, Some(first_turn), "the open card keeps its turn");
@@ -130,7 +133,8 @@ async fn a_covered_request_writes_nothing() {
         assert_eq!(
             outcome,
             Requested::Covered {
-                grant: approved.id.clone()
+                grant: approved.id.clone(),
+                approved_on_turn: None,
             },
             "{name}"
         );
@@ -166,7 +170,9 @@ async fn a_request_after_a_deny_raises_a_new_card() {
         outcome,
         Requested::Raised {
             grant: held.id.clone(),
-            gate: new.gate.clone()
+            gate: new.gate.clone(),
+            action: new.action.clone(),
+            reopened_revoked: true,
         }
     );
     assert_eq!(held.status, status::PENDING);

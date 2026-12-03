@@ -5,7 +5,9 @@
  * `user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu`. That is the right thing to store: it
  * survives a rename, and it is what agentsfleetd is handed. It is the wrong
  * thing to show. The daemon writes its own sentinels too, for the closures
- * nobody chose: the gate sweeper answers questions the deadline outlived.
+ * nobody chose: the gate sweeper answers questions the deadline outlived, and
+ * a workspace connection approves a connected integration's request as
+ * `connection:<name>`.
  *
  * The name itself is not this module's job and never travels here. It arrives
  * on the row, joined from the deployment's own user table by the read that
@@ -22,6 +24,10 @@ const SWEEPER = "system:approval_gate_sweeper";
 const SWEEPER_LABEL = "Auto-swept";
 const SYSTEM_LABEL = "System";
 
+/** What the daemon writes when a workspace connection approved a request. */
+const CONNECTION_PREFIX = "connection:";
+const CONNECTION_LABEL = "Workspace connection";
+
 // Enough of the head to tell two subjects apart at a glance, enough of the
 // tail to match one against a log line by eye.
 const ID_HEAD = 10;
@@ -35,6 +41,10 @@ const ELLIPSIS = "…";
 export function systemLabel(actor: string): string | null {
   if (actor === SWEEPER) return SWEEPER_LABEL;
   if (actor.startsWith(SYSTEM_PREFIX)) return SYSTEM_LABEL;
+  if (actor.startsWith(CONNECTION_PREFIX)) {
+    const name = actor.slice(CONNECTION_PREFIX.length);
+    return name ? `${CONNECTION_LABEL} (${name})` : CONNECTION_LABEL;
+  }
   return null;
 }
 

@@ -26,12 +26,12 @@ use crate::{
 
 #[derive(sqlx::FromRow)]
 struct AskingTurn {
-    id: Uuid7,
     sequence: i64,
     actor: String,
     kind: String,
     request: String,
     answer: String,
+    call_turn_id: Uuid7,
     host: bool,
 }
 
@@ -83,7 +83,11 @@ impl RunService {
         };
         let calls = if asking.host {
             self.thread
-                .calls_of(&acquired.workspace_id, &acquired.fleet_id, &asking.id)
+                .calls_of(
+                    &acquired.workspace_id,
+                    &acquired.fleet_id,
+                    &asking.call_turn_id,
+                )
                 .await?
                 .into_iter()
                 .filter(|call| {

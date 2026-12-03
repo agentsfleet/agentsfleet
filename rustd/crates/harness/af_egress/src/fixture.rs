@@ -81,7 +81,7 @@ pub fn policy() -> ExecutionPolicy<'static> {
         repository_binding: Some(RepositoryBinding {
             repositories: vec![REPOSITORY.into()],
             access: RepositoryAccess::Write,
-            base_branch: BASE.into(),
+            bases: std::collections::BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
         }),
         http_origin_policies: vec![HttpOriginPolicy {
             host: GITHUB.into(),
