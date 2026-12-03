@@ -100,6 +100,10 @@ impl Inbox {
             Some(status) => (status.as_str(), false),
         };
         let rows = sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE)
+            // Planned with its values on every call. A cached statement settles on one plan
+            // for every filter once an early page is costly, and that plan reads the
+            // workspace's whole history for each page.
+            .persistent(false)
             .bind(workspace)
             .bind(status)
             .bind(filter.fleet_id)

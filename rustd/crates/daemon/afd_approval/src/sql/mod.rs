@@ -61,6 +61,8 @@
 /// `($2 = '' OR g.status = $2)` names the column and nothing derived from it, so
 /// a status page seeks `idx_approval_gates_workspace_id_status_created_at_id`
 /// instead of reading the workspace's history for the few rows that match.
+/// That holds only for a plan made with the filter's values, which is why
+/// `Inbox::page` sends this statement unprepared.
 /// `timed_out` is never stored: it is a `pending` gate past its deadline, so
 /// that page binds `pending`, sets `$10`, and reads the same index.
 ///

@@ -4,6 +4,7 @@
 use crate::grant_lane::{GITHUB, SENTRY, ask, grants, only_card};
 use crate::lane::{Lane, NOW, mint};
 use afd_approval::{Decision, GrantKind, Requested, Wanted};
+use afd_turns::view::{History, stop::Stop};
 
 const INDEX: &str = "uq_approval_gates_active_grant_id";
 
@@ -91,6 +92,33 @@ async fn resolutions_release_the_active_reference_and_keep_history() {
         );
         assert_eq!(counts(&lane).await, after, "{decision:?}");
     }
+}
+
+/// A Stop closes its turn's card without an answer. The grant is still asked, so the
+/// next turn's ask raises a card of its own.
+#[tokio::test]
+async fn a_stopped_turns_card_releases_its_grant() {
+    let lane = Lane::isolated().await;
+    let turn = lane.queued_turn().await;
+    ask(&lane, SENTRY, GrantKind::Secret, None, &turn).await;
+    assert_eq!(counts(&lane).await, (1, 1));
+
+    let stopped = History::new(lane.pool.clone())
+        .stop(&lane.workspace, &lane.fleet, &turn)
+        .await
+        .expect("Stop's statement")
+        .expect("the turn is the fleet's");
+    assert!(
+        matches!(stopped.stop, Stop::Cancelled { approvals: 1, .. }),
+        "Stop closes the turn's card: {:?}",
+        stopped.stop
+    );
+    assert_eq!(counts(&lane).await, (1, 0));
+
+    let again = lane.queued_turn().await;
+    let outcome = ask(&lane, SENTRY, GrantKind::Secret, None, &again).await;
+    assert!(matches!(outcome, Requested::Raised { .. }), "{outcome:?}");
+    assert_eq!(counts(&lane).await, (2, 1));
 }
 
 #[tokio::test]

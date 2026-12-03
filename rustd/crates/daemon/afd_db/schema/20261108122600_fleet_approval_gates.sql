@@ -23,10 +23,16 @@ CREATE TABLE fleet.approval_gates (
     detail            TEXT   NOT NULL,
     connection_consent BOOLEAN NOT NULL DEFAULT false,
     created_at        TIMESTAMPTZ(3) NOT NULL,
-    updated_at        TIMESTAMPTZ(3) NOT NULL
+    updated_at        TIMESTAMPTZ(3) NOT NULL,
+    -- Only an open card holds its grant: one closed with the link in place would be found
+    -- as the grant's open card for ever, and the grant could never raise another.
+    CONSTRAINT ck_approval_gates_active_grant_unanswered
+        CHECK (active_grant_id IS NULL OR resolved_at IS NULL)
 );
 
-CREATE UNIQUE INDEX uq_approval_gates_active_grant_id ON fleet.approval_gates (active_grant_id);
+-- Open grant cards only: every other gate has no grant and writes no entry here.
+CREATE UNIQUE INDEX uq_approval_gates_active_grant_id ON fleet.approval_gates (active_grant_id)
+    WHERE active_grant_id IS NOT NULL;
 
 CREATE INDEX idx_approval_gates_action_id ON fleet.approval_gates (action_id);
 

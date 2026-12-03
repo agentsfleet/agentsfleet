@@ -50,7 +50,9 @@ WITH fleet AS MATERIALIZED (
     AND fleet_id IN (SELECT id FROM thread)
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
                      WHERE z.id = fleet.approval_gates.fleet_id AND z.status = $10)
-    AND (NOT $12 OR EXISTS (SELECT 1 FROM grant_lock gl WHERE gl.status != $8))
+    -- A scalar subquery, so the grant is locked before any gate is written whatever `$12`
+    -- is: inside `NOT $12 OR EXISTS (...)` a person's answer never demanded `grant_lock`.
+    AND (SELECT NOT $12 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
   RETURNING id, action_id, workspace_id, fleet_id, status, resolved_at,
             resolved_by, detail, gate_type, evidence, turn_id
 ), granted AS (

@@ -55,7 +55,7 @@ WITH requested AS MATERIALIZED (
          $16, '', ($17 AND reopened.prior_status != $6), now(), now(), $10, reopened.id
   FROM reopened
   WHERE NOT EXISTS (SELECT 1 FROM open_card)
-  ON CONFLICT (active_grant_id) DO NOTHING
+  ON CONFLICT (active_grant_id) WHERE active_grant_id IS NOT NULL DO NOTHING
   RETURNING id, action_id
 ), resolved_this_turn AS (
   SELECT g.id, g.action_id
