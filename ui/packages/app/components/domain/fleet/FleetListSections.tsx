@@ -4,17 +4,18 @@ import type { ReactNode } from "react";
 import type { FleetGrant, FleetTrigger } from "@/lib/api/fleet-detail";
 import type { ListResource, Removal } from "./FleetListsProvider";
 import { useState } from "react";
-import { Alert, Button, ConfirmDialog, IconAction, List, ListItem, Spinner } from "@agentsfleet/design-system";
-import { BrainIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
+import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner } from "@agentsfleet/design-system";
+import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { GRANT_STATUS, GITHUB_GRANT, TRIGGER_KIND, githubScope } from "@/lib/api/fleet-detail";
 import { SCHEDULE_SYNC, type Schedule } from "@/lib/api/schedule-types";
-import { scheduleStateText } from "@/lib/api/schedule-status";
+import { scheduleOwed, scheduleStateText } from "@/lib/api/schedule-status";
 import { WorkSection } from "../shared/summary/WorkSection";
+import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { ScheduleSync } from "../schedules/ScheduleSync";
-import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
+import { panSummaryLabel, SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { useFleetLists } from "./FleetListsProvider";
 
-type Row = {key: string; icon: ReactNode; label: string; detail?: string; removal: Removal; removeLabel: string};
+type Row = {key: string; icon: ReactNode; label: string; status?: string; detail?: ReactNode; removal: Removal; removeLabel: string};
 const DIALOG: Record<Removal["kind"], {title: string; description: string; confirm: string}> = {
   schedule: {title: "Delete this schedule?", description: "The fleet stops waking on this schedule. Earlier activity stays in the chat.", confirm: "Delete schedule"},
   trigger: {title: "Delete this trigger?", description: "This trigger will stop waking the fleet. Earlier activity stays in the chat.", confirm: "Delete trigger"},
@@ -30,9 +31,9 @@ export function FleetListSections() {
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState<{busy: boolean; error: string | null}>({busy: false, error: null});
   if (!lists) return null;
-  const register = async (schedule: Schedule): Promise<void> => {
+  const register = (schedule: Schedule): void => {
     setRetry({busy: true, error: null});
-    setRetry({busy: false, error: await lists.retrySchedule(schedule)});
+    void lists.retrySchedule(schedule).then(error => setRetry({busy: false, error}));
   };
   const confirm = async (removal: Removal): Promise<void> => {
     const refusal = await lists.remove(removal);
@@ -41,18 +42,23 @@ export function FleetListSections() {
   };
   const ask = (removal: Removal) => {setError(null); setRemoving(removal);};
   const dialog = removing ? DIALOG[removing.kind] : DIALOG.memory;
+  const wakes = merge(lists.schedules, lists.triggers, schedule => ({
+    key: schedule.schedule_id, icon: <ClockIcon className={SUMMARY_ICON} aria-hidden="true" />, label: schedule.description,
+    status: schedule.status === "active" && schedule.sync === SCHEDULE_SYNC.synced ? undefined : scheduleStateText(schedule),
+    detail: <><p>{schedule.message}</p><p>{schedule.cron} · {schedule.timezone}</p>
+      {scheduleOwed(schedule) ? <ScheduleSync compact schedules={[schedule]} busy={retry.busy} onRetry={register} /> : null}</>,
+    removal: {kind: "schedule", schedule}, removeLabel: `Delete schedule: ${schedule.description}`,
+  }), triggerRow);
   return <>
-    <ListSection title="Wakes on" empty="Only a message wakes this fleet." retry={lists.reload} onRemove={ask}
-      resource={merge(lists.schedules, lists.triggers, schedule => ({key: schedule.schedule_id, icon: <ClockIcon className={SUMMARY_ICON} aria-hidden="true" />,
-        label: schedule.description, detail: schedule.status === "active" && schedule.sync === SCHEDULE_SYNC.synced ? undefined : scheduleStateText(schedule),
-        removal: {kind: "schedule", schedule}, removeLabel: `Delete schedule: ${schedule.description}`}), triggerRow)}
-      footer={lists.schedules.kind === "ready" ? <>
-        <ScheduleSync compact schedules={lists.schedules.items} busy={retry.busy} onRetry={schedule => {void register(schedule);}} />
-        {retry.error ? <Alert variant="destructive" className="mt-md wrap-anywhere px-lg py-md">{retry.error}</Alert> : null}
-      </> : null} />
-    <ListSection title="Can access" empty="No access approved yet." retry={lists.reload} onRemove={ask}
+    <ListSection title="Wakes on" empty="Messages only" unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakes}
+      footer={<>
+        {wakes.kind !== "ready" && lists.schedules.kind === "ready" && lists.schedules.items.some(scheduleOwed) ?
+          <SummaryDisclosure label="Schedule needs attention"><ScheduleSync compact schedules={lists.schedules.items} busy={retry.busy} onRetry={register} /></SummaryDisclosure> : null}
+        {retry.error ? <SummaryDisclosure label="Schedule retry failed" announcement="alert"><p>{retry.error}</p></SummaryDisclosure> : null}
+      </>} />
+    <ListSection title="Can access" empty="No approved access" unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.grants, grant => grant.status === GRANT_STATUS.approved ? [grantRow(grant)] : [])} />
-    <ListSection title="Remembers" empty="Nothing pinned yet. Ask the fleet to remember something." retry={lists.reload} onRemove={ask}
+    <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.pinned, memory => [{key: memory.key, icon: <BrainIcon className={SUMMARY_ICON} aria-hidden="true" />, label: memory.content,
         removal: {kind: "memory", memory}, removeLabel: `Remove pinned memory: ${memory.key}`}])} />
     <ConfirmDialog open={removing !== null} onOpenChange={() => setRemoving(null)} title={dialog.title}
@@ -61,13 +67,13 @@ export function FleetListSections() {
   </>;
 }
 
-function ListSection({title, empty, resource, retry, onRemove, footer = null}: {title: string; empty: string; resource: ListResource<Row>; retry: () => void; onRemove: (removal: Removal) => void; footer?: ReactNode}) {
+function ListSection({title, empty, unavailable, resource, retry, onRemove, footer = null}: {title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onRemove: (removal: Removal) => void; footer?: ReactNode}) {
   return <WorkSection title={title}>
     {resource.kind === "loading" ? <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
-      : resource.kind === "failed" ? <div className="space-y-md">
-        <Alert variant="destructive" className="wrap-anywhere px-lg py-md">{resource.message}</Alert>
+      : resource.kind === "failed" ? <SummaryDisclosure label={unavailable}>
+        <p>{resource.message}</p>
         <Button variant="outline" size="compact" onClick={retry}>Try again</Button>
-      </div>
+      </SummaryDisclosure>
       : resource.items.length === 0 ? <p className="text-label leading-label text-muted-foreground">{empty}</p>
       : <List variant="plain" aria-label={title} className="space-y-sm text-label leading-label">
         {resource.items.map(row => <ResourceRow key={row.key} row={row} onRemove={onRemove} />)}
@@ -80,11 +86,15 @@ function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) =>
   const RemoveIcon = REMOVAL_ICON[row.removal.kind];
   return <ListItem className={`${SUMMARY_ROW} min-h-9 items-start gap-sm pointer-coarse:min-h-11`}>
     <span className="flex h-9 shrink-0 items-center pointer-coarse:h-11">{row.icon}</span>
-    <span className="min-w-0 flex-1 wrap-anywhere py-md">
-      <span className="block font-medium">{row.label}</span>
-      {row.detail ? <span className="block text-eyebrow leading-eyebrow text-muted-foreground">{row.detail}</span> : null}
-    </span>
-    <IconAction variant="ghost" label={row.removeLabel} className="shrink-0" onClick={() => onRemove(row.removal)}>
+    <details className="group/resource min-w-0 flex-1">
+      <summary onKeyDown={panSummaryLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <span className="summary-action-label flex-1 font-medium"><span className={row.detail ? "group-open/resource:w-full! group-open/resource:transform-none! group-open/resource:whitespace-normal! group-open/resource:wrap-anywhere" : undefined}>{row.label}</span></span>
+        {row.status ? <span className="max-w-1/2 truncate text-eyebrow text-muted-foreground group-open/resource:whitespace-normal">{row.status}</span> : null}
+        <CaretRightIcon aria-hidden="true" className={`${SUMMARY_ICON} group-open/resource:rotate-90`} />
+      </summary>
+      <div className="space-y-sm pb-md whitespace-pre-wrap wrap-anywhere text-eyebrow leading-eyebrow text-muted-foreground">{row.detail || <p className="text-label leading-label">{row.label}</p>}</div>
+    </details>
+    <IconAction variant="ghost" label={row.removeLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onRemove(row.removal)}>
       <RemoveIcon size={16} aria-hidden="true" />
     </IconAction>
   </ListItem>;
@@ -96,7 +106,7 @@ function triggerRow(trigger: FleetTrigger): Row {
     : trigger.kind === TRIGGER_KIND.appEvent ? `GitHub · ${(trigger.repositories ?? []).join(", ") || "every repository"}`
     : trigger.kind === TRIGGER_KIND.mention ? `Slack · ${trigger.channel ?? "any channel"}` : `${trigger.kind} · ${trigger.source}`;
   const events = trigger.events?.length ? trigger.events.join(", ") : undefined;
-  return {key: trigger.id, icon, label, detail: trigger.url ?? events, removal: {kind: "trigger", trigger}, removeLabel: `Delete trigger: ${label}`};
+  return {key: trigger.id, icon, label, detail: [trigger.url, events].filter(Boolean).join("\n"), removal: {kind: "trigger", trigger}, removeLabel: `Delete trigger: ${label}`};
 }
 
 function grantRow(grant: FleetGrant): Row {

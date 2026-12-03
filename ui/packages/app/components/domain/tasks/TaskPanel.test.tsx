@@ -22,7 +22,7 @@ function requestPath(input: RequestInfo | URL): string {
   return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 }
 
-it("reconciles stream readiness and opens the first task without a click", async () => {
+it("reconciles stream readiness without opening a task", async () => {
   const network = vi.fn<typeof fetch>().mockResolvedValueOnce(page([]))
     .mockResolvedValueOnce(page([summary()])).mockResolvedValueOnce(Response.json(detail()));
   vi.stubGlobal("fetch", network);
@@ -30,8 +30,10 @@ it("reconciles stream readiness and opens the first task without a click", async
   await screen.findByText("No outputs yet.");
   act(() => {FakeEventSource.instances[0]!.open(); FakeEventSource.instances[0]!.emit({kind: FRAME_KIND.HELLO, fleet_ids: [SCOPE.fleetId]});});
   const task = await screen.findByRole("button", {name: /PR #123 repair/});
-  expect(task.getAttribute("aria-expanded")).toBe("true");
-  expect(await within(task).findByText(detail().context.objective)).toBeTruthy();
+  expect(task.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText(detail().context.objective)).toBeNull();
+  await userEvent.click(task);
+  expect(await screen.findByText(detail().context.objective)).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Refresh current work"})).toBeNull();
   await userEvent.click(task);
   expect(task.getAttribute("aria-expanded")).toBe("false");
@@ -49,9 +51,8 @@ it("keeps work keyboard-expandable and rereads the shared evidence on native cha
   render(<LiveWork />, {wrapper: streamWrapper});
   await waitFor(() => expect(network).toHaveBeenCalledTimes(4));
   const waiting = screen.getByRole("button", {name: /PR #123 repair/});
-  waiting.focus(); await userEvent.keyboard("{Enter}");
   expect(waiting.getAttribute("aria-expanded")).toBe("false");
-  await userEvent.keyboard("{Enter}");
+  waiting.focus(); await userEvent.keyboard("{Enter}");
   expect(waiting.getAttribute("aria-expanded")).toBe("true");
   await waitFor(() => expect(network.mock.calls.some(([path]) => requestPath(path).endsWith(DURABLE_TASK_IDS[0]))).toBe(true));
   const before = network.mock.calls.length;
@@ -67,7 +68,7 @@ it("keeps work keyboard-expandable and rereads the shared evidence on native cha
   expect(screen.getAllByRole("button", {expanded: false})).toHaveLength(2);
 });
 
-it("opens the next task when the open task leaves current work", async () => {
+it("keeps the other tasks closed when an expanded task leaves current work", async () => {
   const next = summary(DURABLE_TASK_IDS[1], "running");
   let tasks = [summary(), next];
   vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => {
@@ -75,11 +76,11 @@ it("opens the next task when the open task leaves current work", async () => {
     return task ? Response.json(detail(task)) : page(tasks);
   }));
   const view = render(<DurableTaskPanel {...SCOPE} />);
-  await screen.findByRole("button", {name: /PR #123 repair/, expanded: true});
+  await userEvent.click(await screen.findByRole("button", {name: /PR #123 repair/, expanded: false}));
   expect(screen.getByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
   tasks = [next];
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  expect(await screen.findByRole("button", {name: /PR #124 repair/, expanded: true})).toBeTruthy();
+  expect(await screen.findByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
   expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull();
 });
 
@@ -88,14 +89,20 @@ it("retains confirmed work during a failed read, then clears it on access loss",
   const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? list.clone() : Response.json(detail()));
   vi.stubGlobal("fetch", network);
   const view = render(<DurableTaskPanel {...SCOPE} />);
+  await userEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
   await screen.findByText("Completion checks");
   list = new Response(null, {status: 503});
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  expect(await screen.findByText(/Last confirmed progress is shown/)).toBeTruthy();
-  expect(screen.getByRole("button", {name: /PR #123 repair/}).textContent).toContain(detail().context.objective);
+  const stale = await screen.findByText("Last confirmed work");
+  expect(stale.closest("details")?.open).toBe(false);
+  expect(stale.closest('[role="status"]')).toBeTruthy();
+  expect(within(screen.getByLabelText("PR #123 repair details")).getByText(detail().context.objective)).toBeTruthy();
+  await userEvent.click(stale.closest("summary")!);
+  expect(stale.closest("details")?.open).toBe(true);
+  expect(screen.getByText(/Last confirmed progress is shown/)).toBeTruthy();
   list = new Response(null, {status: 403});
   await userEvent.click(screen.getByRole("button", {name: "Reload current work"}));
-  expect(await screen.findByText("Current work is unavailable.")).toBeTruthy();
+  expect((await screen.findByText("Current work unavailable")).closest("details")?.open).toBe(false);
   expect(screen.queryByText("PR #123 repair")).toBeNull();
   list = page([]);
   view.rerender(<DurableTaskPanel {...SCOPE} revision={2} />);
@@ -118,17 +125,19 @@ it.each([[1, "Request details unavailable."], [2, "Request details unavailable."
   const approvals = {count, href: "/w/workspace/fleets/fleet#fleet-approvals"};
   const view = render(<DurableTaskPanel {...SCOPE} approvals={approvals} />);
   expect(await screen.findByText(label)).toBeTruthy();
-  await screen.findByText("Current work is unavailable.");
+  await screen.findByText("Current work unavailable");
   expect(screen.getByText(label)).toBeTruthy();
   network.mockResolvedValue(new Response(null, {status: 403}));
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} approvals={approvals} />);
   await waitFor(() => expect(screen.queryByText(label)).toBeNull());
   const pending = Promise.withResolvers<Response>(); network.mockReturnValue(pending.promise);
+  await userEvent.click(screen.getByText("Current work unavailable").closest("summary")!);
   await userEvent.click(screen.getByRole("button", {name: "Reload current work"}));
   expect(screen.queryByText(label)).toBeNull();
   await act(async () => pending.resolve(new Response(null, {status: 503})));
   expect(screen.queryByText(label)).toBeNull();
   network.mockResolvedValue(page([]));
+  await userEvent.click(screen.getByText("Current work unavailable").closest("summary")!);
   await userEvent.click(screen.getByRole("button", {name: "Reload current work"}));
   expect(await screen.findByText(label)).toBeTruthy();
   view.rerender(<DurableTaskPanel {...SCOPE} subject={null} approvals={approvals} />);
@@ -139,6 +148,7 @@ it("recovers failed details and preserves previous evidence until a missing resp
   let response = new Response(null, {status: 503});
   vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([summary()]) : response.clone()));
   const view = render(<DurableTaskPanel {...SCOPE} />);
+  await userEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
   expect(await screen.findByText("Couldn’t load task details.")).toBeTruthy();
   response = Response.json(detail());
   await userEvent.click(screen.getByRole("button", {name: "Reload details"}));
@@ -172,7 +182,7 @@ it("aborts stale account/fleet reads and ignores late replies", async () => {
   expect(screen.queryByText("PR #124 repair")).toBeNull();
 });
 
-it("shares exact native target and wait evidence between closed rows and outputs without an expansion fetch", async () => {
+it("shows the native target immediately and its wait after expanding, without another fetch", async () => {
   const value = detail();
   const target = {kind: "existing_pr" as const, repository: "a/b", number: 123, branch: "repair", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/a/b/pull/123"};
   const dependency = {active: true, head: target.head, updated_at: "2026-11-03T10:00:00Z", checks: [{id: 42, name: "check-42", app: "github-actions", status: "queued", conclusion: null}]};
@@ -185,22 +195,22 @@ it("shares exact native target and wait evidence between closed rows and outputs
   });
   vi.stubGlobal("fetch", network);
   const view = render(<DurableTaskPanel {...SCOPE} />);
-  const row = await screen.findByRole("button", {name: /Waiting for check-42 on aaaaaaa/});
-  expect(row.getAttribute("aria-expanded")).toBe("true");
+  const row = await screen.findByRole("button", {name: /PR #123 repair.*Waiting/});
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(row);
+  expect(await screen.findByText("Waiting for check-42 on aaaaaaa.")).toBeTruthy();
   expect(within(screen.getByRole("region", {name: "Pull requests"})).getByRole("link").getAttribute("href")).toBe(target.url);
   expect(await screen.findByText("Completion checks")).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
-  await userEvent.click(row);
-  expect(row.getAttribute("aria-expanded")).toBe("false");
   saved = {...saved, dependency: {...dependency, checks: []}};
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  expect(await screen.findByRole("button", {name: /Waiting for the fleet to confirm the checks/})).toBeTruthy();
+  expect(await screen.findByText(/Waiting for the fleet to confirm the checks/)).toBeTruthy();
   saved = {...saved, dependency: {...dependency, checks: [{...dependency.checks[0]!, name: ""}]}};
   view.rerender(<DurableTaskPanel {...SCOPE} revision={2} />);
-  expect(await screen.findByRole("button", {name: /Waiting for recorded checks/})).toBeTruthy();
+  expect(await screen.findByText(/Waiting for recorded checks/)).toBeTruthy();
   refreshFailed = true;
   view.rerender(<DurableTaskPanel {...SCOPE} revision={3} />);
-  expect(await screen.findByRole("button", {name: /Last confirmed.*Waiting for recorded checks/})).toBeTruthy();
+  expect(await screen.findByText(/Last confirmed.*Waiting for recorded checks/)).toBeTruthy();
   current = summary(DURABLE_TASK_IDS[0], "paused", 2);
   view.rerender(<DurableTaskPanel {...SCOPE} revision={4} />);
   const paused = await screen.findByRole("button", {name: /PR #123 repair.*Paused/});
@@ -221,38 +231,33 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
     expect.stringMatching(/PR #125 repair.*Attempts exhausted/), expect.stringMatching(/PR #123 repair.*Paused/)]);
   const paused = within(taskList).getByRole("button", {name: /PR #123 repair.*Paused/});
   await userEvent.click(paused);
-  const disclosure = await screen.findByText("Task details", {selector: "summary"});
-  expect(disclosure.closest("details")?.open).toBe(false);
-  await userEvent.click(disclosure);
   expect(await screen.findByText("Saved", {selector: "dd"})).toBeTruthy();
   expect(screen.queryByText("None saved")).toBeNull();
 });
 
 
-it("shows one blocked task with its next step before opening details", async () => {
+it("puts a blocked task’s next step and controls behind its single row", async () => {
   const task = summary(DURABLE_TASK_IDS[0], "blocked");
   const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(detail(task)));
   vi.stubGlobal("fetch", network);
   render(<DurableTaskPanel {...SCOPE} />);
   const taskList = await screen.findByRole("region", {name: "Tasks"});
-  const row = within(taskList).getByRole("button", {name: /PR #123 repair.*Blocked.*Check the conversation/});
-  expect(row.getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getAllByText(task.title)).toHaveLength(1);
-  await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
-  const disclosure = await screen.findByText("Task details", {selector: "summary"});
-  const details = disclosure.closest("details")!;
-  expect(details.open).toBe(false);
-  expect(within(details).getByText("Completion checks")).toBeTruthy();
-  expect(within(details).getByText("2 of 12")).toBeTruthy();
-  expect(within(details).getByText("None saved")).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Resume"}).closest("details")).toBeNull();
-  await userEvent.click(disclosure);
-  expect(details.open).toBe(true);
-  expect(within(details).getByRole("button", {name: "Edit statements"})).toBeTruthy();
+  const row = within(taskList).getByRole("button", {name: /PR #123 repair.*Blocked/});
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText(/Check the conversation/)).toBeNull();
+  expect(screen.queryByRole("button", {name: "Resume"})).toBeNull();
+  await userEvent.click(row);
+  const details = within(screen.getByLabelText("PR #123 repair details"));
+  expect(await details.findByText(/Check the conversation/)).toBeTruthy();
+  expect(details.getByText("Completion checks")).toBeTruthy();
+  expect(details.getByText("2 of 12")).toBeTruthy();
+  expect(details.getByText("None saved")).toBeTruthy();
+  expect(details.getByRole("button", {name: "Resume"})).toBeTruthy();
+  expect(details.getByRole("button", {name: "Edit statements"})).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
 });
 
-it("keeps the full instructions in the summary text and disclosure for a multi-line goal", async () => {
+it("keeps a multi-line goal out of the row and its full instructions in the disclosure", async () => {
   const task = summary(DURABLE_TASK_IDS[0], "waiting");
   const value = detail(task);
   const objective = "Check the builds on all supported platforms.\nPost the results in the release channel after the PR merges.";
@@ -260,10 +265,9 @@ it("keeps the full instructions in the summary text and disclosure for a multi-l
   vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(saved)));
   render(<DurableTaskPanel {...SCOPE} />);
   const row = await screen.findByRole("button", {name: /PR #123 repair/});
-  const toggle = await screen.findByText("Task details", {selector: "summary"});
-  expect(row.textContent).toContain(objective);
-  expect(toggle.closest("details")?.open).toBe(false);
-  await userEvent.click(toggle);
+  expect(row.textContent).not.toContain(objective);
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(row);
   expect(screen.getByRole("heading", {name: "Goal"}).nextElementSibling?.textContent).toBe(objective);
 });
 
@@ -274,12 +278,13 @@ it("shows a blocked task’s recorded wait without repeating its title as a goal
   const saved = {...value, context: {...value.context, objective: task.title}, dependency};
   vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(saved)));
   const view = render(<DurableTaskPanel {...SCOPE} />);
-  const row = await screen.findByRole("button", {name: /Blocked.*Waiting for the fleet to confirm the checks/});
-  await userEvent.click(screen.getByText("Task details", {selector: "summary"}));
+  const row = await screen.findByRole("button", {name: /PR #123 repair.*Blocked/});
+  await userEvent.click(row);
+  expect(await screen.findByText("Waiting for the fleet to confirm the checks.")).toBeTruthy();
   expect(screen.queryByRole("heading", {name: "Goal"})).toBeNull();
   saved.dependency.active = false;
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  await waitFor(() => expect(row.textContent).toContain("Check the conversation"));
+  await screen.findByText(/Check the conversation/);
   expect(screen.queryByText(/Waiting for the fleet to confirm the checks/)).toBeNull();
   expect(screen.getAllByText(task.title)).toHaveLength(1);
 });
@@ -299,6 +304,7 @@ it("keeps open work details usable when another queued task arrives before its d
       phase: "recorded" as const, provider: null, model: null, completed: 1, total: 1}}]}}];
   const view = render(<DurableTaskPanel {...SCOPE} turns={turns} />);
   const first = await screen.findByRole("button", {name: /PR #123 repair/});
+  await userEvent.click(first);
   expect(await screen.findByText("Last activity · Assessment recorded · goal progress")).toBeTruthy();
   tasks = [...tasks, summary(DURABLE_TASK_IDS[1], "ready")];
   view.rerender(<DurableTaskPanel {...SCOPE} turns={turns} revision={1} />);

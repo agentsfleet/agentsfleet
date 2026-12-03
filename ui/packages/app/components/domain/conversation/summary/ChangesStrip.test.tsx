@@ -35,8 +35,8 @@ it("renders the approved web/docs example through the production flap, Summary a
   expect(within(flap).getByText("−3")).toBeTruthy();
   const summary = within(screen.getByRole("region", {name: "Changes"}));
   const [web, docs] = summary.getAllByRole("button");
-  expect(web?.textContent).toBe("4 files changedweb+248−3");
-  expect(docs?.textContent).toBe("2 files changeddocs+23");
+  expect(web?.textContent).toBe("web · 4 files changed+248−3");
+  expect(docs?.textContent).toBe("docs · 2 files changed+23");
   expect(screen.getAllByText("+248")).toHaveLength(1);
   expect(screen.getAllByText("+23")).toHaveLength(1);
   fireEvent.click(flap);

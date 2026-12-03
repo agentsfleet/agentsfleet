@@ -1,7 +1,7 @@
 "use client";
 
 import { HTTP_EGRESS } from "@/lib/api/fleet-detail";
-import { Alert } from "@agentsfleet/design-system";
+import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { useFleetSettings } from "../fleet/FleetSettings";
 import { FleetNetworkPolicy } from "./FleetNetworkPolicy";
@@ -14,6 +14,9 @@ export function FleetNetworkSection() {
   return <WorkSection title="Network">
     <FleetNetworkPolicy publicInternet={value.http_egress === HTTP_EGRESS.public} packages={value.package_domains}
       disabled={pending !== null} onChange={next => {void change("network", next);}} />
-    {error?.kind === "network" ? <Alert variant="destructive" className="mt-md wrap-anywhere px-lg py-md">{error.message}</Alert> : null}
+    {error?.kind === "network" ? <SummaryDisclosure label="Network change failed" announcement="alert">
+      <p>{error.message}</p>
+      <p>Use the switch to try again.</p>
+    </SummaryDisclosure> : null}
   </WorkSection>;
 }

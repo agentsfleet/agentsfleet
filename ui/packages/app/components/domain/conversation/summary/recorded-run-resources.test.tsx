@@ -104,9 +104,15 @@ it("the run summary links only web sources", () => {
   expect(screen.getByRole("link", {name: "Guide"}).getAttribute("href")).toBe("https://docs.example.test/page");
   expect(links.map(link => link.getAttribute("href"))).toEqual(sources.slice(0, 2).map(source => source.url));
   expect(links.every(link => link.getAttribute("rel") === "noopener noreferrer")).toBe(true);
-  expect(screen.getByText("javascript:alert(1)").closest("a")).toBeNull();
+  const unsafe = screen.getByTitle("javascript:alert(1)");
+  expect(unsafe.closest("a")).toBeNull();
   expect(screen.queryByText("sensitive title")).toBeNull();
-  expect(screen.getByText("https://support.example.test").closest("a")).toBeNull();
+  const redacted = screen.getByTitle("https://support.example.test");
+  const disclosure = redacted.closest("summary");
+  expect(disclosure?.parentElement).toHaveProperty("open", false);
+  disclosure?.click();
+  expect(disclosure?.parentElement?.querySelector("p")?.textContent).toBe("https://support.example.test");
+  expect(document.body.textContent).not.toContain("sig=hidden");
   expect(readToolOutcome({...complete, status: "failed"})?.sources).toBeUndefined();
   const older = readSavedTrace({calls: [{name: "web_fetch", call_id: "1:2", status: "succeeded", duration_ms: 1}]}, 0);
   rerender(<WorkSources turns={[{...turn, tools: older?.calls}]} />);

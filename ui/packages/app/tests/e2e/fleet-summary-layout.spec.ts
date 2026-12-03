@@ -22,7 +22,8 @@ test("Send stays in the conversation with a tall draft while reconnecting", asyn
 });
 
 test("work stays in a sidebar while the ordinary chat composer preserves its draft", async ({page, chatProbe}, info) => {
-  const work = [summary(), summary(DURABLE_TASK_IDS[1], "running"), summary(DURABLE_TASK_IDS[2], "ready")];
+  const longTitle = "PR #123 repair the callback redirect across supported browsers before the release";
+  const work = [{...summary(), title: longTitle}, summary(DURABLE_TASK_IDS[1], "running"), summary(DURABLE_TASK_IDS[2], "ready")];
   await page.route("**/live/v1/workspaces/workspace/fleets/linkwarden/durable_tasks**", async route => {
     expect(route.request().headers()["authorization"]).toBeUndefined();
     const pathname = new URL(route.request().url()).pathname;
@@ -36,7 +37,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
   await input.fill("Keep the redirect fix in the callback handler.");
   for (const window of [{width: 1280, height: 800}, {width: 1280, height: 360}, {width: 390, height: 667}]) {
     await page.setViewportSize(window);
-    await expect(page.getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
+    await expect(page.getByRole("region", {name: "Pull requests"}).getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
     const panel = page.getByRole("region", {name: "Current work"});
     await expect(panel.getByRole("heading", {name: "Tasks", exact: true})).toBeVisible();
     for (const section of ["Pull requests", "Sources"]) await expect(panel.getByRole("heading", {name: section, exact: true})).toBeAttached();
@@ -46,19 +47,34 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     await expectSourceHierarchy(panel);
     if (window.height === 800) await page.screenshot({path: info.outputPath("context-sidebar-desktop.png"), scale: "css", animations: "disabled"});
     const repair = panel.getByRole("button", {name: /PR #123 repair/});
-    if (await repair.getAttribute("aria-expanded") !== "true") {await repair.focus(); await page.keyboard.press("Enter");}
-    const selectedDetail = panel.getByLabel("PR #123 repair details", {exact: true});
-    const disclosure = selectedDetail.locator("summary").filter({hasText: /^Task details$/u});
-    await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeHidden();
-    await disclosure.focus();
+    await expect(repair).toHaveAttribute("aria-expanded", "false");
+    const title = repair.locator(".summary-action-label > span");
+    await expect(title).toHaveCSS("white-space", "nowrap");
+    await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
+    expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
+    if (window.height === 800 && info.project.name === "chromium") {
+      const status = repair.getByText("Waiting", {exact: true});
+      const before = await status.boundingBox();
+      await repair.hover();
+      await expect.poll(() => title.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).m41)).toBeLessThan(0);
+      expect((await status.boundingBox())?.x).toBe(before?.x);
+      await page.emulateMedia({reducedMotion: "reduce"});
+      await expect(title).toHaveCSS("transform", "none");
+      await repair.focus();
+      await page.keyboard.press("ArrowRight");
+      expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBeGreaterThan(0);
+      await page.keyboard.press("ArrowLeft");
+      expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBe(0);
+    }
+    const selectedDetail = panel.getByLabel(`${longTitle} details`, {exact: true});
+    await expect(selectedDetail).toBeHidden();
+    await repair.focus();
     await page.keyboard.press("Enter");
     await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
-    const objective = "Repair the callback redirect without weakening the check.";
-    await expect(repair.getByText(objective, {exact: true})).toHaveCSS("-webkit-line-clamp", "2");
-    await expect(selectedDetail.getByText(objective, {exact: true})).toBeVisible();
+    await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
     await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
     await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
-    await disclosure.click();
+    await repair.click();
     expect(await panel.evaluate(node => !!node.closest(".ph-no-capture.ph-no-record"))).toBe(true);
     expect(await page.getByTestId("fleet-chat-footer").evaluate(node => !!node.querySelector('[aria-label="Current work"]'))).toBe(false);
     if (window.width < 1024) await page.keyboard.press("Escape");

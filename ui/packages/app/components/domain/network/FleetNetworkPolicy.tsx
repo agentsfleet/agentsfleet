@@ -21,14 +21,14 @@ export function FleetNetworkPolicy({publicInternet, packages, disabled, onChange
   return <>
     <div className={cn(SUMMARY_ROW, "min-h-9 pointer-coarse:min-h-12")}>
       <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <Label htmlFor={`${id}-public`} className="flex-1 font-normal">Allow all</Label>
+      <Label htmlFor={`${id}-public`} className="summary-action-label flex-1 content-center self-stretch font-normal"><span>Public internet</span></Label>
       <Switch id={`${id}-public`} aria-label="Allow all public internet access" checked={publicInternet} disabled={disabled}
         onCheckedChange={checked => onChange({http_egress: checked ? "public" : "restricted"})} />
     </div>
     <div className={cn(SUMMARY_ROW, "min-h-9 pointer-coarse:min-h-12")}>
       <PackageIcon className={SUMMARY_ICON} aria-hidden="true" />
       <div className="flex min-w-0 flex-1 items-center gap-xs">
-        <Label htmlFor={`${id}-packages`} className={cn("whitespace-nowrap font-normal", publicInternet && "text-text-dim")}>{PACKAGE_LABEL}</Label>
+        <Label htmlFor={`${id}-packages`} className={cn("summary-action-label flex-1 content-center self-stretch font-normal", publicInternet && "text-text-dim")}><span>{PACKAGE_LABEL}</span></Label>
         <PackageManagerDomainsHelp />
       </div>
       <Switch id={`${id}-packages`} checked={packages} disabled={disabled || publicInternet}
@@ -46,7 +46,7 @@ function PackageManagerDomainsHelp() {
     </DialogTrigger>
     <DialogContent>
       <DialogHeader><DialogTitle>Package downloads</DialogTitle><DialogDescription>{PACKAGE_HELP}</DialogDescription></DialogHeader>
-      <p className="text-label leading-label text-muted-foreground">Allow all includes package downloads. Turn it off to use your Packages setting again.</p>
+      <p className="text-label leading-label text-muted-foreground">Public internet access includes package downloads. Turn it off to use your Packages setting again.</p>
       <DialogFooter><DialogClose asChild><Button>Done</Button></DialogClose></DialogFooter>
     </DialogContent>
   </Dialog>;

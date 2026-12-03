@@ -58,16 +58,75 @@ test("the Conversation tab covers every sample fleet chat", async ({page}) => {
 test("Release watch aligns the webhook with its source rows", async ({page}) => {
   await page.goto(review("conversation"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  const source = summary.locator(".source-row-label");
+  const source = summary.getByRole("region", {name: "Sources"}).locator("summary .summary-action-label");
   const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
-  const label = webhook.locator(":scope > span");
+  const row = webhook.locator("summary");
+  const label = row.locator(".summary-action-label");
   const url = webhook.getByText("https://example.test/webhooks/runner-alerts", {exact: true});
-  await expect(label).toContainText("Webhook for runner alerts");
+  const remove = webhook.getByRole("button", {name: "Delete trigger: Webhook for runner alerts"});
+  await expect(label).toHaveText("Webhook for runner alerts");
   await expect(webhook.locator(":scope > i svg")).toBeVisible();
-  await expect(webhook.getByRole("button", {name: "Delete Webhook for runner alerts"})).toBeVisible();
-  const sourceBounds = (await source.boundingBox())!;
-  expect((await label.boundingBox())!.x).toBe(sourceBounds.x);
-  expect((await url.boundingBox())!.x).toBe(sourceBounds.x);
+  await expect(url).toBeHidden();
+  await expect(remove).toBeVisible();
+  expect((await label.boundingBox())!.x).toBe((await source.boundingBox())!.x);
+  await row.click();
+  await expect(url).toBeVisible();
+  await expect(remove).toBeVisible();
+  expect((await url.boundingBox())!.x).toBe((await label.boundingBox())!.x);
+});
+
+test("long summary labels stay still at rest and support reduced-motion and touch reading", async ({page, isMobile}) => {
+  if (!isMobile) await page.setViewportSize({width: 768, height: 900});
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto(review("conversation"));
+  const memories = page.getByRole("region", {name: "Remembers"});
+  const row = memories.locator("summary");
+  const viewport = row.locator(".summary-action-label");
+  const label = viewport.locator("span");
+  await expect(label).toHaveCSS("white-space", "nowrap");
+  await expect(label).toHaveCSS("transform", "none");
+  await expect.poll(() => viewport.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+  await row.focus();
+  await row.press("ArrowRight");
+  await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await row.press("ArrowLeft");
+  await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBe(0);
+  if (isMobile) {
+    await expect(viewport).toHaveCSS("overflow-x", "auto");
+    await row.tap();
+    await expect(label).toHaveCSS("white-space", "normal");
+    await expect(label).toHaveText("Link the scan results in each release update.");
+  } else {
+    await row.blur();
+    await page.emulateMedia({reducedMotion: "no-preference"});
+    const remove = memories.getByRole("button", {name: "Remove pinned memory: memory"});
+    const original = await remove.boundingBox();
+    await page.mouse.move(0, 0);
+    await expect(label).toHaveCSS("transform", "none");
+    await row.hover();
+    await expect.poll(() => label.evaluate(el => Math.round(el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right))).toBe(0);
+    expect((await remove.boundingBox())!.x).toBe(original!.x);
+  }
+});
+
+test("a handoff keeps its receipt details in the row and a failed connection keeps its status visible", async ({page}) => {
+  for (const view of ["chief", "bob"]) {
+    await page.goto(review(view));
+    const outcome = page.getByRole("region", {name: "Outcome"});
+    await expect(outcome.locator("summary")).toHaveText("Receipt confirmed");
+    const note = outcome.getByText("Bob acknowledged the morning handoff.");
+    await expect(note).toBeHidden();
+    await outcome.locator("summary").click();
+    await expect(note).toBeVisible();
+    await expect(page.getByRole("region", {name: "Related conversation"}).getByRole("button")).toHaveText(view === "chief" ? "Bob" : "Chief of Staff");
+  }
+  await page.goto(review("failure"));
+  const attention = page.getByRole("region", {name: "Needs attention"});
+  await expect(attention.locator("summary")).toHaveText("Deploy connection expired");
+  const recovery = attention.getByText("Reconnect in the conversation to continue.");
+  await expect(recovery).toBeHidden();
+  await attention.locator("summary").click();
+  await expect(recovery).toBeVisible();
 });
 
 test("the public search conversation keeps the page read and the other search result in Sources", async ({page}) => {
@@ -105,7 +164,7 @@ test("the public search conversation keeps the page read and the other search re
   await expect(links).toHaveText(["Example Domains", "IANA-managed Reserved Domains"]);
   await expect(links.nth(0)).toHaveAttribute("href", firstPage);
   await expect(links.nth(1)).toHaveAttribute("href", "https://www.iana.org/domains/reserved");
-  await expect(page.getByRole("switch", {name: "Allow all"})).toBeChecked();
+  await expect(page.getByRole("switch", {name: "Allow all public internet access"})).toBeChecked();
 });
 
 test("the browser conversation opens a screenshot and keeps the search links", async ({page}) => {
@@ -151,10 +210,10 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
   await expect(page).toHaveURL(/#fleet-1$/);
   await expect(page.locator("#page-title")).toHaveText("Fleet 1");
   await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText("Check the latest deploy.", {exact: true})).toBeInViewport();
-  await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Only a message");
-  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No access approved yet");
-  await expect(page.getByRole("region", {name: "Remembers"})).toContainText("Nothing pinned yet");
-  await expect(page.getByRole("switch", {name: "Allow all"})).not.toBeChecked();
+  await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Messages only");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No approved access");
+  await expect(page.getByRole("region", {name: "Remembers"})).toContainText("No pinned memories");
+  await expect(page.getByRole("switch", {name: "Allow all public internet access"})).not.toBeChecked();
   await expect(page.getByRole("switch", {name: "Packages"})).not.toBeChecked();
 });
 
@@ -353,14 +412,19 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
 test("the reference shows requested scope and lets the user revoke approved access", async ({page}) => {
   await page.goto(review("conversation"));
   const request = page.getByRole("region", {name: "Needs your approval"});
+  await expect(request.getByText("Pending", {exact: true})).toBeVisible();
+  await expect(request.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
+  await request.locator("summary").click();
   await expect(request.getByText("agentsfleet/platform-images", {exact: true})).toBeVisible();
   await expect(request.getByText("Read and write", {exact: true})).toBeVisible();
   await expect(request.getByRole("button", {name: "Deny"})).toBeVisible();
   await request.getByRole("button", {name: "Approve", exact: true}).click();
   const access = page.getByRole("region", {name: "Can access"});
-  await access.getByRole("button", {name: "Revoke GitHub"}).click();
+  await access.locator("summary").click();
+  await expect(access.getByText("agentsfleet/platform-images · Read and write")).toBeVisible();
+  await access.getByRole("button", {name: "Revoke access: GitHub"}).click();
   await page.getByRole("dialog", {name: "Revoke this access?"}).getByRole("button", {name: "Revoke access"}).click();
-  await expect(access).toContainText("No access approved yet");
+  await expect(access).toContainText("No approved access");
 });
 
 test("the reference reloads task details and keeps completion editing in the fleet summary", async ({page}) => {
@@ -368,13 +432,16 @@ test("the reference reloads task details and keeps completion editing in the fle
   url.searchParams.set("task-details", "unavailable");
   await page.goto(url.href);
   const tasks = page.getByRole("region", {name: "Tasks"});
+  const row = tasks.locator("summary");
+  await expect(row).toContainText("Blocked");
+  await expect(tasks.getByText("Approve GitHub access to open the pull request.")).toBeHidden();
+  await row.focus();
+  await page.keyboard.press("Enter");
   await expect(tasks.getByText("Approve GitHub access to open the pull request.")).toBeVisible();
-  const disclosure = tasks.locator("summary").filter({hasText: /^Task details$/u});
   const edit = tasks.getByRole("button", {name: "Edit statements"});
   await expect(edit).toBeHidden();
   await tasks.getByRole("button", {name: "Reload details"}).click();
-  await expect(disclosure).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(edit).toBeFocused();
   await edit.click();
   const form = page.getByRole("form", {name: "Edit completion statements"});
   await expect(form.getByRole("textbox", {name: "Statement 1"})).toBeFocused();
@@ -385,32 +452,36 @@ test("the reference reloads task details and keeps completion editing in the fle
   await expect(page.getByText("The image builds on Linux.", {exact: true})).toBeVisible();
 });
 
-test("Merge watch keeps the next action visible and puts its checks one click away", async ({page}) => {
+test("Merge watch shows one task row and opens its goal, checks and controls together", async ({page}) => {
   await page.goto(review("scheduled"));
   const tasks = page.getByRole("region", {name: "Tasks"});
   await expect(tasks.getByText("Watch PR #58", {exact: true})).toBeVisible();
   await expect(tasks.getByText("Waiting", {exact: true})).toBeVisible();
-  const next = tasks.locator("#task-next");
-  await expect(next).toHaveText("After the merge, check the image build and report in Slack.");
+  const row = tasks.locator("summary");
+  const goal = tasks.getByText("After the merge, check the image build and report in Slack.", {exact: true});
   const checks = tasks.getByRole("heading", {name: "Completion checks"});
+  await expect(row).toHaveAccessibleName("Watch PR #58 Waiting");
+  const titleY = (await tasks.locator("#task-title").boundingBox())!;
+  const stateY = (await tasks.locator("#task-status").boundingBox())!;
+  expect(Math.abs(titleY.y + titleY.height / 2 - stateY.y - stateY.height / 2)).toBeLessThanOrEqual(1);
+  await expect(goal).toBeHidden();
   await expect(checks).toBeHidden();
-  await tasks.locator("summary").filter({hasText: /^Task details$/u}).click();
+  await row.click();
+  await expect(goal).toBeVisible();
   await expect(checks).toBeVisible();
   await expect(tasks.getByText("2 of 12", {exact: true})).toBeVisible();
   await expect(tasks.getByText("None saved", {exact: true})).toBeVisible();
   await page.getByRole("button", {name: "Pause scheduled wake-up"}).click();
   await expect(page.getByRole("button", {name: "Resume scheduled wake-up"})).toBeVisible();
   await expect(tasks.getByText("Waiting", {exact: true})).toBeVisible();
-  await expect(next).toBeVisible();
-  await expect(tasks.getByRole("heading", {name: "Goal"}).locator("..")).toContainText(await next.innerText());
+  await expect(goal).toBeVisible();
   const controls = tasks.getByRole("group", {name: "Work controls"});
   await controls.getByRole("button", {name: "Pause", exact: true}).click();
   await expect(tasks.locator("#task-status")).toHaveText("Paused");
-  await expect(next).toHaveCount(0);
   await expect(controls.getByRole("button", {name: "Resume"})).toBeFocused();
   await controls.getByRole("button", {name: "Resume"}).press("Enter");
   await expect(tasks.locator("#task-status")).toHaveText("Queued");
-  await expect(next).toBeVisible();
+  await expect(goal).toBeVisible();
   await expect(page.getByRole("button", {name: "Resume scheduled wake-up"})).toBeVisible();
   await controls.getByRole("button", {name: "Cancel work"}).click();
   await expect(tasks.locator("#task-status")).toHaveText("Canceled");

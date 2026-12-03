@@ -14,11 +14,11 @@ it("refreshes both saved task details and the parent after confirmed control and
   vi.mocked(controlDurableTask).mockResolvedValue({kind: "confirmed", value});
   vi.mocked(editDurableTaskStatements).mockResolvedValue({kind: "confirmed", value});
   render(<DurableTaskPanel workspaceId="w" fleetId="f" subject="person" revision={1} />);
+  fireEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
   await screen.findByRole("button", {name: "Pause"});
   fireEvent.click(screen.getByRole("button", {name: "Pause"}));
   await waitFor(() => expect(readDurableTasks).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(readDurableTask).toHaveBeenCalledTimes(2));
-  fireEvent.click(await screen.findByText("Task details", {selector: "summary"}));
   await waitFor(() => expect(screen.getByRole("button", {name: "Edit statements"})).toHaveProperty("disabled", false));
   fireEvent.click(screen.getByRole("button", {name: "Edit statements"}));
   fireEvent.change(screen.getByRole("textbox", {name: "Statement 1"}), {target: {value: "Does the regression pass on PR 88's head?"}});

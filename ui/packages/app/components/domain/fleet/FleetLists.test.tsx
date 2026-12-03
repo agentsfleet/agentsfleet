@@ -47,6 +47,7 @@ function page(children: ReactNode = <><FleetListSections /><FleetNetworkSection 
   return render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={fleet} models={[MODEL, {...MODEL, ref: "model:other", label: "Other model"}]} viewer="person">{children}</FleetWorkspace></TooltipProvider>);
 }
 const section = (name: string) => screen.getByRole("region", {name});
+const rowLabel = {selector: "summary .summary-action-label > span"};
 
 beforeEach(() => {
   routes = new Map(); calls = []; detail = FleetDetailSchema.parse(FLEET_DETAIL); identity.userId = "person"; identity.isLoaded = true; router.refresh.mockClear();
@@ -66,7 +67,7 @@ describe("the fleet page's lists", () => {
     expect(screen.getByText(SCHEDULE.description)).toBeTruthy();
     expect(screen.getByText("Webhook · sentry")).toBeTruthy();
     expect(screen.getByRole("button", {name: "Revoke access: github"})).toBeTruthy();
-    await screen.findByText("Always link the evidence.");
+    await screen.findByText(PIN.content, rowLabel);
     expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories?limit=100`]);
   });
 
@@ -75,14 +76,23 @@ describe("the fleet page's lists", () => {
       schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", sync: "failed"}]});
     page();
     const wakes = await screen.findByRole("list", {name: "Wakes on"});
-    expect(within(wakes).getAllByRole("listitem").map(row => row.textContent)).toEqual([
+    const labels = (list: HTMLElement) => within(list).getAllByRole("listitem").map(row =>
+      row.querySelector("summary")?.textContent);
+    expect(labels(wakes)).toEqual([
       SCHEDULE.description, "Every hour at :07Registration failed",
-      `Webhook · sentry${WEBHOOK.url}`, "GitHub · org/appcheck_suite", "GitHub · every repository", "Slack · C42", "Slack · any channel", "email · inbox"]);
+      "Webhook · sentry", "GitHub · org/app", "GitHub · every repository", "Slack · C42", "Slack · any channel", "email · inbox"]);
+    expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
+    expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(within(access).getAllByRole("listitem").map(row => row.textContent)).toEqual([
-      "githuborg/app, org/web · Read and write", "githuborg/docs · Read only", "sentry"]);
+    expect(labels(access)).toEqual(["github", "github", "sentry"]);
+    const scope = within(access).getByText("org/app, org/web · Read and write");
+    const disclosure = scope.closest("details")!;
+    expect(disclosure.open).toBe(false);
+    fireEvent.click(disclosure.querySelector("summary")!);
+    expect(disclosure.open).toBe(true);
+    expect(within(access).getByText("org/docs · Read only").closest("details")?.open).toBe(false);
     expect(within(access).queryByText("grafana")).toBeNull();
-    expect(within(await screen.findByRole("list", {name: "Remembers"})).getByText("Always link the evidence.")).toBeTruthy();
+    expect(within(await screen.findByRole("list", {name: "Remembers"})).getByText(PIN.content, rowLabel)).toBeTruthy();
     expect(screen.getByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Delete trigger: Webhook · sentry"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
@@ -96,21 +106,33 @@ describe("the fleet page's lists", () => {
     serve("DELETE", `${BASE}/integration-grants/${host.id}`, () => new Response(null, {status: 204}));
     page();
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(within(access).getAllByText(name)).toHaveLength(2);
+    expect(within(access).getAllByText(name, rowLabel)).toHaveLength(2);
     expect(within(access).getByText("Web host for future runs")).toBeTruthy();
     expect(within(access).queryByText("denied.vendor.example")).toBeNull();
     fireEvent.click(within(access).getByRole("button", {name: `Revoke web access: ${name}`}));
     fireEvent.click(screen.getByRole("button", {name: "Revoke access"}));
-    await waitFor(() => expect(within(access).getAllByText(name)).toHaveLength(1));
+    await waitFor(() => expect(within(access).getAllByText(name, rowLabel)).toHaveLength(1));
     expect(within(access).getByRole("button", {name: `Revoke access: ${name}`})).toBeTruthy();
   });
 
   it("says what each empty list means", async () => {
     lists({schedules: [], triggers: [], grants: [PENDING], pinned: []});
     page();
-    expect(await screen.findByText("Only a message wakes this fleet.")).toBeTruthy();
-    expect(await screen.findByText("No access approved yet.")).toBeTruthy();
-    expect(await screen.findByText("Nothing pinned yet. Ask the fleet to remember something.")).toBeTruthy();
+    expect(await screen.findByText("Messages only")).toBeTruthy();
+    expect(await screen.findByText("No approved access")).toBeTruthy();
+    expect(await screen.findByText("No pinned memories")).toBeTruthy();
+  });
+
+  it("keeps a webhook's URL and event filter together behind its name", () => {
+    lists({triggers: [{...WEBHOOK, events: ["issue.opened", "issue.closed"]}]});
+    page();
+    const name = within(section("Wakes on")).getByText("Webhook · sentry");
+    const details = name.closest("details")!;
+    expect(details.open).toBe(false);
+    fireEvent.click(name.closest("summary")!);
+    expect(details.open).toBe(true);
+    expect(details.textContent).toContain(`${WEBHOOK.url}\nissue.opened, issue.closed`);
+    expect(within(section("Wakes on")).getByRole("button", {name: "Delete trigger: Webhook · sentry"})).toBeTruthy();
   });
 
   it("shows a list that could not be read with a retry, and reads all four again", async () => {
@@ -120,13 +142,35 @@ describe("the fleet page's lists", () => {
     page(<><FleetListSections /><Reload /></>);
     fireEvent.click(screen.getByRole("button", {name: "Refresh"}));
     const wakes = section("Wakes on");
-    expect(await within(wakes).findByText("Triggers are unavailable right now.")).toBeTruthy();
+    const failure = await within(wakes).findByText("Wake-ups unavailable");
+    expect(failure.closest("details")?.open).toBe(false);
+    fireEvent.click(failure.closest("summary")!);
+    expect(within(wakes).getByText("Triggers are unavailable right now.")).toBeTruthy();
     expect(within(section("Can access")).getByRole("list")).toBeTruthy();
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
     serve("GET", `${BASE}/schedules`, () => response({user_message: "Schedules are unavailable right now."}, 503));
     fireEvent.click(within(wakes).getByRole("button", {name: "Try again"}));
     expect(await within(wakes).findByText("Schedules are unavailable right now.")).toBeTruthy();
     expect(calls.filter(call => call.path === `${BASE}/integration-grants`)).toHaveLength(2);
+  });
+
+  it("keeps schedule recovery reachable when the other wake-ups cannot be read", async () => {
+    const failed = {...SCHEDULE, sync: "failed", last_error: "The scheduler is unavailable."};
+    lists({schedules: [failed]});
+    serve("GET", `${BASE}/triggers`, () => response({user_message: "Triggers are unavailable."}, 503));
+    serve("POST", `${BASE}/schedules/${failed.schedule_id}/sync`, () => response(SCHEDULE));
+    render(<TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [failed]}}>
+      <FleetListSections />
+    </FleetListsProvider></TooltipProvider>);
+    const wakes = section("Wakes on");
+    await within(wakes).findByText("Wake-ups unavailable");
+    const notice = within(wakes).getByText("Schedule needs attention");
+    expect(notice.closest("details")?.open).toBe(false);
+    fireEvent.click(notice.closest("summary")!);
+    expect(within(wakes).getByText("The scheduler is unavailable.")).toBeTruthy();
+    fireEvent.click(within(wakes).getByRole("button", {name: "Retry registration"}));
+    await waitFor(() => expect(within(wakes).queryByText("Schedule needs attention")).toBeNull());
+    expect(within(wakes).getByText("Wake-ups unavailable")).toBeTruthy();
   });
 
   it("removing a pinned memory deletes it", async () => {
@@ -140,7 +184,7 @@ describe("the fleet page's lists", () => {
     await waitFor(() => expect(screen.queryByText("Always link the evidence.")).toBeNull());
     expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual([`${BASE}/memories/evidence`]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(await screen.findByText("Nothing pinned yet. Ask the fleet to remember something.")).toBeTruthy();
+    expect(await screen.findByText("No pinned memories")).toBeTruthy();
   });
 
   it("removes a trigger and an approved grant with one delete each", async () => {
@@ -178,11 +222,16 @@ describe("the fleet page's lists", () => {
     serve("POST", `${BASE}/schedules/${failed.schedule_id}/sync`, () => response({user_message: "The scheduler is unavailable."}, 503));
     page();
     const wakes = await screen.findByRole("list", {name: "Wakes on"});
-    const recovery = screen.getByLabelText("Schedule recovery");
-    expect(within(recovery).getByText("Every hour at :07")).toBeTruthy();
+    const failure = within(wakes).getByText("Registration failed").closest("summary")!;
+    expect(failure.textContent).toContain("Every hour at :07");
+    fireEvent.click(failure);
+    const recovery = within(failure.closest("details")!).getByLabelText("Schedule recovery");
     expect(within(recovery).getByText("The scheduler refused the expression.")).toBeTruthy();
     fireEvent.click(within(recovery).getByRole("button", {name: "Retry registration"}));
-    expect(await within(section("Wakes on")).findByText("The scheduler is unavailable.")).toBeTruthy();
+    const notice = await within(section("Wakes on")).findByRole("alert");
+    expect(notice.textContent).toBe("Schedule retry failed");
+    fireEvent.click(notice.closest("summary")!);
+    expect(within(section("Wakes on")).getByText("The scheduler is unavailable.")).toBeTruthy();
     serve("POST", `${BASE}/schedules/${failed.schedule_id}/sync`, () => response({...failed, sync: "synced", last_error: null}));
     fireEvent.click(within(recovery).getByRole("button", {name: "Retry registration"}));
     await waitFor(() => expect(within(wakes).queryByText("Registration failed")).toBeNull());
@@ -194,6 +243,8 @@ describe("the fleet page's lists", () => {
   it("names one failed schedule's retry without repeating its name", async () => {
     lists({schedules: [{...SCHEDULE, sync: "syncing", last_error: null}]});
     page();
+    const trigger = screen.getByText("Registration pending").closest("summary")!;
+    fireEvent.click(trigger);
     const recovery = await screen.findByLabelText("Schedule recovery");
     expect(within(recovery).queryByText(SCHEDULE.description)).toBeNull();
     expect(within(recovery).getByRole("button", {name: "Retry registration"})).toBeTruthy();
@@ -250,6 +301,7 @@ describe("the lists' owner", () => {
       <Content settled={settled} />
     </FleetListsProvider></TooltipProvider>;
     const view = render(tree(0));
+    fireEvent.click(screen.getByText("Registration failed").closest("summary")!);
     fireEvent.click(screen.getByRole("button", {name: "Retry registration"}));
     fireEvent.click(screen.getByRole("button", {name: "Revoke access: github"}));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Revoke access"}));
@@ -265,7 +317,7 @@ describe("the lists' owner", () => {
     expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
     expect(screen.queryByText("Registration failed")).toBeNull();
     expect(screen.getByText(SCHEDULE.description)).toBeTruthy();
-    expect(screen.getByText(PIN.content)).toBeTruthy();
+    expect(screen.getByText(PIN.content, rowLabel)).toBeTruthy();
   });
 
   it("leaves a list that is still loading alone when a removal lands, and drops late reads after unmount", async () => {
@@ -297,8 +349,8 @@ describe("the lists' owner", () => {
       <Turns settled={settled} /><FleetListSections />
     </FleetListsProvider></TooltipProvider>;
     const view = render(tree(2));
-    expect(screen.getByText("Only a message wakes this fleet.")).toBeTruthy();
-    await screen.findByText(PIN.content);
+    expect(screen.getByText("Messages only")).toBeTruthy();
+    await screen.findByText(PIN.content, rowLabel);
     view.rerender(tree(2));
     view.rerender(tree(1));
     expect(calls).toHaveLength(1);
@@ -356,6 +408,7 @@ describe("the lists' owner", () => {
     expect(await within(section("Can access")).findByText(/doesn’t have access here/)).toBeTruthy();
     expect(await within(section("Wakes on")).findByText(/doesn’t have access here/)).toBeTruthy();
     expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/integration-grants`, `${BASE}/memories?limit=100`, `${BASE}/schedules`]);
+    fireEvent.click(within(section("Can access")).getByText("Access list unavailable").closest("summary")!);
     fireEvent.click(within(section("Can access")).getByRole("button", {name: "Try again"}));
     await waitFor(() => expect(calls).toHaveLength(7));
     expect(within(section("Can access")).getByText(/doesn’t have access here/)).toBeTruthy();
@@ -364,6 +417,18 @@ describe("the lists' owner", () => {
 });
 
 describe("the fleet's own fields", () => {
+  it("explains the two network controls without changing their settings", async () => {
+    lists();
+    page();
+    const network = section("Network");
+    const allow = within(network).getByRole("switch", {name: "Allow all public internet access"});
+    expect(within(network).getByText("Public internet").closest("label")?.htmlFor).toBe(allow.id);
+    fireEvent.click(within(network).getByRole("button", {name: "About package downloads"}));
+    const help = await screen.findByRole("dialog", {name: "Package downloads"});
+    expect(help.textContent).toContain("Public internet access includes package downloads.");
+    fireEvent.click(within(help).getByRole("button", {name: "Done"}));
+    expect(calls.some(call => call.method === "PATCH")).toBe(false);
+  });
   it("a refused network toggle stays off", async () => {
     lists();
     serve("PATCH", BASE, () => response({user_message: "Only a signed-in person can open a fleet's network."}, 403));
@@ -375,7 +440,11 @@ describe("the fleet's own fields", () => {
     expect(patches).toEqual([expect.objectContaining({path: BASE, body: {http_egress: "public"}, headers: expect.objectContaining({"If-Match": FLEET_DETAIL.etag})})]);
     expect(allowAll.getAttribute("aria-checked")).toBe("false");
     expect(allowAll).toHaveProperty("disabled", false);
-    expect(screen.getByRole("alert").textContent).toContain("doesn’t have access here");
+    const failure = screen.getByRole("alert");
+    expect(failure.textContent).toBe("Network change failed");
+    fireEvent.click(failure.closest("summary")!);
+    expect(screen.getByText(/doesn’t have access here/)).toBeTruthy();
+    expect(screen.getByText("Use the switch to try again.")).toBeTruthy();
   });
 
   it("closes an open network with one patch", async () => {
@@ -417,7 +486,8 @@ describe("the fleet's own fields", () => {
     fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
     fireEvent.click(await screen.findByRole("option", {name: "Other model"}));
     await act(async () => held.resolve(response({user_message: "Fleet changed."}, 412)));
-    expect((await screen.findByRole("alert")).textContent).toBe("Fleet changed.");
+    fireEvent.click((await screen.findByRole("alert")).closest("summary")!);
+    expect(screen.getByText("Fleet changed.")).toBeTruthy();
     expect(calls.filter(call => call.method === "PATCH")).toHaveLength(1);
   });
 
@@ -454,7 +524,7 @@ describe("the fleet's own fields", () => {
     identity.isLoaded = false;
     lists();
     page();
-    expect(await screen.findByText("Always link the evidence.")).toBeTruthy();
+    expect(await screen.findByText(PIN.content, rowLabel)).toBeTruthy();
   });
 
   it("renders nothing for a signed-out person", () => {

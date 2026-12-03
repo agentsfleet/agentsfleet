@@ -70,7 +70,7 @@ it("hides all metadata until list authorization, including loading after access 
   await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} turns={turns} sources={SOURCES} />);
   retry.resolve(new Response(null, {status: 403}));
-  await screen.findByText("Current work is unavailable.");
+  await userEvent.click((await screen.findByText("Current work unavailable")).closest("summary")!);
   const pending = Promise.withResolvers<Response>(); network.mockReturnValue(pending.promise);
   await userEvent.click(screen.getByRole("button", {name: "Reload current work"}));
   for (const name of ["Sources", "Outputs", "Changes", "Tasks"]) expect(screen.queryByRole("region", {name})).toBeNull();
@@ -108,7 +108,13 @@ it("keeps archived task history readable without stale approval or task mutation
     <DurableTaskPanel {...SCOPE} />
   </FleetDurableTaskProvider>);
   await screen.findByRole("region", {name: "Tasks"});
-  await userEvent.click(await screen.findByText("Task details", {selector: "summary"}));
+  const status = within(screen.getByRole("region", {name: "Status"}));
+  const archived = status.getByText("Archived");
+  expect(archived.closest("details")?.open).toBe(false);
+  await userEvent.click(archived.closest("summary")!);
+  expect(archived.closest("details")?.open).toBe(true);
+  expect(status.getByText("Permanently stopped. This fleet cannot resume.")).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
   expect(await screen.findByText("Completion checks")).toBeTruthy();
   expect(screen.getByText(saved.context.objective)).toBeTruthy();
   for (const name of ["Approve", "Deny", "Pause", "Resume", "Stop", "Review latest saved criteria"])

@@ -73,7 +73,7 @@ it("related pull requests use saved target links without claiming they were publ
   expect(screen.getAllByRole("link")).toHaveLength(1);
   expect(screen.queryByText(/last confirmed/)).toBeNull();
   view.rerender(<WorkOutputs details={new Map([["task", {kind: "failed", reason: "unreachable", previous: saved}]])} />);
-  expect(screen.getByText("a/b · last confirmed")).toBeTruthy();
+  expect(screen.getByRole("link", {name: "Pull request #123 · a/b Last confirmed"})).toBeTruthy();
   view.rerender(<WorkOutputs details={new Map([["task", {kind: "failed", reason: "access", previous: null}]])} />);
   expect(screen.queryByRole("link")).toBeNull();
 });
@@ -114,7 +114,7 @@ it("keeps multiple configured repositories behind one closed disclosure", () => 
 });
 
 it("retains attached source names without implying a configured repository", () => {
-  render(<WorkSources files={[{id: "brief", name: "launch-brief.md"}]} />);
+  render(<WorkSources files={[{id: "brief", name: "launch-brief.md"}]} turns={[evt(), evt({tools: [tool({})]})]} />);
   fireEvent.click(screen.getByText("1 attached file"));
   expect(screen.getByText("launch-brief.md")).toBeTruthy();
   expect(screen.queryByText("No sources configured.")).toBeNull();

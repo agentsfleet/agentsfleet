@@ -33,13 +33,14 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await page.screenshot({path: info.outputPath("fleet-conversation.png"), scale: "css", animations: "disabled"});
   const task = page.getByRole("region", {name: "Tasks"}).getByRole("button", {name: /Validate the Linkwarden repair/});
   await expect(task).toBeVisible();
-  await expect(task).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("summary").filter({hasText: /^Task details$/u})).toBeVisible();
+  await expect(task).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", {name: "Completion checks"})).toBeHidden();
   await expect(page.getByRole("button", {name: "Work context"})).toHaveCount(0);
   await task.click();
-  await expect(task).toHaveAttribute("aria-expanded", "false");
-  await task.click();
   await expect(task).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("heading", {name: "Completion checks"})).toBeVisible();
+  await task.click();
+  await expect(task).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("complementary", {name: "Summary"})).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({path: info.outputPath("fleet-summary.png"), scale: "css", animations: "disabled"});
@@ -86,7 +87,7 @@ test("reconnect leaves a fifty-message transcript and twelve loaded fleets in pl
   const nav = page.getByRole("navigation", {name: phone ? "Expanded navigation" : "Primary"});
   await expect(nav.getByRole("link", {name: /^(ci-repairer|review-fleet-\d+)$/})).toHaveCount(12);
   if (phone) await page.keyboard.press("Escape");
-  await expect(page.locator("summary").filter({hasText: /^Task details$/u})).toBeVisible();
+  await expect(page.getByRole("button", {name: /Validate the Linkwarden repair/})).toHaveAttribute("aria-expanded", "false");
   const draft = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
   await draft.fill("Keep the pending message");
   const before = reads.length;

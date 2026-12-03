@@ -5,12 +5,12 @@ import type { ResolveOutcome } from "@/lib/api/approvals";
 import type { SummaryApproval } from "./use-fleet-approval";
 import { useId, useState } from "react";
 import { Alert, Button, Label, Textarea, Time, cn } from "@agentsfleet/design-system";
-import { APPROVAL_DECISION, APPROVAL_GATE_TYPE, APPROVAL_STATUS } from "@/lib/api/approvals-types";
+import { CaretDownIcon, ShieldCheckIcon } from "@phosphor-icons/react/ssr";
+import { SUMMARY_ICON, SUMMARY_ROW, panSummaryLabel } from "../shared/summary/summary-row";
+import { APPROVAL_DECISION, APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { useApprovalDecision } from "./use-approval-decision";
 import { ApprovalRequestDetails } from "./ApprovalRequestDetails";
-import { FleetPayloadDisclosure } from "../activity/messages/FleetPayloadDisclosure";
 import { PersonLabel } from "../shared/identity/PersonLabel";
-import { AccessRequest } from "./AccessRequest";
 
 type Props = {gate: SummaryApproval; onStart: () => void; onNext: () => void; onResolved: (fleetId: string) => void};
 
@@ -23,6 +23,7 @@ const SECONDARY_BUTTON = `${BUTTON} border-border`;
  */
 export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
   const answerId = useId();
+  const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<ResolveOutcome | null>(null);
   const [reason, setReason] = useState("");
   const [answer, setAnswer] = useState("");
@@ -31,39 +32,35 @@ export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
   const question = gate.gate_type === APPROVAL_GATE_TYPE.QUESTION;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
   const decide = (decision: ApprovalDecision, text: string) => {onStart(); void resolve(decision, text);};
-  const expandedControls = access || question;
-  const deny = expandedControls && <Button variant="outline" className={SECONDARY_BUTTON} disabled={pending} aria-busy={pending}
+  const deny = (question || access) && <Button variant="outline" className={SECONDARY_BUTTON} disabled={pending} aria-busy={pending}
     onClick={() => decide(APPROVAL_DECISION.DENY, reason)}>{question ? "Dismiss" : "Deny"}</Button>;
-  return <div className="space-y-md" data-approval-gate={gate.gate_id}>
-    <p className={cn("wrap-anywhere text-label leading-label", access ? "font-semibold" : "font-medium")}>{title}</p>
-    {gate.blast_radius ? <p className="break-words text-label leading-label text-muted-foreground">{gate.blast_radius}</p> : null}
-    {access ? <AccessRequest gate={gate} /> : null}
-    {gate.hostAccess && gate.expires_at && !outcome ? <p className="text-eyebrow text-muted-foreground">Respond by <Time value={gate.expires_at} /></p> : null}
-    {!gate.hostAccess && gate.status === APPROVAL_STATUS.TIMED_OUT && !outcome ? <p className="text-label leading-label text-muted-foreground">Deadline passed</p> : null}
-    {expandedControls ? (
-      <ApprovalRequestDetails gate={gate} title={title} pending={pending} decided={outcome !== null} reason={reason} onReasonChange={setReason} />
-    ) : <>
-      {gate.detail ? <p className="break-words text-label leading-label">{gate.detail}</p> : null}
-      {gate.expires_at && gate.status === APPROVAL_STATUS.PENDING && !outcome ? <p className="text-eyebrow text-muted-foreground">Deadline <Time value={gate.expires_at} /></p> : null}
-      {gate.evidence && Object.keys(gate.evidence).length > 0 ? <FleetPayloadDisclosure json={JSON.stringify(gate.evidence)} /> : null}
-    </>}
-    {outcome ? <><output className="block text-label">Request {outcome.data.outcome.replaceAll("_", " ")}.</output>
-      <p className="text-eyebrow text-muted-foreground">Decided <Time value={outcome.data.resolved_at} /> by <PersonLabel actor={outcome.data.resolved_by} name="" /></p>
-      <Button variant="ghost" size="sm" onClick={onNext}>Check remaining requests</Button></> : question ?
-      <div className="space-y-md">
-        <Label htmlFor={answerId}>Your answer</Label>
-        <Textarea id={answerId} value={answer} onChange={event => setAnswer(event.currentTarget.value)} rows={2} disabled={pending} />
-        <div className="grid grid-cols-2 gap-md">
-          <Button className={BUTTON} disabled={pending || !answer.trim()} aria-busy={pending}
-            onClick={() => decide(APPROVAL_DECISION.ANSWER, answer)}>Send answer</Button>
+  return <details className="group/approval" data-approval-gate={gate.gate_id} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary onKeyDown={panSummaryLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
+      <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" />
+      <span className="summary-action-label min-w-0 flex-1 font-medium" title={title}><span>{title}</span></span>
+      <span className={cn("shrink-0 text-eyebrow", outcome ? "text-muted-foreground" : "text-warning")}>{outcome ? "Decided" : "Pending"}</span>
+      <CaretDownIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/approval:rotate-180" />
+    </summary>
+    {open ? <div className="space-y-md py-sm text-label leading-label">
+      <ApprovalRequestDetails gate={gate} pending={pending} decided={outcome !== null} reason={reason} onReasonChange={setReason} />
+      {outcome ? <><output className="block text-label">Request {outcome.data.outcome.replaceAll("_", " ")}.</output>
+        <p className="text-eyebrow text-muted-foreground">Decided <Time value={outcome.data.resolved_at} /> by <PersonLabel actor={outcome.data.resolved_by} name="" /></p>
+        <Button variant="ghost" size="sm" onClick={onNext}>Check remaining requests</Button></> : question ?
+        <div className="space-y-md">
+          <Label htmlFor={answerId}>Your answer</Label>
+          <Textarea id={answerId} value={answer} onChange={event => setAnswer(event.currentTarget.value)} rows={2} disabled={pending} />
+          <div className="grid grid-cols-2 gap-md">
+            <Button className={BUTTON} disabled={pending || !answer.trim()} aria-busy={pending}
+              onClick={() => decide(APPROVAL_DECISION.ANSWER, answer)}>Send answer</Button>
+            {deny}
+          </div>
+        </div> :
+        <div className={cn("grid gap-md", access && "grid-cols-2")}>
+          <Button className={BUTTON} disabled={pending} aria-busy={pending}
+            onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}>Approve</Button>
           {deny}
-        </div>
-      </div> :
-      <div className={cn("grid gap-md", access && "grid-cols-2")}>
-        <Button className={BUTTON} disabled={pending} aria-busy={pending}
-          onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}>Approve</Button>
-        {deny}
-      </div>}
-    {error ? <><Alert variant="destructive" className="wrap-anywhere px-lg py-md">{error}</Alert><Button variant="ghost" size="sm" onClick={onNext} disabled={pending}>Check status</Button></> : null}
-  </div>;
+        </div>}
+      {error ? <><Alert variant="destructive" className="wrap-anywhere px-lg py-md">{error}</Alert><Button variant="ghost" size="sm" onClick={onNext} disabled={pending}>Check status</Button></> : null}
+    </div> : null}
+  </details>;
 }

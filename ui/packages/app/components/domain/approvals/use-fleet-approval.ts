@@ -40,7 +40,7 @@ export function useFleetApproval(workspaceId: string, fleetId: string, revision:
 }
 
 // A host approval displays only the grant target and the verified redirect's
-// hostnames, including in the exact-action dialog. Payloads may contain URLs.
+// hostnames, including its supporting evidence. Payloads may contain URLs.
 function safeGate(gate?: z.infer<typeof Gate>): SummaryApproval | null | undefined {
   if (!gate) return null;
   if (gate.gate_type !== APPROVAL_GATE_TYPE.ACCESS || gate.evidence?.kind !== "host") return gate;

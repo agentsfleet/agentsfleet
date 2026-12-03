@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@agentsfleet/design-system";
 import { ApprovalActions } from "./ApprovalActions";
 import { useFleetApproval } from "./use-fleet-approval";
+import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { WorkSection } from "../shared/summary/WorkSection";
 
 type Props = {workspaceId: string; fleetId: string; revision: number; count: number; onResolved?: (fleetId: string) => void};
@@ -21,9 +22,10 @@ export function FleetApprovalSummary({workspaceId, fleetId, revision, count, onR
   return <WorkSection id="fleet-approvals" title={needsApproval ? "Needs your approval" : gate ? "Approval decision" : "Approvals"}
     count={needsApproval && count > 0 ? count : undefined} attention={needsApproval}>
     {gate ? <ApprovalActions key={gate.gate_id} gate={gate} onStart={() => setSelected({gate, decided: false})} onNext={next}
-      onResolved={fleet => {setSelected({gate, decided: true}); onResolved?.(fleet);}} /> : <div className="space-y-md">
-      <p className="text-eyebrow text-muted-foreground">{read.kind === "loading" ? "Reading request…" : "Request details unavailable."}</p>
-      {read.kind === "failed" || inaccessible ? <Button variant="ghost" size="sm" onClick={retry}>Try again</Button> : null}
-    </div>}
+      onResolved={fleet => {setSelected({gate, decided: true}); onResolved?.(fleet);}} /> : read.kind === "loading" ?
+      <output className="text-eyebrow text-muted-foreground">Reading request…</output> :
+      <SummaryDisclosure label="Request details unavailable.">
+        <Button variant="ghost" size="sm" onClick={retry}>Try again</Button>
+      </SummaryDisclosure>}
   </WorkSection>;
 }
