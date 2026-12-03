@@ -187,9 +187,9 @@ async fn a_decision_reservation_runs_at_most_eighteen_statements() {
             "a reservation ran {} statements in {begun} transactions",
             ran.total()
         );
-        // The replay peek and the vault read each open one. A third would put the issue
-        // statement in a transaction, and its locks would then outlive it.
-        assert_eq!(begun, 2, "the issue statement runs in no transaction");
+        // The replay peek and the vault read are single reads and open none. One would put
+        // the issue statement in a transaction, and its locks would then outlive it.
+        assert_eq!(begun, 0, "a reservation opens no transaction");
         assert!(
             ran.total() <= 18,
             "{} statements: {:#?}",

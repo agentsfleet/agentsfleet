@@ -92,20 +92,13 @@ pub(super) async fn key(
         .admin_workspace
         .as_ref()
         .ok_or(DurableTaskRefusal::DecisionUnavailable)?;
+    // One read, so no transaction: the guard alone closes the socket of a cancelled lookup.
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
-    let result = async {
-        let mut tx = transaction::begin(&mut connection).await?;
-        let key = tasks
-            .dependencies
-            .providers
-            .resolve_decision_key_on(&mut tx, admin, api)
-            .await?;
-        tx.commit().await.map_err(crate::error::query(
-            "finish bounded platform-admin key lookup",
-        ))?;
-        Ok(key)
-    }
-    .await;
+    let key = tasks
+        .dependencies
+        .providers
+        .resolve_decision_key_on(&mut connection, admin, api)
+        .await;
     transaction::recycle(connection);
-    result
+    Ok(key?)
 }

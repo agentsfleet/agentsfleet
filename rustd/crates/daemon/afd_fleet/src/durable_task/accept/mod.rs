@@ -33,7 +33,14 @@ pub(super) fn observed_bind<'a>(
     let span = tracing::info_span!("task_bind", run_id = run.run_id.as_str());
     super::observe::traced(
         DurableTaskOperation::Bind,
-        bind(tasks, run, plan),
+        async move {
+            // The runner's entry point reads a saved plan before it prepares one
+            // (`bindings::accept`); this one has no caller above it to do that.
+            if let Some(accepted) = existing(tasks, run, plan).await? {
+                return Ok(accepted);
+            }
+            bind(tasks, run, plan).await
+        },
         |bindings| {
             if bindings.replayed {
                 DurableTaskOutcome::Replayed
@@ -50,9 +57,6 @@ pub(super) async fn bind(
     run: DurableTaskRun<'_>,
     plan: &PreparedPlan,
 ) -> Result<DurableTaskBindings> {
-    if let Some(accepted) = existing(tasks, run, plan).await? {
-        return Ok(accepted);
-    }
     let scope = guard::run_scope(tasks.runs.pool(), run).await?;
     let (identities, continuations) = prepare::identities(tasks, &scope, plan).await?;
     let prepared = prepare_turns(tasks, &continuations).await?;

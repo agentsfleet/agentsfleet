@@ -10,7 +10,7 @@ use crate::run::{sql::RUN_STATUS_ACTIVE, standing::fence_holds};
 
 const CONTEXT: &str = "prove durable task run ownership";
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(super) struct RunRow {
     pub run_id: Uuid7,
     pub fleet_id: Uuid7,

@@ -9,7 +9,11 @@
 -- `pending` check narrowed to that tenant, and stops at its first match.
 --
 -- $1 the probed runners · $2 whether a checkpointed turn may be reassigned
-WITH probe AS (
+-- Live threads are read once. An anti-join per waiting turn rescans them, which is
+-- quadratic in concurrent runs; `id` is the fleet (`ck_threads_id_is_fleet`) and never NULL.
+WITH live AS MATERIALIZED (
+    SELECT s.id FROM thread.threads s WHERE s.run_expires_at > statement_timestamp()
+), probe AS MATERIALIZED (
     SELECT EXISTS (
         -- An admitted fleet turn with no live run on its thread.
         SELECT 1 FROM thread.turns a
@@ -21,10 +25,7 @@ WITH probe AS (
                 AND saved.durable_task_generation IS NULL
                 AND saved.head_checkpoint_id IS NOT NULL
           ))
-          AND NOT EXISTS (
-              SELECT 1 FROM thread.threads s
-              WHERE s.fleet_id = a.thread_id AND s.run_expires_at > statement_timestamp()
-          )
+          AND a.thread_id NOT IN (SELECT id FROM live)
     ) AS pending
 )
 SELECT
@@ -43,10 +44,7 @@ SELECT
                     AND saved.durable_task_generation IS NULL
                     AND saved.head_checkpoint_id IS NOT NULL
               ))
-                AND NOT EXISTS (
-                    SELECT 1 FROM thread.threads s
-                    WHERE s.fleet_id = a.thread_id AND s.run_expires_at > statement_timestamp()
-                )
+                AND a.thread_id NOT IN (SELECT id FROM live)
           )
         ORDER BY r.id
     ) ELSE ARRAY[]::uuid[] END AS idle

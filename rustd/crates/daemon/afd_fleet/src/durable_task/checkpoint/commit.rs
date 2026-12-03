@@ -8,7 +8,7 @@ use crate::run::save_ceilings::Saver;
 use crate::{
     Result,
     durable_task::{
-        DurableTaskRefusal, DurableTaskRun, DurableTasks, guard as durable_task_guard,
+        DurableTaskRefusal, DurableTaskRun, DurableTasks, execution, guard as durable_task_guard,
         row::{counter, sql_counter},
         transaction,
     },
@@ -61,10 +61,12 @@ pub(in crate::durable_task) async fn publish(
         transaction::recycle(connection);
         return Ok(response);
     }
-    let (owned, plan, pin) = guard::owned(
+    // The run is already proved and locked by this transaction: reuse it.
+    let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
+    let (owned, plan, pin) = guard::with_execution(
         &mut tx,
         run,
-        &input.durable_task,
+        owned,
         checkpoint,
         &durable_task_guard::id(&input.pin_id, "pin_id")?,
         CheckpointTransferPurpose::Upload,
@@ -126,11 +128,7 @@ pub(in crate::durable_task) async fn publish(
 
 /// A delta publishes only over the generation it was planned against, and a
 /// save only over the cursors the task still holds.
-fn fresh(
-    owned: &super::super::execution::Owned,
-    plan: &Plan,
-    input: &CheckpointCommitInput,
-) -> Result<()> {
+fn fresh(owned: &execution::Owned, plan: &Plan, input: &CheckpointCommitInput) -> Result<()> {
     let parent = plan.parent_id.as_ref().map(Uuid7::as_str);
     if input.covered_input_sequence != owned.snapshot.context.covered_input_sequence
         || input.effect_watermark > owned.snapshot.context.confirmed_effect_watermark
@@ -144,7 +142,7 @@ fn fresh(
 /// The notice that a save fits again, when a streak of refused ones was open.
 async fn resumed(
     connection: &mut PgConnection,
-    owned: &super::super::execution::Owned,
+    owned: &execution::Owned,
     plan: &Plan,
 ) -> Result<Announcement> {
     Saver {
