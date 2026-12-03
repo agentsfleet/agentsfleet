@@ -60,10 +60,10 @@ CREATE TABLE runner.checkpoints (
     CONSTRAINT fk_checkpoints_parent FOREIGN KEY (parent_checkpoint_id, workspace_id)
         REFERENCES runner.checkpoints (id, workspace_id),
     CONSTRAINT uq_checkpoints_id_turn_id UNIQUE (id, turn_id),
-    CONSTRAINT uq_checkpoints_durable_task_scope UNIQUE (id, durable_task_id, fleet_id, workspace_id),
-    CONSTRAINT uq_checkpoints_id_workspace_id UNIQUE (id, workspace_id),
-    CONSTRAINT uq_checkpoints_turn_id_generation UNIQUE (turn_id, generation),
-    CONSTRAINT uq_checkpoints_durable_task_id_generation UNIQUE (durable_task_id, generation),
+    CONSTRAINT uq_checkpoints_id_durable_task_id UNIQUE (id, durable_task_id),
+    -- Workspace first: the scope reads walk it, and the foreign keys that name
+    -- `(id, workspace_id)` resolve through it in either column order.
+    CONSTRAINT uq_checkpoints_workspace_id_id UNIQUE (workspace_id, id),
     CONSTRAINT ck_checkpoints_one_owner CHECK (num_nonnulls(turn_id, durable_task_id) = 1),
     CONSTRAINT ck_checkpoints_durable_task_columns CHECK (num_nulls(durable_task_id,
         durable_task_generation, stop_generation, mode, repository, covered_input_sequence,
@@ -86,15 +86,21 @@ CREATE TABLE runner.checkpoints (
     CONSTRAINT ck_checkpoints_disposition CHECK (ready_at IS NULL OR abandoned_at IS NULL)
 );
 
--- One capture in flight per owner.
-CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_id) WHERE ready_at IS NULL AND abandoned_at IS NULL;
-CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id) WHERE ready_at IS NULL AND abandoned_at IS NULL;
+-- A row has one owner (`ck_checkpoints_one_owner`), so each owner's keys hold only its rows.
+CREATE UNIQUE INDEX uq_checkpoints_turn_id_generation ON runner.checkpoints (turn_id, generation)
+    WHERE turn_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_generation ON runner.checkpoints (durable_task_id, generation)
+    WHERE durable_task_id IS NOT NULL;
 
-CREATE INDEX idx_checkpoints_workspace_id_id ON runner.checkpoints (workspace_id, id);
+-- One capture in flight per owner.
+CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_id)
+    WHERE ready_at IS NULL AND abandoned_at IS NULL AND turn_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id)
+    WHERE ready_at IS NULL AND abandoned_at IS NULL AND durable_task_id IS NOT NULL;
+
 CREATE INDEX idx_checkpoints_fleet_id ON runner.checkpoints (fleet_id);
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
-CREATE INDEX idx_checkpoints_turn_id_generation_ready ON runner.checkpoints (turn_id, generation) WHERE ready_at IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoints TO api_runtime;
 
@@ -103,6 +109,6 @@ ALTER TABLE thread.turns ADD CONSTRAINT fk_turns_head_checkpoint
     ON DELETE SET NULL (head_checkpoint_id) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE fleet.durable_tasks ADD CONSTRAINT fk_durable_tasks_checkpoint
-    FOREIGN KEY (checkpoint_id, id, fleet_id, workspace_id)
-    REFERENCES runner.checkpoints (id, durable_task_id, fleet_id, workspace_id)
+    FOREIGN KEY (checkpoint_id, id)
+    REFERENCES runner.checkpoints (id, durable_task_id)
     ON DELETE SET NULL (checkpoint_id) DEFERRABLE INITIALLY DEFERRED;
