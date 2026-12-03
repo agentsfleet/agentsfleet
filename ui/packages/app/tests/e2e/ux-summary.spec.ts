@@ -130,6 +130,23 @@ test("the reference shows requested scope and lets the user revoke approved acce
   await expect(access).toContainText("No approved access");
 });
 
+for (const [action, state] of [["Deny", "Blocked"], ["Approve", "Canceled"]] as const) {
+  test(`Release watch keeps output empty for a ${state.toLowerCase()} task after ${action}`, async ({page}) => {
+    await page.goto(review("conversation"));
+    const tasks = page.getByRole("region", {name: "Background Tasks"});
+    if (state === "Canceled") {
+      await tasks.locator("summary").click();
+      await tasks.getByRole("button", {name: "Cancel", exact: true}).click();
+    }
+    const request = page.getByRole("region", {name: "Needs your approval"});
+    await request.locator("summary").click();
+    await request.getByRole("button", {name: action, exact: true}).click();
+    await expect(tasks.locator("#task-status")).toHaveText(state);
+    await expect(page.getByRole("region", {name: "Approval decision"})).toBeVisible();
+    await expect(page.getByRole("region", {name: "Output"})).toHaveCount(0);
+  });
+}
+
 test("the reference reloads task details and keeps completion editing in the fleet summary", async ({page}) => {
   const url = new URL(review("conversation"));
   url.searchParams.set("task-details", "unavailable");
