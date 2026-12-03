@@ -121,12 +121,12 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.95.0"
+version = "0.97.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
 # only by rust-toolchain.toml's pin, so a lower floor would be an untested claim).
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 # MIT, matching the repository's own `LICENSE` and `cli/package.json`. The
 # manifest said Apache-2.0 from its first commit, which made this workspace the
 # only part of the product claiming a licence the project does not ship under —
@@ -1073,7 +1073,7 @@ tokio-vsock = { version = "0.7.3", default-features = false }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.95.0"
+version = "0.97.0"
 default-features = false
 
 [workspace.lints.rust]

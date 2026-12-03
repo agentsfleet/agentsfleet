@@ -49,5 +49,5 @@ pub use self::error::{Error, Result};
 pub use self::grant::{GrantRow, IntegrationGrants, Revocation};
 pub use self::inbox::{Cursor, Filter, GateRow, Inbox, Resolution, Resolved};
 pub use self::request::{
-    GrantKind, KIND_INTEGRATION_GRANT, REASON_ASKED_BY_THE_FLEET, Requested, Wanted,
+    GrantKind, KIND_INTEGRATION_GRANT, REASON_ASKED_BY_THE_FLEET, Requested, TurnApproval, Wanted,
 };

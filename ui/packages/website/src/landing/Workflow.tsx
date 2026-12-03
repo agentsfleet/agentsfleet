@@ -22,7 +22,7 @@ function RunFlow() {
   return (
     <figure className="run-map" aria-labelledby="run-caption">
       <figcaption className="sr-only" id="run-caption">
-        How a run starts, gets approval, and returns a result
+        How a run starts and returns a result
       </figcaption>
       <ol className="run-flow">
         <li>
@@ -77,8 +77,8 @@ function FleetWorkStage() {
           <span>When does it ask me?</span>
         </summary>
         <p>
-          Your fleet pauses if it needs new access or an action needs your approval. Approve or deny the
-          request in the conversation.{" "}
+          Your fleet can use the access you approved when you connected an app. When a request needs your
+          decision, the fleet pauses for your answer in the conversation.{" "}
           <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
         </p>
       </details>

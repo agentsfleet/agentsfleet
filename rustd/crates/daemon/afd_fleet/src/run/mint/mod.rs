@@ -129,9 +129,10 @@ impl RunService {
             return Err(crate::error::grant_required());
         }
         if purpose == Purpose::DurableTaskPublish
-            && !scope.binding.as_ref().is_some_and(|binding| {
-                binding.publication() == af_fleet_runtime::config::RepositoryPublication::ExistingPr
-            })
+            && !scope
+                .binding
+                .as_ref()
+                .is_some_and(|binding| binding.access() == af_fleet_runtime::config::Access::Write)
         {
             return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
         }
@@ -146,12 +147,7 @@ impl RunService {
                     })
                     .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,
             );
-        } else if request.integration == "github"
-            && purpose == Purpose::Runner
-            && scope.binding.as_ref().is_some_and(|binding| {
-                binding.publication() == af_fleet_runtime::config::RepositoryPublication::ExistingPr
-            })
-        {
+        } else if request.integration == "github" && purpose == Purpose::Runner && scope.tasked {
             scope.binding = scope
                 .binding
                 .as_ref()

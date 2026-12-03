@@ -44,7 +44,7 @@ export function ChatAlignmentFixture() {
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
   return <AppRouterContext value={router}><ChatFixtureShell>
     <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />
-    <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} sources={{repositories: ["agentsfleet/linkwarden"], access: "write", publication: "existing_pr"}} />}>
+    <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} sources={{repositories: ["agentsfleet/linkwarden"], access: "write"}} />}>
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />
     </FleetConversationLayout></AssistantRuntimeProvider>
@@ -67,7 +67,7 @@ export function FleetSampleFixture() {
     <TooltipProvider><SenderLabelProvider senderLabel="ci-repairer"><SenderNamesProvider names={senderNamesFrom("fixture-owner", [])}>
       <main className="flex h-dvh flex-col bg-background text-foreground">
         <p className="px-xl py-sm text-eyebrow text-muted-foreground">Sample data · Chat component review</p>
-        <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} sources={{repositories: ["linkwarden/linkwarden"], access: "write", publication: "existing_pr"}} />}>
+        <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} sources={{repositories: ["linkwarden/linkwarden"], access: "write"}} />}>
           <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={CONNECTION_STATUS.LIVE}
             pending={[]} onRetry={() => {}} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />
         </FleetConversationLayout></AssistantRuntimeProvider>

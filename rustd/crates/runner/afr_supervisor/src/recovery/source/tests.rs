@@ -83,6 +83,7 @@ fn source<C: Custody>(custody: C) -> DaemonSource<C> {
         generation: 1,
         custody: tokio::sync::Mutex::new(custody),
         failure: Mutex::new(None),
+        fetch_ns: std::sync::atomic::AtomicU64::new(0),
     }
 }
 

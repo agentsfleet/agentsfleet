@@ -1,11 +1,12 @@
 //! A GitHub grant's repository scope, as a fleet requests it and a grant stores it.
 
+use std::collections::BTreeMap;
+
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
 use super::predicate::{is_branch_name, is_repository};
 use super::{MAX_BASE_BRANCH_LEN, MAX_REPOSITORY_LEN};
-use crate::config::RepositoryPublication;
 
 /// How far a fleet's repository credentials reach.
 //
@@ -19,12 +20,12 @@ use crate::config::RepositoryPublication;
 pub enum Access {
     /// Read repository contents and history.
     Read,
-    /// Everything `read` allows, plus opening a draft pull request.
+    /// Everything `read` allows, plus draft pull requests and native task publication.
     Write,
 }
 
-/// The scope a GitHub grant names: which repositories, how far, and against
-/// which base a write opens. Every key is the one [`crate::config::Recorded`]
+/// The scope a GitHub grant names: which repositories, how far, and any named
+/// base branch per repository. Every key is the one [`crate::config::Recorded`]
 /// writes, so a stored scope reads back through this same type.
 #[derive(Debug, Deserialize, Validate)]
 pub(crate) struct Scope {
@@ -39,11 +40,45 @@ pub(crate) struct Scope {
     /// How far those credentials reach.
     #[garde(skip)]
     pub(crate) access: Option<Access>,
-    /// The branch every pull request opens against. Required with `write`,
-    /// refused with `read`.
+    /// One base branch shared by every listed repository. Optional on `write`,
+    /// refused on `read`.
     #[garde(inner(length(chars, min = 1, max = MAX_BASE_BRANCH_LEN), custom(is_branch_name)))]
     pub(crate) base: Option<String>,
-    /// Write mode; `existing_pr` reserves branch publication for native tasks.
-    #[garde(skip)]
-    pub(crate) publication: Option<RepositoryPublication>,
+    /// Per-repository base branches when repositories target different bases.
+    /// Optional on `write`, refused on `read` or beside `base`.
+    #[garde(dive)]
+    pub(crate) bases: Option<Bases>,
+}
+
+/// `bases` as authored: a JSON object from each repository to its base branch.
+//
+// Read as entries because garde bounds a map's values and never its keys; as an
+// entry, the repository carries the bound `repositories` declares. A report
+// names an entry by its position in key order, never by its key, so an
+// oversized key does not ride the report.
+#[derive(Debug, Deserialize, Validate)]
+#[serde(from = "BTreeMap<String, String>")]
+#[garde(transparent)]
+pub(crate) struct Bases(#[garde(dive)] pub(crate) Vec<Base>);
+
+/// One `bases` entry: a repository and the branch its Pull Requests target.
+#[derive(Debug, Validate)]
+pub(crate) struct Base {
+    /// The repository, as `owner/name`.
+    #[garde(length(chars, min = 1, max = MAX_REPOSITORY_LEN), custom(is_repository))]
+    pub(crate) repository: String,
+    /// Its base branch.
+    #[garde(length(chars, min = 1, max = MAX_BASE_BRANCH_LEN), custom(is_branch_name))]
+    pub(crate) branch: String,
+}
+
+impl From<BTreeMap<String, String>> for Bases {
+    fn from(named: BTreeMap<String, String>) -> Self {
+        Self(
+            named
+                .into_iter()
+                .map(|(repository, branch)| Base { repository, branch })
+                .collect(),
+        )
+    }
 }

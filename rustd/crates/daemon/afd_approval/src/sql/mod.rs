@@ -28,7 +28,7 @@
 ///
 /// # The keyset predicate compares uuid to uuid
 ///
-/// `($5 = false OR (created_at, id) < ($6, $7::uuid))` is a TUPLE comparison and
+/// `($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7::uuid))` is a TUPLE comparison and
 /// not two `AND`ed inequalities: gates raised in the same millisecond are common
 /// — one run parks several tools at once — and a naive `created_at < $6` would
 /// skip every sibling of the cursor row.
@@ -56,9 +56,20 @@
 /// row and, unlike the fleet-name join beside it, does not memoize — a page is
 /// usually one fleet but rarely one decider.
 ///
+/// # The status filter is the stored word
+///
+/// `($2 = '' OR g.status = $2)` names the column and nothing derived from it, so
+/// a status page seeks `idx_approval_gates_workspace_id_status_created_at_id`
+/// instead of reading the workspace's history for the few rows that match.
+/// That holds only for a plan made with the filter's values, which is why
+/// `Inbox::page` sends this statement unprepared.
+/// `timed_out` is never stored: it is a `pending` gate past its deadline, so
+/// that page binds `pending`, sets `$10`, and reads the same index.
+///
 /// `$1` workspace, `$2` status filter, `$3` fleet filter, `$4` type filter,
 /// `$5` has-cursor, `$6` cursor instant, `$7` cursor id, `$8` limit, `$9` the
-/// status an unanswered gate past its deadline reads as.
+/// status an unanswered gate past its deadline reads as, `$10` whether only
+/// gates past their deadline are wanted.
 pub(crate) const SELECT_GATE_PAGE: &str = include_str!("select_gate_page.sql");
 
 /// One gate by row id, workspace-scoped.

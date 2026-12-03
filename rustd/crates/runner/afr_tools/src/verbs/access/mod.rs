@@ -39,13 +39,13 @@ pub(crate) struct Request {
     name: Option<String>,
     /// A bare DNS hostname the fleet needs to reach while reading a page.
     host: Option<String>,
-    /// For `github` only: `{"repositories": ["owner/name"], "access": "read"}`,
-    /// or `"access": "write"` with `"base"`, the branch every pull request
-    /// opens against.
+    /// For `github` only: `{"repositories": ["owner/name"], "access": "read"}`
+    /// or `{"repositories": ["owner/name"], "access": "write"}` (with optional
+    /// `"base"` or `"bases": {"owner/name": "branch"}`).
     scope: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// Asks a person to approve one secret or integration for this fleet.
+/// Asks for one host, secret or integration for this fleet.
 #[derive(Debug)]
 pub(crate) struct RequestAccess;
 
@@ -53,13 +53,15 @@ pub(crate) struct RequestAccess;
 impl Handler for RequestAccess {
     const GUIDANCE: &'static str = "Use request_access when the person's newest request needs a host, secret or \
         integration this fleet lacks. Ask for one hostname or credential name. For GitHub include the \
-        repositories and read or write access. Approval grants access to this fleet for future runs.";
+        repositories and read or write access. Connected integrations approve automatically and resume \
+        this run with access; secrets and web hosts wait on a person.";
     const ENTRY: &'static Entry = &REQUEST_ACCESS;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
         asks for work that needs access to a secret, integration or web host you do not hold. Do not call it for \
         a question, a greeting or an approval; answer those in plain text. Ask for one name in \
-        the workspace, such as a vault secret or `github` with its scope, or one bare DNS hostname as `host`. A person approves it \
-        once on a card: this run ends waiting, and resumes with their answer.";
+        the workspace, such as a vault secret or `github` with its scope, or one bare DNS hostname as `host`. \
+        Connected integrations approve automatically and resume this run with access; secrets and web hosts \
+        pause for a person to approve once on a card.";
     type Arguments = Request;
 
     async fn run(&self, arguments: Request, context: ToolContext<'_, '_>) -> ToolOutput {
@@ -94,6 +96,10 @@ impl Handler for RequestAccess {
                 AccessAnswer::Asked => {
                     ToolOutput::asks(format!("Waiting for a person to approve access to {name}."))
                 }
+                // Connection-approved: end waiting silently (empty response_text suppresses
+                // Slack/outbound noise) so the immediately admitted answer turn starts with
+                // the newly approved binding and checkout.
+                AccessAnswer::Approved => ToolOutput::asks(String::new()),
                 AccessAnswer::Covered => ToolOutput::succeeded(format!(
                     "{name} is already approved for this fleet, and this run holds it."
                 )),

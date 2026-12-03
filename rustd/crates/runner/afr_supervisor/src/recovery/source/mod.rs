@@ -17,7 +17,9 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use af_chunk_store::{ChunkSource, Resolved, Stored};
 use af_core::id::Uuid7;
@@ -69,6 +71,8 @@ struct DaemonSource<C> {
     generation: u64,
     custody: tokio::sync::Mutex<C>,
     failure: Mutex<Option<crate::Error>>,
+    /// Accumulated nanoseconds spent fetching manifests and objects from custody.
+    fetch_ns: AtomicU64,
 }
 
 impl<C> fmt::Debug for DaemonSource<C> {
@@ -86,7 +90,9 @@ impl<C: Custody> ChunkSource for DaemonSource<C> {
         if *id != self.checkpoint {
             return Err(self.failed(error::config(DETAIL_OTHER)));
         }
+        let started = Instant::now();
         let tree = self.custody.lock().await.tree().await;
+        self.record_fetch(started.elapsed());
         Ok(Stored {
             generation: self.generation,
             tree: tree.map_err(|failure| self.failed(failure))?,
@@ -103,12 +109,19 @@ impl<C: Custody> ChunkSource for DaemonSource<C> {
         &self,
         objects: &[String],
     ) -> af_chunk_store::Result<Vec<Zeroizing<Vec<u8>>>> {
+        let started = Instant::now();
         let read = self.custody.lock().await.read(objects).await;
+        self.record_fetch(started.elapsed());
         read.map_err(|failure| self.failed(failure))
     }
 }
 
 impl<C> DaemonSource<C> {
+    fn record_fetch(&self, elapsed: Duration) {
+        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.fetch_ns.fetch_add(nanos, Ordering::Relaxed);
+    }
+
     /// Keeps `failure`, unless an earlier one is kept, and tells the engine
     /// only that the source could not answer.
     fn failed(&self, failure: crate::Error) -> af_chunk_store::Error {
@@ -131,27 +144,45 @@ impl<C> DaemonSource<C> {
 /// engine's refusal or failure.
 pub(super) async fn land<C: Custody>(
     custody: C,
-    (checkpoint, generation): (Uuid7, u64),
+    reference: (Uuid7, u64),
     taken: Environment,
     landing: Landing<'_>,
 ) -> Result<C> {
+    land_measured(custody, reference, taken, landing)
+        .await
+        .map(|(custody, _fetch)| custody)
+}
+
+/// [`land`], also returning how long custody spent fetching manifests and
+/// object chunks (so callers can separate `fetch_ms` from sandbox `import_ms`).
+pub(super) async fn land_measured<C: Custody>(
+    custody: C,
+    (checkpoint, generation): (Uuid7, u64),
+    taken: Environment,
+    landing: Landing<'_>,
+) -> Result<(C, Duration)> {
     let snapshot = SnapshotRef::new(checkpoint.clone(), taken, generation, SnapshotFormat::Files);
     let source = DaemonSource {
         checkpoint,
         generation,
         custody: tokio::sync::Mutex::new(custody),
         failure: Mutex::new(None),
+        fetch_ns: AtomicU64::new(0),
     };
     let landed =
         afr_engine::restore_workspace(landing.sandbox, landing.spools, &snapshot, &source).await;
     let DaemonSource {
-        custody, failure, ..
+        custody,
+        failure,
+        fetch_ns,
+        ..
     } = source;
+    let fetched = Duration::from_nanos(fetch_ns.into_inner());
     let failure = failure.into_inner().unwrap_or_else(PoisonError::into_inner);
     failure.map_or_else(
         || {
             landed
-                .map(|()| custody.into_inner())
+                .map(|()| (custody.into_inner(), fetched))
                 .map_err(|refused| error::boundary(DETAIL_LANDED, refused))
         },
         Err,

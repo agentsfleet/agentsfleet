@@ -30,15 +30,15 @@ CREATE TABLE runner.checkpoint_objects (
     tombstoned_at TIMESTAMPTZ(3),
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT uq_checkpoint_objects_id_workspace_id UNIQUE (id, workspace_id),
+    CONSTRAINT uq_checkpoint_objects_workspace_id_id UNIQUE (workspace_id, id),
     CONSTRAINT ck_checkpoint_objects_ciphertext CHECK ((ciphertext_digest IS NULL) = (ciphertext_length IS NULL)),
     CONSTRAINT ck_checkpoint_objects_ciphertext_length CHECK (ciphertext_length IS NULL OR ciphertext_length > 0)
 );
 
+-- No index leads with `(workspace_id, repository)`: a cached plan that picks one reads a
+-- whole repository to find a handful of objects, under the workspace's storage lock.
 CREATE UNIQUE INDEX uq_checkpoint_objects_live_content ON runner.checkpoint_objects
-    (workspace_id, repository, content_identity) WHERE tombstoned_at IS NULL;
-
-CREATE INDEX idx_checkpoint_objects_scope ON runner.checkpoint_objects (workspace_id, repository);
+    (workspace_id, content_identity, repository) WHERE tombstoned_at IS NULL;
 
 CREATE INDEX idx_checkpoint_objects_orphans ON runner.checkpoint_objects (updated_at, id) WHERE tombstoned_at IS NULL;
 

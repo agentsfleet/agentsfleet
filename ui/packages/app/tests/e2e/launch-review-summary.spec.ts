@@ -100,7 +100,7 @@ test("repository Sources keeps each label on one line and opens with the keyboar
   await expectRepositoryColumns(sources, reference.getByRole("complementary", {name: "Fleet summary"}), row, designRow);
   for (const region of [sources, design]) {
     await expect(region.locator("summary .overflow-label")).toHaveText(repository);
-    await expect(region.getByText("Set up to update existing pull requests.", {exact: true})).toBeHidden();
+    await expect(region.getByText("Set up for write access.", {exact: true})).toBeHidden();
   }
 
   for (const theme of ["dark", "light"]) {
@@ -137,7 +137,7 @@ async function expectSourceKeyboardDisclosure(region: Locator, repository: strin
   await expect(disclosure).toBeFocused();
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", `https://github.com/${repository}`);
-  await expect(region.getByText("Set up to update existing pull requests.", {exact: true})).toBeVisible();
+  await expect(region.getByText("Set up for write access.", {exact: true})).toBeVisible();
   await region.page().keyboard.press("Space");
   await expect(link).toBeHidden();
 }

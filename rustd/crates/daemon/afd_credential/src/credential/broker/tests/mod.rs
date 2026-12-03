@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use af_fleet_runtime::config::{Access, Reach, RepositoryBinding};
+use af_fleet_runtime::config::{Access, RepositoryBinding};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -75,13 +75,8 @@ fn other_workspace() -> Uuid7 {
 
 /// A binding over `acme/widgets` at `access`.
 fn binding(access: Access) -> RepositoryBinding {
-    let reach = match access {
-        Access::Read => Reach::Read,
-        Access::Write => Reach::Write {
-            base: "main".into(),
-        },
-    };
-    RepositoryBinding::from_parts(vec!["acme/widgets".into()], reach)
+    let base = (access == Access::Write).then_some("main");
+    RepositoryBinding::from_parts(vec!["acme/widgets".into()], access, base)
 }
 
 /// An exchange that counts its calls and answers whatever it was told to.

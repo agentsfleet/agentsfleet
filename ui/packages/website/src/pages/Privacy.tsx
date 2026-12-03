@@ -75,8 +75,7 @@ function FleetData() {
       <p>
         In chat, a model output is the answer the AI model generates. agentsfleet saves your message and
         the fleet’s reply in the conversation, where people with permission to read the fleet can see them.
-        Posting a comment or publishing a change to GitHub is a
-        separate action that requires repository access.
+        Publishing a change to GitHub is a separate action that requires write access to the repository.
       </p>
       <List className="pl-6">
         <ListItem><strong className="text-text font-medium">Run history.</strong> A run can record which tools the fleet used, their inputs and results, and the paths of files it changed.</ListItem>

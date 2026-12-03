@@ -41,7 +41,16 @@ impl BuiltUnder {
                 .map(|binding| RepositoryBinding {
                     repositories: owned(&binding.repositories),
                     access: binding.access,
-                    base_branch: Cow::Owned(binding.base_branch.as_ref().to_owned()),
+                    bases: binding
+                        .bases
+                        .iter()
+                        .map(|(repo, base)| {
+                            (
+                                Cow::Owned(repo.as_ref().to_owned()),
+                                Cow::Owned(base.as_ref().to_owned()),
+                            )
+                        })
+                        .collect(),
                 }),
             egress: egress.reach(),
         }

@@ -42,7 +42,7 @@ pub(super) async fn accept(
         return Ok(result);
     }
     row::current(&item, input)?;
-    let response = response(&mut tx, run, input, &item).await?;
+    let response = response(&mut tx, &current, input, &item).await?;
     if response.is_some() && row::has_answer(&mut tx, input).await? {
         return Err(DurableTaskRefusal::ReplayConflict.into());
     }
@@ -99,7 +99,7 @@ pub(super) async fn accept(
 
 async fn response(
     connection: &mut sqlx::PgConnection,
-    run: DurableTaskRun<'_>,
+    current: &guard::RunRow,
     input: &DurableTaskInputReceiptInput,
     item: &row::Item,
 ) -> Result<Option<String>> {
@@ -112,7 +112,8 @@ async fn response(
                 .durable_task
                 .as_ref()
                 .ok_or(DurableTaskRefusal::InvalidTarget)?;
-            execution::load(connection, run, version).await?;
+            // The run is already proved and locked by this transaction: reuse it.
+            execution::on_current(connection, current.clone(), version).await?;
             let sequence = item.sequence.ok_or(DurableTaskRefusal::InvalidTarget)?;
             let applied = sqlx::query(include_str!("sql/apply.sql"))
                 .bind(guard::wire(&version.durable_task_id)?)

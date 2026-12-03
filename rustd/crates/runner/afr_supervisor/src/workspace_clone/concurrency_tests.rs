@@ -29,7 +29,7 @@ async fn check_out_in(fixture: &Fixture, scope: &str, workspace: &Path) -> Resul
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
-            base: BASE,
+            base: Some(BASE),
         },
         token: TOKEN,
     };
@@ -46,7 +46,7 @@ async fn a_held_mirror_holds_back_only_its_own_checkouts() {
     let held = lock.lock().await;
     let waiting_in = fixture.workspace("run_1");
     let other_in = fixture.workspace("run_2");
-    let waiting = fixture.check_out(&waiting_in, BASE);
+    let waiting = fixture.check_out(&waiting_in, Some(BASE));
     tokio::pin!(waiting);
 
     // Biased, so the held mirror's checkout is polled first every time: it
@@ -78,7 +78,7 @@ async fn concurrent_runs_on_one_mirror_clone_it_exactly_once() {
     let fetched = futures_util::future::join_all(
         workspaces
             .iter()
-            .map(|workspace| fixture.check_out(workspace, BASE)),
+            .map(|workspace| fixture.check_out(workspace, Some(BASE))),
     )
     .await;
 

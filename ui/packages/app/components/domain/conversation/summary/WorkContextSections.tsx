@@ -111,10 +111,8 @@ function RepositorySources({sources}: {sources: FleetSources}) {
   </details>;
 }
 
-function repositoryAccessDescription({access, publication}: FleetSources): string {
+function repositoryAccessDescription({access}: FleetSources): string {
   if (access === "read") return "Set up for read-only access.";
-  if (publication === "existing_pr") return access === "write" ? "Set up to update existing pull requests." : "Changes target existing pull requests.";
-  if (publication === "event_draft") return access === "write" ? "Set up to open draft pull requests from events." : "Events target draft pull requests.";
   return access === "write" ? "Set up for write access." : "Repository permissions are unspecified.";
 }
 

@@ -84,8 +84,8 @@ async fn freeze_uploads(
     transfer: &Transfer<'_>,
     ids: &[Uuid7],
 ) -> Result<()> {
-    let registered = objects::scoped(custody, ids).await?;
     if let Transfer::Uploads(input) = transfer {
+        let registered = objects::scoped(custody, ids).await?;
         freeze(custody, &registered, input).await?;
     }
     Ok(())

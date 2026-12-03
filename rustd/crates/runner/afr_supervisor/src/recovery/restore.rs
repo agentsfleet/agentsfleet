@@ -1,7 +1,7 @@
 //! Verify complete base and overlay roots, then land the tree through the
 //! sandbox's engine, before the task's history is trusted.
 
-use super::source::{Custody as _, Landing, TaskReading, land};
+use super::source::{Custody as _, Landing, TaskReading, land_measured};
 use super::{Object, Session, transfer::Transfers};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
@@ -185,21 +185,7 @@ impl Restore<'_> {
             durable_task_id: self.task.durable_task_id.to_string(),
             generation: self.task.generation,
         };
-        let response = self
-            .plane
-            .durable_task_checkpoint_authorizations(
-                self.run,
-                &checkpoint,
-                &CheckpointAuthorizationInput {
-                    fencing_token: self.fence,
-                    durable_task: task.clone(),
-                    purpose: CheckpointTransferPurpose::Restore,
-                    pin_id: None,
-                    object_ids: Vec::new(),
-                },
-            )
-            .await?;
-        let plan = self.checked_plan(&checkpoint, response)?;
+        let plan = self.authorized_plan(&checkpoint, &task).await?;
         let authorized = started.elapsed();
         let generation = plan.generation;
         // Read only where files land: a task that ran with no sandbox lands
@@ -225,11 +211,14 @@ impl Restore<'_> {
             .progress(Operation::Restore, Phase::Verifying, None)
             .await;
         let mut reading = TaskReading::new(&mut session);
-        if let Some(landing) = landing {
-            reading = land(reading, (checkpoint, generation), taken?, landing).await?;
-        } else if !reading.tree().await?.entries().is_empty() {
-            return Err(error::config("checkpoint files require a workspace"));
-        }
+        let (reading, fetch_elapsed) = if let Some(landing) = landing {
+            land_measured(reading, (checkpoint, generation), taken?, landing).await?
+        } else {
+            if !reading.tree().await?.entries().is_empty() {
+                return Err(error::config("checkpoint files require a workspace"));
+            }
+            (reading, std::time::Duration::ZERO)
+        };
         let landed = started.elapsed();
         let TaskReading {
             history: history_ids,
@@ -237,22 +226,34 @@ impl Restore<'_> {
             ..
         } = reading;
         let history = session.history(history_ids).await?;
-        // Where a restore's time goes, so its cost is measured before it is
-        // tuned: authorization, fetching and importing files, then history.
-        tracing::info!(
-            event = "checkpoint_restore_measured",
-            objects = session.progress.completed,
-            acknowledged_bytes = session.progress.bytes.acknowledged,
-            authorize_ms = millis(authorized),
-            files_ms = millis(landed.saturating_sub(authorized)),
-            history_ms = millis(started.elapsed().saturating_sub(landed)),
-            total_ms = millis(started.elapsed()),
-        );
+        log_measured(session.progress, started, authorized, landed, fetch_elapsed);
         Ok(Restored {
             plan: session.plan,
             history,
             base_paths,
         })
+    }
+
+    async fn authorized_plan(
+        &self,
+        checkpoint: &Uuid7,
+        task: &DecisionDurableTaskVersion,
+    ) -> Result<CheckpointPlan> {
+        let response = self
+            .plane
+            .durable_task_checkpoint_authorizations(
+                self.run,
+                checkpoint,
+                &CheckpointAuthorizationInput {
+                    fencing_token: self.fence,
+                    durable_task: task.clone(),
+                    purpose: CheckpointTransferPurpose::Restore,
+                    pin_id: None,
+                    object_ids: Vec::new(),
+                },
+            )
+            .await?;
+        self.checked_plan(checkpoint, response)
     }
 }
 
@@ -286,6 +287,36 @@ impl Session<'_> {
 #[cfg(test)]
 #[path = "tests/restore/nonempty.rs"]
 mod nonempty_tests;
+
+/// Where a restore's time goes, so its cost is measured before it is
+/// tuned: authorization, fetching vs importing files, then history.
+fn log_measured(
+    progress: &super::progress::Progress,
+    started: tokio::time::Instant,
+    authorized: std::time::Duration,
+    landed: std::time::Duration,
+    fetch_elapsed: std::time::Duration,
+) {
+    let files_elapsed = landed.saturating_sub(authorized);
+    let import_elapsed = files_elapsed.saturating_sub(fetch_elapsed);
+    let authorize_ms = millis(authorized);
+    let files_ms = millis(files_elapsed);
+    let fetch_ms = millis(fetch_elapsed);
+    let import_ms = millis(import_elapsed);
+    let history_ms = millis(started.elapsed().saturating_sub(landed));
+    let total_ms = millis(started.elapsed());
+    tracing::info!(
+        event = "checkpoint_restore_measured",
+        objects = progress.completed,
+        acknowledged_bytes = progress.bytes.acknowledged,
+        authorize_ms,
+        files_ms,
+        fetch_ms,
+        import_ms,
+        history_ms,
+        total_ms,
+    );
+}
 
 fn millis(elapsed: std::time::Duration) -> u64 {
     u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)

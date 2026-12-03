@@ -127,7 +127,8 @@ pub struct FoldRef {
 }
 
 /// The latest human message and its original byte length, retained for task tools on restore.
-#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSource {
     /// An ordinary checkpoint binds this to its head or latest incorporated turn.

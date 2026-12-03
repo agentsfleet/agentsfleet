@@ -117,7 +117,7 @@ const jobs: FleetJob[] = [
     id: "pull-request",
     label: "Watch a pull request",
     title: "Follow a pull request through merge",
-    input: "A pull request in a repository you approved.",
+    input: "A pull request in a repository your fleet can read.",
     action: "Wait for the merge, check the build on the merged commit, and report the result.",
     result: "A build result in the conversation, with a link to the run.",
     glyph: (

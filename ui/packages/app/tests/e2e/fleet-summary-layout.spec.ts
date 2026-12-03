@@ -131,7 +131,7 @@ async function expectSourceHierarchy(panel: Locator) {
   expect(metrics.gap).toBeGreaterThanOrEqual(4); expect(metrics.gap).toBeLessThanOrEqual(8);
   if (!(await sources.locator("details").evaluate(node => node.hasAttribute("open")))) await disclosure.click();
   await expect(sources.getByRole("link", {name: "Open linkwarden/linkwarden on GitHub", exact: true})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden");
-  await expect(sources.getByText("Set up to update existing pull requests.", {exact: true})).toBeVisible();
+  await expect(sources.getByText("Set up for write access.", {exact: true})).toBeVisible();
   await disclosure.click();
 }
 

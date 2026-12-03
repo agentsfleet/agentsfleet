@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use af_wire::policy::repository::{self, FIELD_REF, REFS_HEADS, REFS_PATH};
 use af_wire::policy::{
@@ -42,7 +43,7 @@ fn bound(access: RepositoryAccess, rules: Vec<HttpRequestRule<'static>>) -> RunP
     run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into()],
         access,
-        base_branch: BASE.into(),
+        bases: BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
     });
     run.policy.http_origin_policies = vec![HttpOriginPolicy {
         host: "api.github.com".into(),
@@ -180,20 +181,41 @@ fn should_render_no_repair_context_without_a_ref_rule_for_the_bound_repository()
     }
 }
 
-/// The branch a repair may push names one repository, so a write binding naming
-/// none or several authorises no repair, even with the ref rule locked.
+/// Multi-repository write bindings render trusted repair context for every
+/// bound repository whose ref rule is locked, with each repository's own base
+/// (or its default branch when none is pinned); an empty repository list
+/// renders none.
 #[test]
-fn should_render_no_repair_context_for_a_write_binding_not_naming_one_repository() {
-    for repositories in [Vec::new(), vec![REPOSITORY.into(), ELSEWHERE.into()]] {
-        let mut run = bound(RepositoryAccess::Write, vec![locked_ref(REPOSITORY)]);
-        run.policy.repository_binding = Some(RepositoryBinding {
-            repositories,
-            access: RepositoryAccess::Write,
-            base_branch: BASE.into(),
-        });
+fn should_render_repair_context_across_multiple_repositories_and_default_bases() {
+    let mut empty = bound(RepositoryAccess::Write, vec![locked_ref(REPOSITORY)]);
+    empty.policy.repository_binding = Some(RepositoryBinding {
+        repositories: Vec::new(),
+        access: RepositoryAccess::Write,
+        bases: BTreeMap::new(),
+    });
+    assert!(!prompt(&empty).instructions.contains(REPAIR_HEADING));
 
-        assert!(!prompt(&run).instructions.contains(REPAIR_HEADING));
-    }
+    let mut multi = bound(
+        RepositoryAccess::Write,
+        vec![locked_ref(REPOSITORY), locked_ref(ELSEWHERE)],
+    );
+    multi.policy.repository_binding = Some(RepositoryBinding {
+        repositories: vec![REPOSITORY.into(), ELSEWHERE.into()],
+        access: RepositoryAccess::Write,
+        bases: BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+    });
+    let rendered = prompt(&multi);
+    assert!(
+        rendered.instructions.contains(
+            "## Trusted repair context\n\
+             repository: agentsfleet/linkwarden\nrepair branch: agentsfleet-repair/run-41\n\
+             trusted base: dev\n\
+             repository: agentsfleet/elsewhere\nrepair branch: agentsfleet-repair/run-41\n\
+             trusted base: its default branch"
+        ),
+        "{}",
+        rendered.instructions
+    );
 }
 
 /// A run offering `tool`, bound to [`REPOSITORY`] for reading.
@@ -217,16 +239,16 @@ fn should_name_where_each_repository_is_checked_out_when_a_tool_runs_processes()
     );
 }
 
-/// The daemon sends a read binding with no base; the supervisor checks out
-/// the remote's default branch, and the prompt says so rather than naming
-/// an empty branch.
+/// A binding with no base for a repository lets the supervisor check out the
+/// remote's default branch, and the prompt says so rather than naming an empty
+/// branch.
 #[test]
 fn should_name_the_default_branch_for_a_binding_with_no_base() {
     let mut run = offering(GIT.name());
     run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Read,
-        base_branch: "".into(),
+        bases: BTreeMap::new(),
     });
 
     let prompt = prompt(&run);
@@ -258,7 +280,7 @@ fn should_name_no_checkout_for_a_binding_that_does_not_parse() {
     run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec!["../escape".into()],
         access: RepositoryAccess::Read,
-        base_branch: BASE.into(),
+        bases: BTreeMap::from([("../escape".into(), BASE.into())]),
     });
 
     assert!(!prompt(&run).instructions.contains("## Workspace"));

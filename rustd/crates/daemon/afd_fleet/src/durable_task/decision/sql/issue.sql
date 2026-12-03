@@ -21,8 +21,9 @@
 -- $34 the run's named task · $35 its generation · $36 running task state ·
 -- $37 Slack mention producer · $38 Slack provider · $39 Slack person actor pattern ·
 -- $40 its separator · $41 the frozen decision assignment the request was compiled from ·
--- $42 the state a retried call must still be in
-WITH workspace AS MATERIALIZED (
+-- $42 the state a retried call must still be in · $43 question-answer producer ·
+-- $44 waiting turn status
+WITH RECURSIVE workspace AS MATERIALIZED (
   SELECT id FROM identity.lock_workspace($6)
 ), fleet AS MATERIALIZED (
   SELECT f.id
@@ -44,7 +45,15 @@ WITH workspace AS MATERIALIZED (
     AND l.decision_snapshot = $41::jsonb
     AND l.durable_task_id IS NOT DISTINCT FROM $34::uuid
   FOR SHARE OF l
-), task AS MATERIALIZED (
+), asked AS (
+  SELECT run.turn_id AS id, 0 AS depth FROM run
+  UNION ALL
+  SELECT a.resumes_turn_id, s.depth + 1
+  FROM asked s
+  JOIN thread.turns a ON a.id = s.id AND a.thread_id = $5 AND a.producer = $43
+  JOIN thread.turns n ON n.id = a.resumes_turn_id AND n.thread_id = $5
+) CYCLE id SET is_cycle USING path,
+task AS MATERIALIZED (
   -- Only when the run names a task; a run that names none takes no task lock.
   SELECT t.id, t.expires_at
   FROM fleet.durable_tasks t
@@ -54,13 +63,17 @@ WITH workspace AS MATERIALIZED (
     AND t.status = $36
   FOR SHARE OF t
 ), source AS MATERIALIZED (
-  -- After the task, whatever it found: the run's own turn, or one still assigned to it.
+  -- After the task, whatever it found: the run's own turn, one still assigned to it,
+  -- or the waiting turn its question-answer chain resumes.
   SELECT a.id
   FROM thread.turns a
   JOIN run ON true
   CROSS JOIN (SELECT count(*) FROM task) ordered
-  WHERE a.id = $4 AND a.thread_id = $5 AND a.workspace_id = $6 AND a.settled_at IS NULL
-    AND (a.id = run.turn_id OR (a.input_run_id = $3 AND a.input_fence = $10))
+  WHERE a.id = $4 AND a.thread_id = $5 AND a.workspace_id = $6
+    AND (
+      (a.settled_at IS NULL AND (a.id = run.turn_id OR (a.input_run_id = $3 AND a.input_fence = $10)))
+      OR (a.status = $44 AND a.id = (SELECT s.id FROM asked s WHERE NOT s.is_cycle ORDER BY s.depth DESC LIMIT 1))
+    )
   FOR SHARE OF a
 ), parent AS MATERIALIZED (
   -- Only for a retry, after the source turn: the call it retries is still unknown. A

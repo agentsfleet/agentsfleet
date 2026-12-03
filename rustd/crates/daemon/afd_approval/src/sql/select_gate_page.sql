@@ -7,14 +7,16 @@ FROM fleet.approval_gates g
 JOIN fleet.fleets z ON z.id = g.fleet_id
 -- Nothing expires a gate: an unanswered one past its deadline reads `timed_out` and
 -- stays answerable.
-CROSS JOIN LATERAL (SELECT CASE WHEN g.resolved_at IS NULL AND g.expires_at <= now()
+CROSS JOIN LATERAL (SELECT CASE WHEN g.resolved_at IS NULL
+                                 AND g.expires_at <= statement_timestamp()
                                 THEN $9 ELSE g.status END AS status) d
 WHERE g.workspace_id = $1
-  -- The stored word too: an unanswered gate past its deadline is still `pending` to
-  -- a queue of what waits on a person.
-  AND ($2 = '' OR d.status = $2 OR g.status = $2)
+  -- The stored word, so an index can decide it: an unanswered gate past its deadline is
+  -- still `pending`, and `$10` keeps only those.
+  AND ($2 = '' OR g.status = $2)
+  AND ($10 = false OR g.expires_at <= statement_timestamp())
   AND (g.fleet_id = $3 OR $3 IS NULL)
   AND ($4 = '' OR g.gate_type = $4)
-  AND ($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7))
+  AND ($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7::uuid))
 ORDER BY g.created_at DESC, g.id DESC
 LIMIT $8

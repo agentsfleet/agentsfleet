@@ -175,6 +175,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         turn_id: "1767225600000-1".into(),
+        tasked: false,
         binding: None,
         integrations: Vec::new(),
     };

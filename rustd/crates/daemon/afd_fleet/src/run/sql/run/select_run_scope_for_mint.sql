@@ -5,7 +5,7 @@
 WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
 )
-SELECT l.workspace_id, l.fleet_id, l.turn_id
+SELECT l.workspace_id, l.fleet_id, l.turn_id, l.durable_task_id IS NOT NULL AS tasked
 FROM thread.runs l
 CROSS JOIN instant
 LEFT JOIN thread.threads a ON a.fleet_id = l.fleet_id

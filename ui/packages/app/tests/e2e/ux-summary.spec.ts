@@ -183,7 +183,7 @@ test("Merge watch shows one task row and opens its goal, checks and controls tog
   const repository = sources.getByRole("link", {name: "Open agentsfleet/platform-images on GitHub"});
   await expect(repository).toHaveText("Open on GitHub");
   await expect(repository).toHaveAttribute("href", "https://github.com/agentsfleet/platform-images");
-  await expect(sources.getByText("Set up to update existing pull requests.")).toBeVisible();
+  await expect(sources.getByText("Set up for write access.")).toBeVisible();
   await sources.locator("summary").click();
   const tasks = page.getByRole("region", {name: "Background Tasks"});
   await expect(tasks.getByText("Watch PR #58", {exact: true})).toBeVisible();

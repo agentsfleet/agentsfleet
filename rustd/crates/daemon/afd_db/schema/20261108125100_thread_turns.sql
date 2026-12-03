@@ -105,12 +105,10 @@ CREATE INDEX idx_turns_thread_id_reply_sequence_unsettled
     ON thread.turns (thread_id, reply_provider, reply_address, sequence)
     WHERE settled_at IS NULL;
 
--- Checkpoint maintenance pages the recovering turns; the head index serves its foreign key.
+-- Checkpoint maintenance pages the recovering turns. The head has no index of its own: its
+-- foreign key names the turn's `id`, so the primary key finds the row a deleted checkpoint clears.
 CREATE INDEX idx_turns_id_recovering
     ON thread.turns (id) WHERE next_checkpoint_generation IS NOT NULL;
-
-CREATE INDEX idx_turns_head_checkpoint_id
-    ON thread.turns (head_checkpoint_id, id) WHERE head_checkpoint_id IS NOT NULL;
 
 CREATE INDEX idx_turns_durable_task_id_durable_task_generation_settled_at
     ON thread.turns (durable_task_id, durable_task_generation, settled_at, sequence)

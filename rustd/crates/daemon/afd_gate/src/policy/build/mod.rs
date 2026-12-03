@@ -47,6 +47,9 @@ pub struct Inputs<'a> {
     /// Whether the run can be judged: the runner is task-capable and the run
     /// carries a decision profile, so it may start and join durable tasks.
     pub judged: bool,
+    /// Whether this run serves a durable task, which stays read-only on the
+    /// runner so only the daemon's publisher advances the pull request branch.
+    pub durable_task: bool,
 }
 
 /// The policy this run runs under.
@@ -96,7 +99,7 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         // by admitting nothing.
         http_origin_policies: binding
             .as_ref()
-            .map(|bound| egress::build(bound, inputs.repair_branch))
+            .map(|bound| egress::build(bound, inputs.repair_branch, inputs.durable_task))
             .transpose()?
             .unwrap_or_default(),
         context: context::resolve(Overlay {

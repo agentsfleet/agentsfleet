@@ -26,7 +26,8 @@ test("the brand, public API and both machine guides resolve", async ({ page }) =
     expect(resource.headers()["content-type"]).toContain("text/plain");
     const text = await resource.text();
     expect(text).toContain("# agentsfleet");
-    expect(text).toContain("The account owner connects the apps.");
+    expect(text).toContain("The account owner connects apps and chooses what they can access.");
+    expect(text).toContain("Your fleet can use the access you approved when you connected an app.");
     expect(text.match(/https:\/\/docs\.agentsfleet\.net\/fleets\/running#inspect-current-work-in-chat/g)).toHaveLength(1);
     expect(text).toContain("https://www.agentsfleet.net/agents");
     expect(text).not.toMatch(/\/examples|terminal/i);

@@ -27,9 +27,9 @@ pub struct Checkout<'p> {
     pub owner: &'p str,
     /// The name part, which is also its directory under the workspace.
     pub name: &'p str,
-    /// The branch checked out; empty for a read binding, which names none, so
-    /// the supervisor checks out the repository's default branch.
-    pub base: &'p str,
+    /// The branch checked out; `None` for a read binding, which names none,
+    /// so the supervisor checks out the repository's default branch.
+    pub base: Option<&'p str>,
 }
 
 /// The repositories a run under `policy` gets checked out: every bound one
@@ -50,7 +50,7 @@ pub fn checkouts<'p>(policy: &'p ExecutionPolicy<'_>) -> Result<Vec<Checkout<'p>
     let found: Vec<Checkout<'p>> = binding
         .repositories
         .iter()
-        .map(|repository| checkout(repository, &binding.base_branch))
+        .map(|repository| checkout(repository, binding.base_for(repository)))
         .collect::<Result<_>>()?;
     match sharing_a_directory(&found) {
         Some((first, second)) => Err(error::shared_directory(first, second)),
@@ -70,7 +70,7 @@ fn sharing_a_directory<'p>(found: &[Checkout<'p>]) -> Option<(&'p str, &'p str)>
 }
 
 /// `repository` at `base`, split into its owner and name.
-fn checkout<'p>(repository: &'p str, base: &'p str) -> Result<Checkout<'p>> {
+fn checkout<'p>(repository: &'p str, base: Option<&'p str>) -> Result<Checkout<'p>> {
     let (owner, name) = repository
         .split_once(OWNER_SEPARATOR)
         .filter(|(owner, name)| segment(owner) && segment(name))

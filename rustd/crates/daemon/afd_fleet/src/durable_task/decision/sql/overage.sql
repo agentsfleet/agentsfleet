@@ -6,8 +6,8 @@ SELECT EXISTS (
           c.original_run_id = $1 OR c.source_turn_id = $2
           OR c.durable_task_id = $3 OR c.source_turn_id IN (
               SELECT i.turn_id FROM fleet.durable_task_items i
-              WHERE i.durable_task_id = $3 AND i.fleet_id = c.fleet_id
-                AND i.workspace_id = c.workspace_id
+              WHERE i.durable_task_id = $3 AND i.fleet_id = $4
+                AND i.workspace_id = $5
           )
       )
 )

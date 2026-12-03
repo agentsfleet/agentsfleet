@@ -82,7 +82,7 @@ impl Fixture {
     pub(super) async fn check_out(
         &self,
         workspace: &Path,
-        base: &str,
+        base: Option<&str>,
     ) -> crate::error::Result<Fetched> {
         self.check_out_under(workspace, base, &CancellationToken::new())
             .await
@@ -92,7 +92,7 @@ impl Fixture {
     pub(super) async fn check_out_under(
         &self,
         workspace: &Path,
-        base: &str,
+        base: Option<&str>,
         interrupt: &CancellationToken,
     ) -> crate::error::Result<Fetched> {
         let request = Request {
@@ -118,7 +118,7 @@ fn a_request_prints_without_its_token() {
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
-            base: BASE,
+            base: Some(BASE),
         },
         token: TOKEN,
     };
@@ -135,7 +135,7 @@ async fn the_first_checkout_clones_and_lands_on_the_base_head() {
     let fixture = Fixture::new();
     let workspace = fixture.workspace("run_1");
 
-    let fetched = fixture.check_out(&workspace, BASE).await.unwrap();
+    let fetched = fixture.check_out(&workspace, Some(BASE)).await.unwrap();
 
     let copy = workspace.join(NAME);
     assert_eq!(fetched, Fetched::Cloned);
@@ -184,7 +184,7 @@ async fn test_supervisor_clones_at_base_with_cache() {
     let first = fixture.workspace("run_1");
     let second = fixture.workspace("run_2");
 
-    let cloned = fixture.check_out(&first, BASE).await.unwrap();
+    let cloned = fixture.check_out(&first, Some(BASE)).await.unwrap();
     git(
         &fixture.mirror(),
         &[
@@ -193,7 +193,7 @@ async fn test_supervisor_clones_at_base_with_cache() {
             "refs/remotes/origin/main",
         ],
     );
-    let cached = fixture.check_out(&second, BASE).await.unwrap();
+    let cached = fixture.check_out(&second, Some(BASE)).await.unwrap();
 
     assert_eq!(cloned, Fetched::Cloned);
     assert_eq!(
@@ -217,13 +217,13 @@ async fn test_supervisor_clones_at_base_with_cache() {
 async fn a_pushed_commit_updates_the_mirror_and_the_next_checkout() {
     let fixture = Fixture::new();
     fixture
-        .check_out(&fixture.workspace("run_1"), BASE)
+        .check_out(&fixture.workspace("run_1"), Some(BASE))
         .await
         .unwrap();
     commit(&fixture.remote(), "README.md", "second");
     let second = fixture.workspace("run_2");
 
-    let fetched = fixture.check_out(&second, BASE).await.unwrap();
+    let fetched = fixture.check_out(&second, Some(BASE)).await.unwrap();
 
     let copy = second.join(NAME);
     assert_eq!(fetched, Fetched::Updated);
@@ -247,7 +247,10 @@ async fn a_base_other_than_the_default_branch_is_checked_out() {
     git(&remote, &["checkout", "--quiet", BASE]);
     let workspace = fixture.workspace("run_1");
 
-    fixture.check_out(&workspace, "release").await.unwrap();
+    fixture
+        .check_out(&workspace, Some("release"))
+        .await
+        .unwrap();
 
     let copy = workspace.join(NAME);
     assert_eq!(
@@ -276,7 +279,7 @@ async fn a_binding_with_no_base_checks_out_the_default_branch() {
     commit(&remote, "TRUNK.md", "trunk notes");
     let workspace = fixture.workspace("run_1");
 
-    fixture.check_out(&workspace, "").await.unwrap();
+    fixture.check_out(&workspace, None).await.unwrap();
 
     let copy = workspace.join(NAME);
     assert_eq!(git(&copy, &["symbolic-ref", "--short", "HEAD"]), "trunk");
@@ -304,7 +307,7 @@ async fn a_tag_on_the_remote_reaches_the_working_copy() {
     git(&remote, &["tag", "lightweight"]);
     let workspace = fixture.workspace("run_1");
 
-    fixture.check_out(&workspace, BASE).await.unwrap();
+    fixture.check_out(&workspace, Some(BASE)).await.unwrap();
 
     let copy = workspace.join(NAME);
     let head = git(&remote, &["rev-parse", BASE]);

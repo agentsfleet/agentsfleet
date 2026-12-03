@@ -1,5 +1,7 @@
 -- A risky action waiting for a person; it outlives the run that raised it. `resolved_at` is NULL
 -- while pending and set once. No DELETE grant: a gate goes only with its fleet's purge cascade.
+-- `connection_consent` marks a card the workspace's connection may answer; the grant request
+-- (`afd_approval/src/grant_sql/request_grant.sql`) reads it when the same turn asks again.
 CREATE TABLE fleet.approval_gates (
     id                UUID PRIMARY KEY,
     fleet_id          UUID   NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
@@ -19,10 +21,17 @@ CREATE TABLE fleet.approval_gates (
     resolved_by       TEXT,
     resolved_by_name  TEXT,
     detail            TEXT   NOT NULL,
+    connection_consent BOOLEAN NOT NULL DEFAULT false,
     created_at        TIMESTAMPTZ(3) NOT NULL,
-    updated_at        TIMESTAMPTZ(3) NOT NULL
+    updated_at        TIMESTAMPTZ(3) NOT NULL,
+    -- Only an open card holds its grant: one closed with the link in place would be found
+    -- as the grant's open card for ever, and the grant could never raise another.
+    CONSTRAINT ck_approval_gates_active_grant_unanswered
+        CHECK (active_grant_id IS NULL OR resolved_at IS NULL)
 );
 
+-- Full, not partial: under `WHERE active_grant_id IS NOT NULL` the grant request's open-card
+-- join merge-walks every open card in the table instead of probing one.
 CREATE UNIQUE INDEX uq_approval_gates_active_grant_id ON fleet.approval_gates (active_grant_id);
 
 CREATE INDEX idx_approval_gates_action_id ON fleet.approval_gates (action_id);
@@ -36,8 +45,10 @@ CREATE INDEX idx_approval_gates_fleet_id_status ON fleet.approval_gates (fleet_i
 CREATE INDEX idx_approval_gates_workspace_id_created_at_id
     ON fleet.approval_gates (workspace_id, created_at, id);
 
-CREATE INDEX idx_approval_gates_workspace_id_status_created_at
-    ON fleet.approval_gates (workspace_id, status, created_at);
+-- The same page's seek under a status filter. Unanswered gates are its `pending` rows, so a
+-- page of the ones past their deadline reads them here and needs no index of its own.
+CREATE INDEX idx_approval_gates_workspace_id_status_created_at_id
+    ON fleet.approval_gates (workspace_id, status, created_at, id);
 
 CREATE FUNCTION fleet.approval_gates_guard_update() RETURNS trigger AS $$
 BEGIN

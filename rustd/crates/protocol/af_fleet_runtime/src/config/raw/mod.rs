@@ -33,7 +33,7 @@ mod repository;
 mod trigger;
 
 pub use self::repository::Access;
-pub(crate) use self::repository::Scope;
+pub(crate) use self::repository::{Bases, Scope};
 pub(crate) use self::trigger::{Trigger, Verifier};
 
 /// Longest one event name may be.

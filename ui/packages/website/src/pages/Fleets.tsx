@@ -15,8 +15,8 @@ export default function Fleets() {
             read the reply when it is ready.
           </p>
           <p>
-            Your fleet uses its own permissions. If a run needs approval, review the request in the fleet
-            conversation. <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
+            Your fleet reuses its approved access. If another fleet starts work that needs more access, a
+            person reviews the request in the fleet conversation. <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
           </p>
         </section>
         <section id="authorization" aria-labelledby="authorization-title">

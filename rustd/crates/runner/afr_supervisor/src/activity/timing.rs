@@ -31,6 +31,8 @@ pub(crate) struct RunTiming {
     pub(crate) tools: Duration,
     /// Inside `elapsed`: the first answer chunk, when one came.
     pub(crate) first_chunk: Option<Duration>,
+    /// Inside `elapsed`: the first tool call started, when one ran.
+    pub(crate) first_command: Option<Duration>,
 }
 
 impl RunTiming {
@@ -53,6 +55,7 @@ pub(crate) struct RunClock {
 struct Clocked {
     started: Option<Instant>,
     first_chunk: Option<Duration>,
+    first_command: Option<Duration>,
     /// Calls started and not yet completed, counted by the id their frames
     /// share: a child reusing an id keeps it open until its last completion.
     open: HashMap<String, u32>,
@@ -101,6 +104,7 @@ impl RunClock {
                 clocked.first_chunk.get_or_insert_with(|| since.elapsed());
             }
             ActivityFrame::ToolCallStarted(body) => {
+                clocked.first_command.get_or_insert_with(|| since.elapsed());
                 if clocked.open.is_empty() {
                     clocked.busy_since = Some(Instant::now());
                 }
@@ -142,6 +146,7 @@ impl RunClock {
             elapsed,
             tools: (clocked.busy + open.unwrap_or_default()).min(elapsed),
             first_chunk: clocked.first_chunk,
+            first_command: clocked.first_command,
         }
     }
 

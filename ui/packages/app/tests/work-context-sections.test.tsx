@@ -9,12 +9,12 @@ import { detail, DURABLE_TASK_IDS } from "./helpers/task-reads";
 afterEach(cleanup);
 
 it("projects only explicitly saved repository policy and rejects malformed repository links", () => {
-  for (const config of [null, [], "bad", {}, {repositories: true}]) expect(fleetSources(config)).toEqual({repositories: [], access: null, publication: null});
+  for (const config of [null, [], "bad", {}, {repositories: true}]) expect(fleetSources(config)).toEqual({repositories: [], access: null});
   const saved = fleetSources({repositories: ["agentsfleet/agentsfleet", "agentsfleet/agentsfleet", "a/b", "../bad", "a/..", "https://evil.test", "a/b/c", 9],
-    access: "write", publication: "existing_pr", installation_token: "secret", webhook_ingress: ["other/repo"]});
-  expect(saved).toEqual({repositories: ["agentsfleet/agentsfleet", "a/b"], access: "write", publication: "existing_pr"});
-  expect(fleetSources({access: "read", publication: "event_draft"})).toEqual({repositories: [], access: "read", publication: "event_draft"});
-  expect(fleetSources({access: "admin", publication: "push"})).toEqual({repositories: [], access: null, publication: null});
+    access: "write", installation_token: "secret", webhook_ingress: ["other/repo"]});
+  expect(saved).toEqual({repositories: ["agentsfleet/agentsfleet", "a/b"], access: "write"});
+  expect(fleetSources({access: "read"})).toEqual({repositories: [], access: "read"});
+  expect(fleetSources({access: "admin"})).toEqual({repositories: [], access: null});
 });
 
 it("labels sources as saved policy without claiming fresh connected permissions", () => {
@@ -30,15 +30,12 @@ it("labels sources as saved policy without claiming fresh connected permissions"
   expect(screen.getAllByText("a/b")).toHaveLength(1);
   expect(screen.getByText("Repository permissions are unspecified.")).toBeTruthy();
   const policies = [
-    ["read", "existing_pr", "Set up for read-only access."],
-    ["write", null, "Set up for write access."],
-    ["write", "existing_pr", "Set up to update existing pull requests."],
-    ["write", "event_draft", "Set up to open draft pull requests from events."],
-    [null, "existing_pr", "Changes target existing pull requests."],
-    [null, "event_draft", "Events target draft pull requests."],
+    ["read", "Set up for read-only access."],
+    ["write", "Set up for write access."],
+    [null, "Repository permissions are unspecified."],
   ] as const;
-  for (const [access, publication, label] of policies) {
-    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access, publication})} />);
+  for (const [access, label] of policies) {
+    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access})} />);
     expect(screen.getByText(label)).toBeTruthy();
   }
 });

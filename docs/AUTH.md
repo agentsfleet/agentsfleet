@@ -1017,19 +1017,25 @@ A prompt-injected fleet that reads `AGENTSFLEET_RUNNER_TOKEN` or its own `/proc/
 
 ## Fleet access and credential boundary
 
-A fleet has no setup document. It holds only the credentials a person approved for it.
+A fleet has no setup document. It holds only the credentials a person or the workspace's connection approved for it.
 
 When a run needs one, the fleet calls `request_access` with the credential's name, and for GitHub the repositories and read or write.
 The daemon checks that the workspace holds that secret or has connected that integration, then raises an approval card ([connectors](architecture/user_flow.md#access)).
 
-A signed-in person approves the card once; an API key cannot.
+A connected integration needs no person on a turn no fleet started, for a grant no person revoked.
+The workspace's connection approves it in the same request, because connecting it was the consent.
+The card records `connection:<name>` as its resolver.
+
+Secrets, web hosts, a revoked grant and a turn another fleet started wait on a card.
+A signed-in person approves that card once; an API key cannot.
+
 The routes use ordinary `Guard::Bearer` and `PersonIdentity`, and the card's approval route refuses a caller that is not a person.
 There is no upload or import route.
 
 | Action | Required scope | Additional boundary |
 |---|---|---|
 | Create a fleet or send it a message | `fleet:write` | Current membership |
-| Approve or deny an access card | the approvals route's scope | A signed-in person |
+| Approve or deny an access card | the approvals route's scope | A signed-in person; the workspace's connection approves a connected integration's card |
 | List or revoke a fleet's grants | `grant:read`, `grant:write` | Revoking needs a signed-in person |
 
 The route scopes live in `afd_http/src/route/{workspace,fleet}.rs`.

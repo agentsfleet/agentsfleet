@@ -46,7 +46,7 @@ fn widgets() -> Checkout<'static> {
         repository: REPOSITORY,
         owner: "acme",
         name: WIDGETS,
-        base: "dev",
+        base: Some("dev"),
     }
 }
 

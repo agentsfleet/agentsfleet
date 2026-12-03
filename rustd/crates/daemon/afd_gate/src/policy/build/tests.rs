@@ -35,6 +35,7 @@ fn inputs<'a>(
         repair_branch: None,
         windows: ToolWindows::default(),
         judged: false,
+        durable_task: false,
     }
 }
 
@@ -153,7 +154,7 @@ fn an_approved_github_scope_binds_the_repository_and_its_api_host() -> Outcome {
         .as_ref()
         .ok_or("an approved scope reaches the run")?;
     assert_eq!(binding.repositories, vec!["acme/widgets"]);
-    assert_eq!(binding.base_branch, "");
+    assert!(binding.bases.is_empty());
     assert_eq!(policy.http_origin_policies.len(), 1);
     assert_eq!(allow(&policy), [API_HOST]);
     Ok(())
@@ -161,10 +162,6 @@ fn an_approved_github_scope_binds_the_repository_and_its_api_host() -> Outcome {
 
 #[test]
 fn a_write_scope_with_no_authorised_branch_is_refused() -> Outcome {
-    // The egress refusal travels out of the assembly rather than being
-    // absorbed into a policy with no rules — a write-bound fleet with an
-    // empty allow-list would look like a working run that silently cannot do
-    // the thing it was approved for.
     let approved = approved(&[], &[], Some(WRITE_SCOPE));
     let (declared, resolved) = (Declared::default(), provider(None));
 
@@ -173,6 +170,19 @@ fn a_write_scope_with_no_authorised_branch_is_refused() -> Outcome {
     };
     assert!(refused.is_rejected(), "not a fault");
     assert_eq!(refused.detail(), DETAIL_NO_REPAIR_BRANCH);
+
+    // Durable task runs on a write scope stay read-only and need no repair branch.
+    let task_policy = ready(Inputs {
+        durable_task: true,
+        ..inputs(&approved, &declared, &resolved)
+    })?;
+    assert_eq!(
+        task_policy
+            .http_origin_policies
+            .first()
+            .map(|origin| origin.requests.len()),
+        Some(2)
+    );
     Ok(())
 }
 

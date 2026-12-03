@@ -1,5 +1,7 @@
 -- One page, after $4, of the objects checkpoint $1, a generation its pages are a delta through,
 -- or its retained base $2 names.
+-- Each owner is paged on its own, so the cursor and the limit bound every index walk: the
+-- first $5 of a union lie within the first $5 of each of its branches.
 WITH RECURSIVE chain (id) AS (
     SELECT $1::uuid
     UNION ALL
@@ -9,10 +11,17 @@ WITH RECURSIVE chain (id) AS (
 )
 SELECT refs.checkpoint_object_id
 FROM (
-    SELECT r.checkpoint_object_id FROM runner.checkpoint_object_refs r
-    WHERE r.checkpoint_id IN (SELECT id FROM chain) AND r.workspace_id = $3
-      AND (r.checkpoint_object_id > $4 OR $4 IS NULL)
+    SELECT page.checkpoint_object_id
+    FROM chain
+    CROSS JOIN LATERAL (
+        SELECT r.checkpoint_object_id FROM runner.checkpoint_object_refs r
+        WHERE r.checkpoint_id = chain.id AND r.workspace_id = $3
+          AND r.checkpoint_object_id > COALESCE($4::uuid, UUID '00000000-0000-0000-0000-000000000000')
+        ORDER BY r.checkpoint_object_id LIMIT $5
+    ) page
     UNION
-    SELECT r.checkpoint_object_id FROM runner.checkpoint_object_refs r
-    WHERE r.checkpoint_base_id = $2 AND r.workspace_id = $3 AND (r.checkpoint_object_id > $4 OR $4 IS NULL)
+    (SELECT r.checkpoint_object_id FROM runner.checkpoint_object_refs r
+     WHERE r.checkpoint_base_id = $2 AND r.workspace_id = $3
+       AND r.checkpoint_object_id > COALESCE($4::uuid, UUID '00000000-0000-0000-0000-000000000000')
+     ORDER BY r.checkpoint_object_id LIMIT $5)
 ) refs ORDER BY refs.checkpoint_object_id LIMIT $5

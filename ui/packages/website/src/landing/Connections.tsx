@@ -10,7 +10,7 @@ export function Connections() {
         </div>
         <UseCases />
         <div className="connection-access">
-          <p>The account owner connects the apps. Each fleet asks for the access it needs.</p>
+          <p>The account owner connects apps and chooses what they can access.</p>
           <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors">
             Connect an app
           </a>

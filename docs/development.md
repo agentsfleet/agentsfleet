@@ -8,7 +8,7 @@
 
 ## Run the dashboard locally
 
-Install [Rust](https://rustup.rs), [Bun 1.4.5](https://bun.sh), and [Docker](https://www.docker.com). Use a Clerk development project for dashboard sign-in.
+Install [Rust 1.100.1](https://rustup.rs), [Bun 1.4.5](https://bun.sh), and [Docker](https://www.docker.com). Use a Clerk development project for dashboard sign-in.
 The Rust workspace pins its toolchain in `rustd/rust-toolchain.toml`.
 
 Install the [1Password command-line client](https://1password.com/downloads/command-line/) before running `provision-env-1password`.

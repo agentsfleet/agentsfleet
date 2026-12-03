@@ -712,7 +712,7 @@
   },
   {
     "name": "request_access",
-    "description": "Call this tool only when the person's newest message asks for work that needs access to a secret, integration or web host you do not hold. Do not call it for a question, a greeting or an approval; answer those in plain text. Ask for one name in the workspace, such as a vault secret or `github` with its scope, or one bare DNS hostname as `host`. A person approves it once on a card: this run ends waiting, and resumes with their answer.",
+    "description": "Call this tool only when the person's newest message asks for work that needs access to a secret, integration or web host you do not hold. Do not call it for a question, a greeting or an approval; answer those in plain text. Ask for one name in the workspace, such as a vault secret or `github` with its scope, or one bare DNS hostname as `host`. Connected integrations approve automatically and resume this run with access; secrets and web hosts pause for a person to approve once on a card.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -737,7 +737,7 @@
             "null"
           ],
           "additionalProperties": true,
-          "description": "For `github` only: `{\"repositories\": [\"owner/name\"], \"access\": \"read\"}`,\nor `\"access\": \"write\"` with `\"base\"`, the branch every pull request\nopens against."
+          "description": "For `github` only: `{\"repositories\": [\"owner/name\"], \"access\": \"read\"}`\nor `{\"repositories\": [\"owner/name\"], \"access\": \"write\"}` (with optional\n`\"base\"` or `\"bases\": {\"owner/name\": \"branch\"}`)."
         }
       },
       "description": "`request_access`'s arguments."

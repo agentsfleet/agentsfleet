@@ -26,10 +26,9 @@ const BODY_COLUMNS: &str = ",
 FROM thread.turns";
 
 /// The texts outside the listing grid.
-const THREADS: [&str; 7] = [
+const THREADS: [&str; 6] = [
     SELECT_THREAD_PAGE,
     SELECT_THREAD_PAGE_AFTER,
-    SELECT_THREAD_FINISHED_BEFORE,
     SELECT_THREAD_FILTERED,
     SELECT_THREAD_FILTERED_AFTER,
     SELECT_FLEET_PAGE_OF_ACTOR,
@@ -65,7 +64,6 @@ fn every_body_read_appends_the_bodies_after_the_row() {
         SELECT_DETAIL,
         SELECT_THREAD_PAGE,
         SELECT_THREAD_PAGE_AFTER,
-        SELECT_THREAD_FINISHED_BEFORE,
         SELECT_THREAD_FILTERED,
         SELECT_THREAD_FILTERED_AFTER,
     ] {

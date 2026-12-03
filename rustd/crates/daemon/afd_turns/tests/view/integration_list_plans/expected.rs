@@ -24,7 +24,7 @@ const FLEET: &str = "thread_id = $2";
 const WORKSPACE: &str = "workspace_id = $1";
 
 /// `(name, the index an unfiltered text walks in order, its bounds)`.
-pub(super) const EXPECTED: [(&str, Option<&str>, &[&str]); 15] = [
+pub(super) const EXPECTED: [(&str, Option<&str>, &[&str]); 14] = [
     (
         "fleet page",
         Some(FLEET_INDEX),
@@ -90,11 +90,6 @@ pub(super) const EXPECTED: [(&str, Option<&str>, &[&str]); 15] = [
     ),
     (
         "thread page after",
-        Some(FLEET_INDEX),
-        &[FLEET, "ROW(created_at, id) < ROW($3, $4)"],
-    ),
-    (
-        "thread finished before",
         Some(FLEET_INDEX),
         &[FLEET, "ROW(created_at, id) < ROW($3, $4)"],
     ),

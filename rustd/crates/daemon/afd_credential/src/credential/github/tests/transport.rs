@@ -54,13 +54,13 @@ async fn a_narrowed_response_is_delivered_with_the_local_expiry_ceiling() {
 /// without it and succeeds, where asking for it failed every mint.
 #[tokio::test]
 async fn an_installation_without_checks_mints_without_asking_for_them() {
-    let token = r#"{"token":"ghs_fixture","permissions":{"contents":"read","actions":"read","metadata":"read"},"repositories":[{"full_name":"acme/widgets"}]}"#;
+    let token = r#"{"token":"ghs_fixture","permissions":{"contents":"read","actions":"read","pull_requests":"read","metadata":"read"},"repositories":[{"full_name":"acme/widgets"}]}"#;
     let github = FakeGithub::answering((OK, HOLDS_NO_CHECKS), (CREATED, token)).await;
 
     assert!(github.mint().await.minted().is_some());
     assert_eq!(
         github.asked_permissions(),
-        vec![json!({"actions": "read", "contents": "read"})]
+        vec![json!({"actions": "read", "contents": "read", "pull_requests": "read"})]
     );
 }
 

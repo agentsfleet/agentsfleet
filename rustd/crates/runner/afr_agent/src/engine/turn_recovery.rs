@@ -88,7 +88,7 @@ impl TurnSnapshot {
     ) -> Result<Self> {
         root.check()?;
         let scope = scope(run, workspace)?;
-        if !scope.matches_task_source(&root.folds, root.task_source.as_ref()) {
+        if !task_source_matches(run, &scope, &root.folds, root.task_source.as_ref()) {
             return Err(recovery_invalid(
                 "ordinary task source differs from its latest input",
             ));
@@ -160,7 +160,12 @@ impl TurnRecovery {
         history.root.check()?;
         if history.scope != scope
             || history.root.folds != self.adopted
-            || !scope.matches_task_source(&self.adopted, history.root.task_source.as_ref())
+            || !task_source_matches(
+                run,
+                &scope,
+                &self.adopted,
+                history.root.task_source.as_ref(),
+            )
         {
             return Err(recovery_invalid(
                 "ordinary restore has a different scope, adopted input membership or task source",
@@ -172,6 +177,21 @@ impl TurnRecovery {
         )?;
         Ok(history.root)
     }
+}
+
+/// Checks that `source` binds to the latest folded turn, the checkpoint's own
+/// turn, or (before any fold) the daemon-assigned originating `run.task_source`
+/// carried across chained access continuations (`T1 -> T2 -> T3`).
+fn task_source_matches(
+    run: &RunPayload<'_>,
+    scope: &TurnScope,
+    folds: &[FoldRef],
+    source: Option<&af_wire::run::TaskSource>,
+) -> bool {
+    if scope.matches_task_source(folds, source) {
+        return true;
+    }
+    folds.is_empty() && source.is_some() && source == run.task_source.as_ref()
 }
 
 fn scope(run: &RunPayload<'_>, workspace: TurnWorkspace) -> Result<TurnScope> {

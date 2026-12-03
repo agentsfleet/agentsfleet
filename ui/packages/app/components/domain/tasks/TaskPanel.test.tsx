@@ -111,7 +111,7 @@ it("retains confirmed work during a failed read, then clears it on access loss",
 
 it("shows attached files beside the repositories approved for the fleet", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(page([])));
-  const sources = {repositories: ["agentsfleet/docs"], access: "read", publication: "existing_pr"} as const;
+  const sources = {repositories: ["agentsfleet/docs"], access: "read"} as const;
   render(<DurableTaskPanel {...SCOPE} sources={sources} files={[{id: "file", name: "release.txt"}]} />);
   const section = await screen.findByRole("region", {name: "Sources"});
   await userEvent.click(section.querySelector("summary")!);

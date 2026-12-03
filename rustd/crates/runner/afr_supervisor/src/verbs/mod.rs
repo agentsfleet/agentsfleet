@@ -265,6 +265,7 @@ const fn access_answer(
 ) -> Result<AccessAnswer, Unanswered> {
     match (created, requested.state, requested.gate_id.is_some()) {
         (true, AccessOutcome::Raised, true) => Ok(AccessAnswer::Asked),
+        (true, AccessOutcome::Approved, true) => Ok(AccessAnswer::Approved),
         (false, AccessOutcome::Covered, false) => Ok(AccessAnswer::Covered),
         (false, AccessOutcome::Pending, _) => Ok(AccessAnswer::Pending),
         _ => Err(Unanswered::Unreachable),

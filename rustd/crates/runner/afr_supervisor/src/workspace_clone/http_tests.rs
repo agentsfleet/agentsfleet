@@ -139,7 +139,7 @@ async fn check_out(mirrors: &Mirrors, workspace: &Path) -> crate::error::Result<
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
-            base: BASE,
+            base: Some(BASE),
         },
         token: TOKEN,
     };
@@ -248,7 +248,7 @@ async fn test_the_checkout_stream_carries_no_fetch_token() {
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
-            base: BASE,
+            base: Some(BASE),
         },
         token: CANARY,
     };

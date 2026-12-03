@@ -2,7 +2,7 @@
 
 use super::{
     CONTEXT_REQUEST, GRANT_DECISION_WINDOW, KIND_INTEGRATION_GRANT, REASON_ASKED_BY_THE_FLEET,
-    Requested, Wanted,
+    Requested, TurnApproval, Wanted,
 };
 use crate::{Result, error, grant::IntegrationGrants, grant_sql};
 use af_core::id::Uuid7;
@@ -17,7 +17,12 @@ pub(super) struct RequestRow {
     pub(super) grant_id: Uuid7,
     pub(super) asked: bool,
     pub(super) raised: Option<Uuid7>,
+    pub(super) action: Option<Uuid7>,
     pub(super) open: Option<Uuid7>,
+    pub(super) open_action: Option<Uuid7>,
+    pub(super) resolved_gate: Option<Uuid7>,
+    pub(super) resolved_action: Option<Uuid7>,
+    pub(super) reopened_revoked: bool,
 }
 
 impl RequestRow {
@@ -28,14 +33,30 @@ impl RequestRow {
     /// statement's snapshot could not see: that card stands, so it waits.
     pub(super) fn outcome(self) -> Requested {
         let grant = self.grant_id;
-        match (self.raised, self.open) {
-            (Some(gate), _) => Requested::Raised { grant, gate },
-            (None, Some(gate)) => Requested::Pending {
+        match (self.raised, self.action, self.open) {
+            (Some(gate), Some(action), _) => Requested::Raised {
+                grant,
+                gate,
+                action,
+                reopened_revoked: self.reopened_revoked,
+            },
+            (None, _, Some(gate)) => Requested::Pending {
                 grant,
                 gate: Some(gate),
+                retry_action: self.open_action,
             },
-            (None, None) if self.asked => Requested::Pending { grant, gate: None },
-            (None, None) => Requested::Covered { grant },
+            (None, _, None) if self.asked => Requested::Pending {
+                grant,
+                gate: None,
+                retry_action: None,
+            },
+            _ => Requested::Covered {
+                grant,
+                approved_on_turn: self
+                    .resolved_gate
+                    .zip(self.resolved_action)
+                    .map(|(gate, action)| TurnApproval { gate, action }),
+            },
         }
     }
 }
@@ -83,6 +104,8 @@ impl IntegrationGrants {
             .bind(radius)
             .bind(GRANT_DECISION_WINDOW)
             .bind(afd_api_wire::approval::status::PENDING)
+            .bind(wanted.connection_consent)
+            .bind(afd_api_wire::approval::status::APPROVED)
             .fetch_one(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_REQUEST))?;

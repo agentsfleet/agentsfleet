@@ -148,7 +148,9 @@ async fn a_wider_scope_keeps_the_approved_scope_until_approved() {
         widened,
         Requested::Raised {
             grant: waiting.id.clone(),
-            gate: wider.gate.clone()
+            gate: wider.gate.clone(),
+            action: wider.action.clone(),
+            reopened_revoked: false,
         }
     );
     assert_eq!(waiting.status, status::APPROVED);

@@ -9,11 +9,15 @@ CREATE TABLE runner.checkpoint_pages (
     body BYTEA,
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT uq_checkpoint_pages_checkpoint_id_page_number UNIQUE (checkpoint_id, page_number),
-    CONSTRAINT uq_checkpoint_pages_checkpoint_base_id_page_number UNIQUE (checkpoint_base_id, page_number),
     CONSTRAINT ck_checkpoint_pages_one_owner CHECK (num_nonnulls(checkpoint_id, checkpoint_base_id) = 1),
     CONSTRAINT ck_checkpoint_pages_body CHECK ((digest IS NULL) = (body IS NULL))
 );
+
+-- A page has one owner (`ck_checkpoint_pages_one_owner`), so each owner's key holds only its pages.
+CREATE UNIQUE INDEX uq_checkpoint_pages_checkpoint_id_page_number
+    ON runner.checkpoint_pages (checkpoint_id, page_number) WHERE checkpoint_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_checkpoint_pages_checkpoint_base_id_page_number
+    ON runner.checkpoint_pages (checkpoint_base_id, page_number) WHERE checkpoint_base_id IS NOT NULL;
 
 CREATE FUNCTION runner.checkpoint_pages_freeze() RETURNS trigger AS $$
 BEGIN
