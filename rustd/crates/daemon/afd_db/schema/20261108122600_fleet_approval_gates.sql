@@ -1,5 +1,7 @@
 -- A risky action waiting for a person; it outlives the run that raised it. `resolved_at` is NULL
 -- while pending and set once. No DELETE grant: a gate goes only with its fleet's purge cascade.
+-- `connection_consent` marks a card the workspace's connection may answer; the grant request
+-- (`afd_approval/src/grant_sql/request_grant.sql`) reads it when the same turn asks again.
 CREATE TABLE fleet.approval_gates (
     id                UUID PRIMARY KEY,
     fleet_id          UUID   NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
@@ -37,14 +39,10 @@ CREATE INDEX idx_approval_gates_fleet_id_status ON fleet.approval_gates (fleet_i
 CREATE INDEX idx_approval_gates_workspace_id_created_at_id
     ON fleet.approval_gates (workspace_id, created_at, id);
 
--- Ordered seek when filtering by stored status (`select_gate_page_by_status.sql`).
+-- The same page's seek under a status filter. Unanswered gates are its `pending` rows, so a
+-- page of the ones past their deadline reads them here and needs no index of its own.
 CREATE INDEX idx_approval_gates_workspace_id_status_created_at_id
     ON fleet.approval_gates (workspace_id, status, created_at, id);
-
--- Ordered seek over unanswered gates (`select_gate_page_timed_out.sql`).
-CREATE INDEX idx_approval_gates_workspace_id_unanswered_created_at_id
-    ON fleet.approval_gates (workspace_id, created_at, id)
-    WHERE resolved_at IS NULL;
 
 CREATE FUNCTION fleet.approval_gates_guard_update() RETURNS trigger AS $$
 BEGIN

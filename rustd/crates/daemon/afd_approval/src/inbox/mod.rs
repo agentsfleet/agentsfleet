@@ -92,51 +92,30 @@ impl Inbox {
         limit: i64,
     ) -> Result<Vec<GateRow>> {
         let mut connection = self.database.acquire().await?;
-        let gate_type = filter.gate_type.unwrap_or(NO_FILTER);
-        let cursor_at = cursor.map(|at| at.created_at.to_sqlx());
-        let cursor_id = cursor.map(|at| at.gate_id);
-        let timed_out = GateStatus::TimedOut.as_str();
-        let rows = match filter.status {
-            None => sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE)
-                .bind(workspace)
-                .bind(filter.fleet_id)
-                .bind(gate_type)
-                .bind(cursor.is_some())
-                .bind(cursor_at)
-                .bind(cursor_id)
-                .bind(limit)
-                .bind(timed_out)
-                .fetch_all(&mut *connection)
-                .await
-                .map_err(error::query(CONTEXT_PAGE))?,
-            Some(GateStatus::TimedOut) => {
-                sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE_TIMED_OUT)
-                    .bind(workspace)
-                    .bind(filter.fleet_id)
-                    .bind(gate_type)
-                    .bind(cursor.is_some())
-                    .bind(cursor_at)
-                    .bind(cursor_id)
-                    .bind(limit)
-                    .bind(timed_out)
-                    .fetch_all(&mut *connection)
-                    .await
-                    .map_err(error::query(CONTEXT_PAGE))?
-            }
-            Some(status) => sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE_BY_STATUS)
-                .bind(workspace)
-                .bind(status.as_str())
-                .bind(filter.fleet_id)
-                .bind(gate_type)
-                .bind(cursor.is_some())
-                .bind(cursor_at)
-                .bind(cursor_id)
-                .bind(limit)
-                .bind(timed_out)
-                .fetch_all(&mut *connection)
-                .await
-                .map_err(error::query(CONTEXT_PAGE))?,
+        // `timed_out` is never stored: it is a pending gate past its deadline, so
+        // that filter asks for the stored word and for the overdue rows among it.
+        let (status, overdue) = match filter.status {
+            None => (NO_FILTER, false),
+            Some(GateStatus::TimedOut) => (GateStatus::Pending.as_str(), true),
+            Some(status) => (status.as_str(), false),
         };
+        let rows = sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE)
+            .bind(workspace)
+            .bind(status)
+            .bind(filter.fleet_id)
+            .bind(filter.gate_type.unwrap_or(NO_FILTER))
+            .bind(cursor.is_some())
+            // NULL, not a stand-in instant or `''`, when there is no cursor:
+            // the statement casts both to their column types so the keyset seek
+            // can ride the index, and the `$5 = false` arm is what excludes them.
+            .bind(cursor.map(|at| at.created_at.to_sqlx()))
+            .bind(cursor.map(|at| at.gate_id))
+            .bind(limit)
+            .bind(GateStatus::TimedOut.as_str())
+            .bind(overdue)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(error::query(CONTEXT_PAGE))?;
 
         Ok(rows.into_iter().map(GateRow::from).collect())
     }

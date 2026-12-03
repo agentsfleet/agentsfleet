@@ -56,25 +56,19 @@
 /// row and, unlike the fleet-name join beside it, does not memoize — a page is
 /// usually one fleet but rarely one decider.
 ///
-/// `$1` workspace, `$2` fleet filter, `$3` type filter, `$4` has-cursor,
-/// `$5` cursor instant, `$6` cursor id, `$7` limit, `$8` the status an
-/// unanswered gate past its deadline reads as.
+/// # The status filter is the stored word
+///
+/// `($2 = '' OR g.status = $2)` names the column and nothing derived from it, so
+/// a status page seeks `idx_approval_gates_workspace_id_status_created_at_id`
+/// instead of reading the workspace's history for the few rows that match.
+/// `timed_out` is never stored: it is a `pending` gate past its deadline, so
+/// that page binds `pending`, sets `$10`, and reads the same index.
+///
+/// `$1` workspace, `$2` status filter, `$3` fleet filter, `$4` type filter,
+/// `$5` has-cursor, `$6` cursor instant, `$7` cursor id, `$8` limit, `$9` the
+/// status an unanswered gate past its deadline reads as, `$10` whether only
+/// gates past their deadline are wanted.
 pub(crate) const SELECT_GATE_PAGE: &str = include_str!("select_gate_page.sql");
-
-/// Workspace gates filtered by stored status (`pending`, `approved`, `denied`,
-/// `answered`), riding `idx_approval_gates_workspace_id_status_created_at_id`.
-///
-/// `$1` workspace, `$2` stored status, `$3` fleet filter, `$4` type filter,
-/// `$5` has-cursor, `$6` cursor instant, `$7` cursor id, `$8` limit, `$9`
-/// timed-out status spelling.
-pub(crate) const SELECT_GATE_PAGE_BY_STATUS: &str = include_str!("select_gate_page_by_status.sql");
-
-/// Unanswered workspace gates past `expires_at`, riding the partial
-/// `idx_approval_gates_workspace_id_unanswered_created_at_id` index.
-///
-/// `$1` workspace, `$2` fleet filter, `$3` type filter, `$4` has-cursor,
-/// `$5` cursor instant, `$6` cursor id, `$7` limit, `$8` timed-out label.
-pub(crate) const SELECT_GATE_PAGE_TIMED_OUT: &str = include_str!("select_gate_page_timed_out.sql");
 
 /// One gate by row id, workspace-scoped.
 ///

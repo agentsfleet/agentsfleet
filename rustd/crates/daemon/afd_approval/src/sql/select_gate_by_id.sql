@@ -7,6 +7,7 @@ FROM fleet.approval_gates g
 JOIN fleet.fleets z ON z.id = g.fleet_id
 -- Nothing expires a gate: an unanswered one past its deadline reads `timed_out` and
 -- stays answerable.
-CROSS JOIN LATERAL (SELECT CASE WHEN g.resolved_at IS NULL AND g.expires_at <= now()
+CROSS JOIN LATERAL (SELECT CASE WHEN g.resolved_at IS NULL
+                                 AND g.expires_at <= statement_timestamp()
                                 THEN $3 ELSE g.status END AS status) d
 WHERE g.id = $1 AND g.workspace_id = $2
