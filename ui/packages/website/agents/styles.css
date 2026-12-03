@@ -1,0 +1,35 @@
+@import "@agentsfleet/design-system/tokens.css";
+@font-face { font-family: Manrope; src: url("/illustrations/manrope.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+:root { color: #172b23; background: #f7f9f5; font: 100%/1.58 Manrope, system-ui, sans-serif; }
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, p, li { margin: 0; }
+.wrap { width: min(72rem, calc(100% - clamp(2.5rem, 10vw, 9rem))); margin-inline: auto; }
+a { color: #275c42; text-underline-offset: .23em; }
+a:focus-visible { outline: 3px solid #37855a; outline-offset: 4px; box-shadow: 0 0 0 4px white; }
+.skip { position: absolute; inset: .75rem auto auto 1rem; padding: .65rem 1rem; transform: translateY(-200%); background: white; }
+.skip:focus { transform: none; }
+.mast { background: #10211b; color: #f6faf4; }
+.mast .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1rem; }
+.mast a { display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; }
+.wordmark { gap: .55rem; font-size: 1.35rem; font-weight: 740; letter-spacing: -.06em; text-decoration: none; }
+.wordmark img { width: 2.1rem; height: 2.1rem; }
+.back { font-size: .94rem; font-weight: 600; }
+main { padding-block: clamp(2.8rem, 6vw, 5.7rem); }
+.guide-intro, .guide-body { max-width: 48rem; margin-inline: auto; }
+h1, h2 { text-wrap: balance; }
+h1 { max-width: 17ch; font-size: clamp(2.8rem, 5.4vw, 5.15rem); font-weight: 550; letter-spacing: -.06em; line-height: 1.04; }
+.lead { max-width: 57ch; margin-top: 1.25rem; color: #435a4e; font-size: clamp(1.08rem, 1.7vw, 1.3rem); }
+.guide-body { margin-top: clamp(1.9rem, 4vw, 3.3rem); }
+.guide-body section { border-top: 1px solid #b4c5b7; padding-block: 1.35rem; }
+h2 { font-size: clamp(1.26rem, 2.2vw, 1.65rem); letter-spacing: -.035em; line-height: 1.2; font-weight: 650; }
+.guide-body p { margin-top: .65rem; }
+code { overflow-wrap: anywhere; font: .92em/1.55 var(--ff-mono); }
+.operations { list-style: none; padding: 0; margin: .95rem 0; }
+.operations li { padding-block: .55rem; }
+.operations code { display: block; color: #284e38; }
+@media (max-width: 32rem) {
+  .wrap { width: calc(100% - min(2.5rem, 12.5vw)); overflow-wrap: anywhere; }
+  .mast .wrap { flex-wrap: wrap; gap: 0 1rem; }
+  .wordmark img { width: min(2.1rem, 11vw); height: auto; }
+  .back { max-width: fit-content; flex: 1 1 6.2rem; }
+}

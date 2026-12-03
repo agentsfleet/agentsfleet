@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { Button, DisplayXL, cn } from "@agentsfleet/design-system";
 
 import { SECTION_SPACING, SITE_CONTAINER } from "../components/site-classes";
@@ -16,12 +15,10 @@ export default function NotFound() {
         </p>
         <div className="flex flex-wrap gap-md">
           <Button asChild className="min-h-11">
-            <Link reloadDocument to="/">
-              Back to home
-            </Link>
+            <a href="/">Back to home</a>
           </Button>
           <Button asChild variant="outline" className="min-h-11">
-            <Link reloadDocument to="/agents">Explore agents</Link>
+            <a href="/agents">Explore agents</a>
           </Button>
         </div>
       </div>

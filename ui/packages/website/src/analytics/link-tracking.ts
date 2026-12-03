@@ -13,3 +13,13 @@ export function linkTracking(source: string, surface: string, target: string) {
     },
   };
 }
+
+export function footerLinkTracking(target: string) {
+  return { ...linkTracking(`footer_${target}`, "footer", target), "data-footer-target": target };
+}
+
+export function bindStaticFooterLinks(root: ParentNode) {
+  for (const link of root.querySelectorAll<HTMLAnchorElement>("footer a[data-footer-target]")) {
+    link.onclick = footerLinkTracking(link.dataset.footerTarget!).onClick;
+  }
+}

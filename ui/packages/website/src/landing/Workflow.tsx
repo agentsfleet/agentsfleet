@@ -1,9 +1,11 @@
+import { DisplayLG } from "@agentsfleet/design-system";
+
 export function Workflow() {
   return (
     <section id="how-it-works" className="working" aria-labelledby="workflow-title">
       <div className="wrap process">
         <div className="section-intro">
-          <h2 id="workflow-title">How a fleet works</h2>
+          <DisplayLG id="workflow-title">How a fleet works</DisplayLG>
           <p>
             Describe the job in chat. For work that spans several runs, ask for a{" "}
             <a href="https://docs.agentsfleet.net/fleets/running#inspect-current-work-in-chat">durable task</a>.

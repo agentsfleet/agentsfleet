@@ -86,6 +86,16 @@ const jobs = [
   ["Answer in Slack", "Answer a team question", ["Slack"], "slack-brief.webp"],
 ] as const;
 
+async function expectModalFocus(page: Page, dialog: Locator) {
+  await expect(dialog.getByRole("button", { name: "Close screenshot" })).toBeFocused();
+  expect(await dialog.evaluate(element => element.matches(":modal"))).toBe(true);
+  for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+    await page.keyboard.press(key);
+    // The browser's own controls may take a tab stop between the last and first page control.
+    expect(await dialog.evaluate(element => !document.hasFocus() || element.contains(document.activeElement))).toBe(true);
+  }
+}
+
 async function expectKeyboardScreenshot(page: Page, panel: Locator, label: string, file: string, width: number) {
   const merged = file === "merge-watch.webp";
   const imageFile = merged && width === 390 ? "merge-watch-detail.webp" : file;
@@ -100,6 +110,7 @@ async function expectKeyboardScreenshot(page: Page, panel: Locator, label: strin
   await opener.press("Enter");
   const dialog = page.getByRole("dialog", {name: new RegExp(label)});
   await expect(dialog).toBeVisible();
+  await expectModalFocus(page, dialog);
   await expect(dialog.locator("img")).toHaveAttribute("src", "/illustrations/" + file);
   await expect(dialog.locator("img")).toHaveAttribute("width", merged ? "1800" : "984");
   await expect(dialog.locator("img")).toHaveAttribute("height", merged ? "1028" : "464");

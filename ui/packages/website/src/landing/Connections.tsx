@@ -1,3 +1,4 @@
+import { DisplayLG } from "@agentsfleet/design-system";
 import { UseCases } from "./UseCases";
 
 export function Connections() {
@@ -5,7 +6,7 @@ export function Connections() {
     <section id="works-with" aria-labelledby="connections-title">
       <div className="wrap connections">
         <div className="connection-heading">
-          <h2 id="connections-title">What work can I hand to my fleet?</h2>
+          <DisplayLG id="connections-title">What work can I hand to my fleet?</DisplayLG>
         </div>
         <UseCases />
         <div className="connection-access">

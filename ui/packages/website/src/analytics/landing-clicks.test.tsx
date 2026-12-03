@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import posthog from "posthog-js";
 import { PUBLIC_ACCESS_URL } from "../config";
 import Home from "../pages/Home";
+import { GuideFooter } from "../components/SiteFooter";
+import { bindStaticFooterLinks } from "./link-tracking";
 import { flushAnalyticsForTests, resetAnalyticsForTests } from "./posthog";
 
 vi.mock("posthog-js", () => ({ default: { init: vi.fn(), capture: vi.fn() } }));
@@ -65,5 +68,16 @@ describe("website click attribution", () => {
     const hero = within(screen.getByRole("region", { name: "A personal AI agent for recurring work." }));
     fireEvent.click(hero.getByRole("link", { name: "Get in touch" }));
     await expectEvent(SIGNUP, { source: "hero_signup", surface: "hero", mode: "humans" });
+  });
+
+  it("binds attributed footer links on server-rendered HTML once", async () => {
+    const guide = document.createElement("div");
+    guide.innerHTML = renderToStaticMarkup(<GuideFooter />);
+    bindStaticFooterLinks(guide);
+    bindStaticFooterLinks(guide);
+    const footer = within(guide);
+    expect(footer.getByRole("link", { name: "Created by @indykish" }).onclick).toBeNull();
+    fireEvent.click(footer.getByRole("link", { name: "Join agentsfleet on Discord" }));
+    await expectEvent(NAVIGATION, { source: "footer_discord", surface: "footer", target: "discord" });
   });
 });

@@ -35,7 +35,7 @@ The `agentsfleet-mark-glow.svg` and `.png` files now contain the same static sig
 | Main text | `#f2f0e9` | `#14251f` |
 | Signal / link | `#b8f0ce` | `#06695e` |
 
-The website and app use Manrope for headings and interface text. Code uses Commit Mono.
+The website and app use Manrope for headings and interface text. Code uses Commit Mono, including HTTP headers and paths in the public agent connection guide.
 
 The exported wordmarks outline Instrument Sans at weight 500. Social previews outline Bricolage Grotesque headings and Instrument Sans labels. Both exports retain their lettering without installed fonts.
 

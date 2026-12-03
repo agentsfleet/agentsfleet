@@ -24,6 +24,7 @@ export default function Fleets() {
           <p>
             Use your workspace ID and an API key authorized for that workspace. Set the <code>Authorization</code>{" "}
             header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
+            Sending a message needs <code>fleet:write</code>. Reading the reply needs <code>fleet:read</code>.
           </p>
         </section>
         <ConversationGuide />
@@ -50,8 +51,9 @@ function ConversationGuide() {
     <section id="conversation" aria-labelledby="conversation-title">
       <h2 id="conversation-title">Send a job and read the reply</h2>
       <p>
-        Send a message using the fleet ID. The API returns a <code>turn_id</code> when it accepts the message.
-        Read the messages for the reply. Create a new fleet if the job needs its own instructions and history.
+        Send a message using the fleet ID and save the <code>turn_id</code> the API returns.
+        Messages are listed newest first. Match that ID and read <code>response_text</code> for the reply.
+        If the reply is <code>null</code>, check the turn’s <code>status</code> and <code>failure_label</code>.
       </p>
       <ul className="operations">
         <li>
@@ -63,15 +65,16 @@ function ConversationGuide() {
           <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
         </li>
         <li>
-          <strong>Read the turn history</strong>{" "}
-          <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns"}</code>
+          <strong>Check one turn</strong>{" "}
+          <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}"}</code>
         </li>
         <li>
           <strong>Create a new fleet</strong> <code>{"POST /v1/workspaces/{workspace_id}/fleets"}</code>
         </li>
       </ul>
       <p>
-        If you retry a create or message request, send the same <code>operation_id</code> and request body.{" "}
+        When you retry a request, reuse the same <code>operation_id</code> and request body. For a message, keep the same sender.
+        To create a fleet with its own instructions and history, use a new UUIDv7 as its <code>operation_id</code>.{" "}
         <a href="/openapi.json">OpenAPI specification</a>
       </p>
     </section>

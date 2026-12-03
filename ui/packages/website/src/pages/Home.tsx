@@ -1,3 +1,4 @@
+import { DisplayLG, DisplayXL } from "@agentsfleet/design-system";
 import { linkTracking } from "../analytics/link-tracking";
 import { CommonQuestions } from "../landing/CommonQuestions";
 import { Connections } from "../landing/Connections";
@@ -32,9 +33,9 @@ function Hero({ waitlistUrl }: HomeProps) {
     <section className="hero" aria-labelledby="title">
       <div className="wrap">
         <div className="hero-copy">
-          <h1 id="title">
+          <DisplayXL id="title">
             A personal AI agent for <em>recurring work.</em>
-          </h1>
+          </DisplayXL>
           <p>
             A fleet is one agent with an ongoing job. You choose when it runs. It follows your saved instructions
             and posts each result in the same conversation.
@@ -66,7 +67,7 @@ function Audience() {
     <section id="who-its-for" className="audience" aria-labelledby="audience-title">
       <div className="wrap audience-layout">
         <div className="audience-copy">
-          <h2 id="audience-title">Who is it for?</h2>
+          <DisplayLG id="audience-title">Who is it for?</DisplayLG>
           <p className="audience-intro">
             People in engineering, product, and operations who handle the same work week after week.
           </p>
@@ -113,9 +114,9 @@ function Memory() {
     <section id="memory" aria-labelledby="memory-title">
       <div className="wrap memory-spread">
         <div className="memory-lead">
-          <h2 id="memory-title">
+          <DisplayLG id="memory-title">
             What does my fleet <em>remember?</em>
-          </h2>
+          </DisplayLG>
           <p>Ask your fleet to save a preference, decision, or instruction. It can use that note on later runs.</p>
           <a className="guide-link" href="https://docs.agentsfleet.net/memory">
             Read about fleet memory

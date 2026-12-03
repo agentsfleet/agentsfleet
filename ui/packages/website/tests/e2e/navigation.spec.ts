@@ -43,15 +43,38 @@ test.describe("Footer navigation", () => {
   });
 });
 
-test("removed page URLs show not-found with working recovery links", async ({ page }) => {
-  for (const path of ["/examples", "/fleets", "/pricing"]) {
-    await page.goto(path);
-    await expect(page).toHaveURL(path);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn’t here.");
+test.describe("Public routes without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("old examples links permanently redirect to the work section", async ({ page, request }) => {
+    for (const path of ["/examples", "/examples/"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await request.fetch(path, { method, maxRedirects: 0 });
+        expect(response.status()).toBe(308);
+        expect(response.headers().location).toBe("/#works-with");
+      }
+      await page.goto(path);
+      await expect(page).toHaveURL("/#works-with");
+      await expect(page.locator("#works-with").getByRole("heading").first()).toBeVisible();
+    }
+  });
+
+  test("missing pages and files return 404 with usable recovery links", async ({ page, request }) => {
+    for (const path of ["/fleets", "/pricing", "/missing/nested/page", "/missing/file.html", "/missing/image.png"]) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(404);
+      await expect(page).toHaveURL(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn’t here.");
+      await expect(page.getByRole("link", { name: "Back to home" })).toHaveAttribute("href", "/");
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+      const head = await request.head(path);
+      expect(head.status()).toBe(404);
+      expect((await head.body()).length).toBe(0);
+    }
     await page.getByRole("link", { name: "Explore agents", exact: true }).click();
     await expect(page).toHaveURL(/\/agents$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect another AI agent to your fleet");
-  }
+  });
 });
 
 test.describe("Static footer", () => {
@@ -96,8 +119,10 @@ test.describe("Static footer", () => {
         await expect(main).toContainText("supported model with your own provider key");
       } else {
         await expect(main).toContainText("agentsfleet saves your message and the fleet’s reply in the conversation");
+        await expect(main).toContainText("Notes it already shared stay visible to fleets with read access in the same workspace");
         await expect(main).toContainText("the runner can fetch a copy of the approved repository");
         await expect(main).toContainText("The provider serving your fleet’s model receives the prompt");
+        await expect(main).toContainText("a page-reading provider may receive the requested URL");
       }
     }
   });

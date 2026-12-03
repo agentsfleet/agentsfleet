@@ -257,7 +257,8 @@ function ScreenshotPreview({ job, screenId }: ScreenshotProps) {
       <button
         className="open-screen"
         type="button"
-        popoverTarget={screenId}
+        aria-haspopup="dialog"
+        {...{ commandfor: screenId, command: "show-modal" }}
         aria-label={`Enlarge the ${job.label.toLowerCase()} screenshot`}
       >
         {screenshot.mobile ? (
@@ -290,16 +291,16 @@ function ScreenshotDialog({ job, screenId }: ScreenshotProps) {
     <dialog
       id={screenId}
       className={screenshot.mobile ? "full-screen wide-screen" : "full-screen"}
-      popover="auto"
+      {...{ closedby: "any" }}
       aria-labelledby={`${screenId}-title`}
     >
       <div className="screen-bar">
         <span id={`${screenId}-title`}>
           {job.label} <span aria-hidden="true">·</span> {screenshot.caption}
         </span>
-        <button type="button" popoverTarget={screenId} popoverTargetAction="hide" aria-label="Close screenshot">
-          Close
-        </button>
+        <form method="dialog">
+          <button type="submit" aria-label="Close screenshot">Close</button>
+        </form>
       </div>
       <section
         className="screen-scroll"
