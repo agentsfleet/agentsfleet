@@ -31,7 +31,9 @@ You control its tools and can use the platform model or connect your own model p
 
 ## Built with
 
-The runner uses [`guffbolt`](rustd/guffbolt), our open-source Rust agent harness, for each fleet turn. It calls the model and passes tool results back to it. Local tools run in a Firecracker microVM. [Runner architecture](docs/architecture/runner_execution.md)
+The runner uses [`guffbolt`](rustd/guffbolt), our open-source Rust agent harness, for each fleet turn. It calls the model and sends back any tool results. Local tools run in a Firecracker microVM.
+
+[Runner architecture](docs/architecture/runner_execution.md)
 
 ## What's in this repo
 

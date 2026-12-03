@@ -476,7 +476,9 @@ Each event takes `&self`, and `guffbolt` waits on none of them. `call_started` r
 
 A tool implements two traits. `Describe` gives the model its name, description and parameters' JSON Schema. `Tool<Cx>` runs one call with the context `Cx` your loop lends it.
 
-A tool can also contribute instructions through `Describe::guidance`, or `Handler::GUIDANCE` for a typed handler. `Chat` appends these instructions in the order it offers the tools. An embedder that builds its own prompt can implement `Conversation::instructions` and look up each requested tool with `Tools::guidance_for`. A child request carries its narrowed list.
+A tool can also contribute instructions through `Describe::guidance`, or `Handler::GUIDANCE` for a typed handler. `Chat` appends these instructions in the order it offers the tools.
+
+An embedder that builds its own prompt can implement `Conversation::instructions` and look up each requested tool with `Tools::guidance_for`. A child request carries its narrowed list.
 
 `Tools` holds one loop's tools, offers them in order and dispatches a call by name. `Tools::hold` keeps a tool callable without offering it.
 
@@ -966,7 +968,9 @@ An `Env` runs processes and touches files under one root. It starts a process an
 
 Every path is relative to `Env::root`. The environment refuses a path that leaves the root, by name or through a link. A process's unread output keeps its first and last 512 KiB, and the middle is counted.
 
-`find` and `grep` make one `Env::search` call, answered where the files are. Pass `context: 1` to `grep` to include the line before and after a match. The limit counts matching lines. Each displayed line keeps its first 500 Unicode characters and carries a note when shortened. The search skips `.git` and whatever `.gitignore` names, and follows no link. `LocalEnv` runs it with the `ignore` walker and `grep-searcher` on the host.
+`find` and `grep` make one `Env::search` call, answered where the files are. Pass `context: 1` to `grep` to include the line before and after a match. The limit counts matching lines.
+
+Each displayed line keeps its first 500 Unicode characters and carries a note when shortened. The search skips `.git` and whatever `.gitignore` names, and follows no link. `LocalEnv` runs it with the `ignore` walker and `grep-searcher` on the host.
 
 ```rust
 use guffbolt::tools::env::{Env, Hit, LocalEnv, Pattern, Search};

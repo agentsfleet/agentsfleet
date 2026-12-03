@@ -29,6 +29,7 @@ cd ui/packages/app && bun run dev
 
 The root install and each package install link different dependencies. Keep the order above.
 The dashboard reads `NEXT_PUBLIC_API_URL` to reach this checkout's daemon.
+
 See [shared development worktrees](#shared-development-worktrees) for lifecycle and [test lanes](#test-lanes-what-the-names-mean) for verification.
 
 ### Point the CLI at your worktree
