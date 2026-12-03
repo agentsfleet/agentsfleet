@@ -30,9 +30,9 @@ CREATE TABLE fleet.approval_gates (
         CHECK (active_grant_id IS NULL OR resolved_at IS NULL)
 );
 
--- Open grant cards only: every other gate has no grant and writes no entry here.
-CREATE UNIQUE INDEX uq_approval_gates_active_grant_id ON fleet.approval_gates (active_grant_id)
-    WHERE active_grant_id IS NOT NULL;
+-- Full, not partial: under `WHERE active_grant_id IS NOT NULL` the grant request's open-card
+-- join merge-walks every open card in the table instead of probing one.
+CREATE UNIQUE INDEX uq_approval_gates_active_grant_id ON fleet.approval_gates (active_grant_id);
 
 CREATE INDEX idx_approval_gates_action_id ON fleet.approval_gates (action_id);
 
