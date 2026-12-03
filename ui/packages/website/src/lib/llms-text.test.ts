@@ -19,7 +19,7 @@ describe("machine-readable website content", () => {
       expect(text).toContain(node.textContent);
     }
     expect(text).toContain(`[Get in touch](${waitlistUrl})`);
-    expect(text).toContain("[How to send work through the API](https://www.agentsfleet.net/agents)");
+    expect(text).toContain("[Agent connection guide](https://www.agentsfleet.net/agents)");
     expect(text).toContain("ask for a durable task");
     expect(text).toContain("## Workspace questions\n\n### Who can see my fleet?");
     const jobs = Array.from(page.querySelectorAll(".job-panel"));

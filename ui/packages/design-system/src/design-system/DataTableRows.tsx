@@ -77,7 +77,7 @@ function DataTableCells<T extends DataTableRowData>({row, columnsByKey, disclosu
       "h-12 px-table-inline py-table-block align-middle leading-label text-foreground",
       definition.primary && "font-medium", definition.numeric && "text-right tabular-nums",
       definition.numeric && cell.column.getCanSort() && "pr-3xl",
-      definition.hideOnMobile && "hidden sm:table-cell",
+      definition.hideOnMobile && "hidden @min-[40rem]/data-table:table-cell",
     )}>{index === 0 && disclosure ? <div className="flex items-center gap-sm">
       <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground"
         id={disclosure.buttonId} aria-controls={disclosure.contentId} aria-expanded={disclosure.expanded}

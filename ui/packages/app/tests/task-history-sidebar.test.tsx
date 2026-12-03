@@ -21,7 +21,7 @@ function history(...ids: (string | null)[]) {
 }
 function path(input: RequestInfo | URL): string {return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;}
 
-it("retains Outputs when current work finishes and recovers them after reload from native saved activity", async () => {
+it("retains the related pull request when work finishes and recovers it from saved activity after reload", async () => {
   let unfinished = true;
   const network = vi.fn<typeof fetch>().mockImplementation(async input => {
     if (path(input).includes("?limit=")) return Response.json({items: unfinished ? [summary()] : [], next_cursor: null});
@@ -31,10 +31,11 @@ it("retains Outputs when current work finishes and recovers them after reload fr
   vi.stubGlobal("fetch", network);
   const turns = history(DURABLE_TASK_IDS[0]);
   const view = render(<DurableTaskPanel {...SCOPE} turns={turns} />);
-  await screen.findByRole("region", {name: "Pull requests"});
-  const outputs = () => within(screen.getByRole("region", {name: "Pull requests"}));
-  await screen.findByRole("region", {name: "Pull requests"});
-  expect(await outputs().findByRole("link")).toHaveProperty("href", TARGET.url);
+  async function relatedPullRequest() {
+    const section = await screen.findByRole("region", {name: "Pull requests"});
+    return within(section).getByRole("link");
+  }
+  expect(await relatedPullRequest()).toHaveProperty("href", TARGET.url);
   expect(network).toHaveBeenCalledTimes(2);
   view.rerender(<DurableTaskPanel {...SCOPE} turns={turns.map(turn => ({...turn, reply: "More streamed words"}))} />);
   expect(network).toHaveBeenCalledTimes(2);
@@ -42,13 +43,12 @@ it("retains Outputs when current work finishes and recovers them after reload fr
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} turns={turns} />);
   await waitFor(() => expect(network).toHaveBeenCalledTimes(4));
   expect(screen.queryByRole("region", {name: "Background Tasks"})).toBeNull();
-  expect(outputs().getByRole("link")).toHaveProperty("href", TARGET.url);
+  expect(await relatedPullRequest()).toHaveProperty("href", TARGET.url);
   view.unmount();
   render(<DurableTaskPanel {...SCOPE} turns={turns} />);
   await waitFor(() => expect(network).toHaveBeenCalledTimes(6));
   expect(screen.queryByRole("region", {name: "Background Tasks"})).toBeNull();
-  await screen.findByRole("region", {name: "Pull requests"});
-  expect(await outputs().findByRole("link")).toHaveProperty("href", TARGET.url);
+  expect(await relatedPullRequest()).toHaveProperty("href", TARGET.url);
   expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull();
   expect(network).toHaveBeenCalledTimes(6);
 });

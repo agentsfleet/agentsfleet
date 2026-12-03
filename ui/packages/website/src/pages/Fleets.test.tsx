@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import Fleets from "./Fleets";
+import { GuideFooter } from "../components/SiteFooter";
 
 it("explains authorization, sending a job, retrieving replies, and reading saved memory", () => {
   render(<Fleets />);
@@ -13,4 +14,13 @@ it("explains authorization, sending a job, retrieving replies, and reading saved
   expect(job).toHaveTextContent("operation_id");
   expect(screen.getByRole("region", { name: "Read saved notes" })).toHaveTextContent("/{fleet_id}/memories");
   expect(screen.getByRole("link", { name: "OpenAPI specification" })).toHaveAttribute("href", "/openapi.json");
+});
+
+it("offers the same agent guides, creator and community in the static guide footer", () => {
+  render(<GuideFooter />);
+  expect(screen.getByRole("link", { name: "llms.txt" })).toHaveAttribute("href", "/llms.txt");
+  expect(screen.getByRole("link", { name: "llms-full.txt" })).toHaveAttribute("type", "text/plain");
+  expect(screen.getByRole("link", { name: "Created by @indykish" })).toHaveAttribute("href", "https://github.com/indykish");
+  expect(screen.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute("href", "https://github.com/agentsfleet/agentsfleet");
+  expect(screen.getByRole("link", { name: "Join agentsfleet on Discord" })).toHaveAttribute("href", "https://discord.gg/H9hH2nqQjh");
 });

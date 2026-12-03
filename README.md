@@ -6,7 +6,11 @@
   <img src="branding/agentsfleet-light.svg" width="280" alt="agentsfleet" />
 </picture>
 
-# AI agents that wake when production breaks.
+# Give your fleet a recurring job
+
+<img src="rustd/guffbolt/assets/guffy.webp" width="360" alt="Guffy, the folded paper bird, leads a small flock." />
+
+Meet Guffy, the agentsfleet paper bird.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/agentsfleet/agentsfleet/test.yml?branch=main&label=CI&logo=github&logoColor=white)](https://github.com/agentsfleet/agentsfleet/actions/workflows/test.yml?query=branch%3Amain)
 [![rust-afd coverage](https://img.shields.io/codecov/c/github/agentsfleet/agentsfleet?flag=rust-afd&label=rust-afd&logo=codecov&logoColor=white)](https://codecov.io/gh/agentsfleet/agentsfleet?flags[0]=rust-afd)
@@ -19,24 +23,22 @@
 
 </div>
 
-**[agentsfleet](https://agentsfleet.net)** is an open-source runtime for agents that do recurring jobs. Each fleet has a model, tools, pinned memory, triggers, schedules, and the access a person approved for it. Events or messages wake the fleet; runners investigate with its permitted tools and save the results.
+**agentsfleet** is an open-source runtime for personal AI agents. A fleet is one agent with an ongoing job. Send it a message, set a schedule, or connect an app that wakes it when something happens. Return to the same conversation to see the result.
 
-Each run's tools run inside their own [Firecracker microVM](docs/architecture/runner_execution.md#sandbox-engines) (a minimal virtual machine), started by the runner and served by `agentsfleet-guest`.
+- **Access.** You choose which tools, secrets, and network access the fleet can use.
+- **Memory.** Each fleet keeps its own history. Pin instructions you want it to use in later runs.
+- **Progress.** The conversation shows work in progress and the results the fleet saves.
+- **Models.** Use the platform model or connect your own provider.
 
-- **Controlled access** — tools and network rules determine which actions a fleet can perform.
-- **Durable results** — event history records requests, outcomes, and reports; live activity shows work in progress.
-- **Model choice** — use the platform model or an account model configured with your own provider key.
-- **Separate working instances** — each fleet keeps its own history and memory.
+The runner starts a Firecracker microVM to run tools for each job. [How runners work](docs/architecture/runner_execution.md#sandbox-engines)
 
-You start a fleet by sending it your first message, in the app or with `agentsfleet fleet create`. You keep talking to it in that chat or with `agentsfleet fleet steer`.
-
-It asks before it uses a secret or an integration, and you approve once. See [the user flow](docs/architecture/user_flow.md).
+Start a fleet with your first message in the dashboard or with `agentsfleet fleet create`. Send a follow-up in the same chat or with `agentsfleet fleet steer`. [Quickstart](https://docs.agentsfleet.net/quickstart) · [Agent guide (llms.txt)](https://www.agentsfleet.net/llms.txt)
 
 ---
 
 ## Quick start
 
-Already invited? [Sign in to the app](https://app.agentsfleet.net/sign-in). To request access, visit [Early access](https://agentsfleet.net/#pricing).
+Already invited? [Sign in to the app](https://app.agentsfleet.net/sign-in). To request access, visit [Early access](https://accounts.agentsfleet.net/waitlist).
 
 The public command-line interface (CLI) package is waiting for release. Build the CLI from this repository with [Bun 1.4.5](https://bun.sh):
 

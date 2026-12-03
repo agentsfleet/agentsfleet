@@ -92,7 +92,7 @@ function DataTableHeading<T extends DataTableRowData>({ header, definition, isLo
                   canSort ? "p-0" : "px-table-inline py-lg",
                   direction && "text-foreground",
                   definition?.numeric && "text-right",
-                  definition?.hideOnMobile && "hidden sm:table-cell",
+                  definition?.hideOnMobile && "hidden @min-[40rem]/data-table:table-cell",
                 )}
               >
                 {canSort ? (
@@ -241,7 +241,7 @@ export function DataTableView<T extends DataTableRowData>(props: DataTableViewPr
       data-testid="data-table"
       data-surface={surface}
       className={cn(
-        "flex w-full min-h-0 flex-1 flex-col overflow-hidden",
+        "@container/data-table flex w-full min-h-0 flex-1 flex-col overflow-hidden",
         surface === DATA_TABLE_SURFACE.panel && "rounded-md border border-border bg-table-row",
         className,
       )}
@@ -250,7 +250,7 @@ export function DataTableView<T extends DataTableRowData>(props: DataTableViewPr
         ref={viewportRef}
         // Rows scroll inside a height-constrained page; other pages grow naturally.
         className={cn(
-          "min-h-0 flex-1 overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth",
+          "min-h-0 flex-1 overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth @max-[16rem]/data-table:[--table-cell-inline:var(--sp-md)]",
           "overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pulse",
           viewportClassName,
         )}

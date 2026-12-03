@@ -172,7 +172,7 @@ function ApprovalCard({ view, identity, ready, decide }: {
       <CardDescription>Continue only if you started this sign-in on this computer.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-md">
-      {identity ? <p className="text-label text-foreground">Signing in as {identity}</p> : null}
+      {identity ? <p className="wrap-anywhere text-label text-foreground">Signing in as {identity}</p> : null}
       {view.kind === VIEW.ready || view.kind === VIEW.working ? <>
         <p className="text-label text-muted-foreground">Confirm this code matches the one in your terminal.</p>
         <VerificationCodeDisplay code={view.code} />

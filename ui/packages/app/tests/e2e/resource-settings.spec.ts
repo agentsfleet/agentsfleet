@@ -240,3 +240,59 @@ test("the Connected apps prototype switches between Connect and Disconnect on th
   await expect(disconnect).toBeFocused();
   await expect(page.getByText("Connected · agentsfleet", {exact: true})).toBeVisible();
 });
+
+function textLineCount(el: Element) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getClientRects().length;
+}
+
+test("resource pages share a tablet gutter and keep secret names readable beside the rail", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 768, height: 900});
+  await page.goto(chatProbe + "?resourcePages=1&resource=integrations");
+  const main = page.locator("main.app-dashboard-canvas");
+  const title = main.getByRole("heading", {level: 1});
+  const left = () => title.evaluate(el => el.getBoundingClientRect().left);
+  await expect(title).toHaveText("Connected apps");
+  const gutter = await left();
+  for (const [route, name] of [["usage", "Usage"], ["secrets", "Secrets"]] as const) {
+    await page.goto(chatProbe + "?resourcePages=1&resource=" + route);
+    await expect(title).toHaveText(name);
+    expect(await left()).toBe(gutter);
+  }
+  const table = main.getByRole("table", {name: "Stored secrets"});
+  await page.getByRole("button", {name: "Expand navigation", exact: true}).click();
+  await expect(table.getByRole("columnheader", {name: "Type"})).toHaveCount(0);
+  const name = table.getByText("Release service", {exact: true});
+  expect(await name.evaluate(textLineCount)).toBe(1);
+  await page.setViewportSize({width: 1280, height: 900});
+  await expect(table.getByRole("columnheader", {name: "Type"})).toBeVisible();
+  await page.setViewportSize({width: 768, height: 900});
+  await page.goto(chatProbe + "?resources=1");
+  await page.getByRole("button", {name: "Team", exact: true}).click();
+  await expect(title).toHaveText("Team");
+  expect(await left()).toBe(gutter);
+  const members = main.getByRole("heading", {name: /^Members/});
+  expect(await members.evaluate(el => el.getBoundingClientRect().left)).toBe(gutter);
+  await page.setViewportSize({width: 320, height: 700});
+  await page.goto(chatProbe + "?resourcePages=1&resource=secrets&parity=1");
+  const identifier = table.getByText("REGISTRY_TOKEN", {exact: true});
+  await expect(identifier).toBeVisible();
+  expect(await identifier.evaluate(textLineCount)).toBe(1);
+});
+
+test("keyboard focus keeps the model key clear of the pinned phone actions", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 320, height: 700});
+  await page.goto(chatProbe + "?resources=1");
+  await page.getByRole("button", {name: "Create model", exact: true}).click();
+  const dialog = page.getByRole("dialog", {name: "Create model", exact: true});
+  await dialog.getByPlaceholder("Workspace model key").focus();
+  await page.keyboard.press("Tab");
+  const key = dialog.getByPlaceholder("Enter your provider key");
+  await expect(key).toBeFocused();
+  await expect.poll(() => key.evaluate(el => {
+    const field = el.getBoundingClientRect();
+    const actions = el.closest("[role=dialog]")!.querySelector("[data-slot=dialog-footer]")!.getBoundingClientRect();
+    return field.bottom <= actions.top && document.elementFromPoint(field.left + 8, field.top + field.height / 2) === el;
+  })).toBe(true);
+});

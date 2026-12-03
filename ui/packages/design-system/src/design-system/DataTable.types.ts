@@ -41,7 +41,7 @@ export type DataTableColumn<T extends DataTableRowData> = {
   numeric?: boolean;
   /** Emphasize the record's identity, independent of its column position. */
   primary?: boolean;
-  /** Hide on mobile (< sm breakpoint) to reduce horizontal scroll. */
+  /** Hide this column when the table has less than 40rem of available width. */
   hideOnMobile?: boolean;
   /** Override whether the header exposes a sorting control. */
   sortable?: boolean;

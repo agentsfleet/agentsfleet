@@ -1,7 +1,6 @@
 import { BrandMark, Button, Nav, cn } from "@agentsfleet/design-system";
 import { linkTracking } from "../analytics/link-tracking";
-import { SUPPORT_EMAIL } from "../lib/contact";
-import { DISCORD_URL, DOCS_URL, GITHUB_URL } from "../lib/site-links";
+import { DOCS_URL } from "../lib/site-links";
 import { SITE_CONTAINER } from "./site-classes";
 
 const NAV_LINK =
@@ -9,18 +8,18 @@ const NAV_LINK =
 
 const EXTERNAL_LINK = { target: "_blank", rel: "noopener noreferrer" };
 
-function Wordmark({ surface }: { surface: "header" | "footer" }) {
+function Wordmark() {
   return (
     <a
       className={cn(NAV_LINK, "shrink-0 gap-md text-body font-bold text-text")}
       href="/"
       aria-label="agentsfleet home"
-      data-testid={surface === "header" ? "brand-link" : undefined}
-      {...linkTracking(`${surface}_home`, surface, "home")}
+      data-testid="brand-link"
+      {...linkTracking("header_home", "header", "home")}
     >
       <BrandMark
         className="size-6"
-        data-testid={surface === "header" ? "brand-mark" : undefined}
+        data-testid="brand-mark"
       />
       agentsfleet
     </a>
@@ -40,7 +39,7 @@ export function SiteHeader({
           "flex flex-wrap items-center justify-between gap-x-lg py-md md:grid md:grid-cols-[1fr_auto_1fr] md:py-lg",
         )}
       >
-        <Wordmark surface="header" />
+        <Wordmark />
         <Nav
           className="order-last flex basis-full flex-wrap justify-between gap-x-lg md:order-none md:gap-2xl"
           aria-label="Primary"
@@ -79,55 +78,5 @@ export function SiteHeader({
         </Button>
       </div>
     </header>
-  );
-}
-
-const footerLinks = [
-  { label: "Docs", href: DOCS_URL, target: "docs" },
-  { label: "Agents", href: "/agents", target: "agents" },
-  { label: "OpenAPI", href: "/openapi.json", target: "openapi_json" },
-  { label: "GitHub", href: GITHUB_URL, target: "github", newTab: true },
-  { label: "Discord", href: DISCORD_URL, target: "discord", newTab: true },
-  { label: "Privacy", href: "/privacy", target: "privacy" },
-  { label: "Terms", href: "/terms", target: "terms" },
-  { label: "Contact", href: `mailto:${SUPPORT_EMAIL}`, target: "contact" },
-];
-
-export function SiteFooter({ waitlistUrl }: { waitlistUrl: string }) {
-  return (
-    <footer
-      className="border-t border-border bg-surface-deep py-2xl"
-      data-testid="footer"
-    >
-      <div
-        className={cn(
-          SITE_CONTAINER,
-          "flex flex-wrap items-center justify-between gap-x-3xl gap-y-md",
-        )}
-      >
-        <Wordmark surface="footer" />
-        <Nav aria-label="Footer navigation" className="flex flex-wrap gap-x-xl">
-          {footerLinks.map(({ label, href, target, newTab }) => (
-            <a
-              key={target}
-              className={NAV_LINK}
-              href={href}
-              {...(newTab && EXTERNAL_LINK)}
-              {...linkTracking(`footer_${target}`, "footer", target)}
-            >
-              {label}
-            </a>
-          ))}
-          <a
-            className={NAV_LINK}
-            href={waitlistUrl}
-            {...EXTERNAL_LINK}
-            {...linkTracking("footer_signup", "footer", "signup")}
-          >
-            Get in touch
-          </a>
-        </Nav>
-      </div>
-    </footer>
   );
 }

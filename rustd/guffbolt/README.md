@@ -1,10 +1,10 @@
 # guffbolt
 
-<p align="center"><img src="assets/guffy.svg" alt="Guffy, the guffbolt mascot: a grinning lightning bolt with googly eyes, holding a wrench" width="240"></p>
+<p align="center"><img src="assets/guffy.webp" width="300" alt="Guffy, the folded paper bird, leads a small flock." /></p>
 
-<p align="center"><em>Meet Guffy. Guffy talks a lot of guff and fixes what it just broke.</em></p>
+<p align="center"><em>Meet Guffy, the agentsfleet paper bird.</em></p>
 
-`guffbolt` is an agent harness for Rust. It runs the loop an agent lives in: call the model, run the tools it asks for, repeat until it answers.
+`guffbolt` runs an agent loop in Rust. It calls the model, runs the tools it asks for, and repeats until the model answers.
 
 You supply the model, the conversation and the tools. `guffbolt` decides when each step runs, keeps the transcript, and tells you what happens as it happens. Its sibling crate `guffbolt-ai` connects real providers.
 

@@ -53,3 +53,48 @@ test("removed page URLs show not-found with working recovery links", async ({ pa
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect another AI agent to your fleet");
   }
 });
+
+test.describe("Static footer", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the creator, community and text guide are reachable from every public page without scripts", async ({ page }) => {
+    for (const route of ["/", "/agents", "/privacy", "/terms", "/unavailable-page"]) {
+      await page.goto(route);
+      const footer = page.getByRole("contentinfo");
+      await expect(footer.getByRole("link", { name: "Created by @indykish" })).toHaveAttribute("href", "https://github.com/indykish");
+      await expect(footer.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute("href", "https://github.com/agentsfleet/agentsfleet");
+      await expect(footer.getByRole("link", { name: "Join agentsfleet on Discord" })).toHaveAttribute("href", "https://discord.gg/H9hH2nqQjh");
+      await footer.getByRole("link", { name: "llms.txt", exact: true }).click();
+      await expect(page).toHaveURL(/\/llms\.txt$/);
+      await expect(page.locator("body")).toContainText("# agentsfleet");
+    }
+  });
+
+  test("a keyboard opens the secondary project links", async ({ page }) => {
+    await page.goto("/");
+    const footer = page.getByRole("contentinfo");
+    const resources = footer.getByText("Resources", { exact: true });
+    await expect(footer.getByRole("link", { name: "Self-hosting guide" })).toBeHidden();
+    await resources.press("Enter");
+    await expect(footer.getByRole("link", { name: "Self-hosting guide" })).toBeVisible();
+    await resources.press("Space");
+    await expect(footer.getByRole("link", { name: "Self-hosting guide" })).toBeHidden();
+  });
+
+  test("legal pages deliver one canonical and their full text before scripts run", async ({ page }) => {
+    for (const [route, title] of [["privacy", "Privacy Policy"], ["terms", "Terms of Service"]]) {
+      await page.goto("/" + route);
+      const main = page.getByRole("main");
+      await expect(main.getByRole("heading", { level: 1 })).toHaveText(title);
+      await expect(page).toHaveTitle(title + " | agentsfleet");
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://www.agentsfleet.net/" + route);
+      await expect(main.locator("p").nth(1)).toHaveCSS("font-size", "16px");
+      await expect(main.getByRole("listitem").first()).toHaveCSS("font-size", "16px");
+      await expect(main.getByRole("link", { name: /agentmail/ })).toBeVisible();
+      if (route === "terms") {
+        await expect(main).toContainText("a fleet is an AI agent with an ongoing job in your workspace");
+        await expect(main).toContainText("supported model with your own provider key");
+      }
+    }
+  });
+});

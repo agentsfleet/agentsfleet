@@ -8,6 +8,10 @@ import { JSDOM } from "jsdom";
 import { loadEnv } from "vite";
 import Home from "../src/pages/Home";
 import Fleets from "../src/pages/Fleets";
+import Privacy from "../src/pages/Privacy";
+import Terms from "../src/pages/Terms";
+import { GuideFooter } from "../src/components/SiteFooter";
+import { SiteLayout } from "../src/components/SiteLayout";
 import { buildLlmsText } from "../src/lib/llms-text";
 import { DEFAULT_WAITLIST_URL, DOCS_URL, MARKETING_SITE_URL } from "../src/lib/site-links";
 
@@ -19,7 +23,8 @@ const waitlistUrl = env.VITE_WAITLIST_URL?.trim() || DEFAULT_WAITLIST_URL;
 const homepage = new JSDOM(renderToStaticMarkup(createElement(Home, { waitlistUrl }))).window.document;
 const template = readFileSync(resolve(packageRoot, "agents/index.html"), "utf8");
 const article = renderToStaticMarkup(createElement(Fleets));
-const guide = new JSDOM(template.replace("<!--connection-guide-->", () => article)).window.document;
+const guide = new JSDOM(template.replace("<!--connection-guide-->", () => article)
+  .replace("<!--guide-footer-->", () => renderToStaticMarkup(createElement(GuideFooter)))).window.document;
 const productText = "# agentsfleet\n\n" + buildLlmsText(homepage, root).replace(/^# /, "> ") +
   `- [Answer mentions in Slack](${DOCS_URL}/fleets/slack)\n` +
   `- [Plain-text documentation index](${DOCS_URL}/llms.txt)\n`;
@@ -28,5 +33,25 @@ const guideText = buildLlmsText(guide, root);
 mkdirSync(publicRoot, { recursive: true });
 await Bun.write(resolve(publicRoot, "openapi.json"), Bun.file(resolve(packageRoot, "../../../public/openapi.json")));
 await Bun.write(resolve(publicRoot, "llms.txt"), productText +
-  `- [Full plain-text guide](${root}llms-full.txt)\n`);
+  `- [llms-full.txt](${root}llms-full.txt)\n`);
 await Bun.write(resolve(publicRoot, "llms-full.txt"), productText + "\n" + guideText);
+
+const appTemplate = readFileSync(resolve(packageRoot, "app.html"), "utf8");
+for (const [slug, Page] of [["privacy", Privacy], ["terms", Terms]]) {
+  const dom = new JSDOM(appTemplate);
+  const doc = dom.window.document;
+  doc.querySelector("noscript").remove();
+  doc.getElementById("root").innerHTML = renderToStaticMarkup(
+    createElement(SiteLayout, { waitlistUrl }, createElement(Page)),
+  );
+  const title = doc.querySelector("main h1").textContent;
+  doc.title = `${title} | agentsfleet`;
+  doc.querySelector('meta[name="description"]').content = `Read the ${title} for agentsfleet.`;
+  const canonical = doc.createElement("link");
+  canonical.rel = "canonical";
+  canonical.href = new URL(slug, root).href;
+  doc.head.appendChild(canonical);
+  const directory = resolve(packageRoot, slug);
+  mkdirSync(directory, { recursive: true });
+  await Bun.write(resolve(directory, "index.html"), dom.serialize());
+}

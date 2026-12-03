@@ -10,13 +10,14 @@ const sdk = vi.mocked(posthog, true);
 const NAVIGATION = "navigation_clicked";
 const SIGNUP = "signup_started";
 const FOOTER_LINKS = [
-  { name: "Documentation", source: "footer_docs", target: "docs" },
+  { name: "Docs", source: "footer_docs", target: "docs" },
   { name: "Self-hosting guide", source: "footer_self_host", target: "self_host" },
   { name: "Source on GitHub", source: "footer_github", target: "github" },
+  { name: "Join agentsfleet on Discord", source: "footer_discord", target: "discord" },
   { name: "Contribute", source: "footer_contributing", target: "contributing" },
   { name: "Privacy", source: "footer_privacy", target: "privacy" },
   { name: "Terms", source: "footer_terms", target: "terms" },
-  { name: "Plain-text guide", source: "footer_llms", target: "llms" },
+  { name: "llms.txt", source: "footer_llms", target: "llms" },
 ] as const;
 function renderLanding() {
   render(<Home waitlistUrl={PUBLIC_ACCESS_URL} />);
@@ -54,7 +55,9 @@ describe("website click attribution", () => {
   });
   it.each(FOOTER_LINKS)("tracks $source from the footer", async ({ name, ...props }) => {
     renderLanding();
-    fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("link", { name }));
+    const footer = within(screen.getByRole("contentinfo"));
+    fireEvent.click(footer.getByText("Resources", { selector: "summary" }));
+    fireEvent.click(footer.getByRole("link", { name }));
     await expectEvent(NAVIGATION, { ...props, surface: "footer" });
   });
   it("tracks Get in touch from the homepage hero", async () => {

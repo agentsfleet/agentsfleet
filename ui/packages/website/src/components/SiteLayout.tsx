@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
-import { SiteFooter, SiteHeader } from "./SiteNavigation";
+import { SiteFooter } from "./SiteFooter";
+import { SiteHeader } from "./SiteNavigation";
 
 export function SiteLayout({
   waitlistUrl,

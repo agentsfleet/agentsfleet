@@ -57,11 +57,6 @@ body {
   padding-right: var(--app-shell-edge);
 }
 
-@media (max-width: 359px) {
-  .app-workspace-trigger { width: 2.75rem; height: 2.75rem; justify-content: center; padding-inline: 0; }
-  .app-workspace-label, .app-workspace-chevron { display: none; }
-}
-
 /* In @layer base so per-element text-colour utilities win on <a> elements
  * (e.g. a Button rendered asChild as a Link). Unlayered, this bare rule beats
  * Tailwind's layered utilities regardless of specificity — which made every
@@ -130,12 +125,9 @@ code, pre, kbd { font-family: var(--ff-mono); }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: auto;
+  /* A growing table or report keeps the same left edge as the other resource pages. */
+  scrollbar-gutter: stable;
   padding: var(--sp-2xl) var(--app-canvas-gutter);
-}
-.app-dashboard-canvas:has(> [data-resource-header="settings/billing"]) > div:not([data-resource-header]) {
-  /* The report can become scrollable after the Usage heading has painted. */
-  scrollbar-gutter: stable both-edges;
 }
 @media (min-width: 48rem) {
   .app-dashboard-canvas:has(> [data-resource-header]) > div:not([data-resource-header]) {

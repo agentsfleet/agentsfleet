@@ -1,7 +1,8 @@
 import { linkTracking } from "../analytics/link-tracking";
 import { CommonQuestions } from "../landing/CommonQuestions";
 import { Connections } from "../landing/Connections";
-import { LandingFooter, LandingHeader } from "../landing/Navigation";
+import { LandingHeader } from "../landing/Navigation";
+import { SiteFooter } from "../components/SiteFooter";
 import { Workflow } from "../landing/Workflow";
 
 type HomeProps = { waitlistUrl: string };
@@ -21,7 +22,7 @@ export default function Home({ waitlistUrl }: HomeProps) {
         <Connections />
         <CommonQuestions />
       </main>
-      <LandingFooter />
+      <SiteFooter />
     </>
   );
 }

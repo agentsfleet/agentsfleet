@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { cn, Nav, TooltipProvider } from "@agentsfleet/design-system";
 import type { TenantWorkspace } from "@/lib/api/workspaces";
 import { workspaceIdFromPath } from "@/lib/workspace-routes";
-import { SIDEBAR_COLUMN, useDesktopNavigationViewport, useShellSidebarCollapsed } from "./shell-sidebar-state";
+import { useDesktopNavigationViewport, useShellSidebar } from "./shell-sidebar-state";
 import { NavSection } from "./SidebarNavigationSections";
 import { PRIMARY_NAV, resolveActiveHref, resolveHref } from "./sidebar-navigation-data";
 
@@ -38,7 +38,7 @@ export function DesktopSidebarNavigation({
 
 }) {
   const pathname = usePathname();
-  const collapsed = useShellSidebarCollapsed();
+  const {collapsed, width} = useShellSidebar();
   const workspaceId =
     workspaceIdFromPath(pathname) ?? workspaces[0]?.id ?? null;
   useEffect(() => {
@@ -48,7 +48,7 @@ export function DesktopSidebarNavigation({
     <div
       className={cn(
         "h-full shrink-0 transition-all duration-snap ease-snap",
-        collapsed ? SIDEBAR_COLUMN.aside.collapsed : SIDEBAR_COLUMN.aside.expanded,
+        width,
       )}
     >
       <SidebarNavigation

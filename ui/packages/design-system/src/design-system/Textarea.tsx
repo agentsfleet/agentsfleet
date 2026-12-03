@@ -21,7 +21,7 @@ export function Textarea({ appearance = "default", className, ref, ...props }: T
         "placeholder:text-muted-foreground",
         appearance === "composer"
           ? "text-composer leading-composer border-0 bg-transparent shadow-none focus:outline-none focus:ring-0"
-          : "text-body-sm enabled:hover:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:border-border-strong",
+          : "text-body-sm max-summary:text-base enabled:hover:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:border-border-strong",
         "disabled:cursor-not-allowed disabled:opacity-50",
         "transition-colors duration-snap ease-snap",
         className,

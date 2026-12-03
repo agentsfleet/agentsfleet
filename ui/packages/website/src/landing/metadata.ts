@@ -1,4 +1,4 @@
-import { GITHUB_URL, MARKETING_SITE_URL } from "../lib/site-links";
+import { CREATOR_URL, GITHUB_URL, MARKETING_SITE_URL } from "../lib/site-links";
 import { faq } from "./faq";
 
 export const structuredData = {
@@ -7,6 +7,7 @@ export const structuredData = {
     {
       "@type": "WebSite",
       "@id": `${MARKETING_SITE_URL}/#website`,
+      creator: { "@type": "Person", name: "@indykish", url: CREATOR_URL },
       name: "agentsfleet",
       url: `${MARKETING_SITE_URL}/`,
     },

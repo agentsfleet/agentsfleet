@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-
+import { act, renderHook } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { ShellSidebarState, useDesktopNavigationViewport } from "./shell-sidebar-state";
+import { ShellSidebarState, shellSidebarState, useDesktopNavigationViewport, useShellSidebar } from "./shell-sidebar-state";
 
 describe("shell sidebar state", () => {
   it("notifies every active island with the same collapse snapshot", () => {
     const state = new ShellSidebarState();
-    const observed: boolean[] = [];
+    const observed: (boolean | null)[] = [];
     const unsubscribe = state.subscribe(() => observed.push(state.getSnapshot()));
 
-    expect(state.getServerSnapshot()).toBe(false);
-    expect(state.getSnapshot()).toBe(false);
+    expect(state.getServerSnapshot()).toBeNull();
+    expect(state.getSnapshot()).toBeNull();
     state.toggle();
     state.toggle();
     unsubscribe();
@@ -26,7 +26,6 @@ describe("shell sidebar state", () => {
     state.subscribe(listener);
 
     state.reset();
-    state.setCollapsed(false);
     expect(listener).not.toHaveBeenCalled();
 
     state.setCollapsed(true);
@@ -34,8 +33,25 @@ describe("shell sidebar state", () => {
     state.reset();
     state.reset();
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(state.getSnapshot()).toBe(false);
+    expect(state.getSnapshot()).toBeNull();
   });
+});
+
+it("defaults to a compact tablet rail and gives an explicit choice priority", () => {
+  const base = window.matchMedia("all");
+  const media = vi.spyOn(window, "matchMedia").mockImplementation(query => ({...base, matches: query === "(48rem <= width < 64rem)"}));
+  const {result, unmount} = renderHook(useShellSidebar);
+  try {
+    expect(result.current).toEqual({collapsed: true, width: "w-14 summary:w-18 lg:w-55"});
+    act(() => shellSidebarState.toggle());
+    expect(result.current).toEqual({collapsed: false, width: "w-14 summary:w-18 md:w-55"});
+    act(() => shellSidebarState.toggle());
+    expect(result.current).toEqual({collapsed: true, width: "w-14 summary:w-18"});
+  } finally {
+    unmount();
+    shellSidebarState.reset();
+    media.mockRestore();
+  }
 });
 
 it("waits for the client viewport before loading the desktop history", () => {

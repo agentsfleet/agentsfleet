@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import Fleets from "./src/pages/Fleets";
+import { GuideFooter, SiteFooter } from "./src/components/SiteFooter";
 import Home from "./src/pages/Home";
 import { structuredData } from "./src/landing/metadata";
 import { DEFAULT_WAITLIST_URL } from "./src/lib/site-links";
@@ -21,16 +22,16 @@ const SYSTEM_THEME = `<script>
   })();
 </script>`;
 
-// The homepage and API guide are readable before JavaScript runs. All other
-// extensionless page routes use the same app entry as the deployment rewrite.
+// These paths use their pre-rendered entry in both Vite and the deployment rewrite.
 const routeApplication: Connect.NextHandleFunction = (
   request,
   _response,
   next,
 ) => {
   const pathname = request.url?.split("?")[0];
-  if (pathname === "/agents" || pathname === "/agents/") {
-    request.url = "/agents/index.html";
+  const staticPage = pathname?.match(/^\/(agents|privacy|terms)\/?$/);
+  if (staticPage) {
+    request.url = `/${staticPage[1]}/index.html`;
   } else if (
     pathname &&
     /^\/(?!@)[^.?]+$/.test(pathname) &&
@@ -62,7 +63,11 @@ export default defineConfig(({ mode }) => {
         transformIndexHtml(html) {
           const themed = html.replace("<!--system-theme-->", () => SYSTEM_THEME);
           if (themed.includes("<!--connection-guide-->")) {
-            return themed.replace("<!--connection-guide-->", () => renderToString(createElement(Fleets)));
+            return themed.replace("<!--connection-guide-->", () => renderToString(createElement(Fleets)))
+              .replace("<!--guide-footer-->", () => renderToString(createElement(GuideFooter)));
+          }
+          if (themed.includes("<!--application-footer-->")) {
+            return themed.replace("<!--application-footer-->", () => renderToString(createElement(SiteFooter, { waitlistUrl: signup })));
           }
           if (!themed.includes("<!--landing-page-->")) return themed;
           const page = renderToString(createElement(Home, { waitlistUrl: signup }));
@@ -77,6 +82,8 @@ export default defineConfig(({ mode }) => {
         input: {
           index: resolve(import.meta.dirname, "index.html"),
           agents: resolve(import.meta.dirname, "agents/index.html"),
+          privacy: resolve(import.meta.dirname, "privacy/index.html"),
+          terms: resolve(import.meta.dirname, "terms/index.html"),
           app: resolve(import.meta.dirname, "app.html"),
         },
       },

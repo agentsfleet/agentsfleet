@@ -49,10 +49,14 @@
     .operations { list-style: none; padding: 0; margin: .95rem 0; }
     .operations li { padding-block: .55rem; }
     .operations code { display: block; color: #284e38; }
-    .foot { border-top: 1px solid #cbd9ca; }
-    .foot nav { display: flex; flex-wrap: wrap; gap: .5rem 1.6rem; align-items: center; padding-block: 1.2rem; }
-    .foot a { display: inline-flex; align-items: center; min-height: 2.75rem; font-size: .95rem; font-weight: 620; }
+    @media (max-width: 32rem) {
+      .wrap { width: calc(100% - min(2.5rem, 12.5vw)); overflow-wrap: anywhere; }
+      .mast .wrap { flex-wrap: wrap; gap: 0 1rem; }
+      .wordmark img { width: min(2.1rem, 11vw); height: auto; }
+      .back { max-width: fit-content; flex: 1 1 6.2rem; }
+    }
   </style>
+  <link rel="stylesheet" href="/src/components/site-footer.css">
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
@@ -63,12 +67,7 @@
     </div>
   </header>
   <main class="wrap" id="content" tabindex="-1"><!--connection-guide--></main>
-  <footer class="foot"><nav class="wrap" aria-label="Guide resources">
-    <a href="/llms-full.txt" type="text/plain">Plain-text connection guide</a>
-    <a href="/llms.txt" type="text/plain">Product guide</a>
-    <a href="https://docs.agentsfleet.net/api-reference/introduction">API documentation</a>
-    <a href="https://github.com/agentsfleet/agentsfleet">Source on GitHub</a>
-  </nav></footer>
+  <!--guide-footer-->
   <script type="module">
     import { initAnalytics } from "/src/analytics/posthog.ts";
     initAnalytics();

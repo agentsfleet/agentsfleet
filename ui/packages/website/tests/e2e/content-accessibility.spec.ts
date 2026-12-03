@@ -37,6 +37,26 @@ test("the waitlist link and illustrated handoff fit at 320px with doubled text",
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test("the guide header, text and code fit with doubled text at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/agents");
+  await page.evaluate(async () => { document.documentElement.style.fontSize = "200%"; await document.fonts.ready; });
+  await expect(page.getByRole("link", { name: "Back to use cases" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("phone navigation and footer controls retain full touch targets", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  const targets = page.locator(".masthead a, .site-footer a:visible, .site-footer summary");
+  for (const target of await targets.all()) {
+    const bounds = await target.boundingBox();
+    expect(bounds).toBeTruthy();
+    expect(Math.min(bounds!.width, bounds!.height)).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 for (const preference of ["no-preference", "reduce"] as const) {
   test(`illustrations respect ${preference} motion and leave the text still`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: preference });

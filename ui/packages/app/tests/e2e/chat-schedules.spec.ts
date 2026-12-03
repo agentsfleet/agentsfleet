@@ -153,3 +153,49 @@ test("empty and invalid wake-up edits retain the saved schedule and unsent chat"
   await editor.getByRole("button", {name: "Cancel", exact: true}).click();
   await expect(chat).toHaveValue("Keep this instruction while I correct the schedule");
 });
+
+test("tablet navigation preserves a draft and the full next wake-up at either rail width", async ({page, chatProbe, hasTouch}) => {
+  await page.setViewportSize({width: 1024, height: 900});
+  await page.clock.setFixedTime(new Date("2026-11-15T12:00:00Z"));
+  await page.goto(`${chatProbe}?visual=1&state=wake-up`);
+  const nav = page.getByRole("navigation", {name: "Primary"});
+  const composer = page.getByRole("form", {name: "Chat composer"});
+  const draft = composer.getByRole("textbox");
+  const rail = nav.getByRole("button", {name: /^(Expand|Collapse) navigation$/});
+  const wake = page.getByRole("group", {name: "Every 30 minutes"});
+  await expect(nav).toHaveCSS("width", "220px");
+  await page.setViewportSize({width: 768, height: 900});
+  await expect(nav).toHaveCSS("width", "72px");
+  expect((await draft.boundingBox())!.width).toBeGreaterThan(300);
+  await expect(page.getByRole("complementary", {name: "Summary"})).toBeInViewport();
+  const attach = composer.getByRole("button", {name: "Attach an image or preview file"});
+  await expect(attach).toHaveCSS("width", hasTouch ? "44px" : "36px");
+  await expect(attach).toHaveCSS("height", hasTouch ? "44px" : "36px");
+  await expect(attach.locator("svg")).toHaveCSS("width", "18px");
+  await draft.fill("Keep this draft when I open the navigation.");
+  await rail.press("Enter");
+  await expect(rail).toBeFocused();
+  for (const width of [768, 801]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(nav).toHaveCSS("width", "220px");
+    const time = wake.locator("time");
+    await expect(time).toHaveText(/\d:\d{2}/);
+    expect(await time.evaluate(node => {
+      const label = node.parentElement!.getBoundingClientRect();
+      return [...node.getClientRects()].every(line => line.left >= label.left - 1 && line.right <= label.right + 1);
+    })).toBe(true);
+    await expect(wake.getByRole("button", {name: "Edit wake-up"})).toBeInViewport();
+    await expect(wake.getByRole("button", {name: "Delete wake-up"})).toBeInViewport();
+    for (const control of [attach, composer.getByRole("combobox"), composer.getByRole("button", {name: "Send", exact: true})]) {
+      expect(await control.evaluate(node => {
+        const {x, y, width, height} = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      })).toBe(true);
+    }
+    await expect(draft).toHaveValue("Keep this draft when I open the navigation.");
+  }
+  await rail.press("Space");
+  await page.setViewportSize({width: 1024, height: 900});
+  await expect(nav).toHaveCSS("width", "72px");
+  await expect(rail).toHaveAttribute("aria-expanded", "false");
+});

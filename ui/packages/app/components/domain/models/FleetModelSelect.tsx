@@ -14,7 +14,7 @@ export function FleetModelSelect({label}: {label: string}) {
   const choice = useFleetModelChoice();
   if (!choice) return <ChatComposerModel>{label}</ChatComposerModel>;
   const models = choice.models.filter(model => model.eligibility.runtime);
-  return <div className="flex min-w-0 max-w-full flex-wrap items-center gap-sm">
+  return <div className="flex min-w-9 max-w-full grow basis-9 flex-wrap items-center gap-sm pointer-coarse:min-w-11">
     <Select value={choice.selected ?? ""} disabled={choice.changing} onValueChange={choice.select}
       onOpenChange={open => {if (open) choice.open?.();}}>
       <ChatComposerModel select aria-label={MODEL_LABEL} title={MODEL_HINT}><SelectValue placeholder={choice.label}>{choice.label}</SelectValue></ChatComposerModel>

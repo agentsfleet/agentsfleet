@@ -39,7 +39,7 @@ export function ChatComposerFrame({id, label, inputRef, disabled, children, tool
       <div className="flex min-h-chat-input flex-row items-stretch">
         {input}
       </div>
-      <div className="mt-md flex min-w-0 items-center gap-sm">
+      <div className="mt-md flex min-w-0 flex-wrap items-center gap-sm">
         {toolbar}
         <div className="ml-auto flex shrink-0 items-center gap-sm">{actions}</div>
       </div>
