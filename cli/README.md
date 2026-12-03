@@ -15,7 +15,7 @@ Sign in, manage workspaces, start a fleet with its first message, keep talking t
 
 ## Install
 
-**Package release pending.** The public npm package is not available yet. [Build the CLI from source](https://github.com/agentsfleet/agentsfleet#quick-start) while the release is prepared.
+**Package release pending.** The public npm package is not available yet. [Build the CLI from source](https://docs.agentsfleet.net/cli/install#steps) while the release is prepared.
 
 After the package is published, install it with:
 

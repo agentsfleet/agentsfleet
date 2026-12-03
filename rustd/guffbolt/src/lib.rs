@@ -111,12 +111,10 @@ pub use guffbolt_ai::{
     Call, Chunk, End, Image, ImageKind, Message, Model, Replay, Request, TextKind, ToolSpec, Usage,
 };
 
-/// The README's examples, compiled and run as doctests by the unit lane, so
-/// the crate's page cannot drift from its code. The page shows the `tools`
-/// feature too, so its examples compile with every feature on, as the lane
-/// builds them.
+/// The guide's examples run as doctests in the unit lane. The guide covers
+/// the `tools` feature, so the lane builds the examples with all features.
 #[cfg(all(doctest, feature = "tools"))]
-#[doc = include_str!("../README.md")]
+#[doc = include_str!("../GUIDE.md")]
 pub struct ReadmeDoctests;
 
 /// guffbolt-ai's README, compiled here because its chat runs on guffbolt,
