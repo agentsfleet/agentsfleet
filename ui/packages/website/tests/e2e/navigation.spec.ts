@@ -94,6 +94,10 @@ test.describe("Static footer", () => {
       if (route === "terms") {
         await expect(main).toContainText("a fleet is an AI agent with an ongoing job in your workspace");
         await expect(main).toContainText("supported model with your own provider key");
+      } else {
+        await expect(main).toContainText("agentsfleet saves your message and the fleet’s reply in the conversation");
+        await expect(main).toContainText("the runner can fetch a copy of the approved repository");
+        await expect(main).toContainText("The provider serving your fleet’s model receives the prompt");
       }
     }
   });

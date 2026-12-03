@@ -8,26 +8,33 @@ import { SUPPORT_EMAIL } from "../lib/contact";
  */
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy Policy" updated="May 5, 2026" testId="privacy-page">
+    <LegalPage title="Privacy Policy" updated="December 3, 2026" testId="privacy-page">
       <h2 className={LEGAL_HEADING}>1. Information we collect</h2>
-      <p>agentsfleet collects only the minimum information required to operate the service:</p>
+      <p>agentsfleet collects the information needed to run your account and fleets.</p>
       <List className="pl-6">
-        <ListItem><strong className="text-text font-medium">Account information</strong> — email address and authentication credentials managed by our identity provider (Clerk).</ListItem>
-        <ListItem><strong className="text-text font-medium">Workspace metadata</strong> — repository URLs, workspace configuration, run history, and transition logs.</ListItem>
-        <ListItem><strong className="text-text font-medium">Usage telemetry</strong> — event receipts, stage executions, API call counts, and error rates for credit-pool metering and reliability.</ListItem>
+        <ListItem><strong className="text-text font-medium">Account details.</strong> Our sign-in provider, Clerk, manages your email address and sign-in credentials.</ListItem>
+        <ListItem><strong className="text-text font-medium">Workspace settings.</strong> We store fleet settings, connected repositories and the access you grant.</ListItem>
+        <ListItem><strong className="text-text font-medium">Usage records.</strong> We record runs, model usage and errors to measure charges and keep the service reliable.</ListItem>
       </List>
 
-      <h2 className={LEGAL_HEADING}>2. Information we do not collect</h2>
+      <h2 className={LEGAL_HEADING}>2. What happens to chats, memory and code</h2>
+      <p>
+        In chat, a model output is the answer the AI model generates. agentsfleet saves your message and
+        the fleet’s reply in the conversation, where people with permission to read the fleet can see them.
+        Posting a comment or publishing a change to GitHub is a
+        separate action that requires repository access.
+      </p>
       <List className="pl-6">
-        <ListItem><strong className="text-text font-medium">LLM API keys</strong> — your keys are stored encrypted and never transmitted to agentsfleet servers in plaintext. We operate on a self-managed model.</ListItem>
-        <ListItem><strong className="text-text font-medium">Source code contents</strong> — agentsfleet fleets operate within your Git repositories via branch-based state. Code is never copied to agentsfleet infrastructure.</ListItem>
-        <ListItem><strong className="text-text font-medium">Model outputs</strong> — generated patches, plans, and validation results remain in your repository as artifacts.</ListItem>
+        <ListItem><strong className="text-text font-medium">Run history.</strong> A run can record which tools the fleet used, their inputs and results, and the paths of files it changed.</ListItem>
+        <ListItem><strong className="text-text font-medium">Memory.</strong> A fleet keeps its notes and pinned instructions for later runs. Another fleet in the workspace can read a note if it is shared and both fleets have the required permissions. People with permission to edit the fleet can remove its notes in the dashboard.</ListItem>
+        <ListItem><strong className="text-text font-medium">Source code.</strong> When you grant repository access, the runner can fetch a copy of the approved repository and check it out in the fleet’s sandbox. To resume work, agentsfleet can save an encrypted checkpoint containing workspace files and conversation history.</ListItem>
+        <ListItem><strong className="text-text font-medium">Provider keys.</strong> If you add a model provider key to your workspace, agentsfleet stores it encrypted and uses it to authenticate requests to that provider.</ListItem>
       </List>
 
       <h2 className={LEGAL_HEADING}>3. How we use your information</h2>
       <List className="pl-6">
         <ListItem>Authenticate and authorize access to your workspaces.</ListItem>
-        <ListItem>Meter hosted execution against your credit pool: a debit fires before each stage execution.</ListItem>
+        <ListItem>Measure usage and calculate charges for hosted work.</ListItem>
         <ListItem>Monitor service health and investigate operational issues.</ListItem>
         <ListItem>Send transactional notifications (run completions, failures, billing).</ListItem>
       </List>
@@ -41,6 +48,8 @@ export default function Privacy() {
       <h2 className={LEGAL_HEADING}>5. Third-party services</h2>
       <List className="pl-6">
         <ListItem><strong className="text-text font-medium">Clerk</strong> — identity and authentication.</ListItem>
+        <ListItem><strong className="text-text font-medium">Model providers.</strong> The provider serving your fleet’s model receives the prompt. It can include earlier messages, saved instructions and tool results from the job.</ListItem>
+        <ListItem><strong className="text-text font-medium">Connected apps.</strong> When the fleet uses an app you have authorized, that service receives the data sent for that action, such as the text of a comment.</ListItem>
         <ListItem>
           <strong className="text-text font-medium">PostHog</strong> — product analytics. Captures pageviews,
           anonymized interaction events (clicks, form submissions with values masked), and
