@@ -125,8 +125,8 @@ code, pre, kbd { font-family: var(--ff-mono); }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* A growing table or report keeps the same left edge as the other resource pages. */
-  scrollbar-gutter: stable;
+  /* Keep desktop reports steady as they grow. Phone cards use the full canvas. */
+  @media (width > 42.5rem) { scrollbar-gutter: stable; }
   padding: var(--sp-2xl) var(--app-canvas-gutter);
 }
 @media (min-width: 48rem) {
