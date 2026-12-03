@@ -171,7 +171,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .network-option input:checked{background:var(--accent)}
 .network-option input:checked::before{transform:translateX(16px);background:var(--accent-text)}
 .network-option input:disabled{cursor:not-allowed;opacity:.5}
-.composer-footer .model-control{position:relative;padding:0;flex:1 1 var(--s12);min-width:var(--s12);max-width:max-content}
+.composer-footer .model-control{position:relative;padding:0;flex:1 1 var(--s12);min-width:0;max-width:max-content}
 .model-control i{position:absolute;inset-inline-start:var(--s2);pointer-events:none}
 .model-control i:last-child{inset-inline-start:auto;inset-inline-end:var(--s2)}
 .composer-footer .fleet-model-choice{appearance:none;align-items:center;min-width:0;max-width:100%;min-height:36px;background:transparent;border:0;padding:0 var(--s6);font:inherit;color:inherit;cursor:pointer;text-overflow:ellipsis}
@@ -215,7 +215,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media(max-width:680px){.expanded .fleet-toggle,.fleet-history .fleet-row,.address-options button,.work-group .trace>summary{min-height:44px}}
 .composer-footer .icon-button,.composer-footer .send{flex:none}
 @media(max-width:680px){.composer{padding-inline:var(--s1)}.composer-footer .fleet-model-choice{padding-inline:var(--s5)}.model-control i{inset-inline-start:var(--s1)}.model-control i:last-child{inset-inline-start:auto;inset-inline-end:var(--s1)}}
-@media(max-width:680px),(pointer:coarse){.composer-footer .icon-button:is([data-action="attach"],[data-action="mention"]),.composer-footer .send{flex-shrink:0;width:44px;height:44px}}
+@media(max-width:680px),(pointer:coarse){.composer-footer .icon-button,.composer-footer .send{flex-shrink:0;width:44px;height:44px}.composer-footer .model-control{min-width:44px}}
+@media(max-width:359px){.composer:has(.stop-turn){margin-inline:calc(0px - var(--s2))}}
 @media(pointer:fine){.summary .summary-row{min-height:32px}}
 @media(pointer:coarse){.summary .summary-row{min-height:44px}}
 .empty-workspace .composer-caption>span:only-child{display:block}

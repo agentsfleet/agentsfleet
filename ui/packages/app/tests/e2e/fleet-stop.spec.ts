@@ -1,4 +1,4 @@
-import { expect, type Route } from "@playwright/test";
+import { expect, type Locator, type Route } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { STOP_TURNS } from "./fixtures/fleet-stop-data";
 import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
@@ -16,6 +16,26 @@ function row(turnId: string, saved: Saved) {
     request_json: JSON.stringify({message: "fixture"}), tool_calls: null, tokens: null, wall_ms: null, cost_nanos: null,
     failure_label: null, failure_detail: null, resumes_turn_id: null,
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...saved};
+}
+
+async function expectComposerRow(controls: Locator[], touch: boolean) {
+  let previousRight = 0;
+  for (const control of controls) {
+    const box = await control.evaluate(node => {
+      const form = node.closest("form, .composer");
+      const send = form?.querySelector('[aria-label="Send"], [aria-label="Send message"]');
+      if (!send) throw new Error("The composer is missing its Send button");
+      // A streamed reply can move the whole composer between browser reads.
+      const button = node.getBoundingClientRect();
+      const anchor = send.getBoundingClientRect();
+      return {left: button.left, right: button.right, size: Math.min(button.width, button.height),
+        offset: (button.top + button.height / 2) - (anchor.top + anchor.height / 2)};
+    });
+    expect(Math.abs(box.offset)).toBeLessThanOrEqual(1);
+    expect(box.left).toBeGreaterThan(previousRight);
+    if (touch) expect(box.size).toBeGreaterThanOrEqual(44);
+    previousRight = box.right;
+  }
 }
 
 test("composer shows Stop beside the other controls while a turn runs", async ({page, chatProbe, isMobile}, info) => {
@@ -51,22 +71,7 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
   const attach = composer.getByRole("button", {name: "Attach an image or preview file"});
   const mention = composer.getByRole("button", {name: "Address a workspace fleet"});
   const model = composer.getByRole("combobox", {name: "Fleet model"});
-  const center = (node: Element) => {
-    const box = node.getBoundingClientRect();
-    return box.top + box.height / 2;
-  };
-  const rowCenter = await send.evaluate(center);
-  let previousRight = 0;
-  for (const control of [attach, mention, model, stop]) {
-    expect(Math.abs(await control.evaluate(center) - rowCenter)).toBeLessThanOrEqual(1);
-    const {left, right} = await control.evaluate(node => {
-      const box = node.getBoundingClientRect();
-      return {left: box.left, right: box.right};
-    });
-    expect(left).toBeGreaterThan(previousRight);
-    previousRight = right;
-  }
-  expect(await send.evaluate(node => node.getBoundingClientRect().left)).toBeGreaterThan(previousRight);
+  await expectComposerRow([attach, mention, model, stop, send], isMobile);
   expect(await composer.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   if (isMobile) await page.screenshot({path: info.outputPath("running-app-320px.png"), scale: "css"});
 
@@ -90,12 +95,9 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
     await referenceSend.click();
     const referenceStop = reference.getByRole("button", {name: "Stop", exact: true});
     await expect(referenceStop).toBeVisible();
-    const referenceCenter = await referenceSend.evaluate(center);
     const referenceModel = reference.getByRole("combobox", {name: "Fleet model"});
-    for (const control of [reference.locator('[data-action="attach"]'), reference.locator('[data-action="mention"]'),
-      referenceModel, referenceStop]) {
-      expect(Math.abs(await control.evaluate(center) - referenceCenter)).toBeLessThanOrEqual(1);
-    }
+    await expectComposerRow([reference.locator('[data-action="attach"]'), reference.locator('[data-action="mention"]'),
+      referenceModel, referenceStop, referenceSend], true);
     const modelRight = await referenceModel.evaluate(node => node.getBoundingClientRect().right);
     expect(await referenceModel.locator("selectedcontent").evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(modelRight);
     expect(modelRight).toBeLessThan(await referenceStop.evaluate(node => node.getBoundingClientRect().left));
