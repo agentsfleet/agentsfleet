@@ -125,9 +125,12 @@ code, pre, kbd { font-family: var(--ff-mono); }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* Keep the content width steady when a classic scrollbar appears. */
-  scrollbar-gutter: stable;
+  /* Usage can start scrolling after the report arrives. Other phone cards fill the canvas. */
+  scrollbar-gutter: var(--resource-scrollbar-gutter, stable);
   padding: var(--sp-2xl) var(--app-canvas-gutter);
+}
+@media (width <= 42.5rem) {
+  .app-dashboard-canvas:not(:has(> [data-resource-header="settings/billing"])) { --resource-scrollbar-gutter: auto; }
 }
 @media (min-width: 48rem) {
   .app-dashboard-canvas:has(> [data-resource-header]) > div:not([data-resource-header]) {
