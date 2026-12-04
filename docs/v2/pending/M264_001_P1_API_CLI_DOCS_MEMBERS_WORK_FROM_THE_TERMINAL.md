@@ -34,7 +34,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 ## Overview
 
-**Goal (testable):** A browser session, a CLI credential and an API key for the same person reach exactly the same workspaces — their own account and every account they joined — and `agentsfleet members` lists, shows, invites, removes and accepts without the browser.
+**Goal (testable):** A browser session, a CLI credential and an API key for the same person reach exactly the same workspaces with the same scopes and role, differ only in a closed, documented list of proof-strength exceptions, and `agentsfleet members` lists, shows, invites, removes and accepts without the browser.
 
 **Problem:** A person who accepts an invite can work in the owner's workspaces in the browser and nowhere else.
 
@@ -112,7 +112,12 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 | `cli/test/acceptance/fixtures/command-matrix.ts` | EDIT | `COMMAND_GROUPS` gains `members`; `READ_ONLY_COMMANDS` gains `members list --json` (itemsKey `items`); `REQUIRES_POSITIONAL_ARG` gains `members show`, `members invite`, `members delete`, `members accept` |
 | `cli/test/acceptance/fixtures/prime-connected.ts` | EDIT | header comment names the membership precondition and the `members invite` / `members accept` commands that create it |
 | `cli/test/acceptance/fixtures/workspace-hydration.ts` | EDIT | the 226-228 comment ("acting there as a member is refused") |
-| `docs/AUTH.md` | EDIT | §Who opens a workspace states that a session, a CLI credential and an API key reach the same workspaces, and how a key whose creator is gone falls back to its own account |
+| `docs/AUTH.md` | EDIT | new section "One person, three credentials" (the rule, §5's four exceptions with reasons, the labels); §Who opens a workspace states that a session, a CLI credential and an API key reach the same workspaces, and how a key whose creator is gone falls back to its own account |
+| `rustd/crates/daemon/afd_api/tests/person_policy.rs` | EDIT | §5's matrix test |
+| `rustd/crates/e2e/af_e2e/tests/credential_class_sites.rs` | CREATE | §5's guard on new credential-class branches, read from source like `tests/layers.rs` |
+| `rustd/crates/e2e/af_e2e/Cargo.toml` | EDIT | a `[[test]]` named `credential_class_sites`, beside `layers` (`autotests = false`), so it runs in the unit lane |
+| `rustd/crates/protocol/af_observability/src/product/telemetry/fleet.rs` | EDIT | `FleetOrigin::Api` (`"api"`) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/fleet/native/create.rs` | EDIT | an API key's fleet is `Api` |
 | `docs/architecture/api_resources.md` | EDIT | §Authorization says the same in one sentence |
 | `VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | 0.98.0, synced against `origin/main` before the PR |
 | this spec | EDIT, then move to `docs/v2/done/` | lifecycle |
@@ -226,6 +231,26 @@ The connected-workspace fleets need the test account to be a member of the accou
 - **Dimension 4.3** — the docs state one rule → Test R5's grep (unit): `docs/AUTH.md` and `api_resources.md` each say a browser session, a CLI credential and an API key reach the same workspaces.
 - **Dimension 4.4** — a fresh API key reaches the joined workspace → manual, after deploy, on whichever environment is live: as the test account, `agentsfleet login`, `agentsfleet api-keys create`, then `AGENTSFLEET_API_KEY=<new key> agentsfleet fleet list --workspace <joined workspace id>` exits 0; the key is revoked and deleted afterwards. Evidence in the PR Session Notes.
 
+### §5 — One standard for every credential
+
+After §1, how a person signed in still matters in exactly two ways, and the standard closes the list. **Rule:** who the person is decides what they reach and may do — reach (§1), scopes and role are identical for a browser session, a CLI credential and an API key. How they signed in decides only (a) a closed list of proof-strength exceptions and (b) the label on a record. No other code branches on the credential class.
+
+The exceptions, each a `ClassPolicy` in `afd_http/src/auth/person.rs`:
+
+| Policy | Action | browser | CLI | API key | Why |
+|---|---|---|---|---|---|
+| `FreshSessionClass` (157) | mint a CLI credential | yes | no | no | a credential that mints another renews itself forever; a browser sign-in is the step a stolen credential cannot replay |
+| `DashboardClass` (127) | approve a device login | yes | no | no | a stolen key must not approve its own logins |
+| `HumanClass` (176) | revoke a CLI credential | yes | yes | no | a terminal ends its own access without a browser; a script's key must not manage a person's terminal access |
+| `SignedInClass` (197) | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
+
+The labels: fleet origin (`af_observability/src/product/telemetry/fleet.rs`, set in `native/create.rs:67-68`), a steering message's author (`message_steer/mod.rs:287-290`), and the reported credential class (`identity.rs:109-111`). An API key's fleet is labelled `Cli` today; it gains its own `Api` origin, so the funnel tells a script from a terminal. **Implementation default:** keep all four exceptions, because removing any one lets a stolen or script-held key renew or approve itself; this is the agent's recommendation and awaits the owner (Discovery).
+
+- **Dimension 5.1** — the matrix is pinned → Test `every_policy_admits_exactly_the_documented_classes` (unit, `afd_api/tests/person_policy.rs`): for each of the five policies (`AnyClass` plus the four above) and each credential class, `admits` equals the table above.
+- **Dimension 5.2** — no new branch on the credential class → Test `only_the_named_sites_branch_on_the_credential_class` (unit, `af_e2e/tests/credential_class_sites.rs`): every non-test `.rs` file under `rustd/crates` that names a `PersonCredential::` variant is one of `afd_auth/src/{authenticate,credential,minted,plane,principal}.rs`, `afd_http/src/auth/person.rs`, `afd_api_tenant/src/handler/fleet/native/create.rs`, `afd_api_tenant/src/handler/fleet/message_steer/mod.rs` or `afd_api_tenant/src/handler/tenant/identity.rs`; a new site fails with its path.
+- **Dimension 5.3** — an API key's fleet is labelled `api` → Test `an_api_key_fleet_is_labelled_api` (unit, `native/create.rs`): `origin(&PersonCredential::TenantApiKey)` → `FleetOrigin::Api`, `as_str` → `"api"`.
+- **Dimension 5.4** — the standard is written → Test R9's grep (unit): `docs/AUTH.md` has the section "One person, three credentials" with the rule, the four exceptions and the labels.
+
 ## Interfaces
 
 No route, path, schema or parameter changes. One OpenAPI description sentence changes (`GET /v1/tenants/me/workspaces`). The CLI gains one group:
@@ -279,6 +304,8 @@ N/A: no product or operator signal changes. A member's access is not a crossing;
 | R5 | The docs state one rule (§4) | `grep -nE "API key" docs/AUTH.md docs/architecture/api_resources.md \| grep -E "CLI credential"` | at least one line in each file | P1 | |
 | R6 | Owner decision recorded (Dimension 1.7) | `grep -n '^> Owner (Indy' docs/v2/*/M264_001_*.md` | one line | P0 | |
 | R7 | `reads_user_row` is gone | `git grep -n -w reads_user_row -- rustd` | no output | P0 | |
+| R8 | The credential matrix and the guard hold (§5) | `cd rustd && cargo nextest run --profile unit --all-features -p afd_api -p af_e2e -E 'test(/every_policy_admits_exactly/) \| test(/only_the_named_sites/)'` | 2 passed, 0 failed | P0 | |
+| R9 | The standard is written (§5) | `grep -n '^### One person, three credentials' docs/AUTH.md` | one line | P0 | |
 | S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 each | P0 | |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
 
@@ -322,7 +349,8 @@ N/A: no product or operator signal changes. A member's access is not a crossing;
 
 - **Consults** — Dec 04, 2026, on `eaf92d2e9`: the requester asked "which code does the check for operator vs member? how can we elevate a member who has accepted the workspace invite to have access to all", then "should we go with teams or members? list, (delete, or ?), invite, show, the standard terms look for the arguments and proceed". Agent choices, open to the owner: the group is `members` (the browser's page is `settings/members`; the app's text says "member" 93 times to "team" 24); removal is `delete`, the shared verb in `flags.ts:114`; `accept` is added because an invited person otherwise needs the browser or a hand-written API call.
 - **Model reviews** — Dec 04, 2026, EGM `egm-codebase-details` (1 blocker, 5 major, 9 minor) and `egm-implementation-readiness` (2 blockers, 10 major, 10 minor), both on the first draft. All accepted and applied: the local workspace list and `workspace use` (blocker, now §2 and the `accept` refresh); the OpenAPI description (blocker, now a regenerated description and R4 rewritten); M208_001's recorded decision (now cited and gated by Dimension 1.7); the security and operator reasoning; suite registration; version and docs files; the rubric's counts and workflow; §3's argument rules and the own-account scope of `members`.
-- **Open blockers** — none.
+- **Open blockers** — two questions put to the owner on Dec 04, 2026 timed out with no answer, so §5 carries the agent's recommendation until answered: (1) keep all four proof-strength exceptions in §5's table; (2) fold the written standard, the guard and the `Api` label into this spec rather than a separate M265.
+- **Owner request** — Dec 04, 2026: "Well i need a standard way across all api, cli, browser signin, what do we need to do" and "donot teardown now" — §5 answers the first; no environment is torn down by this work.
 - **Owner decision** — the first draft kept API keys single-account; the owner chose one rule for all three credentials and fresh keys for verification:
 
 > Owner (Indy, Dec 04, 2026 10:55 AM): "I want all three to be same. and ensure that we go by that. I understand the old dev accounts will have issue but i need you to use new API keys." — context: browser session, CLI credential and API key reach the same workspaces; reverses M208_001's out-of-scope line 270 for both claim-bound credentials.
