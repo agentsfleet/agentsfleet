@@ -142,6 +142,7 @@ describe("members invite", () => {
             created_at: "2026-12-04T00:00:00Z",
             link: `https://app.example.test/invites/${INVITE_ID}`,
             email_status: "sent",
+            email_sent_at: "2026-12-04T00:00:05Z",
           });
         },
       };
@@ -154,6 +155,7 @@ describe("members invite", () => {
         const json = await run(apiUrl, ["members", "invite", "cy@example.com", "--json"]);
         expect(json.code).toBe(0);
         expect(JSON.parse(json.out).link).toBe(`https://app.example.test/invites/${INVITE_ID}`);
+        expect(JSON.parse(json.out).email_sent_at).toBe("2026-12-04T00:00:05Z");
       });
     });
   });
@@ -304,6 +306,22 @@ describe("a malformed server answer", () => {
     const cases: [string[], MockRoutes][] = [
       [["members", "list"], { [MEMBERS]: () => jsonResponse(200, { items: [{ email: "x@example.com" }] }) }],
       [["members", "invite", "cy@example.com"], { "POST /v1/tenants/me/invites": () => jsonResponse(201, { id: INVITE_ID }) }],
+      [
+        ["members", "invite", "cy@example.com"],
+        {
+          "POST /v1/tenants/me/invites": () =>
+            jsonResponse(201, {
+              id: INVITE_ID,
+              email: "cy@example.com",
+              role: "member",
+              link: `https://app.example.test/invites/${INVITE_ID}`,
+              expires_at: "2026-12-11T00:00:00Z",
+              created_at: "2026-12-04T00:00:00Z",
+              email_status: "sent",
+              email_sent_at: "yesterday",
+            }),
+        },
+      ],
       [
         ["members", "accept", INVITE_ID],
         { [`POST /v1/users/me/invites/${INVITE_ID}/accept`]: () => jsonResponse(200, { workspace_ids: [JOINED_WS] }) },

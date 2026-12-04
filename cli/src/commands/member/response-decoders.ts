@@ -29,6 +29,8 @@ export interface CreatedInvite {
   readonly expires_at: string;
   readonly created_at: string;
   readonly email_status: string;
+  /** When the mail relay accepted the invite; `null` until it has. */
+  readonly email_sent_at: string | null;
 }
 
 export interface AcceptedInvite {
@@ -64,6 +66,7 @@ export const decodeMemberPage = (value: unknown): MemberPage | null => {
 export const decodeCreatedInvite = (value: unknown): CreatedInvite | null => {
   if (!isRecord(value)) return null;
   const { id, email, role, link, expires_at, created_at, email_status } = value;
+  const sentAt = value.email_sent_at ?? null;
   if (
     !isFilled(id) ||
     !isString(email) ||
@@ -71,11 +74,12 @@ export const decodeCreatedInvite = (value: unknown): CreatedInvite | null => {
     !isFilled(link) ||
     !isInstant(expires_at) ||
     !isInstant(created_at) ||
-    !isString(email_status)
+    !isString(email_status) ||
+    (sentAt !== null && !isInstant(sentAt))
   ) {
     return null;
   }
-  return { id, email, role, link, expires_at, created_at, email_status };
+  return { id, email, role, link, expires_at, created_at, email_status, email_sent_at: sentAt };
 };
 
 export const decodeAcceptedInvite = (value: unknown): AcceptedInvite | null => {
