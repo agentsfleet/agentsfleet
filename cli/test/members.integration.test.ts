@@ -222,7 +222,7 @@ describe("members accept", () => {
   });
 
   test("members_accept_takes_a_link_or_id_and_refreshes_the_local_list", async () => {
-    for (const invite of [`https://app-dev.agentsfleet.net/invites/${INVITE_ID}/`, INVITE_ID]) {
+    for (const invite of [`https://app-dev.agentsfleet.net/invites/${INVITE_ID}/`, `https://app.example.test/invites/${INVITE_ID}?from=mail#top`, INVITE_ID]) {
       await authed(() =>
         withMockApi(acceptRoutes(), async (apiUrl, calls) => {
           const accepted = await run(apiUrl, ["members", "accept", invite]);
@@ -249,7 +249,12 @@ describe("members accept", () => {
   test("members_accept_refuses_a_malformed_invite_without_a_request", async () => {
     await authed(() =>
       withMockApi(acceptRoutes(), async (apiUrl, calls) => {
-        for (const invite of ["not-an-id", `https://x.example/fleets/${INVITE_ID}`]) {
+        for (const invite of [
+          "not-an-id",
+          `https://x.example/fleets/${INVITE_ID}`,
+          "https://x.example/invites/not-a-uuid",
+          `https://x.example/invites/${INVITE_ID}/extra`,
+        ]) {
           const refused = await run(apiUrl, ["members", "accept", invite]);
           expect(refused.code).toBe(4);
         }

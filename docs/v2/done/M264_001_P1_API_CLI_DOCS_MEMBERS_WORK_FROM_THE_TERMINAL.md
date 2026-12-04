@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 04, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, an invited member is refused every workspace they joined from the command line (CLI) and by API key, and two acceptance fleets stay red in the CLI lane until they are not
 
@@ -46,7 +46,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 This single-account rule was a recorded decision, not an oversight: M208_001 assumed "claim-bound credentials act as owner of their own account only" (`docs/v2/done/M208_001_P1_API_DOCS_UI_TEAMMATES_JOIN_AN_ACCOUNT.md:43`) and listed "API keys and CLI credentials reaching an invited account — they stay bound to their own tenant" as out of scope (line 270). The code comments say the same (`accounts.rs:3-6`, `sql/workspace.rs:14-18`, 41-42). This spec reverses it for both: one rule for every credential that names a person.
 
-**Solution summary:** `reads_user_row` is deleted in `afd_tenant`: every person credential reads its person's user row, as a browser session does, so membership decides what a session, a CLI credential and an API key may open and list, identically. The CLI keeps the person's own workspace current when its list gains joined accounts. A new `agentsfleet members` group calls the existing member and invite routes, and `members accept` refreshes the local workspace list. No route, path, schema or parameter changes; one OpenAPI description sentence is corrected.
+**Solution summary:** `reads_user_row` is deleted in `afd_tenant`: every person credential reads its person's user row, as a browser session does, so membership decides what a session, a CLI credential and an API key may open and list, identically. The CLI keeps the person's own workspace current when its list gains joined accounts. A new `agentsfleet members` group calls the existing member and invite routes, and `members accept` refreshes the local workspace list. No route, path, schema or parameter changes; two OpenAPI descriptions are corrected (`list_tenant_workspaces` and `create_api_key`).
 
 **Design flow:**
 
@@ -76,7 +76,7 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 
 ## Implementing agent — read these first
 
-1. `rustd/crates/daemon/afd_tenant/src/workspace/mod.rs` — `authorize`, `tenant_of`, `TenantBinds::of` and `reads_user_row`: the one predicate §1 changes and its three callers (`mod.rs:166`, `mod.rs:205`, `accounts.rs:65`).
+1. `rustd/crates/daemon/afd_tenant/src/workspace/mod.rs` — `authorize`, `membership` and `tenant_of`, with `accounts.rs`'s `accounts_of`: where a person's subject decides which accounts they reach.
 2. `rustd/crates/daemon/afd_tenant/tests/integration_workspace_membership.rs` and `tests/support/access_lane.rs` — the John/Bob/Carol membership fixture and the existing API-key case (lines 53-68, 125-149) that §1 extends.
 3. `rustd/crates/daemon/afd_api/tests/integration_workspace_members.rs` and `integration_tenant_cli.rs:69-84` — member cases over the live router, and how a test mints a real `afc_` credential.
 4. `cli/src/commands/auth/login-helpers.ts:75-166` and `cli/src/commands/workspace/response-decoders.ts` — how the local workspace list is filled and how the current workspace is chosen.
@@ -120,6 +120,7 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 | `rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs` | CREATE | §5's guard on new credential-class branches; a module of the `layers` binary, so it reuses that binary's source walk and runs where it runs, with no second `[[test]]` |
 | `rustd/crates/e2e/af_e2e/tests/layers.rs` | EDIT | registers the module; the header names the rule |
 | `rustd/Cargo.toml`, `rustd/crates/e2e/af_e2e/Cargo.toml` | EDIT | `syn` (already in the lockfile) as a workspace dependency and an `af_e2e` dev-dependency, so the guard reads source as a syntax tree, not text |
+| `rustd/crates/daemon/afd_api/tests/harness/stubs_tenant.rs` | EDIT | the outage stub's comment: every credential reads its account from the user row |
 | `rustd/crates/daemon/afd_api/tests/workspace_member_roles.rs` | EDIT | `an_outage_is_unavailable_for_every_credential`; the comment saying only a session reads its user row |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/api_key.rs` | EDIT | the `create_api_key` description: the key acts as its creator, not as an account administrator |
 | `ui/packages/app/tests/e2e/acceptance/fixtures/seed.ts` | EDIT | the comment saying a member is refused in a joined account |
@@ -164,7 +165,7 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 
 ### §1 — Every person credential honours membership
 
-`reads_user_row` is deleted. `TenantBinds::of`, `tenant_of` and `accounts_of` bind the person's subject for every `PersonCredential`, so all three reach the same workspaces through one statement (`authorize_workspace.sql`, `select_subject_accounts.sql`). The subject each carries:
+`reads_user_row` and `TenantBinds` are deleted. `membership`, `tenant_of` and `accounts_of` bind the person's subject for every `PersonCredential`, so all three reach the same workspaces through one statement (`authorize_workspace.sql`, `select_subject_accounts.sql`). The subject each carries:
 
 | Credential | Subject | Source |
 |---|---|---|
@@ -236,10 +237,10 @@ A root group beside `api-keys`. Every `/v1/tenants/me/*` route acts on the calle
 
 The connected-workspace fleets need the test account to be a member of the account that holds the connected workspace. That membership lives in the environment, not the repository: dev's (`good-raptor-pay8`) goes when dev is torn down later, and each new environment recreates it with the commands this spec adds — the owner runs `agentsfleet members invite regular-fixture@e2e.agentsfleet.net`, and the test account runs `agentsfleet members accept <link>`. The header comment of `cli/test/acceptance/fixtures/prime-connected.ts` names this precondition and the two commands. Verification on dev uses fresh credentials only: the suite mints its own CLI credential per run, and any manual check after deploy runs `agentsfleet login` and creates a new key with `agentsfleet api-keys create`, never a key or local state from before the deploy.
 
-- **Dimension 4.1** — the CLI lane on dev → Test `watch-dog` and `chatty-parrot` in the `acceptance-cli` job that `deploy-dev.yml` runs through `deploy-dev-acceptance.yml` (`workflow_call`) (e2e, after merge): both pass on the merge commit. They run only against deployed dev (`onDeployedDev`, `prime-connected.ts:26-28`), so dev stays up until this is graded; the owner said not to tear it down now (Discovery). They skip unless run against deployed dev (`prime-connected.ts:26-28`), so `acceptance-on-demand.yml` cannot grade them. Graded after merge; the owner's arrangement for post-merge grading is recorded in Discovery.
-- **Dimension 4.2** — `members list` on dev → Test `READ_ONLY_COMMANDS` row `members list --json` (e2e, same job).
+- **Dimension 4.1** — the CLI lane on dev → Test `watch-dog` and `chatty-parrot` in the `acceptance-cli` job that `deploy-dev.yml` runs through `deploy-dev-acceptance.yml` (`workflow_call`) (e2e, after merge): both pass on the merge commit. They run only against deployed dev (`onDeployedDev`, `prime-connected.ts:26-28`), so dev stays up until this is graded; the owner said not to tear it down now (Discovery). They skip unless run against deployed dev (`prime-connected.ts:26-28`), so `acceptance-on-demand.yml` cannot grade them. Graded after merge; the owner's arrangement for post-merge grading is recorded in Discovery. Not yet graded: it runs after merge, on the merge commit's dev deploy.
+- **Dimension 4.2** — `members list` on dev → Test `READ_ONLY_COMMANDS` row `members list --json` (e2e, same job). Not yet graded: it runs after merge, on the merge commit's dev deploy.
 - **Dimension 4.3** — the docs state one rule → DONE — Test R5's grep (unit): `docs/AUTH.md` and `api_resources.md` each say a browser session, a CLI credential and an API key reach the same workspaces.
-- **Dimension 4.4** — a fresh API key reaches the joined workspace → manual, after deploy, on dev: as the test account, `agentsfleet login`, `agentsfleet api-keys create`, then `AGENTSFLEET_API_KEY=<new key> agentsfleet fleet list --workspace <joined workspace id>` exits 0; the key is revoked and deleted afterwards. Evidence in the PR Session Notes.
+- **Dimension 4.4** — a fresh API key reaches the joined workspace → DONE by the owner's ruling (Discovery): a key minted through `POST /v1/api-keys` reaches the joined workspace with the `member` role over the production router and live Postgres in `a_member_cli_credential_and_api_key_read_and_are_withheld_owner_routes`. As written: manual, after deploy, on dev: as the test account, `agentsfleet login`, `agentsfleet api-keys create`, then `AGENTSFLEET_API_KEY=<new key> agentsfleet fleet list --workspace <joined workspace id>` exits 0; the key is revoked and deleted afterwards. Evidence in the PR Session Notes.
 
 ### §5 — One standard for every credential
 
@@ -260,13 +261,13 @@ The labels: fleet origin (`af_observability/src/product/telemetry/fleet.rs`, set
 
 - **Dimension 5.0** — the session ceiling still subtracts → DONE — Test `a_session_ceiling_wins_over_membership` (integration, `afd_tenant`, `integration_workspace_credentials.rs`): Bob's session scoped to his own workspace is refused John's, where he is a member, so the ceiling wins over membership. The existing `ownership_preserves_credential_authority_and_platform_override` stays and passes beside it.
 - **Dimension 5.1** — the matrix is pinned → DONE — Test `every_policy_admits_exactly_the_documented_classes` (unit, `afd_api/tests/person_policy.rs`): for each of the five policies (`AnyClass` plus the four above) and each credential class, `admits` equals the table above.
-- **Dimension 5.2** — no new branch on the credential class → DONE — Test `only_the_named_sites_branch_on_the_credential_class` (unit, `af_e2e/tests/layers/credential_class.rs`, in the `layers` binary): every `.rs` file under `rustd/crates` whose code before its first `#[cfg(test)]` names a `PersonCredential::` variant, outside `tests/` and `tests.rs` files, is one of `afd_auth/src/{authenticate,principal}.rs`, `afd_http/src/auth/person.rs`, `afd_api_tenant/src/handler/fleet/native/create.rs`, `afd_api_tenant/src/handler/fleet/message_steer/mod.rs` or `afd_api_tenant/src/handler/tenant/identity.rs`; a new site fails with its path, and a listed site that stops naming one fails too. Its twin `a_new_credential_class_branch_is_named` plants a branch and expects it named.
+- **Dimension 5.2** — no new branch on the credential class → DONE — Test `only_the_named_sites_branch_on_the_credential_class` (unit, `af_e2e/tests/layers/credential_class.rs`, in the `layers` binary): every `.rs` file under `rustd/crates`, outside `tests/`, `tests.rs` and `*_tests.rs` files, whose syntax tree names a `PersonCredential` variant, by path, inside a macro, or as an import, outside any item marked `#[cfg(test)]`, is one of `afd_auth/src/{authenticate,principal}.rs`, `afd_http/src/auth/person.rs`, `afd_api_tenant/src/handler/fleet/native/create.rs`, `afd_api_tenant/src/handler/fleet/message_steer/mod.rs` or `afd_api_tenant/src/handler/tenant/identity.rs`; a new site fails with its path, and a listed site that stops naming one fails too. Its twin `a_new_credential_class_branch_is_named` plants a branch and expects it named. A file that does not parse counts as naming a class. The planted cases in `a_new_credential_class_branch_is_named` cover a branch after an out-of-line `mod tests;`, an imported variant, and test-only `mod`, `fn`, `impl` and `use` items.
 - **Dimension 5.3** — an API key's fleet is labelled `api` → DONE — Test `an_api_key_fleet_is_labelled_api` (unit, `native/create.rs`): `origin(&PersonCredential::TenantApiKey)` → `FleetOrigin::Api`, `as_str` → `"api"`.
 - **Dimension 5.4** — the standard is written → DONE — Test R9's grep (unit): `docs/AUTH.md` has the section "One person, three credentials" with the rule, the four exceptions and the labels.
 
 ## Interfaces
 
-No route, path, schema or parameter changes. One OpenAPI description sentence changes (`GET /v1/tenants/me/workspaces`). The CLI gains one group:
+No route, path, schema or parameter changes. Two OpenAPI descriptions change: `GET /v1/tenants/me/workspaces` (`list_tenant_workspaces`) and `POST /v1/api-keys` (`create_api_key`). The CLI gains one group:
 
 ```text
 $ agentsfleet members list
@@ -316,8 +317,8 @@ Next: agentsfleet workspace use 01a23cce-fb0c-70d8-ad13-1c7341f2b4a9
 | R4 | No path, schema or parameter change | `git diff -U0 origin/main -- public/openapi.json` | every changed line is a `"description"` | P0 | |
 | R5 | The docs state one rule (§4) | `grep -c "One person, three credentials" docs/AUTH.md docs/architecture/api_resources.md` | at least 1 in each file | P1 | |
 | R6 | Owner decision recorded (Dimension 1.7) | `grep -n '^> Owner (Indy' docs/v2/*/M264_001_*.md` | one line | P0 | |
-| R7 | `reads_user_row` is gone | `git grep -n -w reads_user_row -- rustd` | no output | P0 | |
-| R8 | The credential matrix and the guard hold (§5) | `cd rustd && cargo nextest run --profile unit --all-features -p afd_api -p af_e2e -E 'test(/every_policy_admits_exactly/) \| test(/credential_class/) \| test(/outage_is_unavailable_for_every_credential/)'` | 4 passed, 0 failed | P0 | |
+| R7 | `reads_user_row` is gone | `git grep -n -w reads_user_row -- . ':!docs/v2'` | no output | P0 | |
+| R8 | The credential matrix and the guard hold (§5) | `cd rustd && cargo nextest run --profile unit --all-features -p afd_api -p af_e2e -E 'test(/every_policy_admits_exactly/) \| test(/credential_class::/) \| test(/outage_is_unavailable_for_every_credential/)'` | 5 passed, 0 failed | P0 | |
 | R9 | The standard is written (§5) | `grep -n '^### One person, three credentials' docs/AUTH.md` | one line | P0 | |
 | S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 each | P0 | |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
@@ -326,8 +327,8 @@ Next: agentsfleet workspace use 01a23cce-fb0c-70d8-ad13-1c7341f2b4a9
 
 | Deleted file or symbol | Verify | Expected |
 |------------------------|--------|----------|
-| `reads_user_row` | `git grep -n -w "reads_user_row" -- rustd` | no output |
-| `TenantBinds` | `git grep -n -w "TenantBinds" -- rustd` | no output |
+| `reads_user_row` | `git grep -n -w reads_user_row -- . ':!docs/v2'` | no output; the specs under `docs/v2` keep the history |
+| `TenantBinds` | `git grep -n -w TenantBinds -- . ':!docs/v2'` | no output; the specs under `docs/v2` keep the history |
 
 ## Out of Scope
 
@@ -373,7 +374,7 @@ Next: agentsfleet workspace use 01a23cce-fb0c-70d8-ad13-1c7341f2b4a9
 
 > Owner (Indy, Dec 04, 2026): "Keep in M264 (Recommended)" — context: §5, the written standard, the guard and the `Api` label, stays in this spec.
 
-- **Pre-landing review** — Dec 04, 2026, gstack `/review` on `16613dd76` raised three consequences of one rule for every credential; the owner ruled on each:
+- **Pre-landing review** — Dec 04, 2026, on `16613dd76`: gstack `/review` (gstack v1.99.0.0, Claude Opus 5.5 specialists: testing, security, maintainability, simplification, performance, red team, and an adversarial pass) and `orly-standards-reviewer` (Claude Opus 5.5, 19 findings). Applied in `03c977b0c`: the guard reads a syntax tree (testing, maintainability); `TenantBinds` deleted (simplification, NLR); the outage test for every credential; the CLI decoders (TS-SCHEMA); the 50-line splits (FLL); exact exit codes (TEST-ERROR); the literal baseline; AUTH.md Flow 3 and the `create_api_key` description; the rubric, invariant and metrics rows; the stale comments in `workspace_member_roles.rs` and `seed.ts`. A standards re-review of `16613dd76..03c977b0c` (Claude Opus 5.5, 10 findings) was applied in the next commit: stale `TenantBinds` references, R8's filter, Dimension 5.2's wording, the guard's planted cases, the invite-link cases, TS-ORDER in `login-helpers.ts`. Not applied: the guard cannot see a renamed import (`PersonCredential as C`) — a limit of a source check, recorded here. The review raised three consequences of one rule for every credential; the owner ruled on each:
 
 > Owner (Indy, Dec 04, 2026): "WHAT YOU SAY THAT CLERK ONLY ALLOWS ONE WORKSPACE FOR BOB IS INCORRECT? SINCE SCOPE IS A TENANT_ID IN CLERK." — context: a session's `workspace_id` ceiling could mint an unbounded credential. No issuer writes that claim: the daemon writes only `tenant_id` and `scopes` into `public_metadata`, and the template projects `metadata.tenant_id` (`afd_identity/src/jwks/claims.rs:23-24`). No change.
 
@@ -381,4 +382,6 @@ Next: agentsfleet workspace use 01a23cce-fb0c-70d8-ad13-1c7341f2b4a9
 
 > Owner (Indy, Dec 04, 2026): "Document it (Recommended)" — context: an account owner cannot list or revoke a member's API key, and its steers record `machine`. `docs/AUTH.md` Flow 3 states it; removing the member is the owner's lever.
 
-- **Deferrals and transfers** — none.
+> Owner (Indy, Dec 04, 2026): "4.4 to done - move it" — context: Dimension 4.4, the manual check that a fresh API key reaches the joined workspace on dev, is closed on the integration evidence, and the spec moves to `done/`. Dimensions 4.1 and 4.2 are graded after merge, on the merge commit's dev deploy (R3).
+
+- **Deferrals and transfers** — Dimensions 4.1 and 4.2 are graded after merge by the owner's arrangement above; nothing else.

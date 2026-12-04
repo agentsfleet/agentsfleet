@@ -463,7 +463,7 @@ most one row, so the plan is three index lookups at any table size.
 
 **Every credential binds the person.** A browser session, a CLI credential and
 an API key each bind their person's subject, so all three reach the same
-workspaces with the same role (`TenantBinds::of`,
+workspaces with the same role (`Workspaces::membership` and `tenant_of`,
 `rustd/crates/daemon/afd_tenant/src/workspace/mod.rs`). An API key's person is
 its creator. A key whose creator's user row is gone has no memberships to
 read, so it falls back to the account in its claim and reaches only that one

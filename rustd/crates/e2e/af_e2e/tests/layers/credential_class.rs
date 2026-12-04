@@ -183,3 +183,20 @@ fn a_new_credential_class_branch_is_named() {
         ]
     );
 }
+
+#[test]
+fn test_only_items_are_skipped_and_unreadable_source_is_named() {
+    let test_fn =
+        "#[cfg(test)]\nfn t(c: &X) -> bool { matches!(c, PersonCredential::CliCredential) }";
+    let test_impl = "#[cfg(test)]\nimpl X { const C: Y = PersonCredential::CliCredential; }";
+    let test_use = "#[cfg(test)]\nuse afd_auth::principal::PersonCredential::CliCredential;";
+    let branch = "fn f(c: &X) { match c { PersonCredential::TenantApiKey => {} _ => {} } }";
+    let files = [
+        ("crates/daemon/afd_x/src/test_fn.rs", test_fn),
+        ("crates/daemon/afd_x/src/test_impl.rs", test_impl),
+        ("crates/daemon/afd_x/src/test_use.rs", test_use),
+        ("crates/daemon/afd_x/src/access_tests.rs", branch),
+        ("crates/daemon/afd_x/src/broken.rs", "fn f( {"),
+    ];
+    assert_eq!(class_sites(files), ["crates/daemon/afd_x/src/broken.rs"]);
+}

@@ -210,7 +210,8 @@ impl WorkspaceOwnership for OneWorkspace {
 
     /// The principal's own tenant, or, while [`OneWorkspace::refuse`] is in
     /// force, what the production resolver answers over its dead pool: the
-    /// outage for a session, whose account is read from its user row.
+    /// outage, for every person credential reads its account from the user
+    /// row.
     async fn tenant_of(
         &self,
         principal: &afd_auth::principal::Principal,

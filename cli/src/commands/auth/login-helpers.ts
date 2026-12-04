@@ -30,23 +30,10 @@ import { emptyWorkspaces } from "../../lib/state.ts";
 
 const SIGN_IN_AGAIN = "sign in again" as const;
 
-const invalidWorkspacePage = (detail: string): UnexpectedError =>
-  new UnexpectedError({ detail, suggestion: SIGN_IN_AGAIN });
 // The login_method analytics dimension: the device flow is the one method.
 const LOGIN_METHOD_BROWSER = "browser" as const;
 
 type HydrationError = NetworkError | ServerError | UnexpectedError;
-
-// One stderr line, so the command that refreshed still exits 0: the refresh
-// is best-effort, and `retry` names the command that repeats it.
-const warnHydrationFailure = (
-  err: HydrationError,
-  retry: string,
-): Effect.Effect<void, never, Output> =>
-  Effect.gen(function* () {
-    const output = yield* Output;
-    yield* output.warn(`workspace list refresh failed (${reasonOf(err)}) — ${retry} to retry`);
-  });
 
 interface WorkspaceList {
   readonly items: WorkspaceItem[];
@@ -59,12 +46,6 @@ type FetchOutcome =
   | { readonly ok: false; readonly err: HydrationError };
 type SaveOutcome =
   { readonly ok: true } | { readonly ok: false; readonly err: HydrationError };
-
-const workspacePagePath = (startingAfter?: string): string => {
-  const query = new URLSearchParams({ limit: "100" });
-  if (startingAfter) query.set("starting_after", startingAfter);
-  return `${TENANT_WORKSPACES_PATH}?${query.toString()}`;
-};
 
 /**
  * The workspace a fresh list makes current.
@@ -89,58 +70,6 @@ export const chooseCurrentWorkspace = (
   const ownFirst = items.find((item) => own.has(item.workspace_id));
   return kept?.workspace_id ?? ownFirst?.workspace_id ?? items[0]?.workspace_id ?? null;
 };
-
-/**
- * Every page of the caller's workspace list, with the ones in their own
- * account marked, so the chooser can prefer them.
- */
-const fetchWorkspaceList = (
-  token: Redacted.Redacted<string>,
-): Effect.Effect<WorkspaceList, HydrationError, HttpClient> =>
-  Effect.gen(function* () {
-    const http = yield* HttpClient;
-    const items: WorkspaceItem[] = [];
-    const own = new Set<string>();
-    const seenCursors = new Set<string>();
-    let tenantId: string | null = null;
-    let startingAfter: string | undefined;
-
-    while (true) {
-      const rawPage = yield* http.request<unknown>({
-        path: workspacePagePath(startingAfter),
-        token,
-      });
-      const page = decodeWorkspacePage(rawPage);
-      if (page === null) {
-        return yield* Effect.fail(invalidWorkspacePage("workspace pagination response is invalid"));
-      }
-      const pageTenantId = page.tenant_id;
-      if (tenantId !== null && tenantId !== pageTenantId) {
-        return yield* Effect.fail(
-          invalidWorkspacePage("workspace pagination changed the resolved tenant identifier"),
-        );
-      }
-      tenantId = pageTenantId;
-      for (const item of page.items) {
-        if (item.account_tenant_id === pageTenantId) own.add(item.id);
-      }
-      items.push(
-        ...page.items.map((item) => ({
-          workspace_id: item.id,
-          name: item.name,
-          created_at: item.created_at,
-        })),
-      );
-
-      if (page.next_cursor === null) break;
-      if (seenCursors.has(page.next_cursor)) {
-        return yield* Effect.fail(invalidWorkspacePage("workspace pagination returned an invalid cursor"));
-      }
-      seenCursors.add(page.next_cursor);
-      startingAfter = page.next_cursor;
-    }
-    return { items, own, tenant_id: tenantId };
-  });
 
 /**
  * Refreshes the local workspace list from the server and picks the current
@@ -219,4 +148,76 @@ export const captureLoginCompleted = (
     yield* analytics.capture(EVT_LOGIN_COMPLETED, {
       login_method: LOGIN_METHOD_BROWSER,
     });
+  });
+
+const invalidWorkspacePage = (detail: string): UnexpectedError =>
+  new UnexpectedError({ detail, suggestion: SIGN_IN_AGAIN });
+
+// One stderr line, so the command that refreshed still exits 0: the refresh
+// is best-effort, and `retry` names the command that repeats it.
+const warnHydrationFailure = (
+  err: HydrationError,
+  retry: string,
+): Effect.Effect<void, never, Output> =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    yield* output.warn(`workspace list refresh failed (${reasonOf(err)}) — ${retry} to retry`);
+  });
+
+const workspacePagePath = (startingAfter?: string): string => {
+  const query = new URLSearchParams({ limit: "100" });
+  if (startingAfter) query.set("starting_after", startingAfter);
+  return `${TENANT_WORKSPACES_PATH}?${query.toString()}`;
+};
+
+/**
+ * Every page of the caller's workspace list, with the ones in their own
+ * account marked, so the chooser can prefer them.
+ */
+const fetchWorkspaceList = (
+  token: Redacted.Redacted<string>,
+): Effect.Effect<WorkspaceList, HydrationError, HttpClient> =>
+  Effect.gen(function* () {
+    const http = yield* HttpClient;
+    const items: WorkspaceItem[] = [];
+    const own = new Set<string>();
+    const seenCursors = new Set<string>();
+    let tenantId: string | null = null;
+    let startingAfter: string | undefined;
+
+    while (true) {
+      const rawPage = yield* http.request<unknown>({
+        path: workspacePagePath(startingAfter),
+        token,
+      });
+      const page = decodeWorkspacePage(rawPage);
+      if (page === null) {
+        return yield* Effect.fail(invalidWorkspacePage("workspace pagination response is invalid"));
+      }
+      const pageTenantId = page.tenant_id;
+      if (tenantId !== null && tenantId !== pageTenantId) {
+        return yield* Effect.fail(
+          invalidWorkspacePage("workspace pagination changed the resolved tenant identifier"),
+        );
+      }
+      tenantId = pageTenantId;
+      for (const item of page.items) {
+        if (item.account_tenant_id === pageTenantId) own.add(item.id);
+      }
+      items.push(
+        ...page.items.map((item) => ({
+          workspace_id: item.id,
+          name: item.name,
+          created_at: item.created_at,
+        })),
+      );
+
+      if (page.next_cursor === null) break;
+      if (seenCursors.has(page.next_cursor)) {
+        return yield* Effect.fail(invalidWorkspacePage("workspace pagination returned an invalid cursor"));
+      }
+      seenCursors.add(page.next_cursor);
+      startingAfter = page.next_cursor;
+    }
+    return { items, own, tenant_id: tenantId };
   });
