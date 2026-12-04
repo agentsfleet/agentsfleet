@@ -461,6 +461,14 @@ The statement admits a membership row, or the
 caller's own account from their user row or token claim. Each probe returns at
 most one row, so the plan is three index lookups at any table size.
 
+**Every credential binds the person.** A browser session, a CLI credential and
+an API key each bind their person's subject, so all three reach the same
+workspaces with the same role (`TenantBinds::of`,
+`rustd/crates/daemon/afd_tenant/src/workspace/mod.rs`). An API key's person is
+its creator. A key whose creator's user row is gone has no memberships to
+read, so it falls back to the account in its claim and reaches only that one
+(`an_api_key_whose_creator_is_gone_reaches_only_its_own_account`).
+
 **An outage is a 503.** When the check cannot reach Postgres, the answer is
 `503`. A `403` would tell a person their workspace had vanished during a blip
 (`test_access_check_outage_is_not_denial`).
@@ -473,6 +481,46 @@ row close the stream without that frame, and reconnecting re-authorises at
 open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into
 the same `access_revoked` frame, so a member removed while a tab slept stops
 too.
+
+### One person, three credentials
+
+**The rule.** Who the person is decides what they reach and what they may do.
+Reach, scopes and role are the same for a browser session, a CLI credential
+(`afc_`) and an API key (`agt_t`). How the person signed in decides three
+things only:
+
+1. **A narrowing the credential carries.** A session scoped to one workspace
+   (`workspace_scope`) is refused every other workspace, even one its person
+   is a member of (`a_session_ceiling_wins_over_membership`).
+2. **A closed list of proof-strength exceptions**, each a `ClassPolicy` in
+   `rustd/crates/daemon/afd_http/src/auth/person.rs`.
+3. **The label on a record**, so a reader can tell which credential acted.
+
+| Policy | Guards | Session | CLI credential | API key | Why |
+|---|---|---|---|---|---|
+| `AnyClass` | every person route the four below do not guard | yes | yes | yes | the rule itself |
+| `FreshSessionClass` | mint a CLI credential | yes | no | no | a credential that mints another renews itself forever; a browser sign-in is the step a stolen credential cannot replay |
+| `DashboardClass` | approve a device login | yes | no | no | a stolen key must not approve its own logins |
+| `HumanClass` | revoke a CLI credential | yes | yes | no | a terminal ends its own access without a browser; a script's key must not manage a person's terminal access |
+| `SignedInClass` | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
+
+`every_policy_admits_exactly_the_documented_classes`
+(`rustd/crates/daemon/afd_api/tests/person_policy.rs`) pins this table.
+
+**The labels.** A fleet's origin is `dashboard` for a session, `cli` for a CLI
+credential and `api` for an API key
+(`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/native/create.rs`). A
+steering message records its author's credential
+(`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/mod.rs`),
+and `GET /v1/users/me` reports the caller's
+(`rustd/crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs`).
+
+**Nothing else branches on the class.** Outside the credential's own
+definition and resolution (`afd_auth`), the policies and the three label
+sites, no source names a `PersonCredential` variant.
+`only_the_named_sites_branch_on_the_credential_class`
+(`rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs`) fails with the
+path of any new site.
 
 ### Invites
 

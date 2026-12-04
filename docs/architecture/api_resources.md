@@ -36,6 +36,7 @@ Keeping both on one page shows which side may do what.
 ### Authorization
 
 Person routes authorize through workspace membership.
+A browser session, a CLI credential and an API key reach the same workspaces with the same role; an API key acts as the person who created it (`docs/AUTH.md` §One person, three credentials).
 Fleet reads need `fleet:read`, writes need `fleet:write`, and deleting a fleet needs `fleet:admin`.
 Schedules take `schedule:read` and `schedule:write`; grants take `grant:read` and `grant:write`.
 

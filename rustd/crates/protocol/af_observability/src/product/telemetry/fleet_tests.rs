@@ -127,7 +127,7 @@ fn should_spell_every_change_and_origin_as_published() {
     .map(AccessChange::as_str);
     assert_eq!(changes, ["requested", "approved", "denied", "revoked"]);
     assert_eq!(
-        [FleetOrigin::Cli, FleetOrigin::Dashboard].map(FleetOrigin::as_str),
-        ["cli", "dashboard"]
+        [FleetOrigin::Cli, FleetOrigin::Api, FleetOrigin::Dashboard].map(FleetOrigin::as_str),
+        ["cli", "api", "dashboard"]
     );
 }

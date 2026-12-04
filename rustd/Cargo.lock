@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "af_cgroup"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "backon",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "af_chunk_store"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "af_config"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "garde",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "af_context"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "af_core"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_validate",
  "aws-lc-rs",
@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "af_crypto"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "aws-lc-rs",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "af_e2e"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "aes-gcm",
  "af_context",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "af_egress"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "af_fleet_runtime"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "af_guest_wire"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "base64 0.23.1",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "af_observability"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "af_otlp"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "af_providers"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "af_secrets"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "af_stream"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "af_validate"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "garde",
  "serde",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "af_webhook"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "af_wire"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_validate",
  "const_format",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "afd_admin"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_ingress"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_operator"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_runner"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_tenant"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_wire"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_validate",
  "af_wire",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "afd_approval"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "afd_auth"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "afd_billing"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "afd_bus"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "afd_connector"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "afd_credential"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "afd_cron"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "afd_db"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_fleet_runtime",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_chunk_store",
  "af_context",
@@ -933,7 +933,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_lifecycle"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_ops"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "afd_gate"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "afd_gateway"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "afd_http"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "afd_identity"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "afd_ingress"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "afd_mail"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1158,7 +1158,7 @@ dependencies = [
 
 [[package]]
 name = "afd_memory"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1178,7 +1178,7 @@ dependencies = [
 
 [[package]]
 name = "afd_outbound"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "afd_runner"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1233,7 +1233,7 @@ dependencies = [
 
 [[package]]
 name = "afd_sse"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "afd_state"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -1265,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "afd_tenant"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "afd_turns"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1318,7 +1318,7 @@ dependencies = [
 
 [[package]]
 name = "afd_vault"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "afg_agent"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "afg_entry"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1390,7 +1390,7 @@ dependencies = [
 
 [[package]]
 name = "afr_agent"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "afr_cgroup"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1474,7 +1474,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine_firecracker"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1504,7 +1504,7 @@ dependencies = [
 
 [[package]]
 name = "afr_firewall"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "afr_engine",
@@ -1521,7 +1521,7 @@ dependencies = [
 
 [[package]]
 name = "afr_guest_client"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "afr_image"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "afr_memory"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "afr_supervisor"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1648,7 +1648,7 @@ dependencies = [
 
 [[package]]
 name = "afr_telemetry"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1670,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "afr_tools"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_core",
  "af_egress",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleet_runner"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleetd"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "af_config",
  "af_core",
@@ -5034,7 +5034,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "axum",
  "bytes",
@@ -5066,7 +5066,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt-ai"
-version = "0.97.0"
+version = "0.98.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
