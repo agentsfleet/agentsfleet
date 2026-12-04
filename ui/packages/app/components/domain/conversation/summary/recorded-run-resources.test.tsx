@@ -26,6 +26,7 @@ it("keeps a repository in Sources until Can access already names it", () => {
     <FleetListsProvider workspace="workspace" fleet="fleet" initial={{grants: [
       granted, {...granted, id: "0199a801-1000-7000-8000-0000000000ea", status: "pending",
         scope: {repositories: ["agentsfleet/docs"], access: "write"}},
+      {id: "0199a801-1000-7000-8000-0000000000eb", name: "sentry", kind: "secret", status: "approved"},
     ], schedules: [], triggers: []}}>
       <WorkSources sources={{repositories, access: "read"}} files={files} />
     </FleetListsProvider>;

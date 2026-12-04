@@ -33,23 +33,26 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(panel.getByText("five")).toHaveCount(0);
 
   const summary = page.getByRole("complementary", {name: "Summary"});
+  const backgroundTask = summary.getByRole("region", {name: "Background Tasks"})
+    .getByRole("button", {name: /Validate the Linkwarden repair/}).locator(".overflow-label");
   const repository = summary.getByText("agentsfleet/docs", {exact: true});
   const scope = summary.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
   await expect(scope).toBeVisible();
   await expect(summary.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
-    const [prose, icon, form, railHeading, sources, grant, source] = await Promise.all([
+    const [prose, icon, form, railHeading, sources, grant, source, task] = await Promise.all([
       reply.boundingBox(), group.locator("svg").first().boundingBox(), composer.boundingBox(),
       summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
-      summary.getByRole("region", {name: "Sources"}).boundingBox(), scope.boundingBox(), repository.boundingBox(),
+      summary.getByRole("region", {name: "Sources"}).boundingBox(), scope.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(),
     ]);
-    if (!prose || !icon || !form || !railHeading || !sources || !grant || !source) throw new Error("Missing fleet layout bounds.");
+    if (!prose || !icon || !form || !railHeading || !sources || !grant || !source || !task) throw new Error("Missing fleet layout bounds.");
     expect(Math.abs(prose.x - icon.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
     expect(icon.width).toBe(16);
     expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);
     await page.screenshot({path: info.outputPath(`fleet-geometry-${theme}.png`), scale: "css", animations: "disabled"});
   }
 });
