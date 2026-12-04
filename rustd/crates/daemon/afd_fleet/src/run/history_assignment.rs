@@ -159,10 +159,10 @@ async fn credential_call(
         return Ok(Vec::new());
     };
     let answer = message_of(&acquired.request_json);
-    request
-        .output
-        .to_mut()
-        .push_str(&format!("\n\nThe access request was {answer}."));
+    let output = request.output.to_mut();
+    output.push_str("\n\nThe access request was ");
+    output.push_str(&answer);
+    output.push('.');
     Ok(vec![request])
 }
 

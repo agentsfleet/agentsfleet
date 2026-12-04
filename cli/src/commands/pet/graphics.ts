@@ -10,6 +10,8 @@ const QUERY_ID = 31;
 const ATTRIBUTES = `${ESC}[?`;
 const QUERY = `${GRAPHICS}i=${QUERY_ID},s=1,v=1,a=q,t=d,f=24;AAAA${END}${ESC}[c`;
 const OK = `${GRAPHICS}i=${QUERY_ID};OK${END}`;
+// Some terminal emulators never reply to device attributes queries.
+const REPLY_TIMEOUT_MS = 250;
 
 export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts) {
   const env = style?.env ?? process.env;
@@ -20,13 +22,20 @@ export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts
   const decoder = new StringDecoder();
   let pending = "";
   let acknowledged = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resolve = (supportsGraphics: boolean) => {
+    clearTimeout(timer);
+    decision.resolve(supportsGraphics);
+  };
 
   return {
     query() {
+      timer = setTimeout(() => resolve(false), REPLY_TIMEOUT_MS);
       try {screen.write(QUERY);}
-      catch {decision.resolve(false);}
+      catch {resolve(false);}
       return decision.promise;
     },
+    close: () => resolve(false),
     keys(chunk: Buffer | string): string {
       let keys = "";
       for (const byte of typeof chunk === "string" ? chunk : decoder.write(chunk)) {
@@ -42,7 +51,7 @@ export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts
         if (pending.startsWith(ATTRIBUTES)) {
           // The attributes reply follows the graphics reply and ends the probe.
           if (byte === "c") {
-            decision.resolve(acknowledged);
+            resolve(acknowledged);
             pending = "";
             continue;
           }

@@ -1042,6 +1042,9 @@ slate walls, copper bands, and a blue paddle level with the lowest band.
 Other terminals, terminal multiplexers, and sessions with `NO_COLOR` use
 the text court.
 
+Orbit clears its alternate screen before the first frame. The court scales
+in whole cells and stays centered in the terminal. Quitting restores the shell.
+
 The court flashes at the point of a ceiling or paddle hit before showing
 the rebound. A missed ball turns coral and drops past the paddle before
 the life counter changes.

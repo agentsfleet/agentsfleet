@@ -8,7 +8,6 @@ import {stripVTControlCharacters} from "node:util";
 import {runCli} from "../src/cli.ts";
 import {playOrbit} from "../src/commands/pet/play.ts";
 import {SIGINT, SIGTERM} from "../src/constants/signals.ts";
-import {ORBIT_ROWS} from "../src/output/orbit.ts";
 import {ORBIT_PIXEL_HEIGHT, ORBIT_PIXEL_WIDTH} from "../src/output/orbit-pixels.ts";
 import {terminal} from "../src/output/palette.ts";
 
@@ -22,7 +21,7 @@ const GRAPHICS_OK = "\x1b_Gi=31;OK\x1b\\";
 
 function harness(args: readonly string[], {
   tty = false, interactive = false, term = "xterm-256color", columns = 80, noColor = "",
-  reply = DEVICE_ATTRIBUTES,
+  reply = DEVICE_ATTRIBUTES, resizeOnQuery = false,
 } = {}) {
   let stdout = "";
   let stderr = "";
@@ -33,7 +32,10 @@ function harness(args: readonly string[], {
   const input = Object.assign(new PassThrough(), {isTTY: interactive, isRaw: false, setRawMode: (mode: boolean) => raw.push(mode)});
   const screen = {isTTY: tty, columns, rows: 24, write: (text: string) => {
     stdout += text;
-    if (text.endsWith(DEVICE_QUERY)) input.write(reply);
+    if (text.endsWith(DEVICE_QUERY)) {
+      if (resizeOnQuery) screen.columns -= 2;
+      input.write(reply);
+    }
     return true;
   }};
   const code = runCli(args, {
@@ -66,7 +68,7 @@ test("pet help names the paddle game without making a request", async () => {
 });
 
 test("plays, scores, restarts and restores the terminal on Q", async () => {
-  const game = harness(["pet"], {tty: true, interactive: true});
+  const game = harness(["pet"], {tty: true, interactive: true, columns: 60});
   const finished = game.result();
   try {
     await appeared(game.read, "Space serve");
@@ -91,10 +93,28 @@ test("plays, scores, restarts and restores the terminal on Q", async () => {
   }
   const result = await finished;
   expect(result).toMatchObject({code: 0, requests: 0, stderr: ""});
-  expect(result.stdout).toEndWith(terminal.clearRows(ORBIT_ROWS));
+  expect(result.stdout).toEndWith(terminal.closeScreen);
   expect(result.stdout).toContain("\u001b[38;5;");
   expect(game.raw).toEqual([true, false]);
   expect(game.input.listenerCount("data")).toBe(0);
+});
+
+test("opens a larger centered court on a cleared screen", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, noColor: "1"});
+  try {
+    await appeared(game.read, "Space serve");
+    const frame = game.read();
+    expect(frame).toStartWith(terminal.openScreen + terminal.cursorAt(2, 7));
+    const rows = [...frame.matchAll(/\x1b\[(\d+);(\d+)H\x1b\[K([^\x1b]+)/gu)];
+    expect(rows).toHaveLength(21);
+    expect(rows.every((row, index) => Number(row[1]) === index + 2 && row[2] === "7")).toBe(true);
+    const board = rows.slice(1, -2).map(row => row[3]);
+    expect(board).toHaveLength(18);
+    expect(board.every(line => line?.length === 68)).toBe(true);
+  } finally {
+    game.input.write("q");
+    expect((await game.result()).stdout).toEndWith(terminal.closeScreen);
+  }
 });
 
 test("keeps the game readable in a terminal with color disabled", async () => {
@@ -116,6 +136,8 @@ test("draws and removes a pixel court after a graphics acknowledgement", async (
     const pixels = match?.[2];
     if (!id || !pixels) throw new Error("Pixel frame was not transmitted");
     expect(inflateSync(Buffer.from(pixels, "base64"))).toHaveLength(ORBIT_PIXEL_WIDTH * ORBIT_PIXEL_HEIGHT * 3);
+    expect(game.read()).toContain(terminal.cursorAt(4, 7) + "\x1b_Ga=T");
+    expect(game.read()).toContain(",c=68,r=17,");
     game.input.write(" ");
     await appeared(game.read, "Rally x1");
     expect(game.read().split(`a=T,i=${id},`).length).toBeGreaterThanOrEqual(3);
@@ -128,12 +150,29 @@ test("draws and removes a pixel court after a graphics acknowledgement", async (
 });
 
 test("quits while the device attributes reply is pending", async () => {
-  const game = harness(["pet"], {tty: true, interactive: true, reply: ""});
-  await appeared(game.read, DEVICE_QUERY);
-  game.input.write("q");
+  const game = harness(["pet"], {tty: true, interactive: true, reply: "q"});
   expect(await game.result()).toMatchObject({code: 0, requests: 0, stderr: ""});
-  expect(game.read()).not.toContain("Space serve");
+  expect(game.read()).not.toContain(terminal.openScreen);
   expect(game.raw).toEqual([true, false]);
+});
+
+test("uses the centered text court if the terminal never answers the graphics probe", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, reply: ""});
+  try {
+    await appeared(game.read, "Space serve");
+    expect(game.read()).toContain(terminal.openScreen + terminal.cursorAt(2, 7));
+    expect(game.read()).not.toContain("\x1b_Ga=T");
+  } finally {
+    game.input.write("q");
+    await game.result();
+  }
+});
+
+test("a resize during the graphics probe leaves the original screen in place", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, resizeOnQuery: true});
+  const result = await game.result();
+  expect(result.stdout).toContain("Terminal resized.");
+  expect(result.stdout).not.toContain(terminal.openScreen);
 });
 
 test("plays the text court when raw mode is refused", async () => {
@@ -176,7 +215,7 @@ test.each([SIGINT, SIGTERM, "keyboard"] as const)("restores the terminal after %
   const result = await game.result();
   expect(result.code).toBe(130);
   expect(result.requests).toBe(0);
-  expect(result.stdout).toEndWith(terminal.clearRows(ORBIT_ROWS));
+  expect(result.stdout).toEndWith(terminal.closeScreen);
   expect(result.stderr).toContain("Orbit interrupted");
   expect(process.listenerCount(SIGINT)).toBe(beforeInterrupt);
   expect(process.listenerCount(SIGTERM)).toBe(beforeTerminate);
@@ -201,7 +240,7 @@ test("finishes on input EOF and stops using cursor coordinates after resize", as
   await appeared(resized.read, "Space serve");
   resized.screen.columns = 26;
   expect(await resized.result()).toMatchObject({code: 0, stdout: expect.stringContaining("Terminal resized.")});
-  expect(resized.read()).not.toContain(terminal.clearRows(ORBIT_ROWS));
+  expect(resized.read().split(terminal.closeScreen)[1]).toBe("Terminal resized. Run `agentsfleet pet` to play again.\n");
   expect(resized.raw).toEqual([true, false]);
 });
 
@@ -221,7 +260,7 @@ test("clears the game if input closes without EOF", async () => {
   game.input.destroy();
   const result = await game.result();
   expect(result).toMatchObject({code: 0, requests: 0});
-  expect(result.stdout).toEndWith(terminal.clearRows(ORBIT_ROWS));
+  expect(result.stdout).toEndWith(terminal.closeScreen);
   expect(game.raw).toEqual([true, false]);
 });
 
@@ -235,6 +274,7 @@ test("restores raw mode after a terminal write fails", async () => {
   const result = await game.result();
   expect(result.stderr).toContain("Could not draw Orbit");
   expect(game.raw).toEqual([true, false]);
+  expect(result.stdout).toEndWith(terminal.closeScreen);
 });
 
 test("an already canceled game leaves the terminal alone", async () => {

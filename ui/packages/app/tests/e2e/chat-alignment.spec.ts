@@ -35,26 +35,39 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(panel.getByText("five")).toHaveCount(0);
 
   const summary = page.getByRole("complementary", {name: "Summary"});
-  const backgroundTask = summary.getByRole("region", {name: "Background Tasks"})
-    .getByRole("button", {name: /Validate the Linkwarden repair/}).locator(".overflow-label");
-  const repository = summary.getByText("agentsfleet/docs", {exact: true});
-  const scope = summary.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
+  const tasks = summary.getByRole("region", {name: "Background Tasks"});
+  const taskButton = tasks.getByRole("button", {name: /Validate the Linkwarden repair/});
+  const backgroundTask = taskButton.locator(".overflow-label");
+  const sourceSection = summary.getByRole("region", {name: "Sources"});
+  const access = summary.getByRole("region", {name: "Can access"});
+  const repository = sourceSection.getByText("agentsfleet/docs", {exact: true});
+  const scopeText = "agentsfleet/linkwarden · Read and write";
+  const scope = access.getByText(scopeText, {exact: true});
+  const grantRow = access.getByRole("listitem").filter({hasText: scopeText});
   await expect(scope).toBeVisible();
-  await expect(summary.getByRole("region", {name: "Sources"}).getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
+  await expect(sourceSection.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
-    const [prose, icon, form, railHeading, sources, grant, source, task] = await Promise.all([
+    const [prose, icon, form, railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon] = await Promise.all([
       reply.boundingBox(), group.locator("svg").first().boundingBox(), composer.boundingBox(),
-      summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
-      summary.getByRole("region", {name: "Sources"}).boundingBox(), scope.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(),
+      summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(), sourceSection.boundingBox(),
+      scope.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(), taskButton.locator("svg").first().boundingBox(),
+      sourceSection.locator("summary svg").first().boundingBox(), grantRow.locator("svg").first().boundingBox(),
     ]);
-    if (!prose || !icon || !form || !railHeading || !sources || !grant || !source || !task) throw new Error("Missing fleet layout bounds.");
+    if (!prose || !icon || !form || !railHeading || !sources || !grant || !source || !task || !taskIcon || !sourceIcon || !grantIcon) {
+      throw new Error("Missing fleet layout bounds.");
+    }
     expect(Math.abs(prose.x - icon.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
     expect(icon.width).toBe(16);
     expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(taskIcon.x - sourceIcon.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(grantIcon.x - sourceIcon.x)).toBeLessThanOrEqual(1);
+    await info.attach(`geometry-${theme}`, {contentType: "application/json", body: JSON.stringify({
+      viewport: page.viewportSize(), chat: {prose, icon, form}, summary: {railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon},
+    })});
     await page.screenshot({path: info.outputPath(`fleet-geometry-${theme}.png`), scale: "css", animations: "disabled"});
   }
 });
