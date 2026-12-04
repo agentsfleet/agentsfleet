@@ -302,6 +302,17 @@ export const workspaceIdArgument = idArgument("workspace_id", WORKSPACE_ID_DESC)
 export const workspaceIdOptionalArgument = workspaceIdArgument.pipe(Argument.optional);
 export const gateIdArgument = idArgument("gate_id", "Request ID from `agentsfleet fleet approvals list`");
 export const apiKeyIdArgument = idArgument("api_key_id", "API key ID");
+// An email or a user ID, and an invite ID or link: plain strings here, because
+// each takes two shapes, and the command resolves which before any request.
+export const memberArgument = Argument.String("member").pipe(
+  Argument.withDescription("The member's email, or their user ID from `agentsfleet members list`"),
+);
+export const emailArgument = Argument.String("email").pipe(
+  Argument.withDescription("The address to invite"),
+);
+export const inviteArgument = Argument.String("invite").pipe(
+  Argument.withDescription("The invite link, or its invite ID"),
+);
 export const grantIdArgument = idArgument("grant_id", "ID from `agentsfleet fleet grants list`");
 export const scheduleIdArgument = idArgument("schedule_id", "Schedule ID");
 

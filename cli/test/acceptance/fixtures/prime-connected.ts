@@ -8,6 +8,12 @@
 // suites create there. They run only against the deployed development API: a
 // local stack holds no connected app, and the production release run is not
 // set up for them.
+//
+// The connected workspace belongs to another account, so the fixture person
+// reaches it as a member. That membership lives in the environment, not here:
+// the account's owner runs `agentsfleet members invite <fixture email>`, and
+// the fixture person runs `agentsfleet members accept <invite link>`, once per
+// environment.
 
 import assert from "node:assert/strict";
 import { Schema } from "effect";

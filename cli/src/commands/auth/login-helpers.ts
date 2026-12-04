@@ -59,6 +59,7 @@ type FetchOutcome =
       readonly ok: true;
       readonly value: {
         items: WorkspaceItem[];
+        own: ReadonlySet<string>;
         tenant_id: string;
       };
     }
@@ -72,6 +73,30 @@ const workspacePagePath = (startingAfter?: string): string => {
   return `${TENANT_WORKSPACES_PATH}?${query.toString()}`;
 };
 
+/**
+ * The workspace a fresh list makes current.
+ *
+ * The previously-current one stays while it still exists under the same
+ * tenant. Otherwise the person's own first workspace wins over one in an
+ * account they joined: the list is sorted oldest first across every account,
+ * and a command with no `--workspace` must not land in someone else's account
+ * because their workspace is older. The first item is the fallback, and null
+ * means the list is empty.
+ */
+export const chooseCurrentWorkspace = (
+  items: readonly WorkspaceItem[],
+  own: ReadonlySet<string>,
+  previous: { readonly tenant_id?: string | null; readonly current_workspace_id: string | null },
+  tenantId: string,
+): string | null => {
+  const kept =
+    previous.tenant_id === tenantId
+      ? items.find((item) => item.workspace_id === previous.current_workspace_id)
+      : undefined;
+  const ownFirst = items.find((item) => own.has(item.workspace_id));
+  return kept?.workspace_id ?? ownFirst?.workspace_id ?? items[0]?.workspace_id ?? null;
+};
+
 export const hydrateWorkspacesAfterLogin = (
   token: Redacted.Redacted<string>,
 ): Effect.Effect<void, never, HttpClient | Output | Workspaces> =>
@@ -80,6 +105,7 @@ export const hydrateWorkspacesAfterLogin = (
     const workspaces = yield* Workspaces;
     const response: FetchOutcome = yield* Effect.gen(function* () {
       const items: WorkspaceItem[] = [];
+      const own = new Set<string>();
       const seenCursors = new Set<string>();
       let tenantId: string | null = null;
       let startingAfter: string | undefined;
@@ -104,6 +130,9 @@ export const hydrateWorkspacesAfterLogin = (
           );
         }
         tenantId = pageTenantId;
+        for (const item of page.items) {
+          if (item.account_tenant_id === pageTenantId) own.add(item.id);
+        }
         items.push(
           ...page.items.map((item) => ({
             workspace_id: item.id,
@@ -125,7 +154,7 @@ export const hydrateWorkspacesAfterLogin = (
         seenCursors.add(page.next_cursor);
         startingAfter = page.next_cursor;
       }
-      return { items, tenant_id: tenantId };
+      return { items, own, tenant_id: tenantId };
     })
       .pipe(
         Effect.match({
@@ -140,16 +169,12 @@ export const hydrateWorkspacesAfterLogin = (
     const previous = yield* workspaces.load.pipe(
       Effect.orElseSucceed(() => emptyWorkspaces()),
     );
-    // Keep the previously-current workspace only when it still exists under
-    // the same tenant; otherwise fall to the first item, or null when the
-    // tenant has no workspaces at all. One save path for every case.
-    const sameTenant = previous.tenant_id === tenantId;
-    const existingCurrent = items.find(
-      (item) =>
-        sameTenant && item.workspace_id === previous.current_workspace_id,
+    const current = chooseCurrentWorkspace(
+      items,
+      response.value.own,
+      previous,
+      tenantId,
     );
-    const current =
-      existingCurrent?.workspace_id ?? items[0]?.workspace_id ?? null;
     const saveResult: SaveOutcome = yield* workspaces
       .save({
         tenant_id: tenantId,

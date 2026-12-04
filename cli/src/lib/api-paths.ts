@@ -33,6 +33,9 @@ export const TENANT_PROVIDER_PATH = "/v1/tenants/me/provider";
 // check — the CLI carries no provider list of its own.
 export const MODEL_LIBRARY_PATH = "/v1/models";
 export const TENANT_WORKSPACES_PATH = "/v1/tenants/me/workspaces";
+// The caller's own account's members and the invites it has sent.
+export const TENANT_MEMBERS_PATH = "/v1/tenants/me/members";
+export const TENANT_INVITES_PATH = "/v1/tenants/me/invites";
 // Who this credential belongs to. Mirrors `TenantRoute::CurrentUser` in
 // rustd/crates/daemon/afd_http/src/route/tenant.rs, and the one route on the tenant
 // plane that requires no capability — which is why `login` and `whoami`
@@ -117,6 +120,13 @@ export const wsSecretPath = (wsId: string, name: string): string =>
 
 export const tenantApiKeyPath = (keyId: string): string =>
   `${TENANT_API_KEYS_PATH}/${enc(keyId)}`;
+
+export const tenantMemberPath = (userId: string): string =>
+  `${TENANT_MEMBERS_PATH}/${enc(userId)}`;
+
+// Accepting acts for the signed-in person, so it sits under `users/me`.
+export const inviteAcceptPath = (inviteId: string): string =>
+  `${USERS_ME_PATH}/invites/${enc(inviteId)}/accept`;
 
 export const wsConnectorsPath = (wsId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/connectors`;

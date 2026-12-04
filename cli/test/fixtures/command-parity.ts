@@ -14,6 +14,7 @@ export const SCHEDULE_ID = "0192a3b4-c5d6-7e8f-9012-345678901236";
 export const GRANT_ID = "0192a3b4-c5d6-7e8f-9012-345678901237";
 export const API_KEY_ID = "0192a3b4-c5d6-7e8f-9012-345678901238";
 export const TRIGGER_ID = "0192a3b4-c5d6-7e8f-9012-345678901239";
+export const INVITE_ID = "0192a3b4-c5d6-7e8f-9012-34567890123a";
 
 const WS = `/v1/workspaces/${WORKSPACE_ID}`;
 const FLEET = `${WS}/fleets/${FLEET_ID}`;
@@ -67,5 +68,12 @@ export const COMMAND_PARITY: ReadonlyArray<ParityRow> = [
   { argv: ["api-keys", "create", "--name", "ci"], calls: [`POST /v1/api-keys`] },
   { argv: ["api-keys", "revoke", API_KEY_ID], calls: [`PATCH /v1/api-keys/${API_KEY_ID}`] },
   { argv: ["api-keys", "delete", API_KEY_ID], calls: [`DELETE /v1/api-keys/${API_KEY_ID}`] },
+  // No earlier spelling exists for these, so they record today's calls. `show`
+  // and `delete` read the member list first, and the stub's 404 stops them there.
+  { argv: ["members", "list"], calls: [`GET /v1/tenants/me/members`] },
+  { argv: ["members", "show", "ana@example.com"], calls: [`GET /v1/tenants/me/members`] },
+  { argv: ["members", "invite", "ana@example.com"], calls: [`POST /v1/tenants/me/invites`] },
+  { argv: ["members", "delete", "ana@example.com"], calls: [`GET /v1/tenants/me/members`] },
+  { argv: ["members", "accept", INVITE_ID], calls: [`POST /v1/users/me/invites/${INVITE_ID}/accept`] },
   { argv: ["usage", "show"], calls: [`GET /v1/tenants/me/billing`, `GET /v1/tenants/me/billing/charges`] },
 ];
