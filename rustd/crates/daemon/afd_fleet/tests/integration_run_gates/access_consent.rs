@@ -112,14 +112,13 @@ pub(super) async fn approve_linkwarden_and_wait(fixtures: &Fixtures, live: &Live
 /// Reports `run_id` as `Waiting` with an empty response text (the silent wait
 /// a connection-approved request uses so no outbound message is sent).
 pub(super) async fn report_silent_waiting(fixtures: &Fixtures, live: &Live) -> Committed {
-    report_silent_waiting_after(fixtures, live, None, None).await
+    report_silent_waiting_with_trace(fixtures, live, None).await
 }
 
-/// Reports `Waiting` after the run read through a folded message.
-pub(super) async fn report_silent_waiting_after(
+/// Reports `Waiting` with the trace that travels even without full tool records.
+pub(super) async fn report_silent_waiting_with_trace(
     fixtures: &Fixtures,
     live: &Live,
-    read_through: Option<i64>,
     tool_calls: Option<&str>,
 ) -> Committed {
     let run = live.run_id();
@@ -134,7 +133,6 @@ pub(super) async fn report_silent_waiting_after(
     let priced = (&run, &pricing);
     let mut waiting =
         crate::report_commit::report(&run, &live.ready.runner, &reported, priced, "", now);
-    waiting.folded_through_sequence = read_through;
     waiting.outcome = Terminal {
         verdict: Verdict::Waiting,
         tool_calls,

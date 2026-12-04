@@ -7,12 +7,14 @@ use af_wire::access_verb::{AccessRequest, waiting_for_access};
 use af_wire::fold::{FoldRequest, FoldedInput};
 use af_wire::tool_detail::ToolCallRecordsRequest;
 use afd_approval::{Decision, IntegrationGrants, Requested, Revocation};
+use afd_fleet::run::Verdict;
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use serde_json::{Value, json};
 
-use super::access::{Live, SENTRY, answer, rows};
+use super::access::{Live, SENTRY, answer, holds_sentry, rows};
 use super::access_consent::{
-    ask_connected, deliver_next, report_silent_waiting, report_silent_waiting_after, run_identity,
+    ask_connected, deliver_next, report_delivered, report_silent_waiting,
+    report_silent_waiting_with_trace, run_identity,
 };
 use super::*;
 use crate::grants::GITHUB;
@@ -32,7 +34,11 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
     let original = "Ask for the secret and tell me once you hold it.";
     let live = Live::with_request(&fixtures, &json!({"message": original}).to_string()).await;
     fixtures
-        .store_secret(&live.workspace, SENTRY, &json!({"host": "sentry.io"}))
+        .store_secret(
+            &live.workspace,
+            SENTRY,
+            &json!({"host": "sentry.io", "token": "fixture"}),
+        )
         .await;
     let (run, fence) = run_identity(&live.payload);
     let folded = fold_access_follow_up(&fixtures, &live, &run, fence).await;
@@ -81,14 +87,31 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
             .to_string(),
         )
     };
-    let _ = Box::pin(report_silent_waiting_after(
+    let _ = Box::pin(report_silent_waiting_with_trace(
         &fixtures,
         &live,
-        Some(folded.sequence),
         trace.as_deref(),
     ))
     .await;
     answer(&fixtures, &live.ready.fleet, &gate, decision).await;
+    // Waiting does not settle folded replies. The queued steer is older
+    // than the answer to the card, so it runs first on its own turn.
+    let (turn, reopened) = deliver_next(
+        &fixtures,
+        &live.ready,
+        "the queued steer is selectable",
+        "the steer can run",
+    )
+    .await;
+    assert_eq!(turn.as_str(), folded.turn_id);
+    let (reopened_run, _) = run_identity(&reopened);
+    Box::pin(report_delivered(
+        &fixtures,
+        &live.ready,
+        &reopened_run,
+        Verdict::Succeeded,
+    ))
+    .await;
     let (_, resumed) = deliver_next(
         &fixtures,
         &live.ready,
@@ -96,6 +119,8 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
         "the runner gets its continuation",
     )
     .await;
+    let approved = decision == Decision::Approved;
+    assert_eq!(holds_sentry(&resumed), (approved, approved));
     assert_eq!(resumed["history"][0]["message"], original);
     let calls = resumed["history"][0]["calls"]
         .as_array()
