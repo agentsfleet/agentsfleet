@@ -176,7 +176,7 @@ The daemon adds no check requirement of its own.
 A wait or a continuation needs its picked action to meet that action's probability and confidence thresholds.
 A report that misses its rule is refused as ambiguous (`UZ-DT-007`).
 
-The runner reads the answers by `af_wire::decision::goal_next`. The daemon authorizes every reported disposition by the same rule, so no honest report is refused as forged.
+The runner reports by `af_wire::decision::goal_next`, and the daemon authorizes every report by it, so none is refused as forged.
 A `Blocked` report that names its goal call is a stop, and the daemon reads its cause from that call.
 The daemon refuses a stop whose call holds the statements, clears a `CONTINUE` or `WAIT`, or belongs to another run.
 
