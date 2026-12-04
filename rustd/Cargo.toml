@@ -475,7 +475,7 @@ url = { version = "2.5.9", default-features = false }
 # Chromium's command and event types over the guest's existing byte route.
 chromiumoxide_cdp = "=0.9.1"
 chromiumoxide_types = "=0.9.1"
-async-tungstenite = { version = "0.32.1", default-features = false, features = ["tokio-runtime"] }
+async-tungstenite = { version = "0.35.0", default-features = false, features = ["tokio-runtime"] }
 
 # Return completed SQL sessions to the pool; detach cancelled task transactions.
 scopeguard = "1.2.0"
@@ -681,7 +681,7 @@ rmcp = { version = "3.11.0", default-features = false, features = ["client", "tr
 # their API (0.43 listed 40 breaking entries), so an upgrade is a reviewed
 # change. No default features: the transport is ours, so no HTTP stack, async
 # runtime or TLS comes with it.
-rig-core = { version = "=0.47.1", default-features = false }
+rig-core = { version = "=0.47.2", default-features = false }
 
 # A provider's `Retry-After` in its HTTP-date form (RFC 9110, `Retry-After`). Already in
 # the lock through hyper, which parses the same header family with it.
