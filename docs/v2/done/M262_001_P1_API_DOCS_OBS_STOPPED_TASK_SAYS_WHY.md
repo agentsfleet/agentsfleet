@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 04, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, a task bound to a failing pull request ran five times on dev, and every run ended blocked with the same generic reply and no commit
 
@@ -271,3 +271,7 @@ N/A: no files deleted.
 
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
 - **Pre-merge review** — gstack `/review` (seven specialists and an adversarial pass) and `orly-standards-reviewer`, Dec 04, 2026, on `099667eb7`. Applied: the daemon authorizes every disposition by `goal_next`; a slice-end stop no longer shows the slice's prompt to the model as the reply; the `goal_blocked` reply no longer says "picked BLOCKED" when the check picked `DONE`; tests for the `blocked` outcome label, a blocked task's wake, `DONE` and unsure `WAIT` stops and the refusal cases; three functions split under the 50-line cap. The review's verdicts and the findings left as notes are in the PR's Review section.
+- **Release** — Version 0.99.0, and shipped on PR #892's branch with M264_001's graded Dimensions, at the user's request on Dec 04, 2026:
+
+> User (Dec 04, 2026): "well moe the version to 0.99 (if current version is 0.98)"
+> User (Dec 04, 2026): "I prefer you push it in the same PR #892"

@@ -121,7 +121,7 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.98.0"
+version = "0.99.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
@@ -1076,7 +1076,7 @@ tokio-vsock = { version = "0.7.3", default-features = false }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.98.0"
+version = "0.99.0"
 default-features = false
 
 [workspace.lints.rust]

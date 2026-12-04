@@ -227,6 +227,7 @@ async fn a_wait_the_goal_decision_does_not_name_is_ambiguous() {
         let task = accepted(&fixture).await;
         let continuing = decided(&fixture, goal(), &task, |result| {
             next_action(result, "CONTINUE");
+            statements_at(result, 0.0);
         })
         .await;
         refused(
