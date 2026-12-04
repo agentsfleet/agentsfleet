@@ -71,6 +71,7 @@ interface RawWorkspaceItem {
   id?: unknown;
   name?: unknown;
   created_at?: unknown;
+  account?: { tenant_id?: unknown } | null;
 }
 
 function normalizeWorkspace(
@@ -222,7 +223,12 @@ export async function hydrateWorkspacesForToken(opts: HydrateOptions): Promise<H
   const items: HydratedWorkspace[] = rawItems
     .map((item) => normalizeWorkspace(item, fallbackCreatedAt))
     .filter((w): w is HydratedWorkspace => w !== null);
-  const first = items[0];
+  // The person's own workspace is the first in their own tenant. A workspace
+  // they joined in another tenant can sort ahead of it, and acting there as a
+  // member is refused, so it is never the current one.
+  const own = rawItems.find((item) => item?.account?.tenant_id === body.tenant_id);
+  const ownId = own ? normalizeWorkspace(own, fallbackCreatedAt)?.workspace_id : undefined;
+  const first = items.find((workspace) => workspace.workspace_id === ownId) ?? items[0];
   if (!first) {
     throw new Error("hydrateWorkspacesForToken: tenant has no workspaces — fixture identity is mis-bootstrapped");
   }

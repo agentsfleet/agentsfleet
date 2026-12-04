@@ -34,6 +34,11 @@ interface ListResp<T> {
   next_cursor?: string | null;
 }
 
+/** The workspace list with the tenant each workspace belongs to. */
+interface OwnedList extends ListResp<Workspace & { account?: { tenant_id?: string } }> {
+  tenant_id?: string;
+}
+
 function handleLabel(handle: ClientHandle): string {
   return typeof handle === "string" ? handle : "ephemeral-jwt";
 }
@@ -43,13 +48,16 @@ function handleLabel(handle: ClientHandle): string {
 // the lookup the same way persistent fixtures do.
 export async function getDefaultWorkspaceId(handle: ClientHandle): Promise<string> {
   const c = clientFor(handle);
-  const res = await c.get<ListResp<Workspace>>("/v1/tenants/me/workspaces");
-  if (res.items.length === 0) {
+  const res = await c.get<OwnedList>("/v1/tenants/me/workspaces");
+  // The first workspace in the person's own tenant. One they joined in another
+  // tenant can sort ahead of it, and acting there as a member is refused.
+  const own = res.items.find((workspace) => workspace.account?.tenant_id === res.tenant_id) ?? res.items[0];
+  if (!own) {
     throw new Error(
       `Fixture user '${handleLabel(handle)}' has no workspace; bootstrap step must have failed.`,
     );
   }
-  return res.items[0]!.id;
+  return own.id;
 }
 
 export interface SeedFleetOpts {

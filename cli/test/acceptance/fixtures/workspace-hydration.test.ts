@@ -16,6 +16,8 @@ const SESSION_TOKEN = "fixture-session-token";
 const TENANT_ID = "tenant_fixture";
 const WORKSPACE_ID = "workspace_fixture";
 const WORKSPACE_NAME = "Fixture workspace";
+const JOINED_WORKSPACE_ID = "workspace_joined";
+const OTHER_TENANT_ID = "tenant_other";
 const CREATED_AT = "2026-07-27T17:06:40Z";
 const CLI_CREDENTIAL_ID = "01989abc-def0-7123-8abc-def012345678";
 const SECOND_CLI_CREDENTIAL_ID = "01989abc-def0-7123-8abc-def012345679";
@@ -130,6 +132,27 @@ describe("workspace fixture hydration", () => {
     ) as Record<string, unknown>;
     expect(credentials.token).toBe(CLI_CREDENTIAL);
     expect(credentials.credential_id).toBe(CLI_CREDENTIAL_ID);
+  });
+
+  it("makes the person's own workspace current when a joined one sorts first", async () => {
+    installResponses(
+      {
+        tenant_id: TENANT_ID,
+        items: [
+          { id: JOINED_WORKSPACE_ID, name: "joined", created_at: CREATED_AT, account: { tenant_id: OTHER_TENANT_ID } },
+          { id: WORKSPACE_ID, name: WORKSPACE_NAME, created_at: CREATED_AT, account: { tenant_id: TENANT_ID } },
+        ],
+      },
+      { id: CLI_CREDENTIAL_ID, credential: CLI_CREDENTIAL },
+    );
+
+    const hydrated = await hydrateWorkspacesForToken({ apiUrl: API_URL, token: SESSION_TOKEN, stateDir });
+
+    const persisted = JSON.parse(
+      await fs.readFile(path.join(stateDir, "workspaces.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(persisted.current_workspace_id).toBe(WORKSPACE_ID);
+    expect(hydrated.workspaces.map((workspace) => workspace.workspace_id)).toEqual([JOINED_WORKSPACE_ID, WORKSPACE_ID]);
   });
 
   it("refuses a workspace response without tenant identity", async () => {
