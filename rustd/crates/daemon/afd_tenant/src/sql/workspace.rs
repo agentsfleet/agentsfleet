@@ -29,8 +29,8 @@
 
 /// May this principal open this workspace, and with which role?
 ///
-/// `$1` workspace id · `$2` the identity provider's subject, or NULL · `$3` the
-/// tenant claim, or NULL. Answers the owning tenant and the caller's stored
+/// `$1` workspace id · `$2` the identity provider's subject · `$3` the tenant
+/// claim. Answers the owning tenant and the caller's stored
 /// role when allowed, and NO ROW otherwise — which is what keeps "denied"
 /// distinguishable from "the datastore would not answer" all the way up
 /// (RULE ECL).

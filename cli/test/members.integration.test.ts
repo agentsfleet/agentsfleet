@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 
 import { runCli } from "../src/cli.ts";
+import { loadWorkspaces } from "../src/lib/state.ts";
 import { bufferStream, withAuthedStateDir, cliEnv } from "./helpers-cli-state.ts";
 import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.ts";
 
@@ -231,6 +232,10 @@ describe("members accept", () => {
             `POST /v1/users/me/invites/${INVITE_ID}/accept`,
             "GET /v1/tenants/me/workspaces",
           ]);
+          // The joined workspace sorts first; the person's own stays current.
+          const saved = await loadWorkspaces(process.env);
+          expect(saved.current_workspace_id).toBe(OWN_WS);
+          expect(saved.items.map((item) => item.workspace_id)).toEqual([JOINED_WS, OWN_WS]);
           const used = await run(apiUrl, ["workspace", "use", JOINED_WS]);
           expect(used.code).toBe(0);
           const json = await run(apiUrl, ["members", "accept", invite, "--json"]);
@@ -263,10 +268,49 @@ describe("members accept", () => {
           { [`POST /v1/users/me/invites/${INVITE_ID}/accept`]: () => problem(status, code, message) },
           async (apiUrl) => {
             const refused = await run(apiUrl, ["members", "accept", INVITE_ID]);
-            expect(refused.code).not.toBe(0);
+            expect(refused.code).toBe(3);
             expect(refused.err).toContain(message);
           },
         ),
+      );
+    }
+  });
+
+  test("members_accept_names_itself_to_retry_a_failed_refresh", async () => {
+    await authed(() =>
+      withMockApi(
+        {
+          ...acceptRoutes(),
+          "GET /v1/tenants/me/workspaces": () => problem(503, "UZ-INTERNAL-001", "The service is unavailable."),
+        },
+        async (apiUrl) => {
+          const accepted = await run(apiUrl, ["members", "accept", INVITE_ID]);
+          expect(accepted.code).toBe(0);
+          expect(accepted.out).toContain("Joined.");
+          expect(accepted.err).toContain(`agentsfleet members accept ${INVITE_ID}\` again to retry`);
+        },
+      ),
+    );
+  });
+});
+
+describe("a malformed server answer", () => {
+  test("members_commands_refuse_a_malformed_server_answer", async () => {
+    const cases: [string[], MockRoutes][] = [
+      [["members", "list"], { [MEMBERS]: () => jsonResponse(200, { items: [{ email: "x@example.com" }] }) }],
+      [["members", "invite", "cy@example.com"], { "POST /v1/tenants/me/invites": () => jsonResponse(201, { id: INVITE_ID }) }],
+      [
+        ["members", "accept", INVITE_ID],
+        { [`POST /v1/users/me/invites/${INVITE_ID}/accept`]: () => jsonResponse(200, { workspace_ids: [JOINED_WS] }) },
+      ],
+    ];
+    for (const [args, routes] of cases) {
+      await authed(() =>
+        withMockApi(routes, async (apiUrl) => {
+          const refused = await run(apiUrl, args);
+          expect(refused.code).toBe(1);
+          expect(refused.err).toContain("malformed");
+        }),
       );
     }
   });

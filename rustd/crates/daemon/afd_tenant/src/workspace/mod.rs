@@ -99,12 +99,15 @@ impl Workspaces {
     /// A row with no stored role is the caller's own account, admitted by the
     /// tenant match, and is held as owner.
     async fn membership(&self, person: &Person, workspace: &Uuid7) -> Result<Option<Access>> {
-        let binds = TenantBinds::of(person);
         let mut connection = self.database.acquire().await?;
+        // `$2` the subject, which outranks `$3` the claim: every credential
+        // binds its person's subject, so how they signed in never decides
+        // which accounts they reach. A runner never gets here; it is not a
+        // `Person`.
         let row: Option<HeldRow> = sqlx::query_as(sql::AUTHORIZE_WORKSPACE)
             .bind(workspace)
-            .bind(binds.subject)
-            .bind(binds.claim)
+            .bind(person.subject().as_str())
+            .bind(person.tenant())
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_AUTHORIZE))?;
@@ -172,40 +175,6 @@ impl Workspaces {
         // The claim stands when no user row exists — an API key whose creator
         // is gone — which is the same fallback the `COALESCE` encodes.
         Ok(Some(tenant.unwrap_or_else(|| person.tenant().clone())))
-    }
-}
-
-/// The two binds a merged tenant-resolving statement needs.
-///
-/// A struct rather than a pair of `Option<&str>`, because both are optional
-/// strings and transposing them would silently authorize against the wrong
-/// authority — the subject arm outranks the claim arm, so the swap denies
-/// legitimate callers and, worse, would admit a claim the user row was meant
-/// to override.
-#[derive(Debug, Clone, Copy)]
-struct TenantBinds<'a> {
-    /// The identity provider's subject, for the user-row arm.
-    subject: Option<&'a str>,
-    /// The token's tenant claim, for the fallback arm.
-    claim: Option<&'a Uuid7>,
-}
-
-impl<'a> TenantBinds<'a> {
-    /// What this person binds.
-    ///
-    /// Never empty, and there is no runner arm: a runner never reaches this
-    /// function at all — it was refused one frame up, by not being a `Person`.
-    /// The type says so, so there is no null answer for a caller to deny on.
-    ///
-    /// The same for every credential class. Membership belongs to the person,
-    /// so how they signed in never decides which accounts they reach; a CLI
-    /// credential and an API key bind the subject they resolved to exactly as
-    /// a browser session does.
-    fn of(person: &'a Person) -> Self {
-        Self {
-            subject: Some(person.subject().as_str()),
-            claim: Some(person.tenant()),
-        }
     }
 }
 

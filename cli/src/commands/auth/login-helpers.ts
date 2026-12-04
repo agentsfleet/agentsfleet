@@ -1,6 +1,5 @@
-// login.ts helpers — extracted so login.ts itself stays under the
-// 350-line cap. Owns the workspace-hydration, spinner-handle, and
-// SIGINT-abort plumbing that the main login orchestrator calls into.
+// What a login does around the device flow: refresh the local workspace
+// list, abort on SIGINT, and record the login for analytics.
 
 import { Effect, Redacted } from "effect";
 import { HttpClient } from "../../services/http-client.ts";
@@ -33,36 +32,30 @@ const SIGN_IN_AGAIN = "sign in again" as const;
 
 const invalidWorkspacePage = (detail: string): UnexpectedError =>
   new UnexpectedError({ detail, suggestion: SIGN_IN_AGAIN });
-// login_method analytics dimension. It once separated the interactive device
-// flow from a directly-supplied token; seeding is retired, so the device flow
-// is the only method minted. Still sent on the event so the analytics field
-// holds its shape for existing queries rather than disappearing.
+// The login_method analytics dimension: the device flow is the one method.
 const LOGIN_METHOD_BROWSER = "browser" as const;
 
 type HydrationError = NetworkError | ServerError | UnexpectedError;
 
-// Render any underlying error as a single-line stderr warn so login still
-// exits 0 — workspace hydration is best-effort, not a login dependency.
-// The operator can recover by signing in again to repeat hydration.
+// One stderr line, so the command that refreshed still exits 0: the refresh
+// is best-effort, and `retry` names the command that repeats it.
 const warnHydrationFailure = (
   err: HydrationError,
+  retry: string,
 ): Effect.Effect<void, never, Output> =>
   Effect.gen(function* () {
     const output = yield* Output;
-    yield* output.warn(
-      `post-login workspace hydration failed (${reasonOf(err)}) — ${SIGN_IN_AGAIN} to retry`,
-    );
+    yield* output.warn(`workspace list refresh failed (${reasonOf(err)}) — ${retry} to retry`);
   });
 
+interface WorkspaceList {
+  readonly items: WorkspaceItem[];
+  readonly own: ReadonlySet<string>;
+  readonly tenant_id: string;
+}
+
 type FetchOutcome =
-  | {
-      readonly ok: true;
-      readonly value: {
-        items: WorkspaceItem[];
-        own: ReadonlySet<string>;
-        tenant_id: string;
-      };
-    }
+  | { readonly ok: true; readonly value: WorkspaceList }
   | { readonly ok: false; readonly err: HydrationError };
 type SaveOutcome =
   { readonly ok: true } | { readonly ok: false; readonly err: HydrationError };
@@ -97,97 +90,89 @@ export const chooseCurrentWorkspace = (
   return kept?.workspace_id ?? ownFirst?.workspace_id ?? items[0]?.workspace_id ?? null;
 };
 
-export const hydrateWorkspacesAfterLogin = (
+/**
+ * Every page of the caller's workspace list, with the ones in their own
+ * account marked, so the chooser can prefer them.
+ */
+const fetchWorkspaceList = (
   token: Redacted.Redacted<string>,
-): Effect.Effect<void, never, HttpClient | Output | Workspaces> =>
+): Effect.Effect<WorkspaceList, HydrationError, HttpClient> =>
   Effect.gen(function* () {
     const http = yield* HttpClient;
-    const workspaces = yield* Workspaces;
-    const response: FetchOutcome = yield* Effect.gen(function* () {
-      const items: WorkspaceItem[] = [];
-      const own = new Set<string>();
-      const seenCursors = new Set<string>();
-      let tenantId: string | null = null;
-      let startingAfter: string | undefined;
+    const items: WorkspaceItem[] = [];
+    const own = new Set<string>();
+    const seenCursors = new Set<string>();
+    let tenantId: string | null = null;
+    let startingAfter: string | undefined;
 
-      while (true) {
-        const rawPage = yield* http.request<unknown>({
-          path: workspacePagePath(startingAfter),
-          token,
-        });
-        const page = decodeWorkspacePage(rawPage);
-        if (page === null) {
-          return yield* Effect.fail(
-            invalidWorkspacePage("workspace pagination response is invalid"),
-          );
-        }
-        const pageTenantId = page.tenant_id;
-        if (tenantId !== null && tenantId !== pageTenantId) {
-          return yield* Effect.fail(
-            invalidWorkspacePage(
-              "workspace pagination changed the resolved tenant identifier",
-            ),
-          );
-        }
-        tenantId = pageTenantId;
-        for (const item of page.items) {
-          if (item.account_tenant_id === pageTenantId) own.add(item.id);
-        }
-        items.push(
-          ...page.items.map((item) => ({
-            workspace_id: item.id,
-            name: item.name,
-            created_at: item.created_at,
-          })),
-        );
-
-        if (page.next_cursor === null) break;
-        if (
-          seenCursors.has(page.next_cursor)
-        ) {
-          return yield* Effect.fail(
-            invalidWorkspacePage(
-              "workspace pagination returned an invalid cursor",
-            ),
-          );
-        }
-        seenCursors.add(page.next_cursor);
-        startingAfter = page.next_cursor;
+    while (true) {
+      const rawPage = yield* http.request<unknown>({
+        path: workspacePagePath(startingAfter),
+        token,
+      });
+      const page = decodeWorkspacePage(rawPage);
+      if (page === null) {
+        return yield* Effect.fail(invalidWorkspacePage("workspace pagination response is invalid"));
       }
-      return { items, own, tenant_id: tenantId };
-    })
-      .pipe(
-        Effect.match({
-          onSuccess: (value): FetchOutcome => ({ ok: true, value }),
-          onFailure: (err): FetchOutcome => ({ ok: false, err }),
-        }),
+      const pageTenantId = page.tenant_id;
+      if (tenantId !== null && tenantId !== pageTenantId) {
+        return yield* Effect.fail(
+          invalidWorkspacePage("workspace pagination changed the resolved tenant identifier"),
+        );
+      }
+      tenantId = pageTenantId;
+      for (const item of page.items) {
+        if (item.account_tenant_id === pageTenantId) own.add(item.id);
+      }
+      items.push(
+        ...page.items.map((item) => ({
+          workspace_id: item.id,
+          name: item.name,
+          created_at: item.created_at,
+        })),
       );
-    if (!response.ok) return yield* warnHydrationFailure(response.err);
 
-    const items = response.value.items;
-    const tenantId = response.value.tenant_id;
-    const previous = yield* workspaces.load.pipe(
-      Effect.orElseSucceed(() => emptyWorkspaces()),
+      if (page.next_cursor === null) break;
+      if (seenCursors.has(page.next_cursor)) {
+        return yield* Effect.fail(invalidWorkspacePage("workspace pagination returned an invalid cursor"));
+      }
+      seenCursors.add(page.next_cursor);
+      startingAfter = page.next_cursor;
+    }
+    return { items, own, tenant_id: tenantId };
+  });
+
+/**
+ * Refreshes the local workspace list from the server and picks the current
+ * workspace. A failure warns and leaves the cached list; `retry` names the
+ * command that repeats the refresh.
+ */
+export const hydrateWorkspacesAfterLogin = (
+  token: Redacted.Redacted<string>,
+  retry: string = SIGN_IN_AGAIN,
+): Effect.Effect<void, never, HttpClient | Output | Workspaces> =>
+  Effect.gen(function* () {
+    const workspaces = yield* Workspaces;
+    const response: FetchOutcome = yield* fetchWorkspaceList(token).pipe(
+      Effect.match({
+        onSuccess: (value): FetchOutcome => ({ ok: true, value }),
+        onFailure: (err): FetchOutcome => ({ ok: false, err }),
+      }),
     );
-    const current = chooseCurrentWorkspace(
-      items,
-      response.value.own,
-      previous,
-      tenantId,
-    );
+    if (!response.ok) return yield* warnHydrationFailure(response.err, retry);
+
+    const { items, own, tenant_id: tenantId } = response.value;
+    const previous = yield* workspaces.load.pipe(Effect.orElseSucceed(() => emptyWorkspaces()));
+    const current = chooseCurrentWorkspace(items, own, previous, tenantId);
     const saveResult: SaveOutcome = yield* workspaces
-      .save({
-        tenant_id: tenantId,
-        current_workspace_id: current,
-        items,
-      })
+      .save({ tenant_id: tenantId, current_workspace_id: current, items })
       .pipe(
         Effect.match({
           onSuccess: (): SaveOutcome => ({ ok: true }),
           onFailure: (err): SaveOutcome => ({ ok: false, err }),
         }),
       );
-    if (!saveResult.ok) return yield* warnHydrationFailure(saveResult.err);
+    if (!saveResult.ok) return yield* warnHydrationFailure(saveResult.err, retry);
   });
 
 // Promise+listener bridge: SIGINT during the poll loop aborts the
@@ -235,10 +220,3 @@ export const captureLoginCompleted = (
       login_method: LOGIN_METHOD_BROWSER,
     });
   });
-
-// Direct-token seeding lived here until it was removed. `AGENTSFLEET_API_KEY`
-// already carries a tenant key on every request and outranks the stored
-// credential, so the flag was a second path to the same outcome — and the
-// only one that could write a value the credential loader would later
-// refuse. Unattended callers use the environment variable; the device flow
-// is the only thing that writes `credentials.json`.

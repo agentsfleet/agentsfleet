@@ -84,6 +84,8 @@ afd_turns.workspace = true
 afd_vault.workspace = true
 # The layer test reads every member manifest with a real parser.
 toml.workspace = true
+# The credential-class rule reads every source as a syntax tree.
+syn.workspace = true
 async-trait.workspace = true
 garde.workspace = true
 axum.workspace = true

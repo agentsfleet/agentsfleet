@@ -203,6 +203,7 @@ dependencies = [
  "rustls",
  "serde_json",
  "sqlx",
+ "syn 2.0.119",
  "tempfile",
  "tokio",
  "tokio-rustls",

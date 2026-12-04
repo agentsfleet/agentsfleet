@@ -27,6 +27,7 @@ const SUBJECT: &str = "user_2member_roles";
 
 /// A browser session's bearer; the harness verifier accepts any.
 const SESSION: &str = "session";
+const API_KEY: &str = "agt_t0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e";
 
 /// The owner's invite list, a team route resolved through `OwnTenant`.
 const INVITES: &str = "/v1/tenants/me/invites";
@@ -140,8 +141,7 @@ async fn test_access_check_outage_is_not_denial() {
 }
 
 /// A team route whose caller's account cannot be resolved answers that same
-/// outage from `OwnTenant`, before any team statement runs. A session, since
-/// only a session's account is read from its user row.
+/// outage from `OwnTenant`, before any team statement runs.
 #[tokio::test]
 async fn test_a_team_route_answers_the_outage_when_the_account_will_not_resolve() {
     let fleet = Fleet::new()
@@ -166,6 +166,46 @@ async fn test_a_team_route_answers_the_outage_when_the_account_will_not_resolve(
             .all(|event| event.field(FIELD_EVENT) != Some(EVENT_INVITE_LIST)),
         "the list never ran"
     );
+}
+
+/// A command-line credential and an API key read their account from the user
+/// row as a session does, so an outage there answers `503`, never `403`, and
+/// never falls through to the token's own tenant.
+#[tokio::test]
+async fn an_outage_is_unavailable_for_every_credential() {
+    let scopes = || ScopeSet::from_scopes(&[Scope::WorkspaceAdmin]);
+    for (class, token, fleet) in [
+        (
+            "afc_",
+            TERMINAL,
+            Fleet::new().with_terminal(TERMINAL, SUBJECT, scopes()),
+        ),
+        (
+            "agt_t",
+            API_KEY,
+            Fleet::new().with_person(API_KEY, SUBJECT, scopes()),
+        ),
+    ] {
+        fleet.ownership().refuse();
+        let router = fleet.router();
+        let capture = Capture::install();
+
+        let (status, answered) =
+            exchange(&router, http::Method::GET, INVITES, Some(token), "").await;
+
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{class}: {answered}"
+        );
+        let unavailable = Some(error_code::INTERNAL_DB_UNAVAILABLE.as_str());
+        assert_eq!(harness::error_code(&answered), unavailable, "{class}");
+        assert_eq!(
+            capture.only(EVENT_TEAM_TENANT).field(FIELD_ERROR_CODE),
+            unavailable,
+            "{class}"
+        );
+    }
 }
 
 /// A fleet list through `router` answers `503` with the unreachable-datastore code.

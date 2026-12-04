@@ -79,71 +79,63 @@ fn workspace_path(owner: &Person, rest: &str) -> String {
 async fn a_member_cli_credential_and_api_key_read_and_are_withheld_owner_routes() {
     let members = Members::create().await;
     let router = members.router(&members.bob, owner_scopes());
-    let john = &members.john;
     let minted = mint(&router, &members.bob).await;
-
     for (class, token) in minted.each() {
-        let (status, fleets) = exchange(
-            &router,
-            Method::GET,
-            &workspace_path(john, "/fleets"),
-            Some(token),
-            "",
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{class} reads John's fleets: {fleets}"
-        );
-
-        let (status, names) = exchange(
-            &router,
-            Method::GET,
-            &workspace_path(john, "/secrets"),
-            Some(token),
-            "",
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{class} reads secret names: {names}"
-        );
-
-        for (method, rest, body) in [
-            (Method::PUT, "/secrets/FIXTURE", r#"{"value":"x"}"#),
-            (Method::POST, "/connectors/github/connect", "{}"),
-        ] {
-            let (status, refused) = exchange(
-                &router,
-                method,
-                &workspace_path(john, rest),
-                Some(token),
-                body,
-            )
-            .await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{class} {rest}: {refused}");
-            assert_eq!(
-                harness::error_code(&refused),
-                Some(error_code::AUTH_OWNER_ONLY.as_str()),
-                "{class} {rest}"
-            );
-        }
-
-        let (status, list) = exchange(&router, Method::GET, LIST, Some(token), "").await;
-        assert_eq!(status, StatusCode::OK, "{class}: {list}");
-        let johns = items(&list)
-            .iter()
-            .find(|item| item.get("id").and_then(Value::as_str) == Some(john.workspace.as_str()))
-            .expect("John's workspace is listed for every credential");
-        assert_eq!(
-            johns.get("role").and_then(Value::as_str),
-            Some(ROLE_MEMBER),
-            "{class}"
-        );
+        assert_reads_as_a_member(&router, &members.john, class, token).await;
+        assert_withheld_owner_routes(&router, &members.john, class, token).await;
     }
     members.cleanup().await;
+}
+
+/// `token` reads `owner`'s fleets and secret names, and lists their workspace
+/// with the `member` role.
+async fn assert_reads_as_a_member(router: &Router, owner: &Person, class: &str, token: &str) {
+    for rest in ["/fleets", "/secrets"] {
+        let (status, body) = exchange(
+            router,
+            Method::GET,
+            &workspace_path(owner, rest),
+            Some(token),
+            "",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{class} reads {rest}: {body}");
+    }
+    let (status, list) = exchange(router, Method::GET, LIST, Some(token), "").await;
+    assert_eq!(status, StatusCode::OK, "{class}: {list}");
+    let owners = items(&list)
+        .iter()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(owner.workspace.as_str()))
+        .expect("the owner's workspace is listed for every credential");
+    assert_eq!(
+        owners.get("role").and_then(Value::as_str),
+        Some(ROLE_MEMBER),
+        "{class}"
+    );
+}
+
+/// `token` is refused writing a secret and connecting an app in `owner`'s
+/// workspace, with the owner-only code.
+async fn assert_withheld_owner_routes(router: &Router, owner: &Person, class: &str, token: &str) {
+    for (method, rest, body) in [
+        (Method::PUT, "/secrets/FIXTURE", r#"{"value":"x"}"#),
+        (Method::POST, "/connectors/github/connect", "{}"),
+    ] {
+        let (status, refused) = exchange(
+            router,
+            method,
+            &workspace_path(owner, rest),
+            Some(token),
+            body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{class} {rest}: {refused}");
+        assert_eq!(
+            harness::error_code(&refused),
+            Some(error_code::AUTH_OWNER_ONLY.as_str()),
+            "{class} {rest}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -1863,7 +1863,7 @@
           "API Keys"
         ],
         "summary": "Create an account API key",
-        "description": "Creates an account administrator API key beginning with `agt_t`. The key is returned once; save it securely. Only its hash is stored.",
+        "description": "Creates an API key beginning with `agt_t` that acts as you: as owner in this account, and with your role in every account you joined. The key is returned once; save it securely. Only its hash is stored.",
         "operationId": "create_api_key",
         "requestBody": {
           "content": {

@@ -86,22 +86,23 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 
 | File | Action | Why |
 |------|--------|-----|
-| `rustd/crates/daemon/afd_tenant/src/workspace/mod.rs` | EDIT | delete `reads_user_row`; `TenantBinds::of`, `tenant_of` and their comments (155-158, 211-216) bind the subject for every person credential |
-| `rustd/crates/daemon/afd_tenant/src/workspace/accounts.rs` | EDIT | `accounts_of` reads the subject for every person credential; module comment (3-6) and the fallback comment (70) describe the no-user-row fallback only |
-| `rustd/crates/daemon/afd_tenant/src/sql/workspace.rs` | EDIT | comments at 14-18, 41-42 and 96 stop calling any credential claim-bound |
+| `rustd/crates/daemon/afd_tenant/src/workspace/mod.rs` | EDIT | delete `reads_user_row` and `TenantBinds`; `membership` binds the subject and the claim directly, and `tenant_of` reads the subject for every person credential |
+| `rustd/crates/daemon/afd_tenant/src/workspace/accounts.rs` | EDIT | `accounts_of` reads the subject for every person credential; module comment and the fallback comment describe the no-user-row fallback only |
+| `rustd/crates/daemon/afd_tenant/src/sql/workspace.rs` | EDIT | comments stop calling any credential claim-bound |
 | `rustd/crates/daemon/afd_tenant/tests/support/access_lane.rs` | EDIT | the line-4 comment on claim-bound credentials |
-| `rustd/crates/daemon/afd_tenant/tests/integration_workspace_membership.rs` | EDIT | the API-key case at 53-68 flips to reaching the joined account |
+| `rustd/crates/daemon/afd_tenant/tests/integration_workspace_membership.rs` | EDIT | the API-key case flips to reaching the joined account |
 | `rustd/crates/daemon/afd_tenant/tests/integration_workspace_credentials.rs` | CREATE | §1's resolver cases (1.1-1.3, 1.8) and 5.0, on the membership fixture; a file of their own, so the membership file stays one subject |
 | `rustd/crates/daemon/afd_tenant/tests/tenant_suite.rs` | EDIT | registers the new file (`autotests = false`) |
-| `rustd/crates/daemon/afd_tenant/tests/integration_workspace_ownership.rs` | EDIT | the "claim-bound credential … resolves without a query" messages (52-79) become "own account, nothing foreign"; the loop keeps both credentials |
-| `rustd/crates/daemon/afd_api/tests/integration_workspace_members_cli.rs` | CREATE | §1's HTTP cases with a real `afc_` credential and a real `agt_t` key; a new file because `integration_workspace_members.rs` is at 288 of 350 lines |
-| `rustd/crates/daemon/afd_api/tests/tenant_plane_suite.rs` | EDIT | registers the new file (`autotests = false`, `afd_api/Cargo.toml:13`) |
-| `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/workspace/mod.rs` | EDIT | the description at 63-65 says every credential lists the person's own and joined accounts |
+| `rustd/crates/daemon/afd_tenant/tests/integration_workspace_ownership.rs` | EDIT | the "claim-bound credential … resolves without a query" messages become "own account, nothing foreign"; the loop keeps both credentials |
+| `rustd/crates/daemon/afd_api/tests/integration_workspace_members_cli.rs` | CREATE | §1's HTTP cases with a real `afc_` credential and a real `agt_t` key; a new file because `integration_workspace_members.rs` is of 350 lines |
+| `rustd/crates/daemon/afd_api/tests/tenant_plane_suite.rs` | EDIT | registers the new file (`autotests = false`) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/workspace/mod.rs` | EDIT | the description says every credential lists the person's own and joined accounts |
 | `public/openapi.json` | EDIT (regenerated, `--no-banner`) | carries that description |
 | `cli/src/commands/workspace/response-decoders.ts` | EDIT | keep each item's `account.tenant_id` |
 | `cli/src/commands/auth/login-helpers.ts` | EDIT | without a previous current workspace, choose the first item whose `account.tenant_id` equals the page's `tenant_id` |
 | `cli/src/commands/member/member.ts` | CREATE | `list`, `show`, `delete` Effects and the member resolver |
 | `cli/src/commands/member/invite.ts` | CREATE | `invite` and `accept` Effects and the invite-argument parser |
+| `cli/src/commands/member/response-decoders.ts` | CREATE | the member page, created-invite and accepted-invite decoders; a malformed body fails as `UnexpectedError` (TS-SCHEMA) |
 | `cli/src/program/tree/members.command.ts` | CREATE | the `members` group and its leaves |
 | `cli/src/program/tree/index.ts` | EDIT | registers `membersCommand()` after `apiKeysCommand()` |
 | `cli/src/program/tree/flags.ts` | EDIT | `memberArgument`, `emailArgument`, `inviteArgument` (plain `Argument.String`, validated in the Effect) |
@@ -110,14 +111,18 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 | `cli/test/login-current-workspace.unit.test.ts` | CREATE | §2's case |
 | `cli/test/golden/help-no-color.txt` | EDIT | the root help lists `members` |
 | `cli/test/fixtures/command-parity.ts` | EDIT | five rows, one per `members` leaf, with their expected calls (`command-groups.unit.test.ts` iterates them) |
-| `cli/test/json-contract.test.ts` | EDIT | `expectedCommands` (50-66) gains the five leaves |
+| `cli/test/json-contract.test.ts` | EDIT | `expectedCommands` gains the five leaves |
 | `cli/test/acceptance/fixtures/command-matrix.ts` | EDIT | `COMMAND_GROUPS` gains `members`; `READ_ONLY_COMMANDS` gains `members list --json` (itemsKey `items`); `REQUIRES_POSITIONAL_ARG` gains `members show`, `members invite`, `members delete`, `members accept` |
 | `cli/test/acceptance/fixtures/prime-connected.ts` | EDIT | header comment names the membership precondition and the `members invite` / `members accept` commands that create it |
-| `cli/test/acceptance/fixtures/workspace-hydration.ts` | EDIT | the 226-228 comment ("acting there as a member is refused") |
+| `cli/test/acceptance/fixtures/workspace-hydration.ts` | EDIT | the comment ("acting there as a member is refused") |
 | `docs/AUTH.md` | EDIT | new section "One person, three credentials" (the rule, §5's four exceptions with reasons, the labels); §Who opens a workspace states that a session, a CLI credential and an API key reach the same workspaces, and how a key whose creator is gone falls back to its own account |
 | `rustd/crates/daemon/afd_api/tests/person_policy.rs` | EDIT | §5's matrix test |
 | `rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs` | CREATE | §5's guard on new credential-class branches; a module of the `layers` binary, so it reuses that binary's source walk and runs where it runs, with no second `[[test]]` |
 | `rustd/crates/e2e/af_e2e/tests/layers.rs` | EDIT | registers the module; the header names the rule |
+| `rustd/Cargo.toml`, `rustd/crates/e2e/af_e2e/Cargo.toml` | EDIT | `syn` (already in the lockfile) as a workspace dependency and an `af_e2e` dev-dependency, so the guard reads source as a syntax tree, not text |
+| `rustd/crates/daemon/afd_api/tests/workspace_member_roles.rs` | EDIT | `an_outage_is_unavailable_for_every_credential`; the comment saying only a session reads its user row |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/api_key.rs` | EDIT | the `create_api_key` description: the key acts as its creator, not as an account administrator |
+| `ui/packages/app/tests/e2e/acceptance/fixtures/seed.ts` | EDIT | the comment saying a member is refused in a joined account |
 | `rustd/crates/protocol/af_observability/src/product/telemetry/fleet.rs` | EDIT | `FleetOrigin::Api` (`"api"`) |
 | `rustd/crates/protocol/af_observability/src/product/telemetry/fleet_tests.rs` | EDIT | the published origin words gain `api` |
 | `docs/architecture/product_analytics.md` | EDIT | `fleet_created`'s `origin` lists `api` |
@@ -131,10 +136,11 @@ agentsfleet members list|show|invite|delete|accept   ◄── §3
 ## Applicable Rules
 
 - **`.orly/standards/domains/auth.md`** — AUTH-DOC (`docs/AUTH.md` is updated with the behaviour), WAUTH (every workspace operation still proves ownership), AUTH-LOGID (no identifier in new logs; none are added), AUTH-NOLOG (the CLI never prints a credential).
-- **`.orly/standards/domains/http-surface.md`** — the OpenAPI document is regenerated, never hand-edited.
+- **`.orly/standards/domains/http-surface.md`** — HTTP-OPENAPI (regenerated, never hand-edited), HTTP-PROSE (the two changed descriptions).
 - **`.orly/standards/languages/rust.md`** — ERR-RS (no new error type is expected).
-- **`.orly/standards/languages/typescript.md`** — the CLI command and test rules.
-- **`.orly/standards/tests.md`** — integration tests named `integration_*`; every Failure Mode has its negative test.
+- **`.orly/standards/languages/typescript.md`** — TS-SCHEMA (responses decoded from `unknown`), TS-ORDER (exports before private helpers), TS-EXPORT.
+- **`.orly/standards/code.md`** — FLL, NLR, ORP.
+- **`.orly/standards/tests.md`** — TNM, TEST-LANE (integration tests named `integration_*`), TEST-NEG (every Failure Mode has its negative test), TEST-ERROR (exact exit and error codes), TEST-INJECT.
 - **`.orly/standards/changelog.md`** — CL-USER, CL-LEAD, CL-BULLET, CL-ACT (existing members run `agentsfleet login` once), CL-LINK for the companion entry.
 - **`.orly/standards/docs.md`** — the AUTH.md and architecture lines.
 
@@ -182,7 +188,7 @@ A key whose creator's user row is gone binds a subject that matches no row. The 
 - **Dimension 1.2** — a key that outlived its creator → DONE — Test `an_api_key_whose_creator_is_gone_reaches_only_its_own_account` (integration, `afd_tenant`): a `TenantApiKey` principal whose subject has no user row; its own workspace → `Membership(Owner)`, John's → `None`.
 - **Dimension 1.3** — removal ends access for every credential → DONE — Test `a_removed_member_is_refused_by_every_credential` (integration, `afd_tenant`): remove Bob with `Team::remove`; for each credential, `authorize(John's workspace)` → `None`.
 - **Dimension 1.4** — the existing API-key assertions flip → DONE — in `membership_decides_access_and_the_role_it_is_held_with` (`integration_workspace_membership.rs:25`, the case at 53-68) and `the_accounts_a_person_holds_are_their_own_and_every_membership` (92, helper `an_api_key_holds_only_its_own_account` at 127), an API key reaches and lists the joined account; the helper is renamed `an_api_key_holds_the_persons_accounts`.
-- **Dimension 1.5** — end to end over HTTP → DONE — Test `a_member_cli_credential_and_api_key_read_and_are_withheld_owner_routes` (integration, `afd_api`, `integration_workspace_members_cli.rs`): mint an `afc_` through `POST /v1/cli-credentials` (as `integration_tenant_cli.rs:69-84`) and an `agt_t` through `POST /v1/api-keys`; with each, `GET /v1/workspaces/{owner's}/fleets` → 200, `GET /v1/workspaces/{owner's}/connectors/github` → 200, `PUT` a secret there → 403 `UZ-AUTH-026`, `POST /v1/workspaces/{owner's}/connectors/github/connect` → 403 `UZ-AUTH-026`, `GET /v1/tenants/me/workspaces` includes the owner's workspaces with `role` `member`.
+- **Dimension 1.5** — end to end over HTTP → DONE — Test `a_member_cli_credential_and_api_key_read_and_are_withheld_owner_routes` (integration, `afd_api`, `integration_workspace_members_cli.rs`): mint an `afc_` through `POST /v1/cli-credentials` (as `integration_tenant_cli.rs:69-84`) and an `agt_t` through `POST /v1/api-keys`; with each, `GET /v1/workspaces/{owner's}/fleets` → 200, `GET /v1/workspaces/{owner's}/secrets` → 200 (secret names), `PUT` a secret there → 403 `UZ-AUTH-026`, `POST /v1/workspaces/{owner's}/connectors/github/connect` → 403 `UZ-AUTH-026`, `GET /v1/tenants/me/workspaces` includes the owner's workspaces with `role` `member`.
 - **Dimension 1.6** — removal over HTTP → DONE — Test `a_removed_member_is_refused_on_the_next_request_by_every_credential` (integration, `afd_api`): the owner calls `DELETE /v1/tenants/me/members/{member}`; the member's next `GET /v1/workspaces/{owner's}/fleets` with the `afc_` and with the `agt_t` → 403 `UZ-AUTH-001`.
 - **Dimension 1.7** — the owner's decision → DONE — manual: quoted under Discovery, Dec 04, 2026.
 - **Dimension 1.8** — the operator change is pinned → DONE — Test `a_platform_operator_who_is_a_member_is_held_as_a_member` (integration, `afd_tenant`): a principal holding `workspace:any` and a member of John's account → `Membership(Member)` for each credential.
@@ -282,36 +288,36 @@ Next: agentsfleet workspace use 01a23cce-fb0c-70d8-ad13-1c7341f2b4a9
 | Member writes a secret or connects an app from the CLI or a script | security | the role check skipped for a credential | `role::withholds` refuses; 403 `UZ-AUTH-026` | `a_member_cli_credential_and_api_key_read_and_are_withheld_owner_routes` |
 | Removed member keeps access | security | a cached or stale access answer | refused on the next request, every credential; 403 `UZ-AUTH-001` | `a_removed_member_is_refused_on_the_next_request_by_every_credential` |
 | CLI acts in someone else's account by default | security | a joined workspace sorts first at login | the own workspace is chosen | `login_makes_the_persons_own_workspace_current_when_a_joined_one_sorts_first` |
-| Postgres unreachable on a CLI or API-key tenant-scoped call | failure | `tenant_of` now reads the user row | 503, as for browser sessions; never 403 | `every_person_credential_reaches_the_same_workspaces` runs the statement; the 503 mapping is the existing `workspace_authorize_failed` path |
+| Postgres unreachable on a CLI or API-key tenant-scoped call | failure | `tenant_of` now reads the user row | 503 `UZ-DB-001`-family unavailable, as for browser sessions; never 403 | `an_outage_is_unavailable_for_every_credential` |
 | Unknown member on show or delete | failure | a typo or a member already removed | exit 4 naming `agentsfleet members list`; no `DELETE` sent | `members_show_and_delete_refuse_an_unknown_member_without_a_write` |
 | Malformed invite argument | failure | not a UUID and not an `/invites/<uuid>` link | exit 4; no request | `members_accept_refuses_a_malformed_invite_without_a_request` |
 | Invite to a bad address or a duplicate | failure | 400 `UZ-REQ-001`, 409 `UZ-INV-003` | the problem's detail, exit 3 | `members_invite_shows_the_servers_refusal` |
 | Removing the last owner | failure | 409 `UZ-INV-004` | the problem's detail, exit 3 | `members_delete_shows_the_last_owner_refusal` |
-| Accepting another person's invite, or a dead one | failure | 403 `UZ-INV-002`, 404 `UZ-INV-001` | the problem's detail, exit non-zero | `members_accept_shows_a_mismatched_email_and_a_dead_invite` |
+| Accepting another person's invite, or a dead one | failure | 403 `UZ-INV-002`, 404 `UZ-INV-001` | the problem's detail, exit 3 | `members_accept_shows_a_mismatched_email_and_a_dead_invite` |
 
 ## Invariants
 
 1. A browser session, a CLI credential and an API key for one person reach the same workspaces — no code in `afd_tenant` branches on the credential class for access; `every_person_credential_reaches_the_same_workspaces` pins it.
 2. A member never writes secrets or connects an app in another person's account, whatever the credential — `role::withholds` runs after `authorize` for every credential (`ownership/mod.rs:201`).
 3. Access is decided per request from the membership rows — `authorize` runs on every workspace request with no cache (`ownership/mod.rs:154-181`).
-4. The CLI never makes another account's workspace current on its own — `login-helpers.ts` prefers the own account.
+4. The CLI makes the person's own workspace current when they hold one; a joined account's workspace is current only when they hold none, or chose it before — `chooseCurrentWorkspace` in `login-helpers.ts`.
 
 ## Metrics & Observability
 
-N/A: no product or operator signal changes. A member's access is not a crossing; `crossing::audit` records only `Grant::Platform` (`afd_tenant/src/workspace/crossing.rs:27-30`).
+`fleet_created.origin` gains `api`: a fleet an API key creates is labelled `api`, no longer `cli` (`af_observability/src/product/telemetry/fleet.rs`; tests `an_api_key_fleet_is_labelled_api` and `fleet_tests.rs`; `docs/architecture/product_analytics.md`). A chart filtered on `origin = cli` stops counting API-key fleets from the deploy. No operator signal changes. A member's access is not a crossing; `crossing::audit` records only `Grant::Platform` (`afd_tenant/src/workspace/crossing.rs:27-30`).
 
 ## Acceptance Rubric (single scoring surface)
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | Every credential reaches the same workspaces, a creatorless key stays home, the session ceiling holds, and the operator case is pinned (§1, §5) | `cd rustd && cargo nextest run --profile integration --all-features -p afd_tenant -p afd_api -E 'test(/every_person_credential/) \| test(/creator_is_gone/) \| test(/by_every_credential/) \| test(/api_key_read_and/) \| test(/held_as_a_member/) \| test(/membership_decides_access_and_the_role_it_is_held_with/) \| test(/the_accounts_a_person_holds_are_their_own_and_every_membership/) \| test(/ownership_preserves_credential_authority_and_platform_override/)'` (inside `make test-integration`'s environment) | every named test runs; 0 failed | P0 | |
-| R2 | The CLI keeps the own workspace current and `members` covers every leaf (§2, §3) | `cd cli && bun test test/members.integration.test.ts test/login-current-workspace.unit.test.ts` | 13 pass, 0 fail | P0 | |
+| R1 | Every credential reaches the same workspaces, a creatorless key stays home, the session ceiling holds, and the operator case is pinned (§1, §5) | `cd rustd && cargo nextest run --profile integration --all-features -p afd_tenant -p afd_api -E 'test(/every_person_credential/) \| test(/creator_is_gone/) \| test(/by_every_credential/) \| test(/api_key_read_and/) \| test(/held_as_a_member/) \| test(/membership_decides_access_and_the_role_it_is_held_with/) \| test(/the_accounts_a_person_holds_are_their_own_and_every_membership/) \| test(/ownership_preserves_credential_authority_and_platform_override/) \| test(/session_ceiling_wins/)'` (inside `make test-integration`'s environment) | every named test runs; 0 failed | P0 | |
+| R2 | The CLI keeps the own workspace current and `members` covers every leaf (§2, §3) | `cd cli && bun test test/members.integration.test.ts test/login-current-workspace.unit.test.ts` | 21 pass, 0 fail | P0 | |
 | R3 | The CLI acceptance fleets pass on dev (§4) | `gh run list --workflow deploy-dev.yml --commit <merge sha> --json databaseId --jq '.[0].databaseId'`, then `gh run view <id> --json jobs --jq '.jobs[] \| select(.name \| test("acceptance-cli")) \| .conclusion'` and that job's report for `watch-dog` and `chatty-parrot` | `success`; both specs passed, not skipped | P1 | |
-| R4 | No path, schema or parameter change | `git diff origin/main -- public/openapi.json \| grep -E '^[+-]' \| grep -vE '^(\+\+\+\|---)' \| grep -v '"description"'` | no output | P0 | |
-| R5 | The docs state one rule (§4) | `grep -nE "API key" docs/AUTH.md docs/architecture/api_resources.md \| grep -E "CLI credential"` | at least one line in each file | P1 | |
+| R4 | No path, schema or parameter change | `git diff -U0 origin/main -- public/openapi.json` | every changed line is a `"description"` | P0 | |
+| R5 | The docs state one rule (§4) | `grep -c "One person, three credentials" docs/AUTH.md docs/architecture/api_resources.md` | at least 1 in each file | P1 | |
 | R6 | Owner decision recorded (Dimension 1.7) | `grep -n '^> Owner (Indy' docs/v2/*/M264_001_*.md` | one line | P0 | |
 | R7 | `reads_user_row` is gone | `git grep -n -w reads_user_row -- rustd` | no output | P0 | |
-| R8 | The credential matrix and the guard hold (§5) | `cd rustd && cargo nextest run --profile unit --all-features -p afd_api -p af_e2e -E 'test(/every_policy_admits_exactly/) \| test(/only_the_named_sites/)'` | 2 passed, 0 failed | P0 | |
+| R8 | The credential matrix and the guard hold (§5) | `cd rustd && cargo nextest run --profile unit --all-features -p afd_api -p af_e2e -E 'test(/every_policy_admits_exactly/) \| test(/credential_class/) \| test(/outage_is_unavailable_for_every_credential/)'` | 4 passed, 0 failed | P0 | |
 | R9 | The standard is written (§5) | `grep -n '^### One person, three credentials' docs/AUTH.md` | one line | P0 | |
 | S1 | Declared commands green | `make lint-all`; `make test-unit`; `make test-integration`; `make check-version` | exit 0 each | P0 | |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
@@ -321,6 +327,7 @@ N/A: no product or operator signal changes. A member's access is not a crossing;
 | Deleted file or symbol | Verify | Expected |
 |------------------------|--------|----------|
 | `reads_user_row` | `git grep -n -w "reads_user_row" -- rustd` | no output |
+| `TenantBinds` | `git grep -n -w "TenantBinds" -- rustd` | no output |
 
 ## Out of Scope
 
@@ -356,12 +363,22 @@ N/A: no product or operator signal changes. A member's access is not a crossing;
 
 - **Consults** — Dec 04, 2026, on `eaf92d2e9`: the requester asked "which code does the check for operator vs member? how can we elevate a member who has accepted the workspace invite to have access to all", then "should we go with teams or members? list, (delete, or ?), invite, show, the standard terms look for the arguments and proceed". Agent choices, open to the owner: the group is `members` (the browser's page is `settings/members`; the app's text says "member" 93 times to "team" 24); removal is `delete`, the shared verb in `flags.ts:114`; `accept` is added because an invited person otherwise needs the browser or a hand-written API call.
 - **Model reviews** — Dec 04, 2026, greptile on PR #891 (5 findings: R1's test names, R3's workflow, the production fallback, the dead-code grep matching this spec, the session ceiling missing from §5), all accepted and applied. Dec 04, 2026, EGM `egm-codebase-details` (1 blocker, 5 major, 9 minor) and `egm-implementation-readiness` (2 blockers, 10 major, 10 minor), both on the first draft. All accepted and applied: the local workspace list and `workspace use` (blocker, now §2 and the `accept` refresh); the OpenAPI description (blocker, now a regenerated description and R4 rewritten); M208_001's recorded decision (now cited and gated by Dimension 1.7); the security and operator reasoning; suite registration; version and docs files; the rubric's counts and workflow; §3's argument rules and the own-account scope of `members`.
-- **Open blockers** — two questions put to the owner on Dec 04, 2026 timed out with no answer, so §5 carries the agent's recommendation until answered: (1) keep all four proof-strength exceptions in §5's table; (2) fold the written standard, the guard and the `Api` label into this spec rather than a separate M265.
+- **Open blockers** — none. Two questions timed out on Dec 04, 2026 and were answered later the same day (below): §5 stays in this spec, and §5's table keeps its exceptions.
 - **Owner request** — Dec 04, 2026: "Well i need a standard way across all api, cli, browser signin, what do we need to do" and "donot teardown now" — §5 answers the first; dev stays up and §4 is graded on it.
 - **Owner decision** — the first draft kept API keys single-account; the owner chose one rule for all three credentials and fresh keys for verification:
 
 > Owner (Indy, Dec 04, 2026 10:55 AM): "I want all three to be same. and ensure that we go by that. I understand the old dev accounts will have issue but i need you to use new API keys." — context: browser session, CLI credential and API key reach the same workspaces; reverses M208_001's out-of-scope line 270 for both claim-bound credentials.
 
 > Owner (Indy, Dec 04, 2026 10:57 AM): "dev will be tore down" / "as we move to production this week" — context: no dev credential or local state carries over; verification uses credentials minted after the deploy, and the test account's membership is recreated per environment.
+
+> Owner (Indy, Dec 04, 2026): "Keep in M264 (Recommended)" — context: §5, the written standard, the guard and the `Api` label, stays in this spec.
+
+- **Pre-landing review** — Dec 04, 2026, gstack `/review` on `16613dd76` raised three consequences of one rule for every credential; the owner ruled on each:
+
+> Owner (Indy, Dec 04, 2026): "WHAT YOU SAY THAT CLERK ONLY ALLOWS ONE WORKSPACE FOR BOB IS INCORRECT? SINCE SCOPE IS A TENANT_ID IN CLERK." — context: a session's `workspace_id` ceiling could mint an unbounded credential. No issuer writes that claim: the daemon writes only `tenant_id` and `scopes` into `public_metadata`, and the template projects `metadata.tenant_id` (`afd_identity/src/jwks/claims.rs:23-24`). No change.
+
+> Owner (Indy, Dec 04, 2026): "ONLY BOB HIMSELF - FROM HIS API KEY, CLI, OR BROWSER" — context: who may accept an invite. Accept stays `PersonIdentity`: every credential of the invited person, because the invite's email must match the person behind the credential (`UZ-INV-002`). No change.
+
+> Owner (Indy, Dec 04, 2026): "Document it (Recommended)" — context: an account owner cannot list or revoke a member's API key, and its steers record `machine`. `docs/AUTH.md` Flow 3 states it; removing the member is the owner's lever.
 
 - **Deferrals and transfers** — none.

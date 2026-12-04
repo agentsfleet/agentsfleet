@@ -74,7 +74,7 @@ Find the question, jump to the one §-section that answers it, and do not read t
             │                           ▼                                  │
             │        afd_auth::Registry — routes by prefix:                │
             │          afc_*  → DB lookup + live scope resolve  (a person) │
-            │          agt_t* → DB lookup + creator's scopes    (a tenant) │
+            │          agt_t* → DB lookup + creator's scopes  (its creator)│
             │          agt_r* → runner plane only               (a machine)│
             │          else   → Clerk JWKS verify               (dashboard)│
             │                                                              │
@@ -408,7 +408,7 @@ An identity read failure reaches the page's existing authentication or error han
 |---|---|---|
 | `owner` of the account | workspace routes, plus the account's invites and members | nothing in the account |
 | `member` of the account | every workspace in the account: fleets, steering, streams, schedules, approvals, secret names, and every stored secret through the fleets they write | routes needing `secret:write` or `connector:write`, with `403 UZ-AUTH-026` |
-| platform operator holding `workspace:any` | any account's workspace through the outer ownership check | the fleet routes still check current membership; each crossing is logged (§Platform crossing) |
+| platform operator holding `workspace:any` | any account's workspace through the outer ownership check; in an account they are a member of, they are held as that member, with no crossing logged | the fleet routes still check current membership; each crossing is logged (§Platform crossing) |
 | anyone else | nothing | `403 UZ-AUTH-001`, `Workspace access denied` |
 
 ```
@@ -804,7 +804,9 @@ Dashboard ─► POST /v1/api-keys ─► Rust backend    Rust backend
                              operator ONCE — never stored)
 ```
 
-A tenant API key carries the same standing privilege as a long-lived JWT for the tenant. Anyone who holds the raw `agt_t<hex>` value can act for that tenant until the key is revoked. Treat it as a credential equivalent to a database password.
+A tenant API key carries the standing privilege of the person who created it. Anyone who holds the raw `agt_t<hex>` value acts as that person until the key is revoked: as owner in the account the key was minted in, and with the person's role in every account they have joined (§One person, three credentials). Treat it as a credential equivalent to a database password.
+
+Only the creator's account lists and revokes a key (`/v1/api-keys`). The owner of an account the creator joined cannot see the key, and a steer it sends is recorded as `machine`; that owner's lever is removing the member, which ends the key's reach there on its next request.
 
 Rotate on suspected exposure, and prefer an interactive credential (Flow 1 or Flow 2) wherever a human is actually present.
 

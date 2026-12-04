@@ -98,6 +98,15 @@ async fn every_person_credential_reaches_the_same_workspaces() {
         "own account as owner, John's as member, Carol's refused"
     );
     assert_eq!(held_accounts.len(), 2, "{held_accounts:?}");
+    for expected in [
+        (fixture.bob.tenant.clone(), Role::Owner),
+        (fixture.john.tenant.clone(), Role::Member),
+    ] {
+        assert!(
+            held_accounts.contains(&expected),
+            "{held_accounts:?} lacks {expected:?}"
+        );
+    }
     for credential in others {
         let bob = bob_by(&fixture, credential, ScopeSet::EMPTY);
         assert_eq!(

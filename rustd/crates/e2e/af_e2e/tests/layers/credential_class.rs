@@ -20,10 +20,8 @@ pub(crate) const SITES: [&str; 6] = [
     "crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs",
 ];
 
-/// What a branch on the class names.
-const VARIANT: &str = "PersonCredential::";
-/// Where a file's inline test module starts; a test may build any class.
-const TEST_MODULE: &str = "#[cfg(test)]";
+/// The type whose variants name a credential class.
+const CLASS: &str = "PersonCredential";
 
 /// Whether `path` names a Rust source file.
 fn is_rust(path: &str) -> bool {
@@ -37,10 +35,84 @@ fn is_test_file(path: &str) -> bool {
     path.contains("/tests/") || path.ends_with("/tests.rs") || path.ends_with("_tests.rs")
 }
 
-/// Whether the non-test part of `text` names a credential class.
+/// Whether `attrs` mark an item compiled only for tests.
+fn is_test_only(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| match &attr.meta {
+        syn::Meta::List(list) => list.path.is_ident("cfg") && list.tokens.to_string() == "test",
+        syn::Meta::Path(_) | syn::Meta::NameValue(_) => false,
+    })
+}
+
+/// Walks a file's items, skipping test-only ones, and records whether any
+/// path or import names a variant of the class.
+#[derive(Default)]
+struct ClassBranch {
+    found: bool,
+}
+
+// Each method keeps the trait's own parameter name, `i`.
+impl<'ast> syn::visit::Visit<'ast> for ClassBranch {
+    fn visit_item_mod(&mut self, i: &'ast syn::ItemMod) {
+        if !is_test_only(&i.attrs) {
+            syn::visit::visit_item_mod(self, i);
+        }
+    }
+
+    fn visit_item_fn(&mut self, i: &'ast syn::ItemFn) {
+        if !is_test_only(&i.attrs) {
+            syn::visit::visit_item_fn(self, i);
+        }
+    }
+
+    fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
+        if !is_test_only(&i.attrs) {
+            syn::visit::visit_item_impl(self, i);
+        }
+    }
+
+    fn visit_item_use(&mut self, i: &'ast syn::ItemUse) {
+        if !is_test_only(&i.attrs) {
+            syn::visit::visit_item_use(self, i);
+        }
+    }
+
+    fn visit_path(&mut self, i: &'ast syn::Path) {
+        let mut segments = i.segments.iter().peekable();
+        while let Some(segment) = segments.next() {
+            if segment.ident == CLASS && segments.peek().is_some() {
+                self.found = true;
+            }
+        }
+        syn::visit::visit_path(self, i);
+    }
+
+    /// A macro's arguments stay tokens, so `matches!(c, PersonCredential::X)`
+    /// is read from the token text, which spaces a path as `A :: B`.
+    fn visit_macro(&mut self, i: &'ast syn::Macro) {
+        if i.tokens.to_string().contains(&format!("{CLASS} ::")) {
+            self.found = true;
+        }
+        syn::visit::visit_macro(self, i);
+    }
+
+    fn visit_use_path(&mut self, i: &'ast syn::UsePath) {
+        if i.ident == CLASS {
+            self.found = true;
+        }
+        syn::visit::visit_use_path(self, i);
+    }
+}
+
+/// Whether the non-test code in `text` names a credential class. Source that
+/// does not parse counts as naming one, so the rule never passes code it
+/// could not read.
 pub(crate) fn names_a_class(text: &str) -> bool {
-    let code = text.split(TEST_MODULE).next().unwrap_or_default();
-    code.contains(VARIANT)
+    let Ok(file) = syn::parse_file(text) else {
+        return true;
+    };
+    let mut branch = ClassBranch::default();
+    syn::visit::Visit::visit_file(&mut branch, &file);
+    branch.found
 }
 
 /// Each `.rs` file among `files` (path, text) whose non-test code names a
@@ -86,15 +158,28 @@ fn only_the_named_sites_branch_on_the_credential_class() {
 
 #[test]
 fn a_new_credential_class_branch_is_named() {
-    let branch = "match credential { PersonCredential::TenantApiKey => {} _ => {} }";
+    let branch = "fn f(c: &X) { match c { PersonCredential::TenantApiKey => {} _ => {} } }";
     let tested =
         "fn f() {}\n#[cfg(test)]\nmod tests { const C: X = PersonCredential::CliCredential; }";
+    let early = "#[cfg(test)]\nmod tests;\nfn f(c: &X) -> bool { matches!(c, PersonCredential::TenantApiKey) }";
+    let imported = "use afd_auth::principal::PersonCredential::{CliCredential, TenantApiKey};";
+    let named = "use afd_auth::principal::PersonCredential;\nfn f(_: &PersonCredential) {}";
     let files = [
         ("crates/daemon/afd_x/src/access.rs", branch),
         ("crates/daemon/afd_x/src/quiet.rs", tested),
+        ("crates/daemon/afd_x/src/early.rs", early),
+        ("crates/daemon/afd_x/src/imported.rs", imported),
+        ("crates/daemon/afd_x/src/named.rs", named),
         ("crates/daemon/afd_x/src/handler/tests.rs", branch),
         ("crates/daemon/afd_x/tests/suite.rs", branch),
         ("crates/daemon/afd_x/src/access.sql", branch),
     ];
-    assert_eq!(class_sites(files), ["crates/daemon/afd_x/src/access.rs"]);
+    assert_eq!(
+        class_sites(files),
+        [
+            "crates/daemon/afd_x/src/access.rs",
+            "crates/daemon/afd_x/src/early.rs",
+            "crates/daemon/afd_x/src/imported.rs",
+        ]
+    );
 }

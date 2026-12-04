@@ -369,6 +369,9 @@ memmap2 = { version = "0.9.12", default-features = false }
 # cannot silently acquire a feature a sibling enabled (M-CARGO-WORKSPACE).
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
 toml = { version = "1.2.2", default-features = false, features = ["parse", "serde", "std"] }
+# Rust source read as a syntax tree, for the layer rules that name a type in
+# source; a text search cannot tell a test module from the code beside it.
+syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
 serde_path_to_error = { version = "0.1.20", default-features = false }
 # Tagged answer enums retain numeric JSON map keys through Serde's buffered data.
 serde_with = { version = "3.25.0", default-features = false, features = ["std"] }
