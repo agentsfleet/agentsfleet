@@ -101,7 +101,8 @@ daemon, report preparation (decision/authorize.rs):
 | `rustd/crates/daemon/afd_fleet/src/durable_task/report/prepare.rs`, `rustd/crates/daemon/afd_fleet/src/durable_task/report/settle.rs` | EDIT | the cause travels to settle for the `dt_transition` reason; `settle.rs` is 319 lines, so the mapping goes in `prepare.rs` |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/mod.rs`, `rustd/crates/protocol/af_observability/src/metrics/label/durable_task.rs` | EDIT | a judged block counts as its own outcome, not `Unavailable` |
 | `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/**` | CREATE, EDIT | Dimensions 2.1 to 2.4 |
-| `rustd/crates/e2e/af_e2e/tests/**` | CREATE | Dimension 2.5 |
+| `rustd/crates/daemon/afd_api/tests/runner_plane/integration_durable_task_routes/goal_stop.rs`, `…/integration_durable_task_routes/mod.rs`, `…/integration_durable_task_routes/decisions.rs`, `…/integration_durable_task_routes/fixture.rs` | CREATE, EDIT | Dimension 2.5, over the suite's binding and goal-check helpers, with the native gateway on its router |
+| `rustd/crates/daemon/afd_api/tests/harness/native/stores.rs` | EDIT | the test gateway's run service holds the task owner, as `main/src/plane/mod.rs` wires it; it held none, so a task report on the native lane was dropped |
 | `docs/architecture/durable_tasks.md` | EDIT | the next-action table, §Goal evaluation's "refused as ambiguous" lines, the blocked-handoff line, and the replies |
 | changelog entry in the `~/Projects/docs` repository | EDIT | a stopped task's reply changes; committed on that repository's own branch after merge |
 
@@ -154,13 +155,13 @@ At report preparation, `authorize::goal` handles a `Blocked` that carries a `dec
 - **Dimension 2.2** — an unsure block settles with its reason → DONE — Test `a_goal_uncertain_report_settles_blocked` (integration): a recorded `CONTINUE` at probability 0.78 → reason `goal_uncertain`. False pass rejected: the same reason for every block.
 - **Dimension 2.3** — a block the record contradicts is refused → DONE — Test `a_block_the_recorded_call_contradicts_is_refused` (integration): a recorded `CONTINUE` at probability 0.93, then a `Blocked` naming it → refused, `completion_unverified`. False pass rejected: any `Blocked` accepted unchecked.
 - **Dimension 2.4** — another run's call is refused → DONE — Test `a_block_naming_another_runs_call_is_refused` (integration): the `decision_call_id` of a different task's run → refused. False pass rejected: a lookup by id alone.
-- **Dimension 2.5** — the real path → Test `a_task_whose_goal_check_picks_blocked_ends_blocked_with_its_cause` (e2e, `af_e2e`, scripted model and decision): a fleet starts a task, the scripted goal answer is `BLOCKED`, and the task reads `blocked` with the `goal_blocked` sentence in the fleet's thread. False pass rejected: the `completion_unverified` text.
+- **Dimension 2.5** — the real path → DONE — Test `a_task_whose_goal_check_picks_blocked_ends_blocked_with_its_cause` (integration, `afd_api` runner-plane durable-task suite): the run binds a task and records a `BLOCKED` goal answer over HTTP, then reports on a real native session's report lane; the task reads `blocked`, the transition reason is `goal_blocked`, and the turn keeps the runner's reply. False pass rejected: the `completion_unverified` text, and any `dt_report_evidence_refused` event. The live runner is R6's rerun of the 5.7 drill on dev.
 
 ### §3 — An unsure check partway through a run (owner decision)
 
-The goal check runs after every action group (`durable_task.rs`, `after_group`). Today a `CONTINUE` that misses its threshold partway through ends a run whose slice was already authorised. **Proposed default, awaiting the owner:** a mid-run `CONTINUE` that misses its threshold lets the run keep working inside its authorised slice. Only the check at the end of the run gates the daemon's queuing of another attempt (`authorize.rs`), and §1's rule applies there. A mid-run `BLOCKED` still ends the run. If the owner declines, §3 is cut, and Dimension 3.1 instead proves that a mid-run miss ends the run with `goal_uncertain`.
+The goal check runs after every action group (`durable_task.rs`, `after_group`). Today a `CONTINUE` that misses its threshold partway through ends a run whose slice was already authorised. **Owner ruling (Dec 04, 2026):** an unsure check asks the person. A mid-run `CONTINUE` or `WAIT` that misses its threshold ends the run with `goal_uncertain`, and its reply tells the person how to go on; the person's reply wakes the blocked task and queues its next attempt (`accept/input.rs`). The keep-working proposal is cut.
 
-- **Dimension 3.1** — an unsure mid-run check keeps working → Test `an_unsure_check_mid_run_keeps_the_run_working` (unit): action group 1's check answers `CONTINUE` at probability 0.78 with time left → the loop starts group 2, and no report is sent until the run ends. False pass rejected: a run that keeps working after a mid-run `BLOCKED`.
+- **Dimension 3.1** — an unsure check partway through a run stops and asks the person → DONE — Test `an_unsure_check_mid_run_stops_and_asks_the_person` (unit, `goal_results.rs`): two action groups are scripted, and group 1's check answers `CONTINUE` at probability 0.78 → one check, one model call, a `Blocked` report, and a reply that tells the person how to go on. False pass rejected: a run that starts group 2.
 
 ### §4 — A run that may publish is told how, and says so
 
@@ -209,7 +210,7 @@ No wire change. `DurableTaskReport` keeps its fields. A `Blocked` with a `decisi
 | R1 | A judged stop reports `Blocked`, and the rest are unchanged (§1) | `make test-unit` | exit 0, with the five Dimension 1 tests among those passed | P0 | |
 | R2 | The daemon checks the cause and refuses contradictions (§2) | `make test-integration` | exit 0, with Dimensions 2.1 to 2.4's four tests among those passed | P0 | |
 | R3 | The real path ends blocked with its cause (§2) | `make test-integration` | `a_task_whose_goal_check_picks_blocked_ends_blocked_with_its_cause` passed | P0 | |
-| R4 | §3 as the owner decides | `make test-unit` | `an_unsure_check_mid_run_keeps_the_run_working` passed, or §3 cut with the owner's quote | P1 | |
+| R4 | §3 as the owner ruled | `make test-unit` | `an_unsure_check_mid_run_stops_and_asks_the_person` passed | P1 | |
 | R5 | A run says whether it may publish, and is told how (§4) | `make test-unit` | both Dimension 4 tests passed | P1 | |
 | R6 | The 5.7 drill reruns on dev (evidence, not a gate) | manual, recorded in the PR Session Notes | run ids, runners, checkpoint, both commit hashes and final state | P2 | |
 | S1 | Lint green | `make lint-all` | exit 0 | P0 | |
@@ -244,7 +245,7 @@ N/A: no files deleted.
 2. **Preserved user behaviour** — tasks that clear their checks continue, wait and finish as today; save failures read as today.
 3. **Optimal-way check** — the reply is the shortest path: the runner already writes it, and the daemon already holds the recorded answer.
 4. **Rebuild-vs-iterate** — iterate; `Blocked` exists on the wire and in settle.
-5. **What we build** — §1's rule in runner and daemon, two reply sentences, one outcome label, §3 if the owner agrees, one guidance line and one log event.
+5. **What we build** — §1's rule in runner and daemon, two reply sentences, one outcome label, §3 as the owner ruled, one guidance line and one log event.
 6. **What we do NOT build** — a new wire field (derived instead); threshold changes; a retry; a `git push` route.
 7. **Fit with existing features** — builds on M261_001's binding; must not change the `Continue` path's threshold check.
 8. **Surface order** — API first; the command line and browser already show the reply.
@@ -261,5 +262,9 @@ N/A: no files deleted.
 
 - **Consults** — Source revision `origin/main` `e61dc1d36`. The 5.7 run's evidence is on the authoring machine in `~/.cache/runner-b/evidence/`: `SUMMARY.md`, both runner journals, `task.json` and `turns.json`. Task `01a23d6d-d9ca-78b7-b2ef-77e49b49267d`; fleet `01a23d6c-f05f-70b3-b68b-cde5342da098`; PR `agentsfleet/linkwarden#11`, left open and unchanged. A first shape question went to the owner on Dec 04, 2026 and timed out.
 - **Model reviews** — EGM review, claude-opus-5-5, Dec 04, 2026, first draft: 5 blockers, 16 should-fix, 13 nits. This revision applies them: it drops the `done` promise from the goal and makes the live drill non-gating; drops the wire field for a derived cause; corrects the second `Blocked` writer; pins one classification rule for runner and daemon; corrects the test homes and length gates; states the reply mechanism; adds the metric label; and uses "offered" in place of "hold". Not re-reviewed after this revision.
-- **Open blockers** — the owner answers two questions before this spec leaves `pending/`: 1. Thresholds stay, and an unsure check at a run's end still ends the task blocked, now with a readable reply: yes or no? 2. §3: may an unsure check partway through a run keep working inside its authorised slice?
+- **Open blockers** — none. The two questions put on Dec 04, 2026 timed out; the build proceeded on assumption 1 (thresholds stay), and the owner then ruled §3:
+
+> Owner (Indy, Dec 04, 2026): "well i think we agreed to ask the user on this when you fail that i what should have happened?" — context: §3, an unsure goal check partway through a run. Read as: the run stops and asks the person, rather than keeping working; the `goal_uncertain` reply asks, and the person's reply wakes the task.
+> Owner (Indy, Dec 04, 2026): "3 for three rerun on dev covering live runner" — context: Dimension 2.5's home. No `af_e2e` harness runs a task with a scripted goal check, so the real path is proven over HTTP in the `afd_api` runner-plane durable-task suite, and R6's rerun of the 5.7 drill on dev covers the live runner.
+
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.

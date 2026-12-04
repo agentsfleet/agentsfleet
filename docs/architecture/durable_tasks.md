@@ -120,7 +120,7 @@ When any statement falls short, the next action decides.
 | `DONE` or `BLOCKED` | Blocks the task with reason `goal_blocked`, whatever the confidence |
 | `CONTINUE` or `WAIT` below its thresholds | Blocks the task with reason `goal_uncertain` |
 
-The goal check runs after every action group, so a stop can end a run partway through.
+The goal check runs after every action group, so a stop can end a run partway through. An unsure check partway through stops the run and asks the person too; the person's reply wakes the task and queues its next attempt.
 A stopped task's reply is the model's own answer, then one sentence naming the cause and `agentsfleet fleet steer`.
 An unknown choice, or a missing or non-finite number, leaves no goal report, and the task blocks as `completion_unverified`.
 

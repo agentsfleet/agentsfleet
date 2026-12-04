@@ -276,6 +276,35 @@ async fn a_continue_missing_its_probability_reports_blocked_unsure() -> crate::R
     Ok(())
 }
 
+// Value: protects=an unsure check partway through a run stops the run and
+// asks the person, whose reply wakes the task (owner, Dec 04, 2026);
+// fails_when=the run keeps working on an unsure check; seam=the root loop's
+// goal check between action groups.
+#[tokio::test]
+async fn an_unsure_check_mid_run_stops_and_asks_the_person() -> crate::Result<()> {
+    let (output, requests, sent) = judged_run(
+        vec![
+            picked("CONTINUE", 0.78, 0.71, 0.0),
+            picked("DONE", 0.97, 0.97, 0.97),
+        ],
+        Some(PRODUCTION_CONTINUE),
+    )
+    .await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
+    assert_eq!(
+        (requests.len(), sent),
+        (1, 1),
+        "group 2 never ran after the unsure check"
+    );
+    assert!(
+        output.result.content.contains("Tell the fleet how to go on"),
+        "{}",
+        output.result.content
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_continue_clearing_its_threshold_still_continues() -> crate::Result<()> {
     let (output, requests, sent) = judged_run(
