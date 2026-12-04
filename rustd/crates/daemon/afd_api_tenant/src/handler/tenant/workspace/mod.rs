@@ -61,8 +61,8 @@ const EMPTY_OBJECT: &[u8] = b"{}";
     summary = "List your workspaces",
     description = concat!(
         "Lists workspaces across your own account and accounts you joined, oldest first. ",
-        "Each includes the account and your role. API keys and command-line credentials ",
-        "list only their own account.\n\n",
+        "Each includes the account and your role. A browser session, a command-line ",
+        "credential and an API key list the same workspaces.\n\n",
         "Continue with `next_cursor` as `starting_after`. Use the exact `name` filter to ",
         "find a workspace after an uncertain create response. `tenant_id` identifies your ",
         "own account.",

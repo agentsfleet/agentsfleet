@@ -26,7 +26,7 @@ pub mod name;
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_auth::principal::{Person, PersonCredential, Principal};
+use afd_auth::principal::{Person, Principal};
 use afd_auth::scope::Scope;
 use afd_db::Db;
 
@@ -153,9 +153,9 @@ impl Workspaces {
     /// The tenant a subject belongs to, with no workspace to check against.
     ///
     /// The cold path — creating a workspace, and the tenant-scoped lists that
-    /// carry no workspace identifier. A claim-bound credential resolved its
-    /// tenant at authentication time and its principal already carries the
-    /// answer, so only a browser session reaches the statement.
+    /// carry no workspace identifier. Every person credential reads the user
+    /// row its subject names, so a session, a CLI credential and an API key
+    /// answer the same tenant for the same person.
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
@@ -163,18 +163,14 @@ impl Workspaces {
         let Some(person) = principal.person() else {
             return Ok(None);
         };
-        if !reads_user_row(person) {
-            return Ok(Some(person.tenant().clone()));
-        }
-
         let mut connection = self.database.acquire().await?;
         let tenant: Option<Uuid7> = sqlx::query_scalar(sql::SELECT_USER_TENANT_BY_SUBJECT)
             .bind(person.subject().as_str())
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query("resolve subject tenant"))?;
-        // The claim stands when no user row exists, which is the same
-        // fallback the `COALESCE` above encodes.
+        // The claim stands when no user row exists — an API key whose creator
+        // is gone — which is the same fallback the `COALESCE` encodes.
         Ok(Some(tenant.unwrap_or_else(|| person.tenant().clone())))
     }
 }
@@ -200,24 +196,16 @@ impl<'a> TenantBinds<'a> {
     /// Never empty, and there is no runner arm: a runner never reaches this
     /// function at all — it was refused one frame up, by not being a `Person`.
     /// The type says so, so there is no null answer for a caller to deny on.
+    ///
+    /// The same for every credential class. Membership belongs to the person,
+    /// so how they signed in never decides which accounts they reach; a CLI
+    /// credential and an API key bind the subject they resolved to exactly as
+    /// a browser session does.
     fn of(person: &'a Person) -> Self {
         Self {
-            subject: reads_user_row(person).then(|| person.subject().as_str()),
+            subject: Some(person.subject().as_str()),
             claim: Some(person.tenant()),
         }
-    }
-}
-
-/// Whether `person`'s tenant is read from their user row.
-///
-/// Only a browser session's is. A claim-bound credential resolved its tenant
-/// through the user row at authentication time, so reading it again would be
-/// a second round trip for a value the principal already carries, and its
-/// claim is therefore authoritative.
-const fn reads_user_row(person: &Person) -> bool {
-    match person.credential() {
-        PersonCredential::SessionToken { .. } => true,
-        PersonCredential::TenantApiKey | PersonCredential::CliCredential => false,
     }
 }
 

@@ -60,7 +60,7 @@ async fn verify_machine_and_terminal_credentials(workspaces: &Workspaces, fixtur
                 .await
                 .expect("owned workspace resolves"),
             Some(held(&fixture.own_tenant, Role::Owner)),
-            "a claim-bound credential owns its own account and nothing else"
+            "a credential owns its own account and nothing it was not given"
         );
         assert_eq!(
             workspaces
@@ -73,7 +73,7 @@ async fn verify_machine_and_terminal_credentials(workspaces: &Workspaces, fixtur
             workspaces
                 .tenant_of(&principal)
                 .await
-                .expect("credential tenant resolves without a query"),
+                .expect("credential tenant resolves"),
             Some(fixture.own_tenant.clone())
         );
     }

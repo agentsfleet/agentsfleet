@@ -98,6 +98,8 @@ mod integration_team_privacy;
 mod integration_team_races;
 #[path = "integration_workspace_access_plan.rs"]
 mod integration_workspace_access_plan;
+#[path = "integration_workspace_credentials.rs"]
+mod integration_workspace_credentials;
 #[path = "integration_workspace_directory.rs"]
 mod integration_workspace_directory;
 #[path = "integration_workspace_membership.rs"]

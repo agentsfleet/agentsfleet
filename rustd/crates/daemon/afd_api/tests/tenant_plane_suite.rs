@@ -98,6 +98,8 @@ mod integration_workspace_approvals_listing;
 mod integration_workspace_enumeration;
 #[path = "integration_workspace_members.rs"]
 mod integration_workspace_members;
+#[path = "integration_workspace_members_cli.rs"]
+mod integration_workspace_members_cli;
 #[path = "integration_workspace_secrets.rs"]
 mod integration_workspace_secrets;
 #[path = "list_limits.rs"]
