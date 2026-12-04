@@ -1,7 +1,8 @@
 //! The durable-task run verbs over live Postgres and NATS, through the
 //! production router: a run binds a task from its person's message, reads and
 //! acknowledges its inputs, asks the decision model whether the goal is met,
-//! checkpoints its state and reads its publications.
+//! checkpoints its state and reads its publications. A report a goal check
+//! stopped travels the runner's native report lane.
 //!
 //! A binding leaves its run an ordinary run; a task's own runs are its
 //! continuation's. A goal check, a checkpoint and a publication belong to a
@@ -18,6 +19,7 @@ mod checkpoints;
 mod decisions;
 mod effects;
 mod fixture;
+mod goal_stop;
 
 use http::{Method, StatusCode};
 use serde_json::{Value, json};

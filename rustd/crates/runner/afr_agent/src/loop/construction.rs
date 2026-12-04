@@ -2,6 +2,7 @@
 
 use super::{EVENT_CHILD_STARTED, Harness, Shared, context, publication};
 use crate::{context::Checkpoints, events::Live, offer, prompt::turn_message, router::Router};
+use af_wire::durable_task::DurableTaskTarget;
 use af_wire::run::{EarlierCall, Turn};
 use af_wire::tool_trace::CALL_ID_SEPARATOR;
 use guffbolt::agents::Seat;
@@ -74,6 +75,7 @@ impl<'s, 'run> Harness<'s, 'run> {
         } else {
             root.router.hold(Box::new(publication::Propose));
         }
+        root.log_publication_offer();
         root
     }
 
@@ -124,6 +126,38 @@ impl<'s, 'run> Harness<'s, 'run> {
         };
         child.router.hold(Box::new(publication::Propose));
         child
+    }
+}
+
+impl Harness<'_, '_> {
+    /// Logs whether the root may publish for its task, and what withheld the
+    /// tool when it may not. A run with no task logs nothing.
+    fn log_publication_offer(&self) {
+        let Some(task) = self
+            .task
+            .as_ref()
+            .and_then(|prepared| prepared.inputs.current_durable_task.as_ref())
+        else {
+            return;
+        };
+        let target_kind = match task.target {
+            DurableTaskTarget::ExistingPr { .. } => "existing_pr",
+            DurableTaskTarget::ApiOnly => "api_only",
+        };
+        let offered = self.publication_allowed();
+        let withheld_by = match (offered, &task.target) {
+            (true, _) => None,
+            (false, DurableTaskTarget::ApiOnly) => Some("api_only"),
+            (false, DurableTaskTarget::ExistingPr { .. }) => Some("no_shell"),
+        };
+        let durable_task_id: &str = task.durable_task_id.as_ref();
+        tracing::info!(
+            event = "task_publication_offered",
+            durable_task_id,
+            offered,
+            target_kind,
+            withheld_by,
+        );
     }
 }
 

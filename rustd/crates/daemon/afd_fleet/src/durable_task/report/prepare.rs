@@ -21,7 +21,7 @@ pub(super) async fn prepare(
         return Ok(None);
     }
     let prepared = snapshot(tasks, run, input).await;
-    let (owned, source, target) = match prepared {
+    let (owned, source, target, stop) = match prepared {
         Ok(value) => value,
         Err(fault) if fault.is_datastore_unavailable() => return Err(fault),
         Err(fault) => {
@@ -42,30 +42,15 @@ pub(super) async fn prepare(
     } else {
         (None, None)
     };
-    let needs_continuation = input.disposition == DurableTaskDisposition::Continue
-        || input.disposition == DurableTaskDisposition::Waiting
-            && dependency
-                .as_ref()
-                .zip(target.as_ref())
-                .is_some_and(|(status, target)| status.checks_finished(target));
     // `execution::load` matched this id to the run's own task, so it parses.
     let durable_task_id = guard::id(&input.durable_task.durable_task_id, "durable_task_id")?;
-    let wake = if needs_continuation {
-        Some(Continuation::new(
-            &owned.scope,
-            &durable_task_id,
-            owned
-                .snapshot
-                .context
-                .generation
-                .checked_add(1)
-                .ok_or(crate::durable_task::DurableTaskRefusal::LimitExhausted)?,
-            &source,
-            &owned.snapshot.context.objective,
-        ))
-    } else {
-        None
-    };
+    let wake = wake(
+        input,
+        &owned,
+        &durable_task_id,
+        &source,
+        dependency.as_ref().zip(target.as_ref()),
+    )?;
     Ok(Some(PreparedReport {
         tasks: tasks.clone(),
         run_id: run.run_id.clone(),
@@ -78,7 +63,38 @@ pub(super) async fn prepare(
         dependency,
         reader,
         wake,
+        stop,
     }))
+}
+
+/// The continuation a report stages: a `Continue` always, and a `Waiting`
+/// whose bound head's checks already finished; none otherwise.
+fn wake(
+    input: &DurableTaskReport,
+    owned: &execution::Owned,
+    durable_task_id: &af_core::id::Uuid7,
+    source: &af_core::id::Uuid7,
+    read: Option<(&Snapshot, &BoundPr)>,
+) -> Result<Option<Continuation>> {
+    let finished = read.is_some_and(|(status, target)| status.checks_finished(target));
+    let needs_continuation = input.disposition == DurableTaskDisposition::Continue
+        || input.disposition == DurableTaskDisposition::Waiting && finished;
+    if !needs_continuation {
+        return Ok(None);
+    }
+    let generation = owned
+        .snapshot
+        .context
+        .generation
+        .checked_add(1)
+        .ok_or(crate::durable_task::DurableTaskRefusal::LimitExhausted)?;
+    Ok(Some(Continuation::new(
+        &owned.scope,
+        durable_task_id,
+        generation,
+        source,
+        &owned.snapshot.context.objective,
+    )))
 }
 
 /// The bound pull request's head and checks, and the credential that read
@@ -117,11 +133,16 @@ async fn snapshot(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     input: &DurableTaskReport,
-) -> Result<(execution::Owned, af_core::id::Uuid7, Option<BoundPr>)> {
+) -> Result<(
+    execution::Owned,
+    af_core::id::Uuid7,
+    Option<BoundPr>,
+    Option<af_wire::decision::GoalStop>,
+)> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let owned = execution::load(&mut tx, run, &input.durable_task).await?;
-    decision::goal(&mut tx, run, input, &owned.snapshot.context).await?;
+    let stop = decision::goal(&mut tx, run, input, &owned.snapshot.context).await?;
     let source = owned.current.source_turn_id.clone();
     let target = if matches!(owned.snapshot.context.target, DurableTaskTarget::ApiOnly) {
         None
@@ -144,5 +165,5 @@ async fn snapshot(
         .await
         .map_err(query("finish native report preparation"))?;
     transaction::recycle(connection);
-    Ok((owned, source, target))
+    Ok((owned, source, target, stop))
 }

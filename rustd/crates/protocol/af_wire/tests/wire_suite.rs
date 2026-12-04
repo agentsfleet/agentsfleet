@@ -14,6 +14,8 @@
 
 mod assignment_selection;
 mod decision_receipts;
+// The one rule runner and daemon read a goal check's answers by.
+mod goal_next;
 
 #[path = "instants.rs"]
 mod instants;

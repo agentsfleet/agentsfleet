@@ -8,7 +8,7 @@ use super::super::{
 };
 use af_core::id::Uuid7;
 use af_wire::{
-    decision::DecisionOutcome,
+    decision::{DecisionAnswer, DecisionOutcome},
     durable_task::{
         DecisionDurableTaskVersion, DecisionReceipt, DurableTaskDisposition, DurableTaskReport,
         DurableTaskState,
@@ -73,6 +73,15 @@ async fn decided(
     }
     .expect("paid goal answers");
     choose(answers, "next_action", action);
+    // A runner waits or continues only while a statement is unmet: held
+    // statements end the task done, whatever the next action says.
+    if disposition != DurableTaskDisposition::Complete {
+        for answer in answers.values_mut() {
+            if let DecisionAnswer::Noul { noul } = answer {
+                *noul = 0.0;
+            }
+        }
+    }
     fixture
         .record(&request.call_id, DecisionReceipt::Provider { result })
         .await;

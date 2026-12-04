@@ -3,6 +3,8 @@
 //! Only the root assesses completed action groups; children cannot settle goals.
 
 use super::{Ending, Harness, durable_task_evidence::Unassessed};
+use crate::decision::goal::Judged;
+use af_wire::decision::{GoalNext, GoalStop};
 use af_wire::durable_task::{
     DurableTaskDisposition, DurableTaskInputMode, DurableTaskInputReceiptInput,
     DurableTaskInputsQuery,
@@ -18,6 +20,20 @@ const CONTINUE: &str = "The accepted task goal remains incomplete. Continue the 
 const RECOVERED: &str = "Recovery reconciled; no new action has run.";
 /// What the assessment that ends an execution slice is told.
 const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for continuation.";
+/// What a person reads when a slice ends and the task goes on in the next.
+const YIELDING: &str =
+    "The task remains in progress. Its state will be saved before the next execution slice.";
+/// What a person reads when the goal check picked `BLOCKED`, or `DONE` while a
+/// statement is unmet. The policy holds no `BLOCKED` threshold, so this names
+/// what the check judged, not a verdict.
+const GOAL_BLOCKED: &str = "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.";
+/// What a person reads when a run finished and the check asked for completion.
+const COMPLETED: &str = "The action group finished and the goal assessment requested completion. Native publication and validation checks will confirm the final task status.";
+/// What a person reads when a run finished and the check asked the task to wait.
+const WAITING: &str =
+    "The action group finished. The task is waiting for its recorded dependency to complete.";
+/// What a person reads when a `CONTINUE` or `WAIT` missed its threshold.
+const GOAL_UNCERTAIN: &str = "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`.";
 
 /// A durable task's additions to its root loop: its inputs and confirmed
 /// effects read before each model call, its goal assessed after each action
@@ -53,13 +69,15 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         }
         if number == 1
             && root.shared.recovered_durable_task.is_some()
-            && let Some(ending) = root.assess_durable_task(RECOVERED).await
+            && let Some(ending) = root.assess_durable_task(RECOVERED, RECOVERED).await
         {
             return Some(ending);
         }
         if root.durable_task_yield_due() {
             return Some(
-                root.assess_durable_task(SLICE_ENDING)
+                // The slice's prompt is the check's evidence, never the
+                // person's reply.
+                root.assess_durable_task(SLICE_ENDING, "")
                     .await
                     .unwrap_or(Ending::Stopped),
             );
@@ -74,7 +92,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     }
 
     async fn on_answer(&mut self, root: &mut Harness<'s, 'run>, answer: &str) -> Answer {
-        if let Some(ending) = root.assess_durable_task(answer).await {
+        if let Some(ending) = root.assess_durable_task(answer, answer).await {
             return Answer::End(ending);
         }
         if root
@@ -93,20 +111,26 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         {
             return Some(Ending::Stopped);
         }
-        root.assess_durable_task("").await
+        root.assess_durable_task("", "").await
     }
 }
 
 impl Harness<'_, '_> {
-    pub(super) async fn assess_durable_task(&mut self, answer: &str) -> Option<Ending> {
+    /// Judges the group just run from `evidence`; a run the check ends replies
+    /// with what the model `said`, if anything, and the check's own words.
+    pub(super) async fn assess_durable_task(
+        &mut self,
+        evidence: &str,
+        said: &str,
+    ) -> Option<Ending> {
         self.task.as_ref()?;
         let Some(assignment) = self.shared.decision else {
             return Some(Ending::Stopped);
         };
         // Tool results are data. Native report preparation independently reads
         // exact-head validation and refuses stale completion evidence.
-        let report = match self.assess_group(assignment, answer).await {
-            Ok(report) => report,
+        let Judged { report, next } = match self.assess_group(assignment, evidence).await {
+            Ok(judged) => judged,
             Err(Unassessed::Stopped) => return Some(Ending::Stopped),
             Err(Unassessed::Evidence(failure)) => {
                 self.durable_task_report = None;
@@ -119,18 +143,10 @@ impl Harness<'_, '_> {
                 return Some(Ending::Stopped);
             }
         };
-        let disposition = report.disposition;
         self.durable_task_report = Some(report);
-        match disposition {
-            DurableTaskDisposition::Continue if self.durable_task_yield_due() =>
-                Some(Ending::Answered("The task remains in progress. Its state will be saved before the next execution slice.".to_owned())),
-            DurableTaskDisposition::Continue => None,
-            DurableTaskDisposition::Complete | DurableTaskDisposition::Waiting | DurableTaskDisposition::Blocked =>
-                Some(Ending::Answered(if answer.trim().is_empty() { match disposition {
-                    DurableTaskDisposition::Complete => "The action group finished and the goal assessment requested completion. Native publication and validation checks will confirm the final task status.",
-                    DurableTaskDisposition::Waiting => "The action group finished. The task is waiting for its recorded dependency to complete.",
-                    DurableTaskDisposition::Blocked | DurableTaskDisposition::Continue => "The task is blocked; its current progress will be saved.",
-                }.to_owned() } else { answer.to_owned() })),
+        match next {
+            GoalNext::Continue if !self.durable_task_yield_due() => None,
+            next => Some(Ending::Answered(reply(next, said))),
         }
     }
 
@@ -210,6 +226,28 @@ impl Harness<'_, '_> {
             task.confirmed_effect_watermark = self.confirmed_effect_watermark;
         }
         Ok(())
+    }
+}
+
+/// The reply a run that ends on the check's `next` gives: the model's own
+/// final answer when it gave one, and for a stop, its cause after it.
+fn reply(next: GoalNext, said: &str) -> String {
+    let said = said.trim();
+    let stop = match next {
+        GoalNext::Continue => return YIELDING.to_owned(),
+        GoalNext::Complete | GoalNext::Waiting if !said.is_empty() => return said.to_owned(),
+        GoalNext::Complete => return COMPLETED.to_owned(),
+        GoalNext::Waiting => return WAITING.to_owned(),
+        GoalNext::Stopped(stop) => stop,
+    };
+    let cause = match stop {
+        GoalStop::Blocked => GOAL_BLOCKED,
+        GoalStop::Uncertain => GOAL_UNCERTAIN,
+    };
+    if said.is_empty() {
+        cause.to_owned()
+    } else {
+        format!("{said}\n\n{cause}")
     }
 }
 
