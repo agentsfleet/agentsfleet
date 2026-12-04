@@ -22,9 +22,12 @@ export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts
   const decoder = new StringDecoder();
   let pending = "";
   let acknowledged = false;
+  let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const resolve = (supportsGraphics: boolean) => {
     clearTimeout(timer);
+    settled = true;
+    pending = "";
     decision.resolve(supportsGraphics);
   };
 
@@ -37,8 +40,10 @@ export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts
     },
     close: () => resolve(false),
     keys(chunk: Buffer | string): string {
+      const input = typeof chunk === "string" ? chunk : decoder.write(chunk);
+      if (settled) return input;
       let keys = "";
-      for (const byte of typeof chunk === "string" ? chunk : decoder.write(chunk)) {
+      for (const byte of input) {
         pending += byte;
         if (GRAPHICS.startsWith(pending) || ATTRIBUTES.startsWith(pending)) continue;
         if (pending.startsWith(GRAPHICS)) {
@@ -52,7 +57,6 @@ export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts
           // The attributes reply follows the graphics reply and ends the probe.
           if (byte === "c") {
             resolve(acknowledged);
-            pending = "";
             continue;
           }
           if (byte === ";" || (byte >= "0" && byte <= "9")) continue;

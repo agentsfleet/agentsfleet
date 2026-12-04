@@ -63,7 +63,9 @@ impl RunService {
             )
             .await;
         }
-        self.access_asking_turn(acquired)
+        // The uncommon approval resume has its own SQL state. Keep it out of
+        // the future stored by every ordinary assignment.
+        Box::pin(self.access_asking_turn(acquired))
             .await
             .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
     }

@@ -58,7 +58,7 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
         .await
         .expect("the access request is answered");
     let Requested::Raised { gate, .. } = asked.requested else {
-        panic!("expected a card for the secret");
+        unreachable!("expected a card for the secret");
     };
     let waiting = waiting_for_access(SENTRY);
     let trace = if decision == Decision::Approved {
@@ -121,18 +121,34 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
     .await;
     let approved = decision == Decision::Approved;
     assert_eq!(holds_sentry(&resumed), (approved, approved));
-    assert_eq!(resumed["history"][0]["message"], original);
-    let calls = resumed["history"][0]["calls"]
-        .as_array()
-        .expect("tool calls");
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["tool"], "request_access");
-    assert_eq!(calls[0]["arguments"], json!({"name": SENTRY}));
     assert_eq!(
-        calls[0]["output"],
-        format!("{waiting}\n\nThe access request was {verdict}.")
+        resumed
+            .pointer("/history/0/message")
+            .and_then(Value::as_str),
+        Some(original)
+    );
+    assert_replayed_access(
+        &resumed,
+        &json!({"name": SENTRY}),
+        &format!("{waiting}\n\nThe access request was {verdict}."),
     );
     fixtures.cleanup().await;
+}
+
+fn assert_replayed_access(payload: &Value, arguments: &Value, output: &str) {
+    let calls = payload
+        .pointer("/history/0/calls")
+        .and_then(Value::as_array)
+        .expect("tool calls");
+    let [call] = calls.as_slice() else {
+        unreachable!("expected one access call, got {calls:?}");
+    };
+    assert_eq!(
+        call.get("tool").and_then(Value::as_str),
+        Some("request_access")
+    );
+    assert_eq!(call.get("arguments"), Some(arguments));
+    assert_eq!(call.get("output").and_then(Value::as_str), Some(output));
 }
 
 async fn fold_access_follow_up(
@@ -378,18 +394,13 @@ async fn assert_resumed_widen_waits(fixtures: &Fixtures, live: &Live) {
         "Run 2 delivers",
     )
     .await;
-    let calls = run2["history"][0]["calls"].as_array().expect("tool calls");
-    assert_eq!(calls.len(), 1);
-    assert_eq!(
-        calls[0]["arguments"]["scope"]["repositories"],
-        json!(["agentsfleet/docs"])
-    );
-    assert_eq!(
-        calls[0]["output"],
-        format!(
+    assert_replayed_access(
+        &run2,
+        &json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),
+        &format!(
             "{}\n\nThe access request was approved.",
             waiting_for_access(GITHUB)
-        )
+        ),
     );
     let (run2_id, run2_fence) = run_identity(&run2);
     let resumed_widen = ask_connected(

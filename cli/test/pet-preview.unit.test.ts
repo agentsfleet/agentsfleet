@@ -156,15 +156,18 @@ test("quits while the device attributes reply is pending", async () => {
   expect(game.raw).toEqual([true, false]);
 });
 
-test("uses the centered text court if the terminal never answers the graphics probe", async () => {
-  const game = harness(["pet"], {tty: true, interactive: true, reply: ""});
+test.each([
+  {kind: "missing", reply: ""},
+  {kind: "partial", reply: "\x1b_Gi=31;"},
+])("uses the text court and accepts keys after a $kind probe reply", async ({reply}) => {
+  const game = harness(["pet"], {tty: true, interactive: true, reply});
   try {
     await appeared(game.read, "Space serve");
     expect(game.read()).toContain(terminal.openScreen + terminal.cursorAt(2, 7));
     expect(game.read()).not.toContain("\x1b_Ga=T");
   } finally {
     game.input.write("q");
-    await game.result();
+    expect((await game.result()).stdout).toEndWith(terminal.closeScreen);
   }
 });
 
