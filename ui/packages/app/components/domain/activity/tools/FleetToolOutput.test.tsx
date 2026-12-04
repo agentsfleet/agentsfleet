@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { FleetScopeProvider, useFleetScope } from "../../conversation/stream/FleetScope";
 import {
@@ -146,13 +146,19 @@ describe("FleetToolOutput", () => {
     expect(sent?.aborted).toBe(true);
   });
 
-  it("should ignore a read that answers after the inline output collapsed", async () => {
-    let answer: (response: Response) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((settle) => { answer = settle; })));
-    const view = renderOutput();
-    view.unmount();
-    answer(new Response(JSON.stringify({ output: "late" }), { status: 200 }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  it("keeps the new scope visible when an aborted read answers late", async () => {
+    const old = Promise.withResolvers<Response>();
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal("fetch", vi.fn()
+      .mockImplementationOnce((_url: string, init: RequestInit) => { signal = init.signal; return old.promise; })
+      .mockResolvedValueOnce(Response.json({output: "current call"})));
+    const view = renderOutput({embedded: true});
+    view.rerender(<FleetToolOutput scope={{workspaceId: "ws_next", fleetId: "flt_next"}} turnId={TURN_ID}
+      callId={CALL_ID} name={TOOL_NAME.HTTP_REQUEST} outcome={undefined} embedded />);
+    expect(signal?.aborted).toBe(true);
+    expect(await screen.findByText("current call")).toBeTruthy();
+    await act(async () => old.resolve(Response.json({output: "late"})));
+    expect(screen.getByText("current call")).toBeTruthy();
     expect(screen.queryByText("late")).toBeNull();
   });
 

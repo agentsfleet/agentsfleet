@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::{EVENT_HISTORY_UNAVAILABLE, Thread, read};
+use super::{CallRow, EVENT_HISTORY_UNAVAILABLE, Thread, read};
 use af_core::id::Uuid7;
 use af_observability::producers::fleet::history as metrics;
 use af_wire::{
@@ -14,6 +14,7 @@ use af_wire::{
 };
 use afd_api_wire::grant::grant_type;
 use afd_turns::view::Cursor;
+use sqlx::PgConnection;
 
 use crate::{
     Result,
@@ -22,7 +23,7 @@ use crate::{
         RunService,
         envelope::Acquired,
         pull::CheckedFleetWork,
-        sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ANSWER_KEY},
+        sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ACCESS_CALL, SELECT_ANSWER_KEY},
     },
 };
 
@@ -36,6 +37,8 @@ struct AskingTurn {
     call_turn_id: Uuid7,
     host: bool,
     service: Option<String>,
+    call_run_id: Option<Uuid7>,
+    call_number: Option<i64>,
 }
 
 impl RunService {
@@ -80,14 +83,16 @@ impl RunService {
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read the access card's asking turn"))?;
-        drop(connection);
         let Some(asking) = asking else {
             return Ok(Vec::new());
         };
-        let calls = self
-            .asking_calls(acquired, &asking)
-            .await
-            .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id));
+        let calls = if asking.host {
+            drop(connection);
+            self.host_calls(acquired, &asking.call_turn_id).await
+        } else {
+            credential_call(&mut connection, acquired, &asking).await
+        }
+        .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id));
         let event_type = TurnKind::parse(&asking.kind);
         Ok(vec![Turn {
             sequence: u64::try_from(asking.sequence).unwrap_or_default(),
@@ -104,55 +109,65 @@ impl RunService {
         }])
     }
 
-    async fn asking_calls(
+    async fn host_calls(
         &self,
         acquired: &Acquired,
-        asking: &AskingTurn,
+        turn: &Uuid7,
     ) -> Result<Vec<EarlierCall<'static>>> {
-        let tool = if asking.host {
-            "web_fetch"
-        } else {
-            "request_access"
-        };
-        let calls = self
+        Ok(self
             .thread
             .calls_of(
                 &acquired.workspace_id,
                 &acquired.fleet_id,
-                &asking.call_turn_id,
-                Some(tool),
+                turn,
+                Some("web_fetch"),
             )
-            .await?;
-        if asking.host {
-            return Ok(calls
-                .into_iter()
-                .filter(|call| call.status == ItemStatus::Failed.as_str())
-                .filter_map(super::call)
-                .collect());
-        }
-        // A later call for the same service can be pending or covered. Only
-        // the unique call that paused for a person receives this decision.
-        let Some(service) = asking.service.as_deref() else {
-            return Ok(Vec::new());
-        };
-        let waiting = waiting_for_access(service);
-        let mut requests: Vec<_> = calls
+            .await?
             .into_iter()
-            .filter(|call| call.status == ItemStatus::Succeeded.as_str() && call.output == waiting)
+            .filter(|call| call.status == ItemStatus::Failed.as_str())
             .filter_map(super::call)
-            .collect();
-        let [request] = requests.as_mut_slice() else {
-            return Ok(requests);
-        };
-        let answer = message_of(&acquired.request_json);
-        let output = request.output.to_mut();
-        output.push_str(&format!("\n\nThe access request was {answer}."));
-        Ok(requests)
+            .collect())
     }
 }
 
+async fn credential_call(
+    connection: &mut PgConnection,
+    acquired: &Acquired,
+    asking: &AskingTurn,
+) -> Result<Vec<EarlierCall<'static>>> {
+    let Some(service) = asking.service.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let mut rows = sqlx::query_as::<_, CallRow>(SELECT_ACCESS_CALL)
+        .bind(&acquired.workspace_id)
+        .bind(&acquired.fleet_id)
+        .bind(&asking.call_turn_id)
+        .bind(&asking.call_run_id)
+        .bind(asking.call_number)
+        .bind(ItemStatus::Succeeded.as_str())
+        .bind(waiting_for_access(service))
+        .bind(service)
+        .fetch_all(connection)
+        .await
+        .map_err(query("read the tool call that asked for access"))?;
+    // Older cards can match more than one waiting call. A decision belongs
+    // to only one call, so ambiguous records cannot stand in for it.
+    if rows.len() != 1 {
+        return Ok(Vec::new());
+    }
+    let Some(mut request) = rows.pop().and_then(super::call) else {
+        return Ok(Vec::new());
+    };
+    let answer = message_of(&acquired.request_json);
+    request
+        .output
+        .to_mut()
+        .push_str(&format!("\n\nThe access request was {answer}."));
+    Ok(vec![request])
+}
+
 async fn answer_ids(
-    connection: &mut sqlx::PgConnection,
+    connection: &mut PgConnection,
     acquired: &Acquired,
 ) -> Result<Option<(Uuid7, Uuid7)>> {
     let asked = serde_json::from_str::<QuestionAnswer<'_>>(&acquired.request_json)

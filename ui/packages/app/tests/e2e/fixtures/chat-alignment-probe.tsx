@@ -35,7 +35,7 @@ const history: ThreadMessageLike[] = exchanges.flatMap(([question, answer], inde
   {id: `reply-${index}`, role: "assistant", content: answer ?? ""},
 ]);
 const geometryMessages: ThreadMessageLike[] = [
-  {id: "geometry-ask", role: "user", content: "Check the restoration.\nKeep the digest file.\n\n1. Compare the listing.\n2. Run the test.",
+  {id: "geometry-ask", role: "user", content: "Check the restoration.\nKeep the digest file.\n\n1. Compare the listing.\n   Save the result.\n2. Run the test.  \n   Save its output.",
     metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}},
   {id: "geometry-reply", role: "assistant", content: [
     {type: "text", text: "The restored files matched."},
@@ -55,6 +55,9 @@ const geometryGrants = [{
 export function ChatAlignmentFixture() {
   const query = new URLSearchParams(location.search);
   const geometry = query.has("geometry");
+  const grants = query.has("longScope") ? geometryGrants.map(grant => ({...grant, scope: {...grant.scope,
+    repositories: ["agentsfleet/linkwarden", "agentsfleet/repository-with-a-long-name", "agentsfleet/another-repository-with-a-long-name"],
+  }})) : geometryGrants;
   const [messages, setMessages] = useState(() => query.has("scale")
     ? Array.from({length: 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
     : geometry ? geometryMessages : history);
@@ -68,7 +71,7 @@ export function ChatAlignmentFixture() {
     <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />
     <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
     <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={geometry
-      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], grants: geometryGrants}}>{work}<FleetListSections /></FleetListsProvider>
+      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], grants}}>{work}<FleetListSections /></FleetListsProvider>
       : work}>
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />

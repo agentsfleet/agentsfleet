@@ -106,6 +106,7 @@ fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> O
             scope: Some(scope),
             redirect: None,
             turn: &turn,
+            call: None,
             connection_consent: false,
         }
         .evidence(),
@@ -131,6 +132,7 @@ fn a_secret_request_carries_no_scope() -> Outcome {
             scope: None,
             redirect: None,
             turn: &turn,
+            call: None,
             connection_consent: false,
         }
         .evidence(),

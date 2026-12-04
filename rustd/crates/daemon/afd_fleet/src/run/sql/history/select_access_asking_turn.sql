@@ -5,6 +5,8 @@
 WITH RECURSIVE gate AS MATERIALIZED (
     SELECT g.workspace_id, g.fleet_id, g.turn_id, g.proposed_action,
            g.evidence->>'service' AS service,
+           (g.evidence->>'run_id')::uuid AS call_run_id,
+           (g.evidence->>'call_number')::bigint AS call_number,
            COALESCE(g.evidence->>'kind' = $6, false) AS host
       FROM fleet.approval_gates g
      WHERE g.workspace_id = $1 AND g.fleet_id = $2 AND g.action_id = $3 AND g.turn_id = $4
@@ -29,7 +31,7 @@ SELECT origin.sequence, origin.actor, origin.kind,
        origin.request_json::text AS request,
        COALESCE(origin.answer_text, g.proposed_action) AS answer,
        g.turn_id AS call_turn_id,
-       g.host, g.service
+       g.host, g.service, g.call_run_id, g.call_number
   FROM gate g
   JOIN thread.turns origin
     ON origin.id = (SELECT l.id FROM lineage l WHERE NOT l.is_cycle ORDER BY l.depth DESC LIMIT 1)

@@ -4,9 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { workspacePath } from "@/lib/workspace-routes";
 import { ApiError } from "@/lib/api/errors";
 import { getFleet } from "@/lib/api/fleets";
-import { GITHUB_GRANT, GRANT_STATUS } from "@/lib/api/fleet-detail";
 import { runtimeModelLabel, type WorkspaceModel } from "@/lib/api/workspace-models";
-import { fleetSources } from "@/lib/fleet-sources";
 import { listTenantWorkspacesCached } from "@/lib/workspace";
 import { FleetWorkspace } from "@/components/domain/fleet/FleetWorkspace";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
@@ -89,8 +87,6 @@ async function loadChatView(
   const turns = threadResult?.items ?? [];
   const initialSummary = buildRunSummary(fleet.status, threadResult, fleet.pending_approvals);
   const approvalsHref = `${workspacePath(workspaceId, `fleets/${fleet.id}`)}#fleet-approvals`;
-  // The repositories a run may reach are the ones a person approved for GitHub.
-  const github = fleet.grants.find(grant => grant.name === GITHUB_GRANT && grant.status === GRANT_STATUS.approved);
   const catalogue: readonly WorkspaceModel[] = models ?? [];
   return {
     latestRun: initialSummary.latest,
@@ -99,7 +95,6 @@ async function loadChatView(
       workspaceId={workspaceId}
       fleetId={fleet.id}
       schedules={fleet.schedules}
-      sources={fleetSources(github?.scope)}
       senderLabel={fleet.name}
       lists={<><FleetListSections /><FleetNetworkSection /></>}
       modelLabel={runtimeModelLabel(models, fleet.model_ref)}

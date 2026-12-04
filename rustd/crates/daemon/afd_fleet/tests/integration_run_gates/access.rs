@@ -72,6 +72,7 @@ impl Live {
         let fence = self.payload.get("fencing_token").and_then(Value::as_u64);
         let request = AccessRequest {
             fencing_token: fence.expect("the run's fence"),
+            call_number: None,
             name: Some(Cow::Owned(name.to_owned())),
             host: None,
             evidence: None,

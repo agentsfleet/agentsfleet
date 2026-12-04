@@ -15,6 +15,8 @@ use af_validate::nul_free;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
+use crate::tool_detail::{CALL_NUMBER_MAX, CALL_NUMBER_MIN};
+
 /// The recorded result of the call that pauses for a person's decision.
 #[must_use]
 pub fn waiting_for_access(name: &str) -> String {
@@ -29,6 +31,14 @@ pub struct AccessRequest<'a> {
     /// The run's fencing token; a holder the fleet has superseded is refused.
     #[garde(skip)]
     pub fencing_token: u64,
+    /// The tool call's number within the fenced run, when supplied by the runner.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(minimum = 1, maximum = 9_223_372_036_854_775_807_u64)
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(inner(range(min = CALL_NUMBER_MIN, max = CALL_NUMBER_MAX)))]
+    pub call_number: Option<u64>,
     /// The workspace vault key or connected integration, such as `sentry` or
     /// `github`.
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]

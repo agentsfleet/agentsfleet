@@ -22,13 +22,13 @@ it("keeps a repository in Sources until Can access already names it", () => {
     id: "0199a801-1000-7000-8000-0000000000e9", name: "github", kind: "integration", status: "approved",
     scope: {repositories: ["Agentsfleet/Linkwarden"], access: "write"},
   };
-  const source = (repositories: string[], files?: {id: string; name: string}[]) =>
+  const source = (repositories?: string[], files?: {id: string; name: string}[]) =>
     <FleetListsProvider workspace="workspace" fleet="fleet" initial={{grants: [
       granted, {...granted, id: "0199a801-1000-7000-8000-0000000000ea", status: "pending",
         scope: {repositories: ["agentsfleet/docs"], access: "write"}},
       {id: "0199a801-1000-7000-8000-0000000000eb", name: "sentry", kind: "secret", status: "approved"},
     ], schedules: [], triggers: []}}>
-      <WorkSources sources={{repositories, access: "read"}} files={files} />
+      <WorkSources sources={repositories ? {repositories, access: "read"} : undefined} files={files} />
     </FleetListsProvider>;
   const view = render(source(["agentsfleet/linkwarden", "agentsfleet/docs"]));
   expect(screen.queryByText("agentsfleet/linkwarden", {exact: true})).toBeNull();
@@ -38,6 +38,8 @@ it("keeps a repository in Sources until Can access already names it", () => {
   view.rerender(source(["agentsfleet/linkwarden"], [{id: "log", name: "check.log"}]));
   expect(screen.getByRole("region", {name: "Sources"})).toBeTruthy();
   expect(screen.getByText("1 attached file")).toBeTruthy();
+  view.rerender(source());
+  expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
 });
 
 it("correlates observed children and sessions with their own run, and links a preview reported in both places", () => {

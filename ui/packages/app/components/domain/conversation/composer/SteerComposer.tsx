@@ -98,10 +98,10 @@ function ComposerActions({turnStop, draftRef}: {
   draftRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const hasDraft = useAuiState(state => !state.composer.isEmpty || !!state.composer.quote);
-  if (!turnStop?.visible) return <SendButton draftRef={draftRef} />;
+  const showStop = turnStop?.visible;
   return <>
-    <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} />
-    {hasDraft ? <SendButton draftRef={draftRef} /> : null}
+    {showStop ? <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} /> : null}
+    {!showStop || hasDraft ? <SendButton draftRef={draftRef} /> : null}
   </>;
 }
 

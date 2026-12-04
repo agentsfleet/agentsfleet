@@ -112,9 +112,11 @@ describe("Output service", () => {
       yield* output.error("Runner unreachable", {fields: {suggestion: "Check the connection"}});
     }), layer);
     expect(stdout.toString()).toBe(stdoutTty ? "\u001b[38;5;78m✓\u001b[0m Done\n" : "✓ Done\n");
-    expect(stderr.toString().includes("\u001b[")).toBe(stderrTty);
-    expect(stderr.toString()).toContain("error: Runner unreachable");
-    expect(stderr.toString()).toContain("Check the connection");
+    const [warning, error, suggestion] = stderr.toString().trimEnd().split("\n");
+    expect(warning).toContain("Check the runner");
+    expect(error).toContain("error: Runner unreachable");
+    expect(suggestion).toContain("Check the connection");
+    for (const line of [warning, error, suggestion]) expect(line?.includes("\u001b[")).toBe(stderrTty);
   });
   test("outro writes to stdout", async () => {
     const { stdout, layer } = makeStreams();

@@ -18,6 +18,7 @@ async fn request_host(fixtures: &Fixtures, live: &Live) -> Requested {
             .get("fencing_token")
             .and_then(Value::as_u64)
             .expect("issued fence"),
+        call_number: None,
         name: None,
         host: Some(host.clone()),
         evidence: Some(RedirectEvidence {

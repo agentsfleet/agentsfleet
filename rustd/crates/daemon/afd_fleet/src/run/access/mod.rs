@@ -118,6 +118,7 @@ impl RunService {
                     scope: asked.scope.as_deref(),
                     redirect: request.evidence.as_ref(),
                     turn: &standing.turn_id,
+                    call: request.call_number.map(|number| (&standing.run_id, number)),
                     connection_consent,
                 },
                 now,

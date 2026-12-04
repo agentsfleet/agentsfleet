@@ -13,7 +13,9 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   const log = page.getByRole("log", {name: "Chat"});
   const reply = log.getByText("The restored files matched.", {exact: true});
   const wrap = log.getByText(/Keep the digest file/);
-  await expect(wrap).toHaveCSS("white-space", "pre-line");
+  await expect(wrap.locator("br")).toHaveCount(1);
+  await expect(log.getByRole("listitem").filter({hasText: "Save the result."}).locator("br")).toHaveCount(1);
+  await expect(log.getByRole("listitem").filter({hasText: "Save its output."}).locator("br")).toHaveCount(1);
   const group = log.getByRole("button", {name: /^Tool activity: Work failed/});
   const composer = page.getByRole("form", {name: "Chat composer"});
   await expect(group).toBeVisible();
@@ -38,7 +40,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   const repository = summary.getByText("agentsfleet/docs", {exact: true});
   const scope = summary.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
   await expect(scope).toBeVisible();
-  await expect(summary.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
+  await expect(summary.getByRole("region", {name: "Sources"}).getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
     const [prose, icon, form, railHeading, sources, grant, source, task] = await Promise.all([
@@ -55,6 +57,24 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
     expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);
     await page.screenshot({path: info.outputPath(`fleet-geometry-${theme}.png`), scale: "css", animations: "disabled"});
   }
+});
+
+test("long GitHub grants show every repository and the access mode without expanding", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
+  const access = page.getByRole("region", {name: "Can access"});
+  const scope = access.getByText(/agentsfleet\/linkwarden, .* · Read and write/, {exact: true});
+  await expect(scope).toBeVisible();
+  const modeFits = await scope.evaluate(element => {
+    const tail = element.lastChild;
+    if (!tail || !tail.textContent) return false;
+    const mode = document.createRange();
+    mode.setStart(tail, tail.textContent.lastIndexOf("Read and write"));
+    mode.setEnd(tail, tail.textContent.length);
+    return mode.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
+  });
+  expect(modeFits).toBe(true);
+  await expect(access.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"})).toBeVisible();
 });
 
 test("fleet Summary is inline and the composer keeps the approved horizontal alignment", async ({page, chatProbe}, info) => {

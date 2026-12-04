@@ -93,6 +93,7 @@ async fn a_raised_card_ends_the_run_waiting_on_the_person() {
         asked,
         [Asked::Access(AccessRequest {
             fencing_token: 0,
+            call_number: Some(1),
             name: Some("github".into()),
             host: None,
             evidence: None,

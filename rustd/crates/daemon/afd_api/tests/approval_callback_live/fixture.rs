@@ -226,6 +226,7 @@ impl Fixture {
                     scope: None,
                     redirect: None,
                     turn,
+                    call: None,
                     connection_consent: false,
                 },
                 af_core::clock::now(),

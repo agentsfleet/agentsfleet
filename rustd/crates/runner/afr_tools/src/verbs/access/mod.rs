@@ -80,6 +80,7 @@ impl Handler for RequestAccess {
             .to_owned();
         let request = AccessRequest {
             fencing_token: 0,
+            call_number: context.run.calls.of(&context.call_ref.call_id),
             name: arguments.name.as_deref().map(Cow::Borrowed),
             evidence: host
                 .as_ref()

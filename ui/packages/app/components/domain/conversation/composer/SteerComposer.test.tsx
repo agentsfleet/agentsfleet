@@ -304,9 +304,11 @@ describe("SteerComposer", () => {
     composer.setText("Try the smaller change");
     viewed.rerender(view([], { turnStop: { visible: true, stopping: true, stop } }));
     expect((screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+    const send = screen.getByRole("button", { name: SEND });
+    send.focus();
     viewed.rerender(view([], { turnStop: { visible: false, stopping: false, stop } }));
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
-    expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+    expect(screen.getByRole("button", { name: SEND })).toBe(send);
+    expect(document.activeElement).toBe(send);
   });
 });

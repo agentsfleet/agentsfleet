@@ -3,18 +3,31 @@
 //! turn's resumed continuation. Each still waits on a person.
 
 use af_crypto::entropy::Entropy;
-use af_wire::access_verb::waiting_for_access;
+use af_wire::access_verb::{AccessRequest, waiting_for_access};
+use af_wire::fold::{FoldRequest, FoldedInput};
 use af_wire::tool_detail::ToolCallRecordsRequest;
 use afd_approval::{Decision, IntegrationGrants, Requested, Revocation};
+use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use serde_json::{Value, json};
 
 use super::access::{Live, SENTRY, answer, rows};
-use super::access_consent::{ask_connected, deliver_next, report_silent_waiting, run_identity};
+use super::access_consent::{
+    ask_connected, deliver_next, report_silent_waiting, report_silent_waiting_after, run_identity,
+};
 use super::*;
 use crate::grants::GITHUB;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_secret_approval_replays_the_request_and_decision() {
+async fn integration_secret_access_replays_the_folded_request_and_decision() {
+    for (decision, verdict) in [
+        (Decision::Approved, "approved"),
+        (Decision::Denied, "denied"),
+    ] {
+        Box::pin(assert_folded_access_replay(decision, verdict)).await;
+    }
+}
+
+async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
     let fixtures = Fixtures::create().await;
     let original = "Ask for the secret and tell me once you hold it.";
     let live = Live::with_request(&fixtures, &json!({"message": original}).to_string()).await;
@@ -22,26 +35,64 @@ async fn integration_secret_approval_replays_the_request_and_decision() {
         .store_secret(&live.workspace, SENTRY, &json!({"host": "sentry.io"}))
         .await;
     let (run, fence) = run_identity(&live.payload);
-    let asked = ask_connected(
-        &fixtures,
-        &live.ready.runner,
-        run.clone(),
-        fence,
-        SENTRY,
-        None,
-    )
-    .await;
+    let folded = fold_access_follow_up(&fixtures, &live, &run, fence).await;
+    let request = garde::Unvalidated::new(AccessRequest {
+        fencing_token: fence,
+        call_number: Some(2),
+        name: Some(SENTRY.into()),
+        host: None,
+        evidence: None,
+        scope: None,
+    })
+    .validate()
+    .expect("numbered access request");
+    let asked = fixtures
+        .plane_with_approvals()
+        .request_access(&live.ready.runner, run, &request, fixtures.enrolled_at())
+        .await
+        .expect("the access request is answered");
     let Requested::Raised { gate, .. } = asked.requested else {
         panic!("expected a card for the secret");
     };
     let waiting = waiting_for_access(SENTRY);
-    record_access_calls(&fixtures, &live, &[(json!({"name": SENTRY}), &waiting)]).await;
-    let _ = report_silent_waiting(&fixtures, &live).await;
-    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    let trace = if decision == Decision::Approved {
+        record_access_calls(
+            &fixtures,
+            &live,
+            &folded.turn_id,
+            &[
+                (json!({"host": SENTRY}), &waiting),
+                (json!({"name": SENTRY}), &waiting),
+            ],
+        )
+        .await;
+        None
+    } else {
+        // The trace still settles the run if the full records could not be stored.
+        Some(
+            json!({"calls": [{
+                "call_id": format!("{fence}:2"),
+                "name": "request_access",
+                "arguments": {"name": SENTRY},
+                "status": "succeeded",
+                "output_head": waiting,
+                "duration_ms": 5
+            }]})
+            .to_string(),
+        )
+    };
+    let _ = Box::pin(report_silent_waiting_after(
+        &fixtures,
+        &live,
+        Some(folded.sequence),
+        trace.as_deref(),
+    ))
+    .await;
+    answer(&fixtures, &live.ready.fleet, &gate, decision).await;
     let (_, resumed) = deliver_next(
         &fixtures,
         &live.ready,
-        "the approved continuation is selectable",
+        "the access decision continuation is selectable",
         "the runner gets its continuation",
     )
     .await;
@@ -54,12 +105,53 @@ async fn integration_secret_approval_replays_the_request_and_decision() {
     assert_eq!(calls[0]["arguments"], json!({"name": SENTRY}));
     assert_eq!(
         calls[0]["output"],
-        format!("{waiting}\n\nThe access request was approved.")
+        format!("{waiting}\n\nThe access request was {verdict}.")
     );
     fixtures.cleanup().await;
 }
 
-async fn record_access_calls(fixtures: &Fixtures, live: &Live, calls: &[(Value, &str)]) {
+async fn fold_access_follow_up(
+    fixtures: &Fixtures,
+    live: &Live,
+    run: &Uuid7,
+    fence: u64,
+) -> FoldedInput<'static> {
+    Turns::for_tests(fixtures.database.clone(), afd_bus::test_util::unreachable())
+        .admit(IncomingTurn {
+            producer: Producer::Steer,
+            key: Key::Unrepeatable,
+            fleet: &live.ready.fleet,
+            workspace: &live.workspace,
+            actor: "steer:fixture-person",
+            event_type: af_wire::turn::TurnKind::Chat,
+            request_json: r#"{"message":"Use the Sentry workspace secret."}"#,
+            reply: Reply::None,
+        })
+        .await
+        .expect("follow-up admitted");
+    fixtures
+        .plane()
+        .folds(
+            &live.ready.runner,
+            run,
+            &FoldRequest {
+                fencing_token: fence,
+                after_sequence: 0,
+            },
+        )
+        .await
+        .expect("the run reads its follow-up")
+        .inputs
+        .pop()
+        .expect("one folded turn")
+}
+
+async fn record_access_calls(
+    fixtures: &Fixtures,
+    live: &Live,
+    turn: &str,
+    calls: &[(Value, &str)],
+) {
     let (run, fence) = run_identity(&live.payload);
     let calls: Vec<_> = calls
         .iter()
@@ -72,7 +164,7 @@ async fn record_access_calls(fixtures: &Fixtures, live: &Live, calls: &[(Value, 
                 "output": output,
                 "output_line_count": output.lines().count(),
                 "truncated": false,
-                "turn_id": live.ready.turn_id.as_str(),
+                "turn_id": turn,
                 "kind": "tool_call",
                 "tool": "request_access",
                 "status": "succeeded"
@@ -217,6 +309,7 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
     record_access_calls(
         &fixtures,
         &live,
+        live.ready.turn_id.as_str(),
         &[
             (
                 json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),

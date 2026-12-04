@@ -14,8 +14,7 @@ The app approval does not change website display sizing or approve new public AP
 ## App visual reference
 
 [human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
-It contains the owner's November 15 upload, renamed from `proposal.html` without changing its bytes.
-Its SHA-256 is `b3ba83c2de2292e7f65193c85d97d299ec4d01a7484c7243fb9a5d42da5d52fe`.
+It includes the owner's approved layout and the Linkwarden restore conversation for reviewing the fleet and terminal designs.
 
 Render this file when comparing layouts, typography, controls and themes.
 Its sample records do not establish product facts or grant permission to activate paused features.

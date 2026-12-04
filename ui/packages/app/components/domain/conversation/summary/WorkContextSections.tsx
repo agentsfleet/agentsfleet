@@ -91,7 +91,7 @@ export function WorkSources({sources, files, turns = []}: {turns?: readonly Flee
   for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
     if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
   }
-  if (sources?.repositories.length && !repositories.length && !files?.length && !pages.size) return null;
+  if (grants && !repositories.length && !files?.length && !pages.size) return null;
   return <WorkSection title="Sources">
     <WebSources pages={[...pages.values()]} />
     {files?.length ? <AttachedSources files={files} /> : null}

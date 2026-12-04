@@ -1,0 +1,29 @@
+-- $1 workspace, $2 fleet, $3 gate's turn, $4 asking run, $5 call number,
+-- $6 successful status, $7 waiting output, $8 credential name.
+-- The fenced call can belong to a folded steer. Old cards have no call key,
+-- so check their asking turn and read at most two matching records to detect ambiguity.
+WITH records AS MATERIALIZED (
+  SELECT turn_id, fencing_token, sequence, tool, status, arguments::text AS arguments, output
+    FROM thread.items
+   WHERE workspace_id = $1 AND fleet_id = $2
+     AND tool = 'request_access' AND status = $6 AND output = $7
+     AND (($4::uuid IS NOT NULL AND run_id = $4 AND sequence = $5)
+          OR ($4 IS NULL AND turn_id = $3 AND arguments->>'name' = $8))
+   LIMIT 2
+)
+SELECT * FROM records
+UNION ALL
+-- The runner reports the bounded trace even when posting full records fails.
+-- Its call ID includes the fence of the very run that raised the card.
+SELECT t.id, r.fencing_token, $5, c.data->>'name', c.data->>'status',
+       (c.data->'arguments')::text, c.data->>'output_head'
+  FROM thread.runs r
+  JOIN thread.turns t ON t.id = r.turn_id AND t.thread_id = r.fleet_id
+    AND t.workspace_id = r.workspace_id AND t.run_fence = r.fencing_token
+ CROSS JOIN LATERAL jsonb_array_elements(t.tool_calls->'calls') c(data)
+ WHERE NOT EXISTS (SELECT 1 FROM records)
+   AND r.workspace_id = $1 AND r.fleet_id = $2 AND r.id = $4 AND r.turn_id = $3
+   AND c.data->>'call_id' = concat(r.fencing_token, ':', $5::bigint)
+   AND c.data->>'name' = 'request_access' AND c.data->>'status' = $6
+   AND c.data->>'output_head' = $7 AND c.data->'arguments'->>'name' = $8
+LIMIT 2

@@ -7,11 +7,20 @@ import { visibleLength } from "./text.ts";
 
 const FRAME_MS = 150;
 const FRAMES = "⣉⢕⠶⠔⠒⠢⠤⡪";
+const activeStreams = new WeakSet<WritableStreamLike>();
 
 /** The request scope interrupts the animation before clearing its status line. */
 export function startProgress(stream: WritableStreamLike, label: string, enabled: boolean, env: NodeJS.ProcessEnv = process.env) {
   return Effect.gen(function* () {
     if (!enabled || !stream.isTTY) return;
+    // A command wait can contain slow requests to the same terminal. The
+    // outer scope owns the line until it clears or completes.
+    const claimed = yield* Effect.acquireRelease(Effect.sync(() => {
+      if (activeStreams.has(stream)) return false;
+      activeStreams.add(stream);
+      return true;
+    }), acquired => Effect.sync(() => { if (acquired) activeStreams.delete(stream); }));
+    if (!claimed) return;
     const width = visibleLength(label) + 2;
     const fits = () => stream.columns === undefined || stream.columns > width;
     if (env[REDUCED_MOTION_ENV] || env.CI || env.TERM === "dumb" || !fits()) {

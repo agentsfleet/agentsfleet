@@ -47,6 +47,19 @@ test("the spinner advances while waiting and clears its line on completion", asy
   expect(chunks).toHaveLength(writes);
 });
 
+test("a slow request shares the outer command's progress line", async () => {
+  const chunks: string[] = [];
+  const stream = {isTTY: true, columns: 80, write: (text: string) => chunks.push(text)};
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    yield* startProgress(stream, "Waiting for the fleet to reply", true, {});
+    yield* Effect.scoped(startProgress(stream, "Waiting for agentsfleet…", true, {}));
+    expect(chunks).toEqual(["\r⣉ Waiting for the fleet to reply"]);
+  })));
+  expect(chunks.at(-1)).toBe(`\r${" ".repeat("⣉ Waiting for the fleet to reply".length)}\r`);
+  await Effect.runPromise(Effect.scoped(startProgress(stream, "Waiting for agentsfleet…", true, {})));
+  expect(chunks).toContain("\r⣉ Waiting for agentsfleet…");
+});
+
 test.each([{AGENTSFLEET_REDUCED_MOTION: "1"}, {CI: "true"}, {TERM: "dumb"}])("shows a static status when animation is disabled by %j", async env => {
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(startProgress({isTTY: true, write: text => chunks.push(text)}, "Contacting platform…", true, env)));

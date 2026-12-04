@@ -318,6 +318,7 @@ impl crate::verbs::RunVerbs for RecordingVerbs {
     ) -> Result<crate::verbs::AccessAnswer, crate::verbs::Unanswered> {
         self.record(Asked::Access(af_wire::access_verb::AccessRequest {
             fencing_token: request.fencing_token,
+            call_number: request.call_number,
             name: request
                 .name
                 .map(|name| std::borrow::Cow::Owned(name.into_owned())),

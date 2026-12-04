@@ -39,16 +39,26 @@ describe("the fleet page's lists", () => {
     const access = await screen.findByRole("list", {name: "Can access"});
     expect(within(access).getAllByRole("listitem")).toHaveLength(3);
     for (const scope of ["org/app, org/web · Read and write", "org/docs · Read only"]) {
-      const label = within(access).getByText(scope, {exact: true});
+      const label = within(access).getByTitle(scope, {exact: true});
       expect(label.closest("details")).toBeNull();
-      expect(label.getAttribute("title")).toBe(scope);
+      expect(label.textContent).toBe(scope);
     }
+    expect(within(access).getByRole("link", {name: "org/app"}).getAttribute("href")).toBe("https://github.com/org/app");
     expect(within(access).queryByText("grafana")).toBeNull();
     expect(within(await screen.findByRole("list", {name: "Remembers"})).getByText(PIN.content, rowLabel)).toBeTruthy();
     expect(screen.getByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Delete trigger: Webhook · sentry"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Remove pinned memory: evidence"})).toBeTruthy();
+  });
+
+  it("shows a saved non-repository scope string without turning it into a link", () => {
+    const repositories = ["org/app", "../untrusted", "org/app"];
+    lists({grants: [{...GITHUB, scope: {repositories, access: "read"}}]});
+    page();
+    const access = within(section("Can access"));
+    expect(access.getByTitle("org/app, ../untrusted · Read only").textContent).toBe("org/app, ../untrusted · Read only");
+    expect(access.getAllByRole("link")).toHaveLength(1);
   });
 
   it("revokes an approved web host independently of a credential with the same name", async () => {
