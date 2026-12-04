@@ -3,7 +3,8 @@
 //! The decision model judges the task's own completion statements
 //! (`questions`) and the next action; it neither starts a task nor links a
 //! message to one. The statements alone decide done; the next action decides
-//! only whether unfinished work waits or continues.
+//! whether unfinished work waits, continues or stops, and why it stops, read by
+//! `af_wire::decision::goal_next`.
 
 use std::collections::BTreeMap;
 
@@ -11,8 +12,7 @@ use super::{PreparedDurableTask, identity, unavailable, version};
 use crate::Result;
 use af_wire::{
     decision::{
-        DecisionAnswer, DecisionAssignment, DecisionOutcome, GoalNext, GoalStop, NEXT_ACTION,
-        goal_next,
+        DecisionAnswer, DecisionAssignment, DecisionOutcome, GoalNext, NEXT_ACTION, goal_next,
     },
     durable_task::{
         DecisionAssessment, DecisionCallState, DecisionRecordDisposition, DecisionReservationInput,
@@ -22,10 +22,10 @@ use af_wire::{
 use afr_tools::RunVerbs;
 use afr_tools::verbs::DecisionEvaluation;
 
-/// A goal check's report, and why the check stopped the task when it did.
+/// A goal check's report, and what the check asked of the task.
 pub(crate) struct Judged {
     pub report: DurableTaskReport,
-    pub stop: Option<GoalStop>,
+    pub next: GoalNext,
 }
 
 pub(crate) async fn assess(
@@ -63,23 +63,29 @@ pub(crate) async fn assess(
             assignment.goal.statement_min_bps,
         );
     }
-    let (disposition, stop) = match next.ok_or_else(unavailable)? {
-        GoalNext::Complete => (DurableTaskDisposition::Complete, None),
-        GoalNext::Waiting => (DurableTaskDisposition::Waiting, None),
-        GoalNext::Continue => (DurableTaskDisposition::Continue, None),
-        GoalNext::Stopped(stop) => (DurableTaskDisposition::Blocked, Some(stop)),
-    };
+    let next = next.ok_or_else(unavailable)?;
     Ok(Judged {
         report: DurableTaskReport {
             durable_task: version(task),
-            disposition,
+            disposition: disposition(next),
             decision_call_id: Some(evaluated.call_id),
             checkpoint_id: None,
             covered_input_sequence: task.covered_input_sequence,
             effect_watermark: task.confirmed_effect_watermark,
         },
-        stop,
+        next,
     })
+}
+
+/// The disposition the runner reports for what the check asked; every stop
+/// reports `Blocked`, and the daemon reads its cause from the recorded call.
+const fn disposition(next: GoalNext) -> DurableTaskDisposition {
+    match next {
+        GoalNext::Complete => DurableTaskDisposition::Complete,
+        GoalNext::Waiting => DurableTaskDisposition::Waiting,
+        GoalNext::Continue => DurableTaskDisposition::Continue,
+        GoalNext::Stopped(_) => DurableTaskDisposition::Blocked,
+    }
 }
 
 /// Records why a check left statements unmet, even when its answer

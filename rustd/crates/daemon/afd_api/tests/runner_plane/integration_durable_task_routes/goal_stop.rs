@@ -21,7 +21,7 @@ use crate::harness::native::Session;
 
 /// The runner's reply for a check that picked `BLOCKED`: what the run said,
 /// then the cause.
-const REPLY: &str = "The deploy key is missing.\n\nThe goal check picked BLOCKED for this task.";
+const REPLY: &str = "The deploy key is missing.\n\nThe goal check judged this task blocked.";
 
 /// A recorded goal answer that leaves the statement unmet and picks `BLOCKED`.
 fn blocked(request: &af_wire::decision::DecisionRequest) -> DecisionReceipt {
@@ -96,8 +96,9 @@ fn report<'a>(fixture: &'a Fixture, task: &str, call: &str) -> ReportRequest<'a>
 /// The task's state and the answer its turn kept.
 async fn settled(fixture: &Fixture, task: &str) -> (String, String) {
     let mut connection = fixture.database.acquire().await.expect("a connection");
-    let state = sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1::uuid")
-        .bind(task)
+    let task = af_core::id::Uuid7::parse(task).expect("the bound task's id is canonical");
+    let state = sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
+        .bind(&task)
         .fetch_one(&mut *connection)
         .await
         .expect("the task");

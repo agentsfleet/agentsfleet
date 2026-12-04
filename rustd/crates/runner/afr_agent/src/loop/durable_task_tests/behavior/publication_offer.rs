@@ -70,26 +70,29 @@ fn existing_pr() -> DurableTaskTarget {
 #[tokio::test]
 async fn a_task_run_logs_whether_it_offers_propose_change() -> crate::Result<()> {
     let shell = &afr_tools::catalog::EXEC_COMMAND;
-    for (tools, target, offered, withheld_by) in [
-        (vec![shell], existing_pr(), "true", None),
-        (vec![], existing_pr(), "false", Some("no_shell")),
+    for (tools, target, kind, offered, withheld_by) in [
+        (vec![shell], existing_pr(), "existing_pr", "true", None),
+        (
+            vec![],
+            existing_pr(),
+            "existing_pr",
+            "false",
+            Some("no_shell"),
+        ),
         (
             vec![shell],
             DurableTaskTarget::ApiOnly,
+            "api_only",
             "false",
             Some("api_only"),
         ),
     ] {
-        let (offers, _) = offer(&tools, Some(target.clone())).await?;
+        let (offers, _) = offer(&tools, Some(target)).await?;
         let [logged] = offers.as_slice() else {
             return Err(crate::decision::unavailable());
         };
         assert_eq!(logged.field("offered"), Some(offered), "{logged:?}");
         assert_eq!(logged.field("withheld_by"), withheld_by, "{logged:?}");
-        let kind = match target {
-            DurableTaskTarget::ApiOnly => "api_only",
-            DurableTaskTarget::ExistingPr { .. } => "existing_pr",
-        };
         assert_eq!(logged.field("target_kind"), Some(kind));
         assert_eq!(logged.field("durable_task_id"), Some(SOURCE));
     }

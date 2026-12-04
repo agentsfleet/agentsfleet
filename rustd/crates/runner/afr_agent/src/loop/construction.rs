@@ -150,9 +150,10 @@ impl Harness<'_, '_> {
             (false, DurableTaskTarget::ApiOnly) => Some("api_only"),
             (false, DurableTaskTarget::ExistingPr { .. }) => Some("no_shell"),
         };
+        let durable_task_id: &str = task.durable_task_id.as_ref();
         tracing::info!(
             event = "task_publication_offered",
-            durable_task_id = task.durable_task_id.as_ref(),
+            durable_task_id,
             offered,
             target_kind,
             withheld_by,

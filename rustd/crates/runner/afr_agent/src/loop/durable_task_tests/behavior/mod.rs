@@ -14,6 +14,7 @@ mod assessment;
 mod effects;
 mod evidence;
 mod finish_boundary;
+mod goal_fixture;
 mod goal_results;
 mod publication;
 mod publication_fixture;

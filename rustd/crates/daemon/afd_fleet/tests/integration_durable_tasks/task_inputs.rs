@@ -40,20 +40,15 @@ async fn alter(case: &Case, statement: &'static str, task: &Uuid7) {
         .expect("the fixture statement runs");
 }
 
-/// Leaves `task` waiting, its continuation already run.
-async fn waiting(case: &Case, task: &Uuid7) {
+/// Leaves `task` parked in `status`, its continuation already run.
+async fn parked(case: &Case, task: &Uuid7, status: &'static str) {
     alter(
         case,
         "UPDATE thread.turns SET settled_at = clock_timestamp() WHERE durable_task_id = $1",
         task,
     )
     .await;
-    alter(
-        case,
-        "UPDATE fleet.durable_tasks SET status = 'waiting' WHERE id = $1",
-        task,
-    )
-    .await;
+    alter(case, status, task).await;
 }
 
 /// The items bound to `task`, and its stored status.
@@ -83,30 +78,55 @@ async fn later_message(case: &Case, producer: Producer, actor: &str) -> Uuid7 {
     source
 }
 
-// Value: protects=a person's later words wake a waiting task: one input under
-// its generation and one continuation staged; fails_when=the steer leaves the
-// task waiting or stages no continuation; seam=`DurableTasks::interpret` over
-// live Postgres.
+/// A person's steer to a task parked by `status` wakes it: one input under its
+/// generation and one continuation staged.
+async fn woken(case: &Case, status: &'static str) {
+    let task = started(case).await;
+    parked(case, &task, status).await;
+    let (items, _) = state(case, &task).await;
+    let person = afd_turns::view::steer_actor("native_durable_task_owner");
+    let source = later_message(case, Producer::Steer, &person).await;
+
+    case.tasks
+        .interpret(case.run(), &valid(task_input(case, &source, task.as_str())))
+        .await
+        .expect("a person's words join the task");
+
+    assert_eq!(state(case, &task).await, (items + 1, "ready".to_owned()));
+    assert_eq!(
+        continuations(case, &task).await,
+        1,
+        "one continuation staged"
+    );
+}
+
+// Value: protects=a person's later words wake a waiting task; fails_when=the
+// steer leaves the task waiting or stages no continuation;
+// seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
 async fn a_task_input_wakes_a_waiting_task() {
     exercise(async |case| {
-        let task = started(case).await;
-        waiting(case, &task).await;
-        let (items, _) = state(case, &task).await;
-        let person = afd_turns::view::steer_actor("native_durable_task_owner");
-        let source = later_message(case, Producer::Steer, &person).await;
+        woken(
+            case,
+            "UPDATE fleet.durable_tasks SET status = 'waiting' WHERE id = $1",
+        )
+        .await;
+    })
+    .await;
+}
 
-        case.tasks
-            .interpret(case.run(), &valid(task_input(case, &source, task.as_str())))
-            .await
-            .expect("a person's words join the task");
-
-        assert_eq!(state(case, &task).await, (items + 1, "ready".to_owned()));
-        assert_eq!(
-            continuations(case, &task).await,
-            1,
-            "one continuation staged"
-        );
+// Value: protects=a person's reply wakes a task the goal check stopped, as the
+// reply that stop gives asks them to; fails_when=a blocked task ignores the
+// steer or stages no continuation; seam=`DurableTasks::interpret` over live
+// Postgres.
+#[tokio::test]
+async fn a_task_input_wakes_a_blocked_task() {
+    exercise(async |case| {
+        woken(
+            case,
+            "UPDATE fleet.durable_tasks SET status = 'blocked' WHERE id = $1",
+        )
+        .await;
     })
     .await;
 }

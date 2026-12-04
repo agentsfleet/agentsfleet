@@ -4,12 +4,20 @@
 use std::collections::BTreeMap;
 
 use af_core::{error_code, test_util::trace::Capture};
+use af_observability::{
+    metrics::{
+        declared::durable_task as declared,
+        label::durable_task::{DurableTaskOperation, DurableTaskOutcome},
+    },
+    semconv,
+    test_util::Capture as Metrics,
+};
 use af_wire::{
     decision::{DecisionAnswer, DecisionOutcome, DecisionResult},
     durable_task::{DurableTaskDisposition, DurableTaskReport, DurableTaskState},
     report::ReportRequest,
 };
-use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskReportOwner as _};
+use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use std::sync::Arc;
 
 use super::super::{
@@ -18,12 +26,11 @@ use super::super::{
 };
 use super::{
     fixture::Decisions,
-    goal_evidence::{accepted, decided, goal, report},
+    goal_evidence::{accepted, decided, goal, refused, report},
 };
 
 /// What the runner says when it stops a task for the check's pick.
-const RUNNER_REPLY: &str =
-    "The deploy key is missing.\n\nThe goal check picked BLOCKED for this task.";
+const RUNNER_REPLY: &str = "The deploy key is missing.\n\nThe goal check judged this task blocked.";
 
 /// Leaves every statement unmet and `choice` picked with `probability` at
 /// `confidence`, the rest of the distribution shared by the other options.
@@ -106,58 +113,56 @@ async fn settled(
     (reason, answer, turns)
 }
 
-/// `semantic` prepares nothing, and the refusal logged says `code`.
-#[expect(
-    clippy::future_not_send,
-    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
-)]
-async fn refused(
-    fixture: &Decisions<'_>,
-    semantic: DurableTaskReport,
-    code: error_code::ErrorCode,
-) {
-    let case = fixture.case;
-    let capture = Capture::install();
-    let prepared = fixture
-        .tasks
-        .prepare_report(
-            case.run(),
-            &report_settlement::request(case, Some(semantic)),
-        )
-        .await
-        .expect("a refusal is answered, not raised");
-    assert!(prepared.is_none(), "the stop is not prepared");
-    assert_eq!(
-        capture
-            .only("dt_report_evidence_refused")
-            .field("error_code"),
-        Some(code.as_str())
-    );
+/// The report commits counted with `outcome` so far in this process.
+fn commits(metrics: &Metrics, outcome: DurableTaskOutcome) -> u64 {
+    metrics.sum(
+        declared::DURABLE_TASK_OPERATIONS_TOTAL.wire_name(),
+        &[
+            (
+                semconv::LABEL_OPERATION,
+                DurableTaskOperation::ReportCommit.as_str(),
+            ),
+            (semconv::LABEL_OUTCOME, outcome.as_str()),
+        ],
+    )
 }
 
 // Value: protects=a stop the goal check picked settles blocked with its own
-// reason and the runner's reply, and queues nothing; fails_when=a judged block
-// is read as a failed save, or the reply is replaced by a notice;
-// seam=the production reserve, receipt, preparation and report verbs over live
-// Postgres; no_claim=the reply's wording, which the runner owns.
+// reason and the runner's reply, queues nothing, and counts as a blocked
+// commit; fails_when=a judged block is read as a failed save or counted as
+// accepted, or the reply is replaced by a notice; seam=the production reserve,
+// receipt, preparation and report verbs over live Postgres; no_claim=the
+// reply's wording, which the runner owns.
 #[tokio::test]
 async fn a_goal_blocked_report_settles_blocked() {
-    exercise(async |case: &Case| {
-        let fixture = Decisions::create(case).await;
-        let task = accepted(&fixture).await;
-        let call = decided(&fixture, goal(), &task, stopped_at("BLOCKED", 0.95, 0.95)).await;
-        let before = case.counts().await.2;
-        let (reason, answer, turns) = settled(
-            &fixture,
-            report(&task, DurableTaskDisposition::Blocked, call),
-        )
+    // `BLOCKED` at any confidence, and `DONE` while a statement is unmet.
+    for pick in ["BLOCKED", "DONE"] {
+        exercise(async |case: &Case| {
+            let metrics = Metrics::install();
+            let fixture = Decisions::create(case).await;
+            let task = accepted(&fixture).await;
+            let call = decided(&fixture, goal(), &task, stopped_at(pick, 0.95, 0.95)).await;
+            let before = case.counts().await.2;
+            let counted = [DurableTaskOutcome::Blocked, DurableTaskOutcome::Accepted]
+                .map(|outcome| commits(&metrics, outcome));
+            let (reason, answer, turns) = settled(
+                &fixture,
+                report(&task, DurableTaskDisposition::Blocked, call),
+            )
+            .await;
+            assert_eq!(reason.as_deref(), Some("goal_blocked"), "{pick}");
+            assert_eq!(answer, RUNNER_REPLY, "the runner's reply is kept");
+            assert_eq!(turns, before, "a judged block queues no continuation");
+            assert_eq!(
+                [DurableTaskOutcome::Blocked, DurableTaskOutcome::Accepted]
+                    .map(|outcome| commits(&metrics, outcome)),
+                [counted[0] + 1, counted[1]],
+                "a judged block counts as blocked, not accepted"
+            );
+            fixture.model.finish().await.expect("model cleanup");
+        })
         .await;
-        assert_eq!(reason.as_deref(), Some("goal_blocked"));
-        assert_eq!(answer, RUNNER_REPLY, "the runner's reply is kept");
-        assert_eq!(turns, before, "a judged block queues no continuation");
-        fixture.model.finish().await.expect("model cleanup");
-    })
-    .await;
+    }
 }
 
 // Value: protects=a failed save, which names no call, keeps its own reason;
@@ -179,47 +184,71 @@ async fn a_blocked_report_naming_no_call_is_still_a_failed_save() {
 
 // Value: protects=an unsure check's stop settles with its own reason;
 // fails_when=one reason is given to every stop; seam=the production verbs over
-// live Postgres, under the production profile's 0.80/0.70 continue threshold.
+// live Postgres, under the production profile's thresholds: continue
+// 0.80/0.70, wait 0.85/0.75.
 #[tokio::test]
 async fn a_goal_uncertain_report_settles_blocked() {
-    exercise(async |case: &Case| {
-        let fixture = Decisions::create(case).await;
-        let task = accepted(&fixture).await;
-        let call = decided(&fixture, goal(), &task, stopped_at("CONTINUE", 0.78, 0.71)).await;
-        let (reason, _, _) = settled(
-            &fixture,
-            report(&task, DurableTaskDisposition::Blocked, call),
-        )
+    for (pick, probability, confidence) in [("CONTINUE", 0.78, 0.71), ("WAIT", 0.78, 0.91)] {
+        exercise(async |case: &Case| {
+            let fixture = Decisions::create(case).await;
+            let task = accepted(&fixture).await;
+            let call = decided(
+                &fixture,
+                goal(),
+                &task,
+                stopped_at(pick, probability, confidence),
+            )
+            .await;
+            let (reason, _, _) = settled(
+                &fixture,
+                report(&task, DurableTaskDisposition::Blocked, call),
+            )
+            .await;
+            assert_eq!(reason.as_deref(), Some("goal_uncertain"), "{pick}");
+            fixture.model.finish().await.expect("model cleanup");
+        })
         .await;
-        assert_eq!(reason.as_deref(), Some("goal_uncertain"));
-        fixture.model.finish().await.expect("model cleanup");
-    })
-    .await;
+    }
 }
 
-// Value: protects=a stop the recorded call contradicts is refused;
-// fails_when=a Blocked naming a call is accepted unchecked; seam=report
-// preparation over live Postgres.
+// Value: protects=a stop the recorded call contradicts or cannot support is
+// refused, and the task settles `completion_unverified`; fails_when=a Blocked
+// naming a call is accepted unchecked; seam=report preparation and the report
+// verb over live Postgres.
 #[tokio::test]
 async fn a_block_the_recorded_call_contradicts_is_refused() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
         let task = accepted(&fixture).await;
-        let clear = decided(&fixture, goal(), &task, stopped_at("CONTINUE", 0.93, 0.91)).await;
-        refused(
-            &fixture,
-            report(&task, DurableTaskDisposition::Blocked, clear),
-            error_code::DURABLE_TASK_INPUT_AMBIGUOUS,
-        )
-        .await;
+        // A clearing `CONTINUE` or `WAIT` contradicts the stop; a pick the
+        // question does not offer is refused before the rule reads it.
+        for (pick, code) in [
+            ("CONTINUE", error_code::DURABLE_TASK_INPUT_AMBIGUOUS),
+            ("WAIT", error_code::DURABLE_TASK_INPUT_AMBIGUOUS),
+            ("ESCALATE", error_code::DURABLE_TASK_STALE_STATE),
+        ] {
+            let call = decided(&fixture, goal(), &task, stopped_at(pick, 0.93, 0.91)).await;
+            refused(
+                &fixture,
+                report(&task, DurableTaskDisposition::Blocked, call),
+                code,
+            )
+            .await;
+        }
         // `known_result` holds every statement: the task is done, not stopped.
         let held = decided(&fixture, goal(), &task, |_| {}).await;
         refused(
             &fixture,
-            report(&task, DurableTaskDisposition::Blocked, held),
+            report(&task, DurableTaskDisposition::Blocked, held.clone()),
             error_code::DURABLE_TASK_INPUT_AMBIGUOUS,
         )
         .await;
+        let (reason, _, _) = settled(
+            &fixture,
+            report(&task, DurableTaskDisposition::Blocked, held),
+        )
+        .await;
+        assert_eq!(reason.as_deref(), Some("completion_unverified"));
         fixture.model.finish().await.expect("model cleanup");
     })
     .await;

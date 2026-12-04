@@ -60,7 +60,7 @@ pub(super) fn next_action(target: &DurableTaskTarget) -> NamedQuestion {
         DurableTaskTarget::ExistingPr { .. } => (PR_NEXT_ACTION, PR_DONE),
     };
     NamedQuestion {
-        name: "next_action".to_owned(),
+        name: af_wire::decision::NEXT_ACTION.to_owned(),
         question: DecisionQuestion::Choice {
             instructions: instructions.to_owned(),
             options: [

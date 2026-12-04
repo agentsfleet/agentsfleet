@@ -41,27 +41,42 @@ async fn answered_items_and_inputs_not_yet_incorporated_get_no_new_reply() -> cr
     Ok(())
 }
 
-#[test]
-fn a_judged_block_replies_with_its_cause() {
-    use crate::harness::durable_task::reply;
-    use af_wire::decision::GoalStop;
-    let blocked = DurableTaskDisposition::Blocked;
-    let picked = "The goal check picked BLOCKED for this task. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.";
-    let unsure = "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`.";
-
-    assert_eq!(reply(blocked, Some(GoalStop::Blocked), "  "), picked);
-    assert_eq!(reply(blocked, Some(GoalStop::Uncertain), ""), unsure);
-    assert_eq!(
-        reply(
-            blocked,
-            Some(GoalStop::Blocked),
-            "The deploy key is missing.\n"
+// Value: protects=a slice that ends on a stop replies with the stop's cause
+// alone; fails_when=the slice's own prompt to the model reaches the person,
+// or the cause is dropped; seam=the root loop's slice-end goal check.
+#[tokio::test]
+async fn a_slice_ending_on_a_stop_replies_with_its_cause_alone() -> crate::Result<()> {
+    use super::goal_fixture::{PRODUCTION_CONTINUE, picked};
+    for (check, cause) in [
+        (
+            picked("BLOCKED", 0.95, 0.95, 0.0),
+            "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.",
         ),
-        format!("The deploy key is missing.\n\n{picked}")
-    );
-    // A failed save, which names no cause, reads as it always has.
-    assert_eq!(
-        reply(blocked, None, ""),
-        "The task is blocked; its current progress will be saved."
-    );
+        (
+            picked("CONTINUE", 0.78, 0.71, 0.0),
+            "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`.",
+        ),
+    ] {
+        let script = Script::new([]);
+        let engine = super::super::super::tests::engine(vec![], &script);
+        let mut this_run = assigned_run(&[], 16_384);
+        if let Some(assignment) = this_run.decision.as_mut() {
+            assignment.goal.continue_action = PRODUCTION_CONTINUE;
+        }
+        let mut native = goals(vec![check]);
+        native.inputs.execution_deadline = Some(af_core::clock::after(
+            af_core::clock::now(),
+            std::time::Duration::from_secs(150),
+        ));
+        let prepared = PreparedDurableTask {
+            execution_deadline: native.inputs.execution_deadline,
+            inputs: native.inputs.clone(),
+        };
+        let output = run(&engine, &this_run, &native, &prepared).await?;
+        let report = output.task.ok_or_else(crate::decision::unavailable)?;
+        assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
+        assert_eq!(output.result.content, cause);
+        assert!(script.sent().is_empty(), "the slice ran no group");
+    }
+    Ok(())
 }

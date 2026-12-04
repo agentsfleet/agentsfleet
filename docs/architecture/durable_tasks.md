@@ -120,8 +120,11 @@ When any statement falls short, the next action decides.
 | `DONE` or `BLOCKED` | Blocks the task with reason `goal_blocked`, whatever the confidence |
 | `CONTINUE` or `WAIT` below its thresholds | Blocks the task with reason `goal_uncertain` |
 
-The goal check runs after every action group, so a stop can end a run partway through. An unsure check partway through stops the run and asks the person too; the person's reply wakes the task and queues its next attempt.
-A stopped task's reply is the model's own answer, then one sentence naming the cause and `agentsfleet fleet steer`.
+The goal check runs after every action group, so a stop can end a run partway through.
+An unsure check partway through stops the run and asks the person too; the person's reply wakes the task and queues its next attempt.
+
+A stopped task's reply is the model's own answer, then the cause and `agentsfleet fleet steer`.
+A stop at the end of an execution slice replies with the cause alone.
 An unknown choice, or a missing or non-finite number, leaves no goal report, and the task blocks as `completion_unverified`.
 
 Waiting frees the fleet's thread, so other turns and tasks run meanwhile.
@@ -173,7 +176,7 @@ The daemon adds no check requirement of its own.
 A wait or a continuation needs its picked action to meet that action's probability and confidence thresholds.
 A report that misses its rule is refused as ambiguous (`UZ-DT-007`).
 
-The runner reads the answers by `af_wire::decision::goal_next`, and the daemon reads a stop by the same rule, so no stop is refused as forged.
+The runner reads the answers by `af_wire::decision::goal_next`, and the daemon authorizes every reported disposition by the same rule, so no honest report is refused as forged.
 A `Blocked` report that names its goal call is a stop, and the daemon reads its cause from that call.
 The daemon refuses a stop whose call holds the statements, clears a `CONTINUE` or `WAIT`, or belongs to another run.
 
@@ -265,7 +268,8 @@ The root logs `task_publication_offered` with the task, `offered`, `target_kind`
 A task's run saves a checkpoint of its files, Git state and covered conversation before yielding.
 A replacement run restores the newest compatible checkpoint, reconciles recorded effects, then continues under a new fence.
 A failed save keeps the previous checkpoint and reports a blocked handoff that names no goal call.
-The daemon settles it as `prerequisite_unavailable`, and its reply says the task's state could not be saved.
+
+The daemon settles that handoff as `prerequisite_unavailable`, and the runner's reply says the task's state could not be saved.
 
 [`checkpoints.md`](./checkpoints.md) owns checkpoint storage, encryption and restore.
 
