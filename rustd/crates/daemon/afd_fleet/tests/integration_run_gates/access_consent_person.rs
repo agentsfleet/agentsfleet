@@ -75,17 +75,7 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
         None
     } else {
         // The trace still settles the run if the full records could not be stored.
-        Some(
-            json!({"calls": [{
-                "call_id": format!("{fence}:2"),
-                "name": "request_access",
-                "arguments": {"name": SENTRY},
-                "status": "succeeded",
-                "output_head": waiting,
-                "duration_ms": 5
-            }]})
-            .to_string(),
-        )
+        Some(access_call_trace(fence, &waiting))
     };
     let _ = Box::pin(report_silent_waiting_with_trace(
         &fixtures,
@@ -133,6 +123,18 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
         &format!("{waiting}\n\nThe access request was {verdict}."),
     );
     fixtures.cleanup().await;
+}
+
+fn access_call_trace(fence: u64, waiting: &str) -> String {
+    json!({"calls": [{
+        "call_id": format!("{fence}:2"),
+        "name": "request_access",
+        "arguments": {"name": SENTRY},
+        "status": "succeeded",
+        "output_head": waiting,
+        "duration_ms": 5
+    }]})
+    .to_string()
 }
 
 fn assert_replayed_access(payload: &Value, arguments: &Value, output: &str) {
