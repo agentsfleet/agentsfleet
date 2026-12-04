@@ -1,5 +1,6 @@
 import {expect, test} from "bun:test";
 import {Effect, Layer} from "effect";
+import {TestClock} from "effect/testing";
 import {startProgress} from "../src/output/progress.ts";
 import {resetCapabilityWarning} from "../src/output/capability.ts";
 import {CliConfig, resolveCliConfig} from "../src/services/config.ts";
@@ -37,10 +38,10 @@ test("the spinner advances while waiting and clears its line on completion", asy
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     yield* startProgress({isTTY: true, columns: 40, write: text => chunks.push(text)}, "Contacting platform…", true, {});
-    yield* Effect.sleep(300);
+    yield* TestClock.adjust(300);
     expect(chunks[0]).toBe("\r⣉ Contacting platform…");
     expect(chunks[1]).toBe("\r⢕ Contacting platform…");
-  })));
+  })).pipe(Effect.provide(TestClock.layer())));
   expect(chunks.at(-1)).toBe(`\r${" ".repeat("⣉ Contacting platform…".length)}\r`);
   const writes = chunks.length;
   await Bun.sleep(300);
@@ -122,7 +123,7 @@ test("returns to the first frame after one cycle", async () => {
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     yield* startProgress({isTTY: true, columns: 80, write: text => chunks.push(text)}, "Working", true, {});
-    yield* Effect.sleep(1400);
-  })));
+    yield* TestClock.adjust(1200);
+  })).pipe(Effect.provide(TestClock.layer())));
   expect(chunks.slice(0, 9)).toEqual(Array.from("⣉⢕⠶⠔⠒⠢⠤⡪⣉", frame => `\r${frame} Working`));
 });
