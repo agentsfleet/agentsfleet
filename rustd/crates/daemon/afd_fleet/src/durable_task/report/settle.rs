@@ -7,7 +7,10 @@ use crate::{
     error::query,
 };
 use af_core::id::Uuid7;
-use af_wire::durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState};
+use af_wire::{
+    decision::GoalStop,
+    durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState},
+};
 use sqlx::{Connection as _, PgConnection};
 
 #[derive(sqlx::FromRow)]
@@ -198,7 +201,10 @@ async fn action(
     match input.disposition {
         DurableTaskDisposition::Blocked => Ok(Some((
             DurableTaskState::Blocked,
-            Some("prerequisite_unavailable"),
+            Some(
+                plan.stop
+                    .map_or("prerequisite_unavailable", GoalStop::reason),
+            ),
         ))),
         // Held statements end the task done, bound pull request or not: the
         // statements are its completion checks; no check result grants or refuses it.

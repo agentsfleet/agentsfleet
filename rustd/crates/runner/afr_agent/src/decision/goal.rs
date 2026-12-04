@@ -11,7 +11,8 @@ use super::{PreparedDurableTask, identity, unavailable, version};
 use crate::Result;
 use af_wire::{
     decision::{
-        DecisionAnswer, DecisionAssignment, DecisionOutcome, DecisionThreshold, statements_hold,
+        DecisionAnswer, DecisionAssignment, DecisionOutcome, GoalNext, GoalStop, NEXT_ACTION,
+        goal_next,
     },
     durable_task::{
         DecisionAssessment, DecisionCallState, DecisionRecordDisposition, DecisionReservationInput,
@@ -21,13 +22,19 @@ use af_wire::{
 use afr_tools::RunVerbs;
 use afr_tools::verbs::DecisionEvaluation;
 
+/// A goal check's report, and why the check stopped the task when it did.
+pub(crate) struct Judged {
+    pub report: DurableTaskReport,
+    pub stop: Option<GoalStop>,
+}
+
 pub(crate) async fn assess(
     prepared: &PreparedDurableTask,
     assignment: &DecisionAssignment,
     verbs: &dyn RunVerbs,
     fence: u64,
     evidence: serde_json::Value,
-) -> Result<DurableTaskReport> {
+) -> Result<Judged> {
     let task = prepared
         .inputs
         .current_durable_task
@@ -48,65 +55,73 @@ pub(crate) async fn assess(
         .await
         .map_err(crate::decision::native)?;
     let answers = answers(&evaluated)?;
-    let disposition =
-        if statements_hold(&task.questions, answers, assignment.goal.statement_min_bps) {
-            DurableTaskDisposition::Complete
-        } else {
-            let Some(DecisionAnswer::Choice {
-                choice: next,
+    let next = goal_next(&task.questions, answers, &assignment.goal);
+    if next != Some(GoalNext::Complete) {
+        log_unmet(
+            answers,
+            &evaluated.call_id,
+            assignment.goal.statement_min_bps,
+        );
+    }
+    let (disposition, stop) = match next.ok_or_else(unavailable)? {
+        GoalNext::Complete => (DurableTaskDisposition::Complete, None),
+        GoalNext::Waiting => (DurableTaskDisposition::Waiting, None),
+        GoalNext::Continue => (DurableTaskDisposition::Continue, None),
+        GoalNext::Stopped(stop) => (DurableTaskDisposition::Blocked, Some(stop)),
+    };
+    Ok(Judged {
+        report: DurableTaskReport {
+            durable_task: version(task),
+            disposition,
+            decision_call_id: Some(evaluated.call_id),
+            checkpoint_id: None,
+            covered_input_sequence: task.covered_input_sequence,
+            effect_watermark: task.confirmed_effect_watermark,
+        },
+        stop,
+    })
+}
+
+/// Records why a check left statements unmet, even when its answer
+/// authorizes no report.
+fn log_unmet(
+    answers: &BTreeMap<String, DecisionAnswer>,
+    decision_call_id: &str,
+    statement_min_bps: u16,
+) {
+    // Native goals have one Noul per statement and a fixed next-action choice.
+    let lowest_statement_score = answers
+        .values()
+        .filter_map(|answer| match answer {
+            DecisionAnswer::Noul { noul } => Some(*noul),
+            _ => None,
+        })
+        .reduce(f64::min);
+    let (next_action, next_action_confidence, next_action_probability) =
+        match answers.get(NEXT_ACTION) {
+            Some(DecisionAnswer::Choice {
+                choice,
                 confidence,
                 probabilities,
-            }) = answers.get("next_action")
-            else {
-                return Err(unavailable());
-            };
-            // Native goals have one Noul per statement and a fixed next-action choice.
-            // Record the numerical reason even when no report can be authorized.
-            let lowest_statement_score = answers
-                .values()
-                .filter_map(|answer| match answer {
-                    DecisionAnswer::Noul { noul } => Some(*noul),
-                    _ => None,
-                })
-                .reduce(f64::min);
-            let next_action = match next.as_str() {
-                "CONTINUE" | "WAIT" | "DONE" | "BLOCKED" => next.as_str(),
-                _ => "unknown",
-            };
-            let event = "task_goal_statements_unmet";
-            let decision_call_id = evaluated.call_id.as_str();
-            let statement_min_bps = assignment.goal.statement_min_bps;
-            let next_action_confidence = *confidence;
-            let next_action_probability = probabilities.get(next).copied();
-            tracing::info!(
-                event,
-                decision_call_id,
-                lowest_statement_score,
-                statement_min_bps,
-                next_action,
-                next_action_confidence,
-                next_action_probability,
-            );
-            let (disposition, threshold) = match next.as_str() {
-                "WAIT" => (DurableTaskDisposition::Waiting, assignment.goal.wait),
-                "CONTINUE" => (
-                    DurableTaskDisposition::Continue,
-                    assignment.goal.continue_action,
-                ),
-                // `DONE` without its statements, `BLOCKED` or anything else.
-                _ => return Err(unavailable()),
-            };
-            choice(answers, "next_action", threshold)?;
-            disposition
+            }) => (
+                match choice.as_str() {
+                    "CONTINUE" | "WAIT" | "DONE" | "BLOCKED" => choice.as_str(),
+                    _ => "unknown",
+                },
+                *confidence,
+                probabilities.get(choice).copied(),
+            ),
+            _ => ("unknown", None, None),
         };
-    Ok(DurableTaskReport {
-        durable_task: version(task),
-        disposition,
-        decision_call_id: Some(evaluated.call_id),
-        checkpoint_id: None,
-        covered_input_sequence: task.covered_input_sequence,
-        effect_watermark: task.confirmed_effect_watermark,
-    })
+    tracing::info!(
+        event = "task_goal_statements_unmet",
+        decision_call_id,
+        lowest_statement_score,
+        statement_min_bps,
+        next_action,
+        next_action_confidence,
+        next_action_probability,
+    );
 }
 
 /// The current, known answers of `evaluation`; a call still unknown, a
@@ -122,31 +137,4 @@ fn answers(evaluation: &DecisionEvaluation) -> Result<&BTreeMap<String, Decision
         DecisionOutcome::Answered { answers } => Ok(answers),
         DecisionOutcome::Refused | DecisionOutcome::Invalid { .. } => Err(unavailable()),
     }
-}
-
-/// The choice `name` answered, when its confidence and its own probability
-/// both clear `threshold`.
-fn choice<'a>(
-    answers: &'a BTreeMap<String, DecisionAnswer>,
-    name: &str,
-    threshold: DecisionThreshold,
-) -> Result<&'a str> {
-    let Some(DecisionAnswer::Choice {
-        choice,
-        confidence: Some(confidence),
-        probabilities,
-    }) = answers.get(name)
-    else {
-        return Err(unavailable());
-    };
-    if !confidence.is_finite()
-        || *confidence < f64::from(threshold.confidence_bps) / 10_000.0
-        || !probabilities.get(choice).is_some_and(|probability| {
-            probability.is_finite()
-                && *probability >= f64::from(threshold.probability_bps) / 10_000.0
-        })
-    {
-        return Err(unavailable());
-    }
-    Ok(choice)
 }

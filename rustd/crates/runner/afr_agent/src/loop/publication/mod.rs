@@ -46,7 +46,15 @@ struct Candidate {
 #[derive(Debug)]
 pub(super) struct Propose;
 
+/// What a loop offered `propose_change` is told: the tool is its only route to
+/// the bound pull request, since the run's own push is refused.
+const GUIDANCE: &str = "Changes reach the bound pull request only through `propose_change` with a validation command; `git push` is refused.";
+
 impl Describe for Propose {
+    fn guidance(&self) -> &'static str {
+        GUIDANCE
+    }
+
     fn spec(&self) -> ToolSpec<'_> {
         SCHEMA.spec(NAME)
     }

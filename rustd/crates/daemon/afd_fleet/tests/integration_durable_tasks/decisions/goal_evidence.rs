@@ -26,13 +26,13 @@ use super::{
 };
 
 /// An API-only task, bound to the fixture run.
-async fn accepted(fixture: &Decisions<'_>) -> DecisionDurableTaskVersion {
+pub(super) async fn accepted(fixture: &Decisions<'_>) -> DecisionDurableTaskVersion {
     fixture.bind_api_only_goal().await
 }
 
 /// Records `assessment` for `task` with its provider answers as `edit` leaves
 /// them, returning the call's id.
-async fn decided(
+pub(super) async fn decided(
     fixture: &Decisions<'_>,
     assessment: DecisionAssessment,
     task: &DecisionDurableTaskVersion,
@@ -50,7 +50,7 @@ async fn decided(
     request.call_id
 }
 
-fn next_action(result: &mut DecisionResult, action: &str) {
+pub(super) fn next_action(result: &mut DecisionResult, action: &str) {
     let answers = match &mut result.result {
         DecisionOutcome::Answered { answers } => Some(answers),
         _ => None,
@@ -59,13 +59,13 @@ fn next_action(result: &mut DecisionResult, action: &str) {
     choose(answers, "next_action", action);
 }
 
-fn goal() -> DecisionAssessment {
+pub(super) fn goal() -> DecisionAssessment {
     DecisionAssessment::Goal {
         action_group_id: afd_db::test_util::mint_id().into(),
     }
 }
 
-fn report(
+pub(super) fn report(
     task: &DecisionDurableTaskVersion,
     disposition: DurableTaskDisposition,
     call: String,

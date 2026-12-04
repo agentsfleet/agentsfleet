@@ -3,6 +3,7 @@
 mod answer;
 mod assignment;
 mod config;
+mod goal;
 mod question;
 mod result;
 
@@ -14,6 +15,7 @@ pub use assignment::DecisionAssignment;
 pub use config::{
     DecisionConfiguration, DecisionModelSettings, DecisionThreshold, GoalDecisionPolicy,
 };
+pub use goal::{GoalNext, GoalStop, NEXT_ACTION, goal_next};
 pub(crate) use question::state_bound;
 pub use question::{ChoiceOption, DecisionQuestion, DecisionRequest, NamedQuestion, NoulCriteria};
 pub use result::{DecisionAnswer, DecisionInvalid, DecisionOutcome, DecisionResult, DecisionUsage};

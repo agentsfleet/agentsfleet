@@ -117,9 +117,12 @@ When any statement falls short, the next action decides.
 |---|---|
 | `CONTINUE` | Queues another continuation turn |
 | `WAIT` | Arms a wait on the bound pull request's current head and frees the thread |
-| `DONE` or `BLOCKED` | Blocks the task as `completion_unverified`, because the run stops without a goal report |
+| `DONE` or `BLOCKED` | Blocks the task with reason `goal_blocked`, whatever the confidence |
+| `CONTINUE` or `WAIT` below its thresholds | Blocks the task with reason `goal_uncertain` |
 
-A `CONTINUE` or `WAIT` below its own thresholds ends the run the same way.
+The goal check runs after every action group, so a stop can end a run partway through.
+A stopped task's reply is the model's own answer, then one sentence naming the cause and `agentsfleet fleet steer`.
+An unknown choice, or a missing or non-finite number, leaves no goal report, and the task blocks as `completion_unverified`.
 
 Waiting frees the fleet's thread, so other turns and tasks run meanwhile.
 A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the head and check runs read when it was armed.
@@ -169,7 +172,10 @@ The daemon adds no check requirement of its own.
 
 A wait or a continuation needs its picked action to meet that action's probability and confidence thresholds.
 A report that misses its rule is refused as ambiguous (`UZ-DT-007`).
-The runner applies the same rules before it reports (`afr_agent/src/decision/goal.rs`).
+
+The runner reads the answers by `af_wire::decision::goal_next`, and the daemon reads a stop by the same rule, so no stop is refused as forged.
+A `Blocked` report that names its goal call is a stop, and the daemon reads its cause from that call.
+The daemon refuses a stop whose call holds the statements, clears a `CONTINUE` or `WAIT`, or belongs to another run.
 
 Thresholds live in the profile's `GoalDecisionPolicy`, as integer basis points under question revision `dt-goal-v1`.
 `statement_min_bps` decides done, and `continue_action` and `wait` each hold a probability and a confidence threshold.
@@ -251,11 +257,15 @@ The daemon saves each effect, its expected head and request digest before the re
 Only one unresolved publication may be outstanding per task.
 After a lost acknowledgement, the effect is `unknown` (`UZ-DT-010`) until a read of the branch settles it; nothing resends blindly.
 
+A run offered `propose_change` reads one guidance line: changes reach the pull request only through it, and `git push` is refused.
+The root logs `task_publication_offered` with the task, `offered`, `target_kind` and, when withheld, `withheld_by` (`no_shell` or `api_only`).
+
 ### Recovery after worker loss
 
 A task's run saves a checkpoint of its files, Git state and covered conversation before yielding.
 A replacement run restores the newest compatible checkpoint, reconciles recorded effects, then continues under a new fence.
-A failed save keeps the previous checkpoint and reports a blocked handoff.
+A failed save keeps the previous checkpoint and reports a blocked handoff that names no goal call.
+The daemon settles it as `prerequisite_unavailable`, and its reply says the task's state could not be saved.
 
 [`checkpoints.md`](./checkpoints.md) owns checkpoint storage, encryption and restore.
 

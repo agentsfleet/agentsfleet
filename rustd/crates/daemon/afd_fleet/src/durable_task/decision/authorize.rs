@@ -10,7 +10,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use af_wire::{
-    decision::{DecisionAnswer, DecisionThreshold, statements_hold},
+    decision::{DecisionAnswer, DecisionThreshold, GoalNext, GoalStop, goal_next, statements_hold},
     durable_task::{DecisionAssessment, DecisionReceipt},
 };
 use sqlx::{PgConnection, types::Json};
@@ -77,22 +77,71 @@ pub(super) fn choice<'a>(
 
 /// A native report accepts only its recorded goal call and reviewed thresholds:
 /// a completion by the call's statements alone, a wait or a continuation by its
-/// next action.
+/// next action, and a stop by the cause the call's answers give. A `Blocked`
+/// naming no call is a failed save, accepted with no cause.
 pub(in crate::durable_task) async fn goal(
     connection: &mut PgConnection,
     run: DurableTaskRun<'_>,
     input: &af_wire::durable_task::DurableTaskReport,
     task: &af_wire::durable_task::DurableTaskContext<'_>,
-) -> Result<()> {
+) -> Result<Option<GoalStop>> {
     use af_wire::{decision::GoalDecisionPolicy, durable_task::DurableTaskDisposition};
     type Threshold = fn(&GoalDecisionPolicy) -> DecisionThreshold;
     let next: Option<(&str, Threshold)> = match input.disposition {
-        DurableTaskDisposition::Blocked => return Ok(()),
-        DurableTaskDisposition::Continue if input.decision_call_id.is_none() => return Ok(()),
+        DurableTaskDisposition::Blocked | DurableTaskDisposition::Continue
+            if input.decision_call_id.is_none() =>
+        {
+            return Ok(None);
+        }
+        DurableTaskDisposition::Blocked => {
+            return stop(connection, run, input, task).await.map(Some);
+        }
         DurableTaskDisposition::Complete => None,
         DurableTaskDisposition::Waiting => Some(("WAIT", |policy| policy.wait)),
         DurableTaskDisposition::Continue => Some(("CONTINUE", |policy| policy.continue_action)),
     };
+    let evaluated = recorded(connection, run, input, task).await?;
+    let policy = &evaluated.call.profile_snapshot.goal;
+    let authorized = match next {
+        None => statements_hold(
+            &task.questions,
+            &evaluated.answers,
+            policy.statement_min_bps,
+        ),
+        Some((action, threshold)) => {
+            choice(&evaluated.answers, "next_action", threshold(policy))? == action
+        }
+    };
+    if !authorized {
+        return Err(DurableTaskRefusal::InputAmbiguous.into());
+    }
+    Ok(None)
+}
+
+/// The cause of a judged stop, read from its recorded call by the rule the
+/// runner reported it by. A record that holds the statements, clears a
+/// `CONTINUE` or `WAIT`, or says nothing usable refuses the stop.
+async fn stop(
+    connection: &mut PgConnection,
+    run: DurableTaskRun<'_>,
+    input: &af_wire::durable_task::DurableTaskReport,
+    task: &af_wire::durable_task::DurableTaskContext<'_>,
+) -> Result<GoalStop> {
+    let evaluated = recorded(connection, run, input, task).await?;
+    let policy = &evaluated.call.profile_snapshot.goal;
+    match goal_next(&task.questions, &evaluated.answers, policy) {
+        Some(GoalNext::Stopped(stop)) => Ok(stop),
+        _ => Err(DurableTaskRefusal::InputAmbiguous.into()),
+    }
+}
+
+/// The goal call `input` names, recorded for this run and this version of the task.
+async fn recorded(
+    connection: &mut PgConnection,
+    run: DurableTaskRun<'_>,
+    input: &af_wire::durable_task::DurableTaskReport,
+    task: &af_wire::durable_task::DurableTaskContext<'_>,
+) -> Result<Answered> {
     let evaluated = load(
         connection,
         run,
@@ -112,19 +161,5 @@ pub(in crate::durable_task) async fn goal(
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
-    let policy = &evaluated.call.profile_snapshot.goal;
-    let authorized = match next {
-        None => statements_hold(
-            &task.questions,
-            &evaluated.answers,
-            policy.statement_min_bps,
-        ),
-        Some((action, threshold)) => {
-            choice(&evaluated.answers, "next_action", threshold(policy))? == action
-        }
-    };
-    if !authorized {
-        return Err(DurableTaskRefusal::InputAmbiguous.into());
-    }
-    Ok(())
+    Ok(evaluated)
 }

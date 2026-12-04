@@ -21,7 +21,7 @@ pub(super) async fn prepare(
         return Ok(None);
     }
     let prepared = snapshot(tasks, run, input).await;
-    let (owned, source, target) = match prepared {
+    let (owned, source, target, stop) = match prepared {
         Ok(value) => value,
         Err(fault) if fault.is_datastore_unavailable() => return Err(fault),
         Err(fault) => {
@@ -78,6 +78,7 @@ pub(super) async fn prepare(
         dependency,
         reader,
         wake,
+        stop,
     }))
 }
 
@@ -117,11 +118,16 @@ async fn snapshot(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     input: &DurableTaskReport,
-) -> Result<(execution::Owned, af_core::id::Uuid7, Option<BoundPr>)> {
+) -> Result<(
+    execution::Owned,
+    af_core::id::Uuid7,
+    Option<BoundPr>,
+    Option<af_wire::decision::GoalStop>,
+)> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let owned = execution::load(&mut tx, run, &input.durable_task).await?;
-    decision::goal(&mut tx, run, input, &owned.snapshot.context).await?;
+    let stop = decision::goal(&mut tx, run, input, &owned.snapshot.context).await?;
     let source = owned.current.source_turn_id.clone();
     let target = if matches!(owned.snapshot.context.target, DurableTaskTarget::ApiOnly) {
         None
@@ -144,5 +150,5 @@ async fn snapshot(
         .await
         .map_err(query("finish native report preparation"))?;
     transaction::recycle(connection);
-    Ok((owned, source, target))
+    Ok((owned, source, target, stop))
 }

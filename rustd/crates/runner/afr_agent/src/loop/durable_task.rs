@@ -3,6 +3,8 @@
 //! Only the root assesses completed action groups; children cannot settle goals.
 
 use super::{Ending, Harness, durable_task_evidence::Unassessed};
+use crate::decision::goal::Judged;
+use af_wire::decision::GoalStop;
 use af_wire::durable_task::{
     DurableTaskDisposition, DurableTaskInputMode, DurableTaskInputReceiptInput,
     DurableTaskInputsQuery,
@@ -18,6 +20,14 @@ const CONTINUE: &str = "The accepted task goal remains incomplete. Continue the 
 const RECOVERED: &str = "Recovery reconciled; no new action has run.";
 /// What the assessment that ends an execution slice is told.
 const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for continuation.";
+/// What a person reads when a slice ends and the task goes on in the next.
+const YIELDING: &str =
+    "The task remains in progress. Its state will be saved before the next execution slice.";
+/// What a person reads when the goal check picked `BLOCKED`. The policy holds
+/// no `BLOCKED` threshold, so this names the check's pick, not a verdict.
+const GOAL_BLOCKED: &str = "The goal check picked BLOCKED for this task. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.";
+/// What a person reads when a `CONTINUE` or `WAIT` missed its threshold.
+const GOAL_UNCERTAIN: &str = "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`.";
 
 /// A durable task's additions to its root loop: its inputs and confirmed
 /// effects read before each model call, its goal assessed after each action
@@ -105,8 +115,8 @@ impl Harness<'_, '_> {
         };
         // Tool results are data. Native report preparation independently reads
         // exact-head validation and refuses stale completion evidence.
-        let report = match self.assess_group(assignment, answer).await {
-            Ok(report) => report,
+        let Judged { report, stop } = match self.assess_group(assignment, answer).await {
+            Ok(judged) => judged,
             Err(Unassessed::Stopped) => return Some(Ending::Stopped),
             Err(Unassessed::Evidence(failure)) => {
                 self.durable_task_report = None;
@@ -122,15 +132,15 @@ impl Harness<'_, '_> {
         let disposition = report.disposition;
         self.durable_task_report = Some(report);
         match disposition {
-            DurableTaskDisposition::Continue if self.durable_task_yield_due() =>
-                Some(Ending::Answered("The task remains in progress. Its state will be saved before the next execution slice.".to_owned())),
+            DurableTaskDisposition::Continue if self.durable_task_yield_due() => {
+                Some(Ending::Answered(YIELDING.to_owned()))
+            }
             DurableTaskDisposition::Continue => None,
-            DurableTaskDisposition::Complete | DurableTaskDisposition::Waiting | DurableTaskDisposition::Blocked =>
-                Some(Ending::Answered(if answer.trim().is_empty() { match disposition {
-                    DurableTaskDisposition::Complete => "The action group finished and the goal assessment requested completion. Native publication and validation checks will confirm the final task status.",
-                    DurableTaskDisposition::Waiting => "The action group finished. The task is waiting for its recorded dependency to complete.",
-                    DurableTaskDisposition::Blocked | DurableTaskDisposition::Continue => "The task is blocked; its current progress will be saved.",
-                }.to_owned() } else { answer.to_owned() })),
+            DurableTaskDisposition::Complete
+            | DurableTaskDisposition::Waiting
+            | DurableTaskDisposition::Blocked => {
+                Some(Ending::Answered(reply(disposition, stop, answer)))
+            }
         }
     }
 
@@ -210,6 +220,31 @@ impl Harness<'_, '_> {
             task.confirmed_effect_watermark = self.confirmed_effect_watermark;
         }
         Ok(())
+    }
+}
+
+/// The reply a run that ends on `disposition` gives: the model's own final
+/// answer when it gave one, and for a goal check's stop, its cause after it.
+pub(super) fn reply(
+    disposition: DurableTaskDisposition,
+    stop: Option<GoalStop>,
+    answer: &str,
+) -> String {
+    let said = answer.trim();
+    let cause = stop.map(|stop| match stop {
+        GoalStop::Blocked => GOAL_BLOCKED,
+        GoalStop::Uncertain => GOAL_UNCERTAIN,
+    });
+    match (said.is_empty(), cause) {
+        (true, Some(cause)) => cause.to_owned(),
+        (false, Some(cause)) => format!("{said}\n\n{cause}"),
+        (false, None) => answer.to_owned(),
+        (true, None) => match disposition {
+            DurableTaskDisposition::Complete => "The action group finished and the goal assessment requested completion. Native publication and validation checks will confirm the final task status.",
+            DurableTaskDisposition::Waiting => "The action group finished. The task is waiting for its recorded dependency to complete.",
+            DurableTaskDisposition::Blocked | DurableTaskDisposition::Continue => "The task is blocked; its current progress will be saved.",
+        }
+        .to_owned(),
     }
 }
 

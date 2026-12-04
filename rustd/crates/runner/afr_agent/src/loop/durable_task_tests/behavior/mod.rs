@@ -18,6 +18,7 @@ mod goal_results;
 mod publication;
 mod publication_fixture;
 mod publication_guards;
+mod publication_offer;
 mod publication_uncertain;
 mod queued_boundary;
 mod recovery;
