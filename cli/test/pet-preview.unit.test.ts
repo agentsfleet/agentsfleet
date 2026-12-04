@@ -264,17 +264,29 @@ test("clears the game if input closes without EOF", async () => {
   expect(game.raw).toEqual([true, false]);
 });
 
-test("restores raw mode after a terminal write fails", async () => {
+test.each(["opening", "redraw"] as const)("restores the terminal after a failed %s write", async failure => {
   const game = harness(["pet"], {tty: true, interactive: true});
   const write = game.screen.write;
   game.screen.write = text => {
-    if (stripVTControlCharacters(text).includes("Score 00000")) throw new Error("Screen unavailable");
+    const opening = text.startsWith(terminal.openScreen);
+    if (stripVTControlCharacters(text).includes("Score 00000") && opening === (failure === "opening")) {
+      throw new Error("Screen unavailable");
+    }
     return write(text);
   };
-  const result = await game.result();
-  expect(result.stderr).toContain("Could not draw Orbit");
-  expect(game.raw).toEqual([true, false]);
-  expect(result.stdout).toEndWith(terminal.closeScreen);
+  try {
+    if (failure === "redraw") {
+      await appeared(game.read, "Space serve");
+      game.input.write("a");
+    }
+    const result = await game.result();
+    expect(result.stderr).toContain("Could not draw Orbit");
+    expect(game.raw).toEqual([true, false]);
+    expect(result.stdout).toEndWith(terminal.closeScreen);
+  } finally {
+    game.input.write("q");
+    await game.result();
+  }
 });
 
 test("an already canceled game leaves the terminal alone", async () => {

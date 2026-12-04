@@ -84,7 +84,8 @@ Press R to restart with your session best or Q to quit.
 Press S to toggle the sound effects. Sound starts off. Orbit uses your
 terminal's bell when a system audio player is unavailable.
 
-The request loader shows a bouncing ball. Set `AGENTSFLEET_REDUCED_MOTION=1` for a static status.
+Slow requests show a small spinner beside the waiting message. Set
+`AGENTSFLEET_REDUCED_MOTION=1` for a static status.
 
 `agentsfleet pet --json` returns `{"name":"Orbit"}`. The game runs locally without signing in.
 
