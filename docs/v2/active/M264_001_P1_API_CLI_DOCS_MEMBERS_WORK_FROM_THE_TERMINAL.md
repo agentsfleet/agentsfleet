@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 04, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, an invited member is refused every workspace they joined from the command line (CLI) and by API key, and two acceptance fleets stay red in the CLI lane until they are not
 
