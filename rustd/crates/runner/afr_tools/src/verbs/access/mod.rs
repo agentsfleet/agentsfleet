@@ -19,7 +19,7 @@
 
 use std::borrow::Cow;
 
-use af_wire::access_verb::{AccessRequest, Hostname};
+use af_wire::access_verb::{AccessRequest, Hostname, waiting_for_access};
 use garde::Validate as _;
 use guffbolt::ToolOutput;
 use schemars::JsonSchema;
@@ -93,9 +93,7 @@ impl Handler for RequestAccess {
         answered_with(
             context.run.verbs.access(request).await,
             |answer| match answer {
-                AccessAnswer::Asked => {
-                    ToolOutput::asks(format!("Waiting for a person to approve access to {name}."))
-                }
+                AccessAnswer::Asked => ToolOutput::asks(waiting_for_access(&name)),
                 // Connection-approved: end waiting silently (empty response_text suppresses
                 // Slack/outbound noise) so the immediately admitted answer turn starts with
                 // the newly approved binding and checkout.

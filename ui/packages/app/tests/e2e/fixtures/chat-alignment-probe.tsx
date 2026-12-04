@@ -18,6 +18,9 @@ import { ACTOR } from "@/lib/turns/turn-summary";
 import { CONTEXT_STATE } from "@/lib/context-progress";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { FLEET_DETAIL, WORKSPACE, FLEET_ID } from "@/tests/helpers/fleet-fixtures";
+import { FleetListsProvider } from "@/components/domain/fleet/FleetListsProvider";
+import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
+import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
 
 const router = {bfcacheId: "visual-fixture", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, async prefetch() {}};
 const exchanges = [
@@ -31,23 +34,45 @@ const history: ThreadMessageLike[] = exchanges.flatMap(([question, answer], inde
   {id: `operator-${index}`, role: "user", content: question ?? "", metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}},
   {id: `reply-${index}`, role: "assistant", content: answer ?? ""},
 ]);
+const geometryMessages: ThreadMessageLike[] = [
+  {id: "geometry-ask", role: "user", content: "Check the restoration.\nKeep the digest file.\n\n1. Compare the listing.\n2. Run the test.",
+    metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}},
+  {id: "geometry-reply", role: "assistant", content: [
+    {type: "text", text: "The restored files matched."},
+    {type: "tool-call", toolName: "shell", toolCallId: "f1:1", args: {command: "git status --short"},
+      result: {status: "succeeded", exitCode: 0, callId: "f1:1", outputHead: "one\ntwo\nthree", outputLineCount: 5}},
+    {type: "tool-call", toolName: "shell", toolCallId: "f1:2", args: {command: "pnpm test"}, isError: true,
+      result: {status: "failed", exitCode: 1, outputHead: "Title regression failed"}},
+    {type: "text", text: "The failing check still needs a change."},
+  ]},
+];
+const geometryGrants = [{
+  id: "0199a801-1000-7000-8000-0000000000e9", kind: "integration", name: "github", status: "approved",
+  scope: {repositories: ["agentsfleet/linkwarden"], access: "write"},
+}];
 
 /** Production header, transcript, composer and task reader; only API data is simulated. */
 export function ChatAlignmentFixture() {
   const query = new URLSearchParams(location.search);
+  const geometry = query.has("geometry");
   const [messages, setMessages] = useState(() => query.has("scale")
     ? Array.from({length: 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
-    : history);
+    : geometry ? geometryMessages : history);
   const [connectionStatus, setConnectionStatus] = useState(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE : CONNECTION_STATUS.LIVE);
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
+  const work = <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0}
+    sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />
-    <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} sources={{repositories: ["agentsfleet/linkwarden"], access: "write"}} />}>
+    <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
+    <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={geometry
+      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], grants: geometryGrants}}>{work}<FleetListSections /></FleetListsProvider>
+      : work}>
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />
-    </FleetConversationLayout></AssistantRuntimeProvider>
+    </FleetConversationLayout></AssistantRuntimeProvider></FleetScopeProvider>
   </ChatFixtureShell></AppRouterContext>;
 }
 

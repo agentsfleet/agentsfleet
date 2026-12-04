@@ -8,6 +8,8 @@ import { Button, Section, cn } from "@agentsfleet/design-system";
 import { FleetSummaryContext, FleetWorkSidebar } from "../summary/FleetWorkSidebar";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 
+const CHAT_INSET = "px-xl narrow-phone:px-sm sm:px-chat-inset";
+
 /**
  * The viewport owns scrolling; its capped footer keeps the composer reachable.
  * A chat opens at its latest turn, and after that only the reader moves the
@@ -32,13 +34,13 @@ export function ChatThread({children, footer, label, testId, centered = false}: 
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", summary && "summary:contents")}>
           <div ref={log} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
-            centered ? "px-5 summary:px-chat-inset" : "px-xl pt-xl sm:px-chat-inset sm:pt-2xl",
+            centered ? "px-5 summary:px-chat-inset" : cn(CHAT_INSET, "pt-xl sm:pt-2xl"),
             summary && "summary:col-start-1 summary:row-start-1")}>{children}</div>
           <FleetWorkSidebar>{summary}</FleetWorkSidebar>
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
         <div data-testid="fleet-chat-footer" className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
-          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : "sticky bottom-0 px-lg pb-5 pt-lg narrow-phone:px-sm",
+          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, "sticky bottom-0 pb-5 pt-lg"),
           summary && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]")}>
           <div className="@container/composer relative mx-auto flex w-full max-w-chat flex-col">
             {!centered && <ThreadPrimitive.ScrollToBottom asChild behavior="instant" onClick={() => setJumps(count => count + 1)}>

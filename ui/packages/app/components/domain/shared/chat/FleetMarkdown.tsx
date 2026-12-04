@@ -5,6 +5,7 @@ import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/
 import { useAuiState } from "@assistant-ui/react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { cn } from "@agentsfleet/design-system";
 import { MessageExpansion } from "./MessageExpansion";
 import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
 
@@ -91,10 +92,12 @@ export const FleetReplyMarkdown = memo(function FleetReplyMarkdown() {
     remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion>;
 });
 
-export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false }: { children: string; expandable?: boolean }) {
+export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false }: {
+  children: string; expandable?: boolean; preserveBreaks?: boolean;
+}) {
   return (
     <MessageExpansion length={expandable ? children.length : 0}>{display =>
-    <div className={BODY_CLASS}>
+    <div className={cn(BODY_CLASS, preserveBreaks && "[&_p]:whitespace-pre-line")}>
       <Markdown components={COMPONENTS} remarkPlugins={REMARK_PLUGINS}>
         {display(children)}
       </Markdown>

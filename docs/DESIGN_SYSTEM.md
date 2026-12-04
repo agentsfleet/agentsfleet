@@ -13,7 +13,7 @@ The app approval does not change website display sizing or approve new public AP
 
 ## App visual reference
 
-[ux.html](ux.html) is the canonical app visual reference, stored beside this document.
+[human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
 It contains the owner's November 15 upload, renamed from `proposal.html` without changing its bytes.
 Its SHA-256 is `b3ba83c2de2292e7f65193c85d97d299ec4d01a7484c7243fb9a5d42da5d52fe`.
 
@@ -283,7 +283,7 @@ Insert pending approval or blocked work first. Other sections appear only for re
 
 Show each task’s title, status and known next step in Summary, with blocked tasks first. The first task opens by default. Group the goal and completion criteria above the task controls in one disclosure.
 
-Sources shows one repository row or count. Its policy belongs inside the same disclosure.
+Can access shows the approved GitHub repositories and access mode on the row. Sources shows linked pages, attachments, and configured repositories without an approved scope entry.
 
 Loading and unavailable reads must not appear as confirmed empty outputs.
 
@@ -684,6 +684,7 @@ Appsmith's [widget registration](https://github.com/appsmithorg/appsmith/blob/65
 New fleet and fleet chat share controls from `components/domain/shared/chat/ChatComposerFrame.tsx` in the app package.
 `ChatComposerFrame` owns the input, boundary, spacing, height limits, and focus behavior.
 Place the model and contextual controls at the left of the footer, with the circular Send action at the right, matching the approved layout.
+An active turn gives the Send slot to Stop while the draft is empty. A follow-up draft brings Send back beside Stop.
 
 Keep both chat purposes on the same frame and align the composer with the conversation's reading column.
 
@@ -715,6 +716,8 @@ Long messages offer Show more and Show less; replies already being read stay ope
 
 Group tool calls under Ran commands, with individual expandable commands and visible outcome labels.
 Load full output when requested. Pair loading and running labels with the shared animated signal indicator.
+Show all expands the terminal in place and Show less restores its preview. The command outcome stays at the bottom.
+Task recovery activity uses the same panel and disclosure.
 
 Use react-window for output above 200 retained lines so long output mounts only the visible rows.
 Preserve wrapped lines, original line numbers, keyboard scrolling and literal text.
@@ -724,7 +727,6 @@ Completed replies keep the same markdown renderer and text nodes used while stre
 Reserve reply-action space before completion. Completing a live reply must not enable layout skipping or change its scroll position.
 
 Only replies loaded as completed history may skip offscreen layout.
-Replies with recorded task activity open that history from the reply actions. The popover supports keyboard dismissal and returns focus to its control.
 
 Show measured durations with millisecond precision, such as `842ms` or `1.237s`.
 
@@ -1026,7 +1028,7 @@ Coalesce attached transfer updates to at most once per second; confirm saved wor
 
 ### Terminal progress
 
-Platform requests show a nine-column ASCII owl in the existing pulse color that flaps and blinks while waiting.
+Slow requests show one mint Braille character beside a short action label.
 The shared progress renderer uses an Effect scope to stop the animation and clear the line before a result or error.
 
 JSON and redirected output contain no animation.
@@ -1107,7 +1109,7 @@ Menu labels use sentence case. Account navigation uses 40px rows beside the rail
 
 Archived fleets retain history and disable composer, approval, schedule and task mutations. Deletion evidence shows the destination after deletion, not a toast over the former conversation.
 
-Before packaging, render [ux.html](ux.html) and the candidate at the same widths and compare computed geometry.
+Before packaging, render [human_app.html](human_app.html) and the candidate at the same widths and compare computed geometry.
 Capture 1480px and 390px in both themes, plus Conversation, Models, Security and New fleet at 696px and 900px.
 
 Every evidence file identifies a clean candidate revision, source-tree digest and UTC capture time. Motion evidence includes lossless frame pairs for both themes and sizes; reduced-motion pairs remain byte-identical.

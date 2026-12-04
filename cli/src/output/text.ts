@@ -1,9 +1,7 @@
 // Width arithmetic for terminal text, shared by help and error output.
 
-const ANSI_PATTERN = /\u001B\[[0-9;]*m/g;
-
 /** Columns a string occupies, ignoring colour escapes. */
-export const visibleLength = (text: string): number => text.replace(ANSI_PATTERN, "").length;
+export const visibleLength = (text: string): number => Bun.stringWidth(text);
 
 /**
  * Greedy word wrap at a fixed left margin.

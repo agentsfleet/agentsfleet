@@ -2,6 +2,58 @@ import { test } from "./fixtures/chat-probe";
 import { expect } from "@playwright/test";
 import { FLEET_DETAIL } from "@/tests/helpers/fleet-fixtures";
 
+test("reply text, tool icons and the Summary sit on consistent left edges", async ({page, chatProbe, isMobile}, info) => {
+  await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1440, height: 850});
+  let reads = 0;
+  await page.route("**/items/f1%3A1", route => {
+    reads++;
+    return route.fulfill({json: {arguments: {}, output: "one\ntwo\nthree\nfour\nfive", truncated: false}});
+  });
+  await page.goto(`${chatProbe}?alignment=1&geometry=1`);
+  const log = page.getByRole("log", {name: "Chat"});
+  const reply = log.getByText("The restored files matched.", {exact: true});
+  const wrap = log.getByText(/Keep the digest file/);
+  await expect(wrap).toHaveCSS("white-space", "pre-line");
+  const group = log.getByRole("button", {name: /^Tool activity: Work failed/});
+  const composer = page.getByRole("form", {name: "Chat composer"});
+  await expect(group).toBeVisible();
+  await group.click();
+  const toolList = log.getByRole("list", {name: "Tool activity"});
+  await expect(toolList.getByRole("listitem")).toHaveCount(2);
+  const call = toolList.getByRole("listitem").first();
+  await call.getByRole("button", {name: /Ran command/}).click();
+  expect(reads).toBe(0);
+  const panel = call.locator('[data-slot="terminal-block"]');
+  await expect(panel.getByText("exit 0")).toBeVisible();
+  await call.getByRole("button", {name: "Show all"}).click();
+  await expect(panel.getByText("five")).toBeVisible();
+  expect(reads).toBe(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await call.getByRole("button", {name: "Show less"}).click();
+  await expect(panel.getByText("five")).toHaveCount(0);
+
+  const summary = page.getByRole("complementary", {name: "Summary"});
+  const repository = summary.getByText("agentsfleet/docs", {exact: true});
+  const scope = summary.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
+  await expect(scope).toBeVisible();
+  await expect(summary.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
+    const [prose, icon, form, railHeading, sources, grant, source] = await Promise.all([
+      reply.boundingBox(), group.locator("svg").first().boundingBox(), composer.boundingBox(),
+      summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
+      summary.getByRole("region", {name: "Sources"}).boundingBox(), scope.boundingBox(), repository.boundingBox(),
+    ]);
+    if (!prose || !icon || !form || !railHeading || !sources || !grant || !source) throw new Error("Missing fleet layout bounds.");
+    expect(Math.abs(prose.x - icon.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
+    expect(icon.width).toBe(16);
+    expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
+    await page.screenshot({path: info.outputPath(`fleet-geometry-${theme}.png`), scale: "css", animations: "disabled"});
+  }
+});
+
 test("fleet Summary is inline and the composer keeps the approved horizontal alignment", async ({page, chatProbe}, info) => {
   await page.goto(`${chatProbe}?alignment=1`);
   const thread = page.getByRole("region", {name: "Fleet chat", exact: true});

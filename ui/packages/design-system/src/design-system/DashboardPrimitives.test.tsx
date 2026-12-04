@@ -16,8 +16,12 @@ import { TerminalPanel } from "./TerminalPanel";
 
 describe("dashboard primitives", () => {
   it("keeps output controls and code in the same panel", () => {
-    render(<OutputPanel header={<button type="button">Copy output</button>}><code>Complete</code></OutputPanel>);
-    expect(screen.getByRole("button", {name: "Copy output"}).closest("[data-dashboard-panel]")).toContainElement(screen.getByText("Complete"));
+    const header = <button type="button">Copy output</button>;
+    const {rerender} = render(<OutputPanel header={header}><code>Complete</code></OutputPanel>);
+    const panel = screen.getByRole("button", {name: "Copy output"}).closest("[data-dashboard-panel]");
+    expect(panel).toContainElement(screen.getByText("Complete"));
+    rerender(<OutputPanel header={header} footer="exit 0"><code>Complete</code></OutputPanel>);
+    expect(panel).toContainElement(screen.getByText("exit 0"));
   });
 
   it("preserves list semantics and accepts a compact standalone resource", () => {

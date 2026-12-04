@@ -146,12 +146,14 @@ impl Thread for Fake {
         _workspace: &Uuid7,
         _fleet: &Uuid7,
         turn: &Uuid7,
+        tool: Option<&str>,
     ) -> crate::Result<Vec<CallRow>> {
         self.asked.lock().unwrap().push(turn.clone());
         Ok(self
             .calls
             .iter()
             .filter(|call| call.turn_id == *turn)
+            .filter(|call| tool.is_none_or(|name| call.tool == name))
             .cloned()
             .collect())
     }

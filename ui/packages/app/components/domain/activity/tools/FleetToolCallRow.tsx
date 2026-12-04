@@ -7,7 +7,7 @@ import { CELL_STATE, cellDiff, toolCopy } from "./copy/tool-call-copy";
 import { ToolCallHeader } from "./FleetToolCallHeader";
 import { ToolCallDetails } from "./FleetToolCallDetails";
 import { TRIGGER_CLASS } from "./presentation/tool-call-presentation";
-import { TOOL_BODY, TOOL_NAME } from "./presentation/tool-call-shape";
+import { ARGS_NOT_RECORDED, TOOL_BODY, TOOL_NAME } from "./presentation/tool-call-shape";
 import { ChangedFiles, DiffRows, changeTotals } from "./FleetToolCallBody";
 import { recordedToolState } from "./presentation/tool-call-activity";
 import { recordedPatchTotals } from "../../conversation/summary/recorded-patch-changes";
@@ -18,8 +18,8 @@ const CARD_TOOLS: ReadonlySet<string> = new Set([
   TOOL_NAME.EXEC_COMMAND, TOOL_NAME.SHELL, TOOL_NAME.FILE_EDIT, TOOL_NAME.APPLY_PATCH,
 ]);
 const NO_CHANGES: readonly FileChange[] = [];
-const FleetToolOutputDialog = lazy(() => import("./FleetToolOutputDialog").then(module => ({default: module.FleetToolOutputDialog})));
-const FULL_OUTPUT_LOADING = <Spinner className="gap-xs" label="Loading full command output…" aria-busy={false} />;
+const FleetToolOutput = lazy(() => import("./FleetToolOutput").then(module => ({default: module.FleetToolOutput})));
+const FULL_OUTPUT_LOADING = <Spinner className="gap-xs px-lg py-sm" label="Loading full output…" aria-busy={false} />;
 
 export type ToolCallRowProps = {
   name: string;
@@ -36,7 +36,6 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
   const outcome = readToolResult(result);
   const command = name === TOOL_NAME.EXEC_COMMAND || name === TOOL_NAME.SHELL;
   const state = recordedToolState(name, outcome, running);
-  // These bounded cards mount with the work group. Other tools keep their body behind the action disclosure.
   const changes = outcome?.changes ?? NO_CHANGES;
   const card = useMemo(() => CARD_TOOLS.has(name) ? toolCopy(name, named, changes) : undefined, [name, named, changes]);
   // Recorded changes name an edit's files and counts; until there are some, the cell shows the lines it asked for.
@@ -46,15 +45,21 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
   const callId = outcome?.callId;
   const canShowAll = scope !== null && callId !== undefined && settled;
   if (shown && !canShowAll) setShown(false);
-  const showAll = canShowAll ? () => setShown(true) : undefined;
+  const toggleOutput = canShowAll ? () => setShown(value => !value) : undefined;
+  const fullOutput = shown && canShowAll
+    ? <Suspense fallback={FULL_OUTPUT_LOADING}><FleetToolOutput scope={scope} turnId={turnId} callId={callId}
+      name={name} outcome={outcome} embedded={command} /></Suspense> : null;
   const commandBody = card?.body.kind === TOOL_BODY.COMMAND ? card.body : undefined;
   const confirmed = state === CELL_STATE.SUCCEEDED;
   const counts = !confirmed ? undefined : changes.length > 0 ? changeTotals(changes)
     : name === TOOL_NAME.APPLY_PATCH ? recordedPatchTotals({args, ...outcome}) : undefined;
   const showSuccess = command && confirmed;
+  const details = <ToolCallDetails name={name} args={named} argsText={named === undefined ? undefined : argsText}
+    outcome={outcome} state={state} card={card} command={command}
+    fullOutput={command ? null : fullOutput} toggleOutput={command ? undefined : toggleOutput} />;
   return <ListItem data-tool={name} data-done={outcome !== undefined || undefined} data-state={state}
     className="flex min-w-0 flex-col gap-xs text-body-sm text-muted-foreground">
-    <Accordion type="single" collapsible>
+    <Accordion type="single" collapsible onValueChange={value => {if (value !== COMMAND) setShown(false);}}>
       <AccordionItem value={COMMAND} className="border-0">
         <AccordionTrigger className={cn(TRIGGER_CLASS, (counts || showSuccess) && "[&>svg:last-child]:ml-0")}>
           <ToolCallHeader name={name} args={named} state={state} />
@@ -63,19 +68,18 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
           </span> : null}
           {showSuccess ? <span className="ml-auto text-label text-success" aria-hidden="true">Succeeded</span> : null}
         </AccordionTrigger>
-        {card?.body.kind === TOOL_BODY.CHANGES ? <div className="mb-md px-md"><ChangedFiles changes={card.body.changes} /></div>
-          : rows ? <div className="mb-md px-md"><DiffRows rows={rows} changes={changes} filename={card?.target} confirmed={confirmed} /></div> : null}
-        {command ? <div className="mb-md px-md">
-          <FleetCommandResult command={commandBody ? [card?.target, ...commandBody.rail].join("\n") : ""} commandLinesHidden={commandBody?.hiddenLines ?? 0}
-            outcome={outcome} state={state} onShowAll={showAll} />
-        </div> : null}
-        <AccordionContent className="ml-md border-l border-border pb-lg pl-2xl pt-sm">
-          <ToolCallDetails name={name} args={named} argsText={named === undefined ? undefined : argsText} outcome={outcome} state={state}
-            card={card} command={command} onShowAll={showAll} />
+        <AccordionContent className="space-y-sm px-md pb-md pt-xs">
+          {command ? <FleetCommandResult command={commandBody ? [card?.target, ...commandBody.rail].join("\n") : ""}
+            commandLinesHidden={commandBody?.hiddenLines ?? 0} outcome={outcome} state={state}
+            fullOutput={fullOutput} toggleOutput={toggleOutput} /> : null}
+          {card?.body.kind === TOOL_BODY.CHANGES ? <ChangedFiles changes={card.body.changes} />
+            : rows ? <DiffRows rows={rows} changes={changes} filename={card?.target} confirmed={confirmed} /> : null}
+          {!command ? details : named === undefined ? <p className="text-label text-muted-foreground">{ARGS_NOT_RECORDED}</p> : <details className="text-label">
+            <summary className="cursor-pointer py-sm">Input</summary>
+            {details}
+          </details>}
         </AccordionContent>
       </AccordionItem>
     </Accordion>
-    {shown && canShowAll ? <Suspense fallback={FULL_OUTPUT_LOADING}><FleetToolOutputDialog scope={scope} turnId={turnId} callId={callId} name={name}
-      verb={name} target="" outcome={outcome} onClose={() => setShown(false)} /></Suspense> : null}
   </ListItem>;
 });

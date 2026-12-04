@@ -167,7 +167,7 @@ test("remaining resource pages and New fleet retain the approved frame", async (
 test("the Secrets prototype lists sample secrets and adds a new entry", async ({page}) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto(new URL("../../../../../docs/ux.html#secrets", import.meta.url).href);
+  await page.goto(new URL("../../../../../docs/human_app.html#secrets", import.meta.url).href);
 
   const secrets = page.getByRole("region", {name: "Stored secrets", exact: true});
   await expect(secrets.getByText("REGISTRY_TOKEN", {exact: true})).toBeVisible();
@@ -225,7 +225,7 @@ test("a connector refusal stays on its row at desktop and phone widths", async (
 });
 
 test("the Connected apps prototype switches between Connect and Disconnect on the row", async ({page}) => {
-  await page.goto(new URL("../../../../../docs/ux.html#connections", import.meta.url).href);
+  await page.goto(new URL("../../../../../docs/human_app.html#connections", import.meta.url).href);
   const disconnect = page.getByRole("button", {name: "Disconnect Slack", exact: true});
   await expect(disconnect).toBeVisible();
   await expect(page.getByText("Invite the app to the Slack channels your fleets use.")).toBeVisible();

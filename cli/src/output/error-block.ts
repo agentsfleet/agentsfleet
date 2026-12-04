@@ -15,6 +15,7 @@
 // stream-facing wrapper that picks both.
 
 import type { WritableStreamLike } from "./capability.ts";
+import type { StyleOpts } from "./palette.ts";
 import { ui } from "./index.ts";
 import { visibleLength, wrapAt } from "./text.ts";
 
@@ -98,16 +99,18 @@ export const renderErrorBlock = (
   return [head, ...fields].join("\n");
 };
 
-/** The house style: the glyph and colour every other line of output uses. */
-const HOUSE_STYLE: BlockStyle = {
-  head: (severity, text) => (severity === BLOCK_SEVERITY.error ? ui.err(text) : ui.warn(text)),
-  label: (text) => ui.dim(text),
-};
-
 /** Writes a block to `stream`, wrapped only on a terminal that reports its width. */
-export const writeErrorBlock = (stream: WritableStreamLike, block: ErrorBlock): void => {
+export const writeErrorBlock = (
+  stream: WritableStreamLike,
+  block: ErrorBlock,
+  style: StyleOpts = {stream, warnStream: stream},
+): void => {
   const width = stream.isTTY === true && stream.columns !== undefined ? stream.columns : UNWRAPPED;
-  stream.write(`${renderErrorBlock(block, width, HOUSE_STYLE)}\n`);
+  const blockStyle: BlockStyle = {
+    head: (severity, text) => severity === BLOCK_SEVERITY.error ? ui.err(text, style) : ui.warn(text, style),
+    label: (text) => ui.dim(text, style),
+  };
+  stream.write(`${renderErrorBlock(block, width, blockStyle)}\n`);
 };
 
 export const splitFix = (message: string): { readonly message: string; readonly fix: string | undefined } => {

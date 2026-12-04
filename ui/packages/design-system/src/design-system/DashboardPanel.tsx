@@ -100,13 +100,14 @@ export function DashboardPanelContent({
 }
 
 /** A recorded output pairs a compact header with code or terminal lines. */
-export function OutputPanel({header, children, className, ...props}: ComponentProps<"div"> & {header: ReactNode}) {
+export function OutputPanel({header, footer, children, className, ...props}: ComponentProps<"div"> & {header: ReactNode; footer?: ReactNode}) {
   return (
     <DashboardPanel {...props} padding="none" className={cn("w-full min-w-0 overflow-hidden rounded-sm bg-surface-deep font-mono text-label", className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-sm border-b border-border px-lg py-sm font-sans text-label text-muted-foreground">
         {header}
       </div>
       {children}
+      {footer ? <div className="border-t border-border px-lg py-xs text-right font-sans text-eyebrow text-muted-foreground">{footer}</div> : null}
     </DashboardPanel>
   );
 }

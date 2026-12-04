@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import { CopyButton, OutputPanel, Spinner, cn } from "@agentsfleet/design-system";
 import { mono } from "./surfaces";
@@ -19,6 +20,7 @@ export function TerminalBlock({
   exitCode,
   outcome,
   truncated,
+  fullOutput,
 }: {
   command: string;
   commandLinesHidden?: number;
@@ -27,26 +29,25 @@ export function TerminalBlock({
   exitCode?: number | undefined;
   outcome?: "succeeded" | "failed" | "interrupted" | "unconfirmed" | undefined;
   truncated?: boolean | undefined;
+  fullOutput?: ReactNode;
 }) {
   const failed = done && outcome !== "interrupted" && (outcome === "failed" || (exitCode !== undefined && exitCode !== 0));
   const confirmed = outcome !== "interrupted" && (outcome === "succeeded" || exitCode === 0);
   const state = !done ? "running" : failed ? "failed" : outcome === "interrupted" ? "interrupted" : confirmed ? "done" : "unconfirmed";
 
   return (
-    <OutputPanel data-slot="terminal-block" data-state={state} header={<>
+    <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span className={cn(
+        failed && "text-destructive", state === "interrupted" && "text-warning")}>
+        {exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
+      </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command</span>
-        {done ? <>
-          <span aria-hidden="true">·</span>
-          <span className={failed ? "text-destructive" : undefined}>
-            {exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
-          </span>
-          {lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null}
-        </> : <><Spinner aria-hidden="true" /><span>Running</span></>}
+        {done ? !fullOutput && lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null
+          : <><Spinner aria-hidden="true" /><span>Running</span></>}
     </>}>
       <div className="flex min-h-0 flex-col gap-xs bg-surface-deep px-lg py-md text-muted-foreground">
         {command ? <code className="whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}
         {commandLinesHidden > 0 ? <span className="text-muted-foreground">{commandLinesHidden} more command {commandLinesHidden === 1 ? "line" : "lines"}</span> : null}
-        <div className="flex flex-col gap-1">
+        {fullOutput ? null : <div className="flex flex-col gap-1">
           {lines.map((line, index) => (
             <div
               key={`${index}-${line}`}
@@ -69,10 +70,11 @@ export function TerminalBlock({
               ))}
             </div>
           ))}
-        </div>
-        {truncated ? <span className={cn(mono, "text-muted-foreground")}>output truncated</span> : null}
+        </div>}
+        {truncated && !fullOutput ? <span className={cn(mono, "text-muted-foreground")}>output truncated</span> : null}
         {!done && <span aria-hidden className="inline-block h-3 w-1.5 bg-blue-500/70" />}
       </div>
+      {fullOutput}
     </OutputPanel>
   );
 }

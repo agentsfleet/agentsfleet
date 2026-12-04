@@ -3,11 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CopyButton,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   Spinner,
   TerminalPanel,
 } from "@agentsfleet/design-system";
@@ -24,7 +19,7 @@ import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
 
 // "Show all": one call read in full, its output with line numbers, its edit as
 // a whole diff, and its arguments. When the runner kept no full output, the
-// head and tail the trace saved stand in, and the dialog says so.
+// head and tail the trace saved stand in.
 
 export const LOADING_LABEL = "Reading the full output…";
 export const NOT_KEPT_NOTE = "Full output wasn't kept for this call.";
@@ -36,71 +31,56 @@ const OUTPUT_TITLE = "Output";
 const COPY_OUTPUT_LABEL = "Copy output";
 const NOTE_CLASS = "text-body-sm text-text-subtle";
 
-type FleetToolOutputDialogProps = {
+type FleetToolOutputProps = {
   scope: FleetScope;
   turnId: string;
   callId: string;
   name: string;
-  /** The cell's header, as its title: the verb in words, the target as a value. */
-  verb: string;
-  target: string;
   outcome: ToolResult | undefined;
-  onClose: () => void;
+  embedded?: boolean;
 };
 
 /** Mounted when "show all" is pressed, so the read starts with it and is
  * dropped with it. */
-export function FleetToolOutputDialog({ scope, turnId, callId, name, verb, target, outcome, onClose }: FleetToolOutputDialogProps) {
+export function FleetToolOutput({ scope, turnId, callId, name, outcome, embedded = false }: FleetToolOutputProps) {
   const read = useToolCallRead(scope, turnId, callId);
-  return (
-    // Controlled open, so the only change the dialog asks for is to close.
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader className="border-b border-border pb-lg">
-          <DialogTitle>
-            <span className="leading-heading">{verb} <span className="break-words font-mono">{target}</span></span>
-          </DialogTitle>
-          <DialogDescription className="sr-only">{name}</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-lg pt-lg">
-          <ReadBody read={read} name={name} outcome={outcome} />
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
+  return <section aria-label="Full tool output" className="flex min-w-0 flex-col gap-md">
+    <ReadBody read={read} name={name} outcome={outcome} embedded={embedded} />
+  </section>;
 }
 
 function useToolCallRead({ workspaceId, fleetId }: FleetScope, turnId: string, callId: string): ToolCallRead | null {
-  const [read, setRead] = useState<ToolCallRead | null>(null);
+  const key = JSON.stringify([workspaceId, fleetId, turnId, callId]);
+  const [read, setRead] = useState<{key: string; result: ToolCallRead} | null>(null);
   useEffect(() => {
     const inflight = new AbortController();
     void readToolCall({ workspaceId, fleetId, turnId, callId }, inflight.signal).then((result) => {
-      if (!inflight.signal.aborted) setRead(result);
+      if (!inflight.signal.aborted) setRead({key, result});
     });
     return () => inflight.abort();
-  }, [workspaceId, fleetId, turnId, callId]);
-  return read;
+  }, [key, workspaceId, fleetId, turnId, callId]);
+  return read?.key === key ? read.result : null;
 }
 
-function ReadBody({ read, name, outcome }: { read: ToolCallRead | null; name: string; outcome: ToolResult | undefined }) {
+function ReadBody({ read, name, outcome, embedded }: { read: ToolCallRead | null; name: string; outcome: ToolResult | undefined; embedded: boolean }) {
   if (read === null) return <Spinner className={`${NOTE_CLASS} gap-xs`} label={LOADING_LABEL} aria-busy={false} />;
-  if (read.kind === TOOL_CALL_READ.FULL) return <FullCall call={read.call} name={name} />;
+  if (read.kind === TOOL_CALL_READ.FULL) return <FullCall call={read.call} name={name} embedded={embedded} />;
   return (
     <>
       <p className={NOTE_CLASS}>{read.kind === TOOL_CALL_READ.NOT_KEPT ? NOT_KEPT_NOTE : READ_FAILED_NOTE}</p>
-      <NumberedOutput rows={keptRows(outcome)} copyValue={null} />
+      <NumberedOutput rows={keptRows(outcome)} copyValue={null} embedded={embedded} />
     </>
   );
 }
 
-function FullCall({ call, name }: { call: ToolCallFull; name: string }) {
+function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; embedded: boolean }) {
   const diff = useMemo(() => fullDiff(name, call.args), [name, call.args]);
   const changed = call.changes.length === 0 ? null : <ChangedFiles changes={call.changes} />;
   const rows = useMemo(() => outputLines(call.output).map((text, index) => ({ number: index + 1, text })), [call.output]);
   return (
     <>
       {diff === null ? changed : <div className="font-mono text-label leading-mono"><DiffRows rows={diff} changes={call.changes} /></div>}
-      <NumberedOutput rows={rows} copyValue={call.output} />
+      <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />
       {call.outputTruncated ? <p className={NOTE_CLASS}>{OUTPUT_CUT_NOTE}</p> : null}
       {call.argsTruncated ? <p className={NOTE_CLASS}>{ARGS_NOT_KEPT_NOTE}</p> : null}
       {call.args === undefined ? null : <FleetPayloadDisclosure json={JSON.stringify(call.args)} />}
@@ -109,20 +89,17 @@ function FullCall({ call, name }: { call: ToolCallFull; name: string }) {
 }
 
 /** Lines beside their numbers; a row numbered null marks lines left out. */
-function NumberedOutput({ rows, copyValue }: { rows: readonly NumberedRow[]; copyValue: string | null }) {
-  return (
-    <TerminalPanel
-      title={OUTPUT_TITLE}
-      tag={copyValue === null ? undefined : <CopyButton value={copyValue} label={COPY_OUTPUT_LABEL} />}
-      bodyClassName="bg-surface-deep"
-    >
-      {rows.length > INLINE_OUTPUT_ROWS ? <FleetVirtualOutput rows={rows} /> : <pre className="grid grid-cols-[auto_1fr] gap-x-md p-lg font-mono text-mono leading-mono text-foreground">
+function NumberedOutput({ rows, copyValue, embedded }: { rows: readonly NumberedRow[]; copyValue: string | null; embedded: boolean }) {
+  const copy = copyValue === null ? undefined : <CopyButton value={copyValue} label={COPY_OUTPUT_LABEL} />;
+  const body = rows.length > INLINE_OUTPUT_ROWS ? <FleetVirtualOutput rows={rows} /> : <pre className="grid grid-cols-[auto_1fr] gap-x-md p-lg font-mono text-mono leading-mono text-foreground">
         {rows.map((row, index) => (
           <FleetOutputLine key={index} row={row} />
         ))}
-      </pre>}
-    </TerminalPanel>
-  );
+      </pre>;
+  return embedded ? <div className="min-w-0 border-t border-border">
+    {copy && <div className="flex justify-end px-sm">{copy}</div>}
+    {body}
+  </div> : <TerminalPanel title={OUTPUT_TITLE} tag={copy} bodyClassName="bg-surface-deep">{body}</TerminalPanel>;
 }
 
 /** What the trace kept: the head from line 1, then the tail where it falls,

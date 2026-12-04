@@ -1,6 +1,6 @@
 # M249 UI cleanup and report integration
 
-The owner requested a UI audit after the approved [ux.html](../../ux.html) implementation.
+The owner requested a UI audit after the approved [ux.html](../../human_app.html) implementation.
 This follow-up preserves the [rendered design review](M249_DESIGN_REVIEW.md) and the paused [Plugin implementation](../parked/README.md).
 
 ## Updated base

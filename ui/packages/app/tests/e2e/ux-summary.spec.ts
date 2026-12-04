@@ -1,6 +1,6 @@
 import {expect, test} from "@playwright/test";
 
-const review = (view: string) => new URL(`../../../../../docs/ux.html#${view}`, import.meta.url).href;
+const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 
 test("Release watch aligns the webhook with its source rows", async ({page}) => {
   await page.goto(review("conversation"));
@@ -29,11 +29,7 @@ test("Release watch reveals its long task title under the pointer and restores i
   test.skip(isMobile, "This interaction needs a hover-capable pointer");
   await page.setViewportSize({width: 1180, height: 800});
   await page.emulateMedia({reducedMotion: "no-preference"});
-  await page.goto(review("chief"));
-  const nav = page.getByRole("navigation", {name: "Main navigation"});
-  const fleets = nav.getByRole("button", {name: "Your Fleets"});
-  if (await fleets.getAttribute("aria-expanded") !== "true") await fleets.click();
-  await nav.getByRole("button", {name: "Release watch", exact: true}).click();
+  await page.goto(review("conversation"));
   const title = "Verify the runner image and publish its build and scan results";
   const row = page.getByRole("region", {name: "Background Tasks"}).locator("summary");
   const viewport = row.locator(".overflow-label");

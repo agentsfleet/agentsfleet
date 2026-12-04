@@ -3,6 +3,8 @@
 //! turn's resumed continuation. Each still waits on a person.
 
 use af_crypto::entropy::Entropy;
+use af_wire::access_verb::waiting_for_access;
+use af_wire::tool_detail::ToolCallRecordsRequest;
 use afd_approval::{Decision, IntegrationGrants, Requested, Revocation};
 use serde_json::{Value, json};
 
@@ -10,6 +12,86 @@ use super::access::{Live, SENTRY, answer, rows};
 use super::access_consent::{ask_connected, deliver_next, report_silent_waiting, run_identity};
 use super::*;
 use crate::grants::GITHUB;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_secret_approval_replays_the_request_and_decision() {
+    let fixtures = Fixtures::create().await;
+    let original = "Ask for the secret and tell me once you hold it.";
+    let live = Live::with_request(&fixtures, &json!({"message": original}).to_string()).await;
+    fixtures
+        .store_secret(&live.workspace, SENTRY, &json!({"host": "sentry.io"}))
+        .await;
+    let (run, fence) = run_identity(&live.payload);
+    let asked = ask_connected(
+        &fixtures,
+        &live.ready.runner,
+        run.clone(),
+        fence,
+        SENTRY,
+        None,
+    )
+    .await;
+    let Requested::Raised { gate, .. } = asked.requested else {
+        panic!("expected a card for the secret");
+    };
+    let waiting = waiting_for_access(SENTRY);
+    record_access_calls(&fixtures, &live, &[(json!({"name": SENTRY}), &waiting)]).await;
+    let _ = report_silent_waiting(&fixtures, &live).await;
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    let (_, resumed) = deliver_next(
+        &fixtures,
+        &live.ready,
+        "the approved continuation is selectable",
+        "the runner gets its continuation",
+    )
+    .await;
+    assert_eq!(resumed["history"][0]["message"], original);
+    let calls = resumed["history"][0]["calls"]
+        .as_array()
+        .expect("tool calls");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["tool"], "request_access");
+    assert_eq!(calls[0]["arguments"], json!({"name": SENTRY}));
+    assert_eq!(
+        calls[0]["output"],
+        format!("{waiting}\n\nThe access request was approved.")
+    );
+    fixtures.cleanup().await;
+}
+
+async fn record_access_calls(fixtures: &Fixtures, live: &Live, calls: &[(Value, &str)]) {
+    let (run, fence) = run_identity(&live.payload);
+    let calls: Vec<_> = calls
+        .iter()
+        .enumerate()
+        .map(|(index, (arguments, output))| {
+            json!({
+                "call_number": index + 1,
+                "arguments": arguments,
+                "truncated_arguments": false,
+                "output": output,
+                "output_line_count": output.lines().count(),
+                "truncated": false,
+                "turn_id": live.ready.turn_id.as_str(),
+                "kind": "tool_call",
+                "tool": "request_access",
+                "status": "succeeded"
+            })
+        })
+        .collect();
+    let report = json!({"fencing_token": fence, "calls": calls}).to_string();
+    let records: ToolCallRecordsRequest<'_> = serde_json::from_str(&report).expect("valid records");
+    fixtures
+        .plane()
+        .record_tool_calls(
+            &live.ready.runner,
+            run.as_str(),
+            &records,
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("the asking run records its tool calls");
+}
 
 // Value: protects=connection auto-approval never bypasses a person's gate for
 // secrets or a previously revoked grant; fails_when=either resolves without a
@@ -131,6 +213,22 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
     let Requested::Raised { gate, .. } = fleet_turn.requested else {
         unreachable!("expected a pending card for the fleet-started turn");
     };
+    let waiting = waiting_for_access(GITHUB);
+    record_access_calls(
+        &fixtures,
+        &live,
+        &[
+            (
+                json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),
+                &waiting,
+            ),
+            (
+                json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/linkwarden"], "access": "write"}}),
+                "An earlier request for github still waits on a person's approval; this run does not hold it.",
+            ),
+        ],
+    )
+    .await;
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
     let _ = report_silent_waiting(&fixtures, &live).await;
 
@@ -162,6 +260,19 @@ async fn assert_resumed_widen_waits(fixtures: &Fixtures, live: &Live) {
         "Run 2 delivers",
     )
     .await;
+    let calls = run2["history"][0]["calls"].as_array().expect("tool calls");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0]["arguments"]["scope"]["repositories"],
+        json!(["agentsfleet/docs"])
+    );
+    assert_eq!(
+        calls[0]["output"],
+        format!(
+            "{}\n\nThe access request was approved.",
+            waiting_for_access(GITHUB)
+        )
+    );
     let (run2_id, run2_fence) = run_identity(&run2);
     let resumed_widen = ask_connected(
         fixtures,

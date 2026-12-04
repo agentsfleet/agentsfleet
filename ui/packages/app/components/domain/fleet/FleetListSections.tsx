@@ -6,7 +6,7 @@ import type { ListResource, Removal } from "./FleetListsProvider";
 import { useState } from "react";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
 import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
-import { GRANT_STATUS, GITHUB_GRANT, TRIGGER_KIND, githubScope } from "@/lib/api/fleet-detail";
+import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope } from "@/lib/api/fleet-detail";
 import { SCHEDULE_SYNC, type Schedule } from "@/lib/api/schedule-types";
 import { scheduleOwed, scheduleStateText } from "@/lib/api/schedule-status";
 import { WorkSection } from "../shared/summary/WorkSection";
@@ -16,7 +16,7 @@ import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLab
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { useFleetLists } from "./FleetListsProvider";
 
-type Row = {key: string; icon: ReactNode; label: string; status?: string; detail?: ReactNode; removal: Removal; removeLabel: string};
+type Row = {key: string; icon: ReactNode; label: string; status?: string; detail?: ReactNode; scope?: string; removal: Removal; removeLabel: string};
 const DIALOG: Record<Removal["kind"], {title: string; description: string; confirm: string}> = {
   schedule: {title: "Delete this schedule?", description: "The fleet stops waking on this schedule. Earlier activity stays in the chat.", confirm: "Delete schedule"},
   trigger: {title: "Delete this trigger?", description: "This trigger will stop waking the fleet. Earlier activity stays in the chat.", confirm: "Delete trigger"},
@@ -85,16 +85,17 @@ function ListSection({title, empty, unavailable, resource, retry, onRemove, foot
 
 function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) => void}) {
   const RemoveIcon = REMOVAL_ICON[row.removal.kind];
-  return <ListItem className={`${SUMMARY_ROW} min-h-9 items-start gap-sm pointer-coarse:min-h-11`}>
+  return <ListItem className={cn(SUMMARY_ROW, "min-h-9 items-start pointer-coarse:min-h-11")}>
     <span className="flex h-9 shrink-0 items-center pointer-coarse:h-11">{row.icon}</span>
-    <details className="group/resource min-w-0 flex-1">
+    {row.scope ? <span className="line-clamp-2 min-w-0 flex-1 self-center wrap-anywhere font-medium" title={row.scope}>{row.scope}</span>
+    : <details className="group/resource min-w-0 flex-1">
       <summary onKeyDown={panOverflowLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
         <OverflowLabel className={cn("flex-1 font-medium", row.detail && "group-open/resource:*:w-full! group-open/resource:*:transform-none! group-open/resource:*:whitespace-normal! group-open/resource:*:wrap-anywhere")} title={row.label}>{row.label}</OverflowLabel>
         {row.status ? <span className="max-w-1/2 truncate text-eyebrow text-muted-foreground group-open/resource:whitespace-normal">{row.status}</span> : null}
         <CaretRightIcon aria-hidden="true" className={`${SUMMARY_ICON} group-open/resource:rotate-90`} />
       </summary>
       <div className="space-y-sm pb-md whitespace-pre-wrap wrap-anywhere text-eyebrow leading-eyebrow text-muted-foreground">{row.detail || <p className="text-label leading-label">{row.label}</p>}</div>
-    </details>
+    </details>}
     <IconAction variant="ghost" label={row.removeLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onRemove(row.removal)}>
       <RemoveIcon size={16} aria-hidden="true" />
     </IconAction>
@@ -115,9 +116,9 @@ function grantRow(grant: FleetGrant): Row {
     return {key: grant.id, icon: <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" />, label: grant.name,
       detail: "Web host for future runs", removal: {kind: "grant", grant}, removeLabel: `Revoke web access: ${grant.name}`};
   }
-  const scope = grant.name === GITHUB_GRANT && (grant.kind === "integration" || grant.kind === undefined) ? githubScope(grant.scope) : null;
+  const scope = githubGrantScope(grant);
   return {key: grant.id, icon: <KeyIcon className={SUMMARY_ICON} aria-hidden="true" />, label: grant.name,
-    detail: scope ? `${scope.repositories.join(", ")} · ${scope.access === "write" ? "Read and write" : "Read only"}` : undefined,
+    scope: scope ? `${scope.repositories.join(", ")} · ${scope.access === "write" ? "Read and write" : "Read only"}` : undefined,
     removal: {kind: "grant", grant}, removeLabel: `Revoke access: ${grant.name}`};
 }
 

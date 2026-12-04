@@ -37,13 +37,12 @@ describe("the fleet page's lists", () => {
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(labels(access)).toEqual(["github", "github", "sentry"]);
-    const scope = within(access).getByText("org/app, org/web · Read and write");
-    const disclosure = scope.closest("details")!;
-    expect(disclosure.open).toBe(false);
-    fireEvent.click(disclosure.querySelector("summary")!);
-    expect(disclosure.open).toBe(true);
-    expect(within(access).getByText("org/docs · Read only").closest("details")?.open).toBe(false);
+    expect(within(access).getAllByRole("listitem")).toHaveLength(3);
+    for (const scope of ["org/app, org/web · Read and write", "org/docs · Read only"]) {
+      const label = within(access).getByText(scope, {exact: true});
+      expect(label.closest("details")).toBeNull();
+      expect(label.getAttribute("title")).toBe(scope);
+    }
     expect(within(access).queryByText("grafana")).toBeNull();
     expect(within(await screen.findByRole("list", {name: "Remembers"})).getByText(PIN.content, rowLabel)).toBeTruthy();
     expect(screen.getByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeTruthy();

@@ -1,10 +1,10 @@
 # App interface and CSS audit
 
-The app baseline is main at `e96444ac9`. The audit maps all 21 route entries and compares rendered screens with the app design reference. [App design reference](../ux.html)
+The app baseline is main at `e96444ac9`. The audit maps all 21 route entries and compares rendered screens with the app design reference. [App design reference](../human_app.html)
 
 ## App-wide page loading
 
-Eight strokes gather into the approved brand mark in opposing pairs. The dashboard keeps its sidebar and header visible while the full-screen variant centers the status in the window. [Dashboard](../ux.html#app-loading) · [Full screen](../ux.html#app-loading-full)
+Eight strokes gather into the approved brand mark in opposing pairs. The dashboard keeps its sidebar and header visible while the full-screen variant centers the status in the window. [Dashboard](../human_app.html#app-loading) · [Full screen](../human_app.html#app-loading-full)
 
 Reduced motion keeps the assembled mark and “Loading…” label still. Full-screen waits also show the agentsfleet wordmark.
 
@@ -31,7 +31,7 @@ Redirect entries are covered by the route tests. Views without an illustrated co
 
 ## Create model
 
-The Create model dialog keeps the provider and model fields available while saved keys load. Known provider choices stay available during catalogue refresh. [Interactive reference](../ux.html#models) · [Create dialog](../../ui/packages/app/app/%28dashboard%29/w/%5BworkspaceId%5D/settings/models/components/AddModelEntryDialog.tsx) · [Create form](../../ui/packages/app/app/%28dashboard%29/w/%5BworkspaceId%5D/settings/models/components/CreateModelForm.tsx)
+The Create model dialog keeps the provider and model fields available while saved keys load. Known provider choices stay available during catalogue refresh. [Interactive reference](../human_app.html#models) · [Create dialog](../../ui/packages/app/app/%28dashboard%29/w/%5BworkspaceId%5D/settings/models/components/AddModelEntryDialog.tsx) · [Create form](../../ui/packages/app/app/%28dashboard%29/w/%5BworkspaceId%5D/settings/models/components/CreateModelForm.tsx)
 
 The info button beside **Model** names the action on hover or focus. Click, tap or keyboard activation opens context size, prices, sources and the price schedule. [Details card](../../ui/packages/app/app/%28dashboard%29/w/%5BworkspaceId%5D/settings/models/components/ModelDetailsPopover.tsx) · [Catalogue details](../../ui/packages/app/components/domain/models/CatalogueModelDetails.tsx)
 
@@ -160,7 +160,7 @@ The 330-line Events list can split column and cell presentation from pagination 
 
 The 281-line `SteerComposer` has inline pending and send-error notices. The current state owners handle cancellation, recovery, retry identity and focus. [Composer](../../ui/packages/app/components/domain/conversation/composer/SteerComposer.tsx) · [Chat ownership](../../ui/packages/app/AGENTS.md)
 
-Tool output and tool rows use the shared `Spinner` with a visible status label. [Tool output](../../ui/packages/app/components/domain/activity/tools/FleetToolOutputDialog.tsx#L86) · [Tool row](../../ui/packages/app/components/domain/activity/tools/FleetToolCallRow.tsx#L22)
+Tool output and tool rows use the shared `Spinner` with a visible status label. [Tool output](../../ui/packages/app/components/domain/activity/tools/FleetToolOutput.tsx) · [Tool row](../../ui/packages/app/components/domain/activity/tools/FleetToolCallRow.tsx)
 
 ## Verification
 
@@ -168,6 +168,6 @@ App lint, 4,700 app tests, the configured coverage gate and 142 Chromium fixture
 
 The browser suite checks Models, Team, Billing, Security and chat with local fixtures. It covers responsive layout, focus, touch, typography and reading position. [Models and Team](../../ui/packages/app/tests/e2e/models-team-parity.spec.ts) · [Resource settings](../../ui/packages/app/tests/e2e/resource-settings.spec.ts) · [Billing](../../ui/packages/app/tests/e2e/usage-report.spec.ts)
 
-Chromium passed the Create model prototype checks at 320, 390, 696, 900 and 1480 px. The checks covered both themes, keyboard and touch, focus return and price schedule expansion. [HTML prototype](../ux.html)
+Chromium passed the Create model prototype checks at 320, 390, 696, 900 and 1480 px. The checks covered both themes, keyboard and touch, focus return and price schedule expansion. [HTML prototype](../human_app.html)
 
 The current app audit uses local data and authenticated screen fixtures. Both Clerk routes also emitted their loading status and script in a server render with the installed SDK.

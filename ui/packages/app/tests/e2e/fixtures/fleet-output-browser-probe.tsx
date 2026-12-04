@@ -1,7 +1,7 @@
 import { Profiler, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@agentsfleet/design-system";
-import { FleetToolOutputDialog } from "../../../components/domain/activity/tools/FleetToolOutputDialog";
+import { FleetToolOutput } from "../../../components/domain/activity/tools/FleetToolOutput";
 
 export type OutputMeasurement = {startedAt: number; openingMs: number | null; initialRenderMs: number | null; renders: number[]};
 declare global {interface Window {outputMeasurement: OutputMeasurement}}
@@ -10,7 +10,6 @@ function OutputProbe() {
   const [open, setOpen] = useState(false);
   const frame = useRef<number | undefined>(undefined);
   useEffect(() => () => {if (frame.current !== undefined) cancelAnimationFrame(frame.current);}, []);
-  const close = () => {if (frame.current !== undefined) cancelAnimationFrame(frame.current); setOpen(false);};
   const show = () => {
     const measurement: OutputMeasurement = {startedAt: performance.now(), openingMs: null, initialRenderMs: null, renders: []};
     window.outputMeasurement = measurement;
@@ -26,8 +25,8 @@ function OutputProbe() {
     frame.current = requestAnimationFrame(observe);
   };
   return open ? <Profiler id="full-output" onRender={(_id, _stage, actualDuration) => window.outputMeasurement.renders.push(actualDuration)}>
-    <FleetToolOutputDialog scope={{workspaceId: "ws_probe", fleetId: "fleet_probe"}} turnId="event_probe" callId="call:1"
-      name="http_request" verb="Ran command" target="GET https://example.test/log" outcome={undefined} onClose={close} />
+    <FleetToolOutput scope={{workspaceId: "ws_probe", fleetId: "fleet_probe"}} turnId="event_probe" callId="call:1"
+      name="http_request" outcome={undefined} />
   </Profiler> : <Button onClick={show}>Open output</Button>;
 }
 

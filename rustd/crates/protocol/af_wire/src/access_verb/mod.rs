@@ -15,6 +15,12 @@ use af_validate::nul_free;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
+/// The recorded result of the call that pauses for a person's decision.
+#[must_use]
+pub fn waiting_for_access(name: &str) -> String {
+    format!("Waiting for a person to approve access to {name}.")
+}
+
 /// `POST /v1/runners/me/runs/{run_id}/access` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]

@@ -7,7 +7,9 @@ use super::{EVENT_HISTORY_UNAVAILABLE, Thread, read};
 use af_core::id::Uuid7;
 use af_observability::producers::fleet::history as metrics;
 use af_wire::{
-    run::Turn,
+    access_verb::waiting_for_access,
+    run::{EarlierCall, Turn},
+    tool_detail::ItemStatus,
     turn::{QuestionAnswer, TurnKind, message_of},
 };
 use afd_api_wire::grant::grant_type;
@@ -33,6 +35,7 @@ struct AskingTurn {
     answer: String,
     call_turn_id: Uuid7,
     host: bool,
+    service: Option<String>,
 }
 
 impl RunService {
@@ -81,24 +84,10 @@ impl RunService {
         let Some(asking) = asking else {
             return Ok(Vec::new());
         };
-        let calls = if asking.host {
-            self.thread
-                .calls_of(
-                    &acquired.workspace_id,
-                    &acquired.fleet_id,
-                    &asking.call_turn_id,
-                )
-                .await?
-                .into_iter()
-                .filter(|call| {
-                    call.tool == "web_fetch"
-                        && call.status == af_wire::tool_detail::ItemStatus::Failed.as_str()
-                })
-                .filter_map(super::call)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let calls = self
+            .asking_calls(acquired, &asking)
+            .await
+            .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id));
         let event_type = TurnKind::parse(&asking.kind);
         Ok(vec![Turn {
             sequence: u64::try_from(asking.sequence).unwrap_or_default(),
@@ -113,6 +102,52 @@ impl RunService {
             calls,
             answer: Cow::Owned(asking.answer),
         }])
+    }
+
+    async fn asking_calls(
+        &self,
+        acquired: &Acquired,
+        asking: &AskingTurn,
+    ) -> Result<Vec<EarlierCall<'static>>> {
+        let tool = if asking.host {
+            "web_fetch"
+        } else {
+            "request_access"
+        };
+        let calls = self
+            .thread
+            .calls_of(
+                &acquired.workspace_id,
+                &acquired.fleet_id,
+                &asking.call_turn_id,
+                Some(tool),
+            )
+            .await?;
+        if asking.host {
+            return Ok(calls
+                .into_iter()
+                .filter(|call| call.status == ItemStatus::Failed.as_str())
+                .filter_map(super::call)
+                .collect());
+        }
+        // A later call for the same service can be pending or covered. Only
+        // the unique call that paused for a person receives this decision.
+        let Some(service) = asking.service.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let waiting = waiting_for_access(service);
+        let mut requests: Vec<_> = calls
+            .into_iter()
+            .filter(|call| call.status == ItemStatus::Succeeded.as_str() && call.output == waiting)
+            .filter_map(super::call)
+            .collect();
+        let [request] = requests.as_mut_slice() else {
+            return Ok(requests);
+        };
+        let answer = message_of(&acquired.request_json);
+        let output = request.output.to_mut();
+        output.push_str(&format!("\n\nThe access request was {answer}."));
+        Ok(requests)
     }
 }
 
@@ -168,7 +203,7 @@ pub async fn turns_before(
     }
 }
 
-fn unavailable(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<Turn<'static>> {
+fn unavailable<T>(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<T> {
     metrics::read_failed();
     let error_code = failure.code().as_str();
     let fleet_id = fleet.as_str();

@@ -6,7 +6,7 @@ Neither establishes that the merged backend was deployed.
 
 ## Source and ownership
 
-The owner's November 15 upload is now the canonical [UX reference](../../ux.html), beside [DESIGN_SYSTEM.md](../../DESIGN_SYSTEM.md).
+The owner's November 15 upload is now the canonical [UX reference](../../human_app.html), beside [DESIGN_SYSTEM.md](../../DESIGN_SYSTEM.md).
 Its unchanged uploaded SHA-256 is `b3ba83c2de2292e7f65193c85d97d299ec4d01a7484c7243fb9a5d42da5d52fe`.
 Earlier visual paths and hashes describe their historical captures.
 

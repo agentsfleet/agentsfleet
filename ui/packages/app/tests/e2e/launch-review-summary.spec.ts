@@ -52,13 +52,13 @@ test("a current preview process has a running status and both repositories agree
   }
 });
 
-test("Summary geometry and colors match ux.html on desktop and mobile in both themes", async ({page, chatProbe}, info) => {
+test("Summary geometry and colors match human_app.html on desktop and mobile in both themes", async ({page, chatProbe}, info) => {
   await page.goto(chatProbe + "?visual=1&state=activity");
   const summary = page.getByRole("complementary", {name: "Summary"});
   const section = summary.getByRole("heading", {name: "Agents & processes"});
   await expect(section).toBeVisible();
   const reference = await page.context().newPage();
-  await reference.goto(new URL("../../../../../docs/ux.html#activity", import.meta.url).href);
+  await reference.goto(new URL("../../../../../docs/human_app.html#activity", import.meta.url).href);
   const design = reference.locator("aside.summary");
   const labels = ["Changes", "Output", "Sources"];
   await expectSummaryColumns(summary, labels.map(label => summary.getByText(label, {exact: true})), [
@@ -87,7 +87,7 @@ test("repository Sources keeps each label on one line and opens with the keyboar
   const reference = await page.context().newPage();
   await Promise.all([
     page.goto(`${chatProbe}?visual=1&state=completed`),
-    reference.goto(new URL("../../../../../docs/ux.html#conversation", import.meta.url).href),
+    reference.goto(new URL("../../../../../docs/human_app.html#conversation", import.meta.url).href),
   ]);
   const request = reference.getByRole("region", {name: "Needs your approval"});
   await request.locator("summary").click();

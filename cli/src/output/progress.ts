@@ -5,22 +5,21 @@ import { detectColorMode } from "./capability.ts";
 import { REDUCED_MOTION_ENV } from "../constants/env.ts";
 import { visibleLength } from "./text.ts";
 
-const FRAME_MS = 135;
-const LANE = 6;
+const FRAME_MS = 150;
+const FRAMES = "⣉⢕⠶⠔⠒⠢⠤⡪";
 
 /** The request scope interrupts the animation before clearing its status line. */
 export function startProgress(stream: WritableStreamLike, label: string, enabled: boolean, env: NodeJS.ProcessEnv = process.env) {
   return Effect.gen(function* () {
     if (!enabled || !stream.isTTY) return;
-    const width = visibleLength(label) + LANE + 4;
+    const width = visibleLength(label) + 2;
     const fits = () => stream.columns === undefined || stream.columns > width;
     if (env[REDUCED_MOTION_ENV] || env.CI || env.TERM === "dumb" || !fits()) {
       stream.write(`${label}\n`);
       return;
     }
     const style = {env, stream, mode: detectColorMode(env, stream), warnStream: stream};
-    let position = 0;
-    let direction = 1;
+    let frameIndex = 0;
     let reflowed = false;
     const draw = Effect.sync(() => {
       if (reflowed) return;
@@ -29,11 +28,9 @@ export function startProgress(stream: WritableStreamLike, label: string, enabled
         stream.write("\r\n");
         return;
       }
-      const frame = `[${" ".repeat(position)}o${" ".repeat(LANE - position)}]`;
+      const frame = FRAMES.charAt(frameIndex);
       stream.write(`\r${palette.pulse(frame, style)} ${label}`);
-      if (position === LANE) direction = -1;
-      if (position === 0) direction = 1;
-      position += direction;
+      frameIndex = (frameIndex + 1) % FRAMES.length;
     });
     yield* Effect.addFinalizer(() => Effect.sync(() => {
       if (!reflowed) stream.write(fits() ? `\r${" ".repeat(width)}\r` : "\r\n");

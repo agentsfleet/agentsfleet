@@ -11,6 +11,7 @@ import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLab
 import { confirmed } from "../../tasks/use-task-read";
 import { FleetApprovalSummary } from "../../approvals/FleetApprovalSummary";
 import { useFleetLists } from "../../fleet/FleetListsProvider";
+import { GRANT_STATUS, githubGrantScope } from "@/lib/api/fleet-detail";
 import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "../../shared/summary/WorkSection";
 import type { RecordedChange, RecordedChangeRepository } from "./recorded-changes";
@@ -82,14 +83,19 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
 }
 
 export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
+  const grants = useFleetLists()?.grants;
+  const accessible = new Set(grants?.kind === "ready" ? grants.items.flatMap(grant => grant.status === GRANT_STATUS.approved
+    ? githubGrantScope(grant)?.repositories ?? [] : []).map(repository => repository.toLowerCase()) : []);
+  const repositories = sources?.repositories.filter(repository => !accessible.has(repository.toLowerCase())) ?? [];
   const pages = new Map<string, WebSource>();
   for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
     if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
   }
+  if (sources?.repositories.length && !repositories.length && !files?.length && !pages.size) return null;
   return <WorkSection title="Sources">
     <WebSources pages={[...pages.values()]} />
     {files?.length ? <AttachedSources files={files} /> : null}
-    {sources?.repositories.length ? <RepositorySources sources={sources} /> : files?.length || pages.size ? null :
+    {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || pages.size ? null :
       <p className="text-eyebrow leading-eyebrow text-muted-foreground">No sources configured.</p>}
   </WorkSection>;
 }

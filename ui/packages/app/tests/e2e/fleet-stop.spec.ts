@@ -38,7 +38,7 @@ async function expectComposerRow(controls: Locator[], touch: boolean) {
   }
 }
 
-test("composer shows Stop beside the other controls while a turn runs", async ({page, chatProbe, isMobile}, info) => {
+test("composer swaps Send for Stop until the user drafts a follow-up", async ({page, chatProbe, isMobile}, info) => {
   if (isMobile) await page.setViewportSize({width: 320, height: 667});
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -64,10 +64,13 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
   const log = page.getByRole("log", {name: "Chat"});
   await expect(composer).toBeVisible();
 
-  // The first turn runs: Stop shows beside Send.
+  // An empty running composer gives the primary slot to Stop.
   await expect(stop).toBeVisible();
   const send = page.getByRole("button", {name: "Send", exact: true});
-  await expect(send).toBeVisible();
+  await expect(send).toHaveCount(0);
+  const draft = composer.getByRole("textbox");
+  await draft.fill("Keep this follow-up");
+  await expect(send).toBeEnabled();
   const attach = composer.getByRole("button", {name: "Attach an image or preview file"});
   const mention = composer.getByRole("button", {name: "Address a workspace fleet"});
   const model = composer.getByRole("combobox", {name: "Fleet model"});
@@ -92,6 +95,8 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
   await stop.click();
   await expect(log.getByText("Stopped.")).toBeVisible();
   await expect(stop).toHaveCount(0);
+  await expect(draft).toHaveValue("Keep this follow-up");
+  await expect(send).toBeVisible();
   expect(stops).toEqual([{turn: STOP_TURNS.queued, body: {status: "cancelled"}}]);
   expect(errors).toEqual([]);
 
@@ -100,13 +105,16 @@ test("composer shows Stop beside the other controls while a turn runs", async ({
     const time = new Date("2026-11-15T12:00:00Z");
     await page.clock.install({time});
     await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
-    await page.goto(new URL("../../../../../docs/ux.html#conversation", import.meta.url).href);
+    await page.goto(new URL("../../../../../docs/human_app.html#conversation", import.meta.url).href);
     const reference = page.locator(".composer");
     await reference.locator("textarea").fill("Check the staging deploy");
     const referenceSend = reference.getByRole("button", {name: "Send message", exact: true});
     await referenceSend.click();
     const referenceStop = reference.getByRole("button", {name: "Stop", exact: true});
     await expect(referenceStop).toBeVisible();
+    await expect(referenceSend).toBeHidden();
+    await reference.locator("textarea").fill("Keep this follow-up");
+    await expect(referenceSend).toBeVisible();
     const referenceModel = reference.getByRole("combobox", {name: "Fleet model"});
     await expectComposerRow([reference.locator('[data-action="attach"]'), reference.locator('[data-action="mention"]'),
       referenceModel, referenceStop, referenceSend], true);

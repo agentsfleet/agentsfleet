@@ -63,3 +63,7 @@ export function githubScope(value: unknown): GithubScope | null {
   const parsed = GithubScopeSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
+
+export function githubGrantScope(grant: FleetGrant): GithubScope | null {
+  return grant.name === GITHUB_GRANT && (grant.kind === "integration" || grant.kind === undefined) ? githubScope(grant.scope) : null;
+}

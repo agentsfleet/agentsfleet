@@ -47,7 +47,7 @@ for (const view of ["Models", "Team"] as const) {
     }
     await Promise.all([
       page.goto(`${chatProbe}?resources=1&parity=1&visual=1`),
-      reference.goto(new URL(`../../../../../docs/ux.html#${view.toLowerCase()}`, import.meta.url).href),
+      reference.goto(new URL(`../../../../../docs/human_app.html#${view.toLowerCase()}`, import.meta.url).href),
     ]);
     if (view === "Team") await page.getByRole("button", {name: "Team", exact: true}).click();
     const title = page.getByRole("heading", {level: 1, name: view});

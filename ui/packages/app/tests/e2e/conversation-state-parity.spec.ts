@@ -19,7 +19,7 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
     await surface.setViewportSize(size);
     await surface.emulateMedia({reducedMotion: "reduce"});
   }
-  await Promise.all([page.goto(`${chatProbe}?visual=1&state=${view.state}`), reference.goto(new URL(`../../../../../docs/ux.html#${view.reference}`, import.meta.url).href)]);
+  await Promise.all([page.goto(`${chatProbe}?visual=1&state=${view.state}`), reference.goto(new URL(`../../../../../docs/human_app.html#${view.reference}`, import.meta.url).href)]);
   const alert = page.getByRole("alert", {name: "Couldn’t complete this request"});
   const strip = page.getByRole("group", {name: "Every 30 minutes"}).locator("..");
   const events = page.locator('[data-role="system"]');
@@ -95,7 +95,7 @@ test("scheduled and paused wake-ups keep their text and controls on one line", a
   await page.clock.setFixedTime(referenceTime);
   await Promise.all([
     page.goto(`${chatProbe}?visual=1&state=wake-up`),
-    reference.goto(new URL("../../../../../docs/ux.html#scheduled", import.meta.url).href),
+    reference.goto(new URL("../../../../../docs/human_app.html#scheduled", import.meta.url).href),
   ]);
   const appStrip = page.getByRole("group", {name: "Every 30 minutes"}).locator("..");
   const refStrip = reference.locator(".wake-strip");

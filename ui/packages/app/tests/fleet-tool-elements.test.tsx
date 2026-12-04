@@ -85,13 +85,15 @@ it.each([
   expect(screen.queryByText("Succeeded")).toBeNull();
 });
 
-it("shows the recorded command outcome after one expansion when the arguments were omitted", () => {
+it("shows the recorded command outcome when the call opens even if its arguments were omitted", () => {
   mockStream([ev({id: "receipt", role: "user", actor: "operator", text: "Run the check", status: "processed",
     tools: [{name: "exec_command", callId: "check", startedAtMs: 1000, ms: 10, done: true, status: TOOL_CALL_STATUS.SUCCEEDED,
       exitCode: 0, outputHead: "status=checked"}]})]);
   renderThread();
   expect(screen.queryByLabelText("Command result")).toBeNull();
   fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
+  expect(screen.queryByLabelText("Command result")).toBeNull();
+  fireEvent.click(within(screen.getByRole("list", {name: "Tool activity"})).getByRole("button", {name: /Ran command/}));
   const result = screen.getByLabelText("Command result");
   expect(within(result).getByText("exit 0")).toBeTruthy();
   expect(within(result).getByText("status=checked")).toBeTruthy();
@@ -99,15 +101,18 @@ it("shows the recorded command outcome after one expansion when the arguments we
   expect(screen.queryByRole("heading", {name: "Input"})).toBeNull();
 });
 
-it("offers the existing full-output view when a command's returned output is truncated", async () => {
+it("expands and collapses truncated command output in its original panel", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({call_id: "call-0", arguments: {cmd: "run-checks"}, truncated_arguments: false,
     output: "Full command output", output_line_count: 15, truncated: false})));
   renderTools([{name: "exec_command", args: {cmd: "run-checks"}, outputHead: "one\ntwo\nthree", outputLineCount: 15}]);
   const command = screen.getByLabelText("Command result");
   expect(command.textContent).toContain("+12 lines");
-  fireEvent.click(within(command).getByRole("button", {name: "show all"}));
-  expect(await screen.findByRole("dialog")).toBeTruthy();
-  expect(await screen.findByText("Full command output")).toBeTruthy();
+  const panel = command.querySelector('[data-slot="terminal-block"]');
+  fireEvent.click(within(command).getByRole("button", {name: "Show all"}));
+  expect((await screen.findByText("Full command output")).closest('[data-slot="terminal-block"]')).toBe(panel);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(within(command).getByRole("button", {name: "Show less"}));
+  expect(within(command).getByText("one")).toBeTruthy();
 });
 
 function renderTools(tools: (Partial<FleetToolCall> & {name: string})[], status: FleetTurnStatus = "processed") {
