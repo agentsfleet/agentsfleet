@@ -100,7 +100,11 @@ pub(crate) async fn send_with_headers(
         request = request.header(http::header::AUTHORIZATION, format!("Bearer {token}"));
     }
     for (name, value) in headers {
-        request = request.header(name, *value);
+        // From bytes, so a value outside visible ASCII reaches the router the way
+        // a client's raw bytes would; http refuses such a value built from a string.
+        let value = http::HeaderValue::from_bytes(value.as_bytes())
+            .expect("the test header value holds no control byte");
+        request = request.header(name, value);
     }
     let request = request
         .body(Body::from(body.to_owned()))

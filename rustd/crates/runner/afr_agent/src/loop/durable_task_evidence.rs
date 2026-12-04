@@ -5,9 +5,13 @@
 use super::Harness;
 use crate::{
     Result,
-    decision::{collect, exceeds_input, goal, unavailable},
+    decision::{
+        collect, exceeds_input,
+        goal::{self, Judged},
+        unavailable,
+    },
 };
-use af_wire::{decision::DecisionAssignment, durable_task::DurableTaskReport};
+use af_wire::decision::DecisionAssignment;
 use guffbolt::{Message, Request};
 use std::collections::HashMap;
 
@@ -33,7 +37,7 @@ impl Harness<'_, '_> {
         &mut self,
         assignment: &DecisionAssignment,
         answer: &str,
-    ) -> Result<DurableTaskReport, Unassessed> {
+    ) -> Result<Judged, Unassessed> {
         let whole = self.durable_task_evidence(answer);
         match self.assess_goal(assignment, whole).await {
             Err(Unassessed::Goal(failure)) if exceeds_input(&failure) => {}
@@ -55,7 +59,7 @@ impl Harness<'_, '_> {
         &self,
         assignment: &DecisionAssignment,
         evidence: serde_json::Value,
-    ) -> Result<DurableTaskReport, Unassessed> {
+    ) -> Result<Judged, Unassessed> {
         let prepared = self
             .task
             .as_ref()

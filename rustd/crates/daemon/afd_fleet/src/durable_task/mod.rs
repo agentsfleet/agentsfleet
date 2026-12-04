@@ -71,15 +71,16 @@ pub(crate) async fn settle_report(
     runner: &Uuid7,
     settlement: Option<DurableTaskSettlement<'_>>,
 ) -> Result<Option<&'static str>> {
+    let judged = settlement
+        .as_ref()
+        .is_some_and(|settlement| settlement.stop().is_some());
     observe::measure(
         DurableTaskOperation::ReportCommit,
         report::apply(connection, run, runner, settlement),
-        |notice| {
-            if notice.is_none() {
-                DurableTaskOutcome::Accepted
-            } else {
-                DurableTaskOutcome::Unavailable
-            }
+        |notice| match (notice, judged) {
+            (Some(_), _) => DurableTaskOutcome::Unavailable,
+            (None, true) => DurableTaskOutcome::Blocked,
+            (None, false) => DurableTaskOutcome::Accepted,
         },
     )
     .await

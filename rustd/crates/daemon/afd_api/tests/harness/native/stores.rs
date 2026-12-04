@@ -15,7 +15,8 @@ impl Fleet {
         let biller = Arc::new(afd_billing::ledger::LedgerBiller::new(database.clone()));
         let key = Arc::new(Kek::from_bytes(FIXTURE_KEK));
         let runs = RunService {
-            durable_task_reports: None,
+            // The task owner the router serves, as the daemon's plane wires it.
+            durable_task_reports: Some(Arc::new(self.tasks.clone())),
             turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(
                 afd_fleet::durable_task::storage::CheckpointKeys::new(
                     database.clone(),

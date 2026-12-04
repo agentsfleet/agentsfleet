@@ -101,6 +101,7 @@ impl Fixture {
         let router = harness::Fleet::live(database.clone(), "durable_task_http", ScopeSet::EMPTY)
             .at(clock::now())
             .with_durable_tasks(tasks.clone())
+            .with_native_gateway(database.clone())
             .router();
         Self {
             database,

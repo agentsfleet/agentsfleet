@@ -1,0 +1,30 @@
+# Historical findings in commits on main, each a fixture or example that grants no access.
+# Each line suppresses one finding (commit:file:rule:line); a new finding anywhere is still reported.
+# Approved by Indy, Dec 04, 2026.
+
+# docker-compose.yml: the local-dev master key the Rust tests use; dev and prod keys differ (hash-checked Dec 04, 2026)
+8afbac68db10a1ab641981aa9fa2414b1010dbc0:docker-compose.yml:generic-api-key:64
+
+# docs/nostromo/LOG_APR_18_18_07_59_M28_001.md: a 24-byte Svix test fixture named in a build log
+ce5f6d92f04b6f2aa1dfc932ea58a551984fbceb:docs/nostromo/LOG_APR_18_18_07_59_M28_001.md:generic-api-key:43
+
+# docs/v2/active/M9_001_INTEGRATION_GRANT_EXECUTE_API.md: an example API response in a spec
+d456e818fda91861a48bbdcb425587da96ec83fe:docs/v2/active/M9_001_INTEGRATION_GRANT_EXECUTE_API.md:generic-api-key:221
+
+# src/auth/clerk.zig: test JWTs (kid test-kid-static, sub user_test) signed by a test key in the same file
+9cff2882a7460fcdfaa168a7193c1c40fd4fb799:src/auth/clerk.zig:jwt:364
+9cff2882a7460fcdfaa168a7193c1c40fd4fb799:src/auth/clerk.zig:jwt:365
+
+# src/auth/jwks.zig: test JWTs (kid test-kid-static, sub user_test) signed by a test key in the same file
+dedc3c2e8c2a2fe81347fa098999c00c4953ab7c:src/auth/jwks.zig:jwt:369
+dedc3c2e8c2a2fe81347fa098999c00c4953ab7c:src/auth/jwks.zig:jwt:370
+
+# src/zombie/firewall/content_scanner.zig: key-shaped strings the leaked-key scanner's tests feed it
+35198a2c6b0022aaa02d12b38b817669a51e476d:src/zombie/firewall/content_scanner.zig:generic-api-key:175
+35198a2c6b0022aaa02d12b38b817669a51e476d:src/zombie/firewall/content_scanner.zig:generic-api-key:231
+
+# src/zombie/webhook_verify.zig: Slack's published signing example in signature tests
+9a47a65cc09d86017d650988c68f8847afbd889d:src/zombie/webhook_verify.zig:generic-api-key:126
+9a47a65cc09d86017d650988c68f8847afbd889d:src/zombie/webhook_verify.zig:generic-api-key:128
+9a47a65cc09d86017d650988c68f8847afbd889d:src/zombie/webhook_verify.zig:generic-api-key:135
+9a47a65cc09d86017d650988c68f8847afbd889d:src/zombie/webhook_verify.zig:generic-api-key:137

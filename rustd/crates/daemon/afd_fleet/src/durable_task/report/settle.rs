@@ -1,13 +1,16 @@
 //! Financial settlement survives a refused or stale semantic disposition.
 
-use super::DurableTaskSettlement;
+use super::{DurableTaskSettlement, PreparedReport};
 use crate::{
     Result,
     durable_task::{Github, waits},
     error::query,
 };
 use af_core::id::Uuid7;
-use af_wire::durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState};
+use af_wire::{
+    decision::GoalStop,
+    durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState},
+};
 use sqlx::{Connection as _, PgConnection};
 
 #[derive(sqlx::FromRow)]
@@ -195,52 +198,77 @@ async fn action(
     {
         return Ok(None);
     }
+    next(connection, current, plan).await
+}
+
+/// The state the reported disposition moves the task to; none when its saved
+/// progress no longer matches.
+async fn next(
+    connection: &mut PgConnection,
+    current: &Current,
+    plan: &PreparedReport,
+) -> Result<Option<(DurableTaskState, Option<&'static str>)>> {
+    let input = &plan.input;
     match input.disposition {
         DurableTaskDisposition::Blocked => Ok(Some((
             DurableTaskState::Blocked,
-            Some("prerequisite_unavailable"),
+            Some(
+                plan.stop
+                    .map_or("prerequisite_unavailable", GoalStop::reason),
+            ),
         ))),
         // Held statements end the task done, bound pull request or not: the
         // statements are its completion checks; no check result grants or refuses it.
         DurableTaskDisposition::Complete => Ok(Some((DurableTaskState::Done, None))),
         DurableTaskDisposition::Continue | DurableTaskDisposition::Waiting => {
-            if input.checkpoint_id.as_deref() != current.checkpoint_id.as_ref().map(Uuid7::as_str) {
-                return Ok(None);
-            }
-            let saved = super::checkpoint::CheckpointGuard {
-                checkpoint_id: input.checkpoint_id.as_deref(),
-                durable_task_id: &current.durable_task_id,
-                run_id: &plan.run_id,
-                generation: current.generation,
-                stop_generation: current.stop_generation,
-                covered_input_sequence: current.covered_input_sequence,
-                effect_watermark: current.confirmed_effect_watermark,
-                head: plan.target.as_ref().map(|target| target.head.as_str()),
-            }
-            .accepts(connection)
-            .await?;
-            if !saved {
-                return Ok(None);
-            }
-            if input.disposition == DurableTaskDisposition::Continue {
-                return Ok(Some((DurableTaskState::Ready, None)));
-            }
-            Ok(plan
-                .dependency
-                .as_ref()
-                .zip(plan.target.as_ref())
-                .filter(|(status, target)| status.open && status.head == target.head)
-                // Every check run on the head already finished: continue at once.
-                // Otherwise wait, including on a head no check has reached yet.
-                .map(|(status, target)| {
-                    if status.checks_finished(target) {
-                        (DurableTaskState::Ready, Some("validation_changed"))
-                    } else {
-                        (DurableTaskState::Waiting, Some("validation_pending"))
-                    }
-                }))
+            resumed(connection, current, plan).await
         }
     }
+}
+
+/// Where a continuation or a wait leaves the task once its saved checkpoint
+/// still holds: ready, or waiting on the bound pull request's checks.
+async fn resumed(
+    connection: &mut PgConnection,
+    current: &Current,
+    plan: &PreparedReport,
+) -> Result<Option<(DurableTaskState, Option<&'static str>)>> {
+    let input = &plan.input;
+    if input.checkpoint_id.as_deref() != current.checkpoint_id.as_ref().map(Uuid7::as_str) {
+        return Ok(None);
+    }
+    let saved = super::checkpoint::CheckpointGuard {
+        checkpoint_id: input.checkpoint_id.as_deref(),
+        durable_task_id: &current.durable_task_id,
+        run_id: &plan.run_id,
+        generation: current.generation,
+        stop_generation: current.stop_generation,
+        covered_input_sequence: current.covered_input_sequence,
+        effect_watermark: current.confirmed_effect_watermark,
+        head: plan.target.as_ref().map(|target| target.head.as_str()),
+    }
+    .accepts(connection)
+    .await?;
+    if !saved {
+        return Ok(None);
+    }
+    if input.disposition == DurableTaskDisposition::Continue {
+        return Ok(Some((DurableTaskState::Ready, None)));
+    }
+    Ok(plan
+        .dependency
+        .as_ref()
+        .zip(plan.target.as_ref())
+        .filter(|(status, target)| status.open && status.head == target.head)
+        // Every check run on the head already finished: continue at once.
+        // Otherwise wait, including on a head no check has reached yet.
+        .map(|(status, target)| {
+            if status.checks_finished(target) {
+                (DurableTaskState::Ready, Some("validation_changed"))
+            } else {
+                (DurableTaskState::Waiting, Some("validation_pending"))
+            }
+        }))
 }
 
 async fn transition(
@@ -277,7 +305,7 @@ const LIMIT: &str = "Work stopped at the task limit. No further execution was ad
 async fn continue_ready(
     connection: &mut PgConnection,
     current: &Current,
-    plan: &super::PreparedReport,
+    plan: &PreparedReport,
     turn: afd_turns::PreparedTurn<'_>,
     reason: Option<&str>,
 ) -> Result<Option<&'static str>> {

@@ -67,6 +67,8 @@ closed_set! {
         Conflict => "conflict",
         /// Capacity or a cumulative allowance is exhausted.
         Limit => "limit",
+        /// The goal check stopped the task, and its recorded call supports the stop.
+        Blocked => "blocked",
         /// A required prerequisite or dependency is unavailable.
         Unavailable => "unavailable",
         /// An acquisition, query or connected read exceeded its native deadline.

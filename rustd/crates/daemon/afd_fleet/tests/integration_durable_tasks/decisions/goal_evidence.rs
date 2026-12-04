@@ -26,13 +26,13 @@ use super::{
 };
 
 /// An API-only task, bound to the fixture run.
-async fn accepted(fixture: &Decisions<'_>) -> DecisionDurableTaskVersion {
+pub(super) async fn accepted(fixture: &Decisions<'_>) -> DecisionDurableTaskVersion {
     fixture.bind_api_only_goal().await
 }
 
 /// Records `assessment` for `task` with its provider answers as `edit` leaves
 /// them, returning the call's id.
-async fn decided(
+pub(super) async fn decided(
     fixture: &Decisions<'_>,
     assessment: DecisionAssessment,
     task: &DecisionDurableTaskVersion,
@@ -59,13 +59,24 @@ fn next_action(result: &mut DecisionResult, action: &str) {
     choose(answers, "next_action", action);
 }
 
-fn goal() -> DecisionAssessment {
+/// Scores every completion statement `score`.
+fn statements_at(result: &mut DecisionResult, score: f64) {
+    if let DecisionOutcome::Answered { answers } = &mut result.result {
+        for answer in answers.values_mut() {
+            if let DecisionAnswer::Noul { noul } = answer {
+                *noul = score;
+            }
+        }
+    }
+}
+
+pub(super) fn goal() -> DecisionAssessment {
     DecisionAssessment::Goal {
         action_group_id: afd_db::test_util::mint_id().into(),
     }
 }
 
-fn report(
+pub(super) fn report(
     task: &DecisionDurableTaskVersion,
     disposition: DurableTaskDisposition,
     call: String,
@@ -85,7 +96,7 @@ fn report(
     clippy::future_not_send,
     reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
 )]
-async fn refused(fixture: &Decisions<'_>, semantic: DurableTaskReport, code: ErrorCode) {
+pub(super) async fn refused(fixture: &Decisions<'_>, semantic: DurableTaskReport, code: ErrorCode) {
     let case = fixture.case;
     let capture = Capture::install();
     let prepared = fixture
@@ -96,7 +107,7 @@ async fn refused(fixture: &Decisions<'_>, semantic: DurableTaskReport, code: Err
         )
         .await
         .expect("a refusal is answered, not raised");
-    assert!(prepared.is_none(), "the claim is not prepared");
+    assert!(prepared.is_none(), "the report is not prepared");
     let event = capture.only("dt_report_evidence_refused");
     assert_eq!(event.field("error_code"), Some(code.as_str()));
 }
@@ -137,13 +148,7 @@ async fn a_completion_is_prepared_by_its_statements_alone() {
         let task = accepted(&fixture).await;
         let unproved = decided(&fixture, goal(), &task, |result| {
             next_action(result, "DONE");
-            if let DecisionOutcome::Answered { answers } = &mut result.result {
-                for answer in answers.values_mut() {
-                    if let DecisionAnswer::Noul { noul } = answer {
-                        *noul = 0.5;
-                    }
-                }
-            }
+            statements_at(result, 0.5);
         })
         .await;
         refused(
@@ -169,18 +174,31 @@ async fn a_completion_is_prepared_by_its_statements_alone() {
     .await;
 }
 
-// Value: protects=a continuation backed by a goal decision that says CONTINUE is
-// prepared; fails_when=the continue threshold is not read, or a decision-backed
-// continuation is refused; why_new=the decision-backed continue arm had no case;
-// seam=the production reserve, receipt and report-preparation verbs over live
-// Postgres; no_claim=the continuation turn the settlement queues.
+// Value: protects=a continuation backed by a goal decision that leaves a
+// statement unmet and says CONTINUE is prepared, and one whose statements hold
+// is refused; fails_when=the continue threshold is not read, a decision-backed
+// continuation is refused, or a done task is continued; seam=the production
+// reserve, receipt and report-preparation verbs over live Postgres;
+// no_claim=the continuation turn the settlement queues.
 #[tokio::test]
 async fn a_continuation_the_goal_decision_supports_is_prepared() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
         let task = accepted(&fixture).await;
+        // Held statements end the task done, whatever the next action says.
+        let held = decided(&fixture, goal(), &task, |result| {
+            next_action(result, "CONTINUE");
+        })
+        .await;
+        refused(
+            &fixture,
+            report(&task, DurableTaskDisposition::Continue, held),
+            error_code::DURABLE_TASK_INPUT_AMBIGUOUS,
+        )
+        .await;
         let call = decided(&fixture, goal(), &task, |result| {
             next_action(result, "CONTINUE");
+            statements_at(result, 0.0);
         })
         .await;
         let semantic = report(&task, DurableTaskDisposition::Continue, call);
@@ -209,6 +227,7 @@ async fn a_wait_the_goal_decision_does_not_name_is_ambiguous() {
         let task = accepted(&fixture).await;
         let continuing = decided(&fixture, goal(), &task, |result| {
             next_action(result, "CONTINUE");
+            statements_at(result, 0.0);
         })
         .await;
         refused(

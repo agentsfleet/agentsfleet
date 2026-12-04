@@ -22,6 +22,7 @@ mod github_readback;
 mod github_server;
 mod goal_evidence;
 mod goal_questions;
+mod goal_stops;
 mod input_recovery;
 mod issue;
 mod issue_races;

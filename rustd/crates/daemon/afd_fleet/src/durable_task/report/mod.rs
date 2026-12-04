@@ -39,6 +39,8 @@ pub struct PreparedReport {
     /// The credential that read `dependency`, for the read after a wait is armed.
     reader: Option<Reader>,
     wake: Option<Continuation>,
+    /// Why the goal check stopped the task, for a `Blocked` naming its call.
+    stop: Option<af_wire::decision::GoalStop>,
 }
 
 impl DurableTaskReportOwner for DurableTasks {
@@ -69,6 +71,14 @@ impl DurableTaskReportOwner for DurableTasks {
 pub struct DurableTaskSettlement<'a> {
     plan: &'a PreparedReport,
     turn: Option<afd_turns::PreparedTurn<'a>>,
+}
+
+impl DurableTaskSettlement<'_> {
+    /// Why the goal check stopped the task, when it did.
+    #[must_use]
+    pub(crate) const fn stop(&self) -> Option<af_wire::decision::GoalStop> {
+        self.plan.stop
+    }
 }
 
 impl PreparedReport {

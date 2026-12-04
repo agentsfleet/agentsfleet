@@ -11,12 +11,12 @@ use super::fixture::BALANCE;
 use super::*;
 
 /// The decision verbs' collection under the fixture run.
-fn collection(fixture: &Fixture) -> String {
+pub(super) fn collection(fixture: &Fixture) -> String {
     path(fixture, "decisions")
 }
 
 /// A goal check of `bound`'s task from the fixture run.
-fn goal(fixture: &Fixture, bound: &Bound) -> Value {
+pub(super) fn goal(fixture: &Fixture, bound: &Bound) -> Value {
     json!({"operation_id": mint_id(), "fencing_token": fixture.run.fence,
         "source_turn_id": fixture.run.source,
         "assessment": {"kind": "goal", "action_group_id": mint_id()},
@@ -110,7 +110,7 @@ async fn refuse_scalar_evidence(fixture: &Fixture, input: &Value) {
 
 /// Reserves `input` and answers the one-use request it dispatched; a repeat
 /// answers the stored call and dispatches nothing.
-async fn reserve(fixture: &Fixture, input: &Value) -> DecisionRequest {
+pub(super) async fn reserve(fixture: &Fixture, input: &Value) -> DecisionRequest {
     let route = collection(fixture);
     let issued = call(fixture, Method::POST, &route, input, StatusCode::CREATED).await;
     assert_eq!(field(&issued, "/status"), &json!("dispatch"));
