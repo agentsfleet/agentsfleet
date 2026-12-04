@@ -129,11 +129,16 @@ Change how `Watch::drained` handles the event §1 names, so a foreign event it c
 `Watched::start`, and the `vm::tracker` watching test, mount a private file system for the test's scratch directory inside a mount namespace the test process owns, as `inner_environment.rs` does. The file system must support the fanotify mark the watch uses, `FAN_REPORT_FID`. Whether `tmpfs` does on the CI kernel is unverified. A loop-mounted `ext4` image does, so it is the default if `tmpfs` refuses the mark. `ONE_AT_A_TIME` stays, with a comment saying it orders threads inside one process. **Fallback:** if a private file system cannot carry the mark on the CI runner, the watching tests join the run-alone filter in `rustd/.config/nextest.toml`, with a reason bullet there and in `testing.md`.
 
 - **Dimension 3.1** — a watching test hears nothing from the host's temporary directory → Test `a_private_scratch_hears_nothing_from_the_host_temp_dir` (unit, as user 0): writes in the host's `/tmp` while the watch runs → the drained set is empty. False pass rejected: a scratch directory still on the host's file system, which `stat` device ids reveal.
-- **Dimension 3.2** — the fallback, only if 3.1 cannot be built → Test `cargo nextest list --profile unit -p afg_entry -E 'test(/^track::tests::/) or test(/^vm::tracker::tests::a_drain/)'` (unit, configuration): it lists exactly the nine watching tests, each of which the run-alone filter in `nextest.toml` also matches.
+- **Dimension 3.2** — the fallback, only if 3.1 cannot be built → Test `the_watching_tests_run_alone` (unit, configuration). The run-alone filter in `nextest.toml` names each watching test by its full path, with no prefix pattern. That is the nine named under the Problem (`a_queue_that_cannot_be_read_loses_the_record_and_says_why` is the one in `failures.rs`) plus every watching test §1 adds. `cargo nextest list --profile unit -p afg_entry -E '<that filter clause>'` must list exactly that named set: the four non-watching `failures.rs` tests absent, and every named test present. False pass rejected: a prefix such as `test(/^track::tests::/)`, which also matches the four `failures.rs` tests that start no watch.
 
 ### §4 — The kernel lane stays green
 
-Measure the failure rate before and after, in the lane that failed, on the CI runner. Before the fix, run the lane's guest step until both failures have appeared or a hundred runs pass. That sets the before rate. After the fix, run enough runs to bound the after rate below a fifth of the before rate at 95% confidence (about 3 ÷ the target rate). Record both counts.
+Measure the failure rate before and after, in the lane that failed, on the CI runner. Before the fix, run the lane's guest step until both failures have appeared or a hundred runs pass. After the fix, the check depends on what the before runs showed:
+
+- **A failure recurred:** the before rate is measured. Run enough after-fix runs to bound the after rate below a fifth of it, at 95% confidence (about 3 ÷ the target rate).
+- **Nothing recurred in a hundred before runs:** the before rate is unmeasured. The after check is a fixed hundred consecutive clean runs, which bounds the rate below 3% at 95% confidence, and §1's deterministic tests carry the proof.
+
+Record both counts.
 
 - **Dimension 4.1** — the measured rate falls → Test `the_tracker_tests_pass_beside_the_lane` (manual, the CI runner as user 0, via `workflow_dispatch` or an equivalent loop). Evidence in the PR Session Notes: the before and after run counts and failures. Each run must report a nonzero number of passed watching tests. False pass rejected: runs in which the watching tests returned early, with a passed count of zero.
 
@@ -163,8 +168,8 @@ N/A: no product or operator signal changes. `agent_track_failed` already exists.
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | Writes beside the workspace leave the watch answering (§1, §2) | `make test-coverage-kernel` | exit 0, with both Dimension 1 tests passed as user 0 | P0 | |
-| R2 | Watching tests hear only their own file system (§3) | `make test-coverage-kernel` | `a_private_scratch_hears_nothing_from_the_host_temp_dir` passed, or 3.2's list shows exactly 9 tests | P0 | |
-| R3 | The failure rate falls in the lane (§4) | manual, recorded in the PR Session Notes | the before and after counts, with the after bound met | P1 | |
+| R2 | Watching tests hear only their own file system (§3) | `make test-coverage-kernel` | `a_private_scratch_hears_nothing_from_the_host_temp_dir` passed, or `the_watching_tests_run_alone` passed with the named set and nothing else | P0 | |
+| R3 | The failure rate falls in the lane (§4) | manual, recorded in the PR Session Notes | the before and after counts, with §4's bound met: a fifth of a measured before rate, or a hundred clean runs when nothing recurred | P1 | |
 | R4 | No retries added | `git grep -n -E "^\s*retries\s*=" rustd/.config` | no output | P0 | |
 | S1 | Lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Unit green | `make test-unit` | exit 0 | P0 | |
