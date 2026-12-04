@@ -223,9 +223,10 @@ export async function hydrateWorkspacesForToken(opts: HydrateOptions): Promise<H
   const items: HydratedWorkspace[] = rawItems
     .map((item) => normalizeWorkspace(item, fallbackCreatedAt))
     .filter((w): w is HydratedWorkspace => w !== null);
-  // The person's own workspace is the first in their own tenant. A workspace
-  // they joined in another tenant can sort ahead of it, and acting there as a
-  // member is refused, so it is never the current one.
+  // The person's own workspace is the first in their own tenant, as `login`
+  // chooses. A workspace they joined in another tenant can sort ahead of it;
+  // a member may act there, but the suites own what they create, so they
+  // start in the person's own.
   const own = rawItems.find((item) => item?.account?.tenant_id === body.tenant_id);
   const ownId = own ? normalizeWorkspace(own, fallbackCreatedAt)?.workspace_id : undefined;
   const first = items.find((workspace) => workspace.workspace_id === ownId) ?? items[0];

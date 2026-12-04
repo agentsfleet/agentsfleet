@@ -12,10 +12,10 @@
 //! # The authority order lives in the `COALESCE`
 //!
 //! The `identity.users` row named by the identity provider's subject OUTRANKS the
-//! token's tenant claim. The claim decides only when no user row exists — which
-//! is every claim-bound credential, because an `agt_t` or `afc_` lookup already
-//! read the user row at authentication time and put the answer on the
-//! principal. Those bind `$2` as NULL, so their claim is the whole authority.
+//! token's tenant claim. Every person credential binds its subject — a session
+//! its token's `sub`, an `afc_` its user row's, an `agt_t` its creator's — so
+//! the claim decides only when no user row exists, which is an API key whose
+//! creator is gone.
 //!
 //! # What is deliberately not here
 //!
@@ -29,8 +29,8 @@
 
 /// May this principal open this workspace, and with which role?
 ///
-/// `$1` workspace id · `$2` the identity provider's subject, or NULL · `$3` the
-/// tenant claim, or NULL. Answers the owning tenant and the caller's stored
+/// `$1` workspace id · `$2` the identity provider's subject · `$3` the tenant
+/// claim. Answers the owning tenant and the caller's stored
 /// role when allowed, and NO ROW otherwise — which is what keeps "denied"
 /// distinguishable from "the datastore would not answer" all the way up
 /// (RULE ECL).
@@ -38,8 +38,8 @@
 /// Two arms admit. A membership row for the subject's user in the owning
 /// tenant admits with that row's role. The caller's own account — the user
 /// row's tenant, or the claim when no user row exists — admits whether or not
-/// a membership row backs it, and a claim-bound credential (`$2` NULL)
-/// reaches nothing else. The role column is
+/// a membership row backs it, and a subject with no user row reaches nothing
+/// else. The role column is
 /// NULL on that second arm when no membership row backs it.
 ///
 /// One statement and no subquery: the workspace by primary key, the user by
@@ -93,7 +93,7 @@ pub const INSERT_WORKSPACE: &str = include_str!("workspace/insert_workspace.sql"
 /// No row at all means no user row, and the caller falls back to the claim.
 pub const SELECT_SUBJECT_ACCOUNTS: &str = include_str!("workspace/select_subject_accounts.sql");
 
-/// The one account a claim-bound credential holds: its own.
+/// The one account a subject with no user row holds: the claim's own.
 ///
 /// `$1` the tenant claim · `$2` the owner role's spelling. No row when the
 /// claim names no tenant, and the list is then empty rather than refused.

@@ -26,7 +26,9 @@
 )]
 
 use afd_auth::principal::PersonCredential;
-use afd_http::auth::{ClassPolicy, DashboardClass, FreshSessionClass, HumanClass};
+use afd_http::auth::{
+    AnyClass, ClassPolicy, DashboardClass, FreshSessionClass, HumanClass, SignedInClass,
+};
 
 /// A session token with no workspace ceiling.
 const SESSION: PersonCredential = PersonCredential::SessionToken {
@@ -38,6 +40,38 @@ fn admits(admitted: &[PersonCredential], credential: &PersonCredential) -> bool 
     admitted
         .iter()
         .any(|a| std::mem::discriminant(a) == std::mem::discriminant(credential))
+}
+
+/// The three classes a person signs in with, in the matrix's column order.
+const CLASSES: [PersonCredential; 3] = [
+    SESSION,
+    PersonCredential::CliCredential,
+    PersonCredential::TenantApiKey,
+];
+
+/// The documented matrix (`docs/AUTH.md`, "One person, three credentials"):
+/// each policy and whether it admits a session, a terminal and an API key.
+/// Membership is the same for all three; these are the exceptions.
+#[test]
+fn every_policy_admits_exactly_the_documented_classes() {
+    let matrix: [(&str, &[PersonCredential], [bool; 3]); 5] = [
+        ("any", AnyClass::ADMITS, [true, true, true]),
+        ("dashboard", DashboardClass::ADMITS, [true, false, false]),
+        (
+            "fresh session",
+            FreshSessionClass::ADMITS,
+            [true, false, false],
+        ),
+        ("human", HumanClass::ADMITS, [true, true, false]),
+        ("signed in", SignedInClass::ADMITS, [true, true, false]),
+    ];
+    for (name, admitted, expected) in matrix {
+        let actual = CLASSES.each_ref().map(|class| admits(admitted, class));
+        assert_eq!(
+            actual, expected,
+            "{name} admits [session, terminal, API key] differently from the documented matrix"
+        );
+    }
 }
 
 /// The dashboard and the credential mint admit a browser session and nothing else.

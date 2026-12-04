@@ -5,6 +5,9 @@ export interface WorkspaceWireItem {
   readonly id: string;
   readonly name: string | null;
   readonly created_at: string;
+  /** The account the workspace belongs to; the page's `tenant_id` is the
+   *  caller's own, so a match marks a workspace the caller owns. */
+  readonly account_tenant_id: string | null;
 }
 
 export interface WorkspacePageResponse {
@@ -33,10 +36,12 @@ const decodeWorkspaceItem = (value: unknown): WorkspaceWireItem | null => {
   ) {
     return null;
   }
+  const account = isRecord(value.account) ? value.account : null;
   return {
     id: value.id,
     name: value.name,
     created_at: value.created_at,
+    account_tenant_id: isNonEmptyString(account?.tenant_id) ? account.tenant_id : null,
   };
 };
 

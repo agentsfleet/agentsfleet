@@ -54,8 +54,9 @@ const DETAIL_NO_TENANT: &str =
     operation_id = "create_api_key",
     summary = "Create an account API key",
     description = concat!(
-        "Creates an account administrator API key beginning with `agt_t`. The key is ",
-        "returned once; save it securely. Only its hash is stored.",
+        "Creates an API key beginning with `agt_t` that acts as you: as owner in this ",
+        "account, and with your role in every account you joined. The key is returned ",
+        "once; save it securely. Only its hash is stored.",
     ),
     request_body = MintApiKeyRequest<'_>,
     params(

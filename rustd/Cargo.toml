@@ -121,7 +121,7 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.97.0"
+version = "0.98.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
@@ -369,6 +369,9 @@ memmap2 = { version = "0.9.12", default-features = false }
 # cannot silently acquire a feature a sibling enabled (M-CARGO-WORKSPACE).
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
 toml = { version = "1.2.2", default-features = false, features = ["parse", "serde", "std"] }
+# Rust source read as a syntax tree, for the layer rules that name a type in
+# source; a text search cannot tell a test module from the code beside it.
+syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
 serde_path_to_error = { version = "0.1.20", default-features = false }
 # Tagged answer enums retain numeric JSON map keys through Serde's buffered data.
 serde_with = { version = "3.25.0", default-features = false, features = ["std"] }
@@ -1073,7 +1076,7 @@ tokio-vsock = { version = "0.7.3", default-features = false }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.97.0"
+version = "0.98.0"
 default-features = false
 
 [workspace.lints.rust]

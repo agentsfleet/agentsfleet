@@ -1863,7 +1863,7 @@
           "API Keys"
         ],
         "summary": "Create an account API key",
-        "description": "Creates an account administrator API key beginning with `agt_t`. The key is returned once; save it securely. Only its hash is stored.",
+        "description": "Creates an API key beginning with `agt_t` that acts as you: as owner in this account, and with your role in every account you joined. The key is returned once; save it securely. Only its hash is stored.",
         "operationId": "create_api_key",
         "requestBody": {
           "content": {
@@ -11766,7 +11766,7 @@
           "Workspaces"
         ],
         "summary": "List your workspaces",
-        "description": "Lists workspaces across your own account and accounts you joined, oldest first. Each includes the account and your role. API keys and command-line credentials list only their own account.\n\nContinue with `next_cursor` as `starting_after`. Use the exact `name` filter to find a workspace after an uncertain create response. `tenant_id` identifies your own account.",
+        "description": "Lists workspaces across your own account and accounts you joined, oldest first. Each includes the account and your role. A browser session, a command-line credential and an API key list the same workspaces.\n\nContinue with `next_cursor` as `starting_after`. Use the exact `name` filter to find a workspace after an uncertain create response. `tenant_id` identifies your own account.",
         "operationId": "list_tenant_workspaces",
         "parameters": [
           {

@@ -61,11 +61,13 @@ pub(crate) async fn create<D: TenantPlane>(
 }
 
 /// Where a first message came from, by the class of the credential that sent
-/// it: a browser session is the dashboard, anything else a terminal.
+/// it: a browser session is the dashboard, a terminal credential the command
+/// line, and an API key a script.
 const fn origin(credential: &PersonCredential) -> FleetOrigin {
     match credential {
         PersonCredential::SessionToken { .. } => FleetOrigin::Dashboard,
-        PersonCredential::CliCredential | PersonCredential::TenantApiKey => FleetOrigin::Cli,
+        PersonCredential::CliCredential => FleetOrigin::Cli,
+        PersonCredential::TenantApiKey => FleetOrigin::Api,
     }
 }
 
@@ -77,7 +79,7 @@ mod tests {
     use super::origin;
 
     #[test]
-    fn a_browser_session_is_the_dashboard_and_any_other_credential_a_terminal() {
+    fn a_browser_session_is_the_dashboard_and_a_terminal_credential_the_command_line() {
         assert_eq!(
             origin(&PersonCredential::SessionToken {
                 workspace_scope: None
@@ -85,6 +87,12 @@ mod tests {
             FleetOrigin::Dashboard
         );
         assert_eq!(origin(&PersonCredential::CliCredential), FleetOrigin::Cli);
-        assert_eq!(origin(&PersonCredential::TenantApiKey), FleetOrigin::Cli);
+    }
+
+    #[test]
+    fn an_api_key_fleet_is_labelled_api() {
+        let labelled = origin(&PersonCredential::TenantApiKey);
+        assert_eq!(labelled, FleetOrigin::Api);
+        assert_eq!(labelled.as_str(), "api");
     }
 }

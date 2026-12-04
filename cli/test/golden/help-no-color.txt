@@ -31,5 +31,6 @@ SUBCOMMANDS
   secrets        Save passwords and API keys your fleets can ask for
   connections    See which apps, like GitHub and Slack, are connected
   api-keys       Create and manage API keys for scripts
+  members        Manage who is in your account, and accept invites to others
   usage          See your balance and what your fleets cost
 Environment variables: https://docs.agentsfleet.net/cli/configuration

@@ -1,8 +1,9 @@
 //! The principals, verdicts and people the access suites build, spelled once.
 //!
 //! Every access suite asks the same resolver about the same kinds of caller:
-//! a browser session naming a subject, and a claim-bound credential naming a
-//! tenant. These are the constructors for both and for the verdicts they get,
+//! a person proven by a browser session, a CLI credential or an API key, each
+//! naming a subject and a tenant. These are the constructors for them and for
+//! the verdicts they get,
 //! and the three people the team and membership suites seed: John owns an
 //! account, Bob owns his own and is a member of John's, and Carol owns hers
 //! and holds nothing of John's. The rows themselves are

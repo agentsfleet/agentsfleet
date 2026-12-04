@@ -74,7 +74,7 @@ Find the question, jump to the one §-section that answers it, and do not read t
             │                           ▼                                  │
             │        afd_auth::Registry — routes by prefix:                │
             │          afc_*  → DB lookup + live scope resolve  (a person) │
-            │          agt_t* → DB lookup + creator's scopes    (a tenant) │
+            │          agt_t* → DB lookup + creator's scopes  (its creator)│
             │          agt_r* → runner plane only               (a machine)│
             │          else   → Clerk JWKS verify               (dashboard)│
             │                                                              │
@@ -408,7 +408,7 @@ An identity read failure reaches the page's existing authentication or error han
 |---|---|---|
 | `owner` of the account | workspace routes, plus the account's invites and members | nothing in the account |
 | `member` of the account | every workspace in the account: fleets, steering, streams, schedules, approvals, secret names, and every stored secret through the fleets they write | routes needing `secret:write` or `connector:write`, with `403 UZ-AUTH-026` |
-| platform operator holding `workspace:any` | any account's workspace through the outer ownership check | the fleet routes still check current membership; each crossing is logged (§Platform crossing) |
+| platform operator holding `workspace:any` | any account's workspace through the outer ownership check. In an account they are a member of, they are held as that member, and no crossing is logged | the fleet routes still check current membership; each crossing is logged (§Platform crossing) |
 | anyone else | nothing | `403 UZ-AUTH-001`, `Workspace access denied` |
 
 ```
@@ -461,6 +461,15 @@ The statement admits a membership row, or the
 caller's own account from their user row or token claim. Each probe returns at
 most one row, so the plan is three index lookups at any table size.
 
+**Every credential binds the person.** Sessions, CLI credentials and API keys
+bind their person's subject, so all three reach the same workspaces. They hold
+the same role there (`Workspaces::membership` and `tenant_of`,
+`rustd/crates/daemon/afd_tenant/src/workspace/mod.rs`).
+
+An API key's person is its creator. A key whose creator's user row is gone has no memberships to read.
+It falls back to the account in its claim and reaches only that one
+(`an_api_key_whose_creator_is_gone_reaches_only_its_own_account`).
+
 **An outage is a 503.** When the check cannot reach Postgres, the answer is
 `503`. A `403` would tell a person their workspace had vanished during a blip
 (`test_access_check_outage_is_not_denial`).
@@ -473,6 +482,45 @@ row close the stream without that frame, and reconnecting re-authorises at
 open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into
 the same `access_revoked` frame, so a member removed while a tab slept stops
 too.
+
+### One person, three credentials
+
+**The rule.** Who the person is decides what they reach and what they may do.
+Reach, scopes and role are the same for a browser session, a CLI credential
+(`afc_`) and an API key (`agt_t`). How the person signed in decides three
+things only:
+
+1. **A narrowing the credential carries.** A session can be scoped to one
+   workspace (`workspace_scope`). It is then refused every other workspace,
+   even one its person is a member of (`a_session_ceiling_wins_over_membership`).
+2. **A closed list of proof-strength exceptions**, each a `ClassPolicy` in
+   `rustd/crates/daemon/afd_http/src/auth/person.rs`.
+3. **The label on a record**, so a reader can tell which credential acted.
+
+| Policy | Guards | Session | CLI credential | API key | Why |
+|---|---|---|---|---|---|
+| `AnyClass` | every person route the four below do not guard | yes | yes | yes | the rule itself |
+| `FreshSessionClass` | mint a CLI credential | yes | no | no | a credential that mints another renews itself forever; a browser sign-in is the step a stolen credential cannot replay |
+| `DashboardClass` | approve a device login | yes | no | no | a stolen key must not approve its own logins |
+| `HumanClass` | revoke a CLI credential | yes | yes | no | a terminal ends its own access without a browser; a script's key must not manage a person's terminal access |
+| `SignedInClass` | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
+
+`every_policy_admits_exactly_the_documented_classes`
+(`rustd/crates/daemon/afd_api/tests/person_policy.rs`) pins this table.
+
+**The labels.** A fleet's origin is `dashboard` for a session, `cli` for a CLI
+credential and `api` for an API key
+(`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/native/create.rs`). A
+steering message records its author's credential
+(`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/mod.rs`),
+and `GET /v1/users/me` reports the caller's
+(`rustd/crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs`).
+
+**Nothing else branches on the class.** Only `afd_auth`, the policies and the
+three label sites name a `PersonCredential` variant.
+`only_the_named_sites_branch_on_the_credential_class`
+(`rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs`) fails with the
+path of any new site.
 
 ### Invites
 
@@ -756,7 +804,15 @@ Dashboard ─► POST /v1/api-keys ─► Rust backend    Rust backend
                              operator ONCE — never stored)
 ```
 
-A tenant API key carries the same standing privilege as a long-lived JWT for the tenant. Anyone who holds the raw `agt_t<hex>` value can act for that tenant until the key is revoked. Treat it as a credential equivalent to a database password.
+A tenant API key carries the standing privilege of the person who created it. Anyone holding the raw `agt_t<hex>` value acts as that person until the key is revoked.
+
+In the account the key was minted in, they act as owner. In every account the person has joined, they act with the person's role there (§One person, three credentials).
+
+Treat it as a credential equivalent to a database password.
+
+Only the creator's account lists and revokes a key (`/v1/api-keys`). The owner of an account the creator joined cannot see the key.
+
+A steer the key sends there is recorded as `machine`. That owner's lever is removing the member, which ends the key's reach on its next request.
 
 Rotate on suspected exposure, and prefer an interactive credential (Flow 1 or Flow 2) wherever a human is actually present.
 

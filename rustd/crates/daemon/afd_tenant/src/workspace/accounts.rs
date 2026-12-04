@@ -1,15 +1,14 @@
 //! The accounts a caller holds, which is what the workspace list walks.
 //!
 //! A person's own account, plus every account an accepted invite made them a
-//! member of. A claim-bound credential holds its own account and nothing else,
-//! for the reason the access check gives it nothing else: an api-key or a
-//! terminal credential acts for the account it was minted in.
+//! member of — the same set whether they signed in through a browser, a
+//! terminal or an API key, because the access check gives each the same reach.
 
 use af_core::id::Uuid7;
 use afd_auth::principal::Person;
 
 use super::access::{ROLE_OWNER, Role};
-use super::{HeldRow, Workspaces, reads_user_row};
+use super::{HeldRow, Workspaces};
 use crate::sql::workspace as sql;
 use crate::{Result, error};
 
@@ -62,17 +61,15 @@ impl Workspaces {
     /// Reports a datastore that would not answer, and a stored value this
     /// build cannot read.
     pub async fn accounts_of(&self, person: &Person) -> Result<Accounts> {
-        if reads_user_row(person)
-            && let Some(accounts) = self.subject_accounts(person).await?
-        {
+        if let Some(accounts) = self.subject_accounts(person).await? {
             return Ok(accounts);
         }
-        // A claim-bound credential, or a session whose subject has no user
-        // row: the claim stands, the fallback `tenant_of` also takes.
+        // A subject with no user row — an API key whose creator is gone: the
+        // claim stands, the fallback `tenant_of` also takes.
         self.claimed_account(person).await
     }
 
-    /// Every account a signed-in person holds, or `None` with no user row.
+    /// Every account a person holds, or `None` with no user row.
     async fn subject_accounts(&self, person: &Person) -> Result<Option<Accounts>> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<AccountRow> = sqlx::query_as(sql::SELECT_SUBJECT_ACCOUNTS)

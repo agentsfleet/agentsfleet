@@ -4,7 +4,8 @@
 //! released, no guest crate, lower layers
 //! hold no SQL, each item has one public path, each handler crate names its
 //! own plane, each crate runs in exactly one test shard, and only the
-//! cryptographic home names a cryptographic crate and only `af_stream` QUIC.
+//! cryptographic home names a cryptographic crate and only `af_stream` QUIC,
+//! and only the named sites branch on a person's credential class.
 //!
 //! Every proof reads manifests, sources or make files: no subprocess, no
 //! network, no datastore, so the file runs in `make test-unit-all`. Each rule
@@ -14,6 +15,8 @@
     reason = "a workspace file the rule cannot read fails the proof loudly"
 )]
 
+#[path = "layers/credential_class.rs"]
+mod credential_class;
 #[path = "layers/crypto.rs"]
 mod crypto;
 #[path = "layers/edge_tests.rs"]

@@ -19,8 +19,10 @@ use af_core::id::Uuid7;
 /// Where a fleet's first message came from, as its creator's credential says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetOrigin {
-    /// A terminal: a command-line credential or an API key.
+    /// A terminal: a person's command-line credential.
     Cli,
+    /// A script: an API key.
+    Api,
     /// A browser session.
     Dashboard,
 }
@@ -31,6 +33,7 @@ impl FleetOrigin {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Cli => "cli",
+            Self::Api => "api",
             Self::Dashboard => "dashboard",
         }
     }

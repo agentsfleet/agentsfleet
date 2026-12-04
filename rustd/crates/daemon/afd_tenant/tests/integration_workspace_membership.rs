@@ -50,8 +50,8 @@ async fn membership_decides_access_and_the_role_it_is_held_with() {
         .expect("the access check answers");
     assert_eq!(refused, None, "no membership, no access");
 
-    // Bob's own api-key names his account and acts only there, even though
-    // the person who minted it is a member of John's.
+    // Bob's own api-key reaches what Bob reaches: membership belongs to the
+    // person, not to how they signed in.
     let key = person(
         PersonCredential::TenantApiKey,
         &bob.tenant,
@@ -63,8 +63,9 @@ async fn membership_decides_access_and_the_role_it_is_held_with() {
         .await
         .expect("the access check answers");
     assert_eq!(
-        by_key, None,
-        "a claim-bound credential reaches nothing but its own account"
+        by_key,
+        Some(held(&john.tenant, Role::Member)),
+        "an api-key reaches the account its person joined"
     );
 
     fixture.cleanup().await;
@@ -118,13 +119,16 @@ async fn the_accounts_a_person_holds_are_their_own_and_every_membership() {
     let tenants: Vec<&str> = page.rows.iter().map(|row| row.tenant_id.as_str()).collect();
     assert!(tenants.contains(&john.tenant.as_str()), "{tenants:?}");
     assert!(tenants.contains(&bob.tenant.as_str()), "{tenants:?}");
-    an_api_key_holds_only_its_own_account(&workspaces, bob).await;
+    an_api_key_holds_the_persons_accounts(&workspaces, john, bob).await;
     fixture.cleanup().await;
 }
 
-/// Bob's api-key names his account and holds only it, though the person who
-/// minted it is a member of John's too.
-async fn an_api_key_holds_only_its_own_account(workspaces: &Workspaces, bob: &Account) {
+/// Bob's api-key holds what Bob holds: his own account and John's.
+async fn an_api_key_holds_the_persons_accounts(
+    workspaces: &Workspaces,
+    john: &Account,
+    bob: &Account,
+) {
     let key = person(
         PersonCredential::TenantApiKey,
         &bob.tenant,
@@ -135,16 +139,14 @@ async fn an_api_key_holds_only_its_own_account(workspaces: &Workspaces, bob: &Ac
         .accounts_of(key.person().expect("a tenant api-key acts for a person"))
         .await
         .expect("the account read answers");
-    assert_eq!(
-        by_key.held.len(),
-        1,
-        "an api-key holds only the account it was minted in"
-    );
+    assert_eq!(by_key.held.len(), 2, "{by_key:?}");
+    let johns = by_key.get(&john.tenant).expect("John's account is held");
+    assert_eq!(johns.role, Role::Member);
     let own = by_key.get(&bob.tenant).expect("Bob's own account is held");
     assert_eq!(
         (own.role, own.owner_name.as_str()),
         (Role::Owner, bob.name),
-        "the claimed account is named after the person who owns it"
+        "Bob's own account is named after him"
     );
 }
 

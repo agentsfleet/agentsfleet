@@ -50,7 +50,8 @@ export async function getDefaultWorkspaceId(handle: ClientHandle): Promise<strin
   const c = clientFor(handle);
   const res = await c.get<OwnedList>("/v1/tenants/me/workspaces");
   // The first workspace in the person's own tenant. One they joined in another
-  // tenant can sort ahead of it, and acting there as a member is refused.
+  // tenant can sort ahead of it, and there the fixture holds a member's role,
+  // which is refused the owner-only writes it seeds.
   const own = res.items.find((workspace) => workspace.account?.tenant_id === res.tenant_id) ?? res.items[0];
   if (!own) {
     throw new Error(

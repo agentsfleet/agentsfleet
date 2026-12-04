@@ -47,7 +47,7 @@ With a key, `posthog-rs` flushes every 100 events or 5 s, and a full 10,000-even
 
 | Event | Fires when | Properties |
 |---|---|---|
-| `fleet_created` | the create commits, once per fleet; a replayed create sends nothing | `fleet_id`, `origin` (`cli` or `dashboard`) |
+| `fleet_created` | the create commits, once per fleet; a replayed create sends nothing | `fleet_id`, `origin` (`cli` for a terminal credential, `api` for an API key, `dashboard` for a browser session) |
 | `fleet_access_changed` | a grant is requested, approved, denied or revoked | `fleet_id`, `kind` (`secret` or `integration`), `change` |
 | `fleet_completed` | a run's report settles for the first time; a repeated report sends nothing | `workspace_id`, `fleet_id`, `turn_id`, `tokens`, `wall_ms`, `exit_status`, `time_to_first_token_ms`; `$insert_id` is the SHA-256 of `fleet_id`, a zero byte and `turn_id` |
 | `server_started`, `worker_started` | the daemon or a worker starts | `port`, or `concurrency` |
