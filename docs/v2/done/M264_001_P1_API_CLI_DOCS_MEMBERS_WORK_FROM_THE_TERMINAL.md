@@ -384,5 +384,7 @@ Next: agentsfleet workspace use 01a23cce-fb0c-70d8-ad13-1c7341f2b4a9
 
 > Owner (Indy, Dec 04, 2026): "4.4 to done - move it" — context: Dimension 4.4, the manual check that a fresh API key reaches the joined workspace on dev, is closed on the integration evidence, and the spec moves to `done/`. Dimensions 4.1 and 4.2 are graded after merge, on the merge commit's dev deploy (R3).
 
+> Owner (Indy, Dec 04, 2026): "yes add" — context: rubric row S2 scans all history and failed on 13 findings in commits on `main`, each a test fixture or doc example. `.gitleaksignore` suppresses those 13 by fingerprint. Before that, the dev and prod `encryption-master-key` items were hash-compared, never printed, with the old compose value; both differ.
+
 - **Deferrals and transfers** — Dimensions 4.1 and 4.2 were graded after merge by the owner's arrangement above, on run 47362584523; nothing else.
 - **After merge** — the same run's `acceptance / acceptance-e2e` job failed `prime-watch-dog.spec.ts:119` and `prime-careful-squirrel.spec.ts:146`. Neither is this spec's: `watch-dog:119` failed the same way on `8fe0032f1` (run 47190853124) before this merge, and both run under a browser session, whose path this spec left unchanged.
