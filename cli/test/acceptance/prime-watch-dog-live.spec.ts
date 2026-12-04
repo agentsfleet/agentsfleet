@@ -1,6 +1,7 @@
 // The GitHub journey, from a terminal: watch-dog asks to read one repository,
-// a person approves it once, the fleet subscribes to that repository's pull
-// requests, and a pull request a person opens there wakes it.
+// the workspace's GitHub connection approves it with no person asked, the
+// fleet subscribes to that repository's pull requests, and a pull request a
+// person opens there wakes it.
 //
 // The fleet's name, first message, repository and the access it asks for are
 // `tests/fixtures/fleets/watch-dog.json`. It runs in the workspace that
@@ -19,7 +20,7 @@ import { Schema } from "effect";
 
 import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
 import { GITHUB_REQUEST_TIMEOUT_MS, callGithub } from "./fixtures/github-rest.ts";
-import { GRANT_KIND, GRANT_STATUS, decide, grantFor, raisedCard, resumedTurn, type Asked } from "./fixtures/grant-ops.ts";
+import { GRANT_KIND, GRANT_STATUS, accessCards, connectionAnswered, grantFor, resumedTurn, type Asked } from "./fixtures/grant-ops.ts";
 import { DEPLOYED_DEV_ONLY, connectedWorkspace, onDeployedDev, primeFleetBeside, requireVariables } from "./fixtures/prime-connected.ts";
 import { entry, field, primeFleet as primeFixture, wake } from "./fixtures/prime-fleets.ts";
 import { isLive, primeSession } from "./fixtures/prime-session.ts";
@@ -48,6 +49,9 @@ const GITHUB_CALLS = 6;
 // worth of turn reads, so the step fails inside its own `finally` and never outside it.
 const PULL_STEP_TIMEOUT_MS = WAKE_TIMEOUT_MS + SECOND_WAKE_GRACE_MS + GITHUB_CALLS * GITHUB_REQUEST_TIMEOUT_MS + STEP_TIMEOUT_MS;
 const CONNECTOR_GITHUB = "github";
+// Who a card the workspace's GitHub connection answered names as its resolver:
+// `connection:<name>` in `approve_by_connection` (afd_fleet/src/run/access/mod.rs).
+const CONNECTION_RESOLVER = "connection:github";
 // `ACTOR_APP_GITHUB` in afd_api_ingress/src/handler/webhook/app_route.rs: the actor an App delivery's turn records.
 const GITHUB_ACTOR = "github-app";
 // GitHub's type for an account a person holds; an App acts as a `Bot`.
@@ -121,10 +125,10 @@ if (!isLive) {
       const created = await primeFleetBeside(session, fixture,
         `The repository is ${repository}, and its pull requests open against the ${base} branch.`);
       fleetId = created.fleet_id;
-      asked = await raisedCard(session, fleetId, Promise.resolve("the fleet's first message told it to ask"));
+      asked = await connectionAnswered(session, fleetId);
     }, SETUP_TIMEOUT_MS);
 
-    it("the fleet's request raises one card naming GitHub, the repository and how far it reaches", async () => {
+    it("the workspace's GitHub connection approves the request for the repository and how far it reaches, and no card waits on a person", async () => {
       assert.ok(asked, "the fleet raised no access request");
       assert.equal(asked.card.evidence?.service, access.name);
       assert.equal(asked.card.evidence?.kind, GRANT_KIND.integration);
@@ -132,16 +136,15 @@ if (!isLive) {
       assert.deepEqual(scope.repositories, [repository]);
       assert.equal(scope.access, reach);
 
-      const grant = await grantFor(session, fleetId, access.name);
-      assert.equal(grant.status, GRANT_STATUS.pending, `asking is not consent: ${JSON.stringify(grant)}`);
-      assert.equal(grant.scope, null, `a scope is in force before anyone approved it: ${JSON.stringify(grant)}`);
+      assert.equal(asked.card.status, GATE_STATUS.approved, `the connection left the request to a person: ${JSON.stringify(asked.card)}`);
+      assert.equal(asked.card.resolved_by, CONNECTION_RESOLVER);
+      assert.ok(asked.card.resolved_at, `an approved card carries no decision time: ${JSON.stringify(asked.card)}`);
+      const cards = await accessCards(session, fleetId);
+      assert.deepEqual(cards.map((card) => card.status), [GATE_STATUS.approved], `a card waits on a person: ${JSON.stringify(cards)}`);
     });
 
-    it("one approve puts that repository in force and resumes the turn that asked", async () => {
+    it("the connection's approval puts that repository in force and resumes the turn that asked", async () => {
       assert.ok(asked, "the fleet raised no access request");
-      const decision = await decide(session, "approve", asked.card.gate_id);
-      assert.equal(decision.outcome, GATE_STATUS.approved);
-
       const grant = await grantFor(session, fleetId, access.name);
       assert.equal(grant.kind, GRANT_KIND.integration);
       assert.equal(grant.status, GRANT_STATUS.approved);
