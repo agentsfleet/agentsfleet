@@ -1,91 +1,144 @@
-import { useId } from "react";
-import { Button, CopyButton, DisplayLG, DisplayXL, List, ListItem, Section, cn } from "@agentsfleet/design-system";
-import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
+import { DisplayLG, DisplayXL } from "@agentsfleet/design-system";
 import { linkTracking } from "../analytics/link-tracking";
-import { trackInteractionClicked } from "../analytics/posthog";
-import { Pricing } from "../components/Pricing";
-import { SiteLayout } from "../components/SiteLayout";
-import { SECTION_SPACING, SITE_CONTAINER, TEXT_LINK } from "../components/site-classes";
 import { CommonQuestions } from "../landing/CommonQuestions";
-import { ProductDemo } from "../landing/ProductDemo";
-import { FIRST_MESSAGE_FLOW, FLEET_DEFINITION, FLEET_RESULT, LOOP_ANCHOR_ID, RELEASE_WATCH_TASK } from "../lib/marketing-copy";
+import { Connections } from "../landing/Connections";
+import { LandingHeader } from "../landing/Navigation";
+import { SiteFooter } from "../components/SiteFooter";
+import { Workflow } from "../landing/Workflow";
 
 type HomeProps = { waitlistUrl: string };
 
 export default function Home({ waitlistUrl }: HomeProps) {
   return (
-    <SiteLayout waitlistUrl={waitlistUrl} landing>
-      <Hero waitlistUrl={waitlistUrl} />
-      <Workflow />
-      <CommonQuestions />
-      <Pricing waitlistUrl={waitlistUrl} />
-    </SiteLayout>
+    <>
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
+      <LandingHeader waitlistUrl={waitlistUrl} />
+      <main id="content" tabIndex={-1}>
+        <Hero waitlistUrl={waitlistUrl} />
+        <Audience />
+        <Workflow />
+        <Memory />
+        <Connections />
+        <CommonQuestions />
+      </main>
+      <SiteFooter />
+    </>
   );
 }
 
 function Hero({ waitlistUrl }: HomeProps) {
-  const heading = useId();
   return (
-    <Section className="landing-hero block" aria-labelledby={heading}>
-      <div className={cn(SITE_CONTAINER, "grid gap-2xl py-3xl sm:gap-3xl sm:py-5xl lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-center lg:gap-5xl")}>
-        <div className="grid justify-items-start gap-xl">
-          <DisplayXL id={heading} className="max-w-measure text-balance font-title">
-            Give an agent a job it can keep doing.
+    <section className="hero" aria-labelledby="title">
+      <div className="wrap">
+        <div className="hero-copy">
+          <DisplayXL id="title">
+            A personal AI agent for <em>recurring work.</em>
           </DisplayXL>
-          <p className="max-w-[32rem] text-pretty text-heading leading-heading text-text-muted">
-            <strong className="block text-balance font-semibold text-text">{FLEET_DEFINITION}</strong>
-            <span className="mt-sm block">{FLEET_RESULT}</span>
+          <p>
+            A fleet is one agent with an ongoing job. You choose when it runs. It follows your saved instructions
+            and posts each result in the same conversation.
           </p>
-          <div className="flex flex-wrap items-center gap-md">
-            <Button asChild wrap className="min-h-11">
-              <a
-                href={waitlistUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                {...linkTracking("hero_signup", "hero", "signup")}
-              >
-                Join waitlist <ArrowRightIcon aria-hidden="true" />
-              </a>
-            </Button>
-            <CopyButton
-              value={RELEASE_WATCH_TASK}
-              label="Copy this task"
-              showLabel
-              className="min-h-11"
-              onClick={() => trackInteractionClicked({ source: "release_watch_copy", surface: "hero", target: "release_watch" })}
-            />
+          <div className="hero-action">
+            <a
+              className="button"
+              href={waitlistUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              {...linkTracking("hero_signup", "hero", "signup")}
+              aria-describedby="access-note"
+            >
+              Get in touch
+            </a>
+            <span id="access-note">Early-access waitlist</span>
           </div>
         </div>
-        <ProductDemo />
       </div>
-    </Section>
+      <div className="hero-art" aria-hidden="true">
+        <img src="/illustrations/paper-flock.webp" alt="" width="1500" height="1000" fetchPriority="high" />
+      </div>
+    </section>
   );
 }
 
-function Workflow() {
-  const heading = useId();
+function Audience() {
   return (
-    <Section variant="divided" id={LOOP_ANCHOR_ID} aria-labelledby={heading} className="scroll-mt-xl border-y border-border bg-card">
-      <div className={cn(SITE_CONTAINER, SECTION_SPACING, "grid gap-2xl")}>
-        <div className="flex flex-wrap items-baseline justify-between gap-md">
-          <DisplayLG id={heading} className="font-title">How fleets work</DisplayLG>
-          <a
-            className={cn(TEXT_LINK, "font-semibold text-pulse")}
-            href="/agents"
-            {...linkTracking("workflow_terminal", "workflow", "agents")}
-          >
-            Start from your terminal
+    <section id="who-its-for" className="audience" aria-labelledby="audience-title">
+      <div className="wrap audience-layout">
+        <div className="audience-copy">
+          <DisplayLG id="audience-title">Who is it for?</DisplayLG>
+          <p className="audience-intro">
+            People in engineering, product, and operations who handle the same work week after week.
+          </p>
+          <div className="audience-roles">
+            <article>
+              <svg className="role-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                <circle cx="16" cy="10.2" r="4.4" />
+                <path d="M6.8 26v-2.3a9.2 9.2 0 0 1 18.4 0V26z" />
+              </svg>
+              <div>
+                <h3>For you</h3>
+                <p>Tell your fleet what a good result looks like and which tools it can use.</p>
+              </div>
+            </article>
+            <article>
+              <svg className="role-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                <circle cx="12.3" cy="10.7" r="4" />
+                <path d="M3.7 25.8v-1.6a8.6 8.6 0 0 1 17.2 0v1.6zM20 7.1a4 4 0 0 1 0 7.7m3.7 3.7a7.2 7.2 0 0 1 4.6 6.8v.5" />
+              </svg>
+              <div>
+                <h3>For your team</h3>
+                <p>In a shared workspace, teammates can read past results and review requests for access.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+        <figure className="audience-art">
+          <img
+            src="/illustrations/shared-folio.webp"
+            width="1200"
+            height="800"
+            alt="Two hands pass a folded paper bird over a notebook."
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+function Memory() {
+  return (
+    <section id="memory" aria-labelledby="memory-title">
+      <div className="wrap memory-spread">
+        <div className="memory-lead">
+          <DisplayLG id="memory-title">
+            What does my fleet <em>remember?</em>
+          </DisplayLG>
+          <p>Ask your fleet to save a preference, decision, or instruction. It can use that note on later runs.</p>
+          <a className="guide-link" href="https://docs.agentsfleet.net/memory">
+            Read about fleet memory
           </a>
         </div>
-        <List variant="ordered" className="grid list-none gap-xl space-y-0 pl-0 md:grid-cols-3 md:gap-3xl">
-          {FIRST_MESSAGE_FLOW.map(({ title, description }) => (
-            <ListItem key={title} className="grid content-start gap-md border-t border-border pt-lg">
-              <h3 className="text-heading font-title">{title}</h3>
-              <p className="max-w-prose text-conversation leading-conversation text-text-muted">{description}</p>
-            </ListItem>
-          ))}
-        </List>
+        <div className="memory-notes">
+          <article>
+            <h3>Update a note</h3>
+            <p>
+              Ask your fleet to change a note. Open <strong>Remembers</strong> on its page to review or remove
+              pinned instructions.
+            </p>
+          </article>
+          <article>
+            <h3>Share notes with other fleets</h3>
+            <p>
+              Each fleet keeps its own notes. You choose which fleets can share notes with the workspace and which
+              can read them.
+            </p>
+          </article>
+        </div>
       </div>
-    </Section>
+    </section>
   );
 }

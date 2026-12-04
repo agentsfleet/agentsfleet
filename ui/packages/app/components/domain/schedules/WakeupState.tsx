@@ -41,7 +41,7 @@ function NextWakeup({instant, onRefresh}: {instant: string; onRefresh: () => voi
   const today = clock !== null && sameCalendarDay(instant, new Date(clock));
   return elapsed ? <div className="text-eyebrow text-muted-foreground">
     <p>Next wake-up needs an update.</p><Button variant="link" size="eyebrow" onClick={onRefresh}>Refresh schedule</Button>
-  </div> : <span className="block truncate text-eyebrow leading-eyebrow text-foreground">
+  </div> : <span className="block text-eyebrow leading-eyebrow text-foreground">
     <span className={today ? WAKEUP_PREFIX : "@max-[11.5rem]:sr-only"}>Next wake-up · </span>
     <Time value={instant} format={today ? "minute" : "compact"} tooltip />
   </span>;

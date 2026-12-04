@@ -16,6 +16,7 @@ export async function openFleetRequest(page: Page, workspaceId: string, fleetId:
   await page.goto(`${workspaceHref(workspaceId, `fleets/${fleetId}`)}#fleet-approvals`);
   const request = page.locator(`[data-approval-gate="${gate.gate_id}"]`);
   await expect(request.getByText(gate.proposed_action, {exact: true})).toBeVisible({timeout: timeoutMs});
+  await request.locator("summary").click();
   return request;
 }
 

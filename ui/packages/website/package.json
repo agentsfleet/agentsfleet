@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run prebuild && bun run --bun vite",
+    "dev": "bun run prebuild development && bun run --bun vite",
     "prebuild": "bun ./scripts/prebuild.mjs",
     "build": "bun run --bun tsrs -b && bun run --bun vite build",
     "preview": "bun run --bun vite preview",
@@ -38,7 +38,7 @@
     "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-istanbul": "5.1.1",
     "jsdom": "31.0.1",
     "oxlint": "^1.95.0",
     "size-limit": "14.3.0",

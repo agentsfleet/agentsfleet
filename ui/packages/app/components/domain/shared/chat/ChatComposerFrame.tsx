@@ -11,7 +11,7 @@ type ModelProps = { children: ReactNode; select?: false } | ({ select: true } & 
 
 /** Callers choose whether the model is editable; typography belongs here. */
 export function ChatComposerModel({ children, select, ...trigger }: ModelProps) {
-  const content = <span className="flex min-w-0 items-center gap-sm sm:gap-md"><CpuIcon size={14} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{children}</span></span>;
+  const content = <span className="flex min-w-0 items-center gap-sm sm:gap-md"><CpuIcon size={14} className="shrink-0" aria-hidden="true" /><span data-composer-part="model-name" className="min-w-0 truncate @max-[5rem]/model-choice:sr-only">{children}</span></span>;
   return select ? <SelectTrigger {...trigger} appearance="composer" data-composer-part="model">{content}</SelectTrigger>
     : <span data-composer-part="model" className="min-w-0 font-sans text-eyebrow leading-label text-muted-foreground">{content}</span>;
 }
@@ -39,7 +39,7 @@ export function ChatComposerFrame({id, label, inputRef, disabled, children, tool
       <div className="flex min-h-chat-input flex-row items-stretch">
         {input}
       </div>
-      <div className="mt-md flex min-w-0 items-center gap-sm">
+      <div className="mt-md flex min-w-0 flex-wrap items-center gap-sm">
         {toolbar}
         <div className="ml-auto flex shrink-0 items-center gap-sm">{actions}</div>
       </div>

@@ -55,6 +55,17 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
   expect(recordedRunResources({...event,tools:[call("spawn",{},"{\"child_id\":2}")]}).rows[0]?.label).toBe("Agent 2");
 });
 
+it("shows the recorded process outcome and its corresponding status color", () => {
+  const states = [
+    ["Running", "Running", "text-info"], ["Done", "Done", "text-success"], ["Failed", "Failed", "text-destructive"],
+    ["Interrupted", "Interrupted", "text-warning"], ["Last seen running", "Was running", "text-muted-foreground"],
+  ] as const;
+  render(<RunResources rows={states.map(([state]) => ({key: state, kind: "process", label: "Preview server", state, detail: ""}))} />);
+  for (const [, label, tone] of states) {
+    expect(screen.getByText(label, {selector: "summary span"}).classList.contains(tone)).toBe(true);
+  }
+});
+
 it("rejects uncorroborated URLs, malformed hosts and credentials", () => {
   const urls=["https://[","https://name@preview.example.test","https://:password@preview.example.test","http://localhost:4173","http://127.0.0.1","https://unconfirmed.example.test"];
   const event=ev({actor:"operator",role:"user",status:"processed",reply:urls.map(url=>'[Open preview]('+url+')').join('\n'),tools:[preview(urls.slice(0,-1).join('\n'))]});
@@ -104,9 +115,15 @@ it("the run summary links only web sources", () => {
   expect(screen.getByRole("link", {name: "Guide"}).getAttribute("href")).toBe("https://docs.example.test/page");
   expect(links.map(link => link.getAttribute("href"))).toEqual(sources.slice(0, 2).map(source => source.url));
   expect(links.every(link => link.getAttribute("rel") === "noopener noreferrer")).toBe(true);
-  expect(screen.getByText("javascript:alert(1)").closest("a")).toBeNull();
+  const unsafe = screen.getByTitle("javascript:alert(1)");
+  expect(unsafe.closest("a")).toBeNull();
   expect(screen.queryByText("sensitive title")).toBeNull();
-  expect(screen.getByText("https://support.example.test").closest("a")).toBeNull();
+  const redacted = screen.getByTitle("https://support.example.test");
+  const disclosure = redacted.closest("summary");
+  expect(disclosure?.parentElement).toHaveProperty("open", false);
+  disclosure?.click();
+  expect(disclosure?.parentElement?.querySelector("p")?.textContent).toBe("https://support.example.test");
+  expect(document.body.textContent).not.toContain("sig=hidden");
   expect(readToolOutcome({...complete, status: "failed"})?.sources).toBeUndefined();
   const older = readSavedTrace({calls: [{name: "web_fetch", call_id: "1:2", status: "succeeded", duration_ms: 1}]}, 0);
   rerender(<WorkSources turns={[{...turn, tools: older?.calls}]} />);

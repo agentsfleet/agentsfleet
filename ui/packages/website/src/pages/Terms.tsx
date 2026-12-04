@@ -6,7 +6,7 @@ import { PRICING_COPY } from "../lib/marketing-copy";
 /* Terms — single-column long-form prose with technical metadata in mono. */
 export default function Terms() {
   return (
-    <LegalPage title="Terms of Service" updated="June 2, 2026" testId="terms-page">
+    <LegalPage title="Terms of Service" updated="December 3, 2026" testId="terms-page">
       <h2 className={LEGAL_HEADING}>1. Acceptance</h2>
       <p>
         By accessing or using agentsfleet (&quot;the Service&quot;), you agree to these Terms of Service.
@@ -15,9 +15,9 @@ export default function Terms() {
 
       <h2 className={LEGAL_HEADING}>2. Service description</h2>
       <p>
-        agentsfleet is a Fleet delivery control plane that processes specification queues into
-        validated pull requests. The Service operates on your Git repositories using branch-based
-        state and self-managed (self-managed provider keys) model access.
+        In agentsfleet, a fleet is an AI agent with an ongoing job in your workspace. You choose
+        when it runs and which connected apps it may use. It posts results in its conversation.
+        You can use a model provided by agentsfleet or a supported model with your own provider key.
       </p>
 
       <h2 className={LEGAL_HEADING}>3. Your responsibilities</h2>

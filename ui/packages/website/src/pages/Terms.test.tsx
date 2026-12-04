@@ -9,6 +9,15 @@ describe("Terms", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/terms of service/i);
   });
 
+  it("describes ongoing fleet work, authorized apps and model choices", () => {
+    render(<Terms />);
+    const overview = screen.getByRole("heading", { name: "2. Service description" }).nextElementSibling;
+    expect(overview).toHaveTextContent("an AI agent with an ongoing job in your workspace");
+    expect(overview).toHaveTextContent("which connected apps it may use");
+    expect(overview).toHaveTextContent("a model provided by agentsfleet or a supported model with your own provider key");
+    expect(screen.getByText(/Last updated/)).toHaveTextContent("December 3, 2026");
+  });
+
   it("states the approved starting price and own-key billing", () => {
     render(<Terms />);
     expect(screen.getByTestId("terms-page")).toHaveTextContent("Fleet runtime starts at $0.");

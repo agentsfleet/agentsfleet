@@ -3,7 +3,7 @@
 @import "@agentsfleet/design-system/tokens.css";
 @import "@agentsfleet/design-system/theme.css";
 @import "@agentsfleet/design-system/app-tokens.css";
-@import "../components/domain/shared/summary/summary-labels.css";
+@import "../components/shared/overflow-label.css";
 
 /* Tailwind scans the sibling design-system package for utility classes used
  * in shared primitives. Without this, Button/Card/etc. ship unstyled. */
@@ -55,11 +55,6 @@ body {
 
 .app-shell-trailing {
   padding-right: var(--app-shell-edge);
-}
-
-@media (max-width: 359px) {
-  .app-workspace-trigger { width: 2.75rem; height: 2.75rem; justify-content: center; padding-inline: 0; }
-  .app-workspace-label, .app-workspace-chevron { display: none; }
 }
 
 /* In @layer base so per-element text-colour utilities win on <a> elements
@@ -130,12 +125,12 @@ code, pre, kbd { font-family: var(--ff-mono); }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: auto;
+  /* Usage can start scrolling after the report arrives. Other phone cards fill the canvas. */
+  scrollbar-gutter: var(--resource-scrollbar-gutter, stable);
   padding: var(--sp-2xl) var(--app-canvas-gutter);
 }
-.app-dashboard-canvas:has(> [data-resource-header="settings/billing"]) > div:not([data-resource-header]) {
-  /* The report can become scrollable after the Usage heading has painted. */
-  scrollbar-gutter: stable both-edges;
+@media (width <= 42.5rem) {
+  .app-dashboard-canvas:not(:has(> [data-resource-header="settings/billing"])) { --resource-scrollbar-gutter: auto; }
 }
 @media (min-width: 48rem) {
   .app-dashboard-canvas:has(> [data-resource-header]) > div:not([data-resource-header]) {

@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { Button, DisplayXL, cn } from "@agentsfleet/design-system";
 
 import { SECTION_SPACING, SITE_CONTAINER } from "../components/site-classes";
@@ -11,17 +10,15 @@ export default function NotFound() {
         <DisplayXL className="text-fluid-display-lg max-w-narrow font-bold">
           This page isn’t here.
         </DisplayXL>
-        <p className="max-w-measure text-body-lg text-text-muted">
+        <p className="max-w-measure text-base text-text-muted">
           The link may have changed. Head home or browse agent resources.
         </p>
         <div className="flex flex-wrap gap-md">
           <Button asChild className="min-h-11">
-            <Link reloadDocument to="/">
-              Back to home
-            </Link>
+            <a href="/">Back to home</a>
           </Button>
           <Button asChild variant="outline" className="min-h-11">
-            <Link to="/agents">Explore agents</Link>
+            <a href="/agents">Explore agents</a>
           </Button>
         </div>
       </div>

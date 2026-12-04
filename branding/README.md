@@ -4,6 +4,12 @@ The signal mark represents a configured fleet receiving a signal and doing its j
 
 The shared identity is owned by [`BrandMark.tsx`](../ui/packages/design-system/src/design-system/BrandMark.tsx), [`tokens.css`](../ui/packages/design-system/src/tokens.css), and the [design system guide](../docs/DESIGN_SYSTEM.md). These exports match that identity. The website and app use the shared package; the documentation site mirrors its palette and assets.
 
+## Mascot
+
+Guffy is the folded paper bird on the website, in the docs, and in the agentsfleet and guffbolt READMEs. Use the ivory bird with the mint wing for Guffy. [Mascot artwork](../rustd/guffbolt/assets/guffy.webp)
+
+The name plays on *guff*, meaning empty talk. The original guffbolt README introduced Guffy as the mascot who “talks a lot of guff and fixes what it just broke.”
+
 ## Ready to upload
 
 | File | Use |
@@ -29,7 +35,11 @@ The `agentsfleet-mark-glow.svg` and `.png` files now contain the same static sig
 | Main text | `#f2f0e9` | `#14251f` |
 | Signal / link | `#b8f0ce` | `#06695e` |
 
-Interface text uses Instrument Sans, display headings Bricolage Grotesque, and code Commit Mono. SVG wordmarks outline Instrument Sans at weight 500. Social previews outline Bricolage Grotesque headings and Instrument Sans labels. SVG and PNG exports retain that lettering without installed fonts. Keep the brand lockup static and avoid stretching, gradients, and shadows. The chat activity loader can rotate the signal while it describes work. Keep at least one quarter of the mark’s width clear around it.
+The website and app use Manrope for headings and interface text. Code uses Commit Mono, including HTTP headers and paths in the public agent connection guide.
+
+The exported wordmarks outline Instrument Sans at weight 500. Social previews outline Bricolage Grotesque headings and Instrument Sans labels. Both exports retain their lettering without installed fonts.
+
+Use the static brand lockup at its original proportions, with at least a quarter of the mark’s width clear around it. Keep gradients and shadows off the mark. The chat activity loader can rotate the signal while it describes work.
 
 ## Propagation
 

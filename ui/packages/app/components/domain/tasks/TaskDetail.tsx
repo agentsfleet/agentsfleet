@@ -6,16 +6,16 @@ import { useMemo } from "react";
 import { Button } from "@agentsfleet/design-system";
 import { durableTaskActivityLabel } from "@/lib/task-activity";
 import { workActivity } from "../conversation/summary/WorkActivity";
-import { DurableTaskNextStep } from "./TaskNextStep";
 import { useFleetDurableTaskView } from "./FleetTaskProvider";
 import { DurableTaskControls } from "./TaskControls";
+import { DurableTaskNextStep } from "./TaskNextStep";
 import { DurableTaskRepositoryProgress } from "./TaskRepositoryProgress";
 import { DurableTaskStatements } from "./TaskStatements";
 import { confirmed } from "./use-task-read";
 
-type Props = {workspaceId: string; fleetId: string; task: DurableTaskSummary; onChanged: () => void};
+type Props = {workspaceId: string; fleetId: string; task: DurableTaskSummary; fallback?: string; onChanged: () => void};
 
-export function DurableTaskDetailView({workspaceId, fleetId, task, onChanged, resource, retry}: Props & {resource: DurableTaskResource<NativeDurableTaskDetail>; retry: () => void}) {
+export function DurableTaskDetailView({workspaceId, fleetId, task, fallback, onChanged, resource, retry}: Props & {resource: DurableTaskResource<NativeDurableTaskDetail>; retry: () => void}) {
   const detail = confirmed(resource);
   const view = useFleetDurableTaskView();
   const turns = view?.turns;
@@ -27,16 +27,17 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, onChanged, re
       <output className="block">{detail ? "Couldn’t refresh task details. Last confirmed details are shown." : "Couldn’t load task details."}</output>
       <Button variant="ghost" size="compact" onClick={retry}>Reload details</Button>
     </div> : null}
+    <DurableTaskNextStep task={task} resource={resource} fallback={fallback} archived={readOnly === true} />
     {detail ? <>
-      <DurableTaskNextStep detail={detail} />
       <DurableTaskStatements workspaceId={workspaceId} fleetId={fleetId} detail={detail} enabled={resource.kind === "ready"}
         readOnly={readOnly === true} onChanged={onChanged} />
       <DurableTaskRepositoryProgress detail={detail} />
+      <dl className="space-y-xs text-eyebrow text-muted-foreground">
+        <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs} of {detail.context.limits.runs}</dd></div>
+        <div className="flex flex-wrap gap-x-md"><dt>Recovery point</dt><dd>{detail.context.checkpoint_id ? "Saved" : "None saved"}</dd></div>
+      </dl>
     </> : null}
     {latest ? <p className="text-eyebrow text-muted-foreground">Last activity · {durableTaskActivityLabel(latest)}</p> : null}
-    {detail ? <>
-      <p className="text-eyebrow text-muted-foreground">{detail.context.usage.runs} of {detail.context.limits.runs} attempts used. {detail.context.checkpoint_id ? "Saved recovery point available." : "No recovery point has been saved."}</p>
-      {!readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail} enabled={resource.kind === "ready"} onChanged={onChanged} /> : null}
-    </> : null}
+    {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail} enabled={resource.kind === "ready"} onChanged={onChanged} /> : null}
   </div>;
 }

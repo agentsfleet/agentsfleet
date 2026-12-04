@@ -21,17 +21,22 @@ it("labels sources as saved policy without claiming fresh connected permissions"
   const view = render(<WorkSources />);
   expect(screen.getByText("No sources configured.")).toBeTruthy();
   view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"]})} />);
-  fireEvent.click(screen.getByRole("region", {name: "Sources"}).querySelector("summary")!);
-  expect(screen.getByRole("link", {name: "a/b"}).getAttribute("href")).toBe("https://github.com/a/b");
-  expect(screen.getByText("Policy: Not specified")).toBeTruthy();
+  const disclosure = screen.getByRole("region", {name: "Sources"}).querySelector("summary")!;
+  expect(disclosure.closest("details")?.open).toBe(false);
+  fireEvent.click(disclosure);
+  const link = screen.getByRole("link", {name: "Open a/b on GitHub"});
+  expect(link.textContent).toBe("Open on GitHub");
+  expect(link.getAttribute("href")).toBe("https://github.com/a/b");
+  expect(screen.getAllByText("a/b")).toHaveLength(1);
+  expect(screen.getByText("Repository permissions are unspecified.")).toBeTruthy();
   const policies = [
-    ["read", "Read only"],
-    ["write", "Write access"],
-    [null, "Not specified"],
+    ["read", "Set up for read-only access."],
+    ["write", "Set up for write access."],
+    [null, "Repository permissions are unspecified."],
   ] as const;
   for (const [access, label] of policies) {
-    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access: access})} />);
-    expect(screen.getByText(`Policy: ${label}`)).toBeTruthy();
+    view.rerender(<WorkSources sources={fleetSources({repositories: ["a/b"], access})} />);
+    expect(screen.getByText(label)).toBeTruthy();
   }
 });
 
@@ -70,7 +75,7 @@ it("related pull requests use saved target links without claiming they were publ
   expect(screen.getAllByRole("link")).toHaveLength(1);
   expect(screen.queryByText(/last confirmed/)).toBeNull();
   view.rerender(<WorkOutputs details={new Map([["task", {kind: "failed", reason: "unreachable", previous: saved}]])} />);
-  expect(screen.getByText("a/b · last confirmed")).toBeTruthy();
+  expect(screen.getByRole("link", {name: "Pull request #123 · a/b Last confirmed"})).toBeTruthy();
   view.rerender(<WorkOutputs details={new Map([["task", {kind: "failed", reason: "access", previous: null}]])} />);
   expect(screen.queryByRole("link")).toBeNull();
 });
@@ -111,7 +116,7 @@ it("keeps multiple configured repositories behind one closed disclosure", () => 
 });
 
 it("retains attached source names without implying a configured repository", () => {
-  render(<WorkSources files={[{id: "brief", name: "launch-brief.md"}]} />);
+  render(<WorkSources files={[{id: "brief", name: "launch-brief.md"}]} turns={[evt(), evt({tools: [tool({})]})]} />);
   fireEvent.click(screen.getByText("1 attached file"));
   expect(screen.getByText("launch-brief.md")).toBeTruthy();
   expect(screen.queryByText("No sources configured.")).toBeNull();

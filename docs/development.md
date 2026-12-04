@@ -6,6 +6,46 @@
 > behavior with the incident that taught it. When code changes make a section
 > stale, fix it in the same PR.
 
+## Run the dashboard locally
+
+Install [Rust 1.100.1](https://rustup.rs), [Bun 1.4.5](https://bun.sh), and [Docker](https://www.docker.com). Use a Clerk development project for dashboard sign-in.
+The Rust workspace pins its toolchain in `rustd/rust-toolchain.toml`.
+
+Install the [1Password command-line client](https://1password.com/downloads/command-line/) before running `provision-env-1password`.
+Load the [generated environment](#compiler-cache-for-rust-gates) and run these commands from the repository root.
+
+```bash
+FOLLOW_LOGS=0 make up
+bun install
+(cd cli && bun install && bun run build)
+for pkg in ui/packages/*/; do (cd "$pkg" && bun install); done
+export NEXT_PUBLIC_API_URL="$(bash scripts/local-dev.sh url)"
+cd ui/packages/app && bun run dev
+```
+
+```text
+<build and infrastructure output varies>
+```
+
+The root install and each package install link different dependencies. Keep the order above.
+The dashboard reads `NEXT_PUBLIC_API_URL` to reach this checkout's daemon.
+
+See [shared development worktrees](#shared-development-worktrees) for lifecycle and [test lanes](#test-lanes-what-the-names-mean) for verification.
+
+### Point the CLI at your worktree
+
+Select this checkout's API from the repository root. The command-line client defaults to production.
+
+```bash
+agentsfleet --api "$(bash scripts/local-dev.sh url)" fleet list
+```
+
+```text
+<varies>
+```
+
+See the [CLI README](../cli/README.md) for installation and terminal features.
+
 ## Shared development worktrees
 
 Each checkout runs its own compiled `agentsfleetd`, the API daemon, while linked worktrees share Postgres, three NATS nodes, Mailpit and Upstash QStash.
@@ -324,8 +364,19 @@ See [Cargo's build cache](https://doc.rust-lang.org/cargo/reference/build-cache.
 
 ## Pushing and git hooks
 
-Hooks live **in this repo** at `.githooks/` (`git config core.hooksPath=.githooks`),
-not in any contributor's dotfiles. Hook fixes are normal repo PRs.
+Activate this repository's hooks and install Orly from the repository root.
+
+```bash
+git config core.hooksPath .githooks
+bun add --global @agentsfleet/orly@latest
+orly doctor
+```
+
+```text
+<installation and setup output varies>
+```
+
+Use `orly update --no-hooks` to refresh the managed rules after an Orly release. The repository supplies its own hooks in `.githooks/`.
 
 - **pre-push classifies the outgoing range into lint and unit surfaces** by file
   pattern:

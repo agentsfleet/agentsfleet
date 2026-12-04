@@ -7,3 +7,6 @@ tsconfig.tsbuildinfo
 public/openapi.json
 public/llms.txt
 public/llms-full.txt
+/privacy/index.html
+/terms/index.html
+/404.html

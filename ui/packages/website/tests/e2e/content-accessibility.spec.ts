@@ -1,58 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 const SCREENSHOT_HEIGHT = 1000;
-const BROWSER_TIMEOUT_DEFAULT = "Number(process.env.BROWSER_TIMEOUT) || 5";
-
-for (const width of [320, 375, 768, 1440]) {
-  test(`conversation and evidence work with keyboard at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    // A direct fragment URL starts tab order at that fragment. Check the
-    // homepage's skip link before entering the example through its real link.
-    await page.goto("/examples");
-    const skip = page.getByRole("link", {name: "Skip to content", exact: true});
-    await expect(skip).toBeAttached();
-    await page.keyboard.press("Tab");
-    await expect(skip).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("main")).toBeFocused();
-    const example = page.getByRole("link", { name: /Investigate an incident.*Explore example run/ });
-    await example.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("textbox")).toHaveCount(0);
-    if (width < 768) {
-      const titleWidth = await page.getByTestId("example-heading").getByRole("heading").evaluate(element => element.getBoundingClientRect().width);
-      const rowWidth = await page.getByTestId("example-heading").evaluate(element => {
-        const style = getComputedStyle(element);
-        return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      });
-      expect(titleWidth).toBeCloseTo(rowWidth);
-    }
-    const evidence = page.getByRole("button", { name: "E2 · GitHub" });
-    await evidence.focus(); await page.keyboard.press("Enter");
-    await expect(page.getByRole("region", { name: "Sample evidence" })).toContainText(BROWSER_TIMEOUT_DEFAULT);
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page.getByRole("button", { name: "Close evidence" }).click();
-    await page.getByTestId("how-it-works").getByRole("link", { name: "Join waitlist", exact: true }).focus();
-    await expect(page.getByTestId("how-it-works").getByRole("link", { name: "Join waitlist", exact: true })).toBeFocused();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  });
-}
-for (const width of [390, 1440]) {
-  test(`text zoom and reduced motion retain access at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/examples");
-    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await page.getByRole("link", { name: /Automate recurring work/ }).scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole("link", { name: /Investigate an incident.*Explore example run/ }).click();
-    await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(page.getByTestId("how-it-works")).toHaveAttribute("data-running", "false");
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  });
-}
 test("captures desktop, tablet, and mobile evidence", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const [name, width] of [["desktop", 1440], ["tablet", 768], ["mobile", 375]] as const) {
@@ -64,27 +12,154 @@ test("captures desktop, tablet, and mobile evidence", async ({ page }) => {
 });
 
 for (const colorScheme of ["dark", "light"] as const) {
-  test(`the release watch example works with a keyboard on a phone in ${colorScheme} mode`, async ({ page }) => {
+  test(`the phone homepage skip link focuses the main content in ${colorScheme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.goto("/");
-    const demo = page.getByRole("figure", { name: "Release watch example" });
-    const runDetails = demo.getByText("How this ran", { exact: true });
-    await runDetails.focus();
-    await page.keyboard.press("Enter");
-    await expect(runDetails).toBeFocused();
-    await expect(demo.getByText(/approved read access/)).toBeVisible();
     await page.keyboard.press("Tab");
-    await expect(demo.getByRole("link", { name: "How to start a fleet" })).toBeFocused();
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
 
-test("the homepage pricing buttons wrap at 320px with doubled text", async ({ page }) => {
+test("the waitlist link and illustrated handoff fit at 320px with doubled text", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/#pricing");
+  await page.goto("/#other-agents");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await expect(page.getByRole("link", { name: "Use the terminal" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Get in touch" }).first()).toBeVisible();
+  await expect(page.locator(".exchange")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: /enlarge.*triage an issue/i }).click();
+  await expect(page.getByRole("dialog", { name: /Triage an issue.*Task setup in agentsfleet/ })).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test("the guide header, text and code fit with doubled text at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/agents");
+  await page.evaluate(async () => { document.documentElement.style.fontSize = "200%"; await document.fonts.ready; });
+  await expect(page.getByRole("link", { name: "Back to use cases" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("phone navigation and footer controls retain full touch targets", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  const targets = page.locator(".masthead a, .site-footer a:visible, .site-footer summary");
+  for (const target of await targets.all()) {
+    const bounds = await target.boundingBox();
+    expect(bounds).toBeTruthy();
+    expect(Math.min(bounds!.width, bounds!.height)).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+for (const preference of ["no-preference", "reduce"] as const) {
+  test(`illustrations respect ${preference} motion and leave the text still`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: preference });
+    await page.goto("/");
+    const hero = page.locator(".hero-art img");
+    const handoffImage = page.locator(".exchange-actor img").first();
+    if (preference === "no-preference") {
+      await expect(hero).toHaveCSS("animation-name", "paper-glide");
+      await handoffImage.scrollIntoViewIfNeeded();
+      await expect(handoffImage).toHaveCSS("animation-name", "paper-lift");
+      await expect(handoffImage).toHaveCSS("animation-iteration-count", "1");
+    } else {
+      await expect(hero).toHaveCSS("animation-name", "none");
+      await handoffImage.scrollIntoViewIfNeeded();
+      await expect(handoffImage).toHaveCSS("animation-name", "none");
+    }
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
+    await expect(page.getByText("Send a job", { exact: true })).toHaveCSS("animation-name", "none");
+  });
+}
+
+const jobs = [
+  ["Triage an issue", "Triage an issue", ["Linear", "Jira"], "issue-brief.webp"],
+  ["Investigate an alert", "Investigate an incident", ["Grafana"], "incident-brief.webp"],
+  ["Reply to a ticket", "Draft a support reply", ["Zoho Desk"], "support-brief.webp"],
+  ["Watch a pull request", "Follow a pull request through merge", ["GitHub"], "merge-watch.webp"],
+  ["Answer in Slack", "Answer a team question", ["Slack"], "slack-brief.webp"],
+] as const;
+
+async function expectModalFocus(page: Page, dialog: Locator) {
+  await expect(dialog.getByRole("button", { name: "Close screenshot" })).toBeFocused();
+  expect(await dialog.evaluate(element => element.matches(":modal"))).toBe(true);
+  for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+    await page.keyboard.press(key);
+    // The browser's own controls may take a tab stop between the last and first page control.
+    expect(await dialog.evaluate(element => !document.hasFocus() || element.contains(document.activeElement))).toBe(true);
+  }
+}
+
+async function expectKeyboardScreenshot(page: Page, panel: Locator, label: string, file: string, width: number) {
+  const merged = file === "merge-watch.webp";
+  const imageFile = merged && width === 390 ? "merge-watch-detail.webp" : file;
+  const opener = panel.getByRole("button", { name: /Enlarge/i });
+  await opener.scrollIntoViewIfNeeded();
+  const image = opener.locator("img");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  expect(await image.evaluate((img: HTMLImageElement) => img.currentSrc.split("/").at(-1))).toBe(imageFile);
+  await expect(image).toHaveAttribute("alt", merged ? /Merge watch is waiting/ : /Unsent task in the New fleet composer/);
+  await expect(panel.locator("figcaption")).toHaveText(merged ? "Merge watch in agentsfleet" : "Task setup in agentsfleet");
+
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", {name: new RegExp(label)});
+  await expect(dialog).toBeVisible();
+  await expectModalFocus(page, dialog);
+  await expect(dialog.locator("img")).toHaveAttribute("src", "/illustrations/" + file);
+  await expect(dialog.locator("img")).toHaveAttribute("width", merged ? "1800" : "984");
+  await expect(dialog.locator("img")).toHaveAttribute("height", merged ? "1028" : "464");
+  const imageArea = dialog.getByRole("region", { name: "Full screenshot, scroll to explore" });
+  if (width === 390) {
+    expect(await imageArea.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    await imageArea.focus();
+    await imageArea.press("ArrowRight");
+    await expect.poll(() => imageArea.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.press("Space");
+  await dialog.getByRole("button", { name: "Close screenshot" }).click();
+  await expect(dialog).toBeHidden();
+}
+
+test.describe("Product screenshots and use cases without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  for (const width of [390, 1440]) {
+    test(`at ${width}px, five selectable jobs have matching inputs, results and keyboard-accessible screenshots`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/#works-with");
+      const board = page.locator(".job-gallery");
+      const choices = board.getByRole("group", { name: "Choose a job for your fleet" });
+      await expect(choices.getByRole("radio")).toHaveCount(jobs.length);
+      await expect(choices.getByRole("radio", { name: jobs[0][0] })).toBeChecked();
+      for (const [label, title, apps, file] of jobs) {
+        const selected = choices.getByRole("radio", { name: label });
+        await expect(selected).toBeChecked();
+        const panel = board.getByRole("article", { name: title });
+        await expect(board.getByRole("article")).toHaveCount(1);
+        await expect(panel.getByRole("heading", { name: title })).toBeVisible();
+        await expect(panel.locator(".work-apps span")).toHaveText([...apps]);
+        await expect(panel.locator(".job-start p")).not.toBeEmpty();
+        await expect(panel.locator(".job-core > p")).not.toBeEmpty();
+        await expect(panel.locator(".job-result p")).not.toBeEmpty();
+        await expect(panel.locator(".edge-label")).toHaveText(["Starts with", "What you get"]);
+        await expectKeyboardScreenshot(page, panel, label, file, width);
+        await selected.press("ArrowRight");
+      }
+      await expect(choices.getByRole("radio", { name: jobs[0][0] })).toBeChecked();
+      await choices.locator("label").last().click();
+      await expect(choices.getByRole("radio", { name: "Answer in Slack" })).toBeChecked();
+      await page.emulateMedia({ media: "print" });
+      await expect(board.getByRole("article")).toHaveCount(jobs.length);
+    });
+  }
 });

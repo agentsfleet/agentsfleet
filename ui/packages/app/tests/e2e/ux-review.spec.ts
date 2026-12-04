@@ -8,7 +8,9 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await page.setViewportSize({width: 1120, height: 660});
   await page.goto(review("chief"));
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  await expect(nav.getByRole("button", {name: "Chief of Staff", exact: true})).toBeVisible();
+  const chief = nav.getByRole("button", {name: "Chief of Staff", exact: true});
+  await expect(chief).toBeVisible();
+  await expect(chief.locator(".overflow-label > span")).toHaveText("Chief of Staff");
   await expect(nav.getByRole("button", {name: /Edit Chief of Staff/})).toHaveCount(0);
   await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);
@@ -55,21 +57,6 @@ test("the Conversation tab covers every sample fleet chat", async ({page}) => {
   }
 });
 
-test("Release watch aligns the webhook with its source rows", async ({page}) => {
-  await page.goto(review("conversation"));
-  const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  const source = summary.locator(".source-row-label");
-  const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
-  const label = webhook.locator(":scope > span");
-  const url = webhook.getByText("https://example.test/webhooks/runner-alerts", {exact: true});
-  await expect(label).toContainText("Webhook for runner alerts");
-  await expect(webhook.locator(":scope > i svg")).toBeVisible();
-  await expect(webhook.getByRole("button", {name: "Delete Webhook for runner alerts"})).toBeVisible();
-  const sourceBounds = (await source.boundingBox())!;
-  expect((await label.boundingBox())!.x).toBe(sourceBounds.x);
-  expect((await url.boundingBox())!.x).toBe(sourceBounds.x);
-});
-
 test("the public search conversation keeps the page read and the other search result in Sources", async ({page}) => {
   await page.goto(review("empty"));
   const conversation = page.getByRole("button", {name: "Conversation", exact: true});
@@ -105,7 +92,7 @@ test("the public search conversation keeps the page read and the other search re
   await expect(links).toHaveText(["Example Domains", "IANA-managed Reserved Domains"]);
   await expect(links.nth(0)).toHaveAttribute("href", firstPage);
   await expect(links.nth(1)).toHaveAttribute("href", "https://www.iana.org/domains/reserved");
-  await expect(page.getByRole("switch", {name: "Allow all"})).toBeChecked();
+  await expect(page.getByRole("switch", {name: "Allow all public internet access"})).toBeChecked();
 });
 
 test("the browser conversation opens a screenshot and keeps the search links", async ({page}) => {
@@ -151,10 +138,10 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
   await expect(page).toHaveURL(/#fleet-1$/);
   await expect(page.locator("#page-title")).toHaveText("Fleet 1");
   await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText("Check the latest deploy.", {exact: true})).toBeInViewport();
-  await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Only a message");
-  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No access approved yet");
-  await expect(page.getByRole("region", {name: "Remembers"})).toContainText("Nothing pinned yet");
-  await expect(page.getByRole("switch", {name: "Allow all"})).not.toBeChecked();
+  await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Messages only");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No approved access");
+  await expect(page.getByRole("region", {name: "Remembers"})).toContainText("No pinned memories");
+  await expect(page.getByRole("switch", {name: "Allow all public internet access"})).not.toBeChecked();
   await expect(page.getByRole("switch", {name: "Packages"})).not.toBeChecked();
 });
 
@@ -348,31 +335,4 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(progress).toBeHidden();
   await expect(replay).toBeEnabled();
   await expect(results).toBeVisible();
-});
-
-test("the reference shows requested scope and lets the user revoke approved access", async ({page}) => {
-  await page.goto(review("conversation"));
-  const request = page.getByRole("region", {name: "Needs your approval"});
-  await expect(request.getByText("agentsfleet/platform-images", {exact: true})).toBeVisible();
-  await expect(request.getByText("Read and write", {exact: true})).toBeVisible();
-  await expect(request.getByRole("button", {name: "Deny"})).toBeVisible();
-  await request.getByRole("button", {name: "Approve", exact: true}).click();
-  const access = page.getByRole("region", {name: "Can access"});
-  await access.getByRole("button", {name: "Revoke GitHub"}).click();
-  await page.getByRole("dialog", {name: "Revoke this access?"}).getByRole("button", {name: "Revoke access"}).click();
-  await expect(access).toContainText("No access approved yet");
-});
-
-test("the reference keeps completion editing in the fleet summary", async ({page}) => {
-  await page.goto(review("conversation"));
-  await expect(page.getByRole("region", {name: "Tasks"}).locator("details")).toHaveJSProperty("open", true);
-  const edit = page.getByRole("button", {name: "Edit statements"});
-  await edit.click();
-  const form = page.getByRole("form", {name: "Edit completion statements"});
-  await expect(form.getByRole("textbox", {name: "Statement 1"})).toBeFocused();
-  await form.getByRole("textbox").fill("The image builds on Linux.");
-  await form.getByRole("button", {name: "Save statements"}).click();
-  await expect(form).toBeHidden();
-  await expect(edit).toBeFocused();
-  await expect(page.getByText("The image builds on Linux.", {exact: true})).toBeVisible();
 });

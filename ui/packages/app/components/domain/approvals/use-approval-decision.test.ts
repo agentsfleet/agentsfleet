@@ -8,6 +8,7 @@ import { useApprovalDecision } from "./use-approval-decision";
 const mocks = vi.hoisted(() => ({approve: vi.fn(), deny: vi.fn(), answer: vi.fn(), capture: vi.fn()}));
 vi.mock("@/lib/actions/fleet-approvals", () => ({approveApprovalAction: mocks.approve, denyApprovalAction: mocks.deny, answerApprovalAction: mocks.answer}));
 vi.mock("@/lib/analytics/posthog", () => ({captureProductEvent: mocks.capture}));
+const IDENTITY = {workspace_id: "workspace", fleet_id: "fleet", gate_id: "gate"};
 const OUTCOME: ResolveOutcome = {kind: "resolved", data: {
   gate_id: "gate", action_id: "publish", outcome: "denied", resolved_at: "2026-11-12T10:00:00Z", resolved_by: "reviewer",
 }};
@@ -19,7 +20,7 @@ it("submits one decision while pending and allows retry after an explicit refusa
   const request = Promise.withResolvers<ActionResult<ResolveOutcome>>();
   mocks.deny.mockReturnValueOnce(request.promise).mockResolvedValueOnce({ok: true, data: OUTCOME});
   const onResolved = vi.fn();
-  const {result} = renderHook(() => useApprovalDecision("workspace", "gate", onResolved));
+  const {result} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
   let submitted: Promise<void> | undefined;
   act(() => {submitted = result.current.resolve(APPROVAL_DECISION.DENY, "  Incorrect image  ");});
   await act(() => result.current.resolve(APPROVAL_DECISION.APPROVE));
@@ -31,7 +32,7 @@ it("submits one decision while pending and allows retry after an explicit refusa
   expect(result.current.error).toBeTruthy();
   expect(onResolved).not.toHaveBeenCalled();
   await act(() => result.current.resolve(APPROVAL_DECISION.DENY));
-  expect(onResolved).toHaveBeenCalledWith(OUTCOME);
+  expect(onResolved).toHaveBeenCalledWith(OUTCOME.data);
   expect(result.current.error).toBeNull();
   expect(mocks.deny).toHaveBeenCalledTimes(2);
 });
@@ -40,7 +41,7 @@ it.each(["fulfilled", "rejected"])("ignores a %s decision response after its sco
   const request = Promise.withResolvers<ActionResult<ResolveOutcome>>();
   mocks.deny.mockReturnValue(request.promise);
   const onResolved = vi.fn();
-  const {result, unmount} = renderHook(() => useApprovalDecision("workspace", "gate", onResolved));
+  const {result, unmount} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
   let submitted: Promise<void> | undefined;
   act(() => {submitted = result.current.resolve(APPROVAL_DECISION.DENY);});
   unmount();
@@ -57,21 +58,41 @@ it("sends a question's trimmed answer and records no reason for it", async () =>
   const answered: ResolveOutcome = {kind: "resolved", data: {...OUTCOME.data, outcome: "answered"}};
   mocks.answer.mockResolvedValue({ok: true, data: answered});
   const onResolved = vi.fn();
-  const {result} = renderHook(() => useApprovalDecision("workspace", "gate", onResolved));
+  const {result} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
   await act(() => result.current.resolve(APPROVAL_DECISION.ANSWER, "  Rotate the key first  "));
   expect(mocks.answer).toHaveBeenCalledWith("workspace", "gate", "Rotate the key first");
   expect(mocks.approve).not.toHaveBeenCalled();
   expect(mocks.deny).not.toHaveBeenCalled();
   expect(mocks.capture).toHaveBeenCalledWith("approval_resolved", {gate_id: "gate", decision: "answer", has_reason: false});
-  expect(onResolved).toHaveBeenCalledWith(answered);
+  expect(onResolved).toHaveBeenCalledWith(answered.data);
 });
 
 it("refuses to confirm an answer the daemon recorded as a denial", async () => {
   mocks.answer.mockResolvedValue({ok: true, data: OUTCOME});
   const onResolved = vi.fn();
-  const {result} = renderHook(() => useApprovalDecision("workspace", "gate", onResolved));
+  const {result} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
   await act(() => result.current.resolve(APPROVAL_DECISION.ANSWER, "Yes"));
   expect(result.current.error).toMatch(/could not be confirmed/);
   expect(onResolved).not.toHaveBeenCalled();
   expect(mocks.capture).not.toHaveBeenCalled();
+});
+
+it.each([undefined, 408, 502])("requires a read before resubmitting after an unconfirmed %s response", async status => {
+  mocks.deny.mockResolvedValue({ok: false, status, error: "No receipt"});
+  const onResolved = vi.fn();
+  const {result} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
+  await act(() => result.current.resolve(APPROVAL_DECISION.DENY));
+  await act(() => result.current.resolve(APPROVAL_DECISION.DENY));
+  expect(mocks.deny).toHaveBeenCalledTimes(1);
+  expect(result.current.locked).toBe(true);
+  expect(onResolved).not.toHaveBeenCalled();
+});
+
+it.each(["publish", "unexpected"])("compares a decision receipt against the listed action (%s)", async action_id => {
+  mocks.deny.mockResolvedValue({ok: true, data: OUTCOME});
+  const onResolved = vi.fn();
+  const {result} = renderHook(() => useApprovalDecision({...IDENTITY, action_id}, onResolved));
+  await act(() => result.current.resolve(APPROVAL_DECISION.DENY));
+  expect(onResolved).toHaveBeenCalledTimes(action_id === "publish" ? 1 : 0);
+  expect(result.current.locked).toBe(action_id !== "publish");
 });

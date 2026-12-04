@@ -57,6 +57,8 @@ const DIALOG_CONTENT_CLASS = [
 
 const WIDE_DIALOG_CLASS = [
   "max-w-model-dialog [&_[data-slot=dialog-footer]_button]:min-h-11",
+  // Native focus scrolling needs room for the 44px actions, their padding and the divider.
+  "max-[42.5rem]:scroll-pb-[calc(2.75rem+var(--sp-xl)*2+1px)]",
   "max-[42.5rem]:p-5 max-[42.5rem]:[&_[data-dialog-close]]:top-5",
   "max-[42.5rem]:[&_[data-slot=dialog-footer]]:sticky max-[42.5rem]:[&_[data-slot=dialog-footer]]:-bottom-5",
   "max-[42.5rem]:[&_[data-slot=dialog-footer]]:z-10 max-[42.5rem]:[&_[data-slot=dialog-footer]]:border-t",

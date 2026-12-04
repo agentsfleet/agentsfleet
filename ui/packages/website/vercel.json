@@ -1,7 +1,10 @@
 {
   "routes": [
+    { "src": "/examples/?", "status": 308, "headers": { "Location": "/#works-with" } },
     { "src": "/", "dest": "/index.html" },
+    { "src": "/(agents|privacy|terms)/?", "dest": "/$1/index.html" },
+    { "src": "/404\\.html", "dest": "/404.html", "status": 404 },
     { "handle": "filesystem" },
-    { "src": "/[^.]*", "dest": "/app.html" }
+    { "src": "/(.*)", "dest": "/404.html", "status": 404 }
   ]
 }

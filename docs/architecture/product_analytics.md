@@ -77,22 +77,17 @@ A `uz_analytics_identified` mark in local storage detects a previous identity af
 
 ### Website events
 
-The site sends three events, and each names the control in `source`.
+The site sends two explicit click events. Each names the control in `source`.
 `ui/packages/website/src/analytics/posthog.ts` declares the events, and the call sites of `linkTracking` and the `track*` helpers under `ui/packages/website/src` declare each `source`.
 
 | Event | Fires when |
 |---|---|
-| `signup_started` | A click into the waitlist; count each entrance separately |
-| `interaction_clicked` | A hero job suggestion, with `target` naming the example; Copy on the installer terminal, including a denied clipboard write; Read full conversation |
-| `navigation_clicked` | A header, footer, source-strip, documentation, quickstart, installation, self-hosting, example or pricing link |
+| `signup_started` | A click on a waitlist link. Each placement has its own source. |
+| `navigation_clicked` | A click on a tracked navigation link. |
 
 Each event carries its `source`, `surface`, a fixed `target` or `mode`, and the pathname.
 A `before_send` filter strips URL, referrer, campaign, element and person-property data after PostHog enriches the event.
 Feature-flag and remote-configuration requests are off, because they bypass that filter and can carry the first URL.
-
-The visitor's typed request stays in React memory, and a reload clears it.
-It never enters URL parameters, analytics, session storage or local storage, and nothing hands it to the app.
-The pricing banner has no handler and is marked `ph-no-capture`, and the composer is excluded from autocapture.
 
 Count a button by filtering its explicit event on `source`; never add the autocapture count for the same click.
 The site reads `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, mapped to the app's projects by `playbooks/founding/01_bootstrap/02_vercel_env.sh`.

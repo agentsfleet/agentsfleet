@@ -42,13 +42,16 @@ export function visualTurns(scenario: VisualScenario, started: number, includeCo
 
 export function visualDurableTaskPage(scenario: VisualScenario, started: number, parity = false): DurableTaskPage {
   return {items: scenario === "empty" || scenario === "activity" ? [] : [{...summary(undefined, scenario === "running" ? "running" : scenario === "error" ? "blocked" : "waiting"),
-    title: scenario === "error" ? "Deploy connection expired" : scenario === "wake-up" ? "Watch pull request #58" : parity ? "Update runner image" : "Release readiness", created_at: new Date(started - 138_000).toISOString()}], next_cursor: null};
+    title: scenario === "error" ? "Deploy connection expired" : scenario === "wake-up" ? "Watch PR #58" : parity ? "Update runner image" : "Release readiness", created_at: new Date(started - 138_000).toISOString()}], next_cursor: null};
 }
 
 export function visualDurableTaskDetail(scenario: VisualScenario, started: number, parity = false) {
   const task = visualDurableTaskPage(scenario, started, parity).items[0] ?? summary();
   const saved = detail(task);
-  return {...saved, publication: (scenario === "completed" || scenario === "activity") ? {effect_id: DURABLE_TASK_IDS[1], ordinal: 1, state: "confirmed", expected_head: "a".repeat(40), tested_tree: "b".repeat(40), commit: "c".repeat(40), pull_request_url: "https://github.com/agentsfleet/platform-images/pull/58"} : null, context: {...saved.context, objective: scenario === "error" ? "Verify the latest deployment health." : scenario === "wake-up" ? "Watch pull request #58 and report its build after it merges." : "Update the runner image, run the scans, and ask before publishing.",
+  return {...saved, publication: (scenario === "completed" || scenario === "activity") ? {effect_id: DURABLE_TASK_IDS[1], ordinal: 1, state: "confirmed", expected_head: "a".repeat(40), tested_tree: "b".repeat(40), commit: "c".repeat(40), pull_request_url: "https://github.com/agentsfleet/platform-images/pull/58"} : null, context: {...saved.context, objective: scenario === "error" ? "Verify the latest deployment health." : scenario === "wake-up" ? "After the merge, check the image build and report in Slack." : "Update the runner image, run the scans, and ask before publishing.",
+    questions: scenario === "wake-up" ? [{name: "build-report", question: {type: "noul" as const,
+      instructions: "Is the build result for merged PR #58 posted in #releases?",
+      criteria: {true: "The channel contains the post-merge build result.", false: "The PR is still open or the result has yet to be posted."}}}] : saved.context.questions,
     target: (scenario === "completed" || scenario === "activity") ? {kind: "existing_pr" as const, repository: "agentsfleet/platform-images", number: 58,
       branch: "runner-refresh", head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/agentsfleet/platform-images/pull/58"} : saved.context.target}};
 }

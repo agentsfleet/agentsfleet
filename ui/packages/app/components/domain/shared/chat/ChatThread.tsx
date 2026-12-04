@@ -38,9 +38,9 @@ export function ChatThread({children, footer, label, testId, centered = false}: 
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
         <div data-testid="fleet-chat-footer" className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
-          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : "sticky bottom-0 px-lg pb-5 pt-lg",
+          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : "sticky bottom-0 px-lg pb-5 pt-lg narrow-phone:px-sm",
           summary && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]")}>
-          <div className="relative mx-auto flex w-full max-w-chat flex-col">
+          <div className="@container/composer relative mx-auto flex w-full max-w-chat flex-col">
             {!centered && <ThreadPrimitive.ScrollToBottom asChild behavior="instant" onClick={() => setJumps(count => count + 1)}>
               <Button variant="secondary" size="icon" aria-label="Jump to latest" className="absolute bottom-full left-1/2 z-20 mb-sm -translate-x-1/2 rounded-full disabled:pointer-events-none disabled:invisible">
                 <ArrowDownIcon className="size-4" aria-hidden="true" />

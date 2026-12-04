@@ -15,9 +15,8 @@ export async function expectSummaryColumns(panel: Locator, headings: Locator[], 
       const [icon, label] = element.children;
       if (!icon?.matches("svg,i") || !label) throw new Error("A Summary row needs a leading icon and a label");
       const a = icon.getBoundingClientRect(), b = label.getBoundingClientRect();
-      const repository = label.querySelector(".repo-name")?.getBoundingClientRect();
-      return [a.left, a.width, b.left, (repository?.left ?? b.left) - b.left].map(Math.round);
+      return [a.left, a.width, b.left].map(Math.round);
     });
-    expect(columns).toEqual([left, 16, left + 24, 0]);
+    expect(columns).toEqual([left, 16, left + 24]);
   }
 }

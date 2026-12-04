@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectorReturnPath, connectorFailureCopy } from "@/lib/connectors/completion";
 import CompletionPage from "../app/connectors/complete/page";
@@ -21,7 +21,10 @@ describe("connector recovery hints", () => {
     render(await CompletionPage({ searchParams: Promise.resolve({
       reason: "private-vendor-detail", return_to: "/w/ws_1/integrations",
     }) }));
-    expect(screen.getByRole("link", { name: "Back to Connect apps" }).getAttribute("href"))
+    const recovery = within(screen.getByRole("main", { name: "Connection could not finish" }));
+    expect(recovery.getByRole("heading", { level: 1, name: "Connection could not finish" })).toBeTruthy();
+    expect(recovery.getByRole("status").textContent).toBe(connectorFailureCopy("unavailable"));
+    expect(recovery.getByRole("link", { name: "Back to Connect apps" }).getAttribute("href"))
       .toBe("/w/ws_1/integrations");
     expect(screen.queryByText("private-vendor-detail")).toBeNull();
   });

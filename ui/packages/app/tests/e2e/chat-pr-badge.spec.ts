@@ -10,18 +10,19 @@ test("late native PR result cards retain their association without moving a draf
       const {ready, requested, reads} = await holdDurableTaskDetail(page);
       await page.goto(`${chatProbe}?durable_tasks=1`);
       const paragraph = page.getByText("The login repair is waiting for checks. I’m working on duplicate bookmarks next; the import repair is queued.", {exact: true});
+      const reply = paragraph.locator('xpath=ancestor::*[@data-role="assistant"]');
+      const badge = reply.getByRole("link", {name: /^Pull request #123 ·/});
       const composer = page.getByRole("textbox", {name: /^Message your fleet/});
       await expect(paragraph).toBeVisible();
       await composer.fill("Keep the callback checks intact.");
       if (!composing) {await composer.fill(""); await composer.blur();}
       await requested.promise;
-      expect(await page.getByRole("link", {name: /^Pull request #123 ·/}).count()).toBe(0);
+      expect(await badge.count()).toBe(0);
       const header = page.locator('[data-role="assistant"] [data-testid="chat-message-header"]');
       await expect(header).toHaveCount(1);
       expect(reads()).toBe(2);
       const before = await readingGeometry(paragraph);
       ready.resolve();
-      const badge = page.getByRole("link", {name: /^Pull request #123 ·/});
       await expect(badge).toBeVisible();
       expect(await badge.evaluate(node => node.closest('[aria-hidden="true"]'))).toBeNull();
       const after = await readingGeometry(paragraph);
@@ -37,7 +38,7 @@ test("late native PR result cards retain their association without moving a draf
       expect(identifierBox!.x + identifierBox!.width).toBeLessThanOrEqual(badgeBox!.x + badgeBox!.width + 1);
       expect(await identifier.evaluate(node => getComputedStyle(node).flexShrink)).toBe("0");
       expect(badgeBox!.y).toBeGreaterThanOrEqual(after.boxes[0]!.y + after.boxes[0]!.height);
-      const replyBox = await paragraph.locator('xpath=ancestor::*[@data-role="assistant"]').boundingBox();
+      const replyBox = await reply.boundingBox();
       expect(replyBox).not.toBeNull();
       expect(badgeBox!.x).toBeGreaterThanOrEqual(replyBox!.x - 1);
       expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(replyBox!.x + replyBox!.width + 1);

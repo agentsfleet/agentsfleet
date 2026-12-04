@@ -3,6 +3,7 @@
 import { type Button, cn, TooltipButton } from "@agentsfleet/design-system";
 import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 import type { ComponentProps } from "react";
+import { accountName, nameInitials } from "@/lib/auth/account-name";
 import { useCurrentUser } from "@/lib/auth/client";
 import { AccountAvatar } from "@/components/account/AccountAvatar";
 
@@ -15,8 +16,8 @@ type WorkspaceSwitcherTriggerProps = Omit<ComponentProps<typeof Button>, "childr
 
 export function WorkspaceSwitcherTrigger({ activeLabel, busy = false, failed = false, collapsed = false, "aria-label": menuLabel = "Workspace and account menu", ...props }: WorkspaceSwitcherTriggerProps) {
   const { userId, displayName, emailAddress, imageUrl } = useCurrentUser();
-  const name = displayName || emailAddress?.split("@")[0];
-  const initials = name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  const name = accountName(displayName, emailAddress);
+  const initials = nameInitials(name);
   const displayLabel = name || "Your workspace";
   const subtitle = failed ? "Retry account menu" : activeLabel;
   const visibleLabel = [!busy && initials, !collapsed && displayLabel, !collapsed && subtitle].filter(Boolean).join(" ");
@@ -24,7 +25,7 @@ export function WorkspaceSwitcherTrigger({ activeLabel, busy = false, failed = f
   // always ends it: a collapsed trigger shows only initials but still says where you are.
   const accessibleLabel = [menuLabel, emailAddress, visibleLabel, collapsed && !busy && subtitle].filter(Boolean).join(": ");
   return <TooltipButton tooltip={emailAddress || displayLabel} type="button" variant="ghost" size="lg" aria-label={accessibleLabel}
-    className={cn("group h-11 min-h-11 w-full min-w-0 justify-center gap-2.5 px-0 py-sm hover:bg-muted hover:text-foreground md:h-12 md:min-h-12", !collapsed && "md:justify-start md:px-lg")}
+    className={cn("group h-11 min-h-11 w-full min-w-0 justify-center gap-2.5 px-0 py-sm hover:bg-muted hover:text-foreground max-md:focus-visible:ring-offset-2 md:h-12 md:min-h-12", !collapsed && "md:justify-start md:px-lg")}
     {...props}>
     <AccountAvatar userId={userId} name={name} imageUrl={imageUrl} busy={busy} />{" "}
     {!collapsed ? <>

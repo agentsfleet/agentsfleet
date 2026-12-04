@@ -98,7 +98,7 @@ redirect either.
 The default client reads `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` as
 `reqwest` does. To name a proxy yourself, build a client with a
 `reqwest::Proxy` and no redirect, then pass it to `Reqwest::with_client`.
-The guffbolt README shows it under "Through a proxy".
+See [Through a proxy](../guffbolt/GUIDE.md#through-a-proxy) in the guffbolt guide.
 
 ## Features
 

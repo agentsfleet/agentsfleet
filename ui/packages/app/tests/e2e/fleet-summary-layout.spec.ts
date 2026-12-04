@@ -3,6 +3,24 @@ import { expect } from "@playwright/test";
 import { DURABLE_TASK_IDS, detail, summary } from "@/tests/helpers/task-reads";
 import { test } from "./fixtures/chat-probe";
 
+test("Merge watch uses the same Summary sections in the dashboard and the design reference", async ({page, chatProbe}) => {
+  const reference = await page.context().newPage();
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=wake-up"),
+    reference.goto(new URL("../../../../../docs/ux.html#scheduled", import.meta.url).href),
+  ]);
+  const app = page.getByRole("complementary", {name: "Summary", exact: true});
+  const design = reference.getByRole("complementary", {name: "Fleet summary"});
+  for (const panel of [app, design]) {
+    const headings = panel.locator(":scope > h2, section:is([aria-label],[aria-labelledby]) > :is(h2,h3)");
+    await expect(headings).toHaveText(["Summary", "Background Tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+    await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
+    await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
+    await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
+  }
+  await reference.close();
+});
+
 test("Send stays in the conversation with a tall draft while reconnecting", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 1280, height: 360});
   await page.goto(`${chatProbe}?visual=1&state=activity&reconnecting=1`);
@@ -22,7 +40,8 @@ test("Send stays in the conversation with a tall draft while reconnecting", asyn
 });
 
 test("work stays in a sidebar while the ordinary chat composer preserves its draft", async ({page, chatProbe}, info) => {
-  const work = [summary(), summary(DURABLE_TASK_IDS[1], "running"), summary(DURABLE_TASK_IDS[2], "ready")];
+  const longTitle = "PR #123 repair the callback redirect across supported browsers before the release";
+  const work = [{...summary(), title: longTitle}, summary(DURABLE_TASK_IDS[1], "running"), summary(DURABLE_TASK_IDS[2], "ready")];
   await page.route("**/live/v1/workspaces/workspace/fleets/linkwarden/durable_tasks**", async route => {
     expect(route.request().headers()["authorization"]).toBeUndefined();
     const pathname = new URL(route.request().url()).pathname;
@@ -36,20 +55,16 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
   await input.fill("Keep the redirect fix in the callback handler.");
   for (const window of [{width: 1280, height: 800}, {width: 1280, height: 360}, {width: 390, height: 667}]) {
     await page.setViewportSize(window);
-    await expect(page.getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
+    await expect(page.getByRole("region", {name: "Pull requests"}).getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
     const panel = page.getByRole("region", {name: "Current work"});
-    await expect(panel.getByRole("heading", {name: "Tasks", exact: true})).toBeVisible();
+    await expect(panel.getByRole("heading", {name: "Background Tasks", exact: true})).toBeVisible();
     for (const section of ["Pull requests", "Sources"]) await expect(panel.getByRole("heading", {name: section, exact: true})).toBeAttached();
     await expect(panel.getByRole("heading", {name: "Output", exact: true})).toHaveCount(0);
     await expect(panel.getByRole("heading", {name: "Changes", exact: true})).toHaveCount(0);
     await expect(panel.getByRole("region", {name: "Pull requests", exact: true})).toBeAttached();
     await expectSourceHierarchy(panel);
     if (window.height === 800) await page.screenshot({path: info.outputPath("context-sidebar-desktop.png"), scale: "css", animations: "disabled"});
-    const repair = panel.getByRole("button", {name: /PR #123 repair/});
-    if (await repair.getAttribute("aria-expanded") !== "true") {await repair.focus(); await page.keyboard.press("Enter");}
-    const selectedDetail = panel.getByLabel("PR #123 repair details", {exact: true});
-    await expect(selectedDetail.getByText("What counts as done?", {exact: true})).toBeVisible();
-    await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
+    await expectCompactTask(panel, longTitle, window.height === 800 && info.project.name === "chromium");
     expect(await panel.evaluate(node => !!node.closest(".ph-no-capture.ph-no-record"))).toBe(true);
     expect(await page.getByTestId("fleet-chat-footer").evaluate(node => !!node.querySelector('[aria-label="Current work"]'))).toBe(false);
     if (window.width < 1024) await page.keyboard.press("Escape");
@@ -67,6 +82,39 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
   await info.attach("fleet-sidebar-mobile", {path: screenshot, contentType: "image/png"});
 });
 
+async function expectCompactTask(panel: Locator, longTitle: string, testPointerAndMotion: boolean) {
+  const page = panel.page();
+  const repair = panel.getByRole("button", {name: /PR #123 repair/});
+  await expect(repair).toHaveAttribute("aria-expanded", "false");
+  const title = repair.locator(".overflow-label > span");
+  await expect(title).toHaveCSS("white-space", "nowrap");
+  await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
+  expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
+  if (testPointerAndMotion) {
+    const status = repair.getByText("Waiting", {exact: true});
+    const before = await status.boundingBox();
+    await repair.hover();
+    await expect.poll(() => title.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).m41)).toBeLessThan(0);
+    expect((await status.boundingBox())?.x).toBe(before?.x);
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await expect(title).toHaveCSS("transform", "none");
+    await repair.focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBeGreaterThan(0);
+    await page.keyboard.press("ArrowLeft");
+    expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBe(0);
+  }
+  const selectedDetail = panel.getByLabel(`${longTitle} details`, {exact: true});
+  await expect(selectedDetail).toBeHidden();
+  await repair.focus();
+  await page.keyboard.press("Enter");
+  await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
+  await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
+  await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
+  await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
+  await repair.click();
+}
+
 async function expectSourceHierarchy(panel: Locator) {
   const sourcesHeading = panel.getByRole("heading", {name: "Sources", exact: true});
   expect(await sourcesHeading.locator("svg").count()).toBe(0);
@@ -82,8 +130,8 @@ async function expectSourceHierarchy(panel: Locator) {
   expect(metrics.icon).toBe(16);
   expect(metrics.gap).toBeGreaterThanOrEqual(4); expect(metrics.gap).toBeLessThanOrEqual(8);
   if (!(await sources.locator("details").evaluate(node => node.hasAttribute("open")))) await disclosure.click();
-  await expect(sources.getByRole("link", {name: "linkwarden/linkwarden", exact: true})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden");
-  await expect(sources.getByText("Policy: Write access", {exact: true})).toBeVisible();
+  await expect(sources.getByRole("link", {name: "Open linkwarden/linkwarden on GitHub", exact: true})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden");
+  await expect(sources.getByText("Set up for write access.", {exact: true})).toBeVisible();
   await disclosure.click();
 }
 

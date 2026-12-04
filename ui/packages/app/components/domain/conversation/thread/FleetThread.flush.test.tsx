@@ -149,7 +149,7 @@ it("clears confirmed work and cancels its reads when the fleet stream revokes ac
     expect(await screen.findByText("PR #123 repair")).toBeTruthy();
     expect(screen.getByText("Last confirmed answer")).toBeTruthy();
     fireEvent.click(screen.getByRole("region", {name: "Sources"}).querySelector("summary")!);
-    expect(screen.getByRole("link", {name: "agentsfleet/agentsfleet"}).getAttribute("href")).toBe("https://github.com/agentsfleet/agentsfleet");
+    expect(screen.getByRole("link", {name: "Open agentsfleet/agentsfleet on GitHub"}).getAttribute("href")).toBe("https://github.com/agentsfleet/agentsfleet");
     expect(screen.getByRole("region", {name: "Changes"}).textContent?.includes("1 file changed")).toBeTruthy();
     const requestSignal = network.mock.calls[0]?.[1]?.signal;
     const detailSignal = network.mock.calls[1]?.[1]?.signal;

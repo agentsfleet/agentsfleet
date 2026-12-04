@@ -22,6 +22,7 @@ import { useWorkspaceMenu } from "./workspace-menu-state";
 import { type SwitcherSection, WORKSPACE_LABEL } from "./workspace-groups";
 import { AccountMenuNavigation } from "./AccountMenuNavigation";
 import { WorkspaceSwitcherTrigger } from "./WorkspaceSwitcherTrigger";
+import { accountName } from "@/lib/auth/account-name";
 import { useCurrentUser } from "@/lib/auth/client";
 import { AccountAvatar } from "@/components/account/AccountAvatar";
 import { NAV_ICON_SIZE } from "./sidebar-navigation-data";
@@ -46,7 +47,7 @@ export default function WorkspaceSwitcherMenu({ open, collapsed = false, workspa
     if (open) firstItemRef.current?.focus();
   }, [open]);
   return <>
-    <Nav ref={setPortalContainer} aria-label="Workspaces" className="-mx-sm flex w-[calc(100%+var(--sp-md))] min-w-0 items-center md:-mx-lg md:w-[calc(100%+var(--sp-2xl))]">
+    <Nav ref={setPortalContainer} aria-label="Workspaces" className="flex w-full min-w-0 items-center">
       <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
         <DropdownMenuTrigger asChild>
           <WorkspaceSwitcherTrigger ref={switcherTriggerRef} collapsed={collapsed} activeLabel={menu.activeLabel} busy={menu.pending}
@@ -64,7 +65,8 @@ export default function WorkspaceSwitcherMenu({ open, collapsed = false, workspa
             <DropdownMenuSubTrigger ref={firstItemRef} aria-label={`Switch workspace: ${menu.activeLabel}`} className="mb-md min-h-16 gap-lg px-xl py-lg">
               <AccountIdentity workspace={menu.activeLabel} />
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent portalContainer={portalContainer} aria-label="Switch workspace" className="w-61 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto p-md">
+            <DropdownMenuSubContent portalContainer={portalContainer} aria-label="Switch workspace"
+              className="w-61 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto p-md max-sm:data-[side=left]:translate-x-full max-sm:data-[side=right]:-translate-x-full">
               <WorkspaceChoices menu={menu} />
             </DropdownMenuSubContent>
           </DropdownMenuSub>
@@ -134,9 +136,9 @@ function WorkspaceSection({ section, activeId, onPick }: WorkspaceSectionProps) 
 
 function AccountIdentity({workspace}: {workspace: string}) {
   const user = useCurrentUser();
-  const name = user.displayName || user.emailAddress?.split("@")[0] || "Your account";
+  const name = accountName(user.displayName, user.emailAddress);
   return <>
     <AccountAvatar userId={user.userId} name={name} imageUrl={user.imageUrl} />
-    <span className="min-w-0 flex-1 text-left"><span className="block truncate font-semibold">{name}</span><span className="mt-xs block truncate text-eyebrow font-normal text-text-dim">{workspace}</span></span>
+    <span className="min-w-0 flex-1 text-left"><span className="block truncate font-semibold">{name || "Your account"}</span><span className="mt-xs block truncate text-eyebrow font-normal text-text-dim">{workspace}</span></span>
   </>;
 }

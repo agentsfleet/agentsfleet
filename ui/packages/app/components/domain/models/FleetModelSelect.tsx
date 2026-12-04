@@ -5,7 +5,6 @@ import { ChatComposerModel } from "../shared/chat/ChatComposerFrame";
 import { useFleetModelChoice } from "./FleetModelContext";
 
 const MODEL_LABEL = "Fleet model";
-const MODEL_HINT = "Choose the model this fleet uses";
 const EMPTY = "No models available";
 const LOADING = "Loading models…";
 const SAVING = "Saving model…";
@@ -14,10 +13,10 @@ export function FleetModelSelect({label}: {label: string}) {
   const choice = useFleetModelChoice();
   if (!choice) return <ChatComposerModel>{label}</ChatComposerModel>;
   const models = choice.models.filter(model => model.eligibility.runtime);
-  return <div className="flex min-w-0 max-w-full flex-wrap items-center gap-sm">
+  return <div className="@container/model-choice flex min-w-9 max-w-full grow basis-9 flex-wrap items-center gap-sm pointer-coarse:min-w-11">
     <Select value={choice.selected ?? ""} disabled={choice.changing} onValueChange={choice.select}
       onOpenChange={open => {if (open) choice.open?.();}}>
-      <ChatComposerModel select aria-label={MODEL_LABEL} title={MODEL_HINT}><SelectValue placeholder={choice.label}>{choice.label}</SelectValue></ChatComposerModel>
+      <ChatComposerModel select aria-label={MODEL_LABEL} aria-description={choice.label} title={choice.label}><SelectValue placeholder={choice.label}>{choice.label}</SelectValue></ChatComposerModel>
       <SelectContent align="start" className="max-w-[var(--radix-select-content-available-width)] min-w-[var(--radix-select-trigger-width)] motion-reduce:animate-none">
         {models.map(model => <SelectItem key={model.ref} value={model.ref} className="min-h-9 wrap-anywhere text-label leading-label pointer-coarse:min-h-11">{model.label}</SelectItem>)}
         {!models.length ? <SelectItem value="unavailable" disabled>{choice.loading ? LOADING : EMPTY}</SelectItem> : null}

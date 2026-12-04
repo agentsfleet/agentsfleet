@@ -1,0 +1,31 @@
+/* Only the label moves. Counts, status indicators and actions stay in place. */
+.overflow-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  container-type: inline-size;
+}
+.overflow-label > span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .overflow-label > span { transition: transform 1.7s linear .3s; }
+  :is(a, button, summary):focus-visible .overflow-label { overflow: clip; }
+  :is(a, button, summary):focus-visible .overflow-label > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .overflow-label { overflow: clip; }
+  :is(a, button, summary, label):not(:hover, :focus-visible) .overflow-label > span {
+    mask-image: linear-gradient(to right, black calc(100cqw - clamp(0px, 100% - 100cqw, .75rem)), transparent 100cqw);
+  }
+  :is(a, button, summary):hover .overflow-label > span,
+  label:hover .overflow-label > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}

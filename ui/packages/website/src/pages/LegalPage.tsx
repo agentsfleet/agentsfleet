@@ -18,7 +18,7 @@ export function LegalPage({
   return (
     <article
       data-testid={testId}
-      className="mx-auto grid w-full max-w-prose gap-lg px-xl py-4xl leading-prose text-text-muted sm:px-3xl"
+      className="mx-auto grid w-full max-w-prose gap-lg px-xl py-4xl text-base leading-prose text-text-muted sm:px-3xl [&_ul]:text-base [&_ul]:leading-prose"
     >
       <header className="mb-lg grid gap-md">
         <DisplayXL className="text-fluid-display-lg font-bold">

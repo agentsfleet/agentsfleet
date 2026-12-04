@@ -1,6 +1,42 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
+test("keeps the account trigger in place and its workspace choices inside the viewport", async ({page, chatProbe}, info) => {
+  const mobile = info.project.name === "mobile-chromium";
+  await page.setViewportSize({width: mobile ? 320 : 1024, height: 844});
+  await page.goto(`${chatProbe}?accountSettings=1`);
+  const trigger = page.getByTestId("workspace-switcher");
+  await expect(trigger).toBeVisible();
+  await page.keyboard.press("Tab");
+  await trigger.focus();
+  const initialBounds = await trigger.boundingBox();
+  await page.keyboard.press("Enter");
+  const identity = page.getByRole("menuitem", {name: /^Switch workspace:/});
+  await expect(identity).toBeFocused();
+  await expect(identity).not.toHaveCSS("box-shadow", "none");
+  await expect.poll(() => trigger.boundingBox()).toEqual(initialBounds);
+  await page.keyboard.press("ArrowRight");
+  const choices = page.getByRole("menu", {name: /^Switch workspace(?::|$)/});
+  const workspace = choices.getByRole("menuitem", {name: "Release workspace"});
+  await expect(workspace).toBeFocused();
+  for (const width of mobile ? [320, 390] : [1024, 768, 1440]) {
+    await page.setViewportSize({width, height: 844});
+    await expect.poll(() => choices.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight;
+    })).toBe(true);
+    const create = choices.getByRole("menuitem", {name: "Create workspace"});
+    await expect.poll(() => create.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+    })).toBe(true);
+  }
+  await page.keyboard.press("ArrowLeft");
+  await expect(identity).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 test("Security combines keys and sessions with compact type in both appearances", async ({page, chatProbe}, info) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));

@@ -1,75 +1,82 @@
-import { useId } from "react";
-import { Button, DisplayLG, DisplayXL, List, ListItem, Section, cn } from "@agentsfleet/design-system";
-import { CliQuickstart } from "../components/CliQuickstart";
-import { SECTION_SPACING, SITE_CONTAINER } from "../components/site-classes";
-import { DOCS_URL } from "../config";
-
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "agentsfleet",
-  applicationCategory: "DeveloperApplication",
-  url: "https://www.agentsfleet.net/agents",
-  sameAs: ["https://www.agentsfleet.net/openapi.json"],
-};
-
-const FLEET_COLLECTION = "/v1/workspaces/{workspace_id}/fleets";
-const FLEET_PATH = `${FLEET_COLLECTION}/{fleet_id}`;
-const API_STEPS = [
-  {
-    title: "Create a fleet",
-    path: `POST ${FLEET_COLLECTION}`,
-    description: "Send the fleet’s first message with an operation ID. The response includes the fleet ID.",
-  },
-  {
-    title: "Send a follow-up",
-    path: `POST ${FLEET_PATH}/messages`,
-    description: "Send another message to the same fleet.",
-  },
-  {
-    title: "Read replies",
-    path: `GET ${FLEET_PATH}/turns/stream`,
-    description: "Follow the fleet’s replies as it works.",
-  },
-] as const;
-
 export default function Fleets() {
-  const apiHeading = useId();
   return (
-    <div data-testid="fleets-page">
-      <Section className={cn(SECTION_SPACING, "block")} aria-label="Start a fleet from your terminal">
-        <div className={cn(SITE_CONTAINER, "grid items-start gap-2xl lg:grid-cols-[1fr_1.25fr] lg:gap-5xl")}>
-          <div className="grid gap-xl">
-            <DisplayXL className="text-fluid-display-lg leading-display-lg font-title text-balance">Start a fleet from your terminal</DisplayXL>
-            <p className="max-w-prose text-conversation leading-conversation text-text-muted">
-              Sign in with the command-line tool and choose a workspace. Send a first message to create a fleet, then keep talking with <code className="font-mono">fleet steer</code>.
-            </p>
-            <Button asChild wrap variant="outline" className="min-h-11 w-fit"><a href={DOCS_URL}>Read the docs</a></Button>
-          </div>
-          <CliQuickstart />
-        </div>
-      </Section>
-      <Section variant="divided" className={cn(SECTION_SPACING, "bg-card")} aria-labelledby={apiHeading}>
-        <div className={cn(SITE_CONTAINER, "grid gap-2xl lg:grid-cols-[1fr_1.25fr] lg:gap-5xl")}>
-          <div className="grid content-start gap-lg">
-            <DisplayLG id={apiHeading} className="font-title">Work with the API</DisplayLG>
-            <p className="max-w-prose text-conversation leading-conversation text-text-muted">Use an API key with access to your workspace. The OpenAPI file lists the fields and permissions for each request.</p>
-            <Button asChild wrap variant="outline" className="min-h-11 w-fit">
-              <a href="/openapi.json" data-testid="fleets-openapi-link">OpenAPI JSON</a>
-            </Button>
-          </div>
-          <List variant="ordered" className="list-none space-y-0 divide-y divide-border border-y border-border pl-0">
-            {API_STEPS.map(({ title, path, description }) => (
-              <ListItem key={title} className="grid gap-md py-xl">
-                <h3 className="text-heading font-title">{title}</h3>
-                <code className="font-mono text-mono text-pulse">{path}</code>
-                <p className="text-conversation leading-conversation text-text-muted">{description}</p>
-              </ListItem>
-            ))}
-          </List>
-        </div>
-      </Section>
-      <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-    </div>
+    <>
+      <header className="guide-intro">
+        <h1>Connect another AI agent to your fleet</h1>
+        <p className="lead">
+          An agent with workspace API access can send your fleet a job and read the reply in the same conversation.
+        </p>
+      </header>
+      <div className="guide-body">
+        <section id="handoff" aria-labelledby="handoff-title">
+          <h2 id="handoff-title">When to use a fleet</h2>
+          <p>
+            Choose a fleet that already has the instructions, tools, or history the job needs. The other agent can
+            read the reply when it is ready.
+          </p>
+          <p>
+            Your fleet reuses its approved access. If another fleet starts work that needs more access, a
+            person reviews the request in the fleet conversation. <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
+          </p>
+        </section>
+        <section id="authorization" aria-labelledby="authorization-title">
+          <h2 id="authorization-title">Connect to your workspace</h2>
+          <p>
+            Use your workspace ID and an API key authorized for that workspace. Set the <code>Authorization</code>{" "}
+            header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
+            Sending a message needs <code>fleet:write</code>. Reading the reply needs <code>fleet:read</code>.
+          </p>
+        </section>
+        <ConversationGuide />
+        <section id="saved-memory" aria-labelledby="saved-memory-title">
+          <h2 id="saved-memory-title">Read saved notes</h2>
+          <p>
+            With read access, list saved notes or search their keys and contents using <code>query</code>. To save
+            an instruction, send your fleet a message.
+          </p>
+          <ul className="operations">
+            <li>
+              <strong>Read or search saved memory</strong>{" "}
+              <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories"}</code>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function ConversationGuide() {
+  return (
+    <section id="conversation" aria-labelledby="conversation-title">
+      <h2 id="conversation-title">Send a job and read the reply</h2>
+      <p>
+        Send a message using the fleet ID and save the <code>turn_id</code> the API returns.
+        Messages are listed newest first. Match that ID and read <code>response_text</code> for the reply.
+        If the reply is <code>null</code>, check the turn’s <code>status</code> and <code>failure_label</code>.
+      </p>
+      <ul className="operations">
+        <li>
+          <strong>Send work to an existing fleet</strong>{" "}
+          <code>{"POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
+        </li>
+        <li>
+          <strong>Read messages and replies</strong>{" "}
+          <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages"}</code>
+        </li>
+        <li>
+          <strong>Check one turn</strong>{" "}
+          <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}"}</code>
+        </li>
+        <li>
+          <strong>Create a new fleet</strong> <code>{"POST /v1/workspaces/{workspace_id}/fleets"}</code>
+        </li>
+      </ul>
+      <p>
+        When you retry a request, reuse the same <code>operation_id</code> and request body. For a message, keep the same sender.
+        To create a fleet with its own instructions and history, use a new UUIDv7 as its <code>operation_id</code>.{" "}
+        <a href="/openapi.json">OpenAPI specification</a>
+      </p>
+    </section>
   );
 }

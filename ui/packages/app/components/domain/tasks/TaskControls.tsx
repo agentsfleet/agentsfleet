@@ -16,8 +16,8 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   const terminal = ["done", "cancelled", "exhausted"].includes(detail.context.state);
   if (terminal) return null;
   const actions: Action[] = detail.context.state === "paused" || detail.context.state === "blocked"
-    ? [{state: "ready", label: "Resume"}, {state: "cancelled", label: "Cancel work"}]
-    : [{state: "paused", label: "Pause"}, {state: "cancelled", label: "Cancel work"}];
+    ? [{state: "ready", label: "Resume"}, {state: "cancelled", label: "Cancel"}]
+    : [{state: "paused", label: "Pause"}, {state: "cancelled", label: "Cancel"}];
   const change = async (action: Action): Promise<void> => {
     if (active.current || !enabled || !detail.etag || status.kind === "failed") return;
     const pending = new AbortController();

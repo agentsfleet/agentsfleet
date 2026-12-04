@@ -89,16 +89,18 @@ test("repository Sources keeps each label on one line and opens with the keyboar
     page.goto(`${chatProbe}?visual=1&state=completed`),
     reference.goto(new URL("../../../../../docs/ux.html#conversation", import.meta.url).href),
   ]);
-  await reference.getByRole("button", {name: "Approve", exact: true}).click();
+  const request = reference.getByRole("region", {name: "Needs your approval"});
+  await request.locator("summary").click();
+  await request.getByRole("button", {name: "Approve", exact: true}).click();
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const design = reference.locator(".summary-section").filter({has: reference.getByText("Sources", {exact: true})});
   const row = sources.locator("summary");
   const designRow = design.locator("summary");
   const repository = "agentsfleet/platform-images";
   await expectRepositoryColumns(sources, reference.getByRole("complementary", {name: "Fleet summary"}), row, designRow);
-  for (const disclosure of [row, designRow]) {
-    await expect(disclosure.locator("strong")).toHaveText(repository);
-    await expect(disclosure.locator("small")).toHaveText("Policy: Write access");
+  for (const region of [sources, design]) {
+    await expect(region.locator("summary .overflow-label")).toHaveText(repository);
+    await expect(region.getByText("Set up for write access.", {exact: true})).toBeHidden();
   }
 
   for (const theme of ["dark", "light"]) {
@@ -108,7 +110,8 @@ test("repository Sources keeps each label on one line and opens with the keyboar
     }, theme);
     const expected = await sourceDisclosureGeometry(designRow);
     expect(expected.gaps).toEqual([8, 8]);
-    expect(expected.text).toEqual({lineHeights: [20, 16], offset: [0, 0], policyFits: true});
+    expect(expected.textHeight).toBe(20);
+    expect(expected.whiteSpace).toBe("nowrap");
     await expect.poll(() => sourceDisclosureGeometry(row)).toEqual(expected);
     if (!isMobile) expect((await row.boundingBox())?.height).toBe((await designRow.boundingBox())?.height);
     await sources.screenshot({path: info.outputPath(`app-sources-${theme}.png`), scale: "css", animations: "disabled"});
@@ -121,54 +124,49 @@ test("repository Sources keeps each label on one line and opens with the keyboar
     await sources.screenshot({path: info.outputPath("app-sources-narrow.png"), scale: "css", animations: "disabled"});
   }
 
-  const link = sources.getByRole("link", {name: repository, exact: true});
-  await expect(link).toBeHidden();
-  await row.locator("strong").click();
-  await expect(row).toBeFocused();
-  await expect(link).toBeVisible();
-  await expect(link).toHaveAttribute("href", `https://github.com/${repository}`);
-  await page.keyboard.press("Space");
-  await expect(link).toBeHidden();
+  for (const region of [sources, design]) await expectSourceKeyboardDisclosure(region, repository);
   await reference.close();
 });
 
+async function expectSourceKeyboardDisclosure(region: Locator, repository: string) {
+  const disclosure = region.locator("summary");
+  const link = region.getByRole("link", {name: `Open ${repository} on GitHub`, exact: true});
+  await expect(link).toBeHidden();
+  await disclosure.focus();
+  await region.page().keyboard.press("Enter");
+  await expect(disclosure).toBeFocused();
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute("href", `https://github.com/${repository}`);
+  await expect(region.getByText("Set up for write access.", {exact: true})).toBeVisible();
+  await region.page().keyboard.press("Space");
+  await expect(link).toBeHidden();
+}
+
 async function expectCompactSourceLabel(row: Locator) {
-  const compact = await sourceDisclosureGeometry(row);
-  expect(compact.text).toEqual({lineHeights: [20, 16], offset: [0, 0], policyFits: true});
-  await expect(row.locator("strong")).toHaveCSS("overflow-x", "clip");
-  const title = row.locator("strong");
-  expect(await title.evaluate(el => (el.firstElementChild?.getBoundingClientRect().width ?? 0) > el.clientWidth)).toBe(true);
+  const viewport = row.locator(".overflow-label");
+  const title = viewport.locator("> span");
+  await expect(viewport).toHaveCSS("overflow-x", "clip");
+  await expect(title).toHaveCSS("white-space", "nowrap");
+  expect(await title.evaluate(el => el.getBoundingClientRect().width > el.parentElement!.clientWidth)).toBe(true);
   await row.hover();
-  await expect.poll(() => row.locator("strong > span").evaluate(el => {
-    if (!el.parentElement) throw new Error("Expected the source label viewport");
-    return el.getBoundingClientRect().right - el.parentElement.getBoundingClientRect().right;
-  })).toBeCloseTo(0, 0);
-  await expect(row.locator("strong > span")).toHaveCSS("white-space", "nowrap");
+  await expect.poll(() => title.evaluate(el =>
+    Math.round(el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right)
+  )).toBe(0);
 }
 
 function sourceDisclosureGeometry(row: Locator) {
   return row.evaluate(node => {
-    const [icon, copy, caret] = Array.from(node.children, child => child.getBoundingClientRect());
-    const title = node.querySelector("strong");
-    const policy = node.querySelector("small");
-    if (!icon || !copy || !caret || !title || !policy) throw new Error("The Sources disclosure is missing its icon, labels, or caret");
-    const titleBox = title.getBoundingClientRect();
-    const policyBox = policy.getBoundingClientRect();
-    const rowStyle = getComputedStyle(node);
+    const [icon, label, caret] = node.children;
+    const title = label?.firstElementChild;
+    if (!icon || !label || !caret || !title) throw new Error("Missing repository icon, name or disclosure indicator");
+    const start = icon.getBoundingClientRect(), text = label.getBoundingClientRect(), end = caret.getBoundingClientRect();
+    const style = getComputedStyle(label);
     return {
-      gaps: [copy.left - icon.right, caret.left - copy.right],
-      icons: [icon.width, caret.width],
-      padding: [rowStyle.paddingTop, rowStyle.paddingBottom],
-      radius: rowStyle.borderTopLeftRadius,
-      text: {
-        lineHeights: [titleBox.height, policyBox.height],
-        offset: [policyBox.left - titleBox.left, policyBox.top - titleBox.bottom],
-        policyFits: policy.scrollWidth <= policy.clientWidth,
-      },
-      typography: [title, policy].map(element => {
-        const style = getComputedStyle(element);
-        return [style.fontSize, style.lineHeight, style.fontWeight, style.color];
-      }),
+      gaps: [text.left - start.right, end.left - text.right],
+      icons: [start.width, end.width],
+      textHeight: text.height,
+      whiteSpace: getComputedStyle(title).whiteSpace,
+      typography: [style.fontSize, style.lineHeight, style.fontWeight, style.color],
     };
   });
 }
@@ -194,7 +192,7 @@ async function expectRepositoryColumns(sources: Locator, prototype: Locator, row
 function rowPositions(panel: Locator, selectors: string) {
   return panel.evaluate((node, query) => {
     const top = node.getBoundingClientRect().top;
-    return Array.from(node.querySelectorAll(query), child => {
+    return Array.from(node.querySelectorAll(query)).filter(child => child.getClientRects().length > 0).map(child => {
       const box = child.getBoundingClientRect();
       return [Math.round(box.y - top), Math.round(box.height)];
     });
@@ -206,11 +204,12 @@ test("long repository names reveal their ending without moving icons or counts",
   await page.emulateMedia({reducedMotion: "no-preference"});
   await page.goto(chatProbe + "?visual=1&state=activity&repositoryLabel=" + encodeURIComponent(repository));
   const row = page.getByRole("button", {name: new RegExp(repository)});
-  const viewport = row.locator(".repo-name");
+  const viewport = row.locator(".overflow-label");
   const label = viewport.locator("span");
   const bounds = () => row.evaluate(node => ({
     icon: node.querySelector("svg")!.getBoundingClientRect().x,
-    count: node.querySelector('[aria-label*="addition"]')?.getBoundingClientRect().x ?? node.lastElementChild!.getBoundingClientRect().x,
+    counts: node.querySelector(".tabular-nums")!.getBoundingClientRect().x,
+    caret: node.lastElementChild!.getBoundingClientRect().x,
   }));
   const pinned = await bounds();
   if (!isMobile) {
@@ -228,9 +227,18 @@ test("long repository names reveal their ending without moving icons or counts",
     expect(await bounds()).toEqual(pinned);
   }
   await page.emulateMedia({reducedMotion:"reduce"});
-  await expect(label).toHaveCSS("white-space","normal");
-  await expect(label).toHaveCSS("transform","none");
-  expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  await row.click();
+  await expect(label).toHaveCSS("white-space", "nowrap");
+  await expect(label).toHaveCSS("transform", "none");
+  await expect(viewport).toHaveCSS("overflow-x", "auto");
+  const end = await viewport.evaluate(el => el.scrollWidth - el.clientWidth);
+  expect(end).toBeGreaterThan(0);
+  await row.focus();
+  const step = await viewport.evaluate(el => el.clientWidth);
+  for (let offset = 0; offset < end; offset += step) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBe(end);
+  expect(await bounds()).toEqual(pinned);
+  await page.keyboard.press("ArrowLeft");
+  expect(await viewport.evaluate(el => el.scrollLeft)).toBeLessThan(end);
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
 });

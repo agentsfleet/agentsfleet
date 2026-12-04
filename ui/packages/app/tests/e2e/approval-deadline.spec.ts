@@ -8,22 +8,42 @@ import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 const APPROVALS_PATH = `/backend/v1/workspaces/${WORKSPACE}/approvals`;
 const HOUR_MS = 3_600_000;
 
-test("an_expired_gate_card_still_offers_direct_approval", async ({page, chatProbe}) => {
+test("a deadline-passed gate remains actionable and recovers its recorded decision", async ({page, chatProbe, isMobile}) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.setViewportSize({width: 1480, height: 1000});
+  await page.setViewportSize({width: isMobile ? 390 : 1480, height: 1000});
   const raised = Date.now() - 3 * HOUR_MS;
   const gate = {gate_id: "late-release-approval", fleet_id: FLEET_ID, fleet_name: "Release watch", workspace_id: WORKSPACE,
     action_id: "publish-runner-image", tool_name: "registry", action_name: "publish", gate_type: "destructive_action",
     proposed_action: "Publish runner image", evidence: {}, blast_radius: "Production registry · Release tag", status: "timed_out",
     detail: "", created_at: new Date(raised).toISOString(), expires_at: new Date(raised + HOUR_MS).toISOString(),
     resolved_at: null, resolved_by: "", resolved_by_name: ""};
-  await page.route(url => url.pathname === APPROVALS_PATH, route => route.fulfill({json: {items: [gate], next_cursor: null}}));
+  let listReads = 0;
+  await page.route(url => url.pathname === APPROVALS_PATH, route => {
+    listReads++;
+    return route.fulfill({json: {items: [gate], next_cursor: null}});
+  });
+  await page.route(url => url.pathname === `${APPROVALS_PATH}/${gate.gate_id}`, route => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({json: {...gate, status: "denied", resolved_at: new Date().toISOString(), resolved_by: "reviewer", resolved_by_name: "Release reviewer"}});
+  });
   await page.goto(`${chatProbe}?visual=1&state=completed&approvalRoute=1`);
   const card = page.locator(`[data-approval-gate="${gate.gate_id}"]`);
   await expect(card.getByText(gate.proposed_action, {exact: true})).toBeVisible();
+  await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
+  await expect(card.locator("summary")).toContainText("Deadline passed");
+  await card.locator("summary").press("Enter");
   await expect(card.getByText("Deadline passed", {exact: true})).toBeVisible();
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeEnabled();
-  await expect(card.getByRole("button")).toHaveCount(1);
+  await expect(card.getByRole("button", {name: "Deny", exact: true})).toHaveCount(0);
+  await expect(card.getByText(gate.blast_radius)).toBeVisible();
+  const initialReads = listReads;
+  await card.getByRole("button", {name: "Approve", exact: true}).click();
+  await expect(card.locator("summary")).toContainText("Unconfirmed");
+  await card.getByRole("button", {name: "Check status"}).click();
+  await expect(card.getByText("Request denied.")).toBeVisible();
+  await expect(card.getByText("Release reviewer")).toBeVisible();
+  await expect(card.getByRole("button", {name: "Check remaining requests"})).toBeVisible();
+  expect(listReads).toBe(initialReads);
   expect(errors).toEqual([]);
 });

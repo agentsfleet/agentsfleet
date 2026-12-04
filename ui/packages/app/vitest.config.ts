@@ -49,8 +49,7 @@ export default defineConfig({
       // flickered run-to-run at this suite's exact-97% margin (vitest#7660,
       // "v8 does not properly report react coverage, istanbul does"; #9725).
       // Istanbul increments a per-branch counter at execution, so the count is
-      // deterministic. Other packages keep v8 (website has slack; design-system
-      // can switch the same way if it ever flakes).
+      // deterministic.
       provider: 'istanbul',
       reporter: ['text', 'lcov'],
       include: [

@@ -23,6 +23,7 @@
  */
 
 @custom-variant light (&:is([data-theme="light"] *));
+@custom-variant narrow-phone (@media (width < 22.5rem));
 
 @theme {
   --breakpoint-summary: 42.5625rem;

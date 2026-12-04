@@ -128,7 +128,7 @@ export function MembersView(props: Props) {
   const ownerName = team.members.find(member => member.user_id === props.viewerUserId && member.role === "owner")?.display_name;
   return (
     <PageLayout className="gap-2xl">
-      <PageHeader className="max-summary:gap-xl summary:items-center" description={MEMBERS_DESCRIPTION} actions={<InviteDialogDynamic ownerName={ownerName} onSettled={team.refresh} />}>
+      <PageHeader className="max-summary:gap-xl summary-medium:items-center" description={MEMBERS_DESCRIPTION} actions={<InviteDialogDynamic ownerName={ownerName} onSettled={team.refresh} />}>
         <PageTitle>{MEMBERS_TITLE}</PageTitle>
       </PageHeader>
       {/* Reachable by script only, for the focus a removal hands back. A screen

@@ -3,12 +3,12 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { ShellControls, SidebarExpandControl } from "@/components/layout/ShellControls";
-import { shellSidebarState, useShellSidebarCollapsed } from "@/components/layout/shell-sidebar-state";
+import { shellSidebarState, useShellSidebar } from "@/components/layout/shell-sidebar-state";
 
 afterEach(() => { cleanup(); shellSidebarState.reset(); });
 
 function NavigationControls() {
-  const collapsed = useShellSidebarCollapsed();
+  const {collapsed} = useShellSidebar();
   return <TooltipProvider>
     <ShellControls workspaceId="workspace" collapsed={collapsed} />
     <SidebarExpandControl collapsed={collapsed} />

@@ -7,6 +7,7 @@ import type { InviteSummary } from "@/lib/api/invites";
 import { EMAIL_STATUS } from "@/lib/api/invites-types";
 import type { MemberSummary } from "@/lib/api/tenant-members";
 import { ACCOUNT_ROLE } from "@/lib/api/workspaces-types";
+import { nameInitials } from "@/lib/auth/account-name";
 import { memberName } from "./TeamConfirm";
 
 type Props = {
@@ -54,7 +55,7 @@ function MemberRow({member, pending, onRemove, viewerUserId}: Pick<Props, "pendi
   const owner = member.role === ACCOUNT_ROLE.owner;
   const self = member.user_id === viewerUserId;
   const name = memberName(member);
-  const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+  const initials = nameInitials(name);
   return <li aria-label={name} className={ROSTER_ROW}>
     <span className={`${ROSTER_AVATAR} ${self ? "bg-muted" : "bg-pulse/15 text-success"}`} aria-hidden="true">{initials}</span>
     <div className={ROSTER_IDENTITY}><p className="break-words text-label font-semibold"><span>{name}</span>{self ? <span className="ml-md text-eyebrow font-normal leading-eyebrow text-text-dim">You</span> : null}</p>

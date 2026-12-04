@@ -33,6 +33,10 @@ describe("lazy workspace menu entry focus", () => {
     }));
     render(<WorkspaceSwitcherMenu open workspaces={workspaces} onOpenChange={vi.fn()} />);
     const identity = await screen.findByRole("menuitem", {name: /^Switch workspace:/});
+    const avatar = identity.querySelector("[data-account-avatar]");
+    expect(avatar?.textContent).toBe("");
+    expect(avatar?.querySelector("svg")).toBeTruthy();
+    expect(identity.textContent).toContain("Your account");
     await waitFor(() => expect(document.activeElement).toBe(identity));
     await userEvent.setup().keyboard("{ArrowRight}");
     const first = await screen.findByRole("menuitem", { name: "Workspace 0" });
