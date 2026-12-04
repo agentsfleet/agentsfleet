@@ -1,0 +1,259 @@
+<!--
+SPEC AUTHORING RULES (the one comment that survives):
+- The spec standard (spec.md) holds every rule. Each tpl: comment names the
+  rules that govern its section; delete it once the section is filled.
+- Body order is the implementing agent's read order.
+- No time or effort estimates, owners or implementation dates (SPEC-ESTIMATE).
+-->
+
+# M262_001: A task the goal check stops says why
+
+**Prototype:** v2.0.0
+
+**Milestone:** M262
+
+**Workstream:** 001
+
+**Date:** Dec 04, 2026
+
+**Status:** PENDING
+
+**Priority:** P1, a task bound to a failing pull request ran five times on dev, and every run ended blocked with the same generic reply and no commit
+
+**Categories:** API, DOCS, OBS
+
+**Batch:** B1, stands alone
+
+**Depends on:** M258_002 (done), whose Dimension 5.7 live run found this; M261_001 (done), which lets any repository bind an existing-pull-request task
+
+**Provenance:** LLM-drafted (claude-opus-5-5, Dec 04, 2026), from the M258_002 Dimension 5.7 live run on dev, Dec 03, 2026; revised after an Elephant-Goldfish Model (EGM) review
+
+**Canonical architecture:** `docs/architecture/durable_tasks.md` §How a task runs (the next-action table), §Goal evaluation and §Publishing to a pull request
+
+---
+
+## Overview
+
+**Goal (testable):** A task whose goal check answers `BLOCKED`, or a `CONTINUE` or `WAIT` that misses its threshold at the end of a run, ends `blocked` with a reply naming that cause.
+
+**Problem:** On Dec 03, 2026 a task bound to pull request (PR) `agentsfleet/linkwarden#11` ran five times across two runners. Its saves and the restore on the other runner worked: runner A restored runner B's save, 909 objects, in 46.6 s, with run 1's untracked files in place. Every run ended `blocked`, and the person read the same text each time: "Work is blocked because its completion or recovery evidence could not be verified." The runner journals show three causes.
+
+1. **Judged stops look like internal errors.** The goal check runs after every action group, not only at the end of a run (`afr_agent/src/loop/durable_task.rs`, `after_group`). One check answered `BLOCKED` at confidence 0.95. Four answered `CONTINUE` below the profile's `continue_action` threshold (probability 0.80, confidence 0.70). `afr_agent/src/decision/goal.rs` turns both into `unavailable()` (`UZ-INTERNAL-003`), so the runner sends no goal report and the daemon settles `completion_unverified`.
+2. **One unsure check ends the run.** Run 2 passed three checks (confidence 0.87, 0.91, 0.87), then stopped when its fourth fell to probability 0.78. That run's slice was already authorised.
+3. **No run published.** No run called `propose_change`, the tool through which the daemon commits to the bound PR. Run 1's model tried `git push` and was refused. `propose_change` has no tool-guidance line, and nothing logs whether a run was offered it.
+
+Today the runner sends `Blocked` only when a save fails (`afr_supervisor/src/run_loop/recovery.rs`, `capture_unavailable`). That path clears `decision_call_id` and writes its own reply.
+
+**Solution summary:** The runner reports a judged stop as `Blocked` and keeps the goal call's `decision_call_id`. The daemon checks that stop against the recorded answer and names the cause in the settle reason. The reply text comes from the runner, as the save-failure path's does. Cause 2 is a design choice for the owner (§3). `propose_change` gains a guidance line, and the runner logs whether a run was offered it (§4).
+
+**Design flow:**
+
+```
+action group ends ─► goal check ─► recorded answer
+  every statement holds ............................ Complete ─► done                     (unchanged)
+  CONTINUE/WAIT clears its threshold ............... Continue / Waiting                   (unchanged)
+  BLOCKED, or DONE with a statement unmet .......... Blocked + call id  ─► cause "goal_blocked"
+  finite CONTINUE/WAIT that misses its threshold ... Blocked + call id  ─► cause "goal_uncertain"
+                                                     (§3: mid-run, may keep working instead)
+  unknown choice, missing or non-finite number ..... unavailable() ─► completion_unverified (unchanged)
+
+daemon, report preparation (decision/authorize.rs):
+  Blocked + call id ─► load the recorded call ─► classify with the same rule
+     ├─ matches ─► settle blocked, reason = cause, reply = the runner's text
+     └─ record shows held statements or a passing action ─► refused ─► completion_unverified
+  Blocked, no call id (save failure) ─► prerequisite_unavailable                          (unchanged)
+```
+
+## PR Intent & comprehension handshake
+
+- **PR title (eventual):** fix(tasks): say why the goal check stopped a task
+- **Intent (one sentence):** A person whose task stops reads why, and what to do next, instead of an internal error.
+- **Authoring handshake:** The request: turn the 5.7 failure into a spec a fresh session can build, with no patch on `main` during the drill. ASSUMPTIONS I'M MAKING: 1. The thresholds stay as the decision profile sets them. 2. A judged stop at the end of a run still ends the task `blocked` and never starts another attempt. 3. The cause is derived from the recorded call, so the wire gains no field. 4. `propose_change` stays the only publishing path. 5. The shape and §3 still wait on the owner (Discovery).
+- **Implementer handshake:** recorded in the PR Session Notes at PLAN, before any edit (SPEC-HANDSHAKE).
+
+## Implementing agent — read these first
+
+1. `rustd/crates/runner/afr_agent/src/decision/goal.rs` — where answers become `unavailable()` today.
+2. `rustd/crates/runner/afr_agent/src/loop/durable_task.rs` — `after_group` and `assess_durable_task`: when the check runs, and the reply each disposition gets.
+3. `rustd/crates/daemon/afd_fleet/src/durable_task/decision/authorize.rs` and `rustd/crates/daemon/afd_fleet/src/durable_task/report/{prepare,settle}.rs` — the daemon's check at preparation, and the settle that commits it.
+4. `rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs` — `capture_unavailable`, the existing `Blocked` writer whose reply mechanism §1 mirrors.
+5. `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/goal_results.rs` — the runner's goal tests, several of which §1 changes.
+
+## Files Changed (blast radius)
+
+| File | Action | Why |
+|------|--------|-----|
+| `docs/v2/pending/M262_001_P1_API_DOCS_OBS_STOPPED_TASK_SAYS_WHY.md` | EDIT, then move through `active/` to `done/` | this spec |
+| `rustd/crates/runner/afr_agent/src/decision/goal.rs` | EDIT | judged stops become `Blocked` with the call id; the next-action mapping moves into its own function, since `assess` is already 87 lines |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task.rs` | EDIT | the reply for each cause; §3's mid-run rule |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/goal_results.rs` | EDIT | `untrusted_goal_results_authorize_no_report`'s low-confidence `WAIT` and `DONE` cases become `Blocked`, and its `ESCALATE` case stays unavailable; Dimensions 1.1 to 1.4 |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/replies.rs` | EDIT | Dimension 1.5 |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/publication.rs` | EDIT | Dimensions 4.1 and 4.2 |
+| `rustd/crates/runner/afr_agent/src/loop/publication/mod.rs` | EDIT | `propose_change`'s guidance line, through `Describe::guidance` |
+| `rustd/crates/runner/afr_agent/src/loop/construction.rs` | EDIT | logs `task_publication_offered` |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/decision/authorize.rs` | EDIT | classifies a `Blocked` with a call id; `goal` is exactly 50 lines today, so the classification is its own function |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/report/prepare.rs`, `rustd/crates/daemon/afd_fleet/src/durable_task/report/settle.rs` | EDIT | the cause travels to settle for the `dt_transition` reason; `settle.rs` is 319 lines, so the mapping goes in `prepare.rs` |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/mod.rs`, `rustd/crates/protocol/af_observability/src/metrics/label/durable_task.rs` | EDIT | a judged block counts as its own outcome, not `Unavailable` |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/**` | CREATE, EDIT | Dimensions 2.1 to 2.4 |
+| `rustd/crates/e2e/af_e2e/tests/**` | CREATE | Dimension 2.5 |
+| `docs/architecture/durable_tasks.md` | EDIT | the next-action table, §Goal evaluation's "refused as ambiguous" lines, the blocked-handoff line, and the replies |
+| changelog entry in the `~/Projects/docs` repository | EDIT | a stopped task's reply changes; committed on that repository's own branch after merge |
+
+## Applicable Rules
+
+- **`languages/rust.md`** — ERR-RS, RS-MAPERR: `unavailable()` stays the error for a call that is unknown, superseded, refused or invalid, and for an unknown choice or a missing or non-finite number.
+- **`domains/logging.md`** — LOG-EVENT, LOG-FIELDS: the new event carries ids, a boolean and fixed reason words.
+- **`tests.md`** — TNM, TEST-NEG, TEST-INJECT, TEST-LANE.
+- **`spec.md`** — SPEC-FRAME for the architecture page edit.
+
+## Applicable Gates
+
+| Gate | Fires? | Satisfaction strategy |
+|------|--------|-----------------------|
+| `make lint-all` | yes | Rust edits in five crates |
+| `make test-unit`, `make test-integration` | yes | new runner, daemon and end-to-end tests |
+| OpenAPI drift | no | `DurableTaskReport` is not in `public/openapi.json` |
+| File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | `goal.rs` `assess` (87 lines) and `authorize::goal` (50) each get their new branch as a function of its own; `settle.rs` (319) stays under the cap by keeping the mapping in `prepare.rs` |
+
+## Prior-Art / Reference Implementations
+
+- **Reference:** `authorize.rs`'s existing check that a `Continue` or `Waiting` report clears its recorded call's threshold, and `recovery.rs`'s `capture_unavailable`, which sets the reply on the runner side. Mirror both. Divergence: none.
+
+## Sections (implementation slices)
+
+### §1 — The runner reports a judged stop as Blocked
+
+When a statement falls short, one rule maps the answer, and runner and daemon share it, so a valid report is never refused as forged:
+
+- `BLOCKED`, or `DONE` with a statement unmet, at any confidence → `Blocked`, cause `goal_blocked`. The policy has no `BLOCKED` threshold (`af_wire/src/decision/config.rs`), so the reply words it as the check's pick, not a verdict.
+- A `CONTINUE` or `WAIT` whose confidence and probability are finite, missing either part of its threshold → `Blocked`, cause `goal_uncertain`.
+- An unknown choice (such as `ESCALATE`), a missing confidence or probability, or a non-finite number → `unavailable()`, unchanged.
+
+The report keeps `decision_call_id`. The reply is the model's own final answer when it gave one, followed by the cause sentence:
+
+- `goal_blocked`: "The goal check picked BLOCKED for this task. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser."
+- `goal_uncertain`: "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`."
+
+- **Dimension 1.1** — `BLOCKED` reports a judged block → Test `a_blocked_answer_reports_blocked_with_its_call` (unit, `goal_results.rs`): statements unmet, `BLOCKED` at confidence 0.95 → `Blocked`, `decision_call_id` set, and no `task_goal_unavailable` event (`Capture`). False pass rejected: a `Blocked` with no call id.
+- **Dimension 1.2** — an unsure `CONTINUE` reports an unsure block → Test `a_continue_missing_its_probability_reports_blocked_unsure` (unit): the fixture's `continue_action` overridden to probability 0.80 and confidence 0.70, and the answer `CONTINUE` at probability 0.78, confidence 0.71 → `Blocked`. False pass rejected: a confidence-only check, which passes at 0.71.
+- **Dimension 1.3** — a clear `CONTINUE` is unchanged → Test `a_continue_clearing_its_threshold_still_continues` (unit): probability 0.93, confidence 0.91 → `Continue`. False pass rejected: every unmet answer turned into `Blocked`.
+- **Dimension 1.4** — an unknown choice and a refused call stay internal failures → Test `an_unknown_choice_or_refused_call_is_still_unavailable` (unit): `ESCALATE`, and a recorded `Refused` → `UZ-INTERNAL-003`, no report. False pass rejected: `ESCALATE` read as `BLOCKED`.
+- **Dimension 1.5** — the reply names the cause → Test `a_judged_block_replies_with_its_cause` (unit, `replies.rs`): an empty answer gives the cause sentence alone; a non-empty answer is kept with the sentence after it. False pass rejected: today's "The task is blocked; its current progress will be saved."
+
+### §2 — The daemon checks the cause against the record
+
+At report preparation, `authorize::goal` handles a `Blocked` that carries a `decision_call_id`. It loads the recorded call, as it already does for `Continue`, and classifies its answer with §1's rule. A match is accepted, and the cause travels in `PreparedReport` to settle, which logs it as the `dt_transition` reason. The report is refused, and the task settles `completion_unverified` as today, when the record shows held statements, a `CONTINUE` or `WAIT` clearing its threshold, or an answer §1 leaves unavailable. A `Blocked` with no call id keeps today's `prerequisite_unavailable`, so a failed save is unchanged. A judged block is counted as its own outcome, `Blocked`, not `Unavailable`. Today a `Blocked` is accepted unchecked (`authorize.rs`), and it only ever stops work.
+
+- **Dimension 2.1** — a judged block settles with its reason → Test `a_goal_blocked_report_settles_blocked` (integration, live Postgres): a recorded `BLOCKED`, then a `Blocked` report naming it → task `blocked`, `dt_transition` reason `goal_blocked`, the runner's reply kept, no continuation written; the same report after `capture_unavailable` settles `prerequisite_unavailable`. False pass rejected: reason `prerequisite_unavailable` for the first case.
+- **Dimension 2.2** — an unsure block settles with its reason → Test `a_goal_uncertain_report_settles_blocked` (integration): a recorded `CONTINUE` at probability 0.78 → reason `goal_uncertain`. False pass rejected: the same reason for every block.
+- **Dimension 2.3** — a block the record contradicts is refused → Test `a_block_the_recorded_call_contradicts_is_refused` (integration): a recorded `CONTINUE` at probability 0.93, then a `Blocked` naming it → refused, `completion_unverified`. False pass rejected: any `Blocked` accepted unchecked.
+- **Dimension 2.4** — another run's call is refused → Test `a_block_naming_another_runs_call_is_refused` (integration): the `decision_call_id` of a different task's run → refused. False pass rejected: a lookup by id alone.
+- **Dimension 2.5** — the real path → Test `a_task_whose_goal_check_picks_blocked_ends_blocked_with_its_cause` (e2e, `af_e2e`, scripted model and decision): a fleet starts a task, the scripted goal answer is `BLOCKED`, and the task reads `blocked` with the `goal_blocked` sentence in the fleet's thread. False pass rejected: the `completion_unverified` text.
+
+### §3 — An unsure check partway through a run (owner decision)
+
+The goal check runs after every action group (`durable_task.rs`, `after_group`). Today a `CONTINUE` that misses its threshold partway through ends a run whose slice was already authorised. **Proposed default, awaiting the owner:** a mid-run `CONTINUE` that misses its threshold lets the run keep working inside its authorised slice. Only the check at the end of the run gates the daemon's queuing of another attempt (`authorize.rs`), and §1's rule applies there. A mid-run `BLOCKED` still ends the run. If the owner declines, §3 is cut, and Dimension 3.1 instead proves that a mid-run miss ends the run with `goal_uncertain`.
+
+- **Dimension 3.1** — an unsure mid-run check keeps working → Test `an_unsure_check_mid_run_keeps_the_run_working` (unit): action group 1's check answers `CONTINUE` at probability 0.78 with time left → the loop starts group 2, and no report is sent until the run ends. False pass rejected: a run that keeps working after a mid-run `BLOCKED`.
+
+### §4 — A run that may publish is told how, and says so
+
+`Propose` gains a guidance line through `Describe::guidance`. The run's `## Tool guidance` lists it only when the tool is offered: "Changes reach the bound pull request only through `propose_change` with a validation command; `git push` is refused." At construction, when the run has a task, the root logs `task_publication_offered` with `durable_task_id`, `offered`, `target_kind` (`existing_pr` or `api_only`) and, when not offered, `withheld_by` (`child`, `no_shell` or `api_only`).
+
+- **Dimension 4.1** — the offer is logged → Test `a_task_run_logs_whether_it_offers_propose_change` (unit, `publication.rs`): an `existing_pr` root with `shell` → `offered=true`; with neither `shell` nor `exec_command` → `offered=false`, `withheld_by=no_shell`; a run with no task → no event. False pass rejected: an `offered=false` with no reason.
+- **Dimension 4.2** — a run offered the tool is told how → Test `a_run_offered_propose_change_is_told_it_is_the_only_way_to_publish` (unit, `publication.rs`): the instructions' `## Tool guidance` names `propose_change` and `git push`; a run not offered the tool has neither line. False pass rejected: the line given to every run.
+
+## Interfaces
+
+No wire change. `DurableTaskReport` keeps its fields. A `Blocked` with a `decision_call_id` now means a goal stop, and the daemon derives its cause from the recorded call.
+
+- Settle reasons, logged on `dt_transition`: `goal_blocked`, `goal_uncertain`, `prerequisite_unavailable`. They are not stored, so `GET` on the task still reads only `blocked`.
+- New log event `task_publication_offered`: `durable_task_id`, `offered`, `target_kind`, `withheld_by`.
+- Metric `DurableTaskOutcome` gains `Blocked`.
+
+## Failure Modes
+
+| Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
+|------|------|-------|--------------------------------------------------|------|
+| Judged block | failure | the check picks `BLOCKED` | task `blocked`, cause sentence in the reply | `a_goal_blocked_report_settles_blocked` |
+| Unsure at a run's end | failure | `CONTINUE`/`WAIT` misses its threshold | task `blocked`, `goal_uncertain` sentence | `a_goal_uncertain_report_settles_blocked` |
+| Contradicted block | failure | the record shows a passing action or held statements | refused; `completion_unverified` | `a_block_the_recorded_call_contradicts_is_refused` |
+| Replayed call | failure | a `Blocked` names another run's call | refused | `a_block_naming_another_runs_call_is_refused` |
+| Decision provider down | failure | call refused, invalid or unknown | `UZ-INTERNAL-003`, `completion_unverified` (unchanged) | `an_unknown_choice_or_refused_call_is_still_unavailable` |
+| Save fails after a judged block | failure | `capture_unavailable` clears the call id | `prerequisite_unavailable`, the save-failure reply (unchanged) | `a_goal_blocked_report_settles_blocked` |
+| `propose_change` called while not offered | failure | a model calls a withheld tool | `NotOffered`, logged at info | `a_task_run_logs_whether_it_offers_propose_change` |
+
+## Invariants
+
+1. A judged block settles only when its recorded call supports it. The authority is the immutable, accounted decision-call row. The check runs at report preparation (`prepare.rs` calling `authorize::goal`), and settle rechecks the call's profile at commit. A refused preparation gives settle nothing, which settles `completion_unverified`. Dimension 2.3 is the shortest counterexample.
+2. A judged block queues nothing. `needs_continuation` (`prepare.rs`) is false for `Blocked`, so no continuation is written. Dimension 2.1 asserts it.
+
+## Metrics & Observability
+
+| Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
+|----------------|----------|------------|--------------------|---------------|------|
+| `task_publication_offered` | operator | a task run's root loop is built | `durable_task_id`, `offered`, `target_kind`, `withheld_by` | ids, a boolean and fixed words | `a_task_run_logs_whether_it_offers_propose_change` |
+| `dt_transition` `reason` (existing) | operator | a task settles | gains `goal_blocked`, `goal_uncertain` | fixed words | `a_goal_blocked_report_settles_blocked` |
+| `DurableTaskOutcome` (existing) | operator | a report commits | gains `Blocked` | label only | `a_goal_blocked_report_settles_blocked` |
+
+## Acceptance Rubric (single scoring surface)
+
+| # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
+|---|--------------------------------|---------------------|----------|----------|-----------------|
+| R1 | A judged stop reports `Blocked`, and the rest are unchanged (§1) | `make test-unit` | exit 0, with the five Dimension 1 tests among those passed | P0 | |
+| R2 | The daemon checks the cause and refuses contradictions (§2) | `make test-integration` | exit 0, with Dimensions 2.1 to 2.4's four tests among those passed | P0 | |
+| R3 | The real path ends blocked with its cause (§2) | `make test-integration` | `a_task_whose_goal_check_picks_blocked_ends_blocked_with_its_cause` passed | P0 | |
+| R4 | §3 as the owner decides | `make test-unit` | `an_unsure_check_mid_run_keeps_the_run_working` passed, or §3 cut with the owner's quote | P1 | |
+| R5 | A run says whether it may publish, and is told how (§4) | `make test-unit` | both Dimension 4 tests passed | P1 | |
+| R6 | The 5.7 drill reruns on dev (evidence, not a gate) | manual, recorded in the PR Session Notes | run ids, runners, checkpoint, both commit hashes and final state | P2 | |
+| S1 | Lint green | `make lint-all` | exit 0 | P0 | |
+| S2 | Unit green | `make test-unit` | exit 0 | P0 | |
+| S3 | Integration green | `make test-integration` | exit 0 | P0 | |
+| S4 | Version consistent | `make check-version` | exit 0 | P0 | |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+
+### Behaviour evals
+
+- **Grounding rule:** the cause sentence names only the recorded answer's choice, never a check result or commit that does not exist.
+- **Golden set:** the 5.7 drill's runs, re-scored after deploy, with R6's evidence as the set.
+- **Ship threshold:** unmeasured. §4's guidance line is a nudge, and this spec does not promise that a run calls `propose_change`.
+- **Fallback:** a run that never publishes still ends with a named cause.
+
+## Dead Code Sweep
+
+N/A: no files deleted.
+
+## Out of Scope
+
+- Moving the goal thresholds. Not planned; they are the decision profile owner's setting.
+- Retrying an unsure check at a run's end. Not planned; it is an attempt no one authorised.
+- Storing the settle reason on the task row. Not planned; the reply and the logs carry it.
+- The flaky `afg_entry` tracker tests seen in the same session: M263_001.
+
+---
+
+## Product Clarity (authoring record)
+
+1. **Successful user moment** — a person reads a stopped task's reply and knows whether the check picked `BLOCKED` or was unsure, and the command to send next.
+2. **Preserved user behaviour** — tasks that clear their checks continue, wait and finish as today; save failures read as today.
+3. **Optimal-way check** — the reply is the shortest path: the runner already writes it, and the daemon already holds the recorded answer.
+4. **Rebuild-vs-iterate** — iterate; `Blocked` exists on the wire and in settle.
+5. **What we build** — §1's rule in runner and daemon, two reply sentences, one outcome label, §3 if the owner agrees, one guidance line and one log event.
+6. **What we do NOT build** — a new wire field (derived instead); threshold changes; a retry; a `git push` route.
+7. **Fit with existing features** — builds on M261_001's binding; must not change the `Continue` path's threshold check.
+8. **Surface order** — API first; the command line and browser already show the reply.
+9. **Dashboard restraint** — no new screen.
+10. **Confused-user next step** — the reply names `agentsfleet fleet steer` and the browser's "What counts as done?" panel.
+
+## Decomposition & alternatives (patch vs refactor)
+
+- **Chosen shape:** runner (§1), daemon (§2), the mid-run choice (§3), publishing visibility (§4). §2 needs §1's reports; §3 and §4 are independent.
+- **Alternatives considered:** (a) a `blocked_by` wire field, dropped because the daemon already holds the recorded answer, and the field would add 23 struct-literal sites and a forged-cause failure; (b) lowering `continue_action`, rejected as weakening a safety gate to pass one drill; (c) retrying an unsure check, rejected as unauthorised work; (d) a scripted, gating 5.7 drill in `af_e2e`, possible later, and kept here as non-gating evidence because the live drill depends on a real model.
+- **Patch-vs-refactor verdict:** a **patch**, because each piece extends an existing arm or type.
+
+## Discovery (consult log)
+
+- **Consults** — Source revision `origin/main` `e61dc1d36`. The 5.7 run's evidence is on the authoring machine in `~/.cache/runner-b/evidence/`: `SUMMARY.md`, both runner journals, `task.json` and `turns.json`. Task `01a23d6d-d9ca-78b7-b2ef-77e49b49267d`; fleet `01a23d6c-f05f-70b3-b68b-cde5342da098`; PR `agentsfleet/linkwarden#11`, left open and unchanged. A first shape question went to the owner on Dec 04, 2026 and timed out.
+- **Model reviews** — EGM review, claude-opus-5-5, Dec 04, 2026, first draft: 5 blockers, 16 should-fix, 13 nits. This revision applies them: it drops the `done` promise from the goal and makes the live drill non-gating; drops the wire field for a derived cause; corrects the second `Blocked` writer; pins one classification rule for runner and daemon; corrects the test homes and length gates; states the reply mechanism; adds the metric label; and uses "offered" in place of "hold". Not re-reviewed after this revision.
+- **Open blockers** — the owner answers two questions before this spec leaves `pending/`: 1. Thresholds stay, and an unsure check at a run's end still ends the task blocked, now with a readable reply: yes or no? 2. §3: may an unsure check partway through a run keep working inside its authorised slice?
+- **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
