@@ -683,6 +683,7 @@ Appsmith's [widget registration](https://github.com/appsmithorg/appsmith/blob/65
 New fleet and fleet chat share controls from `components/domain/shared/chat/ChatComposerFrame.tsx` in the app package.
 `ChatComposerFrame` owns the input, boundary, spacing, height limits, and focus behavior.
 Place the model and contextual controls at the left of the footer, with the circular Send action at the right, matching the approved layout.
+
 An active turn gives the Send slot to Stop while the draft is empty. A follow-up draft brings Send back beside Stop.
 
 Keep both chat purposes on the same frame and align the composer with the conversation's reading column.
@@ -715,6 +716,7 @@ Long messages offer Show more and Show less; replies already being read stay ope
 
 Group tool calls under Ran commands, with individual expandable commands and visible outcome labels.
 Load full output when requested. Pair loading and running labels with the shared animated signal indicator.
+
 Show all expands the terminal in place and Show less restores its preview. The command outcome stays at the bottom.
 Task recovery activity uses the same panel and disclosure.
 
