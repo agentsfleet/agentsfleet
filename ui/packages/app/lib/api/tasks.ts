@@ -87,8 +87,10 @@ async function read<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal, 
   try { value = await response.json(); }
   catch { return {kind: "failed", reason: timeout.aborted ? "timeout" : "invalid"}; }
   if (tagged && typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const etag = response.headers.get("etag");
-    value = {...value, etag: etag ?? undefined};
+    // The daemon writes its strong tag into the body; a proxy that compresses
+    // the response may weaken the header to `W/"…"`, which a write cannot match.
+    const body = (value as {etag?: unknown}).etag;
+    value = {...value, etag: typeof body === "string" ? body : response.headers.get("etag") ?? undefined};
   }
   const result = schema.safeParse(value);
   return result.success ? {kind: "ready", value: result.data} : {kind: "failed", reason: "invalid"};

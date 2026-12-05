@@ -32,6 +32,17 @@ describe("task reads at the browser HTTP boundary", () => {
     expect(network).toHaveBeenCalledTimes(5);
   });
 
+  it("keeps the daemon's strong tag when a proxy weakens the ETag header", async () => {
+    const tag = `"${"a".repeat(64)}"`;
+    const expected = {...detail(summary()), etag: tag};
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(expected, {headers: {etag: `W/${tag}`}}))
+      .mockResolvedValueOnce(Response.json({...expected, etag: undefined}, {headers: {etag: tag}})));
+    const signal = new AbortController().signal;
+    expect(await readDurableTask("w", "f", DURABLE_TASK_IDS[0], signal)).toEqual({kind: "ready", value: expected});
+    expect(await readDurableTask("w", "f", DURABLE_TASK_IDS[0], signal)).toEqual({kind: "ready", value: expected});
+  });
+
   it("keeps authentication, absence and uncertain transport failures distinct without retries", async () => {
     const redirect = new Response(null);
     Object.defineProperty(redirect, "type", {value: "opaqueredirect"});
