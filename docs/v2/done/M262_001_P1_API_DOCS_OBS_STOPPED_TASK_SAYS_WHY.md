@@ -282,8 +282,9 @@ N/A: no files deleted.
     - `task_input` links the whole message, so a line meant for the chat reaches the task.
     - Of 15 steers, 5 never reached a task. The chat did the work or answered for the task three times, refused once, and once linked an older turn (`UZ-DT-003`).
     - A task blocked after publishing never hears its check.
-  - **Disposition** (SPEC-SHIP, P2): waits on the owner, who decides where each defect is fixed.
-- **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
+  - **Disposition** (SPEC-SHIP, P2): the cause is the five defects above. The next step is the next spec, which takes all five with chat steering and subagents (quote below).
+- **Deferrals and transfers** — the five defects of the R6 rerun move to the next spec, beside chat steering and subagents.
+  > Owner (Indy, Dec 05, 2026 11:56 PM IST (18:26 UTC)): "i want to preferrably take a fresh look and fix them in the new spec along with subagents" — context: the five defects the Dec 05 drill found, which also stopped the two steps above.
 - **Pre-merge review** — gstack `/review` (seven specialists and an adversarial pass) and `orly-standards-reviewer`, Dec 04, 2026, on `099667eb7`. Applied: the daemon authorizes every disposition by `goal_next`; a slice-end stop no longer shows the slice's prompt to the model as the reply; the `goal_blocked` reply no longer says "picked BLOCKED" when the check picked `DONE`; tests for the `blocked` outcome label, a blocked task's wake, `DONE` and unsure `WAIT` stops and the refusal cases; three functions split under the 50-line cap. The review's verdicts and the findings left as notes are in the PR's Review section.
 - **Release** — Version 0.99.0, and shipped on PR #892's branch with M264_001's graded Dimensions, at the user's request on Dec 04, 2026:
 
