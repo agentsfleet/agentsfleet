@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { restoreProofFile, restoreProofLine } from "../../../../../../tests/fixtures/linkwarden-restore-probe";
 import { test as replay } from "../fixtures/chat-probe";
 import { captureFleetReceipt } from "../fixtures/fleet-receipt-screenshot";
@@ -36,15 +37,19 @@ test(proof(0), {tag: POST_DEPLOY_TAG}, async ({page}, info) => {
       await page.setViewportSize({width, height: 900});
       await page.goto(workspaceHref(workspace, `fleets/${fleet.id}`));
       const chat = page.getByRole("log", {name: "Chat"});
-      await chat.getByRole("button", {name: /^Tool activity:/}).first().click();
-      const shell = chat.locator('li[data-tool="shell"]').first();
+      const reply = chat.locator(`[data-message-id="${turn.turn_id}${REPLY_ID_SUFFIX}"]`);
+      const groups = reply.getByRole("button", {name: /^Tool activity:/});
+      await expect(groups.first()).toBeVisible();
+      for (const group of await groups.all()) await group.click();
+      const shell = reply.locator('li[data-tool="shell"]').filter({hasText: `cat ${restoreProofFile}`}).first();
       await shell.getByRole("button", {expanded: false}).first().click();
       await expect(shell.getByLabel("Command result")).toContainText(restoreProofLine);
       await expect(shell.locator("[data-command-outcome]")).toHaveText("exit 0");
       await expect(shell.getByText("Additional input")).toHaveCount(0);
       await captureFleetReceipt(shell, info, `live-restore-command-${width}`);
-      const edit = chat.locator('li[data-tool="file_write"]').first();
-      await edit.getByRole("button", {expanded: false}).first().click();
+      const writes = reply.locator('li[data-tool="file_write"]');
+      for (const write of await writes.all()) await write.getByRole("button", {expanded: false}).first().click();
+      const edit = writes.filter({has: page.locator("[data-changed-file]").filter({hasText: restoreProofFile})}).first();
       await expect(edit.locator("[data-changed-file]")).toHaveText(restoreProofFile);
       await captureFleetReceipt(edit, info, `live-restore-file-${width}`);
     }

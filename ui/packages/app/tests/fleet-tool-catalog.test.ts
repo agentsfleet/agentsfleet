@@ -57,3 +57,14 @@ it("replays Linkwarden’s captured approval and restore sequence in order", () 
   expect(evidence[9]).toContain("The pull request head changed during validation");
   expect(screen.queryByText("private_fixture")).toBeNull();
 });
+
+it("puts the native upstream error status and recorded failure in one footer", () => {
+  renderTrace(savedToolTrace([{name: "http_request", label: "", arguments: {}, status: "failed",
+    output: ["[upstream_status] Status: 403", "Response Body:", "Denied"]}]));
+  const [cell] = cells();
+  if (!cell) throw new Error("Missing HTTP tool cell");
+  fireEvent.click(within(cell).getByRole("button"));
+  expect(cell.querySelector("[data-command-outcome]")?.textContent).toBe("Failed HTTP 403");
+  expect(cell.textContent).toContain("Denied");
+  expect(cell.textContent).not.toContain("upstream_status");
+});

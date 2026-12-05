@@ -20,12 +20,13 @@ if (!isLive) {
       const message = entry(fixture.follow_ups, 0, "restore check");
       const result = await session.run(["fleet", "steer", fleet.fleet_id, message], 240_000);
       assert.equal(result.code, 0, result.stderr || result.stdout);
-      for (const tool of ["file_write", "file_read", "shell"]) {
-        assert.ok(result.stdout.includes(`[tool] ${tool} succeeded`), `missing successful ${tool} receipt`);
-      }
-      assert.ok(result.stdout.includes(restoreProofFile), "missing changed filename");
-      assert.ok(result.stdout.includes(restoreProofLine), "missing recorded output");
-      assert.ok(result.stdout.includes("Exit 0"), "missing recorded command exit");
+      const receipts = result.stdout.split(/(?=^\[tool\] )/m);
+      assert.ok(receipts.some(block => block.startsWith("[tool] file_write succeeded") && block.includes(`${restoreProofFile} +1`)),
+        "missing recorded change to CAUSE.md");
+      assert.ok(receipts.some(block => block.startsWith("[tool] file_read succeeded") && block.includes(restoreProofLine)),
+        "missing restored line in the file read");
+      assert.ok(receipts.some(block => block.startsWith("[tool] shell succeeded") && block.includes(restoreProofLine) && block.includes("Exit 0")),
+        "missing restored line and exit code in the shell receipt");
     }, 420_000);
   });
 }

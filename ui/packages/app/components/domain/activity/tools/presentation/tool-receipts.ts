@@ -3,7 +3,7 @@ import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 
 // Guffbolt's process output ends with this line when a session was returned.
 const OPEN_SESSION = /(?:^|\n)Process running with session ID (\d+)\r?\n?$/;
-const HTTP_STATUS = /^Status: ([1-5]\d{2})(?: [^\r\n]*)?\r?\n/;
+const HTTP_STATUS = /^(?:\[upstream_status\] )?Status: ([1-5]\d{2})(?: [^\r\n]*)?\r?\n/;
 
 export function recordedSessionId(outcome: ToolResult | undefined): string | undefined {
   if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.exitCode !== undefined) return undefined;

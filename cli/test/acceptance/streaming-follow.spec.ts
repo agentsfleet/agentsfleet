@@ -66,12 +66,17 @@ function jsonResponse(body: unknown, status = HTTP_OK): Response {
   });
 }
 
-function sseResponse(status: string): Response {
-  const frame = `event: turn_complete\ndata: ${JSON.stringify({
+function sseResponse(status: string, tool?: ReturnType<typeof savedToolTrace>["calls"][number]): Response {
+  const outcome = `event: turn_complete\ndata: ${JSON.stringify({
     turn_id: TURN_ID,
     status,
   })}\n\n`;
-  return new Response(frame, {
+  let completion = "";
+  if (tool) {
+    const {arguments: _savedArguments, duration_ms, ...receipt} = tool;
+    completion = `event: tool_call_completed\ndata: ${JSON.stringify({...receipt, turn_id: TURN_ID, ms: duration_ms})}\n\n`;
+  }
+  return new Response(completion + outcome, {
     status: HTTP_OK,
     headers: { "content-type": CONTENT_TYPE_SSE },
   });
@@ -96,7 +101,7 @@ function startSteerStub(mode: ServerMode, toolTrace?: ReturnType<typeof savedToo
       }
       if (kind === "stream") {
         counts.streams++;
-        if (mode === SERVER_MODE.sseTerminal) return sseResponse(STATUS_PROCESSED);
+        if (mode === SERVER_MODE.sseTerminal) return sseResponse(STATUS_PROCESSED, toolTrace?.calls[0]);
         return new Response("", {
           status: HTTP_OK,
           headers: { "content-type": CONTENT_TYPE_SSE },

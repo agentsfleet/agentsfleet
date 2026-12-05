@@ -17,6 +17,7 @@ export function ToolCallDetails({name, argsText, outcome, state, card, fullOutpu
 }) {
   const status = CELL_COPY[state];
   const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
+  const showOutcome = state !== CELL_STATE.SUCCEEDED;
   return <DashboardPanel padding="none" className="overflow-hidden rounded-lg bg-card">
       <div className="flex items-center justify-between gap-sm border-b border-border px-lg py-sm text-label text-muted-foreground"><span>Action · {name}</span>{argsText === undefined ? null : <CopyButton value={argsText} label="Copy input" />}</div>
       <div className="space-y-sm px-lg py-md font-mono text-label leading-mono">
@@ -29,12 +30,11 @@ export function ToolCallDetails({name, argsText, outcome, state, card, fullOutpu
         {state === CELL_STATE.RUNNING ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
           <ToolCallBody outcome={http?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
       </div>
-      {http ? <div className="border-t border-border px-lg py-sm text-right text-label text-muted-foreground">{http.status}</div> : null}
-      {state === CELL_STATE.SUCCEEDED ? null : <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
-        {status.icon}
-        <span>{status.label}</span>
-        {outcome?.exitCode !== undefined && outcome.exitCode !== 0 ? <span>(exit {outcome.exitCode})</span> : null}
-      </div>}
+      {showOutcome || http ? <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
+        {showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
+          {outcome?.exitCode !== undefined && outcome.exitCode !== 0 ? <span>(exit {outcome.exitCode})</span> : null}</> : null}
+        {http ? <span className="text-muted-foreground">{http.status}</span> : null}
+      </div> : null}
     </DashboardPanel>;
 }
 

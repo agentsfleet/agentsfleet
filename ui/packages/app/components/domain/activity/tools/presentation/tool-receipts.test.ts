@@ -22,7 +22,7 @@ it("never claims a process is open from an arbitrary line or a command exit", ()
 });
 
 it("prefers the actual HTTP status receipt over a repeated status line in the output", () => {
-  expect(httpReceipt({outputHead: "Status: 403 Forbidden\n\nResponse Body:\nDenied", outputLineCount: 4})).toEqual({
+  expect(httpReceipt({outputHead: "[upstream_status] Status: 403 Forbidden\n\nResponse Body:\nDenied", outputLineCount: 4})).toEqual({
     status: "HTTP 403", output: {outputHead: "\nResponse Body:\nDenied", outputLineCount: 3},
   });
   expect(httpReceipt({outputHead: "anonymous\nStatus: 200", outputLineCount: 2})).toBeUndefined();
