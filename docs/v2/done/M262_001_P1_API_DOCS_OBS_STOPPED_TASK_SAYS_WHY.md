@@ -214,7 +214,7 @@ No wire change. `DurableTaskReport` keeps its fields. A `Blocked` with a `decisi
 | R3 | The real path ends blocked with its cause (§2) | `make test-integration` | `a_task_whose_goal_check_picks_blocked_ends_blocked_with_its_cause` passed | P0 | |
 | R4 | §3 as the owner ruled | `make test-unit` | `an_unsure_check_mid_run_stops_and_asks_the_person` passed | P1 | |
 | R5 | A run says whether it may publish, and is told how (§4) | `make test-unit` | both Dimension 4 tests passed | P1 | |
-| R6 | The 5.7 drill reruns on dev (evidence, not a gate) | manual, recorded in the PR Session Notes | run ids, runners, checkpoint, both commit hashes and final state | P2 | ❌ dev, Dec 05, 2026: one publisher commit, `74b7e2ecc` from task `01a24751`; none from `01a23d6d` (Discovery, R6 rerun) |
+| R6 | The 5.7 drill reruns on dev (evidence, not a gate) | manual, recorded in the PR Session Notes | run ids, runners, checkpoint, both commit hashes and final state | P2 | ❌ dev, Dec 05, 2026: one publisher commit, `74b7e2ecc` from task `01a24751`; none from `01a23d6d` (Discovery, R6 rerun; its PR's Session Notes) |
 | S1 | Lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Integration green | `make test-integration` | exit 0 | P0 | |
@@ -270,10 +270,10 @@ N/A: no files deleted.
 > Owner (Indy, Dec 04, 2026): "3 for three rerun on dev covering live runner" — context: Dimension 2.5's home. No `af_e2e` harness runs a task with a scripted goal check, so the real path is proven over HTTP in the `afd_api` runner-plane durable-task suite, and R6's rerun of the 5.7 drill on dev covers the live runner.
 
 - **R6 rerun** — dev, Dec 05, 2026, 10:44–11:22 PM IST (17:14–17:52 UTC). Runner A `01a23cfa-45ca-777f-bc7a-1aec0c0f0961` (`zombie-dev-worker-ant`) ran `dev-d6388a9`, #895's merge tree `8730bac5`, the same tree as `3878295b4`. R6 grades ❌ because its Expected names both commits from the drill task.
-  - **Restore across builds.** Task `01a23d6d`'s checkpoint `01a23d7a` was saved under `dev-3e82a2b`. Run `01a24733-2e3c` restored it at 10:45:25 PM IST (17:15:25 UTC): `checkpoint_restore_measured objects=912 acknowledged_bytes=52749660 total_ms=58859`. The run read `drill/run1-test-output.txt` and `drill/run1-digests.txt`, and found `CAUSE.md` untracked.
-  - **Steer reached the task.** Steer turn `01a24733-0ffb` reached the blocked task through `task_input`.
-  - **No publication from `01a23d6d`.** Run 7's last goal check was `CONTINUE` at probability 0.51, confidence 0.35 (`goal_uncertain`). Runs 8, 9 and 10 stopped at the goal check before their first model call: `BLOCKED` at 0.70/0.60, 0.59/0.45 and 0.76/0.68. Final state `blocked`, generation 20, 10 of 12 runs.
-  - **Publisher commit.** Run 2 of a fresh task, `01a24751-4425-749d-a24f-c0ded5b4f75a`, called `propose_change`. Effect `01a24753-893d-7b86-8e30-5f1de936b79c` is `confirmed` as commit `74b7e2ecc` on `1858f773d`, by `agentsfleet-dev[bot]`, verified. It adds `CAUSE.md` and the `unescapeString.ts` fix; `title-regression`, the check that failed on `1858f773d`, passed on it (Actions run 47550105486).
+  - **Restore across builds:** Task `01a23d6d`'s checkpoint `01a23d7a` was saved under `dev-3e82a2b`. Run `01a24733-2e3c` restored it at 10:45:25 PM IST (17:15:25 UTC): `checkpoint_restore_measured objects=912 acknowledged_bytes=52749660 total_ms=58859`. The run read `drill/run1-test-output.txt` and `drill/run1-digests.txt`, and found `CAUSE.md` untracked.
+  - **Steer reached the task:** Steer turn `01a24733-0ffb` reached the blocked task through `task_input`.
+  - **No publication from `01a23d6d`:** Run 7's last goal check was `CONTINUE` at probability 0.51, confidence 0.35 (`goal_uncertain`). Runs 8, 9 and 10 stopped at the goal check before their first model call: `BLOCKED` at 0.70/0.60, 0.59/0.45 and 0.76/0.68. Final state `blocked`, generation 20, 10 of 12 runs.
+  - **Publisher commit:** Run 2 of a fresh task, `01a24751-4425-749d-a24f-c0ded5b4f75a`, called `propose_change`. Effect `01a24753-893d-7b86-8e30-5f1de936b79c` is `confirmed` as commit `74b7e2ecc` on `1858f773d`, by `agentsfleet-dev[bot]`, verified. It adds `CAUSE.md` and the `unescapeString.ts` fix; `title-regression`, the check that failed on `1858f773d`, passed on it (Actions run 47550105486).
   - **Fresh task's final state:** `blocked` after a `WAIT` at confidence 0.39, generation 4, 2 of 12 runs.
   - **Not proven live:** a failing check waking a task, since no task was `waiting` when a check finished; and two commits from one task.
   - **Defects seen, not fixed here:**
@@ -283,8 +283,8 @@ N/A: no files deleted.
     - Of 15 steers, 5 never reached a task. The chat did the work or answered for the task three times, refused once, and once linked an older turn (`UZ-DT-003`).
     - A task blocked after publishing never hears its check.
   - **Disposition** (SPEC-SHIP, P2): the cause is the five defects above. The next step is the next spec, which takes all five with chat steering and subagents (quote below).
-- **Deferrals and transfers** — the five defects of the R6 rerun move to the next spec, beside chat steering and subagents.
-  > Owner (Indy, Dec 05, 2026 11:56 PM IST (18:26 UTC)): "i want to preferrably take a fresh look and fix them in the new spec along with subagents" — context: the five defects the Dec 05 drill found, which also stopped the two steps above.
+- **Deferrals and transfers** — none at close. After close, the five defects of the R6 rerun move to the next spec, beside chat steering and subagents.
+  > Owner (Indy, Dec 05, 2026 11:56 PM IST (18:26 UTC)): "i want to preferrably take a fresh look and fix them in the new spec along with subagents" — context: the five defects above (R6 rerun).
 - **Pre-merge review** — gstack `/review` (seven specialists and an adversarial pass) and `orly-standards-reviewer`, Dec 04, 2026, on `099667eb7`. Applied: the daemon authorizes every disposition by `goal_next`; a slice-end stop no longer shows the slice's prompt to the model as the reply; the `goal_blocked` reply no longer says "picked BLOCKED" when the check picked `DONE`; tests for the `blocked` outcome label, a blocked task's wake, `DONE` and unsure `WAIT` stops and the refusal cases; three functions split under the 50-line cap. The review's verdicts and the findings left as notes are in the PR's Review section.
 - **Release** — Version 0.99.0, and shipped on PR #892's branch with M264_001's graded Dimensions, at the user's request on Dec 04, 2026:
 
