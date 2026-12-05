@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 06, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, a person's message waits up to a task's whole run, and on Dec 05, 2026 five of eight resumed task runs stopped before reading the person's message
 
