@@ -351,17 +351,25 @@ test("the reference keeps an attached image beside the first message", async ({p
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(review("empty"));
   await expect(page.locator("#file-input")).toHaveAttribute("accept", "image/png,image/jpeg,image/gif,image/webp");
+  const filename = `${"release-check-screenshot-".repeat(8)}picture.png`;
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
     page.getByRole("button", {name: "Attach an image", exact: true}).click(),
   ]);
-  await chooser.setFiles({name: "picture.png", mimeType: "image/png", buffer: Buffer.from(keenHawk.image_png, "base64")});
-  await expect(page.getByRole("button", {name: "Remove picture.png"})).toBeVisible();
+  await chooser.setFiles({name: filename, mimeType: "image/png", buffer: Buffer.from(keenHawk.image_png, "base64")});
+  const draftLabel = page.locator(".attached-files .overflow-label");
+  await expect(draftLabel).toHaveText(filename);
+  await expect(draftLabel).toHaveCSS("overflow-x", "auto");
+  expect(await draftLabel.evaluate(label => {
+    label.scrollLeft = label.scrollWidth;
+    return label.scrollLeft;
+  })).toBeGreaterThan(0);
+  await expect(page.getByRole("button", {name: `Remove ${filename}`})).toBeInViewport();
   await page.locator("#message").fill("Describe the attached picture.");
   await page.getByRole("button", {name: "Send message", exact: true}).click();
   await expect(page).toHaveURL(/#fleet-1$/);
   const chat = page.getByRole("region", {name: "Fleet conversation"});
-  await expect(chat.getByText("picture.png", {exact: true})).toBeVisible();
+  await expect(chat.getByText(filename, {exact: true})).toBeVisible();
   await expect(chat.getByText("Describe the attached picture.", {exact: true})).toBeVisible();
   await expect(page.getByRole("button", {name: "Attach an image or preview file"})).toBeVisible();
 });
