@@ -129,28 +129,31 @@ test("the Linkwarden Summary fits and opens task details in the conversation", a
 });
 
 test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
-  await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1440, height: 850});
   await page.goto(review("linkwarden-restore"));
   const approval = page.getByRole("region", {name: "GitHub write access", exact: true});
   const approve = approval.getByRole("button", {name: "Approve"});
   const deny = approval.getByRole("button", {name: "Deny"});
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  for (const theme of ["dark", "light"]) {
-    await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
-    const [titleIcon, prose, primary, secondary, composer, wake, heading, access, output] = await Promise.all([
-      approval.locator(".inline-chat-label svg").boundingBox(), approval.locator(":scope > p").last().boundingBox(),
-      approve.boundingBox(), deny.boundingBox(), page.locator(".composer").boundingBox(),
-      page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
-      summary.getByRole("region", {name: "Can access"}).boundingBox(), summary.getByRole("region", {name: "Output"}).boundingBox(),
-    ]);
-    if (!titleIcon || !prose || !primary || !secondary || !composer || !wake || !heading || !access || !output) throw new Error("Missing preview layout bounds.");
-    expect(Math.abs(prose.x - titleIcon.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(prose.x - primary.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(primary.y - secondary.y)).toBeLessThanOrEqual(1);
-    expect(secondary.x - primary.x - primary.width).toBeGreaterThanOrEqual(6);
-    expect(Math.abs(composer.x - wake.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(heading.x - access.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(heading.x - output.x)).toBeLessThanOrEqual(1);
+  for (const width of isMobile ? [390, 320] : [1440]) {
+    await page.setViewportSize({width, height: isMobile ? 844 : 850});
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
+      const [titleIcon, prose, primary, secondary, composer, wake, heading, access, output] = await Promise.all([
+        approval.locator(".inline-chat-label svg").boundingBox(), approval.locator(":scope > p").last().boundingBox(),
+        approve.boundingBox(), deny.boundingBox(), page.locator(".composer").boundingBox(),
+        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
+        summary.getByRole("region", {name: "Can access"}).boundingBox(), summary.getByRole("region", {name: "Output"}).boundingBox(),
+      ]);
+      if (!titleIcon || !prose || !primary || !secondary || !composer || !wake || !heading || !access || !output) throw new Error("Missing preview layout bounds.");
+      expect(Math.abs(prose.x - titleIcon.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(prose.x - primary.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(primary.y - secondary.y)).toBeLessThanOrEqual(1);
+      expect(secondary.x - primary.x - primary.width).toBeGreaterThanOrEqual(6);
+      expect(Math.abs(prose.x - composer.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(composer.x - wake.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(heading.x - access.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(heading.x - output.x)).toBeLessThanOrEqual(1);
+    }
   }
 });
 
