@@ -21,12 +21,11 @@ mod success;
 #[tokio::test]
 async fn restore_rejects_changed_identity_and_future_cursors_before_reading_pages()
 -> crate::Result<()> {
-    for changed in ["checkpoint", "format", "toolbox", "mode", "input", "effect"] {
+    for changed in ["checkpoint", "format", "mode", "input", "effect"] {
         let mut archive = Archive::saved(vec![]);
         match changed {
             "checkpoint" => archive.plan.checkpoint_id = PAGE.to_owned(),
             "format" => archive.plan.format_version += 1,
-            "toolbox" => archive.plan.toolbox_digest = "c".repeat(64),
             "mode" => archive.plan.mode = CheckpointMode::RetainBase,
             "input" => archive.plan.covered_input_sequence += 1,
             _ => archive.plan.effect_watermark += 1,
@@ -41,7 +40,6 @@ async fn restore_rejects_changed_identity_and_future_cursors_before_reading_page
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
             stop: &CancellationToken::new(),
         }
         .run(None)
@@ -90,7 +88,6 @@ async fn corrupt_or_unordered_manifests_never_touch_the_destination() -> crate::
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
             stop: &CancellationToken::new(),
         }
         .run(Some(lander.landing()))
@@ -122,7 +119,6 @@ async fn files_require_a_workspace_and_existing_files_are_never_overwritten() ->
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
             stop: &CancellationToken::new(),
         }
         .run(landing)
@@ -169,7 +165,6 @@ async fn cancellation_and_changed_pin_deadline_end_restore_custody() -> crate::R
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
             stop: &stop,
         }
         .run(None)
@@ -207,7 +202,6 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
         stop: &stop,
     };
     let restored = restore.run(None).await?;
@@ -245,52 +239,64 @@ fn changed_pin_reply(call: &Call, archive: &Archive, fault: &str) -> Option<Answ
     None
 }
 
-/// A checkpoint taken under another guest agent is refused by the engine
-/// naming `environment` before any manifest page or chunk is read, and the
-/// workspace stays empty; one taken in no sandbox lands in none.
+/// A checkpoint taken under another toolbox and another guest agent build
+/// lands as one taken here does, so a runner deploy leaves a task's saved
+/// workspace restorable; one taken in no sandbox lands in none, before any
+/// manifest page is read.
 #[tokio::test]
-async fn a_checkpoint_from_another_guest_agent_is_refused_naming_environment() -> crate::Result<()>
-{
-    let crossings = [CheckpointSandbox {
+async fn a_checkpoint_from_another_toolbox_and_guest_agent_build_lands() -> crate::Result<()> {
+    let mut archive = Archive::saved(vec![empty_file("kept")]);
+    archive.plan.toolbox_digest = "c".repeat(64);
+    archive.plan.sandbox = Some(CheckpointSandbox {
         engine: SandboxEngine::Firecracker,
         guest_agent_digest: Some("c".repeat(64)),
-    }];
-    for crossed in crossings.into_iter().map(Some).chain([None]) {
-        let refused_by_engine = crossed.is_some();
-        let mut archive = Archive::saved(vec![empty_file("kept")]);
-        archive.plan.sandbox = crossed;
-        let (plane, mut calls, _) = remote(archive, |_, _| None);
-        let lander = Lander::on(&toolbox()).await;
-        let identity = id();
-        let task = task();
-        let error = Restore {
-            plane: &plane,
-            transfers: &crate::recovery::Transfers::new()?,
-            run: &identity,
-            workspace: &identity,
-            fence: FENCE,
-            task: &task,
-            toolbox: &toolbox(),
-            stop: &CancellationToken::new(),
-        }
-        .run(Some(lander.landing()))
-        .await
-        .unwrap_err();
-        let refusal = std::error::Error::source(&error)
-            .and_then(|cause| cause.downcast_ref::<afr_engine::Error>())
-            .and_then(afr_engine::Error::snapshot_refusal);
-        if refused_by_engine {
-            assert_eq!(refusal, Some(afr_engine::SnapshotRefusal::Environment));
-        } else {
-            config_failure(&error, "checkpoint was taken in no sandbox");
-        }
-        let requests = drain(&mut calls).await;
-        assert!(
-            !requests
-                .iter()
-                .any(|call| call.verb == Verb::DurableTaskCheckpointPage)
-        );
-        assert_eq!(fs::read_dir(lander.workspace())?.count(), 0);
+    });
+    let (plane, mut calls, _) = remote(archive, |_, _| None);
+    let lander = Lander::on(&toolbox()).await;
+    let identity = id();
+    let task = task();
+    let restored = Restore {
+        plane: &plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        stop: &CancellationToken::new(),
     }
+    .run(Some(lander.landing()))
+    .await?;
+    assert_eq!(restored.plan.toolbox_digest, "c".repeat(64));
+    assert!(lander.workspace().join("kept").is_file());
+    let requests = drain(&mut calls).await;
+    assert_eq!(
+        phases(&requests).last().map(String::as_str),
+        Some("restored")
+    );
+
+    let mut archive = Archive::saved(vec![empty_file("kept")]);
+    archive.plan.sandbox = None;
+    let (plane, mut calls, _) = remote(archive, |_, _| None);
+    let lander = Lander::on(&toolbox()).await;
+    let error = Restore {
+        plane: &plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        stop: &CancellationToken::new(),
+    }
+    .run(Some(lander.landing()))
+    .await
+    .unwrap_err();
+    config_failure(&error, "checkpoint was taken in no sandbox");
+    let requests = drain(&mut calls).await;
+    assert!(
+        !requests
+            .iter()
+            .any(|call| call.verb == Verb::DurableTaskCheckpointPage)
+    );
+    assert_eq!(fs::read_dir(lander.workspace())?.count(), 0);
     Ok(())
 }

@@ -13,8 +13,10 @@ pub(crate) enum Flaw {
     RestoreKeepsAProcess,
     /// A restore brings a saved file back one byte off.
     RestoreChangesAByte,
-    /// A restore takes a snapshot from another environment.
-    RestoreCrossesEnvironments,
+    /// A restore takes a snapshot from another kind of root.
+    RestoreCrossesRoots,
+    /// A restore refuses a snapshot another toolbox or guest agent build took.
+    RestoreRefusesAnotherBuild,
     /// A restore brings back the plan the snapshot was taken under.
     RestoreBringsBackThePlan,
     /// It declares snapshots, and its sandbox offers none.

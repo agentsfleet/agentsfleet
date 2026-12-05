@@ -272,6 +272,10 @@ A task's run saves a checkpoint of its files, Git state and covered conversation
 A replacement run restores the newest compatible checkpoint, reconciles recorded effects, then continues under a new fence.
 A failed save keeps the previous checkpoint and reports a blocked handoff that names no goal call.
 
+Every run after a task's first restores that checkpoint into a fresh sandbox; a task never takes a parked one.
+The restore compares no toolbox or guest agent digest, so a runner deploy between two runs does not strand the task.
+An ordinary turn's save is narrower: its scope names the toolbox and sandbox, and it lands only on that build.
+
 The daemon settles that handoff as `prerequisite_unavailable`, and the runner's reply says the task's state could not be saved.
 
 [`checkpoints.md`](./checkpoints.md) owns checkpoint storage, encryption and restore.

@@ -14,7 +14,7 @@ use crate::engine::{
     EgressEnforcer, EgressPlan, Environment, Generation, Granted, Killed, ParkMode, Parked,
     Quiescence, Sandbox, SandboxState, SnapshotFormat, SnapshotRef, Snapshots, enforce,
 };
-use crate::error::{Result, refused, unsupported};
+use crate::error::{Result, SnapshotRefusal, refused, snapshot_refused, unsupported};
 
 /// How long a fake's plan takes to read back: it holds whatever it is given.
 const READ_BACK: Duration = Duration::from_millis(10);
@@ -142,7 +142,10 @@ impl Snapshots for FakeSandbox {
 
     async fn restore(&self, snapshot: &SnapshotRef) -> Result<()> {
         let flaw = self.agent.flaw;
-        if flaw != Flaw::RestoreCrossesEnvironments {
+        if flaw == Flaw::RestoreRefusesAnotherBuild && *snapshot.environment() != self.environment {
+            return Err(snapshot_refused(SnapshotRefusal::Environment));
+        }
+        if flaw != Flaw::RestoreCrossesRoots {
             snapshot.restores_on(&self.environment)?;
         }
         let state = &mut *self.agent.state();

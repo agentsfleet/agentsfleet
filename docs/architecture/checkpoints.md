@@ -116,17 +116,19 @@ A recovery save is a `quiesce` followed by the daemon's own publication above. T
 
 ```text
 take(id)       quiesce(last take) -> publish into the store -> release(id)
-restore(ref)   environment? -> tree -> read every chunk -> renew -> import
+restore(ref)   kind of root? -> tree -> read every chunk -> renew -> import
                -> the run's hosts file again -> the run's egress plan read back
 ```
 
-A snapshot names the environment it was taken on. That is the engine, the toolbox digest and the guest agent's digest, the SHA-256 of the initial file system the guest boots from.
+A snapshot records the environment it was taken on: the engine, the toolbox digest and the guest agent's digest. That last digest is the SHA-256 of the initial file system the guest boots from.
 
-A restore compares it with the sandbox's before it reads the store, and refuses a mismatch naming `environment`. It reads every chunk before the guest agent renews, so a read that fails leaves the workspace as it was. The VM monitor keeps running through it.
+A snapshot holds files, so a restore compares only the kind of root, before it reads the store. A save taken on a toolbox root restores on any engine, toolbox or guest agent build. A runner deploy that changes one of them leaves every saved workspace restorable.
+
+A restore reads every chunk before the guest agent renews, so a read that fails leaves the workspace as it was. The VM monitor keeps running through it.
 
 | Saved state | Restores on | Never on, and why |
 |---|---|---|
-| A file-format generation | a Firecracker sandbox with the same toolbox and guest agent digests | a root that is the host's own files, which the environment check refuses |
+| A file-format generation | a sandbox on a toolbox root, whatever its engine, toolbox digest or guest agent digest | a root that is the host's own files, refused naming `environment` |
 | Memory | nowhere | no engine snapshots memory; Firecracker runs `--no-api` |
 
 Workspaces are saved as files, never as a device fetched chunk by chunk (Indy, Nov 28, 2026). The [block-layer spike record](../v2/reviews/m258-block-layer-spike.md) keeps the evidence.
@@ -141,7 +143,7 @@ The store lives in the supervisor. No key, nonce or link reaches the guest acros
 runner A dies          its renewals stop
 lease deadline passes  the turn becomes assignable
 runner B assigned      the turn's fence rises from N to N+1; B starts renewing
-B restores             the exact checkpoint, checked against turn, generation, root and toolbox
+B restores             the exact checkpoint, checked against turn, generation, root, toolbox and sandbox
 B adopts               the folded messages the checkpoint covers, under fence N+1
 B runs                 the first resumed model call; one fenced settlement at the end
 ```

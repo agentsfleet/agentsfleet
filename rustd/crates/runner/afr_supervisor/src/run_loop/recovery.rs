@@ -100,7 +100,6 @@ impl Run<'_> {
             return Err(error::config("repository recovery requires a sandbox"));
         }
         let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
-        let toolbox = api_toolbox();
         let _permit = self.lessee.recovery.file(&self.interrupt).await?;
         let restored = Restore {
             plane: &self.lessee.plane,
@@ -109,7 +108,6 @@ impl Run<'_> {
             workspace: &scope,
             fence: self.payload.fencing_token,
             task,
-            toolbox: &toolbox,
             stop: &self.interrupt,
         }
         .run(None)

@@ -56,7 +56,6 @@ async fn assert_retained_case(fault: &str) -> crate::Result<()> {
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
     .base_paths(&base)
@@ -155,7 +154,6 @@ async fn assert_bounded(archive: Archive, expected: &str) -> crate::Result<()> {
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
     .run(Some(lander.landing()))

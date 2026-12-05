@@ -42,6 +42,9 @@ pub(super) async fn select(
     if let Some(base) = &input.base_id {
         // The retained base can precede publication; the checkpoint stores the
         // current head separately and report/checkpoint.sql validates that head.
+        // A base is named by its id, whatever toolbox saves over it: a task
+        // restored after a runner deploy goes on saving deltas on the base its
+        // first run retained.
         let base: Base = sqlx::query_as(include_str!("sql/base_selected.sql"))
             .bind(crate::durable_task::guard::wire(base)?)
             .bind(workspace)
@@ -50,7 +53,6 @@ pub(super) async fn select(
                 input.format_version,
                 "checkpoint format_version",
             )?)
-            .bind(&input.toolbox_digest)
             .fetch_optional(connection)
             .await
             .map_err(query("prove exact retained repository base"))?

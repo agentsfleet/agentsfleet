@@ -216,23 +216,17 @@ async fn report_head(
 }
 
 async fn refusals(tasks: &DurableTasks, case: &Case, request: CheckpointPlanInput) {
-    for missing in [false, true] {
-        let mut invalid = request.clone();
-        invalid.operation_id = mint_id().into();
-        if missing {
-            invalid.base_id = Some(mint_id().into());
-        } else {
-            invalid.toolbox_digest = "4".repeat(64);
-        }
-        let failure = tasks
-            .plan_checkpoint(case.run(), &valid(invalid))
-            .await
-            .expect_err("base compatibility required");
-        assert_eq!(
-            failure.code(),
-            error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE
-        );
-    }
+    let mut invalid = request.clone();
+    invalid.operation_id = mint_id().into();
+    invalid.base_id = Some(mint_id().into());
+    let failure = tasks
+        .plan_checkpoint(case.run(), &valid(invalid))
+        .await
+        .expect_err("base compatibility required");
+    assert_eq!(
+        failure.code(),
+        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE
+    );
     // A delta is planned only over the task's current checkpoint.
     let mut invalid = request.clone();
     invalid.operation_id = mint_id().into();
@@ -273,7 +267,8 @@ async fn refusals(tasks: &DurableTasks, case: &Case, request: CheckpointPlanInpu
 }
 
 /// A delta over the task's checkpoint names it as its parent and its chain,
-/// and commits over it.
+/// and commits over it. It is saved under another toolbox, as the first save
+/// after a runner deploy is, and keeps the base its task retained.
 async fn delta(
     tasks: &DurableTasks,
     case: &Case,
@@ -283,11 +278,14 @@ async fn delta(
 ) {
     request.operation_id = mint_id().into();
     request.parent = Some(parent.checkpoint_id.clone());
+    request.toolbox_digest = "4".repeat(64);
     let plan = tasks
         .plan_checkpoint(case.run(), &valid(request))
         .await
         .expect("a delta over the current checkpoint");
     assert_eq!(plan.parent.as_ref(), Some(&parent.checkpoint_id));
+    assert_eq!(plan.base_id, parent.base_id);
+    assert_eq!(plan.toolbox_digest, "4".repeat(64));
     let links: Vec<_> = plan.chain.iter().map(|link| &link.checkpoint_id).collect();
     assert_eq!(links, [&parent.checkpoint_id]);
     assert_eq!(

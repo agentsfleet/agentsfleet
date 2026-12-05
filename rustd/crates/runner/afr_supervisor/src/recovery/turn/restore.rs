@@ -26,7 +26,7 @@ impl NativeTurn<'_> {
         let Some(descriptor) = &assignment.turn_resume else {
             return Ok(None);
         };
-        if !same_toolbox(&descriptor.scope.workspace, &workspace)
+        if descriptor.scope.workspace != workspace
             || matches!(workspace, TurnWorkspace::Files { .. }) != landing.is_some()
         {
             return Err(error::config(
@@ -42,8 +42,9 @@ impl NativeTurn<'_> {
             checkpoint_id: saved.descriptor.checkpoint_id.clone(),
             pin_id: CheckpointOperationId(saved.pin.id.clone()),
         };
-        // The recorded workspace names the sandbox the files were taken in:
-        // the engine, not this check, refuses landing them in any other.
+        // An ordinary turn's scope names its workspace whole, toolbox and
+        // sandbox, so its save lands only on the build that took it; the
+        // check above refused any other. A task's checkpoint crosses builds.
         let workspace = saved.descriptor.scope.workspace.clone();
         let checked = async {
             validate(&saved, assignment, &workspace)?;
@@ -90,23 +91,6 @@ impl NativeTurn<'_> {
             return Err(failure);
         }
         self.adopt(assignment, *saved, workspace).await.map(Some)
-    }
-}
-
-/// Whether `recorded` and `actual` both hold files on one toolbox, or both
-/// none: the sandbox each names is the engine's to compare.
-fn same_toolbox(recorded: &TurnWorkspace, actual: &TurnWorkspace) -> bool {
-    match (recorded, actual) {
-        (TurnWorkspace::ApiOnly, TurnWorkspace::ApiOnly) => true,
-        (
-            TurnWorkspace::Files { toolbox_digest, .. },
-            TurnWorkspace::Files {
-                toolbox_digest: actual,
-                ..
-            },
-        ) => toolbox_digest == actual,
-        (TurnWorkspace::ApiOnly, TurnWorkspace::Files { .. })
-        | (TurnWorkspace::Files { .. }, TurnWorkspace::ApiOnly) => false,
     }
 }
 

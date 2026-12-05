@@ -105,7 +105,7 @@ async fn test_a_second_take_is_a_delta_on_the_first() {
     assert_eq!(second.generation(), 2);
 }
 
-/// A ref from another environment, or naming another generation than the
+/// A ref taken on the host's own root, or naming another generation than the
 /// store does, is refused by name before any chunk is read or the
 /// workspace renewed; so is one the store never named.
 #[tokio::test]
@@ -116,7 +116,8 @@ async fn test_a_crossed_ref_is_refused_before_any_chunk_is_read() {
     guest.put("a", file(b"a", false));
     let taken = snapshots.take(&guest, fresh_sandbox_id()).await.unwrap();
     let elsewhere = Environment {
-        guest_agent: Some("sha256-another".into()),
+        root: Root::Host,
+        guest_agent: None,
         ..ours()
     };
     let crossed = SnapshotRef::new(taken.id().clone(), elsewhere, 1, SnapshotFormat::Files);

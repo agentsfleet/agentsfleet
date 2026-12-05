@@ -219,7 +219,6 @@ async fn history_download_requires_exact_object_scope_length_and_read_authority(
             workspace: &identity,
             fence: FENCE,
             task: &task,
-            toolbox: &toolbox(),
             stop: &CancellationToken::new(),
         }
         .run(None)

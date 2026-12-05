@@ -6,7 +6,7 @@
 //!   environment? ─► tree ─► generation? ─► empty? ─► pack ─► import   none
 //! ```
 //!
-//! Both refuse a ref from another environment before the source is read, and
+//! Both refuse a ref from another kind of root before the source is read, and
 //! read every chunk before the workspace changes: a restore that cannot read
 //! its tree leaves the workspace as it was. A sandbox whose engine offers
 //! snapshots renews its inner environment through them and reads its egress
@@ -31,7 +31,7 @@ const NOT_EMPTY: &str = "a restore lands only in an empty workspace";
 /// environment and the generation `source` holds under its identifier.
 ///
 /// # Errors
-/// Another environment, refused before `source` is read; another
+/// Another kind of root, refused before `source` is read; another
 /// generation; or `source` names nothing under its identifier.
 async fn saved(
     sandbox: &dyn Sandbox,

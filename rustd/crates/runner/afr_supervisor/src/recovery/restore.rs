@@ -23,7 +23,6 @@ pub(crate) struct Restore<'a> {
     pub(crate) workspace: &'a Uuid7,
     pub(crate) fence: u64,
     pub(crate) task: &'a DurableTaskContext<'a>,
-    pub(crate) toolbox: &'a str,
     pub(crate) stop: &'a tokio_util::sync::CancellationToken,
 }
 
@@ -68,7 +67,7 @@ impl Restore<'_> {
             || plan.checkpoint_id != base.checkpoint_id
             || plan.base_id != base.base_id
             || plan.format_version != CHECKPOINT_FORMAT
-            || plan.toolbox_digest != self.toolbox
+            || plan.toolbox_digest != base.toolbox_digest
             || plan.mode != CheckpointMode::RetainBase
             || plan.manifest_root != base.manifest_root
         {
@@ -153,10 +152,11 @@ impl Restore<'_> {
             .map(Object::from)
             .for_each(drop);
         let plan = response.plan;
+        // The toolbox the checkpoint was taken on is recorded, never
+        // compared: a task's files restore on whatever build runs it next.
         if unexpected
             || plan.checkpoint_id != checkpoint.as_str()
             || plan.format_version != CHECKPOINT_FORMAT
-            || plan.toolbox_digest != self.toolbox
             || plan.mode != CheckpointMode::Incremental
             || plan.covered_input_sequence > self.task.covered_input_sequence
             || plan.effect_watermark > self.task.confirmed_effect_watermark

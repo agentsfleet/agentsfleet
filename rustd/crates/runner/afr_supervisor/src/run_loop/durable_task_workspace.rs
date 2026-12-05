@@ -40,7 +40,6 @@ impl Run<'_> {
                 workspace: scope,
                 fence: self.payload.fencing_token,
                 task,
-                toolbox: &taken.toolbox,
                 stop: &self.interrupt,
             }
             .run(Some(landing))
@@ -111,7 +110,6 @@ impl Run<'_> {
             workspace: scope,
             fence: self.payload.fencing_token,
             task,
-            toolbox: &taken.toolbox,
             stop: &self.interrupt,
         }
         .base_paths(&base)
