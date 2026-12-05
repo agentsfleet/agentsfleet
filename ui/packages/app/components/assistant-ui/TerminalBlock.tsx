@@ -18,6 +18,7 @@ export function TerminalBlock({
   done,
   exitCode,
   outcome,
+  sessionId,
   truncated,
   fullOutput,
 }: {
@@ -26,6 +27,7 @@ export function TerminalBlock({
   done: boolean;
   exitCode?: number | undefined;
   outcome?: "succeeded" | "failed" | "interrupted" | "unconfirmed" | undefined;
+  sessionId?: string | undefined;
   truncated?: boolean | undefined;
   fullOutput?: ReactNode;
 }) {
@@ -36,7 +38,7 @@ export function TerminalBlock({
   return (
     <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span data-command-outcome="" className={cn(
         failed && "text-destructive", state === "interrupted" && "text-warning")}>
-        {exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
+        {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
       </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command</span>
         {done ? !fullOutput && lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null

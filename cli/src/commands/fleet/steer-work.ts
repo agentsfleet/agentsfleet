@@ -7,9 +7,9 @@ import { Output, OUTPUT_FORMAT } from "../../services/output.ts";
 import { DurableTaskDetailSchema, decodeDurableTask } from "./task-read.ts";
 import { renderRepository } from "./tasks.ts";
 
-/** Read the admitted turn's saved task identities without sending more work. */
+/** Read the admitted turn’s saved evidence without sending more work. */
 export function readSteeredWork(workspace: string, fleet: string, turn: string,
-  token: Redacted.Redacted<string>, signal?: AbortSignal, savedTurn?: Record<string, unknown>) {
+  token: Redacted.Redacted<string>, signal?: AbortSignal, savedTurn?: Record<string, unknown>, onToolTrace?: (trace: unknown) => void) {
   return Effect.gen(function* () {
     const output = yield* Output;
     if (output.format !== OUTPUT_FORMAT.text || signal?.aborted) return;
@@ -17,7 +17,8 @@ export function readSteeredWork(workspace: string, fleet: string, turn: string,
     const read = Effect.gen(function* () {
       const saved = savedTurn ?? (yield* http.request<unknown>({path: wsFleetTurnPath(workspace, fleet, turn), token, signal,
         timeoutMs: 5000}));
-      if (!isRecord(saved) || saved["turn_id"] !== turn) return;
+      if (signal?.aborted || !isRecord(saved) || saved["turn_id"] !== turn) return;
+      if (savedTurn === undefined) onToolTrace?.(saved["tool_calls"]);
       const history = saved["durable_task_activity"];
       if (!isRecord(history) || !Array.isArray(history["items"])) return;
       let task: string | undefined;
@@ -27,7 +28,7 @@ export function readSteeredWork(workspace: string, fleet: string, turn: string,
         if (isString(id) && isValidId(id)) { task = id; break; }
       }
       // A turn's latest selected work is the relevant saved dependency.
-      if (!task || signal?.aborted) return;
+      if (!task) return;
       const detail = yield* http.request<unknown>({path: `${wsFleetPath(workspace, fleet)}/durable_tasks/${encodeURIComponent(task)}`,
         token, signal, timeoutMs: 5000}).pipe(Effect.flatMap(value => decodeDurableTask(DurableTaskDetailSchema, value)));
       yield* renderRepository(detail);

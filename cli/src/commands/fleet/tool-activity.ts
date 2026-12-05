@@ -29,7 +29,7 @@ export class ToolActivityPrinter {
     const args = payload["args_redacted"];
     const edited = fileActivity(name, payload["changes"], status);
     if (edited !== undefined) lines.push(edited);
-    else if (isRecord(args)) lines.push(JSON.stringify(args, null, 2));
+    else if (isRecord(args) && Object.keys(args).length > 0) lines.push(JSON.stringify(args, null, 2));
     const head = payload["output_head"];
     const tail = payload["output_tail"];
     if (isString(head) && head) lines.push(head);

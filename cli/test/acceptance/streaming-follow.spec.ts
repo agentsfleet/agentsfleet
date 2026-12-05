@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import { composeEnv, runFleetctl, spawnFleetctl } from "./fixtures/cli.js";
 import { makeStubbedStateDir } from "./fixtures/state-dir.ts";
+import { catalogToolCases, linkwardenToolCases, savedToolTrace } from "../../../tests/fixtures/fleet-tool-cases.ts";
 
 const WORKSPACE_ID = "01910000-0000-7000-8000-000000a6e711";
 const FLEET_ID = "01910000-0000-7000-8000-000000a67e57";
@@ -83,7 +84,7 @@ function requestKind(pathname: string): "messages" | "stream" | "detail" | "unkn
   return "unknown";
 }
 
-function startSteerStub(mode: ServerMode): StubServer {
+function startSteerStub(mode: ServerMode, toolTrace?: ReturnType<typeof savedToolTrace>): StubServer {
   const counts: RequestCounts = { messages: 0, streams: 0, polls: 0, readbacks: 0 };
   const server = Bun.serve({
     port: 0,
@@ -108,7 +109,7 @@ function startSteerStub(mode: ServerMode): StubServer {
         const status = mode === SERVER_MODE.explicitFailure
           ? STATUS_FLEET_ERROR
           : STATUS_PROCESSED;
-        return jsonResponse({ turn_id: TURN_ID, status });
+        return jsonResponse({ turn_id: TURN_ID, status, tool_calls: toolTrace });
       }
       return jsonResponse({ error: "not found" }, 404);
     },
@@ -122,8 +123,8 @@ function startSteerStub(mode: ServerMode): StubServer {
   };
 }
 
-async function runSteer(mode: ServerMode, jsonMode: boolean) {
-  const server = startSteerStub(mode);
+async function runSteer(mode: ServerMode, jsonMode: boolean, toolTrace?: ReturnType<typeof savedToolTrace>) {
+  const server = startSteerStub(mode, toolTrace);
   cleanups.push(() => server.stop());
   const state = await makeStubbedStateDir({
     workspaceId: WORKSPACE_ID,
@@ -242,6 +243,20 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(`${TURN_ID} ${STATUS_PROCESSED}`);
     expect(counts).toEqual({ messages: 1, streams: 1, polls: 0, readbacks: 1 });
+  });
+
+  it("prints the same saved tool catalog and Linkwarden restore evidence as Fleet chat", async () => {
+    const trace = savedToolTrace([...catalogToolCases, ...linkwardenToolCases]);
+    const {result, counts} = await runSteer(SERVER_MODE.sseTerminal, false, trace);
+    expect(result.code).toBe(0);
+    expect(counts.readbacks).toBe(1);
+    const toolLines = result.stdout.split("\n").filter(line => line.startsWith("[tool] "));
+    expect(toolLines).toEqual(trace.calls.map(call => `[tool] ${call.name} ${call.status} ${call.duration_ms}ms`));
+    expect(result.stdout).not.toContain("\n{}\n");
+    for (const output of ["github is already approved", "rc=6", "Exit 1", "Process running with session ID 67",
+      "1 test passed", "CAUSE.md", "The pull request head changed during validation"]) {
+      expect(result.stdout).toContain(output);
+    }
   });
 
   it("falls back after stream loss and prints the same terminal JSON result", async () => {

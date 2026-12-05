@@ -1,0 +1,59 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
+import { row } from "./helpers/fleet-stream-fixtures";
+import { mockStream, renderThread } from "./fleet-thread/harness";
+import { catalogToolCases, linkwardenToolCases, privateToolNames, savedToolTrace } from "../../../../tests/fixtures/fleet-tool-cases";
+
+const cells = () => [...document.querySelectorAll<HTMLElement>("li[data-tool]")];
+const restoreCommand = 'timeout 20 curl -s -o /dev/null -w "%{http_code}\\n" https://registry.npmjs.org/vitest;';
+
+function renderTrace(trace: ReturnType<typeof savedToolTrace>) {
+  mockStream([rowToTurn(row({tool_calls: trace}))]);
+  renderThread();
+  fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
+}
+
+it.each(catalogToolCases)("renders saved $name arguments and outcome in Fleet chat", tool => {
+  renderTrace(savedToolTrace([tool]));
+  const [cell] = cells();
+  if (!cell) throw new Error(`Missing tool cell for ${tool.name}`);
+  expect(cell.dataset.tool).toBe(tool.name);
+  expect(cell.querySelector("[data-command-heading]")?.textContent).toContain(tool.label);
+  expect(cell.querySelector("[data-tool-bullet]")).toBeTruthy();
+  expect(cell.querySelector("[data-tool-duration]")).toBeNull();
+  fireEvent.click(within(cell).getByRole("button"));
+  const content = cell.textContent ?? "";
+  expect(content).not.toContain("{}");
+  for (const line of tool.output.slice(0, 3)) {
+    if (line.startsWith("Status: ") || line.startsWith("Process running with session ID") || tool.changes) continue;
+    expect(content).toContain(line.trim());
+  }
+  if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("heading", {name: "Input"})).toBeNull();
+  if (tool.name === "http_request") expect(within(cell).getByText("HTTP 200", {exact: true})).toBeTruthy();
+  if (tool.name === "exec_command") expect(within(cell).getByText(/recorded · session 67/)).toBeTruthy();
+  if (tool.changes) expect([...cell.querySelectorAll("[data-changed-file]")].map(file => file.textContent))
+    .toEqual(tool.changes.map(file => file.path));
+});
+
+it("replays Linkwarden’s captured approval and restore sequence in order", () => {
+  const privateCases = privateToolNames.map(name => ({name, label: "", arguments: {key: "private_fixture"}, output: ["private_fixture"]}));
+  renderTrace(savedToolTrace([...linkwardenToolCases, ...privateCases]));
+  expect(cells().map(cell => cell.dataset.tool)).toEqual(linkwardenToolCases.map(call => call.name));
+  const evidence = cells().map(cell => {
+    fireEvent.click(within(cell).getByRole("button"));
+    return cell.textContent ?? "";
+  });
+  expect(evidence[0]).toContain("github is already approved for this fleet");
+  expect(evidence[1]).toContain(restoreCommand);
+  expect(evidence[1]).toContain("rc=6");
+  expect(evidence[2]).toContain("exit 1");
+  expect(evidence[3]).toContain("Interrupted");
+  expect(evidence[4]).toContain("session 67");
+  expect(evidence[5]).toContain("1 test passed");
+  expect(evidence[6]).toContain("CAUSE.md");
+  expect(evidence[7]).toContain("Every 30 minutes");
+  expect(evidence[8]).toContain("Linkwarden PR #11");
+  expect(evidence[9]).toContain("The pull request head changed during validation");
+  expect(screen.queryByText("private_fixture")).toBeNull();
+});

@@ -6,10 +6,10 @@ import { formatElapsed } from "@/lib/turns/run-figures-format";
 import { CELL_STATE, cellState, toolCopy } from "../copy/tool-call-copy";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
 import { pathArg, stringArg } from "./tool-call-text";
+import { CATALOG_ACTIVITY, type ActivityKind } from "./tool-catalog-activity";
 
-type Kind = "read" | "write" | "list" | "command" | "request" | "pull-request" | "check" | "tool";
-type Description = {running: string; done: string; target: string; kind: Kind};
-export type ToolActivity = {label: string; target: string; kind: Kind; state: CellState};
+type Description = {running: string; done: string; target: string; kind: ActivityKind};
+export type ToolActivity = {label: string; target: string; kind: ActivityKind; state: CellState};
 const KNOWN: ReadonlySet<string> = new Set(Object.values(TOOL_NAME));
 // The finished coordination turn uses the work disclosure; its steps name the actual calls.
 const COORDINATION: ReadonlySet<string> = new Set([TOOL_NAME.FLEET_STEER, TOOL_NAME.FLEET_ACTIVITY]);
@@ -71,6 +71,8 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
 }
 
 function describe(name: string, args: ToolArgs | undefined): Description {
+  const entry = CATALOG_ACTIVITY.get(name);
+  if (entry) return {running: entry[0], done: entry[1], kind: entry[2], target: ""};
   const target = args === undefined ? ARGS_NOT_RECORDED : pathArg(args);
   switch (name) {
     case TOOL_NAME.FILE_READ:
@@ -85,13 +87,21 @@ function describe(name: string, args: ToolArgs | undefined): Description {
       const copy = toolCopy(name, args);
       return {...copy.verbs, target: copy.target, kind: name === TOOL_NAME.WEB_SEARCH ? "request" : "read"};
     }
-    case TOOL_NAME.MEMORY_LIST: case TOOL_NAME.CRON_LIST: case TOOL_NAME.CRON_RUNS:
-      return {running: "Listing", done: "Listed", target: name === TOOL_NAME.MEMORY_LIST ? "memories" : name === TOOL_NAME.CRON_RUNS ? "schedule runs" : "schedules", kind: "list"};
+    case TOOL_NAME.MEMORY_LIST:
+      return {running: "Listing", done: "Listed", target: "memories", kind: "list"};
     case TOOL_NAME.MEMORY_RECALL: return {running: "Recalling memory", done: "Recalled memory", target: first(stringArg(args, "query")), kind: "read"};
     case TOOL_NAME.MEMORY_STORE: return {running: "Saving memory", done: "Saved memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.MEMORY_FORGET: return {running: "Forgetting memory", done: "Forgot memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.FLEET_ACTIVITY: return {running: "Reading fleet activity", done: "Read fleet activity", target: "", kind: "read"};
     case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
+    case TOOL_NAME.CRON_UPDATE: return scheduleUpdate(args?.paused);
+    case TOOL_NAME.WRITE_STDIN: return typeof args?.chars === "string" && args.chars.length > 0
+      ? {running: "Sending session input", done: "Sent session input", target: "", kind: "schedule"}
+      : {running: "Reading session output", done: "Read session output", target: "", kind: "schedule"};
+    case TOOL_NAME.BROWSER: {
+      const copy = toolCopy(name, args);
+      return {...copy.verbs, target: copy.target, kind: "read"};
+    }
     case TOOL_NAME.GIT: return git(args);
     case TOOL_NAME.PROPOSE_CHANGE: return {running: "Validating and publishing changes", done: "Published tested changes", target: "Accepted pull request", kind: "pull-request"};
     default: {
@@ -99,6 +109,12 @@ function describe(name: string, args: ToolArgs | undefined): Description {
       return {...toolCopy(name, undefined).verbs, target: name, kind: "tool"};
     }
   }
+}
+
+function scheduleUpdate(paused: ToolArgs[string] | undefined): Description {
+  if (paused === true) return {running: "Pausing schedule", done: "Paused schedule", target: "", kind: "schedule"};
+  if (paused === false) return {running: "Resuming schedule", done: "Resumed schedule", target: "", kind: "schedule"};
+  return {running: "Updating schedule", done: "Updated schedule", target: "", kind: "schedule"};
 }
 
 function request(args: ToolArgs | undefined): Description {

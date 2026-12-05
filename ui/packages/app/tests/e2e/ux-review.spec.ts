@@ -1,5 +1,6 @@
 import {expect, test} from "@playwright/test";
 import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
+import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases";
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 
@@ -109,7 +110,7 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await session.locator(":scope > summary").click();
   await session.locator("#verify-call > summary").click();
   await session.locator("#verify-poll > summary").click();
-  await expect(session.locator("footer")).toHaveText(["Still running · session 67", "Exit 0"]);
+  await expect(session.locator("footer")).toHaveText(["Process running when recorded · session 67", "Exit 0"]);
   await session.getByText("Command options", {exact: true}).click();
   const options = session.locator("#verify-call-input");
   await expect(options).toContainText('"yield_time_ms": 1000');
@@ -197,7 +198,10 @@ test("captured work, drill and reference share one chat and one tool presentatio
   const reference = chat.locator("#tool-reference");
   await expect(reference.locator("[data-tool]")).toHaveCount(0);
   await reference.locator(":scope > summary").click();
-  await expect(reference.locator('details[id^="tool-case-"]')).toHaveCount(52);
+  const examples = reference.locator('details[id^="tool-case-"]');
+  await expect(examples).toHaveCount(catalogToolCases.length);
+  expect(await examples.evaluateAll(rows => rows.map(row => row.getAttribute("data-tool")))).toEqual(catalogToolCases.map(tool => tool.name));
+  await expect(examples.locator("summary .tool-action > span:first-child")).toHaveText(catalogToolCases.map(tool => tool.label));
   await expect(chat.locator('[data-tool^="memory_"]')).toHaveCount(0);
   await expect(reference.locator(".tool-coverage")).toContainText("memory_recall");
   const drill = chat.locator("#restore-schedule-call");

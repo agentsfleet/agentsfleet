@@ -182,13 +182,13 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.SHELL, args: { command: "ls" }, exitCode: 0, outputHead: "a.md", outputLineCount: 1 }),
     ]);
     const [ran, shell] = cells();
-    expect(headerOf(ran!)).toMatch(/^Failed: running command echo one Failed$/);
+    expect(headerOf(ran!)).toMatch(/^Failed: running command Failed$/);
     // The exit code says how it failed; "(failed)" would repeat it.
     expect(headerOf(ran!)).not.toContain("(failed)");
     expect(within(ran!).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(DESTRUCTIVE);
     expect(ran!.textContent).toContain("echo two");
     expect(within(ran!).getByText("boom")).toBeTruthy();
-    expect(headerOf(shell!)).toMatch(/^Ran command ls Success$/);
+    expect(headerOf(shell!)).toMatch(/^Ran command Success$/);
     expect(headerOf(shell!)).not.toContain("exit");
   });
 

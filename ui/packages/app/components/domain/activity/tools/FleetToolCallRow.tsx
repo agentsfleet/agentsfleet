@@ -10,6 +10,7 @@ import { TRIGGER_CLASS } from "./presentation/tool-call-presentation";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
 import { changeTotals } from "./FleetToolCallBody";
 import { recordedToolState } from "./presentation/tool-call-activity";
+import { recordedSessionId } from "./presentation/tool-receipts";
 import { recordedPatchTotals } from "../../conversation/summary/recorded-patch-changes";
 
 const CALL = "call";
@@ -29,6 +30,7 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
   const named = Object.keys(args).length > 0 ? args : undefined;
   const outcome = readToolResult(result);
   const state = recordedToolState(name, outcome, running);
+  const sessionOpen = name === TOOL_NAME.EXEC_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined;
   const changes = outcome?.changes;
   const counts = state !== CELL_STATE.SUCCEEDED ? undefined : changes?.length ? changeTotals(changes)
     : name === TOOL_NAME.APPLY_PATCH ? recordedPatchTotals({...outcome}) : undefined;
@@ -37,7 +39,7 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
     <Accordion type="single" collapsible value={open} onValueChange={setOpen}>
       <AccordionItem value={CALL} className="border-0">
         <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, counts && "[&>svg:last-child]:ml-0")}>
-          <ToolCallHeader name={name} args={named} state={state} />
+          <ToolCallHeader name={name} args={named} state={state} expanded={open === CALL} sessionOpen={sessionOpen} />
           {counts ? <span className="ml-auto shrink-0 font-mono text-label tabular-nums" title={name === TOOL_NAME.APPLY_PATCH ? "Recorded patch totals" : "Recorded edit totals"} aria-label={`${counts.added} ${counts.added === 1 ? "addition" : "additions"}, ${counts.removed} ${counts.removed === 1 ? "deletion" : "deletions"}`}>
             <span className="text-success">+{counts.added}</span>{" "}<span className="text-destructive">−{counts.removed}</span>
           </span> : null}

@@ -2263,7 +2263,7 @@ function linkwardenToolEvidence(view) {
   ];
   const processes = toolExampleGroup('Ran command · 1 session', 'terminal-window', [
     chatToolCall('verify-call', 'exec_command', {input: {cmd: verify, yield_time_ms: 1000}, state: 'Running',
-      output: ['Running the title regression…'], result: 'Still running · session 67'}),
+      output: ['Running the title regression…'], result: 'Process running when recorded · session 67'}),
     chatToolCall('verify-poll', 'write_stdin', {target: 'session 67', input: {session_id: 67, chars: ''},
       output: ['PASS  title regression', '1 test passed'], result: 'Exit 0'}),
   ]);
@@ -2436,7 +2436,7 @@ const catalogToolExamples = [
   {title: 'Commands and Git', glyph: 'terminal-window', panel: 'Command output', examples: [
     ['shell', 'Ran command', {command: 'bun --version'}, ['1.4.5'], 'Exit 0'],
     ['exec_command', 'Started command', {cmd: 'bun run test title-regression', yield_time_ms: 1000},
-      ['Running the title regression…'], 'Still running · session 67'],
+      ['Running the title regression…'], 'Process running when recorded · session 67'],
     ['write_stdin', 'Read session output', {session_id: 67, chars: ''}, ['PASS  title regression', '1 test passed'], 'Exit 0'],
     ['git', 'Checked changes', {args: ['status', '--short']}, [' M CAUSE.md'], 'Exit 0'],
   ]},
@@ -2457,7 +2457,7 @@ const catalogToolExamples = [
     ['web_fetch', 'Read page', {url: exampleDomainPages[0].url},
       ['Example domains are available for use in documentation.'], 'Page fetched'],
     ['browser_open', 'Opened page', {url: exampleDomainPages[0].url}, ['Example Domains', 'link: IANA-managed Reserved Domains'], 'Page opened'],
-    ['browser', 'Followed link', {action: 'click', target: 'ref:1'}, ['IANA-managed Reserved Domains'], 'Page read'],
+    ['browser', 'Clicked', {action: 'click', target: 'ref:1'}, ['IANA-managed Reserved Domains'], 'Page read'],
     ['screenshot', 'Captured page', {}, [], 'Image captured'],
     ['image', 'Viewed image', {path: 'title-check.png'}, ['No preview was saved in the transcript.'], 'Image attached'],
   ]},
@@ -2505,7 +2505,7 @@ const catalogToolExamples = [
       statements: [{id: 'title-check', question: 'Does the title check pass?', yes: 'The check passes on the pull request head.', no: 'The check fails or has not finished.'}]},
       [exampleTaskTitle], 'Queued'],
     ['task_input', 'Gave task input', {durable_task_id: exampleTaskId}, [exampleTaskTitle, 'The next attempt will read this input.'], 'Input accepted'],
-    ['propose_change', 'Proposed changes', {validation: ['bun', 'run', 'test', 'title-regression'], timeout_seconds: 180},
+    ['propose_change', 'Published tested changes', {validation: ['bun', 'run', 'test', 'title-regression'], timeout_seconds: 180},
       ['Validation passed.', 'Published to the existing Linkwarden pull request #11.'], 'Publication confirmed'],
   ]},
   {title: 'Guffbolt tools outside the fleet catalog', glyph: 'folder-simple', panel: 'Result', examples: [
@@ -2521,7 +2521,7 @@ const configuredToolExamples = {title: 'Configured tools and resources', glyph: 
   ['list_mcp_resources', 'Listed resources', {server: 'docs'}, ['docs://review/guide · Review guide'], '1 resource'],
   ['list_mcp_resource_templates', 'Listed resource templates', {server: 'docs'}, ['docs://review/{slug}'], '1 template'],
   ['read_mcp_resource', 'Read resource', {server: 'docs', uri: 'docs://review/guide'}, ['Review the recorded check result and changed files.'], 'Resource read'],
-  ['mcp__docs__lookup', 'Looked up guide', {title: 'Review guide'}, ['Review guide · docs://review/guide'], 'Success'],
+  ['mcp__docs__lookup', 'Used mcp__docs__lookup', {title: 'Review guide'}, ['Review guide · docs://review/guide'], 'Success'],
 ]};
 const internalMemoryTools = ['memory_store', 'memory_recall', 'memory_list', 'memory_forget'];
 const toolGroups = [...catalogToolExamples, configuredToolExamples];

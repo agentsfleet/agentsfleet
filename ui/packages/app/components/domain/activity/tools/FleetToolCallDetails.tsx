@@ -7,14 +7,16 @@ import { CopyButton, DashboardPanel, cn } from "@agentsfleet/design-system";
 import { ToolCallBody } from "./FleetToolCallBody";
 import { ToolCallInputPreview } from "./FleetToolInputElements";
 import { CELL_STATE } from "./copy/tool-call-copy";
-import type { ToolCopy } from "./presentation/tool-call-shape";
+import { TOOL_NAME, type ToolCopy } from "./presentation/tool-call-shape";
 import { CELL_COPY } from "./presentation/tool-call-presentation";
+import { httpReceipt } from "./presentation/tool-receipts";
 
 export function ToolCallDetails({name, argsText, outcome, state, card, fullOutput, toggleOutput}: {
   card: ToolCopy; name: string; argsText: string | undefined; outcome: ToolResult | undefined;
   state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 }) {
   const status = CELL_COPY[state];
+  const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
   return <DashboardPanel padding="none" className="overflow-hidden rounded-lg bg-card">
       <div className="flex items-center justify-between gap-sm border-b border-border px-lg py-sm text-label text-muted-foreground"><span>Action · {name}</span>{argsText === undefined ? null : <CopyButton value={argsText} label="Copy input" />}</div>
       <div className="space-y-sm px-lg py-md font-mono text-label leading-mono">
@@ -25,8 +27,9 @@ export function ToolCallDetails({name, argsText, outcome, state, card, fullOutpu
         </>}
         <ToolCallInputPreview copy={card} />
         {state === CELL_STATE.RUNNING ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-          <ToolCallBody outcome={outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
+          <ToolCallBody outcome={http?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
       </div>
+      {http ? <div className="border-t border-border px-lg py-sm text-right text-label text-muted-foreground">{http.status}</div> : null}
       {state === CELL_STATE.SUCCEEDED ? null : <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
         {status.icon}
         <span>{status.label}</span>

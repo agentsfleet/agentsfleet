@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+import { restoreProbeMessage, restoreProofFile, restoreProofLine } from "../../../../../../tests/fixtures/linkwarden-restore-probe";
+import { captureFleetReceipt } from "../fixtures/fleet-receipt-screenshot";
+import { signInAs } from "./fixtures/auth";
+import { awaitTerminalTurn } from "./fixtures/chat-walk";
+import { POST_DEPLOY_TAG } from "./fixtures/constants";
+import { assertPassed, classifyTerminalTurn } from "./fixtures/execution";
+import { createFixtureFleet } from "./fixtures/fleet-create";
+import { workspaceHref } from "./fixtures/nav";
+import { PRIME_PERSON } from "./fixtures/prime-walk";
+import { getDefaultWorkspaceId } from "./fixtures/seed";
+import { purgeFixtureFleet } from "./fixtures/teardown";
+
+test("a live Linkwarden restore probe records commands and changed files inline", {tag: POST_DEPLOY_TAG}, async ({page}, info) => {
+  test.setTimeout(420_000);
+  const workspace = await getDefaultWorkspaceId(PRIME_PERSON);
+  const {fleet} = await createFixtureFleet(PRIME_PERSON, workspace, {name: "linkwarden-restore-visual", message: restoreProbeMessage});
+  try {
+    const turn = await awaitTerminalTurn(workspace, fleet.id);
+    assertPassed(classifyTerminalTurn(turn));
+    const calls = turn.tool_calls?.calls ?? [];
+    expect(calls).toEqual(expect.arrayContaining([
+      expect.objectContaining({name: "file_write", status: "succeeded", changes: expect.arrayContaining([expect.objectContaining({path: restoreProofFile})])}),
+      expect.objectContaining({name: "file_read", status: "succeeded", output_head: expect.stringContaining(restoreProofLine)}),
+      expect.objectContaining({name: "shell", status: "succeeded", exit_code: 0, output_head: expect.stringContaining(restoreProofLine)}),
+    ]));
+    await signInAs(page, PRIME_PERSON);
+    await page.emulateMedia({reducedMotion: "reduce"});
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({width, height: 900});
+      await page.goto(workspaceHref(workspace, `fleets/${fleet.id}`));
+      const chat = page.getByRole("log", {name: "Chat"});
+      await chat.getByRole("button", {name: /^Tool activity:/}).first().click();
+      const shell = chat.locator('li[data-tool="shell"]').first();
+      await shell.getByRole("button", {expanded: false}).first().click();
+      await expect(shell.getByLabel("Command result")).toContainText(restoreProofLine);
+      await expect(shell.locator("[data-command-outcome]")).toHaveText("exit 0");
+      await expect(shell.getByText("Additional input")).toHaveCount(0);
+      await captureFleetReceipt(shell, info, `live-restore-command-${width}`);
+      const edit = chat.locator('li[data-tool="file_write"]').first();
+      await edit.getByRole("button", {expanded: false}).first().click();
+      await expect(edit.locator("[data-changed-file]")).toHaveText(restoreProofFile);
+      await captureFleetReceipt(edit, info, `live-restore-file-${width}`);
+    }
+  } finally {
+    await purgeFixtureFleet(PRIME_PERSON, workspace, fleet.id);
+  }
+});
