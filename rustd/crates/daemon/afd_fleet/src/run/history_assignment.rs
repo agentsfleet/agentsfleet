@@ -12,7 +12,7 @@ use af_wire::{
     tool_detail::ItemStatus,
     turn::{QuestionAnswer, TurnKind, message_of},
 };
-use afd_api_wire::grant::grant_type;
+use afd_api_wire::{approval::status, grant::grant_type};
 use afd_turns::view::Cursor;
 use sqlx::PgConnection;
 
@@ -39,6 +39,7 @@ struct AskingTurn {
     service: Option<String>,
     call_run_id: Option<Uuid7>,
     call_number: Option<i64>,
+    permits_silent_call: bool,
 }
 
 impl RunService {
@@ -82,6 +83,7 @@ impl RunService {
             .bind(&asked)
             .bind(afd_approval::KIND_INTEGRATION_GRANT)
             .bind(grant_type::HOST)
+            .bind(status::APPROVED)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read the access card's asking turn"))?;
@@ -149,6 +151,7 @@ async fn credential_call(
         .bind(ItemStatus::Succeeded.as_str())
         .bind(waiting_for_access(service))
         .bind(service)
+        .bind(asking.permits_silent_call)
         .fetch_all(connection)
         .await
         .map_err(query("read the tool call that asked for access"))?;
@@ -162,7 +165,10 @@ async fn credential_call(
     };
     let answer = message_of(&acquired.request_json);
     let output = request.output.to_mut();
-    output.push_str("\n\nThe access request was ");
+    if !output.is_empty() {
+        output.push_str("\n\n");
+    }
+    output.push_str("The access request was ");
     output.push_str(&answer);
     output.push('.');
     Ok(vec![request])
