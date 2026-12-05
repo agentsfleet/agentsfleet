@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 use af_chunk_store::{ChunkStore, MemoryStore};
-use af_wire::runner::SandboxEngine;
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
@@ -187,11 +186,12 @@ pub(super) async fn unknown(engine: &dyn Engine, context: &Context<'_>) -> Resul
     .await
 }
 
-/// A ref naming another toolbox, another guest agent or the host's own
-/// root is refused naming `environment`, from the build's store or a
-/// source handed to the restore, with no chunk read and the workspace as it
-/// was.
-pub(super) async fn never_crosses_environments(
+/// A ref naming the host's own root is refused naming `environment`, from the
+/// build's store or a source handed to the restore, with no chunk read and
+/// the workspace as it was. A ref naming another toolbox and another guest
+/// agent build restores: the save is files, so a runner deploy that changes
+/// either leaves it restorable.
+pub(super) async fn crosses_builds_never_roots(
     engine: &dyn Engine,
     context: &Context<'_>,
 ) -> Result<(), Failed> {
@@ -202,61 +202,71 @@ pub(super) async fn never_crosses_environments(
             .write_file(LATER_FILE, Bytes::from_static(CHANGED))
             .await?;
         let reads = context.store.reads();
-        let mut answers = Vec::new();
-        for crossed in crossings(&taken) {
-            let refused = snapshots.restore(&crossed).await.err();
-            answers.push(refused.and_then(|refused| refused.snapshot_refusal()));
-            let handed = snapshots.restore_from(&crossed, &**context.store).await;
-            answers.push(handed.err().and_then(|refused| refused.snapshot_refusal()));
-        }
+        let crossed = named_on(&taken, another_root(&taken));
+        let refused = snapshots.restore(&crossed).await.err();
+        let handed = snapshots.restore_from(&crossed, &**context.store).await;
+        let answers = [
+            refused.and_then(|refused| refused.snapshot_refusal()),
+            handed.err().and_then(|refused| refused.snapshot_refusal()),
+        ];
         let read = context.store.reads() - reads;
+        let kept = agent.read_file(LATER_FILE, FILE_BYTES).await;
+        let rebuilt = snapshots
+            .restore(&named_on(&taken, another_build(&taken)))
+            .await;
         let later = agent.read_file(LATER_FILE, FILE_BYTES).await;
         snapshots.forget(&taken).await?;
         expect(
             answers
                 .iter()
                 .all(|answer| *answer == Some(SnapshotRefusal::Environment)),
-            format!("each crossing is refused naming environment, got {answers:?}"),
+            format!("another root is refused naming environment, got {answers:?}"),
         )?;
         expect(read == 0, format!("no chunk is read, got {read}"))?;
         expect(
-            later.is_ok(),
-            format!("the workspace is as it was, got {later:?}"),
+            kept.is_ok(),
+            format!("the workspace is as it was, got {kept:?}"),
+        )?;
+        expect(
+            rebuilt.is_ok(),
+            format!("a save from another toolbox and guest agent build restores, got {rebuilt:?}"),
+        )?;
+        expect(
+            later.is_err(),
+            format!("a file written after that save is gone, got {later:?}"),
         )
     })
     .await
 }
 
-/// `taken`, named as taken on another toolbox, another guest agent and the
-/// host's own root.
-fn crossings(taken: &SnapshotRef) -> Vec<SnapshotRef> {
-    let ran_on = taken.environment();
-    let toolbox = Environment {
+/// What `taken` ran on, with the host's own files as its root.
+fn another_root(taken: &SnapshotRef) -> Environment {
+    Environment {
+        root: Root::Host,
+        guest_agent: None,
+        ..taken.environment().clone()
+    }
+}
+
+/// What `taken` ran on, under another toolbox and another guest agent build.
+fn another_build(taken: &SnapshotRef) -> Environment {
+    Environment {
         root: Root::Toolbox {
             digest: "sha256-another-toolbox".into(),
         },
-        ..ran_on.clone()
-    };
-    let guest_agent = Environment {
         guest_agent: Some("sha256-another-guest-agent".into()),
-        ..ran_on.clone()
-    };
-    let host = Environment {
-        engine: SandboxEngine::Firecracker,
-        root: Root::Host,
-        guest_agent: None,
-    };
-    [toolbox, guest_agent, host]
-        .into_iter()
-        .map(|environment| {
-            SnapshotRef::new(
-                taken.id().clone(),
-                environment,
-                taken.generation(),
-                taken.format(),
-            )
-        })
-        .collect()
+        ..taken.environment().clone()
+    }
+}
+
+/// `taken`, named as taken on `environment`.
+fn named_on(taken: &SnapshotRef, environment: Environment) -> SnapshotRef {
+    SnapshotRef::new(
+        taken.id().clone(),
+        environment,
+        taken.generation(),
+        taken.format(),
+    )
 }
 
 /// A snapshot taken under plan 3 and restored, from a source handed to the

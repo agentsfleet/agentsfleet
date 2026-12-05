@@ -19,7 +19,6 @@ async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() ->
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
     .run(Some(lander.landing()))
@@ -58,7 +57,6 @@ async fn retained_base_inspection_returns_verified_paths_without_restoring_histo
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
     .base_paths(&base)
@@ -148,7 +146,6 @@ async fn restore_lays_each_chain_link_over_the_base_before_the_plans_own_pages()
         workspace: &identity,
         fence: FENCE,
         task: &task,
-        toolbox: &toolbox(),
         stop: &CancellationToken::new(),
     }
     .run(Some(lander.landing()))

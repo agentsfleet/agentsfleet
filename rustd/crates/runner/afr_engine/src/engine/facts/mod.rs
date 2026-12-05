@@ -157,7 +157,8 @@ impl Capabilities {
 }
 
 /// What a sandbox's code runs on: its engine, its root file system and the
-/// guest agent serving it. A snapshot restores only where all three match.
+/// guest agent serving it. A snapshot records all three, and restores where
+/// the kind of root matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Environment {
     /// The engine that built it.

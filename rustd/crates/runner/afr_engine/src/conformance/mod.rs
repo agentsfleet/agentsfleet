@@ -147,7 +147,7 @@ pub const TRIALS: &[Trial] = trials![
     "test_no_process_survives_a_restore" => snapshots::no_process_survives,
     "test_a_forgotten_snapshot_cannot_be_restored" => snapshots::forgotten,
     "test_a_restore_of_an_unknown_snapshot_is_refused" => snapshots::unknown,
-    "test_a_snapshot_never_crosses_environments" => snapshots::never_crosses_environments,
+    "test_a_snapshot_crosses_builds_never_roots" => snapshots::crosses_builds_never_roots,
     "test_a_restore_never_brings_back_an_older_plan" => snapshots::never_an_older_plan,
 ];
 

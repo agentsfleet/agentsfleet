@@ -21,7 +21,7 @@
 #              runtime and package manager: `bunx` and `node` are Bun under
 #              those names, and no Node.js is installed
 suite trixie
-snapshot 20261127T221451Z
+snapshot 20261204T023233Z
 archive debian trixie
 archive debian trixie-updates
 archive debian-security trixie-security

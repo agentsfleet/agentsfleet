@@ -16,7 +16,7 @@
 //! sandbox's snapshots where its engine offers them, the same guest agent
 //! calls otherwise.
 //!
-//! A restore refuses a ref from another environment before it reads the
+//! A restore refuses a ref from another kind of root before it reads the
 //! source, and reads every chunk, a window of them in flight at once, before
 //! the guest agent renews: a restore that cannot read its tree leaves the
 //! workspace as it was. The engine reads its egress plan back after, since
@@ -131,7 +131,7 @@ impl FileSnapshots {
     /// store, as [`FileSnapshots::restore_from`] does.
     ///
     /// # Errors
-    /// `snapshot` was taken on another environment, refused before anything
+    /// `snapshot` was taken on another kind of root, refused before anything
     /// else; no store; or as [`FileSnapshots::restore_from`].
     pub async fn restore(&self, sandbox: &dyn Sandbox, snapshot: &SnapshotRef) -> Result<()> {
         snapshot.restores_on(sandbox.environment())?;
@@ -142,7 +142,7 @@ impl FileSnapshots {
     /// `source`, ending every process of the environment before it.
     ///
     /// # Errors
-    /// `snapshot` was taken on another environment, refused before `source`
+    /// `snapshot` was taken on another kind of root, refused before `source`
     /// is read; `source` names another generation under its identifier, or
     /// none; or a read, the renewal or the import failed.
     pub async fn restore_from(

@@ -21,7 +21,7 @@ const MATRIX: &str = "test_the_verdict_matrix_refuses_every_unlisted_destination
 const SAVED_FILES: &str = "test_a_restored_snapshot_holds_the_saved_files";
 const NO_PROCESS: &str = "test_no_process_survives_a_restore";
 const QUIESCED: &str = "test_a_publication_saves_the_workspace_as_quiesced";
-const CROSSES: &str = "test_a_snapshot_never_crosses_environments";
+const CROSSES: &str = "test_a_snapshot_crosses_builds_never_roots";
 const OLDER_PLAN: &str = "test_a_restore_never_brings_back_an_older_plan";
 const GRANT: &str = "test_a_sandbox_enforces_what_its_engine_granted";
 const KILL: &str = "test_a_kill_leaves_no_tenant_process";
@@ -108,22 +108,32 @@ async fn test_the_snapshot_trials_hold_every_engine_to_one_behaviour() {
     assert_eq!(every.len(), 7);
 }
 
-/// A snapshot never crosses environments: a faithful engine refuses a ref
-/// naming another toolbox, guest agent or the host's root, naming
-/// `environment`, before anything is read; one that restores it fails this
-/// trial alone, by name.
+/// A snapshot crosses builds and never roots: a faithful engine refuses a ref
+/// naming the host's root, naming `environment`, before anything is read, and
+/// restores one naming another toolbox and guest agent build. An engine that
+/// restores across roots, or refuses another build, fails this trial alone,
+/// by name.
 #[tokio::test]
-async fn test_a_snapshot_never_crosses_environments() {
+async fn test_a_snapshot_crosses_builds_never_roots() {
     let faithful = failures(&Fake::snapshotting(Flaw::Faithful)).await;
     assert_eq!(names(&faithful), Vec::<&str>::new(), "{faithful:?}");
 
-    let crossing = failures(&Fake::snapshotting(Flaw::RestoreCrossesEnvironments)).await;
+    let crossing = failures(&Fake::snapshotting(Flaw::RestoreCrossesRoots)).await;
     assert_eq!(names(&crossing), [CROSSES], "{crossing:?}");
     assert!(
         crossing
             .iter()
             .all(|(_name, why)| why.contains("environment")),
         "{crossing:?}"
+    );
+
+    let strict = failures(&Fake::snapshotting(Flaw::RestoreRefusesAnotherBuild)).await;
+    assert_eq!(names(&strict), [CROSSES], "{strict:?}");
+    assert!(
+        strict
+            .iter()
+            .all(|(_name, why)| why.contains("another toolbox and guest agent build")),
+        "{strict:?}"
     );
 }
 

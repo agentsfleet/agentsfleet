@@ -2,13 +2,16 @@
 //! restored in place, and forgotten. The seam states the behaviour every
 //! engine that offers them holds to; the conformance suite proves it.
 //!
-//! A snapshot names what it ran on, and restores nowhere else:
+//! A snapshot names what it ran on. It holds files, so it restores on any
+//! engine, toolbox and guest agent build, and never between a toolbox root
+//! and the host's own files:
 //!
 //! ```text
 //!   SnapshotRef { id, environment, generation, format }
-//!   restore ─► environment the sandbox's? ─ no ─► refused naming `environment`,
-//!                     │                              before any chunk is read
-//!                    yes ─► the saved tree
+//!   restore ─► same kind of root? ─ no ─► refused naming `environment`,
+//!                     │                     before any chunk is read
+//!                    yes ─► the saved tree, whatever engine, toolbox or guest
+//!                           agent build saved it
 //! ```
 
 use af_chunk_store::ChunkSource;
@@ -77,13 +80,18 @@ impl SnapshotRef {
         self.format
     }
 
-    /// Nothing when it was taken on `environment`.
+    /// Nothing when `environment` has the kind of root it was taken on. The
+    /// engine, the toolbox's digest and the guest agent's are not compared: a
+    /// snapshot is files, which none of them reads differently, so a runner
+    /// deploy that changes one leaves every saved workspace restorable.
     ///
     /// # Errors
-    /// It names another engine, root or guest agent, refused naming
-    /// [`SnapshotRefusal::Environment`].
+    /// It names a toolbox root where `environment` is the host's own files,
+    /// or the reverse, refused naming [`SnapshotRefusal::Environment`].
     pub fn restores_on(&self, environment: &Environment) -> Result<()> {
-        if self.environment == *environment {
+        if std::mem::discriminant(&self.environment.root)
+            == std::mem::discriminant(&environment.root)
+        {
             Ok(())
         } else {
             Err(snapshot_refused(SnapshotRefusal::Environment))

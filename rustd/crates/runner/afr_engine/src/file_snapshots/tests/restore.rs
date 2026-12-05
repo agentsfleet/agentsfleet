@@ -9,7 +9,7 @@ use af_chunk_store::MemoryStore;
 
 use super::guest::{Fault, Guest, Node};
 use super::{file, ours, snapshots};
-use crate::engine::{Environment, SnapshotFormat, SnapshotRef, fresh_sandbox_id};
+use crate::engine::{Environment, Root, SnapshotFormat, SnapshotRef, fresh_sandbox_id};
 use crate::error::SnapshotRefusal;
 use crate::file_snapshots::restore_workspace;
 
@@ -89,14 +89,47 @@ async fn test_a_sandbox_without_snapshots_lands_a_tree_only_in_an_empty_workspac
     assert_eq!(paths, ["keep"]);
 }
 
-/// A ref from another environment, or naming another generation than the
+/// A save taken under another toolbox and another guest agent build lands as
+/// one taken here does: the tree is files, and a runner deploy that changes
+/// either build leaves it restorable.
+#[tokio::test]
+async fn test_a_save_from_another_toolbox_and_guest_agent_build_lands() {
+    let (source, snapshot) = saved().await;
+    let earlier = Environment {
+        root: Root::Toolbox {
+            digest: "sha256-an-earlier-toolbox".into(),
+        },
+        guest_agent: Some("sha256-an-earlier-guest-agent".into()),
+        ..ours()
+    };
+    let deployed_over = SnapshotRef::new(snapshot.id().clone(), earlier, 1, SnapshotFormat::Files);
+    let (files, spools) = snapshots(&Arc::new(MemoryStore::default()));
+    let guest = Guest {
+        files: Some(files),
+        ..Guest::default()
+    };
+    guest.put("stale", file(b"from before", false));
+
+    restore_workspace(&guest, spools.path(), &deployed_over, &*source)
+        .await
+        .unwrap();
+
+    let held = guest.held();
+    let paths: Vec<&str> = held.nodes.keys().map(String::as_str).collect();
+    assert_eq!(paths, ["notes"]);
+    assert_eq!(held.nodes.get("notes"), Some(&file(b"saved", false)));
+    assert_eq!(held.renewed, 1);
+}
+
+/// A ref taken on the host's own root, or naming another generation than the
 /// source holds, is refused by name before any chunk is read or the
 /// workspace renewed, whether or not the sandbox offers snapshots.
 #[tokio::test]
 async fn test_a_crossed_or_stale_ref_is_refused_before_any_chunk_is_read() {
     let (source, snapshot) = saved().await;
     let elsewhere = Environment {
-        guest_agent: Some("sha256-another".into()),
+        root: Root::Host,
+        guest_agent: None,
         ..ours()
     };
     let crossed = SnapshotRef::new(snapshot.id().clone(), elsewhere, 1, SnapshotFormat::Files);
