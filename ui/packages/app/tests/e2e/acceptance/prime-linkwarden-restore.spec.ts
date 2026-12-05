@@ -1,22 +1,29 @@
 import { expect, test } from "@playwright/test";
-import { restoreProbeMessage, restoreProofFile, restoreProofLine } from "../../../../../../tests/fixtures/linkwarden-restore-probe";
+import { restoreProofFile, restoreProofLine } from "../../../../../../tests/fixtures/linkwarden-restore-probe";
+import { test as replay } from "../fixtures/chat-probe";
 import { captureFleetReceipt } from "../fixtures/fleet-receipt-screenshot";
+import { verifyFleetToolVisuals } from "../fixtures/fleet-tool-visuals";
 import { signInAs } from "./fixtures/auth";
-import { awaitTerminalTurn } from "./fixtures/chat-walk";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn } from "./fixtures/execution";
-import { createFixtureFleet } from "./fixtures/fleet-create";
+import { awaitFirstTurnSettled, createFixtureFleet } from "./fixtures/fleet-create";
 import { workspaceHref } from "./fixtures/nav";
-import { PRIME_PERSON } from "./fixtures/prime-walk";
+import { entry, PRIME_FLEET, primeFleet, proofs } from "./fixtures/prime-fleets";
+import { PRIME_PERSON, say } from "./fixtures/prime-walk";
 import { getDefaultWorkspaceId } from "./fixtures/seed";
 import { purgeFixtureFleet } from "./fixtures/teardown";
 
-test("a live Linkwarden restore probe records commands and changed files inline", {tag: POST_DEPLOY_TAG}, async ({page}, info) => {
+const fixture = primeFleet(PRIME_FLEET.linkwardenRestore);
+const proof = proofs(fixture, 2);
+
+test(proof(0), {tag: POST_DEPLOY_TAG}, async ({page}, info) => {
   test.setTimeout(420_000);
   const workspace = await getDefaultWorkspaceId(PRIME_PERSON);
-  const {fleet} = await createFixtureFleet(PRIME_PERSON, workspace, {name: "linkwarden-restore-visual", message: restoreProbeMessage});
+  const {fleet, turnId} = await createFixtureFleet(PRIME_PERSON, workspace, {name: fixture.name, message: fixture.first_message});
   try {
-    const turn = await awaitTerminalTurn(workspace, fleet.id);
+    await awaitFirstTurnSettled(PRIME_PERSON, workspace, fleet.id, turnId);
+    await signInAs(page, PRIME_PERSON);
+    const turn = await say(page, workspace, fleet.id, entry(fixture, fixture.follow_ups, 0, "restore check"));
     assertPassed(classifyTerminalTurn(turn));
     const calls = turn.tool_calls?.calls ?? [];
     expect(calls).toEqual(expect.arrayContaining([
@@ -24,7 +31,6 @@ test("a live Linkwarden restore probe records commands and changed files inline"
       expect.objectContaining({name: "file_read", status: "succeeded", output_head: expect.stringContaining(restoreProofLine)}),
       expect.objectContaining({name: "shell", status: "succeeded", exit_code: 0, output_head: expect.stringContaining(restoreProofLine)}),
     ]));
-    await signInAs(page, PRIME_PERSON);
     await page.emulateMedia({reducedMotion: "reduce"});
     for (const width of [1280, 390]) {
       await page.setViewportSize({width, height: 900});
@@ -44,5 +50,12 @@ test("a live Linkwarden restore probe records commands and changed files inline"
     }
   } finally {
     await purgeFixtureFleet(PRIME_PERSON, workspace, fleet.id);
+  }
+});
+
+replay(proof(1), {tag: POST_DEPLOY_TAG}, async ({page, chatProbe}, info) => {
+  replay.setTimeout(120_000);
+  for (const scenario of ["catalog", "linkwarden"] as const) {
+    await verifyFleetToolVisuals(page, chatProbe, info, scenario);
   }
 });
