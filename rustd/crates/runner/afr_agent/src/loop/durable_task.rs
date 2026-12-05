@@ -16,8 +16,6 @@ type Answer = guffbolt::Answer<af_providers::Error>;
 
 /// What the model is told when its goal assessment says to go on.
 const CONTINUE: &str = "The accepted task goal remains incomplete. Continue the next bounded action group using the current evidence.";
-/// What an assessment of a recovered run's first turn is told.
-const RECOVERED: &str = "Recovery reconciled; no new action has run.";
 /// What the assessment that ends an execution slice is told.
 const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for continuation.";
 /// What a person reads when a slice ends and the task goes on in the next.
@@ -58,7 +56,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     async fn before_model(
         &mut self,
         root: &mut Harness<'s, 'run>,
-        number: u64,
+        _: u64,
         state: &guffbolt::DriveState,
     ) -> Option<Ending> {
         if root.incorporate_durable_task_inputs().await.is_err()
@@ -66,12 +64,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
             || root.answer_durable_task_inputs().await.is_err()
         {
             return Some(Ending::Stopped);
-        }
-        if number == 1
-            && root.shared.recovered_durable_task.is_some()
-            && let Some(ending) = root.assess_durable_task(RECOVERED, RECOVERED).await
-        {
-            return Some(ending);
         }
         if root.durable_task_yield_due() {
             return Some(
@@ -231,7 +223,7 @@ impl Harness<'_, '_> {
 
 /// The reply a run that ends on the check's `next` gives: the model's own
 /// final answer when it gave one, and for a stop, its cause after it.
-fn reply(next: GoalNext, said: &str) -> String {
+pub(super) fn reply(next: GoalNext, said: &str) -> String {
     let said = said.trim();
     let stop = match next {
         GoalNext::Continue => return YIELDING.to_owned(),

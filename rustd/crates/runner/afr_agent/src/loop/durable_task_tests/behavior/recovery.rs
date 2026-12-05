@@ -178,20 +178,65 @@ async fn unknown_or_mismatched_effect_receipt_blocks_actions_and_completion() ->
     Ok(())
 }
 
+/// What a task's first run answered before it was saved.
+const SAVED: &str = "The failure is isolated; external checks are pending.";
+/// What the resumed run's model answers.
+const RESUMED: &str = "Checks are green; the fix holds.";
+
+/// A task saved after a first run that answered [`SAVED`] and waits on checks.
+async fn saved_task() -> crate::Result<crate::DurableTaskRecovery> {
+    let script = Script::new([vec![say(SAVED), ended(false)]]);
+    let first = execute(&script, &receipts(), None).await?;
+    first.recovery.ok_or_else(crate::decision::unavailable)
+}
+
+/// The answer each goal check `native` was asked to judge, in order. A check
+/// that judged the resumed model's answer ran after that model call.
+fn judged(native: &Receipts) -> Vec<serde_json::Value> {
+    native
+        .goals
+        .requests
+        .lock()
+        .expect("fixture mutex is unpoisoned")
+        .iter()
+        .map(|request| request.evidence.get("answer").cloned().unwrap_or_default())
+        .collect()
+}
+
+// Value: protects=a resumed task acts on a person's new input before any goal
+// check; fails_when=a recovered run is judged before its first model call;
+// seam=the root loop's step before each model call.
 #[tokio::test]
-async fn replacement_assesses_authenticated_history_before_another_model_action()
--> crate::Result<()> {
-    let original = receipts();
-    let first_script = Script::new([vec![
-        say("The failure is isolated; external checks are pending."),
-        ended(false),
-    ]]);
-    let first = execute(&first_script, &original, None).await?;
-    let recovered = first.recovery.ok_or_else(crate::decision::unavailable)?;
-    let script = Script::new([]);
-    let native = receipts();
+async fn a_resumed_run_calls_the_model_before_any_goal_check() -> crate::Result<()> {
+    let recovered = saved_task().await?;
+    let mut native = receipts();
+    native.inputs = vec![accepted(ITEM, 1)];
+    let script = Script::new([vec![say(RESUMED), ended(false)]]);
     let output = execute(&script, &native, Some(&recovered)).await?;
-    assert!(script.sent().is_empty());
+    let sent = script.sent();
+    let first = sent.first().ok_or_else(crate::decision::unavailable)?;
+    assert!(first.messages.iter().any(|message| matches!(message,
+        guffbolt::Message::User(text) if text.contains("Preserve the existing tests"))));
+    assert_eq!(judged(&native), vec![serde_json::json!(RESUMED)]);
+    assert_eq!(output.result.content, RESUMED);
+    Ok(())
+}
+
+// Value: protects=a run a failing check woke works before it is judged again;
+// fails_when=a recovered run with no input is judged on its saved history
+// alone; seam=the root loop's step before each model call.
+#[tokio::test]
+async fn a_check_woken_run_calls_the_model_before_any_goal_check() -> crate::Result<()> {
+    let recovered = saved_task().await?;
+    let native = receipts();
+    let script = Script::new([vec![say(RESUMED), ended(false)]]);
+    let output = execute(&script, &native, Some(&recovered)).await?;
+    let sent = script.sent();
+    assert_eq!(sent.len(), 1);
+    let first = sent.first().ok_or_else(crate::decision::unavailable)?;
+    assert!(first.messages.iter().any(|message| matches!(message,
+        guffbolt::Message::Assistant { text, .. } if text == SAVED)));
+    assert_eq!(judged(&native), vec![serde_json::json!(RESUMED)]);
     assert_eq!(
         output
             .task
@@ -199,24 +244,7 @@ async fn replacement_assesses_authenticated_history_before_another_model_action(
             .disposition,
         DurableTaskDisposition::Waiting
     );
-    assert_eq!(
-        output.result.content,
-        "Recovery reconciled; no new action has run."
-    );
-    let decisions = native
-        .goals
-        .requests
-        .lock()
-        .expect("fixture mutex is unpoisoned");
-    assert_eq!(decisions.len(), 1);
-    assert!(
-        decisions
-            .first()
-            .ok_or_else(crate::decision::unavailable)?
-            .evidence
-            .to_string()
-            .contains("The failure is isolated; external checks are pending.")
-    );
+    assert_eq!(output.result.content, RESUMED);
     assert!(output.recovery.is_some());
     Ok(())
 }

@@ -51,8 +51,8 @@ impl<'s, 'run> Harness<'s, 'run> {
                     opening.len().saturating_sub(1)
                 },
             ),
-            // A recovered task's first assessment judges its whole saved
-            // history as one action group.
+            // A recovered task whose slice ends before its first model call
+            // is judged on its whole saved history as one action group.
             transcript: if shared.recovered_durable_task.is_some() {
                 Transcript::resumed(opening)
             } else {
