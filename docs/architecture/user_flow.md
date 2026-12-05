@@ -104,6 +104,7 @@ A wider GitHub request merges with the held grant, uniting repositories while pr
 
 For secrets, web hosts, a revoked grant or a fleet-started turn, the grant goes `pending`. The conversation links to one approval card in the Summary.
 An open card keeps its controls in place while the fleet refreshes its approvals.
+
 The asked-for scope stays in `requested_scope`.
 The run ends waiting, and its turn settles `waiting`, so later messages are not held behind it.
 
