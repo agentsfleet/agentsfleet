@@ -3,6 +3,7 @@
 use af_wire::access_verb::{AccessRequest, waiting_for_access};
 use af_wire::fold::{FoldRequest, FoldedInput};
 use af_wire::tool_detail::ToolCallRecordsRequest;
+use af_wire::tool_trace::{ToolCallStatus, ToolTrace, ToolTraceCall};
 use afd_approval::{Decision, Requested};
 use afd_fleet::run::{Verdict, access::AccessAsked};
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
@@ -223,18 +224,24 @@ async fn resume_after_folded_reply(
 }
 
 fn access_call_trace(fence: u64, number: u64, arguments: &Value, output: &str) -> String {
-    let mut call = json!({
-        "call_id": format!("{fence}:{number}"),
-        "name": "request_access",
-        "arguments": arguments,
-        "status": "succeeded",
-        "output_line_count": output.lines().count(),
-        "duration_ms": 5
-    });
-    if !output.is_empty() {
-        call["output_head"] = json!(output);
-    }
-    json!({"calls": [call]}).to_string()
+    let call = ToolTraceCall {
+        call_id: format!("{fence}:{number}").into(),
+        name: "request_access".into(),
+        arguments: arguments.as_object().expect("access arguments").clone(),
+        status: ToolCallStatus::Succeeded,
+        output_head: (!output.is_empty()).then_some(output.into()),
+        output_tail: None,
+        output_line_count: Some(u64::try_from(output.lines().count()).expect("output lines")),
+        exit_code: None,
+        duration_ms: 5,
+        changes: Vec::new(),
+        sources: Vec::new(),
+    };
+    serde_json::to_string(&ToolTrace {
+        calls: vec![call],
+        sources_in_items: false,
+    })
+    .expect("serialize the saved trace")
 }
 
 pub(super) fn assert_replayed_access(payload: &Value, arguments: &Value, output: &str) {
