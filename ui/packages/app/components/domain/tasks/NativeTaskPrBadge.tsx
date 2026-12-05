@@ -1,5 +1,6 @@
 "use client";
 
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { ArrowUpRightIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { Card, Skeleton } from "@agentsfleet/design-system";
 import { readDurableTaskActivityHistory } from "@/lib/task-activity";
@@ -23,11 +24,11 @@ export function NativeDurableTaskPrBadge({activity}: {activity: unknown}) {
   const target = detail?.context.target;
   if (!detail || target?.kind !== "existing_pr") return null;
   return <Card asChild className="mt-xl flex min-h-19.5 items-center gap-lg rounded-md p-xl">
-    <a href={target.url} target="_blank" rel="noopener noreferrer" className="ph-no-capture ph-no-record"
+    <a onKeyDown={panOverflowLabel} href={target.url} target="_blank" rel="noopener noreferrer" className="ph-no-capture ph-no-record"
       aria-label={`Pull request #${target.number} · ${target.repository} · ${detail.title}`}>
       <GitPullRequestIcon size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-label font-medium leading-label" title={detail.title}>{detail.title}</span>
+        <OverflowLabel className="text-label font-medium leading-label" title={detail.title}>{detail.title}</OverflowLabel>
         <span className="mt-sm block min-w-0 break-words text-eyebrow font-medium leading-eyebrow text-muted-foreground">
           <span className="shrink-0">Pull request #{target.number}</span><span aria-hidden="true"> · </span>
           <span title={target.repository}>{target.repository}</span>

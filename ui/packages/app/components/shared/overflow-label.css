@@ -27,5 +27,6 @@
     mask-image: linear-gradient(to right, black calc(100cqw - clamp(0px, 100% - 100cqw, .75rem)), transparent 100cqw);
   }
   :is(a, button, summary):hover .overflow-label > span,
-  label:hover .overflow-label > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+  label:hover .overflow-label > span,
+  .overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }

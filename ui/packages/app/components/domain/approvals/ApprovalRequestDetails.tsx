@@ -7,9 +7,9 @@ import { APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { FleetPayloadDisclosure } from "../activity/messages/FleetPayloadDisclosure";
 import { AccessRequest } from "./AccessRequest";
 
-type Props = {inline?: boolean; gate: SummaryApproval; pending: boolean; decided: boolean; reason: string; onReasonChange: (value: string) => void};
+type Props = {inline: boolean; gate: SummaryApproval; pending: boolean; decided: boolean; reason: string; onReasonChange: (value: string) => void};
 
-export function ApprovalRequestDetails({inline = false, gate, pending, decided, reason, onReasonChange}: Props) {
+export function ApprovalRequestDetails({inline, gate, pending, decided, reason, onReasonChange}: Props) {
   const reasonId = useId();
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
   return <>

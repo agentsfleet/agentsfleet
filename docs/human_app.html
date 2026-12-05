@@ -260,7 +260,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
     mask-image: linear-gradient(to right, black calc(100cqw - clamp(0px, 100% - 100cqw, .75rem)), transparent 100cqw);
   }
   :is(a, button, summary):hover .overflow-label > span,
-  label.overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+  label.overflow-label:hover > span,
+  .overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
 .brand .nav-label,.address-options button{font-weight:600;color:var(--text)}
 .web-sources,.web-steps{margin:0;padding:0;list-style:none}
@@ -741,6 +742,9 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .model-failure-details summary { cursor: pointer; }
 .inline-chat-detail .browser-screenshot { height: auto; }
 .tool-example-row > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-example-row > summary > .tool-action { display: flex; gap: var(--s1); }
+.tool-example-row .tool-target.overflow-label { flex: 1; }
+.tool-example-row:is([data-tool="ask_user"], [data-tool="request_access"]) > summary > .tool-action { display: block; }
 .tool-example-row > summary > i { flex: none; }
 .tool-example-row > summary > i:last-child { opacity: 1; }
 .tool-example-row .row-state { flex: none; color: var(--muted); font-size: var(--fs-meta); }
@@ -763,8 +767,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media (max-width: 680px) {
   .tool-example-row > summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 16px; }
   .tool-example-row > summary > i:last-child { grid-column: 3; grid-row: 1; }
-  .tool-example-row > summary > .tool-action { white-space: normal; }
-  .tool-example-row .tool-target { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool-example-row > summary > .tool-action { display: block; white-space: normal; }
+  .tool-example-row .tool-target:not(.overflow-label) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tool-example-row[open] .tool-target, .tool-example-row:is([data-tool="ask_user"], [data-tool="request_access"]) .tool-target { white-space: normal; overflow-wrap: anywhere; }
   .tool-example-row > summary > .row-state { grid-column: 2; }
   .tool-example-row > .trace-detail { margin-inline-start: 0; padding-inline-start: var(--s2); }
@@ -796,13 +800,15 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .changed-files .work-flap { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; cursor: default; }
 .composer-wrap > .changed-files { padding-block-end: var(--s2); }
 .changed-file-list { margin: 0; padding: 0; list-style: none; }
+details > .changed-file-list { max-height: 16rem; overflow-y: auto; border-radius: var(--radius-sm); }
 .changed-file { display: flex; gap: var(--s2); align-items: center; padding-block: var(--s1); font-size: var(--fs-control); }
 .changed-file + .changed-file { border-top: 1px solid var(--soft-line); }
-.changed-file code { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.changed-file .overflow-label { flex: 1; font-family: ui-monospace, monospace; }
 .changed-file i { width: 16px; height: 16px; flex: none; color: var(--secondary); }
 .tool-reference { margin-block: var(--s6); border-top: 1px solid var(--line); padding-block: var(--s3); }
 .tool-reference > summary { color: var(--secondary); cursor: pointer; }
 .tool-example-row .tool-target { color: inherit; }
+.tool-example-group > summary > .overflow-label { flex: 1; }
 .conversation .tool-example-row > summary > i:first-child,
 .conversation .tool-example-group > summary > i:first-child,
 .conversation :is(.model-failure, .inline-chat-label) > i:first-child { width: 18px; height: 18px; flex: none; }
@@ -1334,8 +1340,8 @@ function authLoadingView(label) {
 window.FLEET_ICONS.info = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z\"></path></svg>";
 window.FLEET_ICONS["circle-notch"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\"><path d=\"M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z\"></path></svg>";
 window.FLEET_ICONS.hash = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M224,88H175.4l8.47-46.57a8,8,0,0,0-15.74-2.86l-9,49.43H111.4l8.47-46.57a8,8,0,0,0-15.74-2.86L95.14,88H48a8,8,0,0,0,0,16H92.23L83.5,152H32a8,8,0,0,0,0,16H80.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,80,224a8,8,0,0,0,7.86-6.57l9-49.43H144.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,144,224a8,8,0,0,0,7.86-6.57l9-49.43H208a8,8,0,0,0,0-16H163.77l8.73-48H224a8,8,0,0,0,0-16Zm-76.5,64H99.77l8.73-48h47.73Z"></path></svg>`;
-function overflowLabel(name) {
-  return `<span class="overflow-label"><span>${esc(name)}</span></span>`;
+function overflowLabel(name, className = "") {
+  return `<span class="overflow-label ${className}" title="${esc(name)}"><span>${esc(name)}</span></span>`;
 }
 function icons(root = document) { $$('[data-icon]', root).forEach(el => { const key = el.dataset.icon + (el.closest('.rail-button.selected') ? '_bold' : ''); el.innerHTML = window.FLEET_ICONS[key] || window.FLEET_ICONS[el.dataset.icon] || ''; el.setAttribute('aria-hidden','true'); }); }
 function setSidebarExpanded(expanded, remember = false) {
@@ -1490,7 +1496,7 @@ function showView(view, focus=false) {
   icons();history.replaceState(null,'','#'+view); $('#main').scrollTop=0;
   if(focus) $('#main').focus();
 }
-function userTurn(text, meta='You · 11:42', file='') { return `<article class="user-turn"><div class="user-bubble">${file ? `<div class="file-chip">${icon('file-text')}${file}</div>`:''}<p>${text}</p></div><div class="message-meta">${meta}</div></article>`; }
+function userTurn(text, meta='You · 11:42', file='') { return `<article class="user-turn"><div class="user-bubble">${file ? `<div class="file-chip">${icon('file-text')}<span>${esc(file)}</span></div>`:''}<p>${text}</p></div><div class="message-meta">${meta}</div></article>`; }
 function assistantMeta(view,time) { return `<div class="message-meta"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt=""><strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong><span>· ${time}</span></div>`; }
 function workGroup() {
   return toolExampleGroup('Worked for 2m 18s · 3 tools, 1 command', 'check-circle-fill', [
@@ -1555,7 +1561,7 @@ function changeTotals(groups) {
 }
 const summaryFileGroups = new Map();
 function summaryFile(file) {
-  return `<li class="changed-file">${icon('file-text')}<code>${esc(file.path)}</code>${changeStat(file)}</li>`;
+  return `<li class="changed-file">${icon('file-text')}${overflowLabel(file.path)}${changeStat(file)}</li>`;
 }
 function inlineChangedFiles(groups, placement, showRepository = false) {
   const count = groups.reduce((total, group) => total + group.files.length, 0);
@@ -1569,7 +1575,7 @@ function inlineChangedFiles(groups, placement, showRepository = false) {
     summaryFileGroups.set(group.repository, group.files);
     return `<details class="changed-files" data-repository="${esc(group.repository)}"><summary class="summary-row">
       ${icon('git-diff')}${overflowLabel(label)}${changeStat(changeTotals([group]))}${icon('caret-down')}</summary>
-      <ul class="changed-file-list" aria-label="${esc(listLabel)}"></ul></details>`;
+      <ul class="changed-file-list" aria-label="${esc(listLabel)}" tabindex="0"></ul></details>`;
   }).join('');
 }
 function activitySummary() {
@@ -2057,9 +2063,12 @@ function chatToolCall(id, tool, record) {
   if (tool === 'activity' && !record.output.length && summaryResult) {
     return `<li class="tool-row">${icon(glyph)}<span>${esc(labelText)}</span><small class="row-state">${esc(summaryResult)}</small></li>`;
   }
+  const targetText = tool === 'ask_user' || tool === 'request_access'
+    ? `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>`
+    : overflowLabel(target, 'tool-target');
   toolCalls.set(id, {tool, record, subject});
   return `<li><details class="trace tool-example-row" id="${id}" data-tool="${esc(tool)}" data-state="${esc(state)}"${isCommand ? ' data-command' : ''}>
-    <summary title="${esc(tool === 'activity' ? labelText : tool === 'command' ? 'Command' : tool)}">${icon(glyph)}<span class="tool-action">${esc(labelText)}${target ? ` <span class="tool-target" title="${esc(target)}">${esc(target)}</span>` : ''}</span>
+    <summary title="${esc(tool === 'activity' ? labelText : tool === 'command' ? 'Command' : tool)}">${icon(glyph)}<span class="tool-action"><span>${esc(labelText)}</span>${target ? ' ' + targetText : ''}</span>
       ${summaryResult ? `<small class="row-state${state ? ' ' + esc(state.toLowerCase()) : ''}">${esc(summaryResult)}</small>` : ''}${icon('caret-down')}</summary>
     <div class="trace-detail"></div>
   </details></li>`;
@@ -2141,7 +2150,7 @@ document.addEventListener('toggle', event => {
 
 function toolExampleGroup(label, glyph, rows, open = false) {
   return `<details class="work-group tool-example-group" aria-label="${esc(label)}"${open ? ' open' : ''}>
-    <summary>${icon(glyph)}<span>${esc(label)}</span>${icon('caret-down')}</summary>
+    <summary>${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary>
     <ul class="work-content web-steps" aria-label="Tool activity">${rows.join('')}</ul>
   </details>`;
 }

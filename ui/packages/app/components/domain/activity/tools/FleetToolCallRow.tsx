@@ -1,3 +1,4 @@
+import { panOverflowLabel } from "@/components/shared/OverflowLabel";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { memo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ListItem, cn } from "@agentsfleet/design-system";
@@ -35,7 +36,7 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
     className="flex min-w-0 flex-col gap-xs text-body-sm text-muted-foreground">
     <Accordion type="single" collapsible value={open} onValueChange={setOpen}>
       <AccordionItem value={CALL} className="border-0">
-        <AccordionTrigger className={cn(TRIGGER_CLASS, counts && "[&>svg:last-child]:ml-0")}>
+        <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, counts && "[&>svg:last-child]:ml-0")}>
           <ToolCallHeader name={name} args={named} state={state} />
           {counts ? <span className="ml-auto shrink-0 font-mono text-label tabular-nums" title={name === TOOL_NAME.APPLY_PATCH ? "Recorded patch totals" : "Recorded edit totals"} aria-label={`${counts.added} ${counts.added === 1 ? "addition" : "additions"}, ${counts.removed} ${counts.removed === 1 ? "deletion" : "deletions"}`}>
             <span className="text-success">+{counts.added}</span>{" "}<span className="text-destructive">−{counts.removed}</span>

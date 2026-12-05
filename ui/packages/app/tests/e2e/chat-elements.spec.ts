@@ -2,6 +2,43 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
 
+test("keeps a large tool group and changed-file list collapsed until opened", async ({page, chatProbe}, info) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto(`${chatProbe}?alignment=1&scaleWork=1`);
+  const group = page.getByRole("button", {name: /^Tool activity:/});
+  const rows = page.locator('li[data-tool="apply_patch"]');
+  await expect(rows).toHaveCount(0);
+  const toolGroupMs = await group.evaluate(async button => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a tool group button");
+    const start = performance.now();
+    button.click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return performance.now() - start;
+  });
+  await expect(rows).toHaveCount(100);
+  await expect(page.locator("[data-diff]")).toHaveCount(0);
+  await rows.first().getByRole("button").click();
+  await expect(page.locator('[data-diff="added"]')).toHaveCount(1);
+  const files = page.getByRole("list", {name: "Changed files", exact: true});
+  await expect(files).toHaveCount(0);
+  const count = page.getByRole("button", {name: "240 files changed"});
+  const changesMs = await count.evaluate(async button => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a changed files button");
+    const start = performance.now();
+    button.click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return performance.now() - start;
+  });
+  await expect(files.getByRole("listitem")).toHaveCount(240);
+  await expect(files.getByRole("button")).toHaveCount(0);
+  expect(await files.evaluate(node => node.clientHeight < node.scrollHeight)).toBe(true);
+  await files.focus();
+  await page.keyboard.press("End");
+  await expect.poll(() => files.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await expect(files.getByText("src/receipt-239.ts")).toBeVisible();
+  await info.attach("scale-interactions", {body: JSON.stringify({toolGroupMs, changesMs}), contentType: "application/json"});
+});
+
 test("tool disclosures remain reachable inside the conversation at 320px", async ({page, chatProbe}, info) => {
   await page.setViewportSize({width: 320, height: 844});
   await page.goto(`${chatProbe}?visual=1`);

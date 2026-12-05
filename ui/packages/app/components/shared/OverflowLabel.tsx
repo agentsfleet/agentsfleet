@@ -1,7 +1,7 @@
 import type { ComponentProps, KeyboardEvent } from "react";
 import { cn } from "@agentsfleet/design-system";
 
-type Props = Pick<ComponentProps<"span">, "children" | "className" | "title" | "role">;
+type Props = Pick<ComponentProps<"span">, "children" | "className" | "title" | "role" | "id" | "aria-hidden">;
 
 /** The outer span stays in its row; only the text inside it can move. */
 export function OverflowLabel({children, className, ...props}: Props) {

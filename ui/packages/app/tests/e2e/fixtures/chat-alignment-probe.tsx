@@ -21,6 +21,8 @@ import { FLEET_DETAIL, WORKSPACE, FLEET_ID } from "@/tests/helpers/fleet-fixture
 import { FleetListsProvider } from "@/components/domain/fleet/FleetListsProvider";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
 import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
+import { ChangesSummary } from "@/components/domain/conversation/summary/WorkContextSections";
+import type { RecordedChange } from "@/components/domain/conversation/summary/recorded-changes";
 
 const router = {bfcacheId: "visual-fixture", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, async prefetch() {}};
 const exchanges = [
@@ -50,22 +52,33 @@ const geometryGrants = [{
   id: "0199a801-1000-7000-8000-0000000000e9", kind: "integration", name: "github", status: "approved",
   scope: {repositories: ["agentsfleet/linkwarden"], access: "write"},
 }];
+const SCALE_PATCHES: ThreadMessageLike = {
+  id: "scale-patches", role: "assistant", content: Array.from({length: 100}, (_, index) => ({
+    type: "tool-call", toolName: "apply_patch", toolCallId: `patch-${index}`,
+    args: {patch: `*** Begin Patch\n*** Add File: notes-${index}.txt\n+note-${index}\n*** End Patch`},
+    result: {status: "succeeded"},
+  })),
+};
+const SCALE_CHANGES: readonly RecordedChange[] = Array.from({length: 240}, (_, index) => ({
+  path: `src/receipt-${index}.ts`, running: false, lines: {kind: "complete", added: 1, removed: 0},
+}));
 
 /** Production header, transcript, composer and task reader; only API data is simulated. */
 export function ChatAlignmentFixture() {
   const query = new URLSearchParams(location.search);
   const geometry = query.has("geometry");
+  const scaleWork = query.has("scaleWork");
   const grants = query.has("longScope") ? geometryGrants.map(grant => ({...grant, scope: {...grant.scope,
     repositories: ["agentsfleet/linkwarden", "agentsfleet/repository-with-a-long-name", "agentsfleet/another-repository-with-a-long-name"],
   }})) : geometryGrants;
-  const [messages, setMessages] = useState(() => query.has("scale")
+  const [messages, setMessages] = useState(() => scaleWork ? [SCALE_PATCHES] : query.has("scale")
     ? Array.from({length: 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
     : geometry ? geometryMessages : history);
   const [connectionStatus, setConnectionStatus] = useState(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE : CONNECTION_STATUS.LIVE);
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
-  const work = <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0}
+  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0}
     sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />

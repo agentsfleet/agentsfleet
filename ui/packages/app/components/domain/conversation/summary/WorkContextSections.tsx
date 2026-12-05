@@ -86,7 +86,7 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
             </OverflowLabel>
             {group.lines.kind !== "unknown" ? <RecordedChangeCounts lines={group.lines} /> : null}
           </AccordionTrigger>
-          <AccordionContent className="pb-xs"><RecordedChangeRows changes={group.changes} /></AccordionContent>
+          <AccordionContent className="pb-xs"><RecordedChangeRows changes={group.changes} scrollable /></AccordionContent>
         </AccordionItem>
       </Accordion>;
     })}
