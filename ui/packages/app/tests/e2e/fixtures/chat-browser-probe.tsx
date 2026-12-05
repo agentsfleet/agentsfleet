@@ -3,7 +3,8 @@ import { ChatAddressFixture, FleetSteerRowFixture, FleetStopFixture } from "./ch
 import {ThemeProvider} from "next-themes";
 import { createRoot } from "react-dom/client";
 import { ActivityFixture } from "./chat-activity-probe";
-import { FleetActivityRow, SenderLabelProvider } from "@/components/domain/activity/messages/FleetMessageRow";
+import { SenderLabelProvider } from "@/components/domain/activity/messages/FleetMessageRow";
+import { IntegrationActivityElement } from "@/components/domain/activity/messages/FleetActivityElements";
 import { ChatFailure } from "@/components/domain/shared/chat/ChatFailure";
 import { DurableTaskFixture } from "./task-browser-probe";
 import { ChatScrollFixture } from "./chat-scroll-probe";
@@ -24,9 +25,9 @@ createRoot(root).render(<ThemeProvider attribute="data-theme" defaultTheme="dark
 /** An incoming message and a failed request, as the fleet chat shows them. */
 function MessagesFixture() {
   return <SenderLabelProvider senderLabel="ci-responder"><main className="min-h-dvh space-y-md bg-background p-lg text-foreground">
-    <FleetActivityRow sender="Slack" headline="Message received" createdAt={MESSAGE_CREATED_AT} messageRole="system" detailsLabel="View message">
-      <p>Diagnose the failed title regression using the current source.</p>
-    </FleetActivityRow>
+    <IntegrationActivityElement data={{turnId: "slack-message", actor: "slack:operator", status: "received", headline: "Message received",
+      createdAt: MESSAGE_CREATED_AT, outcome: undefined, failed: false, source: null,
+      details: {kind: "message", text: "Diagnose the failed title regression using the current source."}}} />
     <ChatFailure title="Couldn’t complete this request" description="The response was interrupted."
       details={<p>The connection to the model provider was lost mid-turn.</p>} />
   </main></SenderLabelProvider>;

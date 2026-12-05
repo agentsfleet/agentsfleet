@@ -6,7 +6,7 @@ import { OUTPUT_CUT_LABEL } from "@/components/domain/activity/tools/FleetToolCa
 import { SHOW_ALL_LABEL, SHOW_LESS_LABEL } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { TOOL_CALLS_LABEL } from "@/components/domain/activity/tools/FleetToolCalls";
 import { EMPTY_OUTPUT, OUTPUT_UNAVAILABLE } from "@/components/domain/activity/tools/copy/tool-call-copy";
-import { ARGS_NOT_RECORDED, TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
+import { TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
 import type { LiveFrame, SavedToolCall } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame } from "@/lib/streaming/fleet-stream-frames";
@@ -185,7 +185,7 @@ describe("FleetThread — tool cells", () => {
     expect(headerOf(ran!)).toMatch(/^Failed: running command echo one Failed$/);
     // The exit code says how it failed; "(failed)" would repeat it.
     expect(headerOf(ran!)).not.toContain("(failed)");
-    expect(within(ran!).getByText("(exit 2)", { exact: false }).closest("[data-command-outcome]")?.className).toContain(DESTRUCTIVE);
+    expect(within(ran!).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(DESTRUCTIVE);
     expect(ran!.textContent).toContain("echo two");
     expect(within(ran!).getByText("boom")).toBeTruthy();
     expect(headerOf(shell!)).toMatch(/^Ran command ls Success$/);
@@ -307,9 +307,9 @@ describe("FleetThread — tool cells", () => {
     // Arguments the runner dropped are never invented.
     renderCalls([call({ name: TOOL_NAME.HTTP_REQUEST }), call({ name: TOOL_NAME.FILE_WRITE })]);
     const [request, write] = cells();
-    expect(request!.textContent).toContain(ARGS_NOT_RECORDED);
+    expect(within(request!).queryByRole("heading", {name: "Input"})).toBeNull();
     expect(headerOf(request!)).not.toContain("GET");
-    expect(write!.textContent).toContain(ARGS_NOT_RECORDED);
+    expect(within(write!).queryByRole("heading", {name: "Input"})).toBeNull();
     cleanup();
     // Text the runner may have cut at its leaf cap ends in a mark.
     const cutUrl = `https://x/${"a".repeat(260)}`;

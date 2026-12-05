@@ -14,7 +14,6 @@ const plainText = (line: string) =>
 
 export function TerminalBlock({
   command,
-  commandLinesHidden = 0,
   lines,
   done,
   exitCode,
@@ -23,7 +22,6 @@ export function TerminalBlock({
   fullOutput,
 }: {
   command: string;
-  commandLinesHidden?: number;
   lines: readonly string[];
   done: boolean;
   exitCode?: number | undefined;
@@ -36,7 +34,7 @@ export function TerminalBlock({
   const state = !done ? "running" : failed ? "failed" : outcome === "interrupted" ? "interrupted" : confirmed ? "done" : "unconfirmed";
 
   return (
-    <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span className={cn(
+    <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span data-command-outcome="" className={cn(
         failed && "text-destructive", state === "interrupted" && "text-warning")}>
         {exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
       </span> : null} header={<>
@@ -45,8 +43,7 @@ export function TerminalBlock({
           : <><Spinner aria-hidden="true" /><span>Running</span></>}
     </>}>
       <div className="flex min-h-0 flex-col gap-xs bg-surface-deep px-lg py-md text-muted-foreground">
-        {command ? <code className="whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}
-        {commandLinesHidden > 0 ? <span className="text-muted-foreground">{commandLinesHidden} more command {commandLinesHidden === 1 ? "line" : "lines"}</span> : null}
+        {command ? <code className="max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}
         {fullOutput ? null : <div className="flex flex-col gap-1">
           {lines.map((line, index) => (
             <div

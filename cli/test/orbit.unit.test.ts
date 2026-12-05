@@ -1,16 +1,52 @@
 import {expect, test} from "bun:test";
 import {stripVTControlCharacters} from "node:util";
 import {ColorMode} from "../src/output/capability.ts";
-import {moveOrbit, orbitFrame, orbitLayout, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit} from "../src/output/orbit.ts";
+import {moveOrbit, orbitFrame, orbitLayout, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit} from "../src/commands/pet/orbit.ts";
 import {terminal} from "../src/output/palette.ts";
-import {ORBIT_PIXEL_WIDTH, renderOrbitPixels} from "../src/output/orbit-pixels.ts";
+import {ORBIT_PIXEL_WIDTH, renderOrbitPixels} from "../src/commands/pet/orbit-pixels.ts";
+import {ORBIT_LAUNCH_MS, orbitLaunchFrame} from "../src/commands/pet/orbit-launch.ts";
 
-function pixel(state: ReturnType<typeof startOrbit>, x: number, y: number): number[] {
+function pixel(state: ReturnType<typeof startOrbit>, x: number, y: number, launch?: number): number[] {
   const offset = (y * ORBIT_PIXEL_WIDTH + x) * 3;
-  return [...renderOrbitPixels(state).subarray(offset, offset + 3)];
+  const frame = launch === undefined ? undefined : orbitLaunchFrame(launch, "fast");
+  return [...renderOrbitPixels(state, frame).subarray(offset, offset + 3)];
 }
 
 const ESC = "\u001b[";
+
+test("staggers wall hits and lets the brick chips fall and fade", () => {
+  const ignition = orbitLaunchFrame(0, "fast");
+  expect(ignition.hits).toEqual([]);
+  expect(ignition.sparks[0]).toMatchObject({x: 0.18, y: 0.89});
+  const firstHit = orbitLaunchFrame(460, "fast");
+  expect(firstHit.hits.map(({x, y}) => [x, y])).toEqual([[0, 0.32]]);
+  const falling = orbitLaunchFrame(965, "fast");
+  expect(falling.hits.map(({x, y}) => [x, y])).toEqual([[0, 0.32], [0.60, 0], [1, 0.55], [0.34, 1]]);
+  expect(falling.chips[0]?.y).toBeGreaterThan(firstHit.chips[0]?.y ?? 1);
+  expect(falling.chips[0]?.brightness).toBeLessThan(firstHit.chips[0]?.brightness ?? 0);
+  expect(orbitLaunchFrame(ORBIT_LAUNCH_MS.fast, "fast")).toEqual({sparks: [], chips: [], hits: []});
+
+  const game = startOrbit();
+  expect(pixel(game, 18, 36, 460)).toEqual([196, 107, 62]);
+  expect(pixel(game, 19, 40, 460)).toEqual([66, 84, 106]);
+  expect(pixel(game, 19, 40, ORBIT_LAUNCH_MS.fast)).toEqual(pixel(game, 19, 40));
+});
+
+test("uses the same paths at the slow and fast launch speeds", () => {
+  expect(orbitLaunchFrame(500, "fast").hits).toHaveLength(1);
+  expect(orbitLaunchFrame(500, "slow").hits).toHaveLength(0);
+  expect(orbitLaunchFrame(800, "slow")).toEqual(orbitLaunchFrame(500, "fast"));
+  expect(orbitLaunchFrame(ORBIT_LAUNCH_MS.slow, "slow")).toEqual({sparks: [], chips: [], hits: []});
+});
+
+test("draws the three-pixel rose paddle just above the floor", () => {
+  const game = startOrbit();
+  expect(pixel(game, 111, 96)).toEqual([12, 17, 30]);
+  expect(pixel(game, 111, 97)).toEqual([255, 220, 231]);
+  expect(pixel(game, 111, 98)).toEqual([213, 71, 125]);
+  expect(pixel(game, 111, 99)).toEqual([120, 43, 82]);
+  expect(pixel(game, 111, 100)).toEqual([12, 17, 30]);
+});
 
 test("draws a fixed-size colorful court with a readable plain-text fallback", () => {
   const frame = orbitFrame(startOrbit());
@@ -64,8 +100,8 @@ test("flashes at the brick and paddle before showing the rebound", () => {
 
   const paddle = stepOrbit({...playing, ballX: 15, horizontal: 0, vertical: 1});
   expect(paddle.impact).toEqual({kind: "paddle", x: 15});
-  expect(pixel(paddle, 107, 90)).toEqual([249, 193, 75]);
-  expect(pixel(paddle, 111, 88)).toEqual([101, 245, 220]);
+  expect(pixel(paddle, 107, 96)).toEqual([249, 193, 75]);
+  expect(pixel(paddle, 111, 94)).toEqual([101, 245, 220]);
   expect(stepOrbit(paddle).impact).toBeUndefined();
 });
 
@@ -115,7 +151,7 @@ test("lets a miss fall below the paddle before using a life and resetting to cen
   expect(alongside).toMatchObject({ballY: 6, lives: 3, phase: "playing"});
   const below = stepOrbit(alongside);
   expect(below).toMatchObject({ballY: 7, lives: 3, phase: "playing"});
-  expect(pixel(alongside, 21, 91)).toEqual([255, 126, 90]);
+  expect(pixel(alongside, 21, 95)).toEqual([255, 126, 90]);
   expect(pixel(below, 21, 100)).toEqual([255, 126, 90]);
   expect(orbitFrame(below)[9]?.[3]).toBe("o");
   const ready = stepOrbit(below);

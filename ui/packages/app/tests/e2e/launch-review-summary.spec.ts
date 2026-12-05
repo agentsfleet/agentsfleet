@@ -41,7 +41,8 @@ test("a current preview process has a running status and both repositories agree
   await expect(changes.getByRole("button").filter({hasText: "web"})).toContainText("−3");
   await expect(changes.getByRole("button").filter({hasText: "docs"})).toContainText("+23");
   await expect(summary.locator("summary").filter({hasText: "Preview server"})).toHaveText(/Preview serverRunning/);
-  const flap = page.getByRole("button").filter({hasText: "6 files changed"});
+  const flap = page.locator("[data-changes-strip]");
+  await expect(flap).toContainText("6 files changed");
   await expect(flap).toContainText("+271");
   await expect(flap).toContainText("−3");
   for (const theme of ["dark","light"]) {
@@ -240,5 +241,7 @@ test("long repository names reveal their ending without moving icons or counts",
   await page.keyboard.press("ArrowLeft");
   expect(await viewport.evaluate(el => el.scrollLeft)).toBeLessThan(end);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("src/components/LaunchPage.tsx", {exact: true})).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

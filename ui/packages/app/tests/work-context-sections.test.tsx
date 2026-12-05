@@ -52,15 +52,15 @@ it("changes contain recorded writes, exclude reads and failed or unconfirmed mut
   expect(screen.queryByRole("region", {name: "Changes"})).toBeNull();
   view.rerender(<WorkChanges turns={turns} />);
   fireEvent.click(screen.getByText("2 files"));
-  const changes = within(screen.getByRole("dialog", {name: "Recorded changes"}));
+  const changes = within(screen.getByRole("region", {name: "Changes"}));
   expect(changes.getByText("Write in progress")).toBeTruthy();
   expect(changes.getByText("src/repair.ts")).toBeTruthy();
   expect(changes.getByText("src/test.ts")).toBeTruthy();
-  expect(changes.getByText(/Counts describe recorded edits; repository diffs and publication may differ/)).toBeTruthy();
-  expect(changes.getAllByText("Line totals unavailable")).toHaveLength(3);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(changes.getAllByText("Line totals unavailable")).toHaveLength(2);
   expect(screen.queryByRole("link")).toBeNull();
   view.rerender(<WorkChanges turns={[evt({tools: [tool({})]})]} />);
-  expect(screen.getByText("1 file")).toBeTruthy();
+  expect(screen.getByText("src/repair.ts")).toBeTruthy();
 });
 
 it("related pull requests use saved target links without claiming they were published outputs", () => {

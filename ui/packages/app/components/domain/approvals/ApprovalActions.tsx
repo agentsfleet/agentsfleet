@@ -2,6 +2,7 @@
 
 import type { ApprovalDecision } from "@/lib/api/approvals-types";
 import type { ApprovalStatus } from "@/lib/api/approvals";
+import type { ReactNode } from "react";
 import type { RecordedApproval } from "@/lib/api/approval-resolution";
 import type { SummaryApproval } from "./use-fleet-approval";
 import { useId, useState } from "react";
@@ -14,7 +15,7 @@ import { useApprovalDecision } from "./use-approval-decision";
 import { ApprovalRequestDetails } from "./ApprovalRequestDetails";
 import { PersonLabel } from "../shared/identity/PersonLabel";
 
-type Props = {gate: SummaryApproval; onStart: () => void; onNext: () => void; onResolved: (fleetId: string) => void};
+type Props = {inline?: boolean; gate: SummaryApproval; onStart: () => void; onNext: () => void; onResolved: (fleetId: string) => void};
 
 const REQUEST_STATUS: Record<ApprovalStatus, string> = {
   pending: "Pending", timed_out: "Deadline passed", approved: "Approved",
@@ -34,9 +35,8 @@ function DecisionReceipt({receipt, onNext}: {receipt: RecordedApproval; onNext: 
  * Approval is the decision itself; the action remains in this fleet's conversation.
  * An expired deadline leaves the recorded request actionable.
  */
-export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
+export function ApprovalActions({inline = false, gate, onStart, onNext, onResolved}: Props) {
   const answerId = useId();
-  const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState<RecordedApproval | null>(null);
   const [reason, setReason] = useState("");
   const [answer, setAnswer] = useState("");
@@ -52,15 +52,8 @@ export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
   const decide = (decision: ApprovalDecision, text: string) => {onStart(); void resolve(decision, text);};
   const deny = (question || access) && <Button variant="outline" className={SECONDARY_BUTTON} disabled={disabled} aria-busy={pending}
     onClick={() => decide(APPROVAL_DECISION.DENY, reason)}>{question ? "Dismiss" : "Deny"}</Button>;
-  return <details className="group/approval" open={open} data-approval-gate={gate.gate_id} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
-      <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <OverflowLabel className="min-w-0 flex-1 font-medium" title={title}>{title}</OverflowLabel>
-      <span className={cn("shrink-0 whitespace-nowrap text-eyebrow", receipt ? "text-muted-foreground" : "text-warning")}>{locked ? "Unconfirmed" : REQUEST_STATUS[receipt?.outcome ?? status]}</span>
-      <CaretDownIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/approval:rotate-180" />
-    </summary>
-    {open ? <div className="space-y-md py-sm text-label leading-label">
-      <ApprovalRequestDetails gate={gate} pending={pending} decided={receipt !== null} reason={reason} onReasonChange={setReason} />
+  const body = <div className="space-y-md py-sm text-label leading-label">
+      <ApprovalRequestDetails gate={gate} inline={inline} pending={pending} decided={receipt !== null} reason={reason} onReasonChange={setReason} />
       {feedback.kind === "open" ? <output className="block text-label">This request is still awaiting a decision.</output> : null}
       {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> : question ?
         <div className="space-y-md">
@@ -78,6 +71,28 @@ export function ApprovalActions({gate, onStart, onNext, onResolved}: Props) {
           {deny}
         </div>}
       {error ? <><Alert variant="destructive" className="wrap-anywhere px-lg py-md">{error}</Alert>{check}</> : null}
-    </div> : null}
+    </div>;
+  return <ApprovalDisclosure inline={inline} gateId={gate.gate_id} title={title} decided={receipt !== null}
+    status={receipt?.outcome ?? status} locked={locked} body={body} />;
+}
+
+function ApprovalDisclosure({inline, gateId, title, decided, status, locked, body}: {
+  inline: boolean; gateId: string; title: string; decided: boolean; status: ApprovalStatus; locked: boolean; body: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  if (inline) return <div data-approval-gate={gateId}>
+    <p className="flex items-start gap-sm text-label font-semibold">
+      <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{title}</span>
+    </p>
+    {body}
+  </div>;
+  return <details className="group/approval" open={open} data-approval-gate={gateId} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
+      <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" />
+      <OverflowLabel className="min-w-0 flex-1 font-medium" title={title}>{title}</OverflowLabel>
+      <span className={cn("shrink-0 whitespace-nowrap text-eyebrow", decided ? "text-muted-foreground" : "text-warning")}>{locked ? "Unconfirmed" : REQUEST_STATUS[status]}</span>
+      <CaretDownIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/approval:rotate-180" />
+    </summary>
+    {open ? body : null}
   </details>;
 }

@@ -43,7 +43,6 @@ export const TOOL_NAME = {
 
 export const TOOL_BODY = {
   OUTPUT: "output",
-  COMMAND: "command",
   CHANGES: "changes",
   PLAN: "plan",
 } as const;
@@ -66,7 +65,6 @@ export type PlanStep = { step: string; status: PlanStatus };
  * runner recorded them. */
 export type ToolBody =
   | { kind: typeof TOOL_BODY.OUTPUT }
-  | { kind: typeof TOOL_BODY.COMMAND; rail: readonly string[]; hiddenLines: number }
   | { kind: typeof TOOL_BODY.CHANGES; changes: readonly FileChange[] }
   | { kind: typeof TOOL_BODY.PLAN; explanation: string | null; steps: readonly PlanStep[] };
 

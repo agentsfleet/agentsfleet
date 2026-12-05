@@ -1,6 +1,7 @@
-import { PET_NAME } from "../constants/pet.ts";
-import { ColorMode } from "./capability.ts";
-import { palette, type StyleOpts } from "./palette.ts";
+import type { OrbitLaunchFrame } from "./orbit-launch.ts";
+import { PET_NAME } from "../../constants/pet.ts";
+import { ColorMode } from "../../output/capability.ts";
+import { palette, type StyleOpts } from "../../output/palette.ts";
 
 type Direction = -1 | 1;
 type Horizontal = -1 | -0.5 | 0 | 0.5 | 1;
@@ -155,7 +156,7 @@ export function orbitLabels(state: Orbit, style: StyleOpts = PLAIN, sound = fals
   return {scores, controls: CONTROLS, hint};
 }
 
-export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false, scale = 1): readonly string[] {
+export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false, scale = 1, launch?: OrbitLaunchFrame): readonly string[] {
   const ballX = Math.round(state.ballX);
   const ballY = state.impact?.kind === "paddle" ? SERVE_ROW : state.ballY;
   const star = orbitStar(state);
@@ -168,20 +169,44 @@ export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false
   const cellBefore = " ".repeat(center);
   const cellAfter = " ".repeat(scale - center - 1);
   const emptyCell = " ".repeat(scale);
+  const sparks = launch === undefined ? undefined : textSparks(launch, WIDTH * scale, HEIGHT * scale, style);
   const rows = Array.from({length: HEIGHT * scale}, (_, row) => {
     const y = Math.floor(row / scale);
     const wall = row % 2 === 0 ? SOLID_WALL : MORTAR_JOINT;
-    if (row % scale !== center) return `${palette.muted(wall.left, style)}${emptyCell.repeat(WIDTH)}${palette.muted(wall.right, style)}`;
     const cells = Array.from({length: WIDTH}, (_, x) => {
-      if (x === ballX && y === ballY) return `${cellBefore}${palette.pulse("o", style)}${cellAfter}`;
-      if (x === star.x && y === star.y) return `${cellBefore}${palette.evidence("*", style)}${cellAfter}`;
-      const paddleCell = y === PADDLE_ROW ? PADDLE[x - state.paddle] : undefined;
-      if (!paddleCell) return emptyCell;
-      const paddle = paddleCell === "[" ? paddleCell.padEnd(scale, "=") : paddleCell.padStart(scale, "=");
-      return palette.accent(paddle, style);
+      if (row % scale === center) {
+        if (x === ballX && y === ballY) return `${cellBefore}${palette.pulse("o", style)}${cellAfter}`;
+        if (x === star.x && y === star.y) return `${cellBefore}${palette.evidence("*", style)}${cellAfter}`;
+        const paddleCell = y === PADDLE_ROW ? PADDLE[x - state.paddle] : undefined;
+        if (paddleCell) {
+          const paddle = paddleCell === "[" ? paddleCell.padEnd(scale, "=") : paddleCell.padStart(scale, "=");
+          return palette.accent(paddle, style);
+        }
+      }
+      if (!sparks) return emptyCell;
+      const offset = row * WIDTH * scale + x * scale;
+      return Array.from({length: scale}, (_, col) => sparks.get(offset + col) ?? " ").join("");
     });
     return `${palette.muted(wall.left, style)}${cells.join("")}${palette.muted(wall.right, style)}`;
   });
   const {scores, controls, hint} = orbitLabels(state, style, sound);
   return [scores, top, ...rows, palette.muted(floor, style), controls, hint];
+}
+
+function textSparks(frame: OrbitLaunchFrame, width: number, height: number, style: StyleOpts): Map<number, string> {
+  const sparks = new Map<number, string>();
+  for (const spark of frame.sparks) {
+    const x = Math.round(spark.x * (width - 1));
+    const y = Math.round(spark.y * (height - 1));
+    if (x < 0 || x >= width || y < 0 || y >= height) continue;
+    const glyph = spark.brightness > 0.6 ? "+" : ".";
+    const paint = spark.color === 0 ? palette.evidence : spark.color === 1 ? palette.pulse : palette.accent;
+    sparks.set(y * width + x, paint(glyph, style));
+  }
+  for (const chip of frame.chips) {
+    const x = Math.round(chip.x * (width - 1));
+    const y = Math.round(chip.y * (height - 1));
+    if (y >= 0 && y < height) sparks.set(y * width + x, palette.muted(":", style));
+  }
+  return sparks;
 }

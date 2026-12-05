@@ -107,7 +107,7 @@ it("does not show commands running while the model continues after their results
 it.each([
   [call({status: INTERRUPTED}), "Interrupted"],
   [call({done: false, status: undefined, ms: null}), "Interrupted"],
-  [call({status: undefined}), "Outcome unavailable"],
+  [call({status: undefined}), "Outcome unconfirmed"],
 ])("does not claim success for interrupted or unspecified outcomes %#", (tool, status) => {
   show([tool]); renderThread(); openGroup();
   fireEvent.click(command(rows()[0]!));

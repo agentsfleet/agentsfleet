@@ -7,8 +7,10 @@ import {inflateSync} from "node:zlib";
 import {stripVTControlCharacters} from "node:util";
 import {runCli} from "../src/cli.ts";
 import {playOrbit} from "../src/commands/pet/play.ts";
+import {ORBIT_LAUNCH_MS, ORBIT_OPENING_SPEED} from "../src/commands/pet/orbit-launch.ts";
+import {REDUCED_MOTION_ENV} from "../src/constants/env.ts";
 import {SIGINT, SIGTERM} from "../src/constants/signals.ts";
-import {ORBIT_PIXEL_HEIGHT, ORBIT_PIXEL_WIDTH} from "../src/output/orbit-pixels.ts";
+import {ORBIT_PIXEL_HEIGHT, ORBIT_PIXEL_WIDTH} from "../src/commands/pet/orbit-pixels.ts";
 import {terminal} from "../src/output/palette.ts";
 
 let state: string;
@@ -21,7 +23,7 @@ const GRAPHICS_OK = "\x1b_Gi=31;OK\x1b\\";
 
 function harness(args: readonly string[], {
   tty = false, interactive = false, term = "xterm-256color", columns = 80, noColor = "",
-  reply = DEVICE_ATTRIBUTES, resizeOnQuery = false,
+  reply = DEVICE_ATTRIBUTES, resizeOnQuery = false, reducedMotion = "",
 } = {}) {
   let stdout = "";
   let stderr = "";
@@ -39,7 +41,7 @@ function harness(args: readonly string[], {
     return true;
   }};
   const code = runCli(args, {
-    env: {AGENTSFLEET_STATE_DIR: state, TERM: term, NO_COLOR: noColor},
+    env: {AGENTSFLEET_STATE_DIR: state, TERM: term, NO_COLOR: noColor, [REDUCED_MOTION_ENV]: reducedMotion},
     stdin: input,
     stdout: screen,
     stderr: {isTTY: tty, columns: 80, rows: 24, write: text => {stderr += text; return true;}},
@@ -131,18 +133,65 @@ test("draws and removes a pixel court after a graphics acknowledgement", async (
   const game = harness(["pet"], {tty: true, interactive: true, reply: GRAPHICS_OK + DEVICE_ATTRIBUTES});
   try {
     await appeared(game.read, "\x1b_Ga=T");
-    const match = /\x1b_Ga=T,i=(\d+),f=24,[^;]+;([^\x1b]+)\x1b\\/u.exec(game.read());
+    const match = /\x1b_Ga=T,i=(\d+),f=32,[^;]+;([^\x1b]+)\x1b\\((?:\x1b_Gm=[01];[^\x1b]+\x1b\\)*)/u.exec(game.read());
     const id = match?.[1];
     const pixels = match?.[2];
     if (!id || !pixels) throw new Error("Pixel frame was not transmitted");
-    expect(inflateSync(Buffer.from(pixels, "base64"))).toHaveLength(ORBIT_PIXEL_WIDTH * ORBIT_PIXEL_HEIGHT * 3);
-    expect(game.read()).toContain(terminal.cursorAt(4, 7) + "\x1b_Ga=T");
-    expect(game.read()).toContain(",c=68,r=17,");
+    const continuation = (match?.[3] ?? "").replaceAll(/\x1b_Gm=[01];([^\x1b]+)\x1b\\/gu, "$1");
+    const rgba = inflateSync(Buffer.from(pixels + continuation, "base64"));
+    const width = ORBIT_PIXEL_WIDTH * 4;
+    const height = ORBIT_PIXEL_HEIGHT * 4;
+    expect(rgba).toHaveLength(width * height * 4);
+    const alphaAt = (x: number, y: number) => rgba[(y * width + x) * 4 + 3];
+    expect(alphaAt(0, height / 2)).toBe(0);
+    expect(alphaAt(width / 2, height - 1)).toBe(0);
+    expect(alphaAt(width / 2, height - 6)).toBeGreaterThan(0);
+    expect(alphaAt(width / 2, height - 6)).toBeLessThan(255);
+    expect(alphaAt(width / 2, height / 2)).toBe(255);
+    expect(game.read()).toContain(terminal.cursorAt(3, 1) + "\x1b_Ga=T");
+    expect(game.read()).toContain(",c=79,r=20,");
     game.input.write(" ");
     await appeared(game.read, "Rally x1");
     expect(game.read().split(`a=T,i=${id},`).length).toBeGreaterThanOrEqual(3);
     game.input.write("q");
     expect((await game.result()).stdout).toContain(`a=d,d=I,i=${id},q=2`);
+  } finally {
+    game.input.write("q");
+    await game.result();
+  }
+});
+
+test("clears the opening sparks on serve and redraws them on restart", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, noColor: "1"});
+  const lastFrame = () => game.read().split("Orbit  Score").at(-1) ?? "";
+  const sparks = /\|(?:\[\]|::) +[+.]/u;
+  try {
+    await appeared(lastFrame, "Space serve");
+    expect(lastFrame()).toMatch(sparks);
+    game.input.write(" ");
+    expect(lastFrame()).toContain("Rally x1");
+    expect(lastFrame()).not.toMatch(sparks);
+    game.input.write("r");
+    expect(lastFrame()).toMatch(sparks);
+    await Bun.sleep(ORBIT_LAUNCH_MS[ORBIT_OPENING_SPEED] + 80);
+    expect(lastFrame()).toContain("Space serve");
+    expect(lastFrame()).not.toMatch(sparks);
+  } finally {
+    game.input.write("q");
+    await game.result();
+  }
+});
+
+test("honors reduced motion at launch and restart", async () => {
+  const game = harness(["pet"], {tty: true, interactive: true, noColor: "1", reducedMotion: "1"});
+  try {
+    await appeared(game.read, "Space serve");
+    const first = game.read().slice(terminal.openScreen.length);
+    await Bun.sleep(90);
+    expect(game.read()).toBe(terminal.openScreen + first);
+    game.input.write("r");
+    await Bun.sleep(90);
+    expect(game.read()).toBe(terminal.openScreen + first + first);
   } finally {
     game.input.write("q");
     await game.result();

@@ -79,6 +79,11 @@ const COMPONENTS = {
   ),
   td: ({ children }) => <td className="border border-border px-sm py-xs">{children}</td>,
 } satisfies Components;
+const EXTERNAL_COMPONENTS = {
+  ...COMPONENTS,
+  // Incoming integrations can render as soon as a conversation opens.
+  img: ({alt}) => <span>{alt || "Image"}</span>,
+} satisfies Components;
 
 // Match the approved conversation type in setup and saved fleet chat.
 const BODY_CLASS = "space-y-lg font-sans text-conversation leading-conversation text-foreground";
@@ -93,13 +98,13 @@ export const FleetReplyMarkdown = memo(function FleetReplyMarkdown() {
     remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion>;
 });
 
-export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false }: {
-  children: string; expandable?: boolean; preserveBreaks?: boolean;
+export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
+  children: string; expandable?: boolean; preserveBreaks?: boolean; external?: boolean;
 }) {
   return (
     <MessageExpansion length={expandable ? children.length : 0}>{display =>
     <div className={BODY_CLASS}>
-      <Markdown components={COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
+      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {display(children)}
       </Markdown>
     </div>

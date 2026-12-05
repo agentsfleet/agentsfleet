@@ -23,11 +23,8 @@ test("tool disclosures remain reachable inside the conversation at 320px", async
     await control.click();
     if (await cell.getAttribute("data-tool") === "exec_command") {
       await expect(cell.getByLabel("Command result")).toBeVisible();
-      const input = cell.locator("summary").filter({hasText: /^Input$/});
+      await expect(cell.getByLabel("Command result").locator("code")).toContainText("trivy image --severity CRITICAL release:latest");
       await expect(cell.getByRole("button", {name: "Copy input", exact: true})).toBeHidden();
-      await input.press("Enter");
-      await expect(cell.getByRole("button", {name: "Copy input", exact: true})).toBeVisible();
-      await expect(cell.locator("details pre")).toContainText("trivy image --severity CRITICAL release:latest");
     } else {
       await expect(cell.getByRole("heading", {name: "Input", exact: true})).toBeVisible();
     }

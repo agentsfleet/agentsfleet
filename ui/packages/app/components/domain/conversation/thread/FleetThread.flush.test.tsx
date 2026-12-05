@@ -1,6 +1,6 @@
 import React, { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { summary } from "@/tests/helpers/task-reads";
 
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
@@ -150,7 +150,7 @@ it("clears confirmed work and cancels its reads when the fleet stream revokes ac
     expect(screen.getByText("Last confirmed answer")).toBeTruthy();
     fireEvent.click(screen.getByRole("region", {name: "Sources"}).querySelector("summary")!);
     expect(screen.getByRole("link", {name: "Open agentsfleet/agentsfleet on GitHub"}).getAttribute("href")).toBe("https://github.com/agentsfleet/agentsfleet");
-    expect(screen.getByRole("region", {name: "Changes"}).textContent?.includes("1 file changed")).toBeTruthy();
+    expect(within(screen.getByRole("region", {name: "Changes"})).getByText("src/repair.ts")).toBeTruthy();
     const requestSignal = network.mock.calls[0]?.[1]?.signal;
     const detailSignal = network.mock.calls[1]?.[1]?.signal;
     expect(detailSignal?.aborted).toBe(false);

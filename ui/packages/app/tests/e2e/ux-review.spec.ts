@@ -67,7 +67,7 @@ test("the Linkwarden conversation keeps each grouped command and the full recove
 
   for (const [detail, name, revealed, result] of [
     [checkout.getByRole("region", {name: "Command output", exact: true}), "Command output", "(push)", "Exit 0"],
-    [chat.getByRole("region", {name: "Task activity", exact: true}), "Task activity", "128 of 128 objects verified", "Recovery point saved"],
+    [chat.getByRole("region", {name: "Task activity", exact: true}).filter({has: page.locator("#restore-activity-lines")}), "Task activity", "128 of 128 objects verified", "Recovery point saved"],
   ] as const) {
     const panel = detail.locator(".tool-output");
     const content = panel.getByText(revealed);
@@ -93,9 +93,8 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await expect(plan.locator("small")).toHaveText(["Done", "In progress", "Pending"]);
 
   await evidence.locator("#restore-file-change > summary").click();
-  const changes = evidence.getByRole("region", {name: "Changed files"});
-  await changes.getByRole("button", {name: "Show all"}).click();
-  await expect(changes.getByText("The saved title changes when it is read back.", {exact: false})).toBeVisible();
+  const changes = evidence.locator("#restore-file-change");
+  await expect(changes.locator(".chat-log pre")).toHaveText("CAUSE.md  +2");
 
   const request = evidence.locator("#restore-http-call");
   await request.locator(":scope > summary").click();
@@ -110,7 +109,11 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await session.locator(":scope > summary").click();
   await session.locator("#verify-call > summary").click();
   await session.locator("#verify-poll > summary").click();
-  await expect(session.locator("footer")).toHaveText(["Session 67 open", "Exit 0"]);
+  await expect(session.locator("footer")).toHaveText(["Still running · session 67", "Exit 0"]);
+  await session.getByText("Command options", {exact: true}).click();
+  const options = session.locator("#verify-call-input");
+  await expect(options).toContainText('"yield_time_ms": 1000');
+  await expect(options).not.toContainText('"cmd"');
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -171,10 +174,79 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   const scope = access.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
   await expect(scope).toBeVisible();
   await expect(scope).toHaveAttribute("title", "agentsfleet/linkwarden · Read and write");
+  await page.getByText("Searched and browsed the web", {exact: true}).click();
+  await page.locator("#watch-capture > summary").click();
   const capture = page.getByRole("region", {name: "Browser screenshot"});
-  await capture.getByRole("button", {name: "Show all"}).click();
   await expect(capture.getByRole("img", {name: /Captured browser page/})).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("captured work, drill and reference share one chat and one tool presentation", async ({page}) => {
+  await page.goto(review("linkwarden-restore"));
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  await expect(chat.getByText("Linkwarden PR #11 · Captured activity")).toBeVisible();
+  await expect(chat.getByText("Restore drill · Sample follow-up")).toBeVisible();
+  await expect(chat.getByRole("link", {name: "Open the dev fleet"})).toHaveAttribute("href", /app-dev\.agentsfleet\.net/);
+  const flap = chat.locator(".changed-files");
+  await expect(flap).toHaveText("1 file changed");
+  await expect(flap.locator("button, details, [data-icon*=caret]")).toHaveCount(0);
+  const files = page.getByRole("region", {name: "Changes", exact: true});
+  await expect(files.locator("li")).toHaveText("CAUSE.md+2");
+  await expect(files.locator("button, details, pre, [data-icon*=caret]")).toHaveCount(0);
+
+  const reference = chat.locator("#tool-reference");
+  await expect(reference.locator("[data-tool]")).toHaveCount(0);
+  await reference.locator(":scope > summary").click();
+  await expect(reference.locator('details[id^="tool-case-"]')).toHaveCount(52);
+  await expect(chat.locator('[data-tool^="memory_"]')).toHaveCount(0);
+  await expect(reference.locator(".tool-coverage")).toContainText("memory_recall");
+  const drill = chat.locator("#restore-schedule-call");
+  const sample = reference.locator("#tool-case-cron_list");
+  for (const call of [drill, sample]) {
+    await call.locator("xpath=ancestor::details[1]/summary").click();
+    await expect(call.locator(".trace-detail > *")).toHaveCount(0);
+    await call.locator(":scope > summary").click();
+    await expect(call.locator("footer")).toHaveText("1 schedule");
+    await expect(call.locator(".tool-input")).toHaveCount(0);
+  }
+  await expect(sample.locator(":scope > summary")).toHaveText(await drill.locator(":scope > summary").innerText(), {useInnerText: true});
+  await page.mouse.move(0, 0);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    expect(await sample.locator("summary").evaluate(el => getComputedStyle(el).color))
+      .toBe(await drill.locator("summary").evaluate(el => getComputedStyle(el).color));
+  }
+  await chat.getByText("Worked for 3s · 1 tool").click();
+  await chat.locator("#live-request-access > summary").click();
+  const access = chat.locator("#live-request-access");
+  await expect(access.locator(".log-meta")).toHaveText("Duration 264ms");
+  await expect(access.locator("footer")).toHaveText("Already approved");
+  await expect(page).toHaveURL(review("linkwarden-restore"));
+});
+
+test("questions and approvals say who needs to act before expansion", async ({page, isMobile}) => {
+  if (isMobile) await page.setViewportSize({width: 320, height: 844});
+  await page.goto(review("linkwarden-tools"));
+  const question = page.locator("#tool-case-ask_user");
+  await question.locator("xpath=ancestor::details[1]/summary").click();
+  await expect(question.locator("summary .row-state")).toHaveText("Waiting for an answer");
+  const access = page.locator("#tool-case-request_access");
+  await expect(access.locator("summary .row-state")).toHaveText("Waiting for approval");
+  await expect(access.locator("summary .tool-target")).toContainText("agentsfleet/linkwarden");
+  await expect(question.locator(".trace-detail > *")).toHaveCount(0);
+  if (isMobile) {
+    const clipped = await question.locator("summary .tool-target").evaluate(el => el.scrollWidth > el.clientWidth);
+    expect(clipped).toBe(false);
+  }
+  await question.locator(":scope > summary").focus();
+  await page.keyboard.press("Enter");
+  await question.locator(".tool-input > summary").click();
+  await expect(question.locator(".tool-input pre")).toContainText("Leave it for now");
+  await expect(question.locator(".tool-input pre")).not.toContainText('"question"');
+  const plan = page.locator("#tool-case-update_plan");
+  await plan.locator(":scope > summary").click();
+  await expect(plan.locator(".tool-plan li")).toHaveCount(3);
+  await expect(plan.locator(".tool-input")).toHaveCount(0);
 });
 
 test("the model timeout can retry the original text and preserves the draft", async ({page}) => {
@@ -207,7 +279,7 @@ test("the public search conversation keeps the page read and the other search re
   await expect(chat.getByRole("link", {name: "Example Domains", exact: true})).toHaveAttribute("href", firstPage);
   await chat.getByText("Searched the web and read a page", {exact: true}).click();
   const steps = chat.getByRole("list", {name: "Tool activity"}).getByRole("listitem");
-  await expect(steps.nth(0).locator("summary")).toHaveText("Searched the web IANA example domains documentation");
+  await expect(steps.nth(0).locator("summary")).toContainText("Searched the web IANA example domains documentation");
   await expect(steps.nth(1).locator("summary")).toHaveText(`Read page ${firstPage}`);
   await page.mouse.move(0, 0);
   for (const [theme, caption] of [["light", "rgb(102, 112, 123)"], ["dark", "rgb(133, 139, 149)"]] as const) {
@@ -218,7 +290,7 @@ test("the public search conversation keeps the page read and the other search re
     await expect(chat.getByRole("link", {name: "Example Domains", exact: true})).not.toHaveCSS("color", caption);
   }
   await steps.nth(1).locator("summary").click();
-  await expect(steps.nth(1).locator(".trace-detail")).toContainText(firstPage);
+  await expect(steps.nth(1).getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", firstPage);
   await chat.getByRole("button", {name: "Quote response"}).click();
   await expect(page.getByRole("textbox", {name: "Message curious-otter"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
   await page.reload();
@@ -234,17 +306,13 @@ test("the browser conversation opens a screenshot and keeps the search links", a
   await expect(page.getByRole("button", {name: "Conversation", exact: true})).toHaveAttribute("aria-current", "page");
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   const destination = "IANA-managed Reserved Domains";
-  const thumbnail = chat.getByRole("button", {name: `Open screenshot of ${destination}`});
+  const screenshotRow = chat.locator("#domain-browser-capture");
+  await screenshotRow.locator(":scope > summary").click();
+  const thumbnail = screenshotRow.getByRole("button", {name: "Open full-size screenshot"});
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const destinationUrl = "https://www.iana.org/domains/reserved";
-  const caption = thumbnail.getByText("Viewed a screenshot", {exact: true});
   const preview = thumbnail.locator("img");
-  await expect(caption).toBeVisible();
   await expect(preview).toHaveJSProperty("naturalWidth", 960);
-  expect((await thumbnail.boundingBox())!.width).toBeLessThan(200);
-  const previewBounds = (await preview.boundingBox())!;
-  const captionBounds = (await caption.boundingBox())!;
-  expect(previewBounds.y).toBeGreaterThanOrEqual(captionBounds.y + captionBounds.height);
   await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
   const results = chat.getByRole("list", {name: "Search results"});
   await expect(results.getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", "https://www.iana.org/help/example-domains");
@@ -254,12 +322,12 @@ test("the browser conversation opens a screenshot and keeps the search links", a
   const image = viewer.getByRole("img", {name: "Captured browser page"});
   await expect(image).toBeVisible();
   await expect(image).toHaveAttribute("src", (await preview.getAttribute("src"))!);
-  expect((await image.boundingBox())!.width).toBeGreaterThan(previewBounds.width);
+  await expect(image).toHaveJSProperty("naturalWidth", 960);
   await page.keyboard.press("Escape");
   await expect(viewer).toBeHidden();
   await expect(thumbnail).toBeFocused();
   await page.reload();
-  await expect(thumbnail).toBeVisible();
+  await expect(screenshotRow.locator(":scope > summary")).toBeVisible();
   await expect(sources.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
 });
 
