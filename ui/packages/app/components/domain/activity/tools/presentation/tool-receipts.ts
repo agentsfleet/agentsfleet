@@ -5,15 +5,23 @@ import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 const OPEN_SESSION = /(?:^|\n)Process running with session ID (\d+)\r?\n?$/;
 const HTTP_STATUS = /^(?:\[upstream_status\] )?Status: ([1-5]\d{2})(?: [^\r\n]*)?\r?\n/;
 
-export function recordedSessionId(outcome: ToolResult | undefined): string | undefined {
+function sessionEvidence(outcome: ToolResult | undefined): {id: string; edge: string} | undefined {
   if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.exitCode !== undefined) return undefined;
-  return OPEN_SESSION.exec(outcome.outputTail ?? outcome.outputHead ?? "")?.[1];
+  const edge = outcome.outputTail ?? outcome.outputHead;
+  if (edge === undefined) return undefined;
+  const id = OPEN_SESSION.exec(edge)?.[1];
+  return id === undefined ? undefined : {id, edge};
+}
+
+export function recordedSessionId(outcome: ToolResult | undefined): string | undefined {
+  return sessionEvidence(outcome)?.id;
 }
 
 export function sessionReceipt(outcome: ToolResult | undefined): {id: string; output: ToolResult} | undefined {
-  const id = recordedSessionId(outcome);
-  if (outcome === undefined || id === undefined) return undefined;
-  const edge = outcome.outputTail ?? outcome.outputHead ?? "";
+  if (outcome === undefined) return undefined;
+  const session = sessionEvidence(outcome);
+  if (session === undefined) return undefined;
+  const {id, edge} = session;
   return {id, output: withoutReceipt(outcome, outcome.outputTail === undefined
     ? {outputHead: edge.replace(OPEN_SESSION, "")}
     : {outputTail: edge.replace(OPEN_SESSION, "")})};

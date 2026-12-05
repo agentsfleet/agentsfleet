@@ -29,7 +29,6 @@ export function toolActivityLabel(activity: ToolActivity, expanded = false): str
   const label = activity.label;
   if (activity.kind === "write" && !/\bfiles?\b/.test(label)) return `${label} file`;
   if (activity.kind === "tool" && /\b(using|used)$/i.test(label)) return `${label} ${expanded ? activity.target : "tool"}`;
-  if (activity.kind === "list" && /\b(listing|listed)$/i.test(label)) return `${label} items`;
   return label;
 }
 
@@ -88,7 +87,7 @@ function describe(name: string, args: ToolArgs | undefined): Description {
       return {...copy.verbs, target: copy.target, kind: name === TOOL_NAME.WEB_SEARCH ? "request" : "read"};
     }
     case TOOL_NAME.MEMORY_LIST:
-      return {running: "Listing", done: "Listed", target: "memories", kind: "list"};
+      return {running: "Listing memories", done: "Listed memories", target: "", kind: "list"};
     case TOOL_NAME.MEMORY_RECALL: return {running: "Recalling memory", done: "Recalled memory", target: first(stringArg(args, "query")), kind: "read"};
     case TOOL_NAME.MEMORY_STORE: return {running: "Saving memory", done: "Saved memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.MEMORY_FORGET: return {running: "Forgetting memory", done: "Forgot memory", target: first(stringArg(args, "key")), kind: "tool"};
