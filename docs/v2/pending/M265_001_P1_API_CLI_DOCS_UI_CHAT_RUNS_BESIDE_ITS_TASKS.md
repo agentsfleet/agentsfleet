@@ -1,0 +1,363 @@
+<!--
+SPEC AUTHORING RULES (the one comment that survives):
+- The spec standard (spec.md) holds every rule. Each tpl: comment names the
+  rules that govern its section; delete it once the section is filled.
+- Body order is the implementing agent's read order.
+- No time or effort estimates, owners or implementation dates (SPEC-ESTIMATE).
+-->
+
+# M265_001: A fleet's chat runs beside its tasks, and steers them
+
+**Prototype:** v2.0.0
+
+**Milestone:** M265
+
+**Workstream:** 001
+
+**Date:** Dec 06, 2026
+
+**Status:** PENDING
+
+**Priority:** P1, a person's message waits up to a task's whole run, and on Dec 05, 2026 five of eight resumed task runs stopped before reading the person's message
+
+**Categories:** API, CLI, DOCS, UI
+
+**Batch:** B1, stands alone; M265_002 (the speed cleanup) follows it in the same pull request (PR)
+
+**Depends on:** M262_001 (done) found the faults §1 to §3 fix; M258_002 (done) left Dimension 5.7's end-to-end test for this spec.
+
+**Provenance:** LLM-drafted (claude-opus-5-5, Dec 06, 2026), from the M262_001 R6 rerun on dev (Dec 05, 2026), an Elephant-Goldfish Model (EGM) brainstorm of six reviewers, and three EGM reviews of this draft, all at `3878295b4`
+
+**Canonical architecture:** `docs/architecture/durable_tasks.md` §Human input while a task runs and §How a task runs; `docs/architecture/data_flow.md` §Assignment and the fence; `docs/architecture/thread_model.md` §thread.threads
+
+---
+
+## Overview
+
+**Goal (testable):** A person's message to a fleet is assigned while that fleet's tasks run, and the fleet's model controls those tasks with text it writes.
+
+**Problem:** A fleet has one `thread.threads` row and one fencing token, so it runs one thing at a time (`data_flow.md`, §Assignment and the fence). A task's run takes up to ten minutes, and a person's "report status" waits behind it. The Dec 05, 2026 run on dev (M262_001, Discovery, R6 rerun) found five more faults:
+
+1. A resumed task run's goal check, before its first model call, stopped 5 of 8 runs before the model read the person's message.
+2. A task's first run read the chat's turns as its own and declined to start "itself".
+3. `task_input` hands a task the person's whole sentence, so a line meant for the chat reaches the task.
+4. The chat sent 5 of 15 messages nowhere or to the wrong place.
+5. A task that published and then blocked never heard its failing check.
+
+The chat cannot pause or cancel a task, cannot message two tasks from one message, and a task started from another task's report is refused. Two tasks on one pull request break once one publishes.
+
+**Solution summary:** Each task gets a `thread.threads` row of its own that holds only its fence. Every turn stays on the fleet's thread: the chat's queue is the turns with no task id, and a task's queue is the turns with its id. Assignment locks the row of the queue it serves, so chat and tasks run at the same time. A task reports every stop to the chat as a turn. The fleet's model writes the text a task reads, reaches several tasks from one message, and pauses, resumes and cancels them. A task's work shows in the conversation labelled with its name. Several tasks share one pull request.
+
+**Design flow:**
+
+```
+person ─► turn (no task id) ──► fleet's row ─► chat run ── task_start / task_input{text} / task_control
+                                                   │
+task A ◄── fleet.durable_task_inputs ◄─────────────┘     (read at A's next action boundary)
+A's continuation turn (task id A) ─► A's row ─► A's run ─► settles A
+A stops (done │ blocked │ paused │ cancelled │ exhausted │ asks) ─► report turn (no task id) ─► chat run
+conversation: person turns, chat replies, and each task's runs as a block labelled with the task
+```
+
+## PR Intent & comprehension handshake
+
+- **PR title (eventual):** feat(tasks): run a fleet's chat beside its tasks, and steer them
+- **Intent (one sentence):** A person talks to a fleet while its tasks work, and the fleet routes, steers and reports on those tasks without making the person wait.
+- **Authoring handshake:** The request: "i would just drop a message in the chat and it has to be go to the tasks if you find that its for that task, if you have multiple tasks then you pick and send it, if its not for then then you find and answer." Restated: the person never addresses a task; the fleet's model decides whether a message is for a task, which task, or for itself, and the person keeps talking while tasks work. ASSUMPTIONS I'M MAKING: 1. A task stays a durable task; subagents stay inside one run, with their own tools. 2. Turns never leave the fleet's thread. 3. Nothing is capped. 4. No backward compatibility; the runner protocol `VERSION` moves once.
+- **Implementer handshake:** recorded in the PR Session Notes at PLAN, before any edit (SPEC-HANDSHAKE).
+
+## Implementing agent — read these first
+
+1. `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_turn_head.sql` — locks a fleet's row, raises its fence and picks the head turn; §4 changes which row it locks.
+2. `rustd/crates/daemon/afd_fleet/src/durable_task/report/settle.rs` — task state changes after a run; `continue_ready` stages a turn the way §5's report turn is staged.
+3. `rustd/crates/runner/afr_agent/src/loop/durable_task.rs` — the runner's task loop: the recovered first check (§2), the reply texts (§7) and the input read at each action boundary.
+4. `rustd/crates/runner/afr_tools/src/verbs/tasks/mod.rs` — `task_start` and `task_input` as the model sees them (§6).
+5. `docs/architecture/durable_tasks.md` — the task lifecycle every Section edits.
+
+## Files Changed (blast radius)
+
+Line counts and hit lists are at `3878295b4`.
+
+| File | Action | Why |
+|------|--------|-----|
+| `docs/v2/pending/M265_001_P1_API_CLI_DOCS_UI_CHAT_RUNS_BESIDE_ITS_TASKS.md` | EDIT, then move through `active/` to `done/` | this spec |
+| `rustd/crates/daemon/afd_db/schema/20261108123650_thread_threads.sql` | EDIT | `ck_threads_id_is_fleet` goes; no column is added (§4) |
+| 47 of the 51 statement files that read `thread.threads`, listed in §4 | EDIT | each names its run's row (§4); the two fleet inserts and `afd_runner`'s `census.sql` and `clear_dropped_parks.sql` need no edit |
+| `rustd/crates/daemon/afd_fleet/src/run/{history_assignment.rs,context.rs,memory.rs,fence/mod.rs}` | EDIT | a task run gets no history or summary (§1); memory proves the calling run's fence (§4) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/{run.rs,control.rs,continuation.rs,types.rs,usage.rs,inputs/**,accept/**,bindings/**,input_receipt/**}` | EDIT | the run carries its task id from insert (§4); a report at every stop (§5); model-written text and a binding per call (§6) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/report/{settle.rs,mod.rs,prepare.rs}`, new `report/report_turn.rs` | EDIT, CREATE | a published task that blocks arms its wait (§3); the report turn (§5); an unread input settles `ready` (§6) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/waits/{sql/waiting_on_head.sql,sql/wake.sql,wake.rs}` | EDIT | the wake accepts `blocked` (§3) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/{preflight.rs,publish.rs}`, `effects/sql/*.sql` | EDIT | a moved head moves the task to it (§8) |
+| `rustd/crates/daemon/afd_db/schema/{20261108125100_thread_turns.sql,*_fleet_durable_task_items.sql,*_fleet_durable_task_inputs.sql,20261108131900_connector_person_links.sql}` | EDIT | `plan`, `plan_digest`, their check and trigger go, and `fleet.durable_task_person_allowed` drops its two `plan IS NOT NULL` predicates; `source_start` and `source_end` give way to `text` (§6) |
+| `rustd/crates/daemon/afd_turns/src/{incoming.rs,view/steer/disposition.rs,view/history/**}` | EDIT | the report producer (§5); the steer answer (§2, §4); a task turn's title in history (§7) |
+| `rustd/crates/daemon/afd_gate/src/policy/{catalog.rs,build/mod.rs}` | EDIT | no task tool for a task run (§1); `task_control` (§6) |
+| `rustd/crates/daemon/afd_http/src/route/runner.rs`, `afd_api_runner/src/{lib.rs,openapi.rs,handler/**}`, `afd_http/tests/{route_inventory.rs,route_meta_total.rs}`, `public/openapi.json` | EDIT | the control route and the changed verb and memory bodies (§4, §6) |
+| `rustd/crates/protocol/af_wire/src/{durable_task/**,protocol/mod.rs,memory/**,run/**}` | EDIT | `task_input` text, per-call bindings, control, memory by run, task records; `VERSION` v9 to v10 |
+| `rustd/crates/runner/afr_agent/src/{loop/durable_task.rs,loop/durable_task_replies.rs,loop/summary.rs,prompt/mod.rs}`, new `prompt/tasks.rs` | EDIT, CREATE | the recovered check goes (§2); the identity line, history labels and task records (§1, §7); the reply at a run's time limit (§7) |
+| `rustd/crates/runner/afr_tools/src/verbs/tasks/**` | EDIT | `task_input{text}`, `task_control` (§6) |
+| `rustd/crates/runner/afr_supervisor/src/{run_loop/build.rs,run_loop/recovery.rs,run_loop/durable_task_workspace.rs,recovery/restore.rs}` | EDIT | a task run keeps the fleet's park (§4); a checkpoint whose commit is not the task's head restores its conversation onto a fresh checkout (§8) |
+| tests beside each crate above, `afd_api/tests/runner_plane/**`, `afd_fleet/tests/integration_durable_tasks/{transition_events.rs,fold_barrier.rs}`, `af_e2e/tests/e2e_suite.rs`, new `af_e2e/tests/fixtures/routing_golden.json` | CREATE, EDIT | every Dimension; `transition_events.rs:116` asserts today's `blocked` on an unread input and `fold_barrier.rs` asserts the fold stopping at a task turn, rewritten in §6 and §4 |
+| `ui/packages/app/components/domain/{conversation,activity,tasks}/**`, `ui/packages/app/lib/streaming/**`, new `ui/packages/app/tests/e2e/fleet-task-progress.spec.ts` | EDIT, CREATE | labelled task blocks and the question card (§7) |
+| `deploy/fly/agentsfleetd-{dev,prod}/agentsfleetd.toml`, `afd_fleet/src/durable_task/config.rs` | EDIT | the four task-count settings go (§6), approved by the owner on Dec 06, 2026 |
+| `docs/architecture/{durable_tasks.md,data_flow.md,thread_model.md,scaling.md}` | EDIT | the row per task, the report turn, the message rules and no caps |
+| `VERSION` and the files `make check-version` keeps in step | EDIT | the release that ships this |
+| changelog entry in `~/Projects/docs` | EDIT | chat, steer and task behaviour; committed on that repository's own branch after merge |
+
+## Applicable Rules
+
+- **`domains/sql.md`** — SCH (schema files edited in place before the first production deploy; no static strings), SQL-FILE, SQL-UPSERT (the task row's insert), TXN (assignment's one transaction).
+- **`languages/rust.md`** — ERR-RS, RS-FROM, RS-MAPERR for the new refusals; RS-UNWRAP; the combinator table.
+- **`domains/http.md`** — HTTP-GARDE: `task_input`'s `text` is bounded by the run frame, never an invented length.
+- **`domains/http-surface.md`** — `public/openapi.json` regenerated with `--no-banner`.
+- **`domains/logging.md`** — LOG-EVENT, LOG-FIELDS for the two new events.
+- **`tests.md`** — TNM, TEST-NEG, TEST-LANE (a test needing Postgres is named `integration_*`), TEST-ERROR (refusals assert their code).
+- **`languages/typescript.md`** — TS-TESTFILE for the conversation block's Vitest cases.
+- **`code.md`** — CODE-SEAM: a new read widens the existing reader of that key.
+- **Owner's build rules** (Discovery, Owner rulings) — extend an existing trait or statement before adding one; borrow over `clone()`; a decision with no I/O is a pure function its test calls directly; a file lives in the crate that owns its responsibility; no Section adds a statement to a hot path without naming why; any new timeout, setting or flag is listed for the owner in the PR Session Notes with the force behind its number (`.orly/LOCAL.md`, No invented limits).
+
+## Applicable Gates
+
+| Gate | Fires? | Satisfaction strategy |
+|------|--------|-----------------------|
+| `make lint-all` | yes | Rust in ten crates, TypeScript in the app |
+| `make test-unit`, `make test-integration` | yes | new and rewritten tests in every Section |
+| `make test-integration-kvm` (Linux) | yes | Dimensions 4.8, 4.9 and 8.4 start a runner; run on a Linux machine |
+| OpenAPI drift | yes | runner routes are published (`public/openapi.json`, e.g. `/v1/runners/me/runs/{run_id}/durable_tasks/bindings`); regenerated in §4 and §6 |
+| Runner protocol `VERSION` | yes | v9 to v10 in §4, the first Section that changes the wire; later Sections edit v10 in place, since nothing ships between them |
+| File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | `settle.rs` (346) gains `report/report_turn.rs`; `prompt/mod.rs` (315) moves the task block into `prompt/tasks.rs`; `durable_task.rs` (298) keeps replies in `durable_task_replies.rs` |
+| Playwright, `make dry-app` | yes | §7 changes a rendered page; its spec runs locally |
+
+## Prior-Art / Reference Implementations
+
+- **Reference:** `continue_ready` in `settle.rs:305`, which stages a turn under a producer key — §5's report turn mirrors it. `assign_inputs.sql`'s fold, which §4 teaches to skip a task's turn. `fence/lock_memory_fleet.sql`, which already serializes memory saves per fleet, so a chat run and a task run saving at once need no new rule. The checkout in `durable_task_workspace.rs`, which §8 reuses on a moved head.
+- **Divergence:** the brainstorm weighed a thread per task with its turns on it; it changes about 83 statement files against the 47 here, and drops task turns from the fleet's history, Stop and cost readers (Discovery).
+
+## Sections (implementation slices)
+
+### §1 — A task run knows it is the task, and the chat knows a task's work is the task's
+
+A task run carries no fleet history and no fleet summary: `history_assignment.rs` returns nothing for a task's continuation. A first run has no turns of its own, and a later run opens on its saved conversation (`afr_agent/src/loop/mod.rs:119-129`); the task's objective and accepted inputs come in its own block (`mod.rs:112-119`). A task run is offered no task tool: `offered(judged && !durable_task)` (`afd_gate/src/policy/build/mod.rs:75`). Its instructions open: "You are the task «title» of this fleet; your work is this task's objective, and the fleet's chat is not yours to answer." A chat run keeps every task turn in its history labelled with the task's title and id, with none of that turn's tool calls.
+
+- **Dimension 1.1** — the identity line opens a task run → Test `a_task_run_opens_as_the_task` (unit, `afr_agent` prompt tests): a task context titled "lint-fixer" → instructions open with the line naming "lint-fixer" and hold no "The fleet has no unfinished task." False pass rejected: a chat run gets no identity line.
+- **Dimension 1.2** — a task run gets no fleet history → Test `integration_a_task_run_is_assigned_no_fleet_history` (integration): three finished chat turns and a compaction summary, then the task's continuation → the payload holds no turn and no summary; a chat turn assigned next still carries all three.
+- **Dimension 1.3** — a task run gets no task tool → Test `a_task_run_is_offered_no_task_tool` (unit, `afd_gate`): `durable_task` true → offered tools exclude `task_start` and `task_input`; false and judged → both included.
+- **Dimension 1.4** — the chat reads a task turn as the task's → Test `integration_a_chat_run_reads_a_task_turn_as_that_tasks` (integration): a finished task turn with two tool-call items → the chat run's history row names the task's id and title and carries no tool call.
+
+### §2 — A resumed task acts on a new message, and replies tell the truth
+
+A recovered task run no longer runs a goal check before its first model call: `durable_task.rs:70-75` and `RECOVERED` go, and the check runs after the model answers (`on_answer`, `durable_task.rs:94-106`), as for any run. A run woken by a failing check is recovered with no input (`continuation.rs:104-106`), so this is the only form that also fixes the check-wake path. A person's send while only a task run is live answers `queued`, never `folded`: no task run claims an unbound message (`queued_boundary.rs`; `inputs/mod.rs:225` always binds `$12` `None`, so the `assigned` write in `pending_inputs.sql` is dead and goes).
+
+- **Dimension 2.1** — a resumed run with a new input calls the model first → Test `a_resumed_run_calls_the_model_before_any_goal_check` (unit, `afr_agent` task loop): recovered, one accepted input past the cursor → the first event is a model call whose request holds the input's text; no goal call precedes it.
+- **Dimension 2.2** — a run woken by a check calls the model first → Test `a_check_woken_run_calls_the_model_before_any_goal_check` (unit): recovered with no input → the first event is a model call; the one goal call follows the model's answer. False pass rejected: `replacement_assesses_authenticated_history_before_another_model_action` (`recovery.rs:182`) is rewritten to this, not deleted.
+- **Dimension 2.3** — no reply names recovery → Test `no_reply_says_recovery_reconciled` (unit, `replies.rs`): every `GoalNext` with an empty answer → a reply without "Recovery reconciled".
+- **Dimension 2.4** — a send during a task run is not folded → Test `a_send_during_a_task_run_is_never_folded` (unit, `afd_turns` disposition): a live task run → not `Folded`, `folded_into_turn_id` none; a live chat run → `Folded`, unchanged.
+
+### §3 — A task that published hears its check
+
+When a task with a confirmed publication settles `blocked`, `prepare.rs` reads its dependency as it does for `Waiting` (`prepare.rs:34`) and `transition` re-arms the wait on the published head after cancelling the old one (`settle.rs:280`); `report/mod.rs:106`'s recheck takes the same path. The wake (`waiting_on_head.sql`, `wake.sql`) accepts `blocked` beside `waiting` and still wakes every task waiting on the head. It stays one-shot: the first finished check cancels the wait.
+
+- **Dimension 3.1** — a blocked publisher wakes once → Test `integration_a_blocked_task_that_published_wakes_once` (integration): publish head H, settle `blocked` → a finished check on H makes the task `ready` at generation +1; a second check on H changes nothing.
+- **Dimension 3.2** — every waiter on a head wakes → Test `integration_every_task_waiting_on_a_head_wakes` (integration): A blocked after publishing H, B moved onto H and waiting → a check on H wakes both.
+- **Dimension 3.3** — a blocked task that never published hears nothing → Test `integration_a_blocked_task_that_never_published_hears_no_check` (integration): blocked, no publication → a check on its old head wakes nothing.
+
+### §4 — A task holds its own row, and the chat runs beside it
+
+The row a run holds is `COALESCE(thread.runs.durable_task_id, thread.runs.fleet_id)`; a task's row has the task's id and its fleet's `fleet_id`, so `id <> fleet_id` marks it, with no new column. Assignment hands the head turn's `durable_task_id` to `insert_run_with_turn.sql`, so a run carries it from its insert, and `issue_run.sql` stops writing it. Assignment serves queues: the chat's queue is the fleet's unsettled turns with no task id, each task's queue its own turns. `select_ledger_candidates.sql` returns one head per queue, keyed by fleet and task id or none; `assign_turn_head.sql` takes both, inserts the task's row `ON CONFLICT DO NOTHING` from the head turn's `durable_task_id`, which `fk_turns_durable_task_id_scope` (`20261108125100_thread_turns.sql:67-68`) already ties to the fleet, locks the queue's row `FOR NO KEY UPDATE SKIP LOCKED`, raises its fence and picks that queue's oldest turn, in one statement. Chat queues are served first. A run holds and releases only its row. A task's row stays until its fleet is deleted (`thread_threads.sql:8` cascades), one small row per task ever run. A task run takes a worker slot of its own, so a fleet with two tasks working and a chat answering holds three slots. The chat's fold skips a task's turn. Stop locks the row of the run it stops. Memory calls name their run, so a fence is proved per run. A task run no longer releases the fleet's park (`build.rs:197-203`), and only the fleet's row holds one. A send while only a task run is live starts a chat run (`started`); `run_facts.sql` reads the chat row's live run only. The statements re-keyed from fleet to row; about half reach the row through `thread.runs` and change one predicate:
+
+- `afd_fleet/src/run/sql/`: `run/{assign_turn_head,insert_run_with_turn,select_ledger_candidates,select_waiting_work,assign_inputs,lock_turn,select_run_scope_for_mint}.sql`, `shared/{assign_thread,lock_cancelled,release_thread,release_runless_thread,report_park}.sql`, `{meter_run,renew_batch,commit_report,apply_report_notice,live_run,select_fleet_with_thread}.sql`
+- `afd_fleet/src/run/`: `fence/select_live_fence_by_{fleet,run}.sql`, `activity/durable_task_history.sql`, `turn_checkpoint/sql/lock_run.sql`, `unsent/release.sql`, `web/sql/{holds_thread,thread}.sql`
+- `afd_fleet/src/durable_task/`: `sql/{issue_run,run,lock_thread,lock_scope_thread,lock_replay_thread,pending_inputs,replay_run}.sql`, `decision/sql/{issue,context,semantic_owner}.sql`, `report/profile.sql`, `checkpoint/sql/retention_abandon.sql`, `effects/sql/abandon.sql`
+- `afd_turns/src/`: `context/{holds,fenced_insert,fenced_update}.sql`, `sql/run_facts.sql`, `view/stop/{stop_turn,hold_thread}.sql`
+- `afd_runner/src/sql/parked/select_parks_to_release.sql`; `afd_gateway/src/connection/sql/select_runner_live_runs.sql`; `afd_approval/src/sql/resolve_gate.sql`
+
+**State authority:** the run's row. **Guarded transition:** the conditional upsert and `SKIP LOCKED` lock in `assign_turn_head.sql`. **Commit before release:** a run's report commits its row's release in the report's transaction, as today. **Failover:** a lost runner's row is reassigned when its lease lapses, row by row, as the fleet's is today.
+
+- **Dimension 4.1** — two rows of one fleet move apart → Test `integration_two_rows_of_one_fleet_move_apart` (integration): a fleet row and a task row at the same token; renew, meter, report and release a run on the task row → the fleet row's token, lease, park and resume context are unchanged; the reverse holds.
+- **Dimension 4.2** — memory proves the calling run's fence → Test `integration_memory_proves_the_calling_runs_fence` (integration): a chat run and a task run live on one fleet and one runner → each `load` names its run and succeeds; a run id whose fence moved is refused `UZ-RUN-005`.
+- **Dimension 4.3** — a task row only comes from the fleet's own task → Test `integration_a_task_row_is_written_only_for_the_fleets_task` (integration): a ready task's continuation → one row whose id is the task's and whose `fleet_id` is its fleet; a turn naming another fleet's task cannot be inserted (`fk_turns_durable_task_id_scope`), so no row follows.
+- **Dimension 4.4** — chat is assigned while a task runs → Test `integration_a_chat_turn_is_assigned_while_a_task_run_is_live` (integration): a task run live, a person's send → the steer answers `started` and a chat run takes the fleet's row; the task's generation, used runs and wait are unchanged.
+- **Dimension 4.5** — two tasks run at once, and two assigners race → Test `integration_two_tasks_of_one_fleet_run_at_once` (integration): two `ready` tasks and two concurrent assigners → two live runs on two rows, one row per task, the event `thread_fence_assigned` logged twice with `row_kind` `task`.
+- **Dimension 4.6** — the fold passes a task turn → Test `integration_a_person_message_folds_past_a_task_turn` (integration, rewrites `fold_barrier.rs`): a chat run live; queued: a task's continuation, then a person's message → the message folds into the chat run; the continuation stays for the task's row.
+- **Dimension 4.7** — a task run keeps the fleet's park → Test `a_task_run_keeps_the_fleets_parked_sandbox` (unit, `afr_supervisor`): a task run on a runner holding the fleet's park → the park survives; a chat run on another fleet still releases it, as today.
+- **Dimension 4.8** — status while tasks work, end to end → Test `integration_rust_runner_status_answered_while_two_tasks_work` (e2e, `af_e2e/tests/e2e_suite.rs`, `make test-integration-kvm`, Linux): a real daemon and runner with `worker_count` 3, two task runs live; the person's "report status" through the steer route → answered while both task runs stay live.
+- **Dimension 4.9** — a lost runner's task row fails over → Test `integration_rust_runner_lost_runner_task_row_fails_over` (e2e, same suite): the runner holding a task run is killed → its row is reassigned after its lease and the task resumes from its save; the fleet's row is untouched.
+
+### §5 — A task reports every stop to the chat
+
+A task that stops writes one report turn, producer `durable_task_report`, key `<task id>:<generation>`, with no task id, so it queues for the chat. Every stop writes one: `done`, `blocked`, `paused`, `cancelled`, `exhausted`, and a question to the person; `waiting` is not a stop, and its publish reply already shows in the conversation (§7). Each report costs one chat run and, for a Slack task, one Slack message; a stop the chat ordered reports too, by the owner's ruling, whether it came from settle's `transition`, from `control.rs` (the panel or the fleet's model) or from metering (`usage.rs:49`). A run that reaches its time limit writes none. A live chat run claims every queued report turn at its next model call. A continuation carries no reply destination; the chat run a report starts owes the delivery, so a Slack thread hears the fleet once.
+
+- **Dimension 5.1** — one report per stop → Test `integration_one_report_turn_per_stop` (integration): settle `done` → one report turn; the same report replayed → none; a `CONTINUE` at the time limit → none; a cancel from `control.rs` → one; metering `exhausted` → one.
+- **Dimension 5.2** — reports arriving together fold → Test `integration_reports_arriving_together_fold_into_one_chat_run` (integration): three report turns queued while a chat run is live → that run claims all three.
+- **Dimension 5.3** — one delivery per report → Test `integration_a_slack_task_owes_one_delivery_per_report` (integration): a task started from a Slack mention ends `done` → one delivery row, owed by the chat run; the continuation owes none.
+
+### §6 — The fleet's model writes what a task reads, and controls it
+
+`task_input` takes `{durable_task_id, text}`; the task reads `text` alone. A binding is keyed by its tool call, so one message reaches several tasks. A report turn is a valid source for `task_start` and `task_input`; a webhook or schedule turn is not. `task_control {durable_task_id, action: pause | resume | cancel}` reaches `control.rs`'s transitions under the run's fence, scoped to the run's fleet; the run's fence stands in for the panel's etag, and `control.rs:83-110`'s state check refuses a move the task's state does not permit. No generation: it moves on every settle, so the model's copy would go stale. A bare "stop" is the model's call: it pauses the tasks the stop is about. A task whose input is unread at settle becomes `ready`, not `blocked`. The four task-count settings (`max_unfinished_per_fleet`, `max_inputs_per_safe_boundary`, `max_actions_per_message`, `max_completion_questions`) leave both deploy configs and the code; nothing replaces them. **Implementation default:** keep `fleet.durable_task_inputs`, one item per call, and drop the turn's write-once `plan`, because a resumed run already replays inputs past its checkpoint; `fleet.durable_task_person_allowed` loses its `plan IS NOT NULL` predicates, since its join through the task's items already selects source turns.
+
+- **Dimension 6.1** — the task reads the fleet's words → Test `a_task_reads_the_text_the_fleet_wrote` (unit, `afr_agent` task loop): source turn "tell the lint task to use pnpm", `task_input{text: "use pnpm, not npm"}` → the task's next request holds "use pnpm, not npm" and not "tell the lint task".
+- **Dimension 6.2** — one message reaches two tasks → Test `integration_one_message_reaches_two_tasks` (integration): one chat run binds inputs to tasks A and B from one turn → two accepted inputs, no `UZ-DT-003`.
+- **Dimension 6.3** — sources → Test `integration_a_report_turn_may_start_a_task` (integration): a chat run whose head is a report turn calls `task_start` and `task_input` → both accepted; a webhook turn → both refused `UZ-DT-007`.
+- **Dimension 6.4** — control → Test `integration_the_fleet_pauses_resumes_and_cancels_a_task` (integration): `pause` → `paused`, `resume` → `ready`, `cancel` → `cancelled`; another fleet's task → `UZ-DT-001`; a `done` task → `UZ-DT-002`; an unknown `action` → refused at the route with nothing changed.
+- **Dimension 6.5** — an unread input wakes the task → Test `integration_a_task_with_an_unread_input_at_settle_becomes_ready` (integration, rewrites `transition_events.rs:116`): an input accepted after the run's last read, then settle → `ready`, one continuation queued.
+- **Dimension 6.6** — a frame-sized text is refused whole → Test `integration_a_task_input_over_the_frame_is_refused` (integration): `text` one byte over the run frame → refused, no item written.
+- **Dimension 6.7** — the person check survives the `plan` drop → Test `integration_a_task_from_a_slack_person_who_lost_access_is_refused` (integration): a task started from a Slack mention whose sender is then unlinked → its next run is refused at issue, as today; a task started from a report turn is not refused.
+- **Dimension 6.8** — the fleet routes to the right task, scripted → Test `integration_scripted_routing_lands_each_call_on_its_task` (integration, `afd_api` runner-plane suite): a scripted chat run calls `task_input` for "lint-fixer" and `task_control pause` for "test-fixer" → each lands on its task and no other.
+
+### §7 — Progress shows in the conversation, labelled per task
+
+What the person sees: every task run's tool calls and task activity stay in the conversation, grouped in a block labelled with the task's title and state; two tasks interleave by time. A run that reaches its time limit replies with the model's own last answer and "continuing"; `YIELDING` goes. A publish replies with the commit and the check it waits on. A task's question renders as a question card. What the chat's model reads: each unfinished task's record (title, state, generation, pull request, last commit, checks, last finished run's answer), in `prompt/tasks.rs`, so "report status" is one chat run that touches no task.
+
+- **Dimension 7.1** — the time-limit reply → Test `a_run_at_its_time_limit_replies_with_its_last_answer` (unit, `replies.rs`): last answer "Fixed 9 of 14 lint errors; next src/api" → the reply holds it and "continuing", not "remains in progress"; no last answer → "continuing" alone.
+- **Dimension 7.2** — the chat gets each task's record → Test `integration_a_chat_run_is_handed_each_tasks_record` (integration): two tasks, one with a confirmed publication and a failing check → the payload holds both records with the pull request number, commit, check conclusion and last answer.
+- **Dimension 7.3** — labelled blocks → Test `TaskRunBlock labels each task's work` (unit, Vitest): rows from two tasks → two blocks titled "lint-fixer" and "test-fixer", ordered by time, each with its state; a row with no task → no block.
+- **Dimension 7.4** — the rendered page → Test `task runs render as labelled blocks with a question card` (e2e, Playwright, `fleet-task-progress.spec.ts`, local): a fixture conversation with two task runs and a question → both blocks, a progress line and a question card render.
+
+### §8 — Several tasks share one pull request
+
+When a task's publish is refused because the head moved (`preflight.rs:169`), or its run finds the branch moved before capture (`recovery.rs:273`), the task's stored head and tree move to the live head. Its checkpoint stays as it is. The next run's supervisor sees the checkpoint's `commit_oid` differ from the task's head and lands on a fresh checkout of the head: `build.rs:163` checks out in that case, and `restore.rs` restores the conversation and skips the files. The run is told the head moved and to which commit; its unpublished edits are not carried. Its settle writes a checkpoint at the new head, so `report/checkpoint.sql:6` holds as today. A person's push takes the same path on the task's next run. GitHub unreachable at that read leaves the task `ready` with nothing moved.
+
+- **Dimension 8.1** — a second task publishes on top → Test `integration_a_second_task_publishes_after_another_moved_the_head` (integration, fake GitHub): A and B on one pull request; A publishes; B's publish is refused → B's next run starts on A's head and B's publish lands on top. Red today.
+- **Dimension 8.2** — a person's push → Test `integration_a_head_a_person_moved_restarts_the_task_on_it` (integration, fake GitHub): a `ready` task whose branch a person moved → its next run starts on the new head with its conversation; GitHub unreachable → `ready`, head unchanged.
+- **Dimension 8.3** — the second capture → Test `a_second_capture_lists_only_the_second_change` (unit, publication tests): a capture against the first tested tree lists only the second change, and the new tree holds both.
+- **Dimension 8.4** — a task fixes its failing PR on another host → Test `integration_rust_runner_task_resumes_on_another_host_to_fix_its_failing_pull_request` (e2e, `af_e2e/tests/e2e_suite.rs`, `make test-integration-kvm`, Linux): run 1 publishes, the check fails and wakes the task, run 2 lands on another runner, restores, and publishes its fix on top of run 1's commit.
+
+## Interfaces
+
+- **Runner protocol:** `VERSION` `agentsfleet.runner.v9` → `agentsfleet.runner.v10`; a hello naming v9 is refused (Dimension 4.2's suite opens with a v9 hello and asserts the refusal).
+- **`task_input`:** `{durable_task_id, text}`; `source_turn_id`, `source_start`, `source_end` go. `text` is bounded by the run frame.
+- **`task_control`:** `POST /v1/runners/me/runs/{run_id}/durable_tasks/{durable_task_id}/control`, body `{action}`; refusals `UZ-DT-001` (not this fleet's), `UZ-DT-002` (the state does not permit it), `UZ-RUN-005` (stale fence).
+- **Memory:** `load` and `save` name the run; the fleet comes from the run.
+- **Binding:** keyed by the tool call; one source turn may carry several.
+- **Turn producer:** `durable_task_report`, key `<task id>:<generation>`.
+- **`thread.threads`:** a row's id is its fleet's or one of its tasks'; no new column.
+- **History turn:** a task turn carries `durable_task_id` and the task's title (published in `public/openapi.json`).
+- **Chat run payload:** a list of task records.
+- **Steer outcome:** a send while only task runs are live answers `started`; while a chat run is live, `folded` as today.
+
+## Failure Modes
+
+| Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
+|------|------|-------|--------------------------------------------------|------|
+| Cross-row write | race | two rows of one fleet at one token | each statement touches only its run's row | `integration_two_rows_of_one_fleet_move_apart` |
+| Two assigners | race | both insert a missing task row | `ON CONFLICT DO NOTHING`, then `SKIP LOCKED`: one run | `integration_two_tasks_of_one_fleet_run_at_once` |
+| Lost runner | timeout | a runner dies holding a task row | its row is reassigned after the lease; the task resumes from its save | `integration_rust_runner_lost_runner_task_row_fails_over` |
+| Stale fence | auth failure | a run names a moved fence | `UZ-RUN-005`, nothing written | `integration_memory_proves_the_calling_runs_fence` |
+| Foreign task row | auth failure | a turn names another fleet's task | `fk_turns_durable_task_id_scope` refuses the turn, so no row | `integration_a_task_row_is_written_only_for_the_fleets_task` |
+| Control across fleets | auth failure | `task_control` names another fleet's task | `UZ-DT-001`, nothing changes | `integration_the_fleet_pauses_resumes_and_cancels_a_task` |
+| Control of a finished task | malformed input | a `done` task | `UZ-DT-002` | `integration_the_fleet_pauses_resumes_and_cancels_a_task` |
+| Oversized text | malformed input | `text` past the run frame | refused, no item | `integration_a_task_input_over_the_frame_is_refused` |
+| Machine source | auth failure | a webhook turn calls a task tool | `UZ-DT-007` | `integration_a_report_turn_may_start_a_task` |
+| Input lost at settle | race | an input lands while the run reports | `ready`, read next run | `integration_a_task_with_an_unread_input_at_settle_becomes_ready` |
+| Replayed report | replay | a report commits twice | one report turn | `integration_one_report_turn_per_stop` |
+| Duplicate delivery | replay | continuation and chat both answer Slack | one delivery | `integration_a_slack_task_owes_one_delivery_per_report` |
+| Moved head | race | another task or a person pushes | next run on the live head | `integration_a_second_task_publishes_after_another_moved_the_head` |
+| GitHub unreachable | dependency unavailable | the head read fails | `ready`, nothing moved | `integration_a_head_a_person_moved_restarts_the_task_on_it` |
+| Silent check | dependency unavailable | a published task blocked | one wake on its head | `integration_a_blocked_task_that_published_wakes_once` |
+| Person lost access | auth failure | a Slack sender is unlinked | the task's next run is refused | `integration_a_task_from_a_slack_person_who_lost_access_is_refused` |
+
+## Invariants
+
+1. At most one live run per `thread.threads` row — the conditional upsert under `FOR NO KEY UPDATE SKIP LOCKED` in `assign_turn_head.sql`; test `integration_two_tasks_of_one_fleet_run_at_once`.
+2. A run writes only its own row — every statement in §4 keys on `COALESCE(durable_task_id, fleet_id)`; test `integration_two_rows_of_one_fleet_move_apart`.
+3. A row is its fleet's or one of that fleet's tasks' — the only insert of a task row is `assign_turn_head.sql`'s, from a head turn's `durable_task_id`, which `fk_turns_durable_task_id_scope` ties to the fleet; test `integration_a_task_row_is_written_only_for_the_fleets_task`.
+4. One report turn per task and generation — `uq_turns_producer_producer_key` (`20261108125100_thread_turns.sql:69`); test `integration_one_report_turn_per_stop`.
+5. A task reads only inputs bound to it — the input read's `durable_task_id` filter and its foreign key; test `integration_one_message_reaches_two_tasks`.
+
+## Metrics & Observability
+
+| Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
+|----------------|----------|------------|--------------------|---------------|------|
+| `thread_fence_assigned` | operator | assignment raises a row's fence | `fleet_id`, `row_kind` (fleet, task), `durable_task_id`, `fencing_token` | ids and fixed words | `integration_two_tasks_of_one_fleet_run_at_once` |
+| `dt_report_turn_written` | operator | a stop writes a report turn | `durable_task_id`, `generation`, `state` | ids and fixed words | `integration_one_report_turn_per_stop` |
+
+## Acceptance Rubric (single scoring surface)
+
+| # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
+|---|--------------------------------|---------------------|----------|----------|-----------------|
+| R1 | The Dec 05 faults one, two and five are fixed (§1, §2, §3) | `make test-unit && make test-integration` | Dimensions 1.1 to 3.3 passed | P0 | |
+| R2 | Chat runs beside tasks, each on its own row (§4) | `make test-unit && make test-integration` | Dimensions 4.1 to 4.7 passed | P0 | |
+| R3 | A task reports every stop, and the fleet writes and controls (§5, §6; faults three and four) | `make test-integration && make test-unit` | Dimensions 5.1 to 6.8 passed | P0 | |
+| R4 | Progress shows, labelled per task (§7) | `make test-unit && make test-integration && (cd ui/packages/app && bun run --bun playwright test tests/e2e/fleet-task-progress.spec.ts)` | Dimensions 7.1 to 7.4 passed | P0 | |
+| R5 | Several tasks share a pull request (§8) | `make test-unit && make test-integration` | Dimensions 8.1 to 8.3 passed | P0 | |
+| R6 | The real path on a Linux host (§4, §8; M258_002 Dimension 5.7's test) | `make test-integration-kvm` on a Linux machine | Dimensions 4.8, 4.9 and 8.4 passed | P0 | |
+| R7 | Routing over the golden set, live (§6, §7) | manual: with the owner's yes, Aiwa sends the 16 messages of `af_e2e/tests/fixtures/routing_golden.json` to a dev fleet running two tasks, and pastes each placement into the PR Session Notes | 16 of 16 per the ship threshold below; grounding in every case | P0 | |
+| S1 | Lint green | `make lint-all` | exit 0 | P0 | |
+| S2 | Unit green | `make test-unit` | exit 0 | P0 | |
+| S3 | Integration green | `make test-integration` | exit 0 | P0 | |
+| S4 | Version consistent | `make check-version` | exit 0 | P0 | |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+
+### Behaviour evals
+
+- **Grounding rule:** a status answer states only states, pull requests, commits and checks present in the task records it was handed.
+- **Golden set:** `rustd/crates/e2e/af_e2e/tests/fixtures/routing_golden.json`: the 15 messages of Dec 05, 2026 (M262_001, R6 rerun), each with the task it was meant for, plus "report status" with two tasks working.
+- **Ship threshold:** grounding holds in every case. Routing: all 16 end in the right place. A message that fits two tasks passes on either task or on asking which. At most one case may land wrong first, and passes only if one correcting message from the person ("no, that was for the lint task") lands it right; the test sends that correction (owner rulings, Discovery).
+- **Fallback:** a message the model cannot place gets an answer that names the tasks it could mean and asks which.
+
+## Dead Code Sweep
+
+| Deleted file or symbol | Verify | Expected |
+|------------------------|--------|----------|
+| `ck_threads_id_is_fleet` | `git grep -n -w "ck_threads_id_is_fleet" -- rustd docs/architecture` | no output |
+| `YIELDING` | `git grep -n -w "YIELDING" -- rustd` | no output |
+| the dead `assigned` write in `pending_inputs.sql` | `git grep -n "assigned AS" -- rustd/crates/daemon/afd_fleet/src/durable_task/sql/pending_inputs.sql` | no output |
+| the four task-count settings | `git grep -n -E "max_unfinished_per_fleet\|max_inputs_per_safe_boundary\|max_actions_per_message\|max_completion_questions" -- rustd deploy` | no output |
+| a fleet-wide join left on a row that is now per task | `git grep -n -E "s\.fleet_id = l\.fleet_id\|t\.id = r\.fleet_id" -- rustd/crates` | no output |
+| `RECOVERED` | `git grep -n -w "RECOVERED" -- rustd/crates/runner` | no output |
+| `plan_digest` | `git grep -n -w "plan_digest" -- rustd` | no output |
+| `task_input`'s source span | `git grep -n -w -E "source_start\|source_end" -- rustd` | no output |
+
+## Out of Scope
+
+- A thread of its own for a task's turns: the brainstorm's dissent, not chosen (Discovery).
+- Merging the subagent tools and the task tools, or any change to `rustd/guffbolt`: not planned.
+- Any cap, quota, rate limit or loop guard on tasks or messages: not planned (owner ruling).
+- The speed cleanup of the `fleet`, `thread`, `runner`, `identity` and `billing` tables and statements, and the checkpoint review: M265_002, written after the owner signs off the scan, in this PR.
+
+---
+
+## Product Clarity (authoring record)
+
+1. **Successful user moment** — With two tasks working, the person types "report status" and reads, from one chat reply, what each task did last and where its pull request stands, while both tasks keep running.
+2. **Preserved user behaviour** — Starting a task from chat, the task panel's pause, resume and cancel, and the conversation's tool-call rows keep working.
+3. **Optimal-way check** — The most direct way is a row per task with the queue already on the turns; the gap is the 47 statements that assume one row per fleet (§4).
+4. **Rebuild-vs-iterate** — Iterate: the fence, queue, recovery and publisher stay; their keys and four rules change.
+5. **What we build** — a row per task, model-written task text, a control tool, a report at every stop, labelled task blocks, a fresh checkout on a moved head.
+6. **What we do NOT build** — a thread per task (drops history), one tool set (two lifetimes), caps (owner ruling), a task that yields to chat (a restore per yield).
+7. **Fit with existing features** — compounds with M262_001's stop causes and M258_002's saves; a fleet with no tasks keeps one row, as today.
+8. **Surface order** — chat first, because the person's message is what waits today; then the conversation view; the command-line interface (CLI) prints the steer answer it already prints.
+9. **Dashboard restraint** — no new task dashboard; the task panel and the conversation carry it.
+10. **Confused-user next step** — "report status" in chat, or the task panel's state; a refused control names the task and why.
+
+## Decomposition & alternatives (patch vs refactor)
+
+- **Chosen shape:** local fixes first (§1 to §3), each green alone; then the row per task and its 47 statements in one Section (§4), since keying runs by task before task rows exist breaks every task run; §5 before §6, because §6's report-turn source needs §5's producer; §7 and §8 after §4.
+- **Alternatives considered:** a thread per task with its turns (about 83 statement files, loses fleet views); a column on `thread.runs` naming its row (the owner refused it); a `durable_task_id` column, foreign key and check on `thread.threads` (the key cannot be declared, since `thread.threads` has no `workspace_id`, and the column says nothing `id <> fleet_id` does not); fence columns on `fleet.durable_tasks` (two shapes per fence statement); a task that yields when chat waits (a restore per yield); a child fleet per task (grants, memory and billing need inheritance); fixes only (chat still waits).
+- **Patch-vs-refactor verdict:** a **refactor** because assignment's unit moves from fleet to queue.
+
+## Discovery (consult log)
+
+- **Consults** — EGM brainstorm at `3878295b4`: six reviewers on a thread per task against one thread with a row per task. Verdict: a row per task, turns on the fleet's thread. The structural reviewer dissented for turns on the task's own thread. The brief closed the fold question: a person's message never reaches a live task run unless a chat run bound it; the `folded` answer for that case is a false label. Brief kept outside the repository.
+- **Measured** — one chat message with one model call and no tool call runs about 36 to 37 statements, 23 at assignment (a source trace at `3878295b4`, not a log); owned by M265_002.
+- **Model reviews** — EGM brainstorm (claude-fable-5-2, six reviewers): 4 blockers, 7 majors, 6 nits. EGM review of this draft (claude-opus-5-5; codebase details, implementation readiness, structural): 6 blockers, 16 majors, 16 nits; every blocker and major is fixed above. Their main finding: §4 as first written changed behaviour, so it merged with the row per task.
+- **Agent defaults** (SPEC-DECIDE) — the row from `COALESCE(durable_task_id, fleet_id)`, the task id bound at the run's insert; one item per call and no `plan`; reports fold together; chat queues served first; no fleet history for a task run; the recovered first check deleted; every waiter on a head wakes; no report on `waiting`; no generation on `task_control`; a moved head detected by the checkpoint's commit differing from the task's head; the live routing set run by hand with the owner's yes, never in a gate.
+- **Devil's advocate** — per the owner (Indy, Dec 06, 2026, between 02:42 and 02:54 AM IST (Dec 05, 21:12–21:24 UTC)): "I want you to think adversarial on the decision first and decide to see if you need, elevate on those reasoning/decision with Fable 5.2 as your devils advocate since indy is off to bed and no steer by indy you can get help from fable devils advocate. When you implement use opus 5.5 high". Fable 5.2 argued ten decisions: five changed (no history for a task run; delete the recovered first check, since a check wake carries no input; drop publisher-first, which strands a task moved onto another's head; drop the `thread.threads` column; no generation on `task_control`), five kept with corrections (one Section for the row per task with 47 edits and a sweep for fleet-wide joins; no report on `waiting`; how a moved head is detected; the live routing set out of the gate; Linux tests split). Kept against it: a report turn may start a task, because the owner asked for exactly that chain: "When the subagent or subtask is done, it messages claude thread back with the results and claude again spins another subagent/subtask to accomplish the results."
+- **Owner rulings:**
+  - Shape, delivery, stop and moved head (AskUserQuestion, Indy, Dec 06, 2026 02:18 AM India Standard Time (IST) (Dec 05, 20:48 UTC)), each the option chosen: "A: fence row per task (Recommended)", "Keep inputs table (Recommended)", "Model picks, pauses (Recommended)", "Fresh checkout (Recommended)".
+  - Naming (Indy, Dec 05, 2026): "Claude create a name of the subagent or subtask on its own and messages it. Indy will not name it."
+  - No ceiling (Indy, Dec 05, 2026): "Ceiling - no ceiling (that is the beauty of agents)"; "i am ok with the risk, and i know this will happen, so cut the crap on any over engineered design".
+  - Chatter (Indy, Dec 05, 2026): "Chatter Yes i wont be involved, that is how claude does".
+  - Shared pull request (Indy, Dec 05, 2026): "Yes one PR can be shared by any number of tasks."
+  - Status (Indy, Dec 06, 2026): "Status is from a model, not a static one".
+  - Progress (Indy, Dec 06, 2026 02:25 AM IST (Dec 05, 20:55 UTC)): "But ensure we show the progress to an user, dont go by crap set in stone methodology but go with what does an end user need to see." Reference: the owner's mockup conversation for the Linkwarden drill fleet.
+  - One pull request (Indy, Dec 06, 2026 01:49 AM IST (Dec 05, 20:19 UTC)): "I prefer all the changes of the M265_001 goes in this PR". This and M265_002 ship in PR #896.
+  - Cleanup (Indy, Dec 06, 2026): "also add statement to clean up refactor code in this area end to end, so we are performant after the sql table schema check task i had asked you to perform, that takes dynamics along with the M265_001 spec"; the scan: "after the spec is written i want a scan on the fleet, thread, turns, run, items, runners tables, users, workspace, tenant, billing table and its query sqls table structure to be reviewed for completenes, table normalized so the queries are faster"; "I WANT THE ABOVE SPECIFICALLY ON CHECKPOINTS TO BE REVIEWED AND SIGNED OFF SINCE THE SQLS ARE TOO LARGE".
+  - Build rules (Indy, Dec 06, 2026 02:38 AM IST (Dec 05, 21:08 UTC)): "Ensure you design the code with traits, dont bloat the code and keep it cohesive, decoupled, simple, follow YAGNI, abstraction are extended, less sql statements, struct, callables and less clone() performant, avoid unwrap_ in rust and make it functional."
+  - Placement and new knobs (Indy, Dec 06, 2026 02:39 AM IST (Dec 05, 21:09 UTC)): "keep the files pertinant to the ones that must belong to its crate and so on. if there timeout and flags invent indy needs to know in your morning repot."
+  - Routing bar (Indy, Dec 06, 2026, between 02:33 and 02:38 AM IST (Dec 05, 21:03–21:08 UTC)): asked "15 of 16?", he asked "why would you miss, is it cause of the decision?"; told a miss is the model's judgment going another way on a message that fits two tasks, and that either task or asking which counts as right, he answered "yes 16 of 16". Then (Indy, Dec 06, 2026 02:38 AM IST (Dec 05, 21:08 UTC)): "well if its one wrong answer but you can steer to make the answer right is fine too, since models hallucinate."
+  - Build order, PR state and caps (AskUserQuestion, Indy, Dec 06, 2026 02:33 AM IST (Dec 05, 21:03 UTC)), each the option chosen: "Spec, scan, §1–§4 (Recommended)"; "Leave it ready" (PR #896 stays ready for review); "Yes, remove all four (Recommended)". Every Section stays in scope for PR #896; §4 merged with the row per task after this answer, so §1 to §3 build first and §4 onward waits for the owner.
+  - Lock row, reports and the cleanup (AskUserQuestion, Indy, Dec 06, 2026 02:42 AM IST (Dec 05, 21:12 UTC)): a column on `thread.runs` naming its row, answered "why do you need this crap lock_row?" (dropped; §4 merged instead); a report on a stop the chat ordered, chosen "Report every stop"; the speed cleanup, chosen "M265_002, same PR (Recommended)".
+- **Open blockers** — none.
+- **Deferrals and transfers** — none at authoring. Received from M258_002 and M262_001:
+  > Owner (Indy, Dec 06, 2026 12:07 AM IST (Dec 05, 18:37 UTC)): "Yes add tests for realistic cases like you have and these can be take n a look in the brainstrom 1-7" — context: M258_002 Dimension 5.7's unbuilt end-to-end test, a live check wake and a second fix that keeps the first; here as Dimensions 3.1, 8.3 and 8.4 (R1, R5, R6).
+  > Owner (Indy, Dec 05, 2026 11:56 PM IST (Dec 05, 18:26 UTC)): "i want to preferrably take a fresh look and fix them in the new spec along with subagents" — context: the five Dec 05 faults; here as §1, §2, §3 and §6.
