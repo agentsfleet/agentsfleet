@@ -866,7 +866,7 @@
   },
   {
     "name": "task_input",
-    "description": "Call this tool only when the person's newest message steers one of the fleet's unfinished tasks the prompt lists. Do not call it for a question, a greeting or an approval; answer those in plain text. Hands the span of their message that steers it to that task, which reads it at its next step.",
+    "description": "Call this tool only when the person's newest message steers one of the fleet's unfinished tasks the prompt lists: it asks for work on that task's goal or answers why the task stopped. Do not call it for a question, a greeting or an approval; answer those in plain text. Hands the span of their message that steers it to that task, which wakes if it is waiting or blocked and does the work in its own workspace.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

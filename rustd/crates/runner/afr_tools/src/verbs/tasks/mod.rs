@@ -143,11 +143,14 @@ pub(crate) struct TaskInput;
 
 #[async_trait::async_trait]
 impl Handler for TaskInput {
+    const GUIDANCE: &'static str = "Use task_input when the person's newest message asks for work on, or answers, one of the unfinished tasks listed under Durable tasks; that task does the work in its own workspace and publishes it, so do not do that work in this run.";
     const ENTRY: &'static Entry = &TASK_INPUT;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
-        steers one of the fleet's unfinished tasks the prompt lists. Do not call it for a \
-        question, a greeting or an approval; answer those in plain text. Hands the span of their \
-        message that steers it to that task, which reads it at its next step.";
+        steers one of the fleet's unfinished tasks the prompt lists: it asks for work on that \
+        task's goal or answers why the task stopped. Do not call it for a question, a greeting \
+        or an approval; answer those in plain text. Hands the span of their message that steers \
+        it to that task, which wakes if it is waiting or blocked and does the work in its own \
+        workspace.";
     type Arguments = Steering;
 
     async fn run(&self, arguments: Steering, context: ToolContext<'_, '_>) -> ToolOutput {
