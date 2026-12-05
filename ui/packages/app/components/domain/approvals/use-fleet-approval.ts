@@ -23,7 +23,8 @@ export function useFleetApproval(workspaceId: string, fleetId: string, revision:
   const [retryRevision, setRetryRevision] = useState(0);
   useEffect(() => {
     let current = true;
-    setRead({kind: "loading"});
+    // A live update can arrive while the operator is clicking the verified card.
+    setRead(previous => previous.kind === "ready" && previous.gate ? previous : {kind: "loading"});
     void listApprovalsAction(workspaceId, {fleetId, status: "pending", limit: 1}).then(result => {
       if (!current) return;
       if (!result.ok) {setRead({kind: result.status === 401 || result.status === 403 ? "inaccessible" : "failed"}); return;}
@@ -36,7 +37,10 @@ export function useFleetApproval(workspaceId: string, fleetId: string, revision:
     }).catch(() => {if (current) setRead({kind: "failed"});});
     return () => {current = false;};
   }, [workspaceId, fleetId, revision, count, retryRevision]);
-  return {read, retry: () => setRetryRevision(value => value + 1)};
+  return {read, retry: () => {
+    setRead({kind: "loading"});
+    setRetryRevision(value => value + 1);
+  }};
 }
 
 // A host approval displays only the grant target and the verified redirect's

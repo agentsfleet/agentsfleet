@@ -2,7 +2,7 @@ import type { ApprovalsListResponse, ResolveOutcome } from "@/lib/api/approvals"
 import type { ActionResult } from "@/lib/actions/with-token";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { GATE, PROPS, mocks, openRequest, page } from "@/tests/helpers/fleet-approval-fixtures";
+import { ACCESS, GATE, PROPS, mocks, openRequest, page } from "@/tests/helpers/fleet-approval-fixtures";
 import { WorkApprovals } from "@/components/domain/conversation/summary/WorkContextSections";
 import { FleetApprovalSummary } from "./FleetApprovalSummary";
 
@@ -40,6 +40,22 @@ it("keeps failed reads distinct from an empty inbox and retries explicitly", asy
   fireEvent.click(await screen.findByRole("button", {name: "Try again"}));
   await waitFor(() => expect(screen.queryByRole("region", {name: "Needs your approval"})).toBeNull());
   expect(mocks.list).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the open approval button mounted while refreshing the same request", async () => {
+  const refreshed = Promise.withResolvers<ReturnType<typeof page>>();
+  mocks.list.mockResolvedValueOnce(page([ACCESS])).mockReturnValueOnce(refreshed.promise);
+  const scope = {...PROPS, subject: "operator"};
+  const view = render(<WorkApprovals scope={scope} approvals={{count: 1, href: PROPS.href}} />);
+  await openRequest();
+  const approve = screen.getByRole("button", {name: "Approve"});
+
+  view.rerender(<WorkApprovals scope={{...scope, revision: 2}} approvals={{count: 1, href: PROPS.href}} />);
+  await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("button", {name: "Approve"})).toBe(approve);
+  expect(approve).toHaveProperty("disabled", false);
+  await act(async () => refreshed.resolve(page([ACCESS])));
+  expect(screen.getByRole("button", {name: "Approve"})).toBe(approve);
 });
 
 it("clears actions on authorization refusal and ignores a superseded read", async () => {
