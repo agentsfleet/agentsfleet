@@ -1,7 +1,7 @@
 //! Root and child state start under the current run's authority.
 
 use super::{EVENT_CHILD_STARTED, Harness, Shared, context, publication};
-use crate::{context::Checkpoints, events::Live, offer, prompt::turn_message, router::Router};
+use crate::{context::Checkpoints, events::Live, offer, prompt::earlier_message, router::Router};
 use af_wire::durable_task::DurableTaskTarget;
 use af_wire::run::{EarlierCall, Turn};
 use af_wire::tool_trace::CALL_ID_SEPARATOR;
@@ -188,9 +188,7 @@ pub(super) fn opening(
             continue;
         }
         let start = messages.len();
-        let text = scrub
-            .clean(turn_message(&turn.message, turn.event_type, &turn.actor))
-            .into_inner();
+        let text = scrub.clean(earlier_message(turn)).into_inner();
         let images = if image_input {
             super::message_images::decode(&turn.images)?
         } else {

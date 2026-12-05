@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 fn context() -> Value {
     json!({
-        "durable_task_id":"task", "originating_item_id":"item", "target":{"kind":"api_only"},
+        "durable_task_id":"task", "title":"lint-fixer", "originating_item_id":"item",
+        "target":{"kind":"api_only"},
         "generation":7, "stop_generation":2,
         "objective":"Retain the accepted goal", "goal_digest":"digest", "questions":[],
         "state":"running", "covered_input_sequence":3, "input_sequence":5,

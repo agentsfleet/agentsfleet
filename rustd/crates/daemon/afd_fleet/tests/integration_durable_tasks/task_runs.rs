@@ -1,6 +1,8 @@
 //! A started task's continuation becomes the task's own run; a plain message
 //! stays a plain run; an approval mid-task does not hold the task back.
 
+mod history;
+
 use af_core::id::Uuid7;
 use afd_fleet::run::{Billed, Issued};
 use afd_turns::Producer;
@@ -27,13 +29,13 @@ async fn alter(case: &Case, statement: &'static str, id: &Uuid7) {
         .expect("the fixture statement runs");
 }
 
-/// Settles the case's head turn and frees its thread, as a finished run
-/// leaves them, so the fleet's next head is assigned.
-async fn finish_head(case: &Case) {
+/// Settles `head` and frees the fleet's thread, as a finished run leaves
+/// them, so the fleet's next head is assigned.
+async fn finish_head(case: &Case, head: &Uuid7) {
     alter(
         case,
         "UPDATE thread.turns SET settled_at = clock_timestamp() WHERE id = $1",
-        &case.held.turn_id,
+        head,
     )
     .await;
     alter(
@@ -108,7 +110,7 @@ fn bound(issued: &Issued) -> Option<String> {
 async fn a_task_continuation_runs_with_tools() {
     exercise(async |case| {
         let task = started(case).await;
-        finish_head(case).await;
+        finish_head(case, &case.held.turn_id).await;
         let fixtures = &case.held.fixtures;
         let _default = crate::integration_run_gates::seed::seed_provider_resolution(
             fixtures,
@@ -165,7 +167,7 @@ async fn a_plain_message_makes_no_decision_call() {
             &task,
         )
         .await;
-        finish_head(case).await;
+        finish_head(case, &case.held.turn_id).await;
         let person = afd_turns::view::steer_actor("native_durable_task_owner");
         let message = case.source(Producer::Steer, &person).await;
 
@@ -190,7 +192,7 @@ async fn a_task_continues_after_a_grant_is_approved() {
             .fixtures
             .approve_secret(&case.held.fleet, "sentry")
             .await;
-        finish_head(case).await;
+        finish_head(case, &case.held.turn_id).await;
 
         let (_turn, issued) = issue_next(case).await;
 

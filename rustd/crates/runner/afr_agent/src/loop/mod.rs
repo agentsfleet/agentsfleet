@@ -118,9 +118,8 @@ impl AgentEngine for Loop {
                 .instructions
                 .push_str(&scrub.clean(native.to_string()).into_inner());
         }
-        // A fresh fleet chat and a fresh task run open on the thread's saved
-        // summary; only the chat saves the next one as its compactions cover
-        // earlier turns.
+        // A fresh fleet chat opens on the thread's saved summary and saves the
+        // next one as its compactions cover earlier turns.
         let mut saved = summary::saved_summary(&run, &prompt.fixed).await?;
         let opening = construction::opening(
             &scrub,

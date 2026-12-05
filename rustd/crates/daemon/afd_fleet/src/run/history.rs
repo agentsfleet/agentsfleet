@@ -2,6 +2,9 @@
 //! before the event, each with the tool calls its run made, as the model
 //! will read them.
 //!
+//! A task's turn carries its task's id and title and none of its calls: the
+//! chat reads it as the task's answer, not its own work.
+//!
 //! Read through [`Thread`], which [`Conversations`] implements with keyset
 //! pages over the thread's finished rows and one read of each turn's calls,
 //! so a read that fails is tested without a database. A read that fails
@@ -23,7 +26,9 @@ use af_core::turn::status;
 use af_observability::metrics::label::fleet::HistoryCut;
 use af_observability::producers::fleet::history as metrics;
 use af_wire::protocol::MESSAGE_BYTES_MAX;
-use af_wire::run::{ANSWER_FAILED, ANSWER_FAILED_END, ANSWER_NONE, EarlierCall, RunPayload, Turn};
+use af_wire::run::{
+    ANSWER_FAILED, ANSWER_FAILED_END, ANSWER_NONE, EarlierCall, RunPayload, TaskLabel, Turn,
+};
 use af_wire::tool_detail::ItemStatus;
 use af_wire::tool_trace::fenced_call_id;
 use af_wire::turn::{TurnKind, message_of};
@@ -76,6 +81,10 @@ pub struct FinishedTurn {
     pub request_json: String,
     /// The fleet's answer; none from a run that left no reply.
     pub answer_text: Option<String>,
+    /// The task whose run the turn was; none for the fleet's own turns.
+    pub durable_task_id: Option<Uuid7>,
+    /// That task's title, present with its id.
+    pub task_title: Option<String>,
 }
 
 /// One tool call a turn's run made, as the history read selects it.
@@ -104,6 +113,7 @@ impl FinishedTurn {
             + self.actor.len()
             + self.kind.len()
             + self.answer_text.as_ref().map_or(0, String::len)
+            + self.task_title.as_ref().map_or(0, String::len)
     }
 }
 
@@ -249,9 +259,13 @@ async fn read(
             turn_id: oldest.turn_id.clone(),
         };
         for row in page {
-            let made = thread
-                .calls_of(workspace, fleet, &row.turn_id, None)
-                .await?;
+            let made = if row.durable_task_id.is_some() {
+                Vec::new()
+            } else {
+                thread
+                    .calls_of(workspace, fleet, &row.turn_id, None)
+                    .await?
+            };
             stored += row.stored_bytes() + made.iter().map(CallRow::stored_bytes).sum::<usize>();
             newest_first.extend(turn(row, made));
             if stored > MESSAGE_BYTES_MAX {
@@ -278,6 +292,13 @@ pub(super) fn turn(row: FinishedTurn, calls: Vec<CallRow>) -> Option<Turn<'stati
         _unfinished => return None,
     };
     let event_type = TurnKind::parse(&row.kind);
+    let task = row
+        .durable_task_id
+        .zip(row.task_title)
+        .map(|(id, title)| TaskLabel {
+            durable_task_id: Cow::Owned(id.into()),
+            title: Cow::Owned(title),
+        });
     Some(Turn {
         sequence: u64::try_from(row.sequence).unwrap_or_default(),
         actor: Cow::Owned(row.actor),
@@ -290,6 +311,7 @@ pub(super) fn turn(row: FinishedTurn, calls: Vec<CallRow>) -> Option<Turn<'stati
         },
         calls: calls.into_iter().filter_map(call).collect(),
         answer: Cow::Owned(answer),
+        task,
     })
 }
 

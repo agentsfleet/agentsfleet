@@ -20,6 +20,7 @@ impl Fixture {
         run.event.workspace_id = ID.into();
         let task = DurableTaskContext {
             durable_task_id: ID.into(),
+            title: "lint-fixer".into(),
             originating_item_id: ID.into(),
             target: DurableTaskTarget::ApiOnly,
             generation: 7,

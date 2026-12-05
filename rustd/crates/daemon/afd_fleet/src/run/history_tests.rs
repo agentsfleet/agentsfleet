@@ -61,6 +61,8 @@ fn row(index: u64, status: &str, message: &str, answer: Option<&str>) -> Finishe
         failure_reason: None,
         request_json: json!({ "message": message }).to_string(),
         answer_text: answer.map(str::to_owned),
+        durable_task_id: None,
+        task_title: None,
     }
 }
 
@@ -171,14 +173,7 @@ async fn turns_for(thread: &Fake, event_type: TurnKind) -> Vec<Turn<'static>> {
     };
     let workspace = Uuid7::parse(WORKSPACE).unwrap();
     let fleet = Uuid7::parse(FLEET).unwrap();
-    turns_before(
-        thread,
-        &workspace,
-        &fleet,
-        &at,
-        carries_history(event_type, "steer:fixture"),
-    )
-    .await
+    turns_before(thread, &workspace, &fleet, &at, carries_history(event_type)).await
 }
 
 /// The fixture assignment carrying `history`.
@@ -487,6 +482,7 @@ async fn test_a_history_past_the_frame_drops_its_oldest_turns() {
             message: format!("m{sequence}").into(),
             calls: Vec::new(),
             answer: answer.clone().into(),
+            task: None,
         })
         .collect();
 
@@ -596,18 +592,53 @@ async fn test_history_metrics_recorded() {
     );
 }
 
-/// A durable task's continuation opens on the conversation as a chat run does;
-/// any other continuation does not.
+/// Only a chat turn opens on the fleet's conversation: a continuation, a
+/// task's included, and a webhook do not.
 #[test]
-fn a_task_continuation_carries_history_and_other_continuations_do_not() {
-    assert!(carries_history(TurnKind::Chat, "steer:fixture"));
-    assert!(carries_history(
-        TurnKind::Continuation,
-        "durable_task:01924f4e-0000-7000-8000-0000000000a1"
-    ));
-    assert!(!carries_history(
-        TurnKind::Continuation,
-        "continuation:fixture"
-    ));
-    assert!(!carries_history(TurnKind::Webhook, "durable_task:x"));
+fn only_a_chat_turn_carries_history() {
+    assert!(carries_history(TurnKind::Chat));
+    assert!(!carries_history(TurnKind::Continuation));
+    assert!(!carries_history(TurnKind::Webhook));
+}
+
+/// A task's turn reads as that task's: it names the task's id and title, and
+/// the read never asks for its calls, while the chat's own turn keeps its.
+#[tokio::test]
+async fn a_task_turn_names_its_task_and_carries_no_call() {
+    const TASK: &str = "01924f4e-0000-7000-8000-0000000000a1";
+    let mut task_turn = row(
+        2,
+        status::PROCESSED,
+        "continue the task",
+        Some("fixed 9 of 14"),
+    );
+    task_turn.durable_task_id = Some(Uuid7::parse(TASK).unwrap());
+    task_turn.task_title = Some("lint-fixer".to_owned());
+    let thread = Fake::new(Some(vec![
+        row(1, status::PROCESSED, "first", Some("one")),
+        task_turn,
+    ]))
+    .with_calls(vec![
+        made(1, 4, 1, "shell", "ok"),
+        made(2, 5, 1, "shell", "lint"),
+        made(2, 5, 2, "file_edit", "edited"),
+    ]);
+
+    let turns = turns_for(&thread, TurnKind::Chat).await;
+
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0].task, None);
+    assert_eq!(
+        turns[0].calls.len(),
+        1,
+        "the chat's own turn keeps its call"
+    );
+    let label = turns[1].task.as_ref().unwrap();
+    assert_eq!(
+        (label.durable_task_id.as_ref(), label.title.as_ref()),
+        (TASK, "lint-fixer")
+    );
+    assert!(turns[1].calls.is_empty(), "{:?}", turns[1].calls);
+    assert_eq!(turns[1].answer, "fixed 9 of 14");
+    assert_eq!(*thread.asked.lock().unwrap(), [turn_id(1)]);
 }

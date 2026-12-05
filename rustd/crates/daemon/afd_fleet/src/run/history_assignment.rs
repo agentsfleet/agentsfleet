@@ -49,8 +49,8 @@ impl RunService {
         checkpointed: bool,
     ) -> Vec<Turn<'static>> {
         let acquired = &checked.acquired;
-        let carries = carries_history(checked.event_type, &acquired.actor);
-        if checked.event_type != TurnKind::Continuation || checkpointed || carries {
+        let carries = carries_history(checked.event_type);
+        if checked.event_type != TurnKind::Continuation || checkpointed {
             let at = Cursor {
                 created_at: acquired.turn_created_at,
                 turn_id: acquired.turn_id.clone(),
@@ -110,6 +110,7 @@ impl RunService {
             },
             calls,
             answer: Cow::Owned(asking.answer),
+            task: None,
         }])
     }
 
@@ -195,13 +196,12 @@ async fn answer_ids(
         .map(|action| (action, asked)))
 }
 
-/// Whether a run of this turn opens on the fleet's conversation: a chat turn,
-/// and a durable task's continuation, which works like one.
+/// Whether a run of this turn opens on the fleet's conversation: a chat turn
+/// only. A task's run opens on its own saved conversation, since a task
+/// handed the fleet's chat read the chat's turns as its own.
 #[must_use]
-pub fn carries_history(event_type: TurnKind, actor: &str) -> bool {
+pub fn carries_history(event_type: TurnKind) -> bool {
     event_type == TurnKind::Chat
-        || (event_type == TurnKind::Continuation
-            && actor.starts_with(crate::durable_task::CONTINUATION_ACTOR))
 }
 
 /// Read the ordinary history before `at` when `carries`; nothing otherwise.

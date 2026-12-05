@@ -13,6 +13,9 @@ pub struct DurableTaskContext<'a> {
     /// Native task identity; never selected by a tool result.
     #[serde(borrow)]
     pub durable_task_id: Cow<'a, str>,
+    /// The name the fleet gave the task, which its run's instructions open with.
+    #[serde(borrow)]
+    pub title: Cow<'a, str>,
     /// Immutable source item required for attributable task effects.
     #[serde(borrow)]
     pub originating_item_id: Cow<'a, str>,
@@ -60,6 +63,7 @@ impl DurableTaskContext<'_> {
     pub fn into_owned(self) -> DurableTaskContext<'static> {
         DurableTaskContext {
             durable_task_id: Cow::Owned(self.durable_task_id.into_owned()),
+            title: Cow::Owned(self.title.into_owned()),
             originating_item_id: Cow::Owned(self.originating_item_id.into_owned()),
             target: self.target,
             generation: self.generation,

@@ -1,7 +1,8 @@
 //! The statements a chat run's history is read with: a keyset page of the
 //! fleet thread's finished turns, and the tool calls one turn's runs made.
 
-/// One page of finished turns before a cursor, newest first.
+/// One page of finished turns before a cursor, newest first, each task's
+/// turn with its task's id and title.
 ///
 /// `$1` workspace, `$2` fleet, `$3` and `$4` the cursor, `$5` and `$6` the
 /// two finished statuses, `$7` the page size.

@@ -4,7 +4,10 @@
 //! ```text
 //!  ContextLoad { run, fencing_token } ─► this runner's run, live at that fence?
 //!     no  ─► run not found, or the stale-fence refusal: nothing is read
-//!     yes ─► the thread's `thread.compactions` row, validated, and its scope
+//!     yes ─► a task's run: its scope and no checkpoint, since the chat's
+//!            summary is not the task's conversation
+//!            a chat's run: the thread's `thread.compactions` row, validated,
+//!            and its scope
 //!  ContextSave { run, fencing_token, resource_version, checkpoint }
 //!         ─► `afd_turns::context`'s fenced compare-and-swap on that row
 //! ```
@@ -47,11 +50,14 @@ struct RunThread {
     fleet_id: Uuid7,
     fencing_token: i64,
     status: String,
+    /// Whether the run serves a durable task.
+    durable_task: bool,
 }
 
 impl RunService {
     /// The compacted context of the fleet thread `run` runs, read for
-    /// `runner` while the run is live at `request`'s fence.
+    /// `runner` while the run is live at `request`'s fence. A task's run reads
+    /// none: it opens on its own saved conversation.
     ///
     /// # Errors
     /// Refuses a run that is not this runner's, and one that is no longer
@@ -80,6 +86,12 @@ impl RunService {
             return Err(stale_fence());
         }
         let scope = fleet_identity(&held.fleet_id);
+        if held.durable_task {
+            return Ok(ThreadContext {
+                scope,
+                checkpoint: None,
+            });
+        }
         // The id names a row only a first save inserts; a read never uses it.
         let unused = self.runs.entropy().uuid7(now)?;
         let checkpoint = Repository::new(&mut connection, held.fleet_id, unused)
