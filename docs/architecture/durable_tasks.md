@@ -228,6 +228,9 @@ The daemon records each message before acknowledging it.
 Between complete action groups, the runner reads pending input through the current run (`GET L/durable_tasks/inputs`).
 The fleet's model links a message to a task with `task_input`, or starts new work with `task_start`.
 
+The prompt tells the model to hand a message about a listed task to that task with `task_input`.
+The task does the work in its own workspace and publishes it; the chat run does not.
+
 Accepting an input saves its text and task link in the task's history before the turn leaves the queue.
 A later queued run cannot repeat it, and a resumed run reloads accepted inputs past its checkpoint.
 An input changes the method inside the accepted objective; it grants no new repository access and no new statements.
@@ -277,6 +280,8 @@ The daemon settles that handoff as `prerequisite_unavailable`, and the runner's 
 
 A person with `fleet:read` lists the unfinished tasks (title, state, version, next dependency). One task returns its progress, statements, generation, evidence and an ETag.
 A signed-in person, with `fleet:write`, pauses, resumes or cancels a task, or edits its statements, through `PATCH F/durable_tasks/{id}` under `If-Match`.
+
+The browser sends the body's `etag`, the daemon's strong tag, because a compressing proxy may weaken the `ETag` header to `W/"…"`.
 
 The runner-side routes live under `L/durable_tasks/`: bindings, inputs, input receipts, decisions, effects and checkpoints.
 [`api_resources.md`](./api_resources.md) and `public/openapi.json` hold their request and response shapes.
