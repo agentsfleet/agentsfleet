@@ -102,7 +102,9 @@ A second request while one is pending raises no second card.
 For a connected integration on a non-fleet turn, the workspace connection resolves the card as `Approved` when no person revoked the grant.
 A wider GitHub request merges with the held grant, uniting repositories while preserving write access and each repository's pinned base.
 
-For secrets, web hosts, a revoked grant or a fleet-started turn, the grant goes `pending` and one approval card appears in chat.
+For secrets, web hosts, a revoked grant or a fleet-started turn, the grant goes `pending`. The conversation links to one approval card in the Summary.
+An open card keeps its controls in place while the fleet refreshes its approvals.
+
 The asked-for scope stays in `requested_scope`.
 The run ends waiting, and its turn settles `waiting`, so later messages are not held behind it.
 
