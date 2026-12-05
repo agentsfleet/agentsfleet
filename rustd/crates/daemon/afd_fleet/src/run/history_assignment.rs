@@ -142,7 +142,7 @@ async fn credential_call(
     let Some(service) = asking.service.as_deref() else {
         return Ok(Vec::new());
     };
-    let mut rows = sqlx::query_as::<_, CallRow>(SELECT_ACCESS_CALL)
+    let rows = sqlx::query_as::<_, CallRow>(SELECT_ACCESS_CALL)
         .bind(&acquired.workspace_id)
         .bind(&acquired.fleet_id)
         .bind(&asking.call_turn_id)
@@ -157,10 +157,10 @@ async fn credential_call(
         .map_err(query("read the tool call that asked for access"))?;
     // Older cards can match more than one waiting call. A decision belongs
     // to only one call, so ambiguous records cannot stand in for it.
-    if rows.len() != 1 {
-        return Ok(Vec::new());
-    }
-    let Some(mut request) = rows.pop().and_then(super::call) else {
+    let Some(mut request) = <[CallRow; 1]>::try_from(rows)
+        .ok()
+        .and_then(|[row]| super::call(row))
+    else {
         return Ok(Vec::new());
     };
     let answer = message_of(&acquired.request_json);

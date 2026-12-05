@@ -46,6 +46,7 @@ mod access_consent_resume;
 mod access_consent_retry;
 mod access_consent_revocation;
 mod access_history;
+mod access_history_faults;
 mod access_hosts;
 mod access_later;
 mod access_refusals;
