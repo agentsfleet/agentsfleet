@@ -21,8 +21,18 @@ test("tool disclosures remain reachable inside the conversation at 320px", async
     const box = (await control.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(columnBox.x + columnBox.width + 1);
     await control.click();
-    await expect(cell.getByRole("heading", {name: "Input", exact: true})).toBeVisible();
+    if (await cell.getAttribute("data-tool") === "exec_command") {
+      await expect(cell.getByLabel("Command result")).toBeVisible();
+      const input = cell.locator("summary").filter({hasText: /^Input$/});
+      await expect(cell.getByRole("button", {name: "Copy input", exact: true})).toBeHidden();
+      await input.press("Enter");
+      await expect(cell.getByRole("button", {name: "Copy input", exact: true})).toBeVisible();
+      await expect(cell.locator("details pre")).toContainText("trivy image --severity CRITICAL release:latest");
+    } else {
+      await expect(cell.getByRole("heading", {name: "Input", exact: true})).toBeVisible();
+    }
   }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({path: info.outputPath("narrow-tool-details.png"), scale: "css", animations: "disabled"});
 });
 
@@ -40,8 +50,13 @@ test("typed chat outcomes remain readable in dark and light appearance", async (
   await expect(counts).toBeVisible();
   const countsBox = (await counts.boundingBox())!, rowBox = (await edit.boundingBox())!;
   expect(rowBox.x + rowBox.width - countsBox.x - countsBox.width).toBeLessThan(56);
-  const command = page.getByLabel("Command result");
+  const commandRow = page.locator('[data-tool="exec_command"]');
+  const command = commandRow.getByLabel("Command result");
+  await expect(command).toBeHidden();
+  await commandRow.getByRole("button", {expanded: false}).click();
+  await expect(command).toBeVisible();
   await expect(command.locator("code")).toHaveText("trivy image --severity CRITICAL release:latest");
+  await edit.getByRole("button", {expanded: false}).click();
   await expect(page.locator('[data-tool="file_edit"] [data-changed-file]')).toHaveText("release.yaml");
   await expect(page.locator('[data-tool="file_edit"]')).toContainText("release.yaml +1 −1");
   await expect(command.locator('[data-slot="terminal-block"]')).toContainText("Recorded example result");

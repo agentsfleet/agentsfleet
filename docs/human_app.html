@@ -653,15 +653,17 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-example-picker { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); color: var(--secondary); }
 .terminal-example-picker select { max-width: 100%; min-height: 36px; margin: 0; }
 .summary .summary-row > .grant-scope { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-.workspace > .compact-summary { padding: var(--s3) var(--s4); }
 .compact-summary h2 { margin-block: 0 var(--s1); }
-.compact-summary .summary-section { padding-block: var(--s1) 0; }
-.compact-summary .summary-label { margin-block: 0; }
-.compact-summary .summary-section:last-child { padding-bottom: 0; border-bottom: 0; }
+.compact-summary .summary-section { padding-block: var(--s1); }
+.compact-summary .summary-label { margin-block: 0 var(--s1); }
+.compact-summary .summary-section:last-child { padding-block-end: 0; }
 .compact-summary .summary-row { padding: 0; text-align: start; }
 .compact-summary .summary-row > :is(.text-button, .icon-button) { min-height: 36px; }
 @media (min-width: 681px) {
   .workspace > .compact-summary { margin-block: 24px var(--s2); max-height: calc(100% - 24px - var(--s2)); }
+}
+@media (max-width: 680px) {
+  .chat > .composer-wrap { padding-inline: var(--s1); }
 }
 .formatted-message :is(p, ol, ul) { margin: 0; }
 .formatted-message > :not(:first-child), .formatted-message li + li { margin-top: var(--s2); }
@@ -1394,7 +1396,7 @@ function activitySummary() {
   const processes = workers.map(([glyph, label, state, detail]) =>
     `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${state}">${state}</small></summary>
       <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
-  return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
+  return `<aside class="summary compact-summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
     ${summarySection('Changes', changes)}
     ${summarySection('Output', summaryButton('activity-output','globe','Launch preview',icon('arrow-up-right')))}
     ${summarySection('Agents & processes', processes)}
