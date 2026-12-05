@@ -26,6 +26,12 @@ it("requires confirmed version and generation and never retries uncertain mutati
   expect(JSON.parse(body)).toEqual({questions, expected_generation: 1});
 });
 
+it("confirms a change with the daemon's strong tag when a proxy weakens the ETag header", async () => {
+  const task = {...detail(), etag: TAG};
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(Response.json(task, {headers: {etag: `W/${TAG}`}})));
+  expect(await controlDurableTask("w", "f", task, "ready", new AbortController().signal)).toEqual({kind: "confirmed", value: task});
+});
+
 it("keeps refusal, stale state, limits, malformed confirmation and transport uncertainty distinct", async () => {
   const redirect = new Response(null);
   Object.defineProperty(redirect, "type", {value: "opaqueredirect"});

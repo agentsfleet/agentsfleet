@@ -86,14 +86,16 @@ async function read<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal, 
   let value: unknown;
   try { value = await response.json(); }
   catch { return {kind: "failed", reason: timeout.aborted ? "timeout" : "invalid"}; }
-  if (tagged && typeof value === "object" && value !== null && !Array.isArray(value)) {
-    // The daemon writes its strong tag into the body; a proxy that compresses
-    // the response may weaken the header to `W/"…"`, which a write cannot match.
-    const body = (value as {etag?: unknown}).etag;
-    value = {...value, etag: typeof body === "string" ? body : response.headers.get("etag") ?? undefined};
-  }
+  if (tagged && typeof value === "object" && value !== null && !Array.isArray(value)) value = withTag(value, response);
   const result = schema.safeParse(value);
   return result.success ? {kind: "ready", value: result.data} : {kind: "failed", reason: "invalid"};
+}
+
+/** The daemon writes its strong tag into the body; a proxy that compresses the
+ * response may weaken the header to `W/"…"`, which a write cannot match. */
+function withTag(value: object, response: Response): object {
+  const body = (value as {etag?: unknown}).etag;
+  return {...value, etag: typeof body === "string" ? body : response.headers.get("etag") ?? undefined};
 }
 
 /** Mutations use the exact read version, never retry automatically, and wait for native confirmation. */
@@ -123,7 +125,7 @@ async function changeDurableTask(workspace: string, fleet: string, task: Durable
     if (!response.ok) return {kind: "failed", reason: "unconfirmed"};
     const value: unknown = await response.json();
     if (typeof value !== "object" || value === null || Array.isArray(value)) return {kind: "failed", reason: "invalid"};
-    const result = Detail.safeParse({...value, etag: response.headers.get("etag")});
+    const result = Detail.safeParse(withTag(value, response));
     return result.success ? {kind: "confirmed", value: result.data} : {kind: "failed", reason: "invalid"};
   } catch { return {kind: "failed", reason: "unconfirmed"}; }
 }
