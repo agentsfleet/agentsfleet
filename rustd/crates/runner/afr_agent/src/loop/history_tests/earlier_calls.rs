@@ -7,6 +7,7 @@
 
 use af_wire::run::{EarlierCall, RunPayload};
 use af_wire::tool_detail::ItemStatus;
+use af_wire::turn::TurnKind;
 use afr_tools::catalog::{SCREENSHOT, UPDATE_PLAN};
 use guffbolt::{Message, Replay};
 use serde_json::json;
@@ -33,6 +34,40 @@ async fn first_request_with_a_tool(run: &RunPayload<'_>) -> crate::fixture::Sent
     let engine = engine(vec![Canned::boxed(&UPDATE_PLAN, "planned")], &script);
     drive(&engine, run, &CancellationToken::new()).await;
     script.sent().remove(0)
+}
+
+#[tokio::test]
+async fn an_access_continuation_sends_the_tool_call_and_its_decision_to_the_model() {
+    const OUTPUT: &str =
+        "Waiting for a person to approve access to sentry.\n\nThe access request was approved.";
+    let mut run = with_history(&[("Ask for sentry.", "")]);
+    run.event.event_type = TurnKind::Continuation;
+    run.event.request_json = r#"{"message":"approved","asked_turn_id":"asking"}"#.into();
+    run.policy.tools = vec![UPDATE_PLAN.name().into()];
+    run.history[0].calls = vec![EarlierCall {
+        tool: "request_access".into(),
+        arguments: serde_json::Map::from_iter([("name".to_owned(), json!("sentry"))]),
+        ..earlier_call(1, OUTPUT)
+    }];
+
+    let sent = first_request_with_a_tool(&run).await;
+    assert!(matches!(
+        sent.messages.get(1),
+        Some(Message::Assistant { calls, .. }) if calls.iter().any(|call|
+            call.id == "earlier_3_1" && call.name == "request_access" && call.arguments == json!({"name": "sentry"}))
+    ));
+    assert_eq!(
+        sent.messages.get(2),
+        Some(&Message::ToolResult {
+            call_id: "earlier_3_1".into(),
+            output: OUTPUT.into(),
+            image: None,
+        })
+    );
+    assert_eq!(
+        sent.messages.last(),
+        Some(&Message::User("approved".into()))
+    );
 }
 
 #[tokio::test]

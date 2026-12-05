@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { FleetScopeProvider, useFleetScope } from "../../conversation/stream/FleetScope";
 import {
   ARGS_NOT_KEPT_NOTE,
-  FleetToolOutputDialog,
+  FleetToolOutput,
   LOADING_LABEL,
   NOT_KEPT_NOTE,
   OUTPUT_CUT_NOTE,
   READ_FAILED_NOTE,
   keptRows,
-} from "./FleetToolOutputDialog";
+} from "./FleetToolOutput";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
@@ -18,9 +18,6 @@ import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 const SCOPE = { workspaceId: "ws_1", fleetId: "flt_1" };
 const TURN_ID = "evt_1";
 const CALL_ID = "f1:3";
-const VERB = "Requested";
-const TARGET = "GET https://api.example/run";
-const TITLE = `${VERB} ${TARGET}`;
 const HTTP_NOT_FOUND = 404;
 const HTTP_ERROR = 500;
 const SAVED: ToolResult = {
@@ -42,29 +39,28 @@ function stubRead(status: number, body: unknown = {}) {
   return fetchMock;
 }
 
-function renderDialog(over: { name?: string; outcome?: ToolResult; onClose?: () => void } = {}) {
+function renderOutput(over: { name?: string; outcome?: ToolResult; embedded?: boolean } = {}) {
   return render(
-    <FleetToolOutputDialog
+    <FleetToolOutput
       scope={SCOPE}
       turnId={TURN_ID}
       callId={CALL_ID}
       name={over.name ?? TOOL_NAME.HTTP_REQUEST}
-      verb={VERB}
-      target={TARGET}
       outcome={over.outcome ?? SAVED}
-      onClose={over.onClose ?? (() => {})}
+      embedded={over.embedded}
     />,
   );
 }
 
 const numbers = () => [...document.querySelectorAll("[data-line-number]")].map((cell) => cell.getAttribute("data-line-number"));
 
-describe("FleetToolOutputDialog", () => {
-  it("test_output_dialog_shows_full_output", async () => {
+describe("FleetToolOutput", () => {
+  it("test_inline_output_shows_full_output", async () => {
     const output = Array.from({ length: 224 }, (_, index) => `line ${index + 1}`).join("\n");
     const fetchMock = stubRead(200, { call_id: CALL_ID, arguments: { url: "https://api.example/run" }, truncated_arguments: false, output, output_line_count: 224, truncated: false });
-    renderDialog();
-    expect(screen.getByRole("dialog", { name: TITLE })).toBeTruthy();
+    renderOutput();
+    expect(screen.getByRole("region", { name: "Full tool output" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     const status = screen.getByRole("status");
     expect(status.textContent).toBe(LOADING_LABEL);
     expect(status.getAttribute("aria-busy")).toBe("false");
@@ -88,7 +84,7 @@ describe("FleetToolOutputDialog", () => {
     const before = `${"x".repeat(300)}\nkeep`;
     stubRead(200, { call_id: CALL_ID, arguments: { path: "big.md", edits: [{ old_text: before, new_text: "keep\nnew" }] }, output: "ok", truncated: true,
       changes: [{ path: "big.md", added: 24, removed: 8 }] });
-    renderDialog({ name: TOOL_NAME.FILE_EDIT });
+    renderOutput({ name: TOOL_NAME.FILE_EDIT });
     await waitFor(() => expect(screen.getByText(OUTPUT_CUT_NOTE)).toBeTruthy());
     const rows = [...document.querySelectorAll("[data-diff]")].map((row) => row.getAttribute("data-diff"));
     expect(rows).toEqual(["removed", "context", "added"]);
@@ -98,7 +94,7 @@ describe("FleetToolOutputDialog", () => {
 
   it("should count nothing from a whole edit's lines when the runner recorded no change", async () => {
     stubRead(200, { call_id: CALL_ID, arguments: { path: "a.md", edits: [{ old_text: "old", new_text: "new" }] }, output: "ok" });
-    renderDialog({ name: TOOL_NAME.FILE_EDIT });
+    renderOutput({ name: TOOL_NAME.FILE_EDIT });
     await waitFor(() => expect(document.querySelectorAll("[data-diff]")).toHaveLength(2));
     expect(document.querySelector("[data-slot='code-diff']")?.textContent).not.toContain("+1");
   });
@@ -106,21 +102,21 @@ describe("FleetToolOutputDialog", () => {
   it("should list a write's recorded files, which have no lines to draw", async () => {
     stubRead(200, { call_id: CALL_ID, arguments: { path: "src/a.rs", content: "fn main() {}" }, output: "ok",
       changes: [{ path: "src/a.rs", added: 1, removed: 0 }] });
-    renderDialog({ name: TOOL_NAME.FILE_WRITE });
+    renderOutput({ name: TOOL_NAME.FILE_WRITE });
     await waitFor(() => expect(document.querySelector("[data-changed-file]")?.textContent).toBe("src/a.rs"));
     expect(document.querySelectorAll("[data-diff]")).toHaveLength(0);
   });
 
   it("should show no arguments when the full read carries none", async () => {
     stubRead(200, { arguments: [1], output: "done" });
-    renderDialog();
+    renderOutput();
     await waitFor(() => expect(screen.getByText("done")).toBeTruthy());
     expect(screen.queryByText("Details")).toBeNull();
   });
 
-  it("test_output_dialog_falls_back_when_not_kept", async () => {
+  it("test_inline_output_falls_back_when_not_kept", async () => {
     stubRead(HTTP_NOT_FOUND);
-    renderDialog();
+    renderOutput();
     await waitFor(() => expect(screen.getByText(NOT_KEPT_NOTE)).toBeTruthy());
     // Head from line 1, the gap marked, the tail where it falls.
     expect(numbers()).toEqual(["1", "2", "223", "224"]);
@@ -132,40 +128,54 @@ describe("FleetToolOutputDialog", () => {
 
   it("should fall back the same way when the read fails, and say it failed", async () => {
     stubRead(HTTP_ERROR);
-    renderDialog();
+    renderOutput();
     await waitFor(() => expect(screen.getByText(READ_FAILED_NOTE)).toBeTruthy());
     expect(numbers()).toEqual(["1", "2", "223", "224"]);
   });
 
-  it("test_output_dialog_aborts_its_read_on_close", () => {
+  it("test_inline_output_aborts_its_read_on_close", () => {
     let sent: AbortSignal | undefined;
     vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => {
       sent = init.signal ?? undefined;
       return new Promise<Response>(() => {});
     }));
-    const onClose = vi.fn();
-    const view = renderDialog({ onClose });
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const view = renderOutput();
     expect(sent?.aborted).toBe(false);
     view.unmount();
-    // A closed dialog leaves no read running out its timeout.
+    // Collapsing the output cancels its outstanding read.
     expect(sent?.aborted).toBe(true);
   });
 
-  it("should ignore a read that answers after the dialog closed", async () => {
-    let answer: (response: Response) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((settle) => { answer = settle; })));
-    const view = renderDialog();
-    view.unmount();
-    answer(new Response(JSON.stringify({ output: "late" }), { status: 200 }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  it("keeps the new scope visible when an aborted read answers late", async () => {
+    const old = Promise.withResolvers<Response>();
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal("fetch", vi.fn()
+      .mockImplementationOnce((_url: string, init: RequestInit) => { signal = init.signal; return old.promise; })
+      .mockResolvedValueOnce(Response.json({output: "current call"})));
+    const view = renderOutput({embedded: true});
+    view.rerender(<FleetToolOutput scope={{workspaceId: "ws_next", fleetId: "flt_next"}} turnId={TURN_ID}
+      callId={CALL_ID} name={TOOL_NAME.HTTP_REQUEST} outcome={undefined} embedded />);
+    expect(signal?.aborted).toBe(true);
+    expect(await screen.findByText("current call")).toBeTruthy();
+    await act(async () => old.resolve(Response.json({output: "late"})));
+    expect(screen.getByText("current call")).toBeTruthy();
     expect(screen.queryByText("late")).toBeNull();
   });
 
-  it("test_output_dialog_notes_dropped_arguments", async () => {
+  it("clears the previous output as soon as the call's scope changes", async () => {
+    stubRead(200, {output: "previous call"});
+    const view = renderOutput({embedded: true});
+    expect(await screen.findByText("previous call")).toBeTruthy();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    view.rerender(<FleetToolOutput scope={{workspaceId: "ws_next", fleetId: "flt_next"}} turnId={TURN_ID}
+      callId={CALL_ID} name={TOOL_NAME.HTTP_REQUEST} outcome={undefined} embedded />);
+    expect(screen.queryByText("previous call")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(LOADING_LABEL);
+  });
+
+  it("test_inline_output_notes_dropped_arguments", async () => {
     stubRead(200, { call_id: CALL_ID, arguments: {}, truncated_arguments: true, output: "ok\n", output_line_count: 1, truncated: false });
-    renderDialog({ name: TOOL_NAME.FILE_EDIT });
+    renderOutput({ name: TOOL_NAME.FILE_EDIT });
     await waitFor(() => expect(screen.getByText(ARGS_NOT_KEPT_NOTE)).toBeTruthy());
     expect(document.querySelectorAll("[data-diff]")).toHaveLength(0);
     expect(screen.queryByText("Details")).toBeNull();
@@ -174,7 +184,7 @@ describe("FleetToolOutputDialog", () => {
   it("keeps distant lines searchable without mounting the entire output", async () => {
     const output = Array.from({ length: 2_005 }, (_, index) => `l${index}`).join("\n");
     stubRead(200, { arguments: {}, output });
-    renderDialog();
+    renderOutput();
     await screen.findByText("2005 lines");
     expect(numbers().length).toBeLessThan(100);
     fireEvent.change(screen.getByRole("searchbox", {name: "Find in output"}), {target: {value: "L2004"}});
@@ -186,7 +196,7 @@ describe("FleetToolOutputDialog", () => {
 
   it("explains an empty search and restores the output when the query is cleared", async () => {
     stubRead(200, { arguments: {}, output: Array.from({ length: 201 }, (_, index) => `l${index}`).join("\n") });
-    renderDialog();
+    renderOutput();
     await screen.findByText("201 lines");
     const search = screen.getByRole("searchbox", {name: "Find in output"});
     fireEvent.change(search, {target: {value: "absent"}});
@@ -200,9 +210,9 @@ describe("FleetToolOutputDialog", () => {
   it("should draw the full output as literal text, never markup", async () => {
     const hostile = "**bold** <img src=x onerror=alert(1)>";
     stubRead(200, { arguments: {}, output: hostile });
-    renderDialog();
+    renderOutput();
     await waitFor(() => expect(screen.getByText(hostile)).toBeTruthy());
-    expect(screen.getByRole("dialog").querySelector("img, strong")).toBeNull();
+    expect(screen.getByRole("region", {name: "Full tool output"}).querySelector("img, strong")).toBeNull();
   });
 
   it("should give a row the thread's scope, and none outside a thread", () => {
@@ -241,7 +251,7 @@ describe("keptRows", () => {
 
   it("should draw the not-kept note and no rows for an outcome with nothing saved", async () => {
     stubRead(HTTP_NOT_FOUND);
-    renderDialog({ outcome: {} });
+    renderOutput({ outcome: {} });
     await waitFor(() => expect(screen.getByText(NOT_KEPT_NOTE)).toBeTruthy());
     expect(numbers()).toEqual([]);
   });

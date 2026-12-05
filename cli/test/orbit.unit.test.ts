@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {stripVTControlCharacters} from "node:util";
 import {ColorMode} from "../src/output/capability.ts";
-import {moveOrbit, orbitFrame, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit} from "../src/output/orbit.ts";
+import {moveOrbit, orbitFrame, orbitLayout, orbitTickMs, ORBIT_COLUMNS, ORBIT_ROWS, serveOrbit, startOrbit, stepOrbit} from "../src/output/orbit.ts";
 import {terminal} from "../src/output/palette.ts";
 import {ORBIT_PIXEL_WIDTH, renderOrbitPixels} from "../src/output/orbit-pixels.ts";
 
@@ -138,8 +138,27 @@ test("ends the game on the last miss and holds the centered ball until restart",
   expect(orbitFrame(state).at(-1)).toBe("Game over  S sound off");
 });
 
-test("redraw and cleanup stay within their reserved rows", () => {
-  expect(terminal.reserveRows(2)).toBe("\r\n\r\n");
-  expect(terminal.repaintRows(["one", "two"])).toBe(`${ESC}2A\r${ESC}2Kone\r\n${ESC}2Ktwo\r\n`);
-  expect(terminal.clearRows(2)).toBe(`${ESC}2A\r${ESC}2K\r\n${ESC}2K${ESC}1A\r`);
+test("draws at absolute screen coordinates without scrolling", () => {
+  expect(terminal.openScreen).toBe(`${ESC}?1049h${ESC}2J${ESC}H${ESC}?25l`);
+  expect(terminal.drawRows(["one", "two"], 4, 7)).toBe(`${ESC}4;7H${ESC}Kone${ESC}5;7H${ESC}Ktwo`);
+  expect(terminal.closeScreen).toBe(`${ESC}?1049l${ESC}?25h`);
+});
+
+test("centers the largest fitting court and keeps small terminals playable", () => {
+  expect(orbitLayout(80, 24)).toEqual({scale: 2, columns: 68, rows: 21, top: 2, left: 7});
+  expect(orbitLayout(120, 36)).toEqual({scale: 3, columns: 99, rows: 29, top: 4, left: 11});
+  expect(orbitLayout(160, 48)).toEqual({scale: 4, columns: 130, rows: 37, top: 6, left: 16});
+  expect(orbitLayout(40, 15)).toEqual({scale: 1, columns: 37, rows: 13, top: 2, left: 2});
+  expect(orbitLayout(80, 12)).toBeUndefined();
+  expect(orbitLayout(undefined, 24)).toBeUndefined();
+  expect(orbitLayout(80, undefined)).toBeUndefined();
+});
+
+test("enlarges the text court with one ball, one star and a continuous paddle", () => {
+  const frame = orbitFrame(startOrbit(), undefined, false, 2);
+  const body = frame.slice(2, -3).join("");
+  expect(frame).toHaveLength(21);
+  expect(body.match(/o/gu)).toHaveLength(1);
+  expect(body.match(/\*/gu)).toHaveLength(1);
+  expect(body).toContain("[========]");
 });

@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
-import { Button, cn } from "@agentsfleet/design-system";
+import { cn } from "@agentsfleet/design-system";
 
 import type { FileChange } from "@/lib/streaming/fleet-stream-tool-trace";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 import { moreLinesLabel, outputPreview } from "./copy/tool-call-copy";
 import type { DiffRow } from "./diff/tool-call-diff";
 import { CodeDiff } from "@/components/assistant-ui/CodeDiff";
+import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 
 // Recorded input previews and returned output stay in separate disclosures.
 // Output is rendered as text nodes, never markup.
 
-export const SHOW_ALL_LABEL = "show all";
 /** The minus a count of removed lines reads with. */
 export const MINUS = "−";
 /** Under output the runner kept only the edges of: a long line, or a few. */
@@ -19,13 +19,18 @@ export const OUTPUT_RAIL = "└";
 const RAIL_ROW = "flex min-w-0 gap-xs";
 const RAIL_TEXT = "min-w-0 whitespace-pre-wrap break-words";
 
-type OnShowAll = (() => void) | undefined;
-
 /** Only the recorded result belongs under Output or Error. */
-export function ToolCallBody({outcome, onShowAll}: {outcome: ToolResult | undefined; onShowAll: OnShowAll}) {
-  return <div className="flex min-w-0 flex-col pl-md"><OutputPreview outcome={outcome} onShowAll={onShowAll} /></div>;
+export function ToolCallBody({outcome, fullOutput, toggleOutput}: {
+  outcome: ToolResult | undefined; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
+}) {
+  const preview = outputPreview(outcome?.outputHead, outcome?.outputLineCount, outcome?.status, outcome?.outputTail);
+  const expanded = !!fullOutput;
+  return <div className="flex min-w-0 flex-col gap-xs">
+    {expanded ? fullOutput : <OutputPreview preview={preview} />}
+    {toggleOutput && (expanded || preview.hiddenLines > 0 || preview.cut)
+      ? <InlineOutputToggle expanded={expanded} onToggle={toggleOutput} /> : null}
+  </div>;
 }
-
 /** Each file an edit changed and the lines it gained and lost, as the runner
  * recorded them. */
 export function ChangedFiles({changes}: {changes: readonly FileChange[]}) {
@@ -55,16 +60,15 @@ export function DiffRows({rows, changes, filename, confirmed}: {rows: readonly D
   return <CodeDiff filename={filename ? `${filename} · ${label}` : label} showCounts={changes.length > 0 && confirmed !== true} additions={added} deletions={removed} lines={rows} />;
 }
 
-function OutputPreview({ outcome, onShowAll }: { outcome: ToolResult | undefined; onShowAll: OnShowAll }) {
-  const preview = outputPreview(outcome?.outputHead, outcome?.outputLineCount, outcome?.status, outcome?.outputTail);
+function OutputPreview({preview}: {preview: ReturnType<typeof outputPreview>}) {
   return (
     <>
       {preview.rows.map((row, index) => <RailRow key={index} glyph={index === 0 ? OUTPUT_RAIL : null}>{row}</RailRow>)}
       {preview.note === null ? null : <RailRow glyph={OUTPUT_RAIL}>{preview.note}</RailRow>}
       {preview.hiddenLines > 0 ? (
-        <RailRow glyph={null}>{moreLinesLabel(preview.hiddenLines)}<ShowAll onShowAll={onShowAll} /></RailRow>
+        <RailRow glyph={null}>{moreLinesLabel(preview.hiddenLines)}</RailRow>
       ) : null}
-      {preview.cut ? <RailRow glyph={null}>{OUTPUT_CUT_LABEL}<ShowAll onShowAll={onShowAll} /></RailRow> : null}
+      {preview.cut ? <RailRow glyph={null}>{OUTPUT_CUT_LABEL}</RailRow> : null}
     </>
   );
 }
@@ -77,17 +81,5 @@ export function RailRow({ glyph, children }: { glyph: string | null; children: R
       <span aria-hidden="true" className={cn("shrink-0 text-text-dim", glyph === null && "invisible")}>{glyph ?? OUTPUT_RAIL}</span>
       <span className={RAIL_TEXT}>{children}</span>
     </span>
-  );
-}
-
-export function ShowAll({ onShowAll }: { onShowAll: OnShowAll }) {
-  if (onShowAll === undefined) return null;
-  return (
-    <>
-      {" "}
-      <Button type="button" variant="link" size="eyebrow" className="px-0 text-label" onClick={onShowAll}>
-        {SHOW_ALL_LABEL}
-      </Button>
-    </>
   );
 }

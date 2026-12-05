@@ -2,7 +2,8 @@ import { ev, mockStream, renderThread as renderToolThread, threadElement } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 
-import { OUTPUT_CUT_LABEL, SHOW_ALL_LABEL } from "@/components/domain/activity/tools/FleetToolCallBody";
+import { OUTPUT_CUT_LABEL } from "@/components/domain/activity/tools/FleetToolCallBody";
+import { SHOW_ALL_LABEL, SHOW_LESS_LABEL } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { TOOL_CALLS_LABEL } from "@/components/domain/activity/tools/FleetToolCalls";
 import { EMPTY_OUTPUT, OUTPUT_UNAVAILABLE } from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
@@ -181,13 +182,13 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.SHELL, args: { command: "ls" }, exitCode: 0, outputHead: "a.md", outputLineCount: 1 }),
     ]);
     const [ran, shell] = cells();
-    expect(headerOf(ran!)).toMatch(/^Failed: running command Failed$/);
+    expect(headerOf(ran!)).toMatch(/^Failed: running command echo one Failed$/);
     // The exit code says how it failed; "(failed)" would repeat it.
     expect(headerOf(ran!)).not.toContain("(failed)");
     expect(within(ran!).getByText("(exit 2)", { exact: false }).closest("[data-command-outcome]")?.className).toContain(DESTRUCTIVE);
     expect(ran!.textContent).toContain("echo two");
     expect(within(ran!).getByText("boom")).toBeTruthy();
-    expect(headerOf(shell!)).toMatch(/^Ran command Success$/);
+    expect(headerOf(shell!)).toMatch(/^Ran command ls Success$/);
     expect(headerOf(shell!)).not.toContain("exit");
   });
 
@@ -210,22 +211,22 @@ describe("FleetThread — tool cells", () => {
     expect(unrecorded!.querySelector("[data-diff], [data-changed-file]")).toBeNull();
   });
 
-  it("should open a call in full from show all, and close it again", async () => {
+  it("expands the full call in place and collapses it again", async () => {
     vi.useRealTimers();
-    // The read itself is the dialog's to test; here it never answers.
+    // The inline reader's own test covers its responses.
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     try {
       const view = renderCalls([call({ name: TOOL_NAME.HTTP_REQUEST, args: { url: "https://x" }, callId: CALL_ID, outputHead: "1\n2\n3\n4", outputLineCount: 4 })]);
       fireEvent.click(screen.getByRole("button", { name: SHOW_ALL_LABEL }));
-      const dialog = await screen.findByRole("dialog", { name: TOOL_NAME.HTTP_REQUEST });
-      expect(dialog).toBeTruthy();
-      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(await screen.findByRole("region", {name: "Full tool output"})).toBeTruthy();
       expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", {name: SHOW_LESS_LABEL}));
+      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
       // Opened on one call, it closes rather than read another the saved trace puts in its row.
       fireEvent.click(screen.getByRole("button", { name: SHOW_ALL_LABEL }));
       mockStream([ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status: PROCESSED, tools: [call({ name: TOOL_NAME.HTTP_REQUEST, args: { url: "https://y" }, callId: "f1:9", outputHead: "1\n2\n3\n4", outputLineCount: 4 })] })]);
       view.rerender(threadElement());
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -239,13 +240,13 @@ describe("FleetThread — tool cells", () => {
       const turn = (status: FleetTurnStatus) => ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status, tools: [tool] });
       const view = renderCalls([tool]);
       fireEvent.click(screen.getByRole("button", { name: SHOW_ALL_LABEL }));
-      expect(await screen.findByRole("dialog")).toBeTruthy();
+      expect(await screen.findByRole("region", {name: "Full tool output"})).toBeTruthy();
       mockStream([turn(RECEIVED)]);
       view.rerender(threadElement());
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
       mockStream([turn(PROCESSED)]);
       view.rerender(threadElement());
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

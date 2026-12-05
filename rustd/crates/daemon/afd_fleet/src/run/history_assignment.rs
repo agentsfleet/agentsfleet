@@ -3,15 +3,18 @@
 
 use std::borrow::Cow;
 
-use super::{EVENT_HISTORY_UNAVAILABLE, Thread, read};
+use super::{CallRow, EVENT_HISTORY_UNAVAILABLE, Thread, read};
 use af_core::id::Uuid7;
 use af_observability::producers::fleet::history as metrics;
 use af_wire::{
-    run::Turn,
+    access_verb::waiting_for_access,
+    run::{EarlierCall, Turn},
+    tool_detail::ItemStatus,
     turn::{QuestionAnswer, TurnKind, message_of},
 };
-use afd_api_wire::grant::grant_type;
+use afd_api_wire::{approval::status, grant::grant_type};
 use afd_turns::view::Cursor;
+use sqlx::PgConnection;
 
 use crate::{
     Result,
@@ -20,7 +23,7 @@ use crate::{
         RunService,
         envelope::Acquired,
         pull::CheckedFleetWork,
-        sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ANSWER_KEY},
+        sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ACCESS_CALL, SELECT_ANSWER_KEY},
     },
 };
 
@@ -33,6 +36,10 @@ struct AskingTurn {
     answer: String,
     call_turn_id: Uuid7,
     host: bool,
+    service: Option<String>,
+    call_run_id: Option<Uuid7>,
+    call_number: Option<i64>,
+    permits_silent_call: bool,
 }
 
 impl RunService {
@@ -57,7 +64,9 @@ impl RunService {
             )
             .await;
         }
-        self.access_asking_turn(acquired)
+        // The uncommon approval resume has its own SQL state. Keep it out of
+        // the future stored by every ordinary assignment.
+        Box::pin(self.access_asking_turn(acquired))
             .await
             .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
     }
@@ -74,31 +83,20 @@ impl RunService {
             .bind(&asked)
             .bind(afd_approval::KIND_INTEGRATION_GRANT)
             .bind(grant_type::HOST)
+            .bind(status::APPROVED)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read the access card's asking turn"))?;
-        drop(connection);
         let Some(asking) = asking else {
             return Ok(Vec::new());
         };
         let calls = if asking.host {
-            self.thread
-                .calls_of(
-                    &acquired.workspace_id,
-                    &acquired.fleet_id,
-                    &asking.call_turn_id,
-                )
-                .await?
-                .into_iter()
-                .filter(|call| {
-                    call.tool == "web_fetch"
-                        && call.status == af_wire::tool_detail::ItemStatus::Failed.as_str()
-                })
-                .filter_map(super::call)
-                .collect()
+            drop(connection);
+            self.host_calls(acquired, &asking.call_turn_id).await
         } else {
-            Vec::new()
-        };
+            credential_call(&mut connection, acquired, &asking).await
+        }
+        .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id));
         let event_type = TurnKind::parse(&asking.kind);
         Ok(vec![Turn {
             sequence: u64::try_from(asking.sequence).unwrap_or_default(),
@@ -114,10 +112,70 @@ impl RunService {
             answer: Cow::Owned(asking.answer),
         }])
     }
+
+    async fn host_calls(
+        &self,
+        acquired: &Acquired,
+        turn: &Uuid7,
+    ) -> Result<Vec<EarlierCall<'static>>> {
+        Ok(self
+            .thread
+            .calls_of(
+                &acquired.workspace_id,
+                &acquired.fleet_id,
+                turn,
+                Some("web_fetch"),
+            )
+            .await?
+            .into_iter()
+            .filter(|call| call.status == ItemStatus::Failed.as_str())
+            .filter_map(super::call)
+            .collect())
+    }
+}
+
+async fn credential_call(
+    connection: &mut PgConnection,
+    acquired: &Acquired,
+    asking: &AskingTurn,
+) -> Result<Vec<EarlierCall<'static>>> {
+    let Some(service) = asking.service.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let rows = sqlx::query_as::<_, CallRow>(SELECT_ACCESS_CALL)
+        .bind(&acquired.workspace_id)
+        .bind(&acquired.fleet_id)
+        .bind(&asking.call_turn_id)
+        .bind(&asking.call_run_id)
+        .bind(asking.call_number)
+        .bind(ItemStatus::Succeeded.as_str())
+        .bind(waiting_for_access(service))
+        .bind(service)
+        .bind(asking.permits_silent_call)
+        .fetch_all(connection)
+        .await
+        .map_err(query("read the tool call that asked for access"))?;
+    // Older cards can match more than one waiting call. A decision belongs
+    // to only one call, so ambiguous records cannot stand in for it.
+    let Some(mut request) = <[CallRow; 1]>::try_from(rows)
+        .ok()
+        .and_then(|[row]| super::call(row))
+    else {
+        return Ok(Vec::new());
+    };
+    let answer = message_of(&acquired.request_json);
+    let output = request.output.to_mut();
+    if !output.is_empty() {
+        output.push_str("\n\n");
+    }
+    output.push_str("The access request was ");
+    output.push_str(&answer);
+    output.push('.');
+    Ok(vec![request])
 }
 
 async fn answer_ids(
-    connection: &mut sqlx::PgConnection,
+    connection: &mut PgConnection,
     acquired: &Acquired,
 ) -> Result<Option<(Uuid7, Uuid7)>> {
     let asked = serde_json::from_str::<QuestionAnswer<'_>>(&acquired.request_json)
@@ -168,7 +226,7 @@ pub async fn turns_before(
     }
 }
 
-fn unavailable(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<Turn<'static>> {
+fn unavailable<T>(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<T> {
     metrics::read_failed();
     let error_code = failure.code().as_str();
     let fleet_id = fleet.as_str();

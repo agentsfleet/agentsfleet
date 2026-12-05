@@ -4,6 +4,7 @@ import { createContext, memo, useContext, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
 import { useAuiState } from "@assistant-ui/react";
 import Markdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { MessageExpansion } from "./MessageExpansion";
 import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
@@ -24,6 +25,7 @@ const Fenced = createContext(false);
 
 // Module scope, so a finished block's props never change identity under it.
 const REMARK_PLUGINS = [remarkGfm];
+const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
 
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
@@ -91,11 +93,13 @@ export const FleetReplyMarkdown = memo(function FleetReplyMarkdown() {
     remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion>;
 });
 
-export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false }: { children: string; expandable?: boolean }) {
+export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false }: {
+  children: string; expandable?: boolean; preserveBreaks?: boolean;
+}) {
   return (
     <MessageExpansion length={expandable ? children.length : 0}>{display =>
     <div className={BODY_CLASS}>
-      <Markdown components={COMPONENTS} remarkPlugins={REMARK_PLUGINS}>
+      <Markdown components={COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {display(children)}
       </Markdown>
     </div>

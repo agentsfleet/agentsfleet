@@ -138,6 +138,8 @@ pub struct Wanted<'a> {
     pub redirect: Option<&'a af_wire::access_verb::RedirectEvidence>,
     /// The turn whose run asked: the card carries it, and its answer resumes it.
     pub turn: &'a Uuid7,
+    /// The fenced run and call number that raised this card, when supplied.
+    pub call: Option<(&'a Uuid7, u64)>,
     /// Whether the caller may resolve this card automatically through the
     /// workspace's connection: a connected integration, on a turn no fleet
     /// started.
@@ -162,6 +164,10 @@ impl Wanted<'_> {
         ]);
         if let Some(redirect) = self.redirect {
             evidence.insert("redirect".to_owned(), serde_json::json!(redirect));
+        }
+        if let Some((run, number)) = self.call {
+            evidence.insert("run_id".to_owned(), run.as_str().into());
+            evidence.insert("call_number".to_owned(), number.into());
         }
         serde_json::Value::Object(evidence).to_string()
     }

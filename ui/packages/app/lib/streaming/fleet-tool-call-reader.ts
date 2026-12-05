@@ -68,7 +68,7 @@ const DETAIL = v.object({
 export type ToolCallAt = { workspaceId: string; fleetId: string; turnId: string; callId: string };
 
 /** Reads one call; never throws. A 404 means the runner kept no full output
- * for it, which the dialog says in words. */
+ * for it, which the inline output says in words. */
 export async function readToolCall(at: ToolCallAt, signal: AbortSignal): Promise<ToolCallRead> {
   try {
     const res = await fetch(fleetTurnItemUrl(at.workspaceId, at.fleetId, at.turnId, at.callId), {

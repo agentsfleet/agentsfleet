@@ -659,7 +659,7 @@ Originally built on Claude checkpoint `cad48e0beb8d09dc8742baf7137d893aabdd4dea`
 The named-month selector uses `period=month` and the existing `through_at` cutoff; no timezone or month query field is introduced.
 The owner's timezone deferral quoted above remains in force.
 
-The [uploaded reference](../../ux.html) governs Usage and Security geometry; its sample records are not stored product facts.
+The [uploaded reference](../../human_app.html) governs Usage and Security geometry; its sample records are not stored product facts.
 All Fleets includes setup and saved-fleet usage, followed by individual fleets.
 Old model-filtered URL fields never reach the trimmed report API.
 Older month navigation remains reachable with a bounded list.

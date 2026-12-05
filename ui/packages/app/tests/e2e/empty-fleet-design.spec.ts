@@ -11,7 +11,7 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
   const design = await page.context().newPage();
   const size=page.viewportSize();
   if (size) await design.setViewportSize(size);
-  await design.goto(new URL("../../../../../docs/ux.html#empty", import.meta.url).href);
+  await design.goto(new URL("../../../../../docs/human_app.html#empty", import.meta.url).href);
   const heading = page.getByRole("heading", {name:"New fleet"});
   const referenceHeading = design.locator(".empty-heading h2");
   const input = page.getByRole("textbox", {name:"What would you like your fleet to do?"});

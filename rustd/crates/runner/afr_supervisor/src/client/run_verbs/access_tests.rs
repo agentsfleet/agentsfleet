@@ -59,6 +59,7 @@ async fn sent() -> Vec<Sent> {
     }
     let request = AccessRequest {
         fencing_token: 0,
+        call_number: None,
         name: Some(Cow::Borrowed("github")),
         host: None,
         evidence: None,
@@ -161,6 +162,7 @@ async fn an_add_is_retried_under_its_item_and_an_access_request_is_not() {
 
     let request = AccessRequest {
         fencing_token: 0,
+        call_number: None,
         name: Some(Cow::Borrowed("sentry")),
         host: None,
         evidence: None,

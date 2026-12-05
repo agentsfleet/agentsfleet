@@ -34,12 +34,25 @@ fn an_empty_or_nul_name_is_refused() {
     for name in ["", "sen\u{0}try"] {
         let request = AccessRequest {
             fencing_token: 1,
+            call_number: None,
             name: Some(name.into()),
             host: None,
             evidence: None,
             scope: None,
         };
         assert!(request.validate().is_err(), "{name:?}");
+    }
+}
+
+#[test]
+fn a_numbered_request_uses_the_saved_call_bounds() {
+    let mut request: AccessRequest<'_> =
+        serde_json::from_str(r#"{"fencing_token": 7, "name": "sentry", "call_number": 1}"#)
+            .expect("numbered request");
+    request.validate().expect("first call number is valid");
+    for number in [0, i64::MAX.unsigned_abs() + 1] {
+        request.call_number = Some(number);
+        assert!(request.validate().is_err(), "{number}");
     }
 }
 

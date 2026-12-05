@@ -1,6 +1,6 @@
 import { ev, mockStream, renderThread, renderThreadWithInitial, routerRefreshMock, serverTurn, threadElement } from "./harness";
 import { describe, expect, it } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
 import { CONNECTION_STATUS } from "@/components/domain/conversation/stream/useFleetTurnStream";
 
@@ -108,8 +108,9 @@ describe("FleetThread — fluid composer", () => {
       /message your fleet/i,
     ) as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
-    // A working fleet is not a reason to park a message in the browser: the
-    // send action stays live and nothing announces a queue.
+    expect(screen.getByRole("button", {name: "Stop"})).toBeTruthy();
+    expect(screen.queryByRole("button", {name: "Send"})).toBeNull();
+    fireEvent.change(input, {target: {value: "Gather the latest check result."}});
     expect(screen.getByRole("button", { name: /^Send/ })).toBeTruthy();
     expect(screen.queryByText(/will queue/i)).toBeNull();
   });

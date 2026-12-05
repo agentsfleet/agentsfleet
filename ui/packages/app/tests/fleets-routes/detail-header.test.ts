@@ -25,16 +25,22 @@ describe("fleets routes — detail header and summary", () => {
     expect(chatProps(page).modelLabel).toBe(model);
   });
 
-  it("reads the repositories a run may reach from the approved GitHub grant, and from no pending one", async () => {
+  it("leaves GitHub grants with the live lists without seeding Sources", async () => {
     authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes: "fleet:read grant:read"}});
     const scope = {repositories: ["org/app"], access: "write"};
-    mockFetchBilling(happyBilling, {fleet: {grants: [{id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope}]}});
     const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
-    expect(chatProps(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})})).sources)
-      .toEqual({repositories: ["org/app"], access: "write"});
-    mockFetchBilling(happyBilling, {fleet: {grants: [{id: GRANT_ID, kind: "integration", name: "github", status: "pending", requested_scope: scope}]}});
-    expect(chatProps(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})})).sources)
-      .toEqual({repositories: [], access: null});
+    for (const grant of [
+      {id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope},
+      {id: GRANT_ID, kind: "integration", name: "github", status: "pending", requested_scope: scope},
+    ]) {
+      mockFetchBilling(happyBilling, {fleet: {grants: [grant]}});
+      const page = await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})});
+      const workspace = Children.toArray(page.props.children).find(child => isValidElement(child) && child.type === FleetWorkspace);
+      expect(workspace).toEqual(expect.objectContaining({props: expect.objectContaining({
+        fleet: expect.objectContaining({grants: [expect.objectContaining(grant)]}),
+      })}));
+      expect(chatProps(page)).not.toHaveProperty("sources");
+    }
   });
 
   it.each([
@@ -56,7 +62,7 @@ describe("fleets routes — detail header and summary", () => {
     expect(payload.includes(repo)).toBe(grants);
     expect(payload).toContain(trigger.source);
     expect(chatProps(page).schedules).toEqual(schedules ? [SCHEDULE] : []);
-    expect(chatProps(page).sources?.repositories).toEqual(grants ? [repo] : []);
+    expect(chatProps(page)).not.toHaveProperty("sources");
   });
 
   it("shows one fleet title with the archived state", async () => {

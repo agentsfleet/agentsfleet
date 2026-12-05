@@ -7,7 +7,7 @@ test("Merge watch uses the same Summary sections in the dashboard and the design
   const reference = await page.context().newPage();
   await Promise.all([
     page.goto(chatProbe + "?visual=1&state=wake-up"),
-    reference.goto(new URL("../../../../../docs/ux.html#scheduled", import.meta.url).href),
+    reference.goto(new URL("../../../../../docs/human_app.html#scheduled", import.meta.url).href),
   ]);
   const app = page.getByRole("complementary", {name: "Summary", exact: true});
   const design = reference.getByRole("complementary", {name: "Fleet summary"});

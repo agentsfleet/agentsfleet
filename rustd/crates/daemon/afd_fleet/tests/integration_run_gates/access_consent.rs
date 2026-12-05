@@ -76,6 +76,7 @@ pub(super) async fn ask_connected(
 ) -> AccessAsked {
     let request = AccessRequest {
         fencing_token: fence,
+        call_number: None,
         name: Some(Cow::Owned(name.to_owned())),
         host: None,
         evidence: None,
@@ -111,6 +112,15 @@ pub(super) async fn approve_linkwarden_and_wait(fixtures: &Fixtures, live: &Live
 /// Reports `run_id` as `Waiting` with an empty response text (the silent wait
 /// a connection-approved request uses so no outbound message is sent).
 pub(super) async fn report_silent_waiting(fixtures: &Fixtures, live: &Live) -> Committed {
+    report_silent_waiting_with_trace(fixtures, live, None).await
+}
+
+/// Reports `Waiting` with the trace that travels even without full tool records.
+pub(super) async fn report_silent_waiting_with_trace(
+    fixtures: &Fixtures,
+    live: &Live,
+    tool_calls: Option<&str>,
+) -> Committed {
     let run = live.run_id();
     let runs = fixtures.runs();
     let reported = runs
@@ -125,6 +135,7 @@ pub(super) async fn report_silent_waiting(fixtures: &Fixtures, live: &Live) -> C
         crate::report_commit::report(&run, &live.ready.runner, &reported, priced, "", now);
     waiting.outcome = Terminal {
         verdict: Verdict::Waiting,
+        tool_calls,
         ..waiting.outcome
     };
     runs.commit_report(waiting)
@@ -316,6 +327,7 @@ pub(super) async fn raise_card(
                 scope: Some(scope),
                 redirect: None,
                 turn: &live.ready.turn_id,
+                call: None,
                 connection_consent: true,
             },
             fixtures.enrolled_at(),

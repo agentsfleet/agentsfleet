@@ -1,5 +1,6 @@
 import {expect, test} from "bun:test";
 import {Effect, Layer} from "effect";
+import {TestClock} from "effect/testing";
 import {startProgress} from "../src/output/progress.ts";
 import {resetCapabilityWarning} from "../src/output/capability.ts";
 import {CliConfig, resolveCliConfig} from "../src/services/config.ts";
@@ -33,18 +34,31 @@ test("returns the accepted HTTP write when the terminal animation fails", async 
   expect((await signal.promise)?.aborted).toBe(false);
 });
 
-test("the terminal ball moves while waiting and stops writing after cleanup", async () => {
+test("the spinner advances while waiting and clears its line on completion", async () => {
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     yield* startProgress({isTTY: true, columns: 40, write: text => chunks.push(text)}, "Contacting platform…", true, {});
-    yield* Effect.sleep(300);
-    expect(chunks[0]).toBe("\r[o      ] Contacting platform…");
-    expect(chunks[1]).toBe("\r[ o     ] Contacting platform…");
-  })));
-  expect(chunks.at(-1)).toMatch(/^\r +\r$/);
+    yield* TestClock.adjust(300);
+    expect(chunks[0]).toBe("\r⣉ Contacting platform…");
+    expect(chunks[1]).toBe("\r⢕ Contacting platform…");
+  })).pipe(Effect.provide(TestClock.layer())));
+  expect(chunks.at(-1)).toBe(`\r${" ".repeat("⣉ Contacting platform…".length)}\r`);
   const writes = chunks.length;
   await Bun.sleep(300);
   expect(chunks).toHaveLength(writes);
+});
+
+test("a slow request shares the outer command's progress line", async () => {
+  const chunks: string[] = [];
+  const stream = {isTTY: true, columns: 80, write: (text: string) => chunks.push(text)};
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    yield* startProgress(stream, "Waiting for the fleet to reply", true, {});
+    yield* Effect.scoped(startProgress(stream, "Waiting for agentsfleet…", true, {}));
+    expect(chunks).toEqual(["\r⣉ Waiting for the fleet to reply"]);
+  })));
+  expect(chunks.at(-1)).toBe(`\r${" ".repeat("⣉ Waiting for the fleet to reply".length)}\r`);
+  await Effect.runPromise(Effect.scoped(startProgress(stream, "Waiting for agentsfleet…", true, {})));
+  expect(chunks).toContain("\r⣉ Waiting for agentsfleet…");
 });
 
 test.each([{AGENTSFLEET_REDUCED_MOTION: "1"}, {CI: "true"}, {TERM: "dumb"}])("shows a static status when animation is disabled by %j", async env => {
@@ -53,16 +67,16 @@ test.each([{AGENTSFLEET_REDUCED_MOTION: "1"}, {CI: "true"}, {TERM: "dumb"}])("sh
   expect(chunks).toEqual(["Contacting platform…\n"]);
 });
 
-test.each([12, 30])("uses static progress when the terminal is only %s columns wide", async columns => {
+test.each([12, "⣉ Contacting platform…".length])("uses static progress when the terminal is only %s columns wide", async columns => {
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(startProgress({isTTY: true, columns, write: text => chunks.push(text)}, "Contacting platform…", true, {})));
   expect(chunks).toEqual(["Contacting platform…\n"]);
 });
 
-test.each([{}, {NO_COLOR: "1"}])("colors the ball through the shared palette and honors %j", async env => {
+test.each([{}, {NO_COLOR: "1"}])("colors the spinner through the shared palette and honors %j", async env => {
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(startProgress({isTTY: true, write: text => chunks.push(text)}, "Orbit", true, {TERM: "xterm-256color", ...env})));
-  expect(chunks[0]).toBe(env.NO_COLOR ? "\r[o      ] Orbit" : "\r\u001b[38;5;79m[o      ]\u001b[0m Orbit");
+  expect(chunks[0]).toBe(env.NO_COLOR ? "\r⣉ Orbit" : "\r\u001b[38;5;79m⣉\u001b[0m Orbit");
 });
 
 test("keeps the basic-color fallback notice on the invocation's stream", async () => {
@@ -70,7 +84,7 @@ test("keeps the basic-color fallback notice on the invocation's stream", async (
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(startProgress({isTTY: true, write: text => chunks.push(text)}, "Orbit", true, {TERM: "vt100"})));
   expect(chunks[0]).toBe("note: terminal advertises <256 colors; using basic palette\n");
-  expect(chunks[1]).toBe("\r\u001b[36m[o      ]\u001b[0m Orbit");
+  expect(chunks[1]).toBe("\r\u001b[36m⣉\u001b[0m Orbit");
 });
 
 test.each([[false, true], [true, false], [true, undefined]] as const)("stays silent when disabled or redirected (enabled: %s, terminal: %s)", async (enabled, tty) => {
@@ -87,7 +101,7 @@ test.each([["failure", Effect.fail("Refused")], ["cancellation", Effect.interrup
     yield* outcome;
   })));
   expect(result._tag).toBe("Failure");
-  expect(chunks[0]).toContain("[o      ]");
+  expect(chunks[0]).toBe("\r⣉ Contacting platform…");
   expect(chunks.at(-1)).toMatch(/^\r +\r$/);
   const writes = chunks.length;
   await Bun.sleep(300);
@@ -102,14 +116,14 @@ test.each([false, true])("releases a status line that reflows after the terminal
     stream.columns = 20;
     if (redraw) yield* Effect.sleep(300);
   })));
-  expect(chunks).toEqual(["\r[o      ] Waiting for agentsfleet…", "\r\n"]);
+  expect(chunks).toEqual(["\r⣉ Waiting for agentsfleet…", "\r\n"]);
 });
 
-test("reverses the ball at the other edge of the lane", async () => {
+test("returns to the first frame after one cycle", async () => {
   const chunks: string[] = [];
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     yield* startProgress({isTTY: true, columns: 80, write: text => chunks.push(text)}, "Working", true, {});
-    yield* Effect.sleep(1150);
-  })));
-  expect(chunks.slice(5, 8)).toEqual(["\r[     o ] Working", "\r[      o] Working", "\r[     o ] Working"]);
+    yield* TestClock.adjust(1200);
+  })).pipe(Effect.provide(TestClock.layer())));
+  expect(chunks.slice(0, 9)).toEqual(Array.from("⣉⢕⠶⠔⠒⠢⠤⡪⣉", frame => `\r${frame} Working`));
 });

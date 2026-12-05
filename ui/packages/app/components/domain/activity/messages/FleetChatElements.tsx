@@ -40,14 +40,14 @@ function OperatorElement({data}: {data: FleetChatElementData["operator-turn"]}) 
   return <FleetMessageRow sender={data.fleetSender ? `@${data.fleetSender}` : sender.label} tone={ROW_TONE.OPERATOR} messageRole="user"
     dimmed={data.optimistic} showSender={sender.shown} createdAt={data.createdAt}>
     <MessageUploadAttachments />
-    {data.text.trim() ? <FleetMarkdown expandable>{data.text}</FleetMarkdown> : <p className="text-muted-foreground">Content preview unavailable.</p>}
+    {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : <p className="text-muted-foreground">Content preview unavailable.</p>}
   </FleetMessageRow>;
 }
 
 function UploadSubmissionElement({data}: {data: FleetChatElementData["upload-submission"]}) {
   return <FleetMessageRow sender="You" tone={ROW_TONE.OPERATOR} messageRole="user" dimmed createdAt={data.createdAt}>
     <MessageUploadAttachments preparing />
-    {data.text.trim() ? <FleetMarkdown expandable>{data.text}</FleetMarkdown> : <p>File preview</p>}
+    {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : <p>File preview</p>}
   </FleetMessageRow>;
 }
 

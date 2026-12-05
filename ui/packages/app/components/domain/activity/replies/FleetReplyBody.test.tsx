@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
@@ -115,21 +115,20 @@ describe("a reply's settling", () => {
     expect(screen.queryByText(/Worked for|Work completed|Reported cost/)).toBeNull();
   });
 
-  it("opens completed task history after settlement, without usage figures", () => {
+  it("keeps task history inline through progress, reconciliation and settlement", () => {
     const durableTaskActivity: FleetTurn["durableTaskActivity"] = {items: [{kind: "durable_task_decision_completed", progress: {
       activity_id: "019f0000-0000-7000-8000-000000000001", durable_task_id: null, source_turn_id: null,
       operation: "goal", phase: "recorded", provider: null, model: null, completed: 1, total: 1,
     }}]};
     const view = render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.RECEIVED} fields={{durableTaskActivity}} />);
-    expect(screen.queryByRole("button", {name: "Task activity"})).toBeNull();
+    expect(screen.getByRole("region", {name: "Task activity"})).toBeTruthy();
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} text="" fields={{durableTaskActivity, replyRecovering: true}} />);
     expect(screen.getByText(/Loading final reply/)).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "Task activity"})).toBeNull();
+    expect(screen.getByRole("region", {name: "Task activity"})).toBeTruthy();
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} fields={{durableTaskActivity}} />);
-    expect(screen.queryByText("Assessment recorded · goal progress")).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name: "Task activity"}));
-    const history = within(screen.getByRole("dialog", {name: "Task activity"}));
-    expect(history.getAllByText("Assessment recorded · goal progress")).toHaveLength(2);
+    const history = within(screen.getByRole("region", {name: "Task activity"}));
+    expect(history.getAllByText("Assessment recorded · goal progress")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(history.queryByText("Reported cost")).toBeNull();
   });
 });

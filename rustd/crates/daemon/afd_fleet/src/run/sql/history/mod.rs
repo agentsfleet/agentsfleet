@@ -9,11 +9,14 @@ pub const SELECT_FINISHED_BEFORE: &str = include_str!("select_finished_before.sq
 
 /// The tool calls one turn holds, in the order made.
 ///
-/// `$1` workspace, `$2` fleet, `$3` the turn.
+/// `$1` workspace, `$2` fleet, `$3` the turn, `$4` a tool filter.
 pub const SELECT_CALLS_OF: &str = include_str!("select_calls_of.sql");
 
 /// A resolved access card's asking turn, bound to the continuation's ledger identity.
 pub(crate) const SELECT_ACCESS_ASKING_TURN: &str = include_str!("select_access_asking_turn.sql");
+
+/// The saved tool call that raised an access card, including a legacy turn lookup.
+pub(crate) const SELECT_ACCESS_CALL: &str = include_str!("select_access_call.sql");
 
 /// The ledger's authenticated question-answer producer key.
 pub(crate) const SELECT_ANSWER_KEY: &str = include_str!("select_answer_key.sql");

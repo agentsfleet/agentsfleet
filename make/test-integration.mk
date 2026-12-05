@@ -122,10 +122,11 @@ RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel kernel-kvm
 # The coverage shards run under libtest, one process per test binary, as they
 # always did: nextest's process per test would write one profile per test (about
 # 1.5 MB each, some 2,400 in the daemon shard) and run binaries side by side
-# against one database. Every test runs but the ones named below, which the
-# `exclusive` profile and the kernel lane run apart.
+# against one database. The cluster and kernel cases run apart. The fleet
+# counter assertion also needs its own process to measure an exact delta.
 _COVER_EXCLUSIVE := integration_bus_exclusive
 _COVER_KVM := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
+_COVER_FLEET_COUNTER := integration_durable_tasks::decisions::goal_stops::a_goal_blocked_report_settles_blocked
 _COVER_SKIP_EXCLUSIVE := $(addprefix --skip ,$(_COVER_EXCLUSIVE))
 _COVER_SKIP_KVM := $(addprefix --skip ,$(_COVER_KVM))
 _RUSTD_COVER := cargo llvm-cov --locked --no-report --all-features --no-fail-fast
@@ -174,7 +175,8 @@ ifneq ($(filter daemon-api,$(RUSTD_SHARD)),)
 endif
 ifneq ($(filter daemon-fleet,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard daemon-fleet: the daemon layer's fleet suites..."; \
-	$(call _rustd_shard_lane,DAEMON_FLEET,daemon-fleet,daemon fleet)
+	$(call _rustd_shard_lane,DAEMON_FLEET,daemon-fleet,daemon fleet,--skip $(_COVER_FLEET_COUNTER))
+	@$(call _rust_lane,rustd-coverage-daemon-fleet-counter.log,[rustd] coverage: fleet counter,$(_RUSTD_COVER) -p afd_fleet --test fleet_suite -- --exact $(_COVER_FLEET_COUNTER))
 endif
 ifneq ($(filter daemon,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard daemon: the daemon layer, then the suites that need the cluster alone..."; \

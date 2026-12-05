@@ -24,10 +24,10 @@ mod item;
 pub use self::item::{ItemKind, ItemStatus};
 
 /// The smallest call number: calls count from 1.
-const CALL_NUMBER_MIN: u64 = 1;
+pub(crate) const CALL_NUMBER_MIN: u64 = 1;
 
 /// The largest call number the stored column, a `bigint`, can hold.
-const CALL_NUMBER_MAX: u64 = i64::MAX.unsigned_abs();
+pub(crate) const CALL_NUMBER_MAX: u64 = i64::MAX.unsigned_abs();
 
 /// A turn id's length in bytes: a version 7 UUID in its canonical text form.
 const TURN_ID_BYTES: usize = 36;

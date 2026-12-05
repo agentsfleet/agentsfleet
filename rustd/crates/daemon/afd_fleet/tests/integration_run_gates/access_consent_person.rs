@@ -3,11 +3,13 @@
 //! turn's resumed continuation. Each still waits on a person.
 
 use af_crypto::entropy::Entropy;
+use af_wire::access_verb::waiting_for_access;
 use afd_approval::{Decision, IntegrationGrants, Requested, Revocation};
 use serde_json::{Value, json};
 
 use super::access::{Live, SENTRY, answer, rows};
 use super::access_consent::{ask_connected, deliver_next, report_silent_waiting, run_identity};
+use super::access_history::{assert_replayed_access, record_access_calls};
 use super::*;
 use crate::grants::GITHUB;
 
@@ -131,6 +133,23 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
     let Requested::Raised { gate, .. } = fleet_turn.requested else {
         unreachable!("expected a pending card for the fleet-started turn");
     };
+    let waiting = waiting_for_access(GITHUB);
+    record_access_calls(
+        &fixtures,
+        &live,
+        live.ready.turn_id.as_str(),
+        &[
+            (
+                json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),
+                &waiting,
+            ),
+            (
+                json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/linkwarden"], "access": "write"}}),
+                "An earlier request for github still waits on a person's approval; this run does not hold it.",
+            ),
+        ],
+    )
+    .await;
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
     let _ = report_silent_waiting(&fixtures, &live).await;
 
@@ -162,6 +181,14 @@ async fn assert_resumed_widen_waits(fixtures: &Fixtures, live: &Live) {
         "Run 2 delivers",
     )
     .await;
+    assert_replayed_access(
+        &run2,
+        &json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),
+        &format!(
+            "{}\n\nThe access request was approved.",
+            waiting_for_access(GITHUB)
+        ),
+    );
     let (run2_id, run2_fence) = run_identity(&run2);
     let resumed_widen = ask_connected(
         fixtures,

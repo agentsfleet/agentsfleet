@@ -117,11 +117,14 @@ export const palette: Palette = {
   italic:   (text, opts) => emphasize("3", text, opts),
 };
 
-/** Each redraw starts and ends at the reserved block's bottom, at column zero. */
+const cursorAt = (row: number, column: number): string => `${ESC}${row};${column}H`;
+
+/** Draw within the alternate screen, independently of the shell's scrollback. */
 export const terminal = {
   bell: "\u0007",
-  reserveRows: (rows: number): string => "\r\n".repeat(rows),
-  repaintRows: (lines: readonly string[]): string => `${ESC}${lines.length}A\r${lines.map(line => `${ESC}2K${line}`).join("\r\n")}\r\n`,
-  atRowAbove: (rows: number, content: string): string => `${ESC}${rows}A\r${content}${ESC}${rows}B\r`,
-  clearRows: (rows: number): string => `${ESC}${rows}A\r${Array.from({ length: rows }, () => `${ESC}2K`).join("\r\n")}${ESC}${rows - 1}A\r`,
+  openScreen: `${ESC}?1049h${ESC}2J${ESC}H${ESC}?25l`,
+  closeScreen: `${ESC}?1049l${ESC}?25h`,
+  cursorAt,
+  drawRows: (lines: readonly string[], top: number, left: number): string =>
+    lines.map((line, index) => `${cursorAt(top + index, left)}${ESC}K${line}`).join(""),
 };

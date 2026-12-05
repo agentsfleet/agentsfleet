@@ -139,8 +139,11 @@ export function FleetStopFixture() {
   const grouped = useFleetThreadEntries(turns, convertTurn);
   const messages = useMemo(() => grouped.entries.map(grouped.convertEntry), [grouped]);
   const previews = useFleetUploadPreviews({workspaceId: WORKSPACE, fleetId: FLEET_ID, subject: VIEWER, turns, onNew: async () => {}});
+  const runtimeRef = useRef<AssistantRuntime | null>(null);
+  const queue = useFleetSteerQueue(previews.onNew, runtimeRef);
   const runtime = useExternalStoreRuntime({messages, convertMessage: (row: ThreadMessageLike) => row,
-    onNew: previews.onNew, adapters: {attachments: previews.attachments}});
+    isRunning: turnStop.visible, onNew: previews.onNew, queue, adapters: {attachments: previews.attachments}});
+  runtimeRef.current = runtime;
   return <FixtureShell fleetName={OPEN_FLEET} withRail>
     <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
       <FleetModelContext value={{models: [STOP_MODEL], selected: STOP_MODEL.ref, label: STOP_MODEL.label, changing: false, error: null, select: ignore}}>

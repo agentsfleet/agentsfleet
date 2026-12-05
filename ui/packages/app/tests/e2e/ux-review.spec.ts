@@ -1,17 +1,17 @@
 import {expect, test} from "@playwright/test";
 import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
 
-const review = (view: string) => new URL(`../../../../../docs/ux.html#${view}`, import.meta.url).href;
+const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 
 test("the populated navigation lists fleet chats and keeps credits in the footer", async ({page, isMobile}) => {
   test.skip(isMobile, "The mobile sidebar uses an off-canvas fleet list");
   await page.setViewportSize({width: 1120, height: 660});
-  await page.goto(review("chief"));
+  await page.goto(review("linkwarden-restore"));
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  const chief = nav.getByRole("button", {name: "Chief of Staff", exact: true});
-  await expect(chief).toBeVisible();
-  await expect(chief.locator(".overflow-label > span")).toHaveText("Chief of Staff");
-  await expect(nav.getByRole("button", {name: /Edit Chief of Staff/})).toHaveCount(0);
+  const restore = nav.getByRole("button", {name: "Linkwarden restore", exact: true});
+  await expect(restore).toBeVisible();
+  await expect(restore.locator(".overflow-label > span")).toHaveText("Linkwarden restore");
+  await expect(nav.getByRole("button", {name: /Edit Linkwarden restore/})).toHaveCount(0);
   await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);
   await expect(page.getByRole("button", {name: "Model proposal"})).toHaveCount(0);
@@ -23,47 +23,181 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
     const edges = Array.from(rail.querySelectorAll(".fleet-row"), row => row.getBoundingClientRect().right);
     return {right, bottom, footerBottom: footer.bottom, edges};
   });
-  expect(geometry.edges.length).toBeGreaterThan(4);
-  expect(new Set(geometry.edges).size).toBe(1);
+  expect(geometry.edges).toHaveLength(1);
   expect(geometry.edges[0]).toBeLessThan(geometry.right);
   expect(geometry.footerBottom).toBeLessThan(geometry.bottom);
 });
 
-test("the Conversation tab covers every sample fleet chat", async ({page}) => {
+test("Conversation opens the single Linkwarden review fleet", async ({page}) => {
   await page.goto(review("empty"));
   const tabs = page.locator(".review-links");
   const conversation = tabs.getByRole("button", {name: "Conversation", exact: true});
   await conversation.click();
-  await expect(page).toHaveURL(review("conversation"));
-  await expect(tabs.getByRole("button", {name: /^(Fleet handoff|Activity|Error|Wake-up|Web search)$/})).toHaveCount(0);
+  await expect(page).toHaveURL(review("linkwarden-restore"));
+  await expect(tabs.getByRole("button", {name: /^(Fleet chat review|Fleet handoff|Activity|Error|Wake-up|Web search)$/})).toHaveCount(0);
 
   const nav = page.getByRole("navigation", {name: "Main navigation"});
   const fleets = nav.getByRole("button", {name: "Your Fleets", exact: true});
-  for (const [view, fleet] of [
-    ["chief", "Chief of Staff"],
-    ["bob", "Bob"],
-    ["activity", "Launch review"],
-    ["failure", "Deploy monitor"],
-    ["scheduled", "Merge watch"],
-    ["curious-otter", "curious-otter"],
-    ["nosy-magpie", "nosy-magpie"],
-    ["conversation", "Release watch"],
+  if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
+  await expect(nav.getByRole("region", {name: "Fleet conversations"}).getByRole("button")).toHaveText(["Linkwarden restore"]);
+  await nav.getByRole("button", {name: "Linkwarden restore", exact: true}).click();
+  await expect(page).toHaveURL(review("linkwarden-restore"));
+  await expect(page.locator("#page-title")).toHaveText("Linkwarden restore");
+  await expect(conversation).toHaveAttribute("aria-current", "page");
+});
+
+test("the Linkwarden conversation keeps each grouped command and the full recovery log inline", async ({page}) => {
+  await page.goto(review("linkwarden-restore"));
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const commands = chat.getByRole("group", {name: "Work failed · 3 commands"});
+  await commands.locator(":scope > summary").click();
+  await expect(commands.getByRole("listitem")).toHaveCount(3);
+
+  const checkout = commands.locator("#checkout-call");
+  const failed = commands.locator("#test-call");
+  const interrupted = commands.locator("#diff-call");
+  for (const call of [checkout, failed, interrupted]) {
+    await expect(call.locator(".inline-chat-detail .tool-output")).toBeHidden();
+    await call.locator(":scope > summary").click();
+  }
+  await expect(failed.locator("footer")).toHaveText("Exit 1");
+  await expect(failed.getByText("1 test failed")).toBeVisible();
+  await expect(interrupted.locator("footer")).toHaveText("Interrupted");
+  await expect(interrupted.getByText("Full output wasn’t kept for this call.")).toBeVisible();
+
+  for (const [detail, name, revealed, result] of [
+    [checkout.getByRole("region", {name: "Command output", exact: true}), "Command output", "(push)", "Exit 0"],
+    [chat.getByRole("region", {name: "Task activity", exact: true}), "Task activity", "128 of 128 objects verified", "Recovery point saved"],
   ] as const) {
-    if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
-    await nav.getByRole("button", {name: fleet, exact: true}).click();
-    await expect(page).toHaveURL(review(view));
-    await expect(page.locator("#page-title")).toHaveText(fleet);
-    await expect(conversation).toHaveAttribute("aria-current", "page");
+    const panel = detail.locator(".tool-output");
+    const content = panel.getByText(revealed);
+    await expect(content).toBeHidden();
+    await expect(panel.locator("header")).toHaveText(name);
+    await expect(panel.locator("footer")).toHaveText(result);
+    await detail.getByRole("button", {name: "Show all"}).click();
+    await expect(content).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await detail.getByRole("button", {name: "Show less"}).click();
+    await expect(content).toBeHidden();
+  }
+  await expect(chat.locator(".user-bubble ol li")).toHaveCount(2);
+});
+
+test("the Linkwarden conversation displays recorded tool results and arguments in separate inline panels", async ({page}) => {
+  await page.goto(review("linkwarden-restore"));
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const evidence = chat.getByRole("group", {name: "Reviewed files and checks"});
+  await evidence.locator(":scope > summary").click();
+  await evidence.locator("#restore-plan-call > summary").click();
+  const plan = evidence.locator(".tool-plan");
+  await expect(plan.locator("small")).toHaveText(["Done", "In progress", "Pending"]);
+
+  await evidence.locator("#restore-file-change > summary").click();
+  const changes = evidence.getByRole("region", {name: "Changed files"});
+  await changes.getByRole("button", {name: "Show all"}).click();
+  await expect(changes.getByText("The saved title changes when it is read back.", {exact: false})).toBeVisible();
+
+  const request = evidence.locator("#restore-http-call");
+  await request.locator(":scope > summary").click();
+  await expect(request.getByRole("region", {name: "Response"}).getByText("HTTP 200")).toBeVisible();
+  const input = request.locator(".tool-input pre");
+  await expect(input).toBeHidden();
+  await request.getByText("Input", {exact: true}).click();
+  await expect(input).toBeVisible();
+  await expect(input).toContainText("https://api.github.com/repos/agentsfleet/linkwarden/pulls/11");
+
+  const session = chat.getByRole("group", {name: "Ran command · 1 session"});
+  await session.locator(":scope > summary").click();
+  await session.locator("#verify-call > summary").click();
+  await session.locator("#verify-poll > summary").click();
+  await expect(session.locator("footer")).toHaveText(["Session 67 open", "Exit 0"]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the Linkwarden Summary fits and opens task details in the conversation", async ({page, isMobile}) => {
+  if (!isMobile) await page.setViewportSize({width: 1280, height: 520});
+  await page.goto(review("linkwarden-restore"));
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  await expect(summary.getByRole("region", {name: "Environment"})).toHaveCount(0);
+  await expect.poll(() => summary.evaluate(panel => panel.scrollHeight - panel.clientHeight)).toBeLessThanOrEqual(1);
+  await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();
+  const task = chat.getByRole("region", {name: "Task details", exact: true});
+  await task.getByRole("button", {name: "Reload details"}).click();
+  await expect(task.getByRole("link", {name: "Linkwarden pull request #11"})).toBeVisible();
+  await expect.poll(() => summary.evaluate(panel => panel.scrollHeight - panel.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
+  await page.goto(review("linkwarden-restore"));
+  const approval = page.getByRole("region", {name: "GitHub write access", exact: true});
+  const approve = approval.getByRole("button", {name: "Approve"});
+  const deny = approval.getByRole("button", {name: "Deny"});
+  const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  for (const width of isMobile ? [390, 320] : [1440]) {
+    await page.setViewportSize({width, height: isMobile ? 844 : 850});
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
+      const [titleIcon, prose, primary, secondary, composer, wake, heading, access, output] = await Promise.all([
+        approval.locator(".inline-chat-label svg").boundingBox(), approval.locator(":scope > p").last().boundingBox(),
+        approve.boundingBox(), deny.boundingBox(), page.locator(".composer").boundingBox(),
+        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
+        summary.getByRole("region", {name: "Can access"}).boundingBox(), summary.getByRole("region", {name: "Output"}).boundingBox(),
+      ]);
+      if (!titleIcon || !prose || !primary || !secondary || !composer || !wake || !heading || !access || !output) throw new Error("Missing preview layout bounds.");
+      expect(Math.abs(prose.x - titleIcon.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(prose.x - primary.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(primary.y - secondary.y)).toBeLessThanOrEqual(1);
+      expect(secondary.x - primary.x - primary.width).toBeGreaterThanOrEqual(6);
+      expect(Math.abs(prose.x - composer.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(composer.x - wake.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(heading.x - access.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(heading.x - output.x)).toBeLessThanOrEqual(1);
+    }
   }
 });
 
+test("Linkwarden exposes scheduled work, both access modes, sources and the captured page", async ({page}) => {
+  await page.goto(review("linkwarden-restore"));
+  const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  await expect(summary.getByRole("region", {name: "Wakes on"})).toContainText("Every 30 minutes");
+  await expect(summary.getByRole("region", {name: "Output"}).getByRole("link")).toHaveAttribute("href", "./human_web.html");
+  await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link")).toHaveText(["Example Domains"]);
+  const access = summary.getByRole("region", {name: "Can access"});
+  await expect(access.getByText("agentsfleet/linkwarden · Read only", {exact: true})).toBeVisible();
+  await access.getByRole("button", {name: "Review write access request"}).click();
+  const approval = page.getByRole("region", {name: "GitHub write access", exact: true});
+  await approval.getByRole("button", {name: "Approve", exact: true}).click();
+  const scope = access.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
+  await expect(scope).toBeVisible();
+  await expect(scope).toHaveAttribute("title", "agentsfleet/linkwarden · Read and write");
+  const capture = page.getByRole("region", {name: "Browser screenshot"});
+  await capture.getByRole("button", {name: "Show all"}).click();
+  await expect(capture.getByRole("img", {name: /Captured browser page/})).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the model timeout can retry the original text and preserves the draft", async ({page}) => {
+  await page.clock.install();
+  await page.goto(review("linkwarden-restore"));
+  const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const timeout = chat.getByRole("alert").filter({hasText: "The model timed out."});
+  const input = page.locator("#message");
+  const request = chat.getByText("Read the failing check on Linkwarden PR #11 and tell me what broke.", {exact: true});
+  await input.fill("Keep this draft");
+  await expect(request).toHaveCount(1);
+  await timeout.getByRole("button", {name: "Try again"}).click();
+  await expect(request).toHaveCount(2);
+  await expect(timeout.getByRole("button", {name: "Try again"})).toBeDisabled();
+  await page.clock.runFor(2_000);
+  await expect(chat.getByText(/The title regression reproduces on PR #11/)).toBeVisible();
+  await expect(timeout.getByRole("button", {name: "Try again"})).toBeEnabled();
+  await expect(input).toHaveValue("Keep this draft");
+});
+
 test("the public search conversation keeps the page read and the other search result in Sources", async ({page}) => {
-  await page.goto(review("empty"));
+  await page.goto(review("curious-otter"));
   const conversation = page.getByRole("button", {name: "Conversation", exact: true});
-  await conversation.click();
-  const fleets = page.getByRole("button", {name: "Your Fleets", exact: true});
-  if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
-  await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "curious-otter", exact: true}).click();
   await expect(conversation).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("button", {name: "Web search", exact: true})).toHaveCount(0);
   await expect(page).toHaveURL(/#curious-otter$/);
@@ -251,12 +385,16 @@ test("an addressed preview opens the new turn and quotes its streamed reply", as
   await page.clock.install({time});
   await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
   await page.emulateMedia({reducedMotion: "reduce"});
-  await page.goto(review("bob"));
+  await page.goto(review("empty"));
   const input = page.locator("#message");
-  await input.fill("@release-watch Hello");
+  await input.fill("Monitor the rollout.");
+  await page.getByRole("button", {name: "Send message", exact: true}).click();
+  await expect(page).toHaveURL(/#fleet-1$/);
+  await page.clock.runFor(2_000);
+  await input.fill("@linkwarden-restore Hello");
   await input.press("Enter");
   const reply = page.locator("[data-preview-reply]");
-  await expect(page).toHaveURL(/#conversation$/);
+  await expect(page).toHaveURL(/#linkwarden-restore$/);
   await expect(page.getByText("Hello", {exact: true})).toBeInViewport();
   await expect(reply.getByRole("status", {name: "Working"})).toBeVisible();
   await page.clock.runFor(2_000);

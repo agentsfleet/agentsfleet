@@ -81,7 +81,7 @@ export function SteerComposer({ pending, onResend, canResendImage, onDismiss, on
         </div>
         <FleetModelSelect label={modelLabel} />
       </>}
-      actions={<>{turnStop?.visible ? <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} /> : null}<SendButton draftRef={draftRef} /></>}>
+      actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
           retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} canResendImage={canResendImage} />
         <DraftReporter onDraft={onDraft} />
@@ -91,6 +91,18 @@ export function SteerComposer({ pending, onResend, canResendImage, onDismiss, on
     <ChatComposerHint />
     </>
   );
+}
+
+function ComposerActions({turnStop, draftRef}: {
+  turnStop: TurnStop | undefined;
+  draftRef: RefObject<HTMLTextAreaElement | null>;
+}) {
+  const hasDraft = useAuiState(state => !state.composer.isEmpty || !!state.composer.quote);
+  const showStop = turnStop?.visible;
+  return <>
+    {showStop ? <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} /> : null}
+    {!showStop || hasDraft ? <SendButton draftRef={draftRef} /> : null}
+  </>;
 }
 
 // A refusal while mounted needs nothing here: the handler rejects with

@@ -14,7 +14,7 @@ import type { StyleOpts } from "../output/palette.ts";
 import { Effect, Layer, Context, type Scope } from "effect";
 import { CliConfig } from "./config.ts";
 import { startProgress } from "../output/progress.ts";
-import { detectColorMode, isTty } from "../output/capability.ts";
+import { ColorMode, detectColorMode, isTty } from "../output/capability.ts";
 import { BLOCK_SEVERITY, writeErrorBlock, type ErrorBlock } from "../output/error-block.ts";
 import {
   ui as defaultUi,
@@ -138,13 +138,23 @@ const writeLine = (stream: Stream, line: string): void => {
 const JSON_INDENT = 2;
 
 export const makeStdioOutput = ({ stdout, stderr, format, env }: OutputConfig): OutputShape => {
-  const tableOptions = (): FormatOpts => ({stream: stdout, warnStream: stderr,
-    ...(env === undefined ? {} : {env}), ...(stdout.columns === undefined ? {} : {widthHint: stdout.columns})});
+  const streamStyle = (stream: Stream): StyleOpts => ({
+    env: env ?? process.env,
+    stream,
+    warnStream: stderr,
+    mode: format === OUTPUT_FORMAT.json ? ColorMode.NONE : detectColorMode(env, stream),
+  });
+  const stdoutStyle = streamStyle(stdout);
+  const stderrStyle = streamStyle(stderr);
+  const tableOptions = (): FormatOpts => ({
+    ...stdoutStyle,
+    ...(stdout.columns === undefined ? {} : {widthHint: stdout.columns}),
+  });
   return {
     stdoutIsTty: isTty(stdout),
     format,
     ...(isTty(stdout) && env?.TERM !== "dumb"
-      ? {screen: {stream: stdout, style: {env: env ?? process.env, mode: detectColorMode(env, stdout), warnStream: stderr}}} : {}),
+      ? {screen: {stream: stdout, style: stdoutStyle}} : {}),
     intro: (msg) => Effect.sync(() => writeLine(stdout, `\n${msg}`)),
     info: (msg) => Effect.sync(() => writeLine(stdout, msg)),
     progress: (label) => startProgress(stderr, label, format === OUTPUT_FORMAT.text && isTty(stdout), env),
@@ -156,10 +166,10 @@ export const makeStdioOutput = ({ stdout, stderr, format, env }: OutputConfig): 
         ? Effect.sync(() =>
             writeLine(stdout, JSON.stringify(data ?? { message: msg }, null, JSON_INDENT)),
           )
-        : Effect.sync(() => writeLine(stdout, defaultUi.ok(msg))),
-    warn: (msg) => Effect.sync(() => writeLine(stderr, defaultUi.warn(msg))),
+        : Effect.sync(() => writeLine(stdout, defaultUi.ok(msg, stdoutStyle))),
+    warn: (msg) => Effect.sync(() => writeLine(stderr, defaultUi.warn(msg, stderrStyle))),
     error: (msg, meta) => Effect.sync(() =>
-      writeErrorBlock(stderr, { severity: BLOCK_SEVERITY.error, message: msg, fields: meta?.fields ?? {} })),
+      writeErrorBlock(stderr, { severity: BLOCK_SEVERITY.error, message: msg, fields: meta?.fields ?? {} }, stderrStyle)),
     outro: (msg) => Effect.sync(() => writeLine(stdout, `\n${msg}`)),
     printJson: (payload) =>
       Effect.sync(() => writeLine(stdout, JSON.stringify(payload, null, JSON_INDENT))),

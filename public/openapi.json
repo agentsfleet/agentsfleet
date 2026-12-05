@@ -18514,6 +18514,16 @@
               "fencing_token"
             ],
             "properties": {
+              "call_number": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The tool call's number within the fenced run, when supplied by the runner.",
+                "maximum": 9223372036854775807,
+                "minimum": 1
+              },
               "evidence": {
                 "oneOf": [
                   {

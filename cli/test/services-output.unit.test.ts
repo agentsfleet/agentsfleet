@@ -27,13 +27,14 @@ class BufStream {
 // they were written against.
 const makeStreams = (
   jsonMode = false,
+  env = process.env,
 ): { stdout: BufStream; stderr: BufStream; layer: Layer.Layer<Output> } => {
   const stdout = new BufStream();
   const stderr = new BufStream();
   const layer = outputFromStreamsLayer({
     stdout: stdout as unknown as NodeJS.WritableStream,
     stderr: stderr as unknown as NodeJS.WritableStream,
-  }).pipe(Layer.provide(cliConfigFromValuesLayer({ jsonMode })));
+  }, env).pipe(Layer.provide(cliConfigFromValuesLayer({ jsonMode })));
   return { stdout, stderr, layer };
 };
 
@@ -99,6 +100,23 @@ describe("Output service", () => {
     );
     expect(stderr.toString()).toContain("error:");
     expect(stderr.toString()).toContain("boom");
+  });
+  test.each([[true, false], [false, true]] as const)("uses each stream's terminal colors (%s, %s)", async (stdoutTty, stderrTty) => {
+    const {stdout, stderr, layer} = makeStreams(false, {TERM: "xterm-256color"});
+    stdout.isTTY = stdoutTty;
+    stderr.isTTY = stderrTty;
+    await provideEffect(Effect.gen(function* () {
+      const output = yield* Output;
+      yield* output.success("Done");
+      yield* output.warn("Check the runner");
+      yield* output.error("Runner unreachable", {fields: {suggestion: "Check the connection"}});
+    }), layer);
+    expect(stdout.toString()).toBe(stdoutTty ? "\u001b[38;5;78m✓\u001b[0m Done\n" : "✓ Done\n");
+    const [warning, error, suggestion] = stderr.toString().trimEnd().split("\n");
+    expect(warning).toContain("Check the runner");
+    expect(error).toContain("error: Runner unreachable");
+    expect(suggestion).toContain("Check the connection");
+    for (const line of [warning, error, suggestion]) expect(line?.includes("\u001b[")).toBe(stderrTty);
   });
   test("outro writes to stdout", async () => {
     const { stdout, layer } = makeStreams();

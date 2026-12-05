@@ -132,7 +132,7 @@ pub trait Thread: Send + Sync + Debug {
     ) -> crate::Result<Vec<FinishedTurn>>;
 
     /// Every tool call `fleet`'s runs made for `turn`, in the order they
-    /// were made.
+    /// were made. A tool name narrows the read to that tool's records.
     ///
     /// # Errors
     /// As [`Self::finished_before`].
@@ -141,6 +141,7 @@ pub trait Thread: Send + Sync + Debug {
         workspace: &Uuid7,
         fleet: &Uuid7,
         turn: &Uuid7,
+        tool: Option<&str>,
     ) -> crate::Result<Vec<CallRow>>;
 
     /// The finished turns one [`Self::finished_before`] read asks for.
@@ -200,12 +201,14 @@ impl Thread for Conversations {
         workspace: &Uuid7,
         fleet: &Uuid7,
         turn: &Uuid7,
+        tool: Option<&str>,
     ) -> crate::Result<Vec<CallRow>> {
         let mut connection = self.database.acquire().await?;
         sqlx::query_as(SELECT_CALLS_OF)
             .bind(workspace)
             .bind(fleet)
             .bind(turn)
+            .bind(tool)
             .fetch_all(&mut *connection)
             .await
             .map_err(query("read a fleet's earlier tool calls"))
@@ -246,7 +249,9 @@ async fn read(
             turn_id: oldest.turn_id.clone(),
         };
         for row in page {
-            let made = thread.calls_of(workspace, fleet, &row.turn_id).await?;
+            let made = thread
+                .calls_of(workspace, fleet, &row.turn_id, None)
+                .await?;
             stored += row.stored_bytes() + made.iter().map(CallRow::stored_bytes).sum::<usize>();
             newest_first.extend(turn(row, made));
             if stored > MESSAGE_BYTES_MAX {

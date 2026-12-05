@@ -28,7 +28,7 @@ const REVIEWER: &str = "fixture:person";
 const ASKED: &str = "I asked for access to Sentry.";
 
 /// The person's instructions that still apply after the card is answered.
-const REQUEST: &str = "Request access to Sentry. Reply HELD 52 if approved or SKIPPED 52 if denied. Send nothing to Sentry.";
+pub(super) const REQUEST: &str = "Request access to Sentry. Reply HELD 52 if approved or SKIPPED 52 if denied. Send nothing to Sentry.";
 
 /// A fleet with one issued run, and what that run was delivered.
 pub(super) struct Live {
@@ -72,6 +72,7 @@ impl Live {
         let fence = self.payload.get("fencing_token").and_then(Value::as_u64);
         let request = AccessRequest {
             fencing_token: fence.expect("the run's fence"),
+            call_number: None,
             name: Some(Cow::Owned(name.to_owned())),
             host: None,
             evidence: None,
@@ -284,7 +285,7 @@ async fn a_request_access_raises_one_card_and_waits() {
 }
 
 /// The runner sees the person's request and its decision as distinct messages, even without a checkpoint.
-fn assert_credential_continuation(live: &Live, delivered: &Value, decision: &str) {
+pub(super) fn assert_credential_continuation(live: &Live, delivered: &Value, decision: &str) {
     let bytes = serde_json::to_vec(delivered).expect("the delivered assignment encodes");
     let resumed: af_wire::run::RunPayload<'_> =
         serde_json::from_slice(&bytes).expect("runner assignment");
@@ -300,7 +301,7 @@ fn assert_credential_continuation(live: &Live, delivered: &Value, decision: &str
     assert_eq!(
         asking.calls,
         Vec::new(),
-        "credential tool output is not replayed"
+        "no tool call was available to replay"
     );
     let answer = resumed
         .event

@@ -58,7 +58,6 @@ export function FleetReply({
       failed={errored}
     >
       {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
-      <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} attentionOnly />
       <FleetReplyParts running={running} queued={queued} turnId={turnId}
         reasoning={reasoningText(message)} span={span} content={message.content}
         wallMs={readReplyWallMs(message)} contextProgress={context} plainText={message.metadata.custom.previewUpload === true} />
@@ -68,8 +67,8 @@ export function FleetReply({
       {answer.length === 0 && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
       {recovering ? <output aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
       <NativeDurableTaskPrBadge activity={message.metadata.custom.durableTaskActivity} />
-      <FleetReplyActions answer={answer} settled={!running && !errored && !recovering}
-        activity={!running && !recovering ? message.metadata.custom.durableTaskActivity : undefined} />
+      <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} />
+      <FleetReplyActions answer={answer} settled={!running && !errored && !recovering} />
     </FleetMessageRow>
   );
 }

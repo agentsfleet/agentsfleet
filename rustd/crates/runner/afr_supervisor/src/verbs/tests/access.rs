@@ -21,6 +21,7 @@ use crate::test_support::{Answer, FENCING, RUN_ID, plane};
 fn sentry() -> AccessRequest<'static> {
     AccessRequest {
         fencing_token: 0,
+        call_number: None,
         name: Some(Cow::Borrowed("sentry")),
         host: None,
         evidence: None,

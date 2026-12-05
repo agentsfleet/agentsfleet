@@ -2,6 +2,94 @@ import { test } from "./fixtures/chat-probe";
 import { expect } from "@playwright/test";
 import { FLEET_DETAIL } from "@/tests/helpers/fleet-fixtures";
 
+test("reply text, tool icons and the Summary sit on consistent left edges", async ({page, chatProbe, isMobile}, info) => {
+  await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1440, height: 850});
+  let reads = 0;
+  await page.route("**/items/f1%3A1", route => {
+    reads++;
+    return route.fulfill({json: {arguments: {}, output: "one\ntwo\nthree\nfour\nfive", truncated: false}});
+  });
+  await page.goto(`${chatProbe}?alignment=1&geometry=1`);
+  const log = page.getByRole("log", {name: "Chat"});
+  const reply = log.getByText("The restored files matched.", {exact: true});
+  const wrap = log.getByText(/Keep the digest file/);
+  await expect(wrap.locator("br")).toHaveCount(1);
+  await expect(log.getByRole("listitem").filter({hasText: "Save the result."}).locator("br")).toHaveCount(1);
+  await expect(log.getByRole("listitem").filter({hasText: "Save its output."}).locator("br")).toHaveCount(1);
+  const group = log.getByRole("button", {name: /^Tool activity: Work failed/});
+  const composer = page.getByRole("form", {name: "Chat composer"});
+  await expect(group).toBeVisible();
+  await group.click();
+  const toolList = log.getByRole("list", {name: "Tool activity"});
+  await expect(toolList.getByRole("listitem")).toHaveCount(2);
+  const call = toolList.getByRole("listitem").first();
+  await call.getByRole("button", {name: /Ran command/}).click();
+  expect(reads).toBe(0);
+  const panel = call.locator('[data-slot="terminal-block"]');
+  await expect(panel.getByText("exit 0")).toBeVisible();
+  await call.getByRole("button", {name: "Show all"}).click();
+  await expect(panel.getByText("five")).toBeVisible();
+  expect(reads).toBe(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await call.getByRole("button", {name: "Show less"}).click();
+  await expect(panel.getByText("five")).toHaveCount(0);
+
+  const summary = page.getByRole("complementary", {name: "Summary"});
+  const tasks = summary.getByRole("region", {name: "Background Tasks"});
+  const taskButton = tasks.getByRole("button", {name: /Validate the Linkwarden repair/});
+  const backgroundTask = taskButton.locator(".overflow-label");
+  const sourceSection = summary.getByRole("region", {name: "Sources"});
+  const access = summary.getByRole("region", {name: "Can access"});
+  const repository = sourceSection.getByText("agentsfleet/docs", {exact: true});
+  const scopeText = "agentsfleet/linkwarden · Read and write";
+  const scope = access.getByText(scopeText, {exact: true});
+  const grantRow = access.getByRole("listitem").filter({hasText: scopeText});
+  await expect(scope).toBeVisible();
+  await expect(sourceSection.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
+    const [prose, icon, form, railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon] = await Promise.all([
+      reply.boundingBox(), group.locator("svg").first().boundingBox(), composer.boundingBox(),
+      summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(), sourceSection.boundingBox(),
+      scope.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(), taskButton.locator("svg").first().boundingBox(),
+      sourceSection.locator("summary svg").first().boundingBox(), grantRow.locator("svg").first().boundingBox(),
+    ]);
+    if (!prose || !icon || !form || !railHeading || !sources || !grant || !source || !task || !taskIcon || !sourceIcon || !grantIcon) {
+      throw new Error("Missing fleet layout bounds.");
+    }
+    expect(Math.abs(prose.x - icon.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
+    expect(icon.width).toBe(16);
+    expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(taskIcon.x - sourceIcon.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(grantIcon.x - sourceIcon.x)).toBeLessThanOrEqual(1);
+    await info.attach(`geometry-${theme}`, {contentType: "application/json", body: JSON.stringify({
+      viewport: page.viewportSize(), chat: {prose, icon, form}, summary: {railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon},
+    })});
+    await page.screenshot({path: info.outputPath(`fleet-geometry-${theme}.png`), scale: "css", animations: "disabled"});
+  }
+});
+
+test("long GitHub grants show every repository and the access mode without expanding", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
+  const access = page.getByRole("region", {name: "Can access"});
+  const scope = access.getByText(/agentsfleet\/linkwarden, .* · Read and write/, {exact: true});
+  await expect(scope).toBeVisible();
+  const modeFits = await scope.evaluate(element => {
+    const tail = element.lastChild;
+    if (!tail || !tail.textContent) return false;
+    const mode = document.createRange();
+    mode.setStart(tail, tail.textContent.lastIndexOf("Read and write"));
+    mode.setEnd(tail, tail.textContent.length);
+    return mode.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
+  });
+  expect(modeFits).toBe(true);
+  await expect(access.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"})).toBeVisible();
+});
+
 test("fleet Summary is inline and the composer keeps the approved horizontal alignment", async ({page, chatProbe}, info) => {
   await page.goto(`${chatProbe}?alignment=1`);
   const thread = page.getByRole("region", {name: "Fleet chat", exact: true});

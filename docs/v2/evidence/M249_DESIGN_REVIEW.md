@@ -1,6 +1,6 @@
 # M249 rendered design review
 
-Reviewed November 15, 2026, against the owner's [ux.html](../../ux.html) and [design-system rules](../../DESIGN_SYSTEM.md).
+Reviewed November 15, 2026, against the owner's [ux.html](../../human_app.html) and [design-system rules](../../DESIGN_SYSTEM.md).
 This review covers the dashboard pages retained from PR #844 and the visual changes in PR #845.
 The second independent reviewer was GPT-6 Astra, as the owner requested.
 

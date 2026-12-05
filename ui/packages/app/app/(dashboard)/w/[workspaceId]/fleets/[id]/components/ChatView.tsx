@@ -1,6 +1,5 @@
 "use client";
 
-import type { FleetSources } from "@/lib/fleet-sources";
 import type { Schedule } from "@/lib/api/schedule-types";
 import type { TurnDetail } from "@/lib/api/turns";
 import type { ReactNode } from "react";
@@ -13,7 +12,6 @@ import FleetStatusLine from "./FleetStatusLine";
 
 type Props = {
   schedules?: readonly Schedule[];
-  sources?: FleetSources;
   modelLabel?: string;
   /** The fleet's lists and switches, shown beside the chat until it is archived. */
   lists?: ReactNode;
@@ -41,7 +39,7 @@ export function ChatView({
   initialSummary,
   approvalsHref,
   viewer,
-  senderNames, modelLabel, lists, sources, schedules,
+  senderNames, modelLabel, lists, schedules,
 }: Props) {
   const summary = useFleetRunSummary(workspaceId, fleetId, initial, initialSummary);
   const name = useFleetSettings()?.value.name ?? senderLabel;
@@ -52,7 +50,7 @@ export function ChatView({
       {/* The page's h1 is the fleet's name; this level-2 heading names the
           chat, so a reply's tool activity (an h3) does not skip a level. */}
       <h2 className="sr-only">Conversation</h2>
-      <FleetThreadDynamic sources={sources} schedules={schedules} approvals={{count: summary.pendingApprovals, href: approvalsHref}} modelLabel={modelLabel}
+      <FleetThreadDynamic schedules={schedules} approvals={{count: summary.pendingApprovals, href: approvalsHref}} modelLabel={modelLabel}
         lists={archived ? undefined : lists}
         archived={archived}
         workspaceId={workspaceId}

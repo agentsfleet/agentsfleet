@@ -70,6 +70,9 @@ or aim with the paddle edges.
 Kitty displays a pixel-art court. Other terminals, terminal multiplexers,
 and sessions with `NO_COLOR` use the text court.
 
+Orbit opens on a cleared screen and centers a larger court when space allows.
+Press Q to return to your previous terminal view.
+
 In Kitty, a brief flash marks each paddle or ceiling contact. A missed ball
 turns coral and trails a spark as it drops.
 
@@ -81,7 +84,8 @@ Press R to restart with your session best or Q to quit.
 Press S to toggle the sound effects. Sound starts off. Orbit uses your
 terminal's bell when a system audio player is unavailable.
 
-The request loader shows a bouncing ball. Set `AGENTSFLEET_REDUCED_MOTION=1` for a static status.
+Slow requests show a small spinner beside the waiting message. Set
+`AGENTSFLEET_REDUCED_MOTION=1` for a static status.
 
 `agentsfleet pet --json` returns `{"name":"Orbit"}`. The game runs locally without signing in.
 

@@ -290,7 +290,7 @@ describe("SteerComposer", () => {
     expect(onDismiss).toHaveBeenCalledExactlyOnceWith("op-a");
   });
 
-  it("shows Stop beside Send only while a turn runs, and sends it once per press", () => {
+  it("replaces an empty Send with Stop while a turn runs and allows a drafted follow-up", () => {
     const stop = vi.fn();
     const viewed = render(view([], { turnStop: { visible: false, stopping: false, stop } }));
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
@@ -298,10 +298,17 @@ describe("SteerComposer", () => {
     const button = screen.getByRole("button", { name: "Stop" });
     // Not the composer's submit: a press must never send the draft.
     expect(button.getAttribute("type")).toBe("button");
-    expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: SEND })).toBeNull();
     fireEvent.click(button);
     expect(stop).toHaveBeenCalledOnce();
+    composer.setText("Try the smaller change");
     viewed.rerender(view([], { turnStop: { visible: true, stopping: true, stop } }));
     expect((screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement).disabled).toBe(true);
+    const send = screen.getByRole("button", { name: SEND });
+    send.focus();
+    viewed.rerender(view([], { turnStop: { visible: false, stopping: false, stop } }));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(screen.getByRole("button", { name: SEND })).toBe(send);
+    expect(document.activeElement).toBe(send);
   });
 });

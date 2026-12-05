@@ -1,7 +1,7 @@
 // Public entry for agentsfleet rendering. Commands import from here;
 // the modules below this directory are implementation detail.
 
-import { palette } from "./palette.ts";
+import { palette, type StyleOpts } from "./palette.ts";
 import { glyph, withGlyph } from "./glyph.ts";
 import {
   EMPTY_CELL,
@@ -22,20 +22,20 @@ import {
 } from "./format.ts";
 
 export interface UiTheme {
-  readonly ok: (s: string) => string;
-  readonly warn: (s: string) => string;
-  readonly err: (s: string) => string;
-  readonly dim: (s: string) => string;
+  readonly ok: (s: string, style?: StyleOpts) => string;
+  readonly warn: (s: string, style?: StyleOpts) => string;
+  readonly err: (s: string, style?: StyleOpts) => string;
+  readonly dim: (s: string, style?: StyleOpts) => string;
 }
 
 // `ui` proxy — call-time capability resolution. Each member resolves
 // process.stdout.isTTY / NO_COLOR on call so tests can override these
 // per test without re-importing the module.
 export const ui: UiTheme = {
-  ok:    (s) => withGlyph(glyph.ok, s),
-  warn:  (s) => `${glyph.warn().render()} ${palette.warn(s)}`,
-  err:   (s) => `${glyph.error().render()} ${palette.error(s)}`,
-  dim:   (s) => palette.subtle(s),
+  ok:    (s, style) => withGlyph(glyph.ok, s, style),
+  warn:  (s, style) => `${glyph.warn(style).render()} ${palette.warn(s, style)}`,
+  err:   (s, style) => `${glyph.error(style).render()} ${palette.error(s, style)}`,
+  dim:   (s, style) => palette.subtle(s, style),
 };
 
 export interface WriteStream {
