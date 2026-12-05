@@ -89,7 +89,9 @@ it("keeps repeated failures separate and reveals only the command the reader ope
   expect(command(first!).textContent).toContain("Failed: making request");
   await userEvent.setup().click(command(second!));
   expect(second!.textContent).toContain("second refusal");
-  expect(second!.querySelector('[data-command-outcome]')?.textContent).toBe("Failed(exit 9)");
+  const footer = second!.querySelector<HTMLElement>("[data-command-outcome]")!;
+  expect(within(footer).getByText("Failed", {exact: true})).toBeTruthy();
+  expect(within(footer).getByText("(exit 9)", {exact: true})).toBeTruthy();
   expect(first!.textContent).not.toContain("first refusal");
   expect(command(first!).getAttribute("aria-expanded")).toBe("false");
 });
