@@ -8,6 +8,7 @@ How this was made:
 
 - Four area reviews were written: `T_thread.md`, `K_checkpoints.md`, `I_identity.md` and `F_fleet.md`.
 - Each was then attacked by a Fable 5.2 adversary, giving `T_verdicts.md`, `K_verdicts.md`, `I_verdicts.md` and `F_verdicts.md`.
+- All eight live in `review-evidence.json` beside this sheet; `README.md` shows how to print one.
 - Every number below is the adversary's corrected number. It is a static count read from source: nothing was run, built or queried.
 - A full statement-by-statement table for any proposal is in its area file, at the line named in the "full table" column.
 
@@ -269,7 +270,10 @@ cost    drop the invented LIMIT 100    +1 probe per candidate on the  task half 
 RT      0                              0                              −1 per Begin, 0 after K2
 ```
 
-- **Corrections:** `thread.turns` has 36 columns, not 34. Eleven statement files read the head, not seven. KS1's "−5 RT" is mostly KS3's saving. KS1's head key names a column that only exists after KS2.
+- **Corrections:**
+  - `thread.turns` has 36 columns, not 34, and eleven statement files read the head, not seven.
+  - KS1's "−5 RT" is mostly KS3's saving.
+  - KS1's head key names a column that only exists after KS2.
 - **Path:** off today. The saving lands only when you turn resume on.
 
 ☠️ my call: **form A**, and only when resume is about to be switched on. Form C only as part of a signed KS2 (S5). Never B and C together.
@@ -311,7 +315,11 @@ turn file command         16      5
 task command open         7       2         (K7 first makes it 6, so KS3's own share is −4)
 ```
 
-- **Corrections:** an answer run locks two different turn rows, so the guard walks first and locks both in a fixed order. The host verdict `can_continue()` is Rust in `afd_runner`, so the guard returns the runner columns it reads. T12 lands on 27 because it leaves `head.sql` alone; sign KS3, not both. Build after §4, which edits the same statements.
+- **Corrections:**
+  - An answer run locks two different turn rows, so the guard walks first and locks both in a fixed order.
+  - The host verdict `can_continue()` is Rust in `afd_runner`, so the guard returns the runner columns it reads.
+  - T12 lands on 27 because it leaves `head.sql` alone; sign KS3, not both.
+  - Build after §4, which edits the same statements.
 - **Path:** the turn half is off today. Whether the task half runs in production is unverified; the callers of `rec/capture.rs` and `durable_tasks_enabled` settle it.
 
 ☠️ my call: yes, after §4. It is the base every other checkpoint trim lands on.
@@ -335,13 +343,15 @@ after   owner_id on every checkpoint row · one statement per verb · about 60 s
   - One function replaces the answer walk copied into 8 files. It survives M265, since turns stay on the fleet's thread.
   - The unexplained drift gets fixed: pin_release checks run and fence; deadlines use the database clock.
 
-☠️ my call: build the cheaper form, and hold full KS2. If you want KS2 later, you first need to name one retention number or two, one pin lifetime or two, and one wire shape or two.
+☠️ my call: build the cheaper form, and hold full KS2. KS2 later first needs three answers from you. Name one retention number or two, one pin lifetime or two, and one wire shape or two.
 
 Sign: ☐ cheaper form ☐ full KS2 ☐ neither
 
 ### S6. Retry keys: keep the house rule (KS4, FS1's receipts, SQL-RETRYKEY)
 
-KS4 puts the retry key on the checkpoint row. FS1 moves retry keys off entity rows into a receipts table. SQL-RETRYKEY names KS4's shape as its "Bad" example. The two proposals pull in opposite directions.
+KS4 puts the retry key on the checkpoint row. FS1 moves retry keys off entity rows into a receipts table. The two proposals pull in opposite directions.
+
+SQL-RETRYKEY names KS4's shape as its "Bad" example.
 
 ```
 BEFORE  turn Begin: operation_replay (1 RT) … operation_insert (1 RT)
@@ -414,7 +424,8 @@ part (c)  inputs merge into items                      0 RT; −1 row and −5 i
 - **(a):** yes, after §6 recounts F5.
 - **(b):** no. The cycle costs one deferred FK, and removing it costs a probe on every task read.
 - **(c):** no. Your ruling stands, and the merge saves 0 RT.
-- **Plus F15** (the input is keyed by its item: −2 index writes and −1 column per steer) and making `durable_task_items.durable_task_id` `NOT NULL`, since every writer sets it.
+- **Plus F15:** the input is keyed by its item, saving 2 index writes and 1 column per steer.
+- **Plus `NOT NULL`** on `durable_task_items.durable_task_id`, since every writer sets it.
 
 Sign: (a) ☐ (b) ☐ (c) ☐ F15 ☐ NOT NULL ☐
 
@@ -532,7 +543,7 @@ AFTER   who may open T?    memberships(T, user)                          — the
 - There are six claim readers, not five.
 - 15 person seeds break.
 - Erasure flips to deleting the user.
-- The **lighter variant** (keep the column, rename it `home_tenant_id`, make it unique) avoids the slot reorder and the erasure flip, and gives the same single rule.
+- The **lighter variant** keeps the column, renames it `home_tenant_id` and makes it unique. It avoids the slot reorder and the erasure flip, and gives the same single rule.
 
 **Corrections to I12:**
 
@@ -658,7 +669,7 @@ How the bloat grew:
 
 Conditions the AFTER column depends on:
 
-- **T3:** the fence refusal moves into SQL, and the served-turns join must take a locking read, or a fold committed during the lock wait is dropped.
+- **T3:** the fence refusal moves into SQL. The served-turns join must take a locking read, or a fold committed during the lock wait is dropped.
 - **T4:** the "input waits" frame fires for every admit the fold accepts: steers, Slack mentions and M265 report turns. It is a wire change. The after-answer ask stays as the backstop, because the message bus (NATS) holds nothing.
 - **T5:** needs one field on `Reported`, the source of the kept row. The task path stays transactional.
 - **T7, declined:** it would make a failed best-effort read fail the send, and serialise every sender behind the fleet lock for −1 RT.
