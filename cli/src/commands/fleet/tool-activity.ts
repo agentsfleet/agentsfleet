@@ -13,10 +13,14 @@ const STATUSES = new Set(["succeeded", "failed", "interrupted"]);
 export class ToolActivityPrinter {
   readonly #print: (line: string) => void;
   readonly #seen = new Map<string, string>();
+  readonly #completed = new Set<string>();
 
   constructor(print: (line: string) => void) { this.#print = print; }
 
-  reset(): void { this.#seen.clear(); }
+  reset(): void {
+    this.#seen.clear();
+    this.#completed.clear();
+  }
 
   frame(kind: string, payload: Record<string, unknown>): boolean {
     if (!TOOL_CALL_KINDS.has(kind)) return false;
@@ -29,7 +33,7 @@ export class ToolActivityPrinter {
     const args = payload["args_redacted"];
     const edited = fileActivity(name, payload["changes"], status);
     if (edited !== undefined) lines.push(edited);
-    else if (isRecord(args)) lines.push(JSON.stringify(args, null, 2));
+    else if (isRecord(args) && Object.keys(args).length > 0) lines.push(JSON.stringify(args, null, 2));
     const head = payload["output_head"];
     const tail = payload["output_tail"];
     if (isString(head) && head) lines.push(head);
@@ -38,6 +42,7 @@ export class ToolActivityPrinter {
     const text = activityText(lines.join("\n"));
     const call = payload["call_id"];
     if (isString(call)) {
+      if (kind === KIND_TOOL_CALL_COMPLETED) this.#completed.add(call);
       const key = `${kind}:${call}`;
       if (this.#seen.get(key) === text) return true;
       this.#seen.set(key, text);
@@ -54,7 +59,11 @@ export class ToolActivityPrinter {
     if (!isRecord(value) || !Array.isArray(value["calls"])) return;
     // The saved trace lists every call the run made; no count caps it.
     for (const call of value["calls"]) {
-      if (isRecord(call)) this.frame(KIND_TOOL_CALL_COMPLETED, {...call, args_redacted: call["arguments"], ms: call["duration_ms"]});
+      if (!isRecord(call)) continue;
+      const id = call["call_id"];
+      // Live completion frames carry the same outcome without the saved arguments.
+      if (isString(id) && this.#completed.has(id)) continue;
+      this.frame(KIND_TOOL_CALL_COMPLETED, {...call, args_redacted: call["arguments"], ms: call["duration_ms"]});
     }
   }
 }

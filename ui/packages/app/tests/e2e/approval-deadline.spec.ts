@@ -28,7 +28,12 @@ test("a deadline-passed gate remains actionable and recovers its recorded decisi
     return route.fulfill({json: {...gate, status: "denied", resolved_at: new Date().toISOString(), resolved_by: "reviewer", resolved_by_name: "Release reviewer"}});
   });
   await page.goto(`${chatProbe}?visual=1&state=completed&approvalRoute=1`);
-  const card = page.locator(`[data-approval-gate="${gate.gate_id}"]`);
+  const gateSelector = `[data-approval-gate="${gate.gate_id}"]`;
+  const inline = page.getByRole("log", {name: "Chat"}).locator(gateSelector);
+  await expect(inline.getByText(gate.proposed_action, {exact: true})).toBeVisible();
+  await expect(inline.getByRole("button", {name: "Approve", exact: true})).toBeEnabled();
+
+  const card = page.getByRole("region", {name: "Current work"}).locator(gateSelector);
   await expect(card.getByText(gate.proposed_action, {exact: true})).toBeVisible();
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
   await expect(card.locator("summary")).toContainText("Deadline passed");

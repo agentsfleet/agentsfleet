@@ -2,7 +2,7 @@ import type { MessageState } from "@assistant-ui/react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { describe, expect, it } from "vitest";
 import { CELL_STATE } from "../copy/tool-call-copy";
-import { toolActivity, toolGroupActivity } from "./tool-call-activity";
+import { recordedToolState, toolActivity, toolGroupActivity } from "./tool-call-activity";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
 
 const GITHUB = "https://api.github.com/repos/agentsfleet/linkwarden";
@@ -30,9 +30,14 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.MEMORY_STORE, {key: "finding"}, "Saving memory", "Saved memory", "finding"],
     [TOOL_NAME.MEMORY_FORGET, {key: "finding"}, "Forgetting memory", "Forgot memory", "finding"],
     [TOOL_NAME.MEMORY_RECALL, {query: "finding"}, "Recalling memory", "Recalled memory", "finding"],
-    [TOOL_NAME.MEMORY_LIST, {}, "Listing", "Listed", "memories"],
-    [TOOL_NAME.CRON_LIST, {}, "Listing", "Listed", "schedules"],
-    [TOOL_NAME.CRON_RUNS, {}, "Listing", "Listed", "schedule runs"],
+    [TOOL_NAME.MEMORY_LIST, {}, "Listing memories", "Listed memories", ""],
+    [TOOL_NAME.CRON_LIST, {}, "Listing schedules", "Listed schedules", ""],
+    [TOOL_NAME.CRON_RUNS, {}, "Listing schedule runs", "Listed schedule runs", ""],
+    [TOOL_NAME.CRON_UPDATE, {paused: true}, "Pausing schedule", "Paused schedule", ""],
+    [TOOL_NAME.CRON_UPDATE, {paused: false}, "Resuming schedule", "Resumed schedule", ""],
+    [TOOL_NAME.CRON_UPDATE, {}, "Updating schedule", "Updated schedule", ""],
+    [TOOL_NAME.WRITE_STDIN, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", ""],
+    [TOOL_NAME.WRITE_STDIN, {session_id: 27}, "Reading session output", "Read session output", ""],
     [TOOL_NAME.GIT, {args: ["rev-parse", "--show-toplevel"]}, "Scoping workspace", "Scoped workspace", ""],
     [TOOL_NAME.GIT, {args: ["status", "--short"]}, "Checking changes", "Checked changes", ""],
     [TOOL_NAME.GIT, {args: ["diff"]}, "Checking changes", "Checked changes", ""],
@@ -141,4 +146,8 @@ function part(toolName: string, state?: Exclude<(typeof CELL_STATE)[keyof typeof
 it("retains an unknown command outcome in the collapsed work group", () => {
   const call = {...part("exec_command"), result: {status: "succeeded", outputHead: "Process running with session ID 231"}};
   expect(toolGroupActivity([call], [0], false).state).toBe(CELL_STATE.SETTLED);
+});
+
+it("honors a nonzero process exit even when the tool returned its output successfully", () => {
+  expect(recordedToolState(TOOL_NAME.SHELL, {status: SUCCESS, exitCode: 9}, false)).toBe(CELL_STATE.FAILED);
 });

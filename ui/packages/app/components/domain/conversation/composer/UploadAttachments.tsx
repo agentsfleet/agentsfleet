@@ -1,5 +1,6 @@
 "use client";
 
+import { OverflowLabel } from "@/components/shared/OverflowLabel";
 import { useState } from "react";
 import { AttachmentPrimitive, ComposerPrimitive, MessagePrimitive, useAuiEvent, useAuiState } from "@assistant-ui/react";
 import { Button, cn } from "@agentsfleet/design-system";
@@ -38,7 +39,8 @@ function UploadAttachment({removable, preparing, message}: {removable?: boolean;
   const image = type === "image";
   const description = image ? "Image attachment" : "Preview upload. The file is not stored or analyzed.";
   return <AttachmentPrimitive.Root title={description} className={cn("min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-md rounded-control border border-border py-sm text-eyebrow leading-normal", message ? "inline-flex max-w-full flex-wrap bg-card px-lg" : "grid bg-muted px-lg")}>
-    <span className="flex min-w-0 items-center gap-md"><FileTextIcon className="size-4 shrink-0" aria-hidden="true" /><span className="min-w-0 truncate" title={name}><AttachmentPrimitive.Name /></span></span>
+    <span className="flex min-w-0 items-center gap-md"><FileTextIcon className="size-4 shrink-0" aria-hidden="true" />{message ? <span className="min-w-0 wrap-anywhere" title={name}><AttachmentPrimitive.Name /></span>
+      : <OverflowLabel className="min-w-0 flex-1" title={name}><AttachmentPrimitive.Name /></OverflowLabel>}</span>
     {removable || !message || status.type !== "complete" ? <span className="flex shrink-0 items-center gap-md"><span className="whitespace-nowrap text-eyebrow text-muted-foreground">{status.type === "running" || (preparing && status.type !== "complete") ? "Uploading…" : image ? "Image" : "Preview"}</span>
       {removable ? <AttachmentPrimitive.Remove asChild><Button variant="ghost" size="icon-sm" aria-label="Remove attachment"><XIcon aria-hidden="true" /></Button></AttachmentPrimitive.Remove> : null}
     </span> : <span className="sr-only">{description}</span>}

@@ -229,8 +229,7 @@ test("incoming messages and failed requests have readable details", async ({page
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(`${chatProbe}?messages=1`);
   await expect(page.getByText("Message received", {exact: true})).toBeVisible();
-  const disclosure = page.getByRole("button", {name: "View message"});
-  await disclosure.focus(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", {name: "View message"})).toHaveCount(0);
   await expect(page.getByText("Diagnose the failed title regression using the current source.")).toBeVisible();
   await expect(page.locator("pre")).toHaveCount(0);
   const failure = page.getByRole("alert").filter({hasText: "The response was interrupted."});

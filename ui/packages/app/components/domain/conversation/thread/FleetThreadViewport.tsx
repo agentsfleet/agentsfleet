@@ -12,6 +12,7 @@ import { SettledReplyStatus } from "../../activity/replies/FleetReplyAnnouncemen
 import { ChatThread } from "../../shared/chat/ChatThread";
 import { WakeupStrip } from "../../schedules/WakeupStrip";
 import { ChangesStrip } from "../summary/ChangesStrip";
+import { FleetConversationApproval } from "./FleetConversationApproval";
 
 const PANEL_TITLE = "Chat";
 const EMPTY_HINT = "Message this fleet or wait for its next trigger. Activity and outcomes appear here.";
@@ -82,6 +83,7 @@ function ChatHistory({ turnsCount, connectionStatus }: Pick<FleetThreadViewportP
         <p className="px-sm py-lg text-sm text-muted-foreground">{EMPTY_HINT}</p>
       ) : null}
       <ThreadPrimitive.Messages>{renderFleetMessage}</ThreadPrimitive.Messages>
+      <FleetConversationApproval />
     </div>
   );
 }

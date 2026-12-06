@@ -29,7 +29,7 @@ describe("registered fleet chat elements", () => {
     mockStream([
       ev({id: "operator", role: "user", actor: "steer:private-person", text: "Review the release", reply: "Checks are ready."}),
       ev({id: "slack", role: "system", actor: "slack:member", text: "Message received",
-        custom: {requestJson: JSON.stringify({message: "Review 東京 🦉", channel_id: "private-channel"})}}),
+        custom: {requestJson: JSON.stringify({message: "Review 東京 🦉\n\n![Review image](https://example.test/picture.png) ![](https://example.test/empty.png)", channel_id: "private-channel"})}}),
       ev({id: "wakeup", role: "system", actor: "cron", text: "Scheduled wake-up"}),
       ev({id: "approval", role: "system", actor: ACTOR.GATE_BLOCKED, text: APPROVAL.headline, status: "gate_blocked",
         outcome: OUTCOME.WAITING_APPROVAL,
@@ -47,9 +47,12 @@ describe("registered fleet chat elements", () => {
       .toBe(`/w/${WS}/fleets/${ZID}#fleet-approvals`);
     expect(container.textContent).not.toContain("private-person");
     expect(container.textContent).not.toContain("forged-approval");
-    await act(async () => { fireEvent.click(screen.getByRole("button", {name: "View message"})); });
+    expect(screen.queryByRole("button", {name: "View message"})).toBeNull();
     expect(screen.getByText("Review 東京 🦉")).toBeTruthy();
     expect(container.textContent).not.toContain("private-channel");
+    expect(container.querySelector("img, link[rel=preload][as=image]")).toBeNull();
+    expect(screen.getByText("Review image", {exact: true})).toBeTruthy();
+    expect(screen.getByText("Image", {exact: true})).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", {name: /×2/, expanded: false})); });
     expect(screen.getAllByText("Release check received")).toHaveLength(3);
   });

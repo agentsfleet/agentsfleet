@@ -14,20 +14,20 @@ const plainText = (line: string) =>
 
 export function TerminalBlock({
   command,
-  commandLinesHidden = 0,
   lines,
   done,
   exitCode,
   outcome,
+  sessionId,
   truncated,
   fullOutput,
 }: {
   command: string;
-  commandLinesHidden?: number;
   lines: readonly string[];
   done: boolean;
   exitCode?: number | undefined;
   outcome?: "succeeded" | "failed" | "interrupted" | "unconfirmed" | undefined;
+  sessionId?: string | undefined;
   truncated?: boolean | undefined;
   fullOutput?: ReactNode;
 }) {
@@ -36,17 +36,16 @@ export function TerminalBlock({
   const state = !done ? "running" : failed ? "failed" : outcome === "interrupted" ? "interrupted" : confirmed ? "done" : "unconfirmed";
 
   return (
-    <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span className={cn(
+    <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span data-command-outcome="" className={cn(
         failed && "text-destructive", state === "interrupted" && "text-warning")}>
-        {exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
+        {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
       </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command</span>
         {done ? !fullOutput && lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null
           : <><Spinner aria-hidden="true" /><span>Running</span></>}
     </>}>
       <div className="flex min-h-0 flex-col gap-xs bg-surface-deep px-lg py-md text-muted-foreground">
-        {command ? <code className="whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}
-        {commandLinesHidden > 0 ? <span className="text-muted-foreground">{commandLinesHidden} more command {commandLinesHidden === 1 ? "line" : "lines"}</span> : null}
+        {command ? <code className="max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}
         {fullOutput ? null : <div className="flex flex-col gap-1">
           {lines.map((line, index) => (
             <div

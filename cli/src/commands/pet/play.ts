@@ -1,10 +1,14 @@
 import type { Key } from "node:readline";
 import type { WritableStreamLike } from "../../output/capability.ts";
-import type { createKittyOrbitRenderer } from "../../output/orbit-kitty.ts";
+import type { createKittyOrbitRenderer } from "./orbit-kitty.ts";
+import type { OrbitLaunchFrame } from "./orbit-launch.ts";
+import type { Orbit, OrbitLayout } from "./orbit.ts";
 import { emitKeypressEvents } from "node:readline";
 import { PassThrough } from "node:stream";
+import { REDUCED_MOTION_ENV } from "../../constants/env.ts";
 import { SIGINT, SIGTERM } from "../../constants/signals.ts";
-import { moveOrbit, orbitFrame, orbitLayout, orbitTickMs, serveOrbit, startOrbit, stepOrbit } from "../../output/orbit.ts";
+import { ORBIT_LAUNCH_FRAME_MS, ORBIT_LAUNCH_MS, ORBIT_OPENING_SPEED, orbitLaunchFrame } from "./orbit-launch.ts";
+import { moveOrbit, orbitFrame, orbitLayout, orbitTickMs, serveOrbit, startOrbit, stepOrbit } from "./orbit.ts";
 import { terminal, type StyleOpts } from "../../output/palette.ts";
 import { orbitAudio, type OrbitSound } from "./audio.ts";
 import { orbitGraphicsProbe } from "./graphics.ts";
@@ -32,27 +36,24 @@ export function isOrbitInput(input: NodeJS.ReadableStream | undefined): input is
 export async function playOrbit(input: RawInput, screen: WritableStreamLike, owner: AbortSignal, style?: StyleOpts): Promise<Outcome> {
   const {columns, rows} = screen;
   const layout = orbitLayout(columns, rows);
-  if (!layout) return "small";
+  if (!layout || columns === undefined || rows === undefined) return "small";
   if (owner.aborted) return "interrupted";
   const finished = Promise.withResolvers<Outcome>();
-  const resized = () => columns !== screen.columns || rows !== screen.rows;
-  let screenOpened = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let graphics: ReturnType<typeof createKittyOrbitRenderer> | undefined;
+  const display = orbitDisplay(screen, layout, rows, columns, style);
   const draw = (frame: () => string) => {
     try {
-      if (resized()) finished.resolve("resized");
-      else if (screenOpened) screen.write(frame());
+      if (display.resized()) finished.resolve("resized");
+      else display.redraw(frame);
     } catch (cause) {
       finished.reject(cause);
     }
   };
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const audio = orbitAudio(screen);
-  const game = orbitControls(draw, finished.resolve, audio, (state, sound) =>
-    graphics?.render(state, layout, style, sound)
-      ?? terminal.drawRows(orbitFrame(state, style, sound, layout.scale), layout.top, layout.left));
+  const motion = !(style?.env ?? process.env)[REDUCED_MOTION_ENV];
+  const game = orbitControls(draw, finished.resolve, audio, motion, display.render);
   const tick = () => {
-    if (resized()) {
+    if (display.resized()) {
       finished.resolve("resized");
       return;
     }
@@ -68,16 +69,12 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   try {
     const selected = await Promise.race([
       controls.graphics.then(async supported => supported
-        ? (await import("../../output/orbit-kitty.ts")).createKittyOrbitRenderer() : undefined),
+        ? (await import("./orbit-kitty.ts")).createKittyOrbitRenderer() : undefined),
       finished.promise,
     ]);
     if (typeof selected === "string") return selected;
-    if (resized()) return "resized";
-    graphics = selected;
-    // Resolve the palette's basic-color notice before switching screens.
-    const opening = game.frame();
-    screenOpened = true;
-    screen.write(terminal.openScreen + opening);
+    if (display.resized()) return "resized";
+    display.open(selected, game.open);
     timer = setTimeout(tick, game.delay());
     return await finished.promise;
   } finally {
@@ -86,30 +83,55 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
       controls.release();
     } finally {
       try {audio.stop();}
-      finally {
-        if (screenOpened) screen.write((graphics?.clear() ?? "") + terminal.closeScreen);
-      }
+      finally {display.close();}
     }
   }
 }
 
+function orbitDisplay(screen: WritableStreamLike, layout: OrbitLayout, rows: number, columns: number, style: StyleOpts | undefined) {
+  // Graphics fit available cells without the text court's integer scaling.
+  const graphicsLayout = {...layout, columns: columns - 1, rows, top: 1, left: 1};
+  let graphics: ReturnType<typeof createKittyOrbitRenderer> | undefined;
+  let opened = false;
+  return {
+    resized: () => columns !== screen.columns || rows !== screen.rows,
+    render: (state: Orbit, sound: boolean, launch: OrbitLaunchFrame | undefined) =>
+      graphics?.render(state, graphicsLayout, style, sound, launch)
+        ?? terminal.drawRows(orbitFrame(state, style, sound, layout.scale, launch), layout.top, layout.left),
+    open(selected: typeof graphics, frame: () => string) {
+      graphics = selected;
+      // Resolve the palette's basic-color notice before switching screens.
+      const first = frame();
+      opened = true;
+      screen.write(terminal.openScreen + first);
+    },
+    redraw(frame: () => string) {if (opened) screen.write(frame());},
+    close() {if (opened) screen.write((graphics?.clear() ?? "") + terminal.closeScreen);},
+  };
+}
+
 function orbitControls(
   render: (frame: () => string) => void, finish: (outcome: Outcome) => void,
-  audio: ReturnType<typeof orbitAudio>, repaint: (state: ReturnType<typeof startOrbit>, sound: boolean) => string,
+  audio: ReturnType<typeof orbitAudio>, motion: boolean,
+  repaint: (state: ReturnType<typeof startOrbit>, sound: boolean, launch: OrbitLaunchFrame | undefined) => string,
 ) {
   let state = startOrbit();
   let sound = false;
-  const frame = () => repaint(state, sound);
+  let launchStarted: number | undefined;
+  const startLaunch = () => {if (motion && state.phase === "ready") launchStarted = performance.now();};
+  const frame = () => repaint(state, sound, launchStarted === undefined ? undefined
+    : orbitLaunchFrame(performance.now() - launchStarted, ORBIT_OPENING_SPEED));
   return {
-    frame,
-    delay: () => orbitTickMs(state),
+    open() {startLaunch(); return frame();},
+    delay: () => launchStarted === undefined ? orbitTickMs(state) : ORBIT_LAUNCH_FRAME_MS,
     tick() {
-      const next = stepOrbit(state);
-      if (next === state) return;
-      if (sound) {
-        const effect = orbitEffect(state, next);
-        if (effect) audio.play(effect);
+      if (launchStarted !== undefined) {
+        if (performance.now() - launchStarted >= ORBIT_LAUNCH_MS[ORBIT_OPENING_SPEED]) launchStarted = undefined;
+        render(frame);
+        return;
       }
+      const next = advanceOrbit(state, sound ? audio : undefined);
+      if (next === state) return;
       state = next;
       render(frame);
     },
@@ -117,8 +139,14 @@ function orbitControls(
       switch (pressed.name) {
         case "q": finish("quit"); return;
         case "c": if (pressed.ctrl) finish("interrupted"); return;
-        case "space": state = serveOrbit(state); break;
-        case "r": state = startOrbit(state.best); break;
+        case "space":
+          launchStarted = undefined;
+          state = serveOrbit(state);
+          break;
+        case "r":
+          state = startOrbit(state.best);
+          startLaunch();
+          break;
         case "s":
           sound = !sound;
           if (sound) audio.play("bounce");
@@ -131,6 +159,15 @@ function orbitControls(
       render(frame);
     },
   };
+}
+
+function advanceOrbit(state: Orbit, audio: ReturnType<typeof orbitAudio> | undefined): Orbit {
+  const next = stepOrbit(state);
+  if (audio && next !== state) {
+    const effect = orbitEffect(state, next);
+    if (effect) audio.play(effect);
+  }
+  return next;
 }
 
 function orbitEffect(previous: ReturnType<typeof startOrbit>, next: ReturnType<typeof startOrbit>): OrbitSound | undefined {

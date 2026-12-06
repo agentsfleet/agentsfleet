@@ -5,13 +5,12 @@ import { OUTCOME, RUNNER_REFUSAL_SENTENCE } from "@/lib/turns/turn-summary";
 import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
 
 describe("FleetThread — role rendering: activity groups and traces", () => {
-  it("shows the received Slack message instead of raw event JSON", async () => {
+  it("shows the received Slack message instead of raw event JSON", () => {
     mockStream([ev({role: "system", actor: "slack:member", text: "Message received", reply: "", status: "received",
       custom: {requestJson: JSON.stringify({message: "Diagnose the title regression", channel_id: "private-channel"})}})]);
     const {container} = renderThread();
     expect(screen.getByText("Slack")).toBeTruthy();
-    expect(screen.queryByText("Diagnose the title regression")).toBeNull();
-    await act(async () => {fireEvent.click(screen.getByRole("button", {name: "View message"}));});
+    expect(screen.queryByRole("button", {name: "View message"})).toBeNull();
     expect(screen.getByText("Diagnose the title regression")).toBeTruthy();
     expect(screen.queryByText("private-channel")).toBeNull();
     expect(container.querySelector("pre")).toBeNull();
@@ -22,9 +21,7 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
       custom: {requestJson: JSON.stringify({message: `Inspect ${id}`, channel_id: "private-channel"})}})));
     const {container} = renderThread();
     await act(async () => {fireEvent.click(screen.getByRole("button", {name: /×2/, expanded: false}));});
-    const disclosures = screen.getAllByRole("button", {name: "View message"});
-    expect(disclosures).toHaveLength(2);
-    for (const disclosure of disclosures) await act(async () => {fireEvent.click(disclosure);});
+    expect(screen.queryByRole("button", {name: "View message"})).toBeNull();
     expect(screen.getByText("Inspect one")).toBeTruthy();
     expect(screen.getByText("Inspect two")).toBeTruthy();
     expect(screen.queryByText("private-channel")).toBeNull();

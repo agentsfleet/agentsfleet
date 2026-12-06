@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { List, ListItem, OutputPanel } from "@agentsfleet/design-system";
-import { ListBulletsIcon } from "@phosphor-icons/react/ssr";
+import { ClipboardTextIcon } from "@phosphor-icons/react/ssr";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { latestDurableTaskActivity, readDurableTaskActivityHistory, durableTaskActivityLabel } from "@/lib/task-activity";
 
@@ -20,8 +20,8 @@ export function DurableTaskActivityTimeline({value, running}: {value: unknown; r
   const latestLabel = durableTaskActivityLabel(latest);
   const footer = pending && !running ? `${latestLabel} · no confirmed completion recorded` : history.items.length > 1 ? latestLabel : null;
   return <section className="my-sm space-y-xs" aria-label="Task activity">
-    <OutputPanel header={<><ListBulletsIcon className="size-4 shrink-0" aria-hidden="true" />Task activity</>} footer={footer}>
-    <List variant="ordered" className="list-none space-y-xs px-lg py-md text-label text-foreground" aria-label="Durable task activity">
+    <OutputPanel header={<><ClipboardTextIcon className="size-4 shrink-0" aria-hidden="true" />Task activity</>} footer={footer}>
+    <List variant="ordered" className="flex list-none flex-col gap-1 px-lg py-md text-label text-foreground" aria-label="Durable task activity">
       {items.map(item => <ListItem key={`${item.kind}:${item.progress.activity_id}:${item.progress.operation}:${item.progress.phase}`} className="break-words">
         <p>{durableTaskActivityLabel(item)}</p>
         {item.progress.total === null ? null : <p className="text-eyebrow">{item.progress.completed} of {item.progress.total} objects</p>}

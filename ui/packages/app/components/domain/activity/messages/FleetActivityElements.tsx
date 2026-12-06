@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { ActivityDetails, ActivityElementData, FleetChatElementData } from "./fleet-chat-elements";
+import type { ActivityElementData, FleetChatElementData } from "./fleet-chat-elements";
 import Link from "next/link";
 import { Button } from "@agentsfleet/design-system";
 import { CheckCircleIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
@@ -12,8 +12,6 @@ import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { FleetPayloadDisclosure } from "./FleetPayloadDisclosure";
 import { FleetRunDetails } from "../../conversation/chrome/FleetRunDetails";
 import { useFleetScope } from "../../conversation/stream/FleetScope";
-
-type VisibleActivityDetails = Exclude<ActivityDetails, {kind: "none"}>;
 
 export function IntegrationActivityElement({data}: {data: ActivityElementData}) {
   return <ActivityRow data={data} annotation={data.source ? <SourceLink source={data.source} /> : null} />;
@@ -40,16 +38,13 @@ export function DefaultActivityElement({data}: {data: FleetChatElementData["defa
 
 function ActivityRow({data, annotation, wokeOnSchedule}: {data: ActivityElementData; annotation: ReactNode; wokeOnSchedule?: boolean}) {
   const senderLabel = useSenderLabel();
+  const {details} = data;
+  const body = details.kind === "message" ? <FleetMarkdown expandable external>{details.text}</FleetMarkdown> : null;
   return <FleetActivityRow sender={senderLabelFor(data.actor, senderLabel)} createdAt={data.createdAt}
     title={data.title} wokeOnSchedule={wokeOnSchedule} headline={data.headline} outcome={data.outcome} failed={data.failed} messageRole="system"
-    detailsLabel={data.details.kind === "message" ? "View message" : "View turn"} annotation={annotation}>
-    {data.details.kind === "none" ? null : <ActivityContent details={data.details} />}
+    annotation={body ? <>{body}{annotation}</> : annotation}>
+    {details.kind === "payload" ? <FleetPayloadDisclosure json={details.json} inline /> : null}
   </FleetActivityRow>;
-}
-
-function ActivityContent({details}: {details: VisibleActivityDetails}) {
-  if (details.kind === "message") return <FleetMarkdown expandable>{details.text}</FleetMarkdown>;
-  return <FleetPayloadDisclosure json={details.json} inline />;
 }
 
 function SourceLink({source}: {source: NonNullable<ActivityElementData["source"]>}) {

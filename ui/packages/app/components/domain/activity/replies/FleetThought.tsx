@@ -1,5 +1,6 @@
 "use client";
 
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useScrollLock } from "@assistant-ui/react";
 import {
@@ -57,7 +58,7 @@ export function FleetThought({ live, reasoning, startedAtMs, endedAtMs, children
   return (
     <Accordion type="single" collapsible value={value} onValueChange={setValue} className="mb-md">
       <AccordionItem ref={itemRef} value={THOUGHT_VALUE} className="border-0">
-        <AccordionTrigger className="min-w-0 py-xs text-label text-text-dim hover:no-underline">
+        <AccordionTrigger onKeyDown={panOverflowLabel} className="min-w-0 py-xs text-label text-text-dim hover:no-underline">
           {live ? (
             <LiveLabel reasoning={reasoning} startedAtMs={startedAtMs} />
           ) : (
@@ -79,9 +80,9 @@ export function FleetThought({ live, reasoning, startedAtMs, endedAtMs, children
 
 function LiveLabel({ reasoning, startedAtMs }: { reasoning: string; startedAtMs: number | null }) {
   return (
-    <span className="flex min-w-0 items-center gap-sm">
+    <span className="flex min-w-0 flex-1 items-center gap-sm">
       <span className="shrink-0 text-body-sm"><ChatProgressLabel label={THOUGHT_LIVE_LABEL} startedAtMs={startedAtMs ?? undefined} /></span>
-      <span aria-hidden="true" className="truncate text-text-subtle">{latestSentence(reasoning)}</span>
+      <OverflowLabel aria-hidden="true" className="flex-1 text-text-subtle">{latestSentence(reasoning)}</OverflowLabel>
     </span>
   );
 }

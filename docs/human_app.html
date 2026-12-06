@@ -246,6 +246,11 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   min-width: 100%;
   white-space: nowrap;
 }
+.attached-files > .file-chip { width: 100%; min-width: 0; }
+.attached-files .overflow-label { flex: 1; }
+.attached-files .file-chip > :is(i, button), .user-bubble .file-chip > i { flex: none; }
+.user-bubble .file-chip { max-width: 100%; }
+.user-bubble .file-chip > span { min-width: 0; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: no-preference) {
   .overflow-label > span { transition: transform 1.7s linear .3s; }
@@ -260,7 +265,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
     mask-image: linear-gradient(to right, black calc(100cqw - clamp(0px, 100% - 100cqw, .75rem)), transparent 100cqw);
   }
   :is(a, button, summary):hover .overflow-label > span,
-  label.overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
+  label.overflow-label:hover > span,
+  .overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
 .brand .nav-label,.address-options button{font-weight:600;color:var(--text)}
 .web-sources,.web-steps{margin:0;padding:0;list-style:none}
@@ -600,6 +606,25 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .sign-in-card p strong { color: var(--text); }
 .sign-in-code { display: block; margin: var(--s5) 0; font: 400 clamp(1.25rem, 15cqi, 1.875rem)/1.2 "Commit Mono",ui-monospace,monospace; letter-spacing: .1em; text-align: center; white-space: nowrap; color: var(--text); }
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.orbit-preview { margin-top: var(--s4); }
+.terminal-orbit { max-width: none; }
+.orbit-hud { display: flex; gap: var(--s4); align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--s3); }
+.orbit-hud h3 { margin: 0; color: var(--text); font: 700 22px/1.1 Manrope, sans-serif; }
+.orbit-hud dl { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin: 0; }
+.orbit-hud dl > div { display: grid; gap: 2px; }
+.orbit-hud dt { font-size: 12px; color: var(--secondary); }
+.orbit-hud dd { margin: 0; font-weight: 700; font-size: 17px; line-height: 1.2; color: var(--text); font-variant-numeric: tabular-nums; }
+.orbit-preview canvas { display: block; width: 100%; aspect-ratio: 960 / 432; height: auto; border-radius: 4px; background: #0b1522; }
+@media (min-width: 681px) {
+  .orbit-preview canvas { height: min(45cqi, max(130px, calc(100dvh - 20rem))); }
+}
+.orbit-preview canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.orbit-hint { margin: var(--s3) 0 var(--s1); font-weight: 600; }
+.orbit-toolbar { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
+.orbit-toolbar button { min-height: 38px; display: inline-flex; align-items: center; gap: var(--s1); padding-inline: var(--s2); font: inherit; color: var(--secondary); }
+.orbit-toolbar kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 var(--s1); color: var(--text); font: inherit; }
+@media (pointer: coarse){ .orbit-toolbar button { min-height: 44px; min-width: 44px; } }
+
 .terminal-preview .terminal-output { container-type: inline-size; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: 13px/1.7 "Commit Mono",ui-monospace,SFMono-Regular,Consolas,monospace; min-height: 8.5em; overflow-wrap: anywhere; }
 .terminal-output .terminal-meta { color: var(--secondary); }
 .terminal-output .terminal-id { color: var(--muted); }
@@ -666,8 +691,14 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media (min-width: 681px) {
   .workspace > .compact-summary { margin-block: 24px var(--s2); max-height: calc(100% - 24px - var(--s2)); }
 }
-@media (min-width: 681px) and (max-height: 36rem) {
-  .workspace > .compact-summary { margin-block: var(--s2) 0; max-height: calc(100% - var(--s2)); padding-block: var(--s2); }
+@media (min-width: 681px) and (max-height: 36rem) and (pointer: fine) {
+  .workspace > .compact-summary { margin-block: var(--s1) 0; max-height: calc(100% - var(--s1)); padding-block: var(--s1); }
+  .compact-summary .summary-section { padding-block: var(--s1) 0; }
+  .compact-summary :is(h2, .summary-label) { margin-block-end: 0; }
+  .workspace .compact-summary .summary-label { line-height: var(--lh-meta); }
+  .compact-summary .summary-section:is([aria-label="Wakes on"], [aria-label="Sources"]) {
+    display: grid; grid-template-columns: max-content minmax(0,1fr); align-items: center; gap: var(--s2);
+  }
 }
 @media (max-width: 680px) {
   .chat > .composer-wrap { padding-inline: var(--s1); }
@@ -679,7 +710,19 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .inline-chat-label { display: flex; align-items: center; gap: var(--s2); color: var(--secondary); }
 .inline-chat-label i { width: 16px; height: 16px; flex: none; }
 .inline-chat-label i[data-icon="check-circle"] { color: var(--success); }
-#restore-write-request { display: grid; gap: var(--s2); }
+#restore-write-request { display: grid; justify-items: start; gap: var(--s2); padding-block: var(--s2); }
+#restore-write-request .inline-chat-label { color: var(--text); font-weight: 600; }
+#restore-write-request .inline-chat-label i { color: var(--secondary); }
+#restore-write-request .request-purpose { color: var(--secondary); overflow-wrap: anywhere; }
+#restore-write-request .request-purpose code { font: .95em "Commit Mono", monospace; }
+#restore-write-request .approval-actions button { min-height: 40px; padding-inline: var(--s4); }
+@media (pointer: coarse) { #restore-write-request .approval-actions button { min-height: 44px; } }
+.connector-events { list-style: none; margin: var(--s3) 0; padding: 0; }
+.connector-events .event-line { margin: 0; padding-block: var(--s3); }
+.connector-events li + li { border-top: 1px solid var(--soft-line); }
+.connector-events .event-line > i { flex: none; }
+.connector-events .event-line p { margin: 0; color: var(--text); }
+
 #restore-write-request > p { margin: 0; }
 #restore-write-request .approval-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
 .workspace:has(.compact-summary) .wake-strip { margin-inline: 0; }
@@ -691,6 +734,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .inline-chat-toggle { display: inline-flex; gap: var(--s1); align-items: center; }
 .inline-chat-toggle i { width: 14px; height: 14px; }
 .inline-chat-toggle[aria-expanded=true] i { transform: rotate(180deg); }
+.chat-log > header { color: var(--muted); }
 .chat-log pre { max-height: none; }
 .chat-log footer { display: flex; justify-content: flex-end; align-items: center; gap: var(--s1); padding: var(--s1) var(--s3); border-top: 1px solid var(--soft-line); font-size: var(--fs-meta); color: var(--muted); }
 .chat-log footer i { width: 16px; height: 16px; color: var(--success); }
@@ -703,31 +747,99 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .model-failure-details summary { cursor: pointer; }
 .inline-chat-detail .browser-screenshot { height: auto; }
 .tool-example-row > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-example-row > summary > .tool-action { display: flex; gap: var(--s1); }
+.tool-example-row .tool-target.overflow-label { flex: 1; }
+.tool-example-row:is([data-tool="ask_user"], [data-tool="request_access"]) > summary > .tool-action { display: block; }
 .tool-example-row > summary > i { flex: none; }
 .tool-example-row > summary > i:last-child { opacity: 1; }
-.tool-example-row .tool-target { color: var(--muted); }
 .tool-example-row .row-state { flex: none; color: var(--muted); font-size: var(--fs-meta); }
 .tool-example-row .row-state.failed { color: var(--error); }
 .tool-example-row[open] .row-state { display: none; }
 .tool-example-row .tool-input { margin-block: var(--s2); color: var(--secondary); }
-.tool-example-row .tool-input summary { cursor: pointer; }
+.tool-example-row .tool-input summary { cursor: pointer; width: fit-content; align-content: center; min-height: 36px; }
+.input-fields { position: relative; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.input-fields pre { margin: 0; padding-inline-end: 36px; color: var(--secondary); }
+.input-fields > button { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.compact-result { padding-block: var(--s1); }
+.compact-result p { margin: 0 0 var(--s1); }
+.compact-result footer { color: var(--muted); font-size: var(--fs-meta); }
+.tool-example-row[data-state="Failed"] footer { color: var(--error); }
+.tool-example-row[data-command] .tool-target { font-family: ui-monospace, monospace; }
+.tool-example-row[data-command][open] .tool-target { display: none; }
+.tool-example-row[open] > summary > .tool-action { white-space: normal; overflow-wrap: anywhere; }
+.screenshot-preview { display: block; width: 100%; padding: 0; cursor: zoom-in; }
+.tool-example-row .browser-screenshot { display: block; width: 100%; height: auto; }
+@media (max-width: 680px) {
+  .tool-example-row > summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 16px; }
+  .tool-example-row > summary > i:last-child { grid-column: 3; grid-row: 1; }
+  .tool-example-row > summary > .tool-action { display: block; white-space: normal; }
+  .tool-example-row .tool-target:not(.overflow-label) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool-example-row[open] .tool-target, .tool-example-row:is([data-tool="ask_user"], [data-tool="request_access"]) .tool-target { white-space: normal; overflow-wrap: anywhere; }
+  .tool-example-row > summary > .row-state { grid-column: 2; }
+  .tool-example-row > .trace-detail { margin-inline-start: 0; padding-inline-start: var(--s2); }
+}
+@media (pointer: coarse) {
+  .tool-example-row .tool-input summary, .tool-reference .work-group > summary, .inline-chat-toggle { min-height: 44px; }
+}
+
 .tool-example-row .trace-detail > .tool-output { margin-top: 0; }
 .tool-example-row .tool-input pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-plan { list-style: none; margin: 0; padding: 0 var(--s3); }
 .tool-plan li { display: flex; gap: var(--s2); align-items: center; padding-block: var(--s1); }
 .tool-plan li small { margin-inline-start: auto; color: var(--muted); text-align: end; }
 .tool-plan li i { width: 16px; height: 16px; flex: none; }
-.tool-plan li i[data-icon="check-circle"] { color: var(--success); }
+.tool-plan li i[data-icon="check-circle-fill"] { color: var(--success); }
 .chat-log header .icon-button { margin-inline-start: auto; }
 .chat-log .log-note { margin: 0; padding: var(--s2) var(--s3); color: var(--muted); }
-.chat-log .log-failed { color: var(--error); }
+.tool-example-row[data-state="Failed"] .chat-log footer { color: var(--error); }
 .tool-coverage { margin-top: var(--s5); }
 .tool-coverage > summary { cursor: pointer; font-weight: 600; }
 .tool-coverage .table-wrap { overflow: auto; }
 .tool-coverage :is(th, td) { vertical-align: top; }
+.summary-scope { color: var(--muted); font-size: var(--fs-meta); font-weight: 400; }
+.summary .summary-empty { color: var(--muted); }
+.changed-files { min-width: 0; }
+.changed-files summary { cursor: pointer; list-style: none; }
+.changed-files summary::-webkit-details-marker { display: none; }
+.changed-files[open] > summary > i:last-child { transform: rotate(180deg); }
+.changed-files .work-flap { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; cursor: default; }
+.composer-wrap > .changed-files { padding-block-end: var(--s2); }
+.changed-file-list { margin: 0; padding: 0; list-style: none; }
+details > .changed-file-list { max-height: 16rem; overflow-y: auto; border-radius: var(--radius-sm); }
+.changed-file { display: flex; gap: var(--s2); align-items: center; padding-block: var(--s1); font-size: var(--fs-control); }
+.changed-file + .changed-file { border-top: 1px solid var(--soft-line); }
+.changed-file .overflow-label { flex: 1; font-family: ui-monospace, monospace; }
+.changed-file-list:focus-visible .overflow-label > span { width: 100%; white-space: normal; overflow-wrap: anywhere; transform: none; transition: none; }
+.changed-file i { width: 16px; height: 16px; flex: none; color: var(--secondary); }
+.tool-reference { margin-block: var(--s6); border-top: 1px solid var(--line); padding-block: var(--s3); }
+.tool-reference > summary { color: var(--secondary); cursor: pointer; }
+.tool-example-row .tool-target { color: inherit; }
+.tool-example-group > summary > .overflow-label { flex: 1; }
+.conversation .tool-example-row > summary > i:first-child,
+.conversation .tool-example-group > summary > i:first-child,
+.conversation :is(.model-failure, .inline-chat-label) > i:first-child { width: 18px; height: 18px; flex: none; }
+.conversation i[data-icon="shield-check"] { color: var(--secondary); }
+.work-group > summary > i[data-icon="warning"] { color: var(--error); }
+.chat-log .tool-plan { margin-block: var(--s2); }
+.component-review { margin-block: var(--s4) var(--s6); }
+.component-review summary { cursor: pointer; font-weight: 600; }
+.component-review dd { margin: 0 0 var(--s3); color: var(--secondary); }
+.work-group > summary > i[data-icon="check-circle-fill"] { color: var(--success); }
+.tool-example-row .row-state.interrupted, .tool-example-row[data-state="Interrupted"] .chat-log footer { color: var(--warning); }
+.tool-example-row .row-state.running, .tool-example-row[data-state="Running"] .chat-log footer { color: var(--info); }
+.tool-example-row[data-state="Failed"] > summary > i:first-child { color: var(--error); }
+.tool-example-row[data-state="Interrupted"] > summary > i:first-child { color: var(--warning); }
+.tool-example-row[data-state="Running"] > summary > i:first-child { color: var(--info); }
+.captured-work { color: var(--activity-caption); }
+.captured-work i { color: var(--success); }
+.chat-log .log-meta { margin: 0; padding: var(--s2) var(--s3) 0; color: var(--muted); }
+.chat-log .recorded-command { padding-block-end: 0; color: var(--text); }
+.chat-log :is(.log-meta, .recorded-command) + pre { padding-block-start: var(--s1); }
+.tool-case-intro { color: var(--muted); }
 @media (pointer: coarse) {
   .terminal-example-picker select { min-height: 44px; }
   .compact-summary .summary-row > :is(.text-button, .icon-button) { min-width: 44px; min-height: 44px; }
+  .changed-files > summary, .tool-reference > summary { min-height: 44px; }
 }
 </style>
 </head>
@@ -1121,13 +1233,24 @@ document.querySelector('#modal').addEventListener('close',()=>{
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
+Object.assign(window.FLEET_ICONS, {
+  'warning': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z"></path></svg>',
+  'shield-check': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M208,36H48A20,20,0,0,0,28,56v56c0,54.29,26.32,87.22,48.4,105.29,23.71,19.39,47.44,26,48.44,26.29a12.1,12.1,0,0,0,6.32,0c1-.28,24.73-6.9,48.44-26.29,22.08-18.07,48.4-51,48.4-105.29V56A20,20,0,0,0,208,36Zm-4,76c0,35.71-13.09,64.69-38.91,86.15A126.28,126.28,0,0,1,128,219.38a126.14,126.14,0,0,1-37.09-21.23C65.09,176.69,52,147.71,52,112V60H204ZM79.51,144.49a12,12,0,1,1,17-17L112,143l47.51-47.52a12,12,0,0,1,17,17l-56,56a12,12,0,0,1-17,0Z"></path></svg>',
+  'code': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M71.68,97.22,34.74,128l36.94,30.78a12,12,0,1,1-15.36,18.44l-48-40a12,12,0,0,1,0-18.44l48-40A12,12,0,0,1,71.68,97.22Zm176,21.56-48-40a12,12,0,1,0-15.36,18.44L221.26,128l-36.94,30.78a12,12,0,1,0,15.36,18.44l48-40a12,12,0,0,0,0-18.44ZM164.1,28.72a12,12,0,0,0-15.38,7.18l-64,176a12,12,0,0,0,7.18,15.37A11.79,11.79,0,0,0,96,228a12,12,0,0,0,11.28-7.9l64-176A12,12,0,0,0,164.1,28.72Z"></path></svg>',
+  'lightning': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M219.71,117.38a12,12,0,0,0-7.25-8.52L161.28,88.39l10.59-70.61a12,12,0,0,0-20.64-10l-112,120a12,12,0,0,0,4.31,19.33l51.18,20.47L84.13,238.22a12,12,0,0,0,20.64,10l112-120A12,12,0,0,0,219.71,117.38ZM113.6,203.55l6.27-41.77a12,12,0,0,0-7.41-12.92L68.74,131.37,142.4,52.45l-6.27,41.77a12,12,0,0,0,7.41,12.92l43.72,17.49Z"></path></svg>',
+  'arrow-clockwise': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M244,56v48a12,12,0,0,1-12,12H184a12,12,0,1,1,0-24H201.1l-19-17.38c-.13-.12-.26-.24-.38-.37A76,76,0,1,0,127,204h1a75.53,75.53,0,0,0,52.15-20.72,12,12,0,0,1,16.49,17.45A99.45,99.45,0,0,1,128,228h-1.37A100,100,0,1,1,198.51,57.06L220,76.72V56a12,12,0,0,1,24,0Z"></path></svg>',
+  'check-circle-fill': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></svg>',
+  'clipboard-text': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M168,152a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,152Zm-8-40H96a8,8,0,0,0,0,16h64a8,8,0,0,0,0-16Zm56-64V216a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V48A16,16,0,0,1,56,32H92.26a47.92,47.92,0,0,1,71.48,0H200A16,16,0,0,1,216,48ZM96,64h64a32,32,0,0,0-64,0ZM200,48H173.25A47.93,47.93,0,0,1,176,64v8a8,8,0,0,1-8,8H88a8,8,0,0,1-8-8V64a47.93,47.93,0,0,1,2.75-16H56V216H200Z"/></svg>',
+});
 const appState = {
   view: 'conversation', approved: false, approvalReceipt: null, publication: null, retrying: false, retried: false,
   schedules: {scheduled:{state:'active',wake:'12:30'}, 'linkwarden-restore':{state:'active',wake:'12:30'}},
   taskStates: {scheduled:'waiting', conversation:'blocked', 'linkwarden-restore':'blocked'},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
   restoreDetailsUnavailable: true, restoreWriteDecision: null,
-  inputs: {}, messages: {}, removed: {}, network: {'curious-otter': {public:true, packages:false},'nosy-magpie': {public:true, packages:false}}, statements: {},
+  inputs: {}, messages: {}, removed: {},
+  network: {'curious-otter': {public:true, packages:false}, 'nosy-magpie': {public:true, packages:false}},
+  statements: {},
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true},
   secrets: [
@@ -1223,8 +1346,8 @@ function authLoadingView(label) {
 window.FLEET_ICONS.info = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z\"></path></svg>";
 window.FLEET_ICONS["circle-notch"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\"><path d=\"M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z\"></path></svg>";
 window.FLEET_ICONS.hash = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M224,88H175.4l8.47-46.57a8,8,0,0,0-15.74-2.86l-9,49.43H111.4l8.47-46.57a8,8,0,0,0-15.74-2.86L95.14,88H48a8,8,0,0,0,0,16H92.23L83.5,152H32a8,8,0,0,0,0,16H80.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,80,224a8,8,0,0,0,7.86-6.57l9-49.43H144.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,144,224a8,8,0,0,0,7.86-6.57l9-49.43H208a8,8,0,0,0,0-16H163.77l8.73-48H224a8,8,0,0,0,0-16Zm-76.5,64H99.77l8.73-48h47.73Z"></path></svg>`;
-function overflowLabel(name) {
-  return `<span class="overflow-label"><span>${esc(name)}</span></span>`;
+function overflowLabel(name, className = "") {
+  return `<span class="overflow-label ${className}" title="${esc(name)}"><span>${esc(name)}</span></span>`;
 }
 function icons(root = document) { $$('[data-icon]', root).forEach(el => { const key = el.dataset.icon + (el.closest('.rail-button.selected') ? '_bold' : ''); el.innerHTML = window.FLEET_ICONS[key] || window.FLEET_ICONS[el.dataset.icon] || ''; el.setAttribute('aria-hidden','true'); }); }
 function setSidebarExpanded(expanded, remember = false) {
@@ -1328,6 +1451,7 @@ function showView(view, focus=false) {
   if (view !== appState.view) appState.approvalReceipt = null;
   if (view!==appState.view && $('#modal').open) closePreviewDialog();
   clearTimeout(authorizeTimer);
+  stopOrbitPreview?.();
   clearTimeout(terminalTimer);
   closeChatName(false);
   clearTimeout(titleSavedTimer);
@@ -1353,6 +1477,8 @@ function showView(view, focus=false) {
     $('#header-state').textContent='Completed';
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
+  toolCalls.clear();
+  summaryFileGroups.clear();
   $('#main').innerHTML = authLoading ? authLoadingView(loadingLabel) : appLoading ? appLoadingView(loadingLabel, view === 'app-loading-full') : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
   const currentTask = $('.summary-task');
   if (previousTask && currentTask) {
@@ -1376,13 +1502,24 @@ function showView(view, focus=false) {
   icons();history.replaceState(null,'','#'+view); $('#main').scrollTop=0;
   if(focus) $('#main').focus();
 }
-function userTurn(text, meta='You · 11:42', file='') { return `<article class="user-turn"><div class="user-bubble">${file ? `<div class="file-chip">${icon('file-text')}${file}</div>`:''}<p>${text}</p></div><div class="message-meta">${meta}</div></article>`; }
+function userTurn(text, meta='You · 11:42', file='') { return `<article class="user-turn"><div class="user-bubble">${file ? `<div class="file-chip">${icon('file-text')}<span>${esc(file)}</span></div>`:''}<p>${text}</p></div><div class="message-meta">${meta}</div></article>`; }
 function assistantMeta(view,time) { return `<div class="message-meta"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt=""><strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong><span>· ${time}</span></div>`; }
-function workGroup() { return `<details class="work-group"><summary>${icon('check-circle')}<span>Worked for 2m 18s · 3 tools, 1 command</span>${icon('caret-down')}</summary><div class="work-content"><div class="tool-row">${icon('git-diff')}Edited 3 files<span class="result">At least +1 −1</span></div><div class="tool-output"><header>${icon('file-text')}Dockerfile · Changes</header><pre><span class="diff-remove">− FROM rust:1.97</span>\n<span class="diff-add">+ FROM rust:1.98</span>\n  WORKDIR /runner</pre></div><div class="tool-row">${icon('terminal-window')}Build and security scans<span class="result">Succeeded</span></div><div class="tool-output"><header>${icon('terminal-window')}Command · Exit 0</header><pre>docker buildx build --platform linux/amd64,linux/arm64 .\n✓ Build completed\n✓ Trivy: no critical findings\n✓ Gitleaks: no secrets detected</pre></div></div></details>`; }
+function workGroup() {
+  return toolExampleGroup('Worked for 2m 18s · 3 tools, 1 command', 'check-circle-fill', [
+    chatToolCall('image-build-files', 'file_edit', {label: 'Edited 3 files', target: 'Dockerfile', result: 'At least +1 −1',
+      output: ['− FROM rust:1.97', '+ FROM rust:1.98', '  WORKDIR /runner']}),
+    chatToolCall('image-build-command', 'command', {label: 'Build and security scans',
+      command: 'docker buildx build --platform linux/amd64,linux/arm64 .',
+      output: ['Build completed', 'Trivy: no critical findings', 'Gitleaks: no secrets detected'], result: 'Exit 0'}),
+  ]);
+}
 function actions() { return `<div class="message-actions"><button class="icon-button" data-action="copy-reply" aria-label="Copy response" title="Copy response">${icon('copy')}</button><button class="icon-button" data-action="quote" aria-label="Quote response" title="Quote response">${icon('quotes')}</button></div>`; }
-function traceRow(symbol,label,detail,classes='') { return `<details class="trace ${classes}"><summary>${icon(symbol)}<span>${label}</span>${icon('caret-down')}</summary><div class="trace-detail">${detail}</div></details>`; }
+// These fixture entries summarize multiple observations rather than a specific tool invocation.
+function activityRow(id, glyph, label, output, result = '') {
+  return chatToolCall(id, 'activity', {presentation: {label, glyph, panel: 'Activity'}, output: output ? [output] : [], result});
+}
 function activityConversation() {
-  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Review the launch page, check mobile, and prepare the changes. Include a UI review.','You · 11:40','launch-brief.md')}<article class="assistant-turn">${assistantMeta('activity','11:40')}<p>I’ll check the layout and mobile behavior, then bring back the changes for your review.</p><div class="activity-stream" aria-label="Work activity">${traceRow('file-text','Read 3 files','LaunchPage.tsx, theme.css, and launch-brief.md.')} ${traceRow('images','Viewed 2 images','Desktop and mobile reference images.')} ${traceRow('users','UI reviewer started','Checking text clarity, spacing, and responsive behavior.','agent-trace')} ${traceRow('pencil-simple','Edited files, ran 3 commands','Updated layout styles. Build and layout checks passed.')} ${traceRow('users','UI reviewer finished','Review complete. Two spacing issues found and corrected.','agent-trace')}</div><p>The mobile layout had cramped labels. I widened the reading area and made the action buttons easier to find.</p><div class="activity-stream">${traceRow('plugs-connected','Used GitHub integration','Read the current pull request checks. No changes were pushed.')} ${traceRow('terminal-window','Started preview server','The preview process is running. Open its output from Summary.')} ${traceRow('check-circle','Checked desktop and mobile layouts','Text, focus, and overflow checks passed at the sample widths.')}</div><p><strong>The changes are ready.</strong> Review the files from the flap below, or open the preview in Summary.</p>${actions()}</article>${localMessages('activity')}`;
+  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Review the launch page, check mobile, and prepare the changes. Include a UI review.','You · 11:40','launch-brief.md')}<article class="assistant-turn">${assistantMeta('activity','11:40')}<p>I’ll check the layout and mobile behavior, then bring back the changes for your review.</p><ul class="activity-stream web-steps" aria-label="Work activity">${activityRow('launch-read-3-files', 'file-text', 'Read 3 files', 'LaunchPage.tsx, theme.css, and launch-brief.md.')} ${activityRow('launch-viewed-2-images', 'images', 'Viewed 2 images', 'Desktop and mobile reference images.')} ${activityRow('launch-ui-reviewer-started', 'users', 'UI reviewer started', 'Checking text clarity, spacing, and responsive behavior.')} ${activityRow('launch-edited-files-ran-3-commands', 'pencil-simple', 'Edited files, ran 3 commands', 'Updated layout styles. Build and layout checks passed.')} ${activityRow('launch-ui-reviewer-finished', 'users', 'UI reviewer finished', 'Review complete. Two spacing issues found and corrected.')}</ul><p>The mobile layout had cramped labels. I widened the reading area and made the action buttons easier to find.</p><ul class="activity-stream web-steps">${activityRow('launch-used-github-integration', 'plugs-connected', 'Used GitHub integration', 'Read the current pull request checks. No changes were pushed.')} ${activityRow('launch-started-preview-server', 'terminal-window', 'Started preview server', 'The preview process is running. Open its output from Summary.')} ${activityRow('launch-checked-desktop-and-mobile-layouts', 'check-circle', 'Checked desktop and mobile layouts', 'Text, focus, and overflow checks passed at the sample widths.')}</ul><p><strong>The changes are ready.</strong> The file names and preview are in Summary.</p>${actions()}</article>${localMessages('activity')}`;
 }
 function summarySection(title, body, tone = '', count = '') {
   return `<section class="summary-section" aria-label="${esc(title)}"><h3 class="summary-label ${tone}">${esc(title)}${count ? `<span class="section-count">${count}</span>` : ''}</h3>${body}</section>`;
@@ -1393,9 +1530,62 @@ function summaryButton(action, glyph, label, tail = icon('caret-right')) {
 function summaryFact(glyph, label, body) {
   return `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary><div class="summary-detail">${body}</div></details>`;
 }
+const conversationChanges = {
+  'linkwarden-restore': [{repository: 'agentsfleet/linkwarden', files: [
+    {path: 'CAUSE.md', added: 2, removed: 0},
+  ]}],
+  conversation: [{repository: 'agentsfleet/platform-images', files: [
+    {path: 'Dockerfile', added: 1, removed: 1},
+    {path: 'release.yml'}, {path: 'README.md'},
+  ]}],
+  activity: [
+    {repository: 'web', files: [
+      {path: 'src/components/LaunchPage.tsx'}, {path: 'src/styles/theme.css'},
+      {path: 'src/components/MobileNav.tsx'}, {path: 'src/components/UsageTable.tsx'},
+    ], totals: {added: 248, removed: 3}},
+    {repository: 'docs', files: [
+      {path: 'design-review.md'}, {path: 'launch-checklist.md'},
+    ], totals: {added: 23, removed: 0}},
+  ],
+};
+function changeCount(count) {
+  return `${count} ${count === 1 ? 'file changed' : 'files changed'}`;
+}
+function changeStat({added, removed, partial = false}) {
+  if (!added && !removed) return '';
+  return `<span class="diff-stat">${partial ? 'At least ' : ''}${added ? `+${added}` : ''}${removed ? ` <b>−${removed}</b>` : ''}</span>`;
+}
+function changeTotals(groups) {
+  const records = groups.flatMap(group => group.totals ? [group.totals] : group.files);
+  const counted = records.filter(record => record.added !== undefined && record.removed !== undefined);
+  if (!counted.length) return {};
+  return {
+    added: counted.reduce((sum, record) => sum + record.added, 0),
+    removed: counted.reduce((sum, record) => sum + record.removed, 0),
+    partial: counted.length < records.length,
+  };
+}
+const summaryFileGroups = new Map();
+function summaryFile(file) {
+  return `<li class="changed-file">${icon('file-text')}${overflowLabel(file.path)}${changeStat(file)}</li>`;
+}
+function inlineChangedFiles(groups, placement, showRepository = false) {
+  const count = groups.reduce((total, group) => total + group.files.length, 0);
+  if (placement === 'composer') return `<div class="changed-files"><div class="work-flap">
+    ${icon('git-diff')}<span>${changeCount(count)}</span></div></div>`;
+  return groups.map(group => {
+    const label = (showRepository ? group.repository + ' · ' : '') + changeCount(group.files.length);
+    const listLabel = `Files changed in ${group.repository}`;
+    if (group.files.length === 1 && !showRepository)
+      return `<ul class="changed-file-list" aria-label="${esc(listLabel)}" tabindex="0">${summaryFile(group.files[0])}</ul>`;
+    summaryFileGroups.set(group.repository, group.files);
+    return `<details class="changed-files" data-repository="${esc(group.repository)}"><summary class="summary-row">
+      ${icon('git-diff')}${overflowLabel(label)}${changeStat(changeTotals([group]))}${icon('caret-down')}</summary>
+      <ul class="changed-file-list" aria-label="${esc(listLabel)}" tabindex="0"></ul></details>`;
+  }).join('');
+}
 function activitySummary() {
-  const changes = summaryButton('activity-changes', 'git-diff', 'web · 4 files changed', '<span class="diff-stat">+248 <b>−3</b></span>' + icon('caret-right'))
-    + summaryButton('activity-changes', 'git-diff', 'docs · 2 files changed', '<span class="diff-stat">+23</span>' + icon('caret-right'));
+  const changes = conversationChanges.activity.map(group => inlineChangedFiles([group], 'summary', true)).join('');
   const workers = [
     ['users', 'UI reviewer', 'Done', 'Review complete. Two spacing issues found and corrected.'],
     ['terminal-window', 'Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']
@@ -1444,29 +1634,19 @@ const exampleDomainScreenshot = './ux-assets/iana-reserved-domains.png';
 function webSourceRows(pages) {
   return pages.map(page => `<li><a class="summary-row" title="${esc(page.title)}" href="${esc(page.url)}" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel(page.title)}${icon('arrow-up-right')}</a></li>`).join('');
 }
-function webStep(glyph, label, target, detail) {
-  return `<li><details class="trace web-step">
-    <summary>${icon(glyph)}<span>${esc(label)} <span class="web-target">${esc(target)}</span></span>${icon('caret-down')}</summary>
-    <div class="trace-detail">${detail}</div>
-  </details></li>`;
-}
 function searchConversation(view) {
   const page = exampleDomainPages[0];
   const answer = 'IANA reserves example.com for documentation, so you can use it in a guide without registering it.';
   const reply = `${answer}\n\n[${page.title}](${page.url})`;
   const query = 'IANA example domains documentation';
-  const step = (glyph, label, target, argument) => webStep(glyph,label,target,`<code>${esc(JSON.stringify({[argument]:target}))}</code>`);
   const question = 'Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.';
   return `<div class="day-marker">Today · Sample conversation</div>
     ${userTurn(question,'You · 11:42')}
     <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'11:42')}
-      <details class="work-group">
-        <summary>${icon('check-circle')}<span>Searched the web and read a page</span>${icon('caret-down')}</summary>
-        <ul class="work-content web-steps" aria-label="Tool activity">
-          ${step('globe','Searched the web',query,'query')}
-          ${step('book-open','Read page',page.url,'url')}
-        </ul>
-      </details>
+      ${toolExampleGroup('Searched the web and read a page', 'check-circle-fill', [
+        chatToolCall('domain-search', 'web_search', {input: {query}, pages: exampleDomainPages, result: '2 sources'}),
+        chatToolCall('domain-read', 'web_fetch', {input: {url: page.url}, pages: [page], output: [answer], result: 'Page fetched'}),
+      ])}
       <p>${esc(answer)}</p>
       <p><a class="reply-citation" href="${page.url}" target="_blank" rel="noopener noreferrer">${esc(page.title)}</a></p>
       ${actions()}
@@ -1476,35 +1656,34 @@ function browserConversation(view) {
   const [page,destination] = exampleDomainPages;
   const answer = `The destination is ${destination.title}. The symbol beside the IANA logo is blue and green.`;
   const reply = `${answer}\n\n[${destination.title}](${destination.url})`;
-  const results = `<ul class="web-sources" aria-label="Search results">${webSourceRows(exampleDomainPages)}</ul>`;
   return `<div class="day-marker">Today · Sample conversation</div>
     ${userTurn('Find IANA’s page about example domains. Follow the Reserved Domains link and show me what the destination looks like.','You · 11:42')}
     <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'11:42')}
-      <details class="work-group" open>
-        <summary>${icon('check-circle')}<span>Searched and browsed the web</span>${icon('caret-down')}</summary>
-        <ul class="work-content web-steps" aria-label="Tool activity">
-          ${webStep('globe','Searched the web','IANA example domains',results)}
-          ${webStep('book-open','Opened page',page.title,`<p>${esc(page.title)}</p><p>IANA maintains example domains for documentation and illustrative use.</p><code>link IANA-managed Reserved Domains [e1]</code>`)}
-          ${webStep('book-open','Followed link',destination.title,`<p>${esc(destination.title)}</p><p>Domains reserved for documentation, testing and examples.</p>`)}
-          <li><button class="browser-capture" data-action="open-browser-screenshot" aria-label="Open screenshot of ${esc(destination.title)}">
-            <span class="browser-capture-label">${icon('images')}<span>Viewed a screenshot</span></span>
-            <span class="browser-thumbnail"><img src="${exampleDomainScreenshot}" alt="" width="144" height="96">${icon('arrow-up-right')}</span>
-          </button></li>
-        </ul>
-      </details>
+      ${toolExampleGroup('Searched and browsed the web', 'check-circle-fill', [
+        chatToolCall('domain-browser-search', 'web_search', {input: {query: 'IANA example domains'}, pages: exampleDomainPages, result: '2 sources'}),
+        chatToolCall('domain-browser-open', 'browser_open', {target: page.title, input: {url: page.url},
+          output: ['IANA maintains example domains for documentation and illustrative use.', 'link IANA-managed Reserved Domains [e1]'], result: 'Page opened'}),
+        chatToolCall('domain-browser-follow', 'browser', {target: destination.title, pages: [destination],
+          output: ['Domains reserved for documentation, testing and examples.'], result: 'Page read'}),
+        chatToolCall('domain-browser-capture', 'screenshot', {target: destination.title, screenshot: exampleDomainScreenshot, result: 'Image captured'}),
+      ], true)}
       <p>${esc(answer)}</p>
       <p><a class="reply-citation" href="${destination.url}" target="_blank" rel="noopener noreferrer">${esc(destination.title)}</a></p>
       ${actions()}
     </article>${localMessages(view)}`;
 }
 function conversation(view) {
-  if(view==='linkwarden-restore') return linkwardenRestoreConversation(view);
+  if(view==='linkwarden-restore') return linkwardenLiveConversation(view) + linkwardenRestoreConversation(view)
+    + toolReference() + localMessages(view);
   if(view==='curious-otter') return searchConversation(view);
   if(view==='nosy-magpie') return browserConversation(view);
   if(view==='chief'||view==='bob')return handoffConversation(view);
   if(view==='activity') return activityConversation();
   if(view==='failure') return retryConversation();
-  if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div><details class="work-group"><summary>${icon('check-circle')}<span>Worked for 8s · 2 checks</span>${icon('caret-down')}</summary><div class="work-content"><div class="tool-row">${icon('git-pull-request')}Checked pull request #58<span class="result">Open</span></div><div class="tool-row">${icon('terminal-window')}Checked latest workflow<span class="result">Passed</span></div></div></details><p>${scheduleFor().state==='active'?`Next check at <strong>${esc(scheduleFor().wake)} UTC</strong>. I’ll only notify you when something needs your attention.`:scheduleFor().state==='paused'?'The schedule is paused. Resume it when you want me to check again.':'The scheduled wake-up was cancelled.'}</p><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong><br>Notification will be sent after the merge and build checks.</span></div>${actions()}</article>${localMessages(view)}`;
+  if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div>${toolExampleGroup('Worked for 8s · 2 checks', 'check-circle-fill', [
+      activityRow('scheduled-pull', 'git-pull-request', 'Checked pull request #58', '', 'Open'),
+      activityRow('scheduled-workflow', 'terminal-window', 'Checked latest workflow', '', 'Passed'),
+    ])}<p>${scheduleFor().state==='active'?`Next check at <strong>${esc(scheduleFor().wake)} UTC</strong>. I’ll only notify you when something needs your attention.`:scheduleFor().state==='paused'?'The schedule is paused. Resume it when you want me to check again.':'The scheduled wake-up was cancelled.'}</p><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong><br>Notification will be sent after the merge and build checks.</span></div>${actions()}</article>${localMessages(view)}`;
   if(view!=='conversation') return localMessages(view);
   return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Update the runner image using the release checklist. Run the scans and open a pull request.','You · 11:42','release-notes.md')}<article class="assistant-turn">${assistantMeta('conversation','11:44')}<p>The runner update is ready. The image builds for both architectures, and both security scans passed.</p>${workGroup()}<p>${appState.publication ? 'I opened the pull request with the changes and scan results.' : appState.approved ? 'GitHub access was approved.' : appState.accessDenied ? 'GitHub access was denied. The update and scan results are here in the chat.' : 'GitHub access was removed earlier. Approve the request in Summary so I can open the pull request.'}</p>${appState.publication ? `<a class="artifact" href="${appState.publication}" target="_blank" rel="noopener noreferrer">${icon('git-pull-request')}<span><strong>Update runner image</strong><small>platform-images · Pull request #58 · 3 files changed</small></span>${icon('arrow-up-right')}</a><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong> — Review link delivered.</span><time>11:44</time></div>` : ''}${actions()}</article>${appState.approved?`<div class="event-line" role="status">${icon('check-circle')}<span><strong>You approved GitHub access.</strong></span></div>`:''}${localMessages(view)}`;
 }
@@ -1524,13 +1703,15 @@ function previewReplyBody(reply) {
 }
 const releasePullRequest = 'https://github.com/agentsfleet/platform-images/pull/58';
 const restorePull = 'https://github.com/agentsfleet/linkwarden/pull/11';
+const restoreDevFleet = 'https://app-dev.agentsfleet.net/w/01a23cce-fb0c-70d8-ad13-1c7341f2b4a9/fleets/01a23d6c-f05f-70b3-b68b-cde5342da098';
+const restoreAccessInput = {name: 'github', scope: {base: 'dev', access: 'write', repositories: ['agentsfleet/linkwarden']}};
 const linkwardenTask = {
   title:'Fix the title check on PR #11',
   goal:'Reproduce the title regression and verify the restored workspace on the next attempt.',
   check:'The file digests match after recovery and the title regression check passes.',
 };
 const taskStates = {
-  waiting:['Waiting','clock'], blocked:['Blocked','warning-circle'], paused:['Paused','pause'],
+  waiting:['Waiting','clock'], blocked:['Blocked','warning'], paused:['Paused','pause'],
   ready:['Queued','clock'], done:['Done','check-circle'], cancelled:['Canceled','x'],
 };
 function repositorySources() {
@@ -1632,7 +1813,7 @@ function fleetList(title, resources, empty) {
     return `<div class="summary-resource">${icon(glyph)}${content}
       <button class="icon-button" data-resource="${esc(key)}" aria-label="${esc(action)}" title="${esc(action)}">${icon(actionGlyph)}</button></div>`;
   }).join('');
-  return summarySection(title, items || `<p>${empty}</p>`);
+  return summarySection(title, items || `<p class="summary-empty">${empty}</p>`);
 }
 function syncMemoryAccess(view) {
   const access = appState.memoryAccess[view];
@@ -1721,11 +1902,14 @@ function fleetLists(view) {
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? `Next wake-up at ${wakeupTime(schedule)} UTC` : 'The schedule is paused.', 'Delete schedule: Every 30 minutes','trash',schedule.state === 'paused' ? 'Paused' : '']);
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
   const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','agentsfleet/platform-images · Read and write','Revoke access: GitHub','lock-key']] : [];
-  const network = appState.network[view] || {public:false,packages:false};
   return fleetList('Wakes on',wake,'Messages only')
     + fleetList('Can access',access,'No approved access')
     + pinnedMemories(view)
-    + `<section class="summary-section" aria-label="Network">
+    + networkSummary(view);
+}
+function networkSummary(view) {
+  const network = appState.network[view] || {public:false,packages:false};
+  return `<section class="summary-section" aria-label="Network">
       <h3 class="summary-label">Network</h3>
       <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Public internet</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
@@ -1746,8 +1930,7 @@ function summary(view) {
   const work = [];
   if (view === 'conversation') {
     work.push(accessRequest(), summaryTask(view));
-    work.push(summarySection('Changes', summaryButton('changes', 'git-diff', '3 files changed',
-      '<span class="diff-stat">At least +1 <b>−1</b></span>' + icon('caret-right'))));
+    work.push(summarySection('Changes', inlineChangedFiles(conversationChanges[view], 'summary')));
     if (appState.publication) work.push(summarySection('Output', `<a class="summary-row" href="${appState.publication}" target="_blank" rel="noopener noreferrer">
       ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`));
     work.push(repositorySources());
@@ -1796,14 +1979,19 @@ function composer(empty=false) {
   const paused=wakeup.state==='paused';
   const nextWakeup=wakeupTime(wakeup);
   const attachLabel=empty?'Attach an image':'Attach an image or preview file';
-  return `<div class="composer-wrap">${view==='linkwarden-restore' ? '' : connectionFlap(view)}${view==='activity'?`<div class="flap-wrap"><button class="work-flap" data-action="activity-changes">${icon('git-diff')}<strong>6 files changed</strong><span class="diff-stat">+271 <b>−3</b></span>${icon('caret-up')}</button></div>`:''}${['active','paused'].includes(wakeup.state)?`<div class="wake-strip">${icon('clock')}<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span><div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div></div>`:''}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map((f,i)=>`<span class="file-chip">${icon('file-text')}${esc(f)}<button class="attachment-remove" data-remove-file="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetNames[view]}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'aria-autocomplete="list"':''} rows="2" placeholder="${empty?'What would you like your fleet to do?':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden ${empty?'accept="image/png,image/jpeg,image/gif,image/webp"':''}><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel}">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  return `<div class="composer-wrap">${view==='linkwarden-restore' ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(conversationChanges[view], 'composer') : ''}${['active','paused'].includes(wakeup.state)?`<div class="wake-strip">${icon('clock')}<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span><div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div></div>`:''}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map((f,i)=>`<span class="file-chip">${icon('file-text')}${overflowLabel(f)}<button class="attachment-remove" data-remove-file="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetNames[view]}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'aria-autocomplete="list"':''} rows="2" placeholder="${empty?'What would you like your fleet to do?':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden ${empty?'accept="image/png,image/jpeg,image/gif,image/webp"':''}><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel}">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
 function archivedWorkspace(view) {
   return `<div class="workspace"><section class="chat" aria-label="Archived fleet history"><div class="transcript" id="transcript"><div class="conversation">${conversation(view)}</div></div><p class="archive-receipt">${icon('archive')}Archived · Permanently stopped. History is read-only.</p></section><aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>${summarySection('Status', summaryFact('archive', 'Archived','<p>Permanently stopped. This fleet cannot resume.</p>'))}</aside></div>`;
 }
-function workspace(view) { if(appState.lifecycle[view]==='archived')return archivedWorkspace(view); return `<div class="workspace"><section class="chat" aria-label="Fleet conversation"><div class="transcript" id="transcript"><div class="conversation">${conversation(view)}</div></div>${composer()}</section>${summary(view)}</div>`; }
+function workspace(view) {
+  if (appState.lifecycle[view] === 'archived') return archivedWorkspace(view);
+  return `<div class="workspace"><section class="chat" aria-label="Fleet conversation"><div class="transcript" id="transcript">
+    <div class="conversation">${conversation(view)}</div>
+    </div>${composer()}</section>${summary(view)}</div>`;
+}
 const fleetStarters = [
   {"icon": "terminal-window", "title": "Check a deploy", "prompt": "Check a deployment and tell me whether it is healthy. Ask which environment and release to check, and which evidence should count as success."},
   {"icon": "git-pull-request", "title": "Watch a pull request", "prompt": "Review GitHub pull requests for me.\n\nAsk me which repositories to review, when to run, and where I want your findings. Do not assume a repository or destination.\n\nReview the exact pull request I provide and its current head. Read the relevant diff, source, tests, and check results. Report concrete correctness, security, and regression risks with file/line or check evidence. A clean review is a valid result; do not invent findings.\n\nKeep the work unfinished when required evidence is missing or a required check is pending, and explain the next useful action.\n\nComment only. Do not push code, approve, merge, close, or deploy."},
@@ -1811,32 +1999,27 @@ const fleetStarters = [
 ];
 function emptyView() { return `<div class="empty-workspace"><div class="empty-content"><div class="empty-heading"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt=""><h2>New fleet</h2><p>Send a message to start your fleet.</p></div>${composer(true)}<div class="empty-suggestions">${fleetStarters.map(starter=>`<button data-prompt="${esc(starter.prompt)}">${icon(starter.icon)}${esc(starter.title)}</button>`).join('')}</div></div></div>`; }
 function pageHeading(title,copy,action='') {return `<div class="page-heading"><div><h2>${title}</h2><p>${copy}</p></div>${action}</div>`;}
-const reviewSource = 'https://github.com/agentsfleet/agentsfleet/blob/9bf49ecc613621c5efca3ebfae5194c941953184';
+const reviewSource = 'https://github.com/agentsfleet/agentsfleet/blob/3878295b4e18743f30699de4a8dcd1aefaaba231';
 const restoreFailedPrompt = 'Read the failing check on Linkwarden PR #11 and tell me what broke.';
-
-function inlineChatDetail(id, title, preview, expanded) {
-  return `<section class="inline-chat-detail" aria-label="${title}">
-    <div id="${id}-preview">${preview}</div>
-    <div id="${id}-full" hidden>${expanded}</div>
-    ${inlineChatToggle(id)}
-  </section>`;
-}
 
 function inlineChatToggle(id) {
   return `<button class="text-button inline-chat-toggle" type="button" aria-expanded="false"
     aria-controls="${id}-full" data-inline-chat-detail="${id}"><span>Show all</span>${icon('caret-down')}</button>`;
 }
 
-function inlineChatLog(id, title, glyph, lines, status, notice = '') {
+function inlineChatLog(id, title, glyph, lines, status, notice = '', command = '', content = '', duration = '') {
   const previewLines = 3;
   const remaining = lines.length - previewLines;
   return `<section class="inline-chat-detail" aria-label="${title}">
     <div class="tool-output chat-log">
-      <header>${icon(glyph)}${title}${lines.length ? copyToolText(`${id}-lines`, notice ? 'Copy saved output' : 'Copy output') : ''}</header>
+      <header>${icon(glyph)}<span>${esc(title)}</span>${lines.length ? copyToolText(`${id}-lines`, notice ? 'Copy saved output' : 'Copy output') : ''}</header>
+      ${duration ? `<p class="log-meta">Duration ${esc(duration)}</p>` : ''}
+      ${content}
+      ${command ? `<pre class="recorded-command"><code>${esc(command)}</code></pre>` : ''}
       ${lines.length ? `<pre><code id="${id}-lines">${esc(lines.slice(0, previewLines).join('\n'))}${remaining > 0
         ? `<span id="${id}-full" hidden>${esc('\n' + lines.slice(previewLines).join('\n'))}</span>` : ''}</code></pre>` : ''}
       ${notice ? `<p class="log-note">${esc(notice)}</p>` : ''}
-      ${status ? `<footer>${status}</footer>` : ''}
+      ${status ? `<footer>${esc(status)}</footer>` : ''}
     </div>
     ${remaining > 0 ? `<small class="inline-chat-count" id="${id}-preview">${remaining} more lines</small>${inlineChatToggle(id)}` : ''}
   </section>`;
@@ -1846,20 +2029,134 @@ function copyToolText(id, label) {
   return `<button type="button" class="icon-button" data-copy-tool-text="${id}" aria-label="${label}" title="${label}">${icon('copy')}</button>`;
 }
 
-function toolExampleRow(id, glyph, name, target, status, result, input) {
-  const statusClass = status === 'Failed' ? ' failed' : '';
-  return `<li><details class="trace tool-example-row" id="${id}">
-    <summary>${icon(glyph)}<span>${esc(name)}${target ? ` <code class="tool-target" title="${esc(target)}">${esc(target)}</code>` : ''}</span>
-      ${status ? `<small class="row-state${statusClass}">${esc(status)}</small>` : ''}${icon('caret-down')}</summary>
-    <div class="trace-detail">${result}${input === undefined ? '' : `<details class="tool-input"><summary>Input</summary>
-      <div class="tool-output chat-log"><header>Arguments${copyToolText(`${id}-input`, 'Copy input')}</header>
-      <pre id="${id}-input">${esc(JSON.stringify(input, null, 2))}</pre></div></details>`}</div>
+// Fixtures supply the evidence. Tool identity supplies its presentation everywhere.
+const toolCalls = new Map();
+function toolSubject(tool, {target, command, input = {}}) {
+  if (target || command) return {text: target || command};
+  if (tool === 'http_request' && input.url) {
+    if (!URL.canParse(input.url)) return {text: input.method};
+    const url = new URL(input.url);
+    return {text: `${input.method || 'GET'} ${url.host}${url.pathname}`};
+  }
+  if (tool === 'request_access') return {text: [input.scope?.repositories?.join(', '), input.scope?.access].filter(Boolean).join(' · ')};
+  if (tool === 'write_stdin' && input.session_id !== undefined) return {text: 'session ' + input.session_id};
+  if (tool === 'git' && input.args) return {text: ['git', ...input.args].join(' ')};
+  if (tool === 'update_plan' && input.plan) return {text: input.plan.length + ' steps'};
+  if (tool === 'find' || tool === 'grep') return {text: [input.pattern, input.glob || input.path].filter(Boolean).join(' · ')};
+  if (tool === 'sleep' && input.duration_ms !== undefined) return {text: input.duration_ms + ' ms'};
+  if (typeof input.target === 'number') return {text: 'Agent ' + input.target};
+  if (input.repositories?.length) return {text: input.repositories.join(', ')};
+  const field = ['cmd', 'command', 'path', 'url', 'query', 'question', 'title', 'key', 'message', 'text', 'uri', 'server', 'category']
+    .find(key => typeof input[key] === 'string' && input[key].length);
+  return field ? {text: input[field], field} : {};
+}
+const summaryReceiptTools = new Set([
+  'http_request', 'request_access', 'ask_user', 'file_write', 'file_edit', 'apply_patch', 'propose_change',
+  'web_search', 'cron_list', 'cron_runs', 'trigger_list', 'list_agents', 'fleet_activity', 'task_start',
+  'ls', 'find', 'grep', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates',
+]);
+const logTools = new Set(['shell', 'exec_command', 'write_stdin', 'command', 'git', 'http_request',
+  'file_read', 'file_write', 'file_edit', 'apply_patch', 'ls', 'find', 'grep']);
+const genericPresentation = {label: 'Tool call', glyph: 'plugs-connected', panel: 'Result'};
+function chatToolCall(id, tool, record) {
+  const {label, glyph} = record.presentation || toolPresentation.get(tool) || genericPresentation;
+  const {state = '', result = ''} = record;
+  const subject = toolSubject(tool, record);
+  const target = subject.text || (toolPresentation.has(tool) || record.presentation ? '' : tool);
+  const summaryResult = state || (tool === 'activity' || summaryReceiptTools.has(tool) ? result : '');
+  const labelText = record.label || label;
+  const isCommand = tool === 'shell' || tool === 'exec_command' || tool === 'command';
+  if (tool === 'activity' && !record.output.length && summaryResult) {
+    return `<li class="tool-row">${icon(glyph)}<span>${esc(labelText)}</span><small class="row-state">${esc(summaryResult)}</small></li>`;
+  }
+  const targetText = tool === 'ask_user' || tool === 'request_access'
+    ? `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>`
+    : overflowLabel(target, 'tool-target');
+  toolCalls.set(id, {tool, record, subject});
+  return `<li><details class="trace tool-example-row" id="${id}" data-tool="${esc(tool)}" data-state="${esc(state)}"${isCommand ? ' data-command' : ''}>
+    <summary title="${esc(tool === 'activity' ? labelText : tool === 'command' ? 'Command' : tool)}">${icon(glyph)}<span class="tool-action"><span>${esc(labelText)}</span>${target ? ' ' + targetText : ''}</span>
+      ${summaryResult ? `<small class="row-state${state ? ' ' + esc(state.toLowerCase()) : ''}">${esc(summaryResult)}</small>` : ''}${icon('caret-down')}</summary>
+    <div class="trace-detail"></div>
   </details></li>`;
 }
 
-function toolExampleGroup(label, glyph, rows) {
-  return `<details class="work-group tool-example-group" aria-label="${esc(label)}">
-    <summary>${icon(glyph)}<span>${esc(label)}</span>${icon('caret-down')}</summary>
+function recordedInput(id, tool, input, subject, recordedCommand) {
+  if (!input) return '';
+  const fields = Object.fromEntries(Object.entries(input).filter(([key, value]) => {
+    if ((key === 'cmd' || key === 'command') && value === recordedCommand) return false;
+    if (tool === 'update_plan' && key === 'plan') return false;
+    if (tool === 'write_stdin' && (key === 'session_id' && subject.text === 'session ' + value || key === 'chars' && value === '')) return false;
+    return key !== subject.field;
+  }));
+  if (!Object.keys(fields).length) return '';
+  const label = recordedCommand ? 'Command options' : 'Input';
+  return `<details class="tool-input"><summary>${label}</summary>
+    <div class="input-fields">${copyToolText(id + '-input', 'Copy ' + label.toLowerCase())}
+    <pre id="${id}-input">${esc(JSON.stringify(fields, null, 2))}</pre></div></details>`;
+}
+const planSteps = {
+  completed: ['check-circle-fill', 'Done'], in_progress: ['circle-notch', 'In progress'], pending: ['clock', 'Pending'],
+};
+function chatToolDetail(id, tool, subject, {presentation, input, command, output = [], result = '', notice = '', duration, pages, screenshot}) {
+  const {panel, glyph} = presentation || toolPresentation.get(tool) || genericPresentation;
+  const recordedCommand = command || (tool === 'shell' || tool === 'exec_command' ? input?.cmd || input?.command : '');
+  let content = '';
+  let lines = output;
+  if (tool === 'update_plan' && input?.plan?.length) {
+    content = `<ol class="tool-plan">${input.plan.map(({step, status}) => {
+      const [symbol, label] = planSteps[status] || ['clock', 'Unknown'];
+      return `<li>${icon(symbol)}<span>${esc(step)}</span><small>${label}</small></li>`;
+    }).join('')}</ol>`;
+    lines = [];
+  } else if (pages?.length) {
+    content = `<ul class="web-sources" aria-label="Search results">${webSourceRows(pages)}</ul>`;
+  } else if (screenshot) {
+    content = `<button type="button" class="screenshot-preview" data-action="open-browser-screenshot"
+      aria-label="Open full-size screenshot"><img class="browser-screenshot" src="${esc(screenshot)}"
+      width="960" height="640" alt="Captured browser page showing IANA reserved domains"></button>`;
+  }
+  const repeated = ['Image captured', 'Plan updated', 'Page fetched', 'Page opened', 'Page read', 'Wait finished'];
+  const footer = (content || lines.length) && repeated.includes(result) ? '' : result;
+  const inputDetail = recordedInput(id, tool, input, subject, recordedCommand);
+  const compact = !recordedCommand && !content && !duration && !logTools.has(tool);
+  if (compact) {
+    const text = lines.filter(line => line !== subject.text);
+    return `<div class="compact-result">${text.map(line => `<p>${esc(line)}</p>`).join('')}
+      ${notice ? `<p>${esc(notice)}</p>` : ''}${footer ? `<footer>${esc(footer)}</footer>` : ''}</div>` + inputDetail;
+  }
+  return inlineChatLog(id + '-log', panel, glyph, lines, footer, notice, recordedCommand, content, duration)
+    + inputDetail;
+}
+
+// Mount detailed output// Mount detailed output on the first expansion. The closed reference costs no tool rows in the transcript.
+document.addEventListener('toggle', event => {
+  const disclosure = event.target;
+  if (!(disclosure instanceof HTMLDetailsElement) || !disclosure.open) return;
+  if (disclosure.id === 'tool-reference') {
+    const body = disclosure.querySelector('.tool-reference-body');
+    if (!body.childElementCount) {
+      body.innerHTML = toolReferenceGroups();
+      icons(body);
+    }
+  } else if (disclosure.matches('[data-repository].changed-files')) {
+    const list = disclosure.querySelector('.changed-file-list');
+    if (!list.childElementCount) {
+      list.innerHTML = summaryFileGroups.get(disclosure.dataset.repository).map(summaryFile).join('');
+      icons(list);
+    }
+  } else if (disclosure.matches('.tool-example-row')) {
+    const body = disclosure.querySelector('.trace-detail');
+    const call = toolCalls.get(disclosure.id);
+    if (call && !body.childElementCount) {
+      body.innerHTML = chatToolDetail(disclosure.id, call.tool, call.subject, call.record);
+      icons(body);
+    }
+  }
+}, true);
+
+function toolExampleGroup(label, glyph, rows, open = false) {
+  return `<details class="work-group tool-example-group" aria-label="${esc(label)}"${open ? ' open' : ''}>
+    <summary>${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary>
     <ul class="work-content web-steps" aria-label="Tool activity">${rows.join('')}</ul>
   </details>`;
 }
@@ -1868,19 +2165,15 @@ function linkwardenCommands() {
   const checkout = 'git status --short --branch && git log --oneline -2 && git remote -v';
   const failed = 'pnpm test -- title-regression';
   const diff = 'git diff --stat';
-  return toolExampleGroup('Work failed · 3 commands', 'terminal-window', [
-    toolExampleRow('checkout-call', 'terminal-window', 'Ran command', checkout, 'Succeeded',
-      inlineChatLog('restore-command', 'Command output', 'terminal-window', [
-        '## dev...origin/dev', '154a1b86 Merge pull request #5', '7ebd5e89 test: verify the pinned title regression',
-        'origin  https://github.com/agentsfleet/linkwarden.git (fetch)', 'origin  https://github.com/agentsfleet/linkwarden.git (push)',
-      ], 'Exit 0'), {command: checkout}),
-    toolExampleRow('test-call', 'terminal-window', 'Ran command', failed, 'Failed',
-      inlineChatLog('restore-test-output', 'Command output', 'terminal-window', [
-        'FAIL  title regression', 'Expected the saved title to round-trip unchanged.', '1 test failed',
-      ], '<span class="log-failed">Exit 1</span>'), {command: failed}),
-    toolExampleRow('diff-call', 'terminal-window', 'Ran command', diff, 'Interrupted',
-      inlineChatLog('restore-diff-output', 'Command output', 'terminal-window', ['Checking workspace changes…'],
-        'Interrupted', 'Full output wasn’t kept for this call.'), {command: diff}),
+  return toolExampleGroup('Work failed · 3 commands', 'warning', [
+    chatToolCall('checkout-call', 'shell', {input: {command: checkout}, output: [
+      '## dev...origin/dev', '154a1b86 Merge pull request #5', '7ebd5e89 test: verify the pinned title regression',
+      'origin  https://github.com/agentsfleet/linkwarden.git (fetch)', 'origin  https://github.com/agentsfleet/linkwarden.git (push)',
+    ], result: 'Exit 0'}),
+    chatToolCall('test-call', 'shell', {input: {command: failed}, state: 'Failed',
+      output: ['FAIL  title regression', 'Expected the saved title to round-trip unchanged.', '1 test failed'], result: 'Exit 1'}),
+    chatToolCall('diff-call', 'shell', {input: {command: diff}, state: 'Interrupted', result: 'Interrupted',
+      output: ['Checking workspace changes…'], notice: 'Full output wasn’t kept for this call.'}),
   ]);
 }
 
@@ -1889,14 +2182,14 @@ function restoreApprovalBody() {
     const approved = appState.restoreWriteDecision === 'approved';
     return `<p class="inline-chat-label">${icon(approved ? 'check-circle' : 'x')}GitHub write access ${appState.restoreWriteDecision}</p>`;
   }
-  return `<p class="inline-chat-label">${icon('shield-check')}GitHub write access requested</p>
-    <p>Approve write access to let the fleet push the fix to Linkwarden PR #11.</p>
+  return `<p class="inline-chat-label">${icon('key')}Allow GitHub write access?</p>
+    <p class="request-purpose">The fleet needs to push the fix for PR #11 to <code>agentsfleet/linkwarden</code>.</p>
     <div class="approval-actions"><button class="primary" data-restore-decision="approved">Approve</button>
       <button class="secondary" data-restore-decision="denied">Deny</button></div>`;
 }
 
 function linkwardenRestoreConversation(view) {
-  const activity = inlineChatLog('restore-activity', 'Task activity', 'list-bullets', [
+  const activity = inlineChatLog('restore-activity', 'Task activity', 'clipboard-text', [
     'Preparing recovery files',
     'Scanning frozen recovery files',
     '128 of 128 workspace objects scanned',
@@ -1909,12 +2202,12 @@ function linkwardenRestoreConversation(view) {
     'Verifying recovery data',
     '128 of 128 objects verified',
     'Saved the recovery point for the next attempt',
-  ], `${icon('check-circle')}Recovery point saved`);
+  ], 'Recovery point saved');
   const reply = 'I saved the workspace and its untracked digest file. The next attempt can compare the restored files before changing them.';
-  return `<div class="day-marker">Linkwarden restore drill · Sample conversation</div>
+  return `<div class="day-marker">Restore drill · Sample follow-up</div>
     ${userTurn(restoreFailedPrompt, 'You · 1:12 AM')}
     <article class="assistant-turn">${assistantMeta(view,'1:12 AM')}
-      <div class="retry-note model-failure" role="alert">${icon('warning-circle')}<p>The model timed out.</p>
+      <div class="retry-note model-failure" role="alert">${icon('warning')}<p>The model timed out.</p>
         <button class="text-button retry-action" data-action="retry-model-reply" type="button" ${turnRuns(view) ? 'disabled' : ''}>${icon('arrow-clockwise')}Try again</button>
       </div>
       <details class="model-failure-details"><summary>View details</summary><p>The provider timed out while the fleet was waiting for a response.</p></details>
@@ -1932,84 +2225,70 @@ function linkwardenRestoreConversation(view) {
     <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'1:17 AM')}
       <p>${esc(reply)}</p>${activity}
       ${summaryTask(view)}${actions()}
-    </article>${linkwardenReferenceCheck(view)}${linkwardenToolEvidence(view)}${localMessages(view)}`;
+    </article>${linkwardenReferenceCheck(view)}${linkwardenIntegrationEvents()}${linkwardenToolEvidence(view)}`;
 }
 
 function linkwardenReferenceCheck(view) {
   const [page, destination] = exampleDomainPages;
-  const results = `<ul class="web-sources" aria-label="Search results">${webSourceRows(exampleDomainPages)}</ul>`;
-  const capture = inlineChatDetail('watch-capture','Browser screenshot',
-    `<p class="inline-chat-label">${icon('images')}Captured browser page</p>`,
-    `<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page showing IANA reserved domains">`);
   const reply = 'I’ll report the next check result here. example.com is reserved for documentation and works for the test notes.';
   return `${userTurn('Check the pull request every 30 minutes and look up which example domain we can use in the test notes.', 'You · 1:18 AM')}
     <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'1:19 AM')}
       <div class="formatted-message"><p><strong>Watch scheduled.</strong> I’ll check the pull request every 30 minutes.</p>
         <ul><li>Use <code>example.com</code> in the test notes.</li><li>I’ll report the next check result here.</li></ul></div>
-      <details class="work-group" open><summary>${icon('globe')}<span>Searched and browsed the web</span>${icon('caret-down')}</summary>
-        <ul class="work-content web-steps" aria-label="Tool activity">
-          ${webStep('globe','Searched the web','IANA example domains',results)}
-          ${webStep('book-open','Read page',page.title,`<a class="reply-citation" href="${page.url}">${esc(page.title)}</a>`)}
-          ${webStep('book-open','Followed link',destination.title,`<a class="reply-citation" href="${destination.url}">${esc(destination.title)}</a>`)}
-          <li>${capture}</li>
-        </ul>
-      </details>${actions()}${connectionFlap(view)}
+      ${toolExampleGroup('Searched and browsed the web', 'globe', [
+        chatToolCall('watch-search', 'web_search', {target: 'IANA example domains', input: {query: 'IANA example domains'}, pages: exampleDomainPages, result: '2 sources'}),
+        chatToolCall('watch-read', 'web_fetch', {target: page.title, input: {url: page.url}, pages: [page], result: 'Page fetched'}),
+        chatToolCall('watch-follow', 'browser', {target: destination.title, input: {action: 'click', target: 'ref:1'}, pages: [destination], result: 'Page read'}),
+        chatToolCall('watch-capture', 'screenshot', {screenshot: exampleDomainScreenshot, result: 'Image captured'}),
+      ])}${actions()}${connectionFlap(view)}
     </article>`;
+}
+
+function linkwardenIntegrationEvents() {
+  return `<ul class="connector-events" aria-label="Integration messages in the sample follow-up">
+    <li class="event-line">${icon('hash')}<div><strong>Slack</strong>
+      <p>Please check whether the restored title matches the saved title.</p></div></li>
+    <li class="event-line">${icon('git-pull-request')}<div><strong>GitHub App</strong>
+      <p>The title regression check failed on <a class="reply-citation" href="${restorePull}">Linkwarden PR #11</a>.</p></div></li>
+    <li class="event-line">${icon('plugs-connected')}<div><strong>Build API</strong>
+      <p>The external build finished and uploaded its test report.</p></div></li>
+  </ul>`;
 }
 
 function linkwardenToolEvidence(view) {
   const verify = 'pnpm test -- title-regression';
   const plan = [
-    ['Compare the restored workspace', 'completed', 'check-circle', 'Done'],
-    ['Re-run the title regression', 'in_progress', 'circle-notch', 'In progress'],
-    ['Review the fix before publishing', 'pending', 'clock', 'Pending'],
+    {step: 'Compare the restored workspace', status: 'completed'},
+    {step: 'Re-run the title regression', status: 'in_progress'},
+    {step: 'Review the fix before publishing', status: 'pending'},
   ];
-  const planPanel = `<div class="tool-output"><header>${icon('list-bullets')}Plan</header><ol class="tool-plan">
-    ${plan.map(([step, , glyph, state]) => `<li>${icon(glyph)}<span>${step}</span><small>${state}</small></li>`).join('')}
-  </ol></div>`;
-  const changes = inlineChatDetail('restore-changes', 'Changed files',
-    '<p><code>CAUSE.md</code> <span class="diff-add">+2</span></p>',
-    `<div class="tool-output"><header>${icon('git-diff')}CAUSE.md</header><pre class="diff-add">+ # Title regression
-+ The saved title changes when it is read back.</pre></div>`);
-  const pull = 'https://api.github.com/repos/agentsfleet/linkwarden/pulls/11';
   const processes = toolExampleGroup('Ran command · 1 session', 'terminal-window', [
-    toolExampleRow('verify-call', 'terminal-window', 'Ran command', verify, 'Session open',
-      inlineChatLog('restore-session-start', 'Command output', 'terminal-window', ['Running the title regression…'], 'Session 67 open'),
-      {cmd: verify, yield_time_ms: 1000}),
-    toolExampleRow('verify-poll', 'terminal-window', 'Read session output', '67', 'Succeeded',
-      inlineChatLog('restore-session-end', 'Command output', 'terminal-window', ['PASS  title regression', '1 test passed'], 'Exit 0'),
-      {session_id: 67, chars: ''}),
+    chatToolCall('verify-call', 'exec_command', {input: {cmd: verify, yield_time_ms: 1000}, state: 'Running',
+      output: ['Running the title regression…'], result: 'Process running when recorded · session 67'}),
+    chatToolCall('verify-poll', 'write_stdin', {target: 'session 67', input: {session_id: 67, chars: ''},
+      output: ['PASS  title regression', '1 test passed'], result: 'Exit 0'}),
   ]);
-  const evidence = toolExampleGroup('Reviewed files and checks', 'list-bullets', [
-    toolExampleRow('restore-plan-call', 'list-bullets', 'Updated plan', '', '',
-      planPanel, {plan: plan.map(([step, status]) => ({step, status}))}),
-    toolExampleRow('restore-file-call', 'file-text', 'Read file', '.drill/run1-digests.txt', '',
-      inlineChatLog('restore-file-text', 'File excerpt', 'file-text', [
-        '1  9ea6ae45a098471028c1ca09f4914e83070a4cdb7aac5fe1ffb6bf862323a821  LICENSE',
-        '2  b3e2c81086e1b948d22a53ec806a3f73953ac3cdb0e6bf45d909ac5061fa4487  README.md',
-      ], 'Lines 1–2 of 128'), {path: '.drill/run1-digests.txt', offset: 1, limit: 2}),
-    toolExampleRow('restore-file-change', 'git-diff', 'Edited files', '', '', changes),
-    toolExampleRow('restore-http-call', 'globe', 'Made request', 'GET · Linkwarden PR #11', '',
-      inlineChatLog('restore-http-result', 'Response', 'globe', ['{ "number": 11, "state": "open", "merged": false }'], 'HTTP 200'),
-      {method: 'GET', url: pull}),
-    toolExampleRow('restore-image-call', 'images', 'Viewed image', 'title-check.png', '',
-      '<p>Image sent to the model. No preview was saved in the transcript.</p>', {path: 'title-check.png'}),
+  const evidence = toolExampleGroup('Reviewed files and checks', 'clipboard-text', [
+    chatToolCall('restore-plan-call', 'update_plan', {input: {plan}, result: 'Plan updated'}),
+    chatToolCall('restore-file-call', 'file_read', {input: {path: '.drill/run1-digests.txt', offset: 1, limit: 2}, output: [
+      '1  9ea6ae45a098471028c1ca09f4914e83070a4cdb7aac5fe1ffb6bf862323a821  LICENSE',
+      '2  b3e2c81086e1b948d22a53ec806a3f73953ac3cdb0e6bf45d909ac5061fa4487  README.md',
+    ], result: 'Lines 1–2 of 128'}),
+    chatToolCall('restore-file-change', 'file_write', {target: 'CAUSE.md', output: ['CAUSE.md  +2'], result: '1 file changed'}),
+    chatToolCall('restore-http-call', 'http_request', {target: 'GET · Linkwarden PR #11',
+      input: {method: 'GET', url: 'https://api.github.com/repos/agentsfleet/linkwarden/pulls/11'},
+      output: ['{ "number": 11, "state": "open", "merged": false }'], result: 'HTTP 200'}),
+    chatToolCall('restore-image-call', 'image', {input: {path: 'title-check.png'},
+      output: ['Image sent to the model. No preview was saved in the transcript.'], result: 'Image attached'}),
   ]);
-  const receipts = toolExampleGroup('Saved state and reported progress', 'list-bullets', [
-    toolExampleRow('restore-schedule-call', 'clock', 'Listed schedules', '', '',
-      '<p>Pull request check · Every 30 minutes</p>', {}),
-    toolExampleRow('restore-trigger-call', 'clock', 'Used', 'trigger_list', '',
-      '<p>Wake on a check completing on Linkwarden PR #11.</p>', {}),
-    toolExampleRow('restore-memory-call', 'note-pencil', 'Recalled memory', 'restore drill', '',
-      '<p>Compare <code>.drill/run1-digests.txt</code> after restore.</p>', {query: 'restore drill'}),
-    toolExampleRow('restore-worker-call', 'users', 'Used', 'wait_agent', '',
-      '<p><strong>Title check · Done.</strong> The restored files match the saved listing.</p>'),
-    toolExampleRow('restore-message-call', 'chat-circle-text', 'Sent fleet message', '', '',
-      '<p>Sent to @chief-of-staff · “The title check passed on the restored workspace.”</p>'),
-    toolExampleRow('restore-task-call', 'list-bullets', 'Used', 'task_input', '',
-      '<p>Accepted input for the next attempt on Linkwarden PR #11.</p>'),
-    toolExampleRow('restore-publish-call', 'git-pull-request', 'Validated changes', 'Linkwarden PR #11', 'Failed',
-      '<p>Publication refused. The pull request head changed during validation.</p>'),
+  const receipts = toolExampleGroup('Saved state and reported progress', 'clipboard-text', [
+    chatToolCall('restore-schedule-call', 'cron_list', {input: {}, output: ['Pull request check · Every 30 minutes'], result: '1 schedule'}),
+    chatToolCall('restore-trigger-call', 'trigger_list', {input: {}, output: ['Wake on a check completing on Linkwarden PR #11.'], result: '1 trigger'}),
+    chatToolCall('restore-worker-call', 'wait_agent', {output: ['Title check · The restored files match the saved listing.'], result: 'Done'}),
+    chatToolCall('restore-message-call', 'fleet_steer', {output: ['Sent to @chief-of-staff · “The title check passed on the restored workspace.”'], result: 'Delivered'}),
+    chatToolCall('restore-task-call', 'task_input', {output: ['Accepted input for the next attempt on Linkwarden PR #11.'], result: 'Input accepted'}),
+    chatToolCall('restore-publish-call', 'propose_change', {target: 'Linkwarden PR #11', state: 'Failed',
+      output: ['The pull request head changed during validation.'], result: 'Publication refused'}),
   ]);
   const compared = 'The restored workspace matched all 128 saved entries.';
   const passed = 'The title regression passed.';
@@ -2043,8 +2322,50 @@ function linkwardenSummary(view) {
     ? summarySection('Wakes on', `<div class="summary-row">${icon('clock')}<span>Every 30 minutes</span>${scheduleFor(view).state==='paused' ? '<small class="row-state attention">Paused</small>' : ''}</div>`) : '';
   const output = summarySection('Output', `<a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
-  return `<aside class="summary compact-summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
-    ${task}${access}${wake}${output}${sources}</aside>`;
+  return `<aside class="summary compact-summary" aria-label="Fleet summary"><h2 aria-label="Summary"><span>Summary <small class="summary-scope">· Restore drill</small></span>${icon('list-bullets')}</h2>
+    ${task}${summarySection('Changes', inlineChangedFiles(conversationChanges[view], 'summary'))}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${access}${wake}${output}${sources}</aside>`;
+}
+function linkwardenLiveAccess() {
+  return toolExampleGroup('Worked for 3s · 1 tool', 'check-circle-fill', [
+    chatToolCall('live-request-access', 'request_access', {presentation: {...toolPresentation.get('request_access'), glyph: 'shield-check'}, input: restoreAccessInput, duration: '264ms',
+      output: ['github is already approved for this fleet, and this run holds it.'], result: 'Already approved'}),
+  ]);
+}
+function linkwardenLiveCommands() {
+  const probe = 'timeout 20 curl -s -o /dev/null -w "%{http_code}\\n" https://registry.npmjs.org/vitest;\necho rc=$?; cd /tmp && timeout 20 bun --version';
+  const notShown = 'Output wasn’t visible in the capture.';
+  const completed = [
+    ['fetch', 'cd linkwarden && git fetch origin pull/11/head:pr-11 …'],
+    ['workflow', 'cd linkwarden && cat .github/workflows/m224-title-regression.yml …'],
+    ['object', 'cd linkwarden && git cat-file -t 95a173dfb71746d8e5ed01b420815668…'],
+    ['commit', 'cd linkwarden && git show 95a173dfb71746d8e5ed01b420815668…'],
+    ['package', 'cd linkwarden && (npm i -g yarn@4.12.0 …)'],
+    ['connection', 'timeout 15 curl -sI https://registry.npmjs.org/ …'],
+  ];
+  return toolExampleGroup('Work failed', 'warning', [
+    chatToolCall('live-task-start', 'task_start', {label: 'Background task', state: 'Unconfirmed', result: 'Outcome unavailable', notice: notShown}),
+    chatToolCall('live-git-status', 'command', {command: 'cd linkwarden && git status --short && git branch --show-current …', result: 'Completed', notice: notShown}),
+    chatToolCall('live-http', 'http_request', {label: 'HTTP request', state: 'Unconfirmed', result: 'Outcome unavailable', notice: notShown}),
+    chatToolCall('live-git-show', 'command', {command: 'cd linkwarden && git show --stat HEAD | head -20; grep -rn "title…',
+      state: 'Failed', result: 'Failed', notice: notShown}),
+    ...completed.map(([id, command]) => chatToolCall('live-' + id, 'command', {command, result: 'Completed', notice: notShown})),
+    chatToolCall('live-registry-probe', 'command', {command: probe, output: ['000', 'rc=6', '1.4.5'], result: 'Exit 0'}),
+  ]);
+}
+function linkwardenLiveConversation(view) {
+  const recovery = inlineChatLog('live-recovery', 'Task activity', 'clipboard-text', [
+    'Preparing recovery files',
+    'Verifying recovery data\n0 bytes acknowledged · 0 known missing bytes · 0 bytes reused',
+    'Restoring saved progress\n52656968 bytes acknowledged · 18214 known missing bytes · 0 bytes reused',
+  ], 'Recovery point saved');
+  const shortWork = `<p class="inline-chat-label captured-work">${icon('check-circle-fill')}Worked for 7s</p>`;
+  return `<div class="day-marker" id="fleet-capture">Linkwarden PR #11 · Captured activity</div>
+    <article class="assistant-turn">${assistantMeta(view, 'Recorded activity')}
+      <p>“Fix failing check on linkwarden PR 11” was blocked. The capture shows 1 file changed (+14). Its filename wasn’t visible.</p>
+      <p class="tool-case-intro">GitHub read and write access · Messages only · No pinned memories · Public internet on · Packages off. <a class="reply-citation" href="${restoreDevFleet}">Open the dev fleet</a></p>
+      ${shortWork}${linkwardenLiveAccess()}${linkwardenLiveCommands()}${recovery}
+    </article>`;
 }
 const previewConnections = [
   {id:'github',name:'GitHub',icon:'git-branch',account:'Release workspace'},
@@ -2102,40 +2423,198 @@ function secretsView() {
     </div></div>`;
 }
 function hiddenValue() {return '<code aria-hidden="true">••••••••</code><span class="sr-only">Value hidden</span>';}
+const exampleTaskId = '019f0000-0000-7000-8000-000000000001';
+const exampleScheduleId = '019f0000-0000-7000-8000-000000000002';
+const exampleTriggerId = '019f0000-0000-7000-8000-000000000003';
+const exampleFleetId = '019f0000-0000-7000-8000-000000000004';
+const exampleTaskTitle = 'Verify the Linkwarden title check';
+const exampleFileText = 'The saved title changes when it is read back.';
+const exampleChildNote = 'Compare the restored file digests.';
+const exampleScheduledCheck = 'Check Linkwarden pull request #11.';
+
+// Each example carries the input and the outcome a user can open in the conversation.
+const catalogToolExamples = [
+  {title: 'Commands and Git', glyph: 'terminal-window', panel: 'Command output', examples: [
+    ['shell', 'Ran command', {command: 'bun --version'}, ['1.4.5'], 'Exit 0'],
+    ['exec_command', 'Started command', {cmd: 'bun run test title-regression', yield_time_ms: 1000},
+      ['Running the title regression…'], 'Process running when recorded · session 67'],
+    ['write_stdin', 'Read session output', {session_id: 67, chars: ''}, ['PASS  title regression', '1 test passed'], 'Exit 0'],
+    ['git', 'Checked changes', {args: ['status', '--short']}, [' M CAUSE.md'], 'Exit 0'],
+  ]},
+  {title: 'Files and patches', glyph: 'file-text', panel: 'File result', examples: [
+    ['file_read', 'Read file', {path: 'CAUSE.md', offset: 1, limit: 2}, ['# Title regression', exampleFileText], 'Lines 1–2'],
+    ['file_write', 'Wrote file', {path: 'CAUSE.md', content: '# Title regression\n' + exampleFileText + '\n'},
+      ['A CAUSE.md', '+ # Title regression', '+ ' + exampleFileText], '1 file changed · +2'],
+    ['file_edit', 'Edited file', {path: 'CAUSE.md', edits: [{old_text: 'Title regression', new_text: 'Title check'}]},
+      ['M CAUSE.md', '− # Title regression', '+ # Title check'], '1 file changed · +1 −1'],
+    ['apply_patch', 'Edited files', {patch: '*** Begin Patch\n*** Delete File: obsolete.md\n*** End Patch'},
+      ['D obsolete.md'], '1 file deleted'],
+  ]},
+  {title: 'Web and images', glyph: 'globe', panel: 'Result', examples: [
+    ['http_request', 'Made request', {method: 'GET', url: 'https://api.github.com/repos/agentsfleet/linkwarden/pulls/11'},
+      ['{ "number": 11, "state": "open", "merged": false }'], 'HTTP 200'],
+    ['web_search', 'Searched the web', {query: 'IANA example domains'},
+      [], '1 source'],
+    ['web_fetch', 'Read page', {url: exampleDomainPages[0].url},
+      ['Example domains are available for use in documentation.'], 'Page fetched'],
+    ['browser_open', 'Opened page', {url: exampleDomainPages[0].url}, ['Example Domains', 'link: IANA-managed Reserved Domains'], 'Page opened'],
+    ['browser', 'Clicked', {action: 'click', target: 'ref:1'}, ['IANA-managed Reserved Domains'], 'Page read'],
+    ['screenshot', 'Captured page', {}, [], 'Image captured'],
+    ['image', 'Viewed image', {path: 'title-check.png'}, ['No preview was saved in the transcript.'], 'Image attached'],
+  ]},
+  {title: 'Plan, questions, and approvals', glyph: 'clipboard-text', panel: 'Result', examples: [
+    ['update_plan', 'Updated plan', {plan: [
+      {step: 'Compare digests', status: 'completed'}, {step: 'Run the check', status: 'in_progress'}, {step: 'Review changes', status: 'pending'},
+    ]}, ['Done · Compare digests', 'In progress · Run the check', 'Pending · Review changes'], 'Plan updated'],
+    ['ask_user', 'Asked a question', {question: 'Should I re-run the check on the new head?', options: ['Re-run the check', 'Leave it for now']},
+      ['Should I re-run the check on the new head?'], 'Waiting for an answer'],
+    ['request_access', 'Requested access', restoreAccessInput, ['GitHub · agentsfleet/linkwarden · Read and write'], 'Waiting for approval'],
+  ]},
+  {title: 'Schedules and triggers', glyph: 'clock', panel: 'Schedule or trigger', examples: [
+    ['schedule', 'Scheduled a follow-up', {at: '2026-12-05T12:30:00+05:30', message: exampleScheduledCheck},
+      ['Dec 5, 12:30 PM IST (07:00 UTC)'], 'One-time wake-up'],
+    ['cron_add', 'Added schedule', {cron: '0,30 * * * *', timezone: 'Asia/Kolkata', message: exampleScheduledCheck},
+      [exampleScheduledCheck, 'Every 30 minutes'], 'Schedule active'],
+    ['cron_list', 'Listed schedules', {}, [exampleScheduledCheck, 'Every 30 minutes'], '1 schedule'],
+    ['cron_update', 'Paused schedule', {schedule_id: exampleScheduleId, paused: true}, [exampleScheduledCheck], 'Paused'],
+    ['cron_run', 'Queued schedule run', {schedule_id: exampleScheduleId}, [exampleScheduledCheck], 'Queued'],
+    ['cron_runs', 'Listed schedule runs', {schedule_id: exampleScheduleId}, ['12:30 PM IST · Check completed'], '1 run'],
+    ['cron_remove', 'Removed schedule', {schedule_id: exampleScheduleId}, [exampleScheduledCheck], 'Schedule removed'],
+    ['trigger_add', 'Added trigger', {kind: 'app_event', repositories: ['agentsfleet/linkwarden'], events: ['pull_request']},
+      ['Wake on a pull request event from agentsfleet/linkwarden.'], 'Trigger active'],
+    ['trigger_list', 'Listed triggers', {}, ['Pull request events · agentsfleet/linkwarden'], '1 trigger'],
+    ['trigger_remove', 'Removed trigger', {trigger_id: exampleTriggerId}, ['Pull request events · agentsfleet/linkwarden'], 'Trigger removed'],
+  ]},
+  {title: 'Messages and fleets', glyph: 'chat-circle-text', panel: 'Message or activity', examples: [
+    ['message', 'Posted progress', {text: 'The title check is running.'}, ['The title check is running.'], 'Posted to this conversation'],
+    ['notify', 'Sent notification', {title: 'Linkwarden check', message: 'The title check passed.'}, ['The title check passed.'], 'Delivery confirmed'],
+    ['fleet_activity', 'Read fleet activity', {}, ['Release watch · Reviewing check results'], '1 fleet'],
+    ['fleet_steer', 'Sent fleet message', {fleet_id: exampleFleetId, text: 'Share the current check result.'}, ['To Release watch'], 'Delivered'],
+  ]},
+  {title: 'Child agents', glyph: 'users', panel: 'Child agent result', examples: [
+    ['spawn_agent', 'Started helper', {message: exampleChildNote}, ['Agent 1 · Comparing digests'], 'Helper running'],
+    ['send_input', 'Sent helper input', {target: 1, message: 'Include untracked files.'}, ['Agent 1 · Include untracked files.'], 'Input accepted'],
+    ['followup_task', 'Started helper follow-up', {target: 1, message: 'Summarize the differences.'}, ['Agent 1 · Summarize the differences.'], 'Helper running'],
+    ['wait_agent', 'Read helper result', {target: 1, timeout_ms: 1000}, ['Agent 1 · The digests match.'], 'Done'],
+    ['list_agents', 'Listed helpers', {}, ['Agent 1 · Done'], '1 helper'],
+    ['interrupt_agent', 'Interrupted helper', {target: 1}, ['Agent 1 · Stopped the current turn.'], 'Interrupted'],
+    ['close_agent', 'Closed helper', {target: 1}, ['Agent 1 · Released its seat.'], 'Closed'],
+  ]},
+  {title: 'Background tasks and publishing', glyph: 'clipboard-text', panel: 'Task result', examples: [
+    ['task_start', 'Started background task', {title: exampleTaskTitle,
+      target: {kind: 'existing_pr', repository: 'agentsfleet/linkwarden', number: 11},
+      statements: [{id: 'title-check', question: 'Does the title check pass?', yes: 'The check passes on the pull request head.', no: 'The check fails or has not finished.'}]},
+      [exampleTaskTitle], 'Queued'],
+    ['task_input', 'Gave task input', {durable_task_id: exampleTaskId}, [exampleTaskTitle, 'The next attempt will read this input.'], 'Input accepted'],
+    ['propose_change', 'Published tested changes', {validation: ['bun', 'run', 'test', 'title-regression'], timeout_seconds: 180},
+      ['Validation passed.', 'Published to the existing Linkwarden pull request #11.'], 'Publication confirmed'],
+  ]},
+  {title: 'Guffbolt tools outside the fleet catalog', glyph: 'folder-simple', panel: 'Result', examples: [
+    ['ls', 'Listed directory', {path: '.'}, ['CAUSE.md', 'README.md', 'tests/'], '3 entries'],
+    ['find', 'Found files', {pattern: '*.md', path: '.'}, ['CAUSE.md', 'README.md'], '2 files'],
+    ['grep', 'Searched files', {pattern: 'title regression', glob: '*.md', ignore_case: true}, ['CAUSE.md:1:# Title regression'], '1 match'],
+    ['current_time', 'Read current time', {}, ['2026-12-05T07:00:00Z'], 'UTC'],
+    ['sleep', 'Waited', {duration_ms: 1000}, ['Waited 1 second.'], 'Wait finished'],
+  ]},
+];
+const configuredToolExamples = {title: 'Configured tools and resources', glyph: 'plugs-connected', panel: 'Result', examples: [
+  ['tool_search', 'Found tool', {query: 'look up a review guide'}, ['mcp__docs__lookup · Find a guide by title'], '1 tool loaded'],
+  ['list_mcp_resources', 'Listed resources', {server: 'docs'}, ['docs://review/guide · Review guide'], '1 resource'],
+  ['list_mcp_resource_templates', 'Listed resource templates', {server: 'docs'}, ['docs://review/{slug}'], '1 template'],
+  ['read_mcp_resource', 'Read resource', {server: 'docs', uri: 'docs://review/guide'}, ['Review the recorded check result and changed files.'], 'Resource read'],
+  ['mcp__docs__lookup', 'Used mcp__docs__lookup', {title: 'Review guide'}, ['Review guide · docs://review/guide'], 'Success'],
+]};
+const internalMemoryTools = ['memory_store', 'memory_recall', 'memory_list', 'memory_forget'];
+const toolGroups = [...catalogToolExamples, configuredToolExamples];
+const toolPresentation = new Map(toolGroups.flatMap(group => group.examples.map(([name, label]) =>
+  [name, {label, glyph: group.glyph, panel: group.panel}])));
+// The capture identifies a command without naming its execution tool.
+toolPresentation.set('command', toolPresentation.get('shell'));
+for (const [name, glyph, panel] of [
+  ['http_request', 'globe', 'Response'], ['request_access', 'key', 'Access request'],
+  ['ask_user', 'chat-circle-text', 'Question'], ['notify', 'bell', 'Notification'], ['fleet_activity', 'stack', 'Fleet activity'],
+  ['current_time', 'clock', 'Time'], ['sleep', 'clock', 'Wait'], ['find', 'magnifying-glass', 'Files'], ['grep', 'magnifying-glass', 'Matches'],
+  ['trigger_add', 'lightning', 'Trigger'], ['trigger_list', 'lightning', 'Triggers'], ['trigger_remove', 'lightning', 'Trigger'],
+  ['update_plan', 'clipboard-text', 'Plan'], ['image', 'images', 'Image'], ['screenshot', 'images', 'Browser screenshot'],
+  ['propose_change', 'git-pull-request', 'Publication'], ['file_write', 'pencil-simple', 'File result'],
+  ['file_edit', 'pencil-simple', 'File result'], ['apply_patch', 'git-diff', 'File result'],
+  ['browser', 'book-open', 'Page'], ['web_fetch', 'book-open', 'Page'],
+]) Object.assign(toolPresentation.get(name), {glyph, panel});
+
+// These display names are known to the example fleet from the underlying task or resource.
+const catalogSubjects = {
+  apply_patch: 'obsolete.md', screenshot: exampleDomainPages[1].title, browser: exampleDomainPages[1].title,
+  cron_update: exampleScheduledCheck, cron_run: exampleScheduledCheck, cron_runs: exampleScheduledCheck, cron_remove: exampleScheduledCheck,
+  trigger_remove: 'agentsfleet/linkwarden', fleet_steer: 'Release watch', spawn_agent: 'Agent 1',
+  task_input: exampleTaskTitle, propose_change: 'Linkwarden PR #11',
+};
+function catalogExampleRow([name, , input, output, result]) {
+  const state = name === 'exec_command' ? 'Running' : '';
+  return chatToolCall('tool-case-' + name, name, {input, output, result, state, target: catalogSubjects[name],
+    pages: name === 'web_search' || name === 'web_fetch' ? exampleDomainPages.slice(0, 1) : undefined,
+    screenshot: name === 'screenshot' ? exampleDomainScreenshot : undefined});
+}
+function toolReference() {
+  return `<details class="tool-reference" id="tool-reference"><summary>Tool examples</summary>
+    <p class="tool-case-intro">Sample calls supported by Guffbolt, the agent, and the runner. Each uses the same display as a call in this conversation.</p>
+    <div class="tool-reference-body"></div></details>`;
+}
+function toolReferenceGroups() {
+  return toolGroups.map(group => toolExampleGroup(group.title, group.glyph, group.examples.map(catalogExampleRow))).join('')
+    + toolExampleGroup('Command outcome examples', 'terminal-window', [
+      chatToolCall('tool-running', 'shell', {label: 'Running command', input: {command: 'bun run test'}, state: 'Running', output: ['Starting tests…'], result: 'Running'}),
+      chatToolCall('tool-failed', 'shell', {input: {command: 'bun run test'}, state: 'Failed', output: ['1 test failed'], result: 'Exit 1'}),
+      chatToolCall('tool-interrupted', 'shell', {input: {command: 'bun run test'}, state: 'Interrupted', output: ['Running title regression…'],
+        notice: 'Only partial output was saved.', result: 'Interrupted'}),
+      chatToolCall('tool-unknown', 'shell', {label: 'Command', state: 'Unconfirmed', result: 'Outcome unavailable', notice: 'No output was recorded.'}),
+    ]) + toolCoverageReview();
+}
 function toolCoverageReview() {
-  const rows = [
-    ['Commands and Git', ['shell', 'exec_command', 'write_stdin', 'git'], 'Grouped command runs with individual output and exit status. A session records its initial output and later reads separately.'],
-    ['Files', ['file_read', 'file_write', 'file_edit', 'apply_patch'], 'File excerpt, changed-file count and expandable patch.'],
-    ['Images', ['image', 'screenshot'], 'Inline preview when a saved image is available. Show the recorded result when only metadata was kept.'],
-    ['Web', ['browser_open', 'browser', 'http_request', 'web_search', 'web_fetch'], 'Search results, source links, browser steps and HTTP response. Recorded arguments open separately.'],
-    ['Memory', ['memory_store', 'memory_recall', 'memory_list', 'memory_forget'], 'Recorded memory text, list or update result.'],
-    ['Plan', ['update_plan'], 'Steps showing Done, In progress and Pending.'],
-    ['Questions and approvals', ['ask_user', 'request_access'], 'A question and its answer. GitHub approval shows its repository and access level.'],
-    ['Schedules and triggers', ['schedule', 'cron_add', 'cron_list', 'cron_update', 'cron_remove', 'cron_run', 'cron_runs', 'trigger_add', 'trigger_list', 'trigger_remove'], 'A readable schedule or trigger result. The next wake belongs in Summary.'],
-    ['Messages and fleets', ['message', 'notify', 'fleet_activity', 'fleet_steer'], 'Delivered message, notification receipt or recorded activity.'],
-    ['Subagents', ['spawn_agent', 'send_input', 'followup_task', 'wait_agent', 'list_agents', 'close_agent', 'interrupt_agent'], 'Recorded result with a subagent’s name and state when available.'],
-    ['Background tasks and publishing', ['task_start', 'task_input', 'propose_change'], 'Task receipt, full recovery log, and publication outcome.'],
-  ];
+  const names = catalogToolExamples.flatMap(group => group.examples.map(([name]) => name));
   return `<details class="tool-coverage"><summary>Fleet tool coverage</summary>
-    <p>Linkwarden restore illustrates the shared output formats for the 46 names the fleet runner can offer. Availability depends on the run and its permissions. <a href="#linkwarden-restore">Open Linkwarden restore</a></p>
-    <div class="table-wrap"><table class="data-table" aria-label="Fleet tool coverage"><thead><tr>
-      <th scope="col">Activity</th><th scope="col">Fleet tools</th><th scope="col">What appears in the conversation</th></tr></thead>
-      <tbody>${rows.map(([label, names, output]) => `<tr><th scope="row">${label}</th>
-        <td>${names.map(name => `<code>${name}</code>`).join(', ')}</td><td>${output}</td></tr>`).join('')}</tbody>
+    <p>The catalogs have ${names.length + internalMemoryTools.length} distinct tools, including agent publication. Chat can display ${names.length}. The run’s settings and permissions determine availability.</p>
+    <div class="table-wrap" role="region" aria-label="Tool names by activity" tabindex="0"><table class="data-table" aria-label="Fleet tool coverage"><thead><tr>
+      <th scope="col">Activity</th><th scope="col">Tools shown</th></tr></thead>
+      <tbody>${[...catalogToolExamples, configuredToolExamples].map(group => `<tr><th scope="row">${group.title}</th>
+        <td>${group.examples.map(([name]) => `<code>${esc(name)}</code>`).join(', ')}</td></tr>`).join('')}</tbody>
     </table></div>
-    <p>The Guffbolt built-in catalog has 42 names. Five are outside the fleet catalog
-      (<code>current_time</code>, <code>find</code>, <code>grep</code>, <code>ls</code>, <code>sleep</code>).
-      Guffbolt can also load tools from configured MCP servers.</p>
-    <p>Fleet tools without a dedicated renderer use a generic row with the tool name, recorded input and recorded result.
+    <p>Four tools handle private memory inside the runner. Chat omits their calls, inputs and results.
+      <span>${internalMemoryTools.map(name => `<code>${name}</code>`).join(', ')}</span></p>
+    <p>The Model Context Protocol examples show discovery, resource reads, and one example server tool.</p>
+    <p>
       <a href="${reviewSource}/rustd/guffbolt/src/tools/builder/catalog.rs#L35">Guffbolt catalog</a> ·
-      <a href="${reviewSource}/rustd/crates/runner/afr_tools/src/catalog/mod.rs#L150">Fleet catalog</a> ·
-      <a href="${reviewSource}/rustd/crates/protocol/af_wire/src/tool_detail/mod.rs#L58">Recorded output</a> ·
-      <a href="${reviewSource}/ui/packages/app/components/domain/activity/replies/FleetReplyParts.tsx#L17">Conversation grouping</a></p>
+      <a href="${reviewSource}/rustd/crates/runner/afr_tools/src/catalog/mod.rs">Runner catalog</a> ·
+      <a href="${reviewSource}/rustd/crates/runner/afr_agent/src/loop/publication/mod.rs">Agent publication</a></p>
   </details>`;
 }
 
+function chatComponentReview() {
+  const components = [
+    ['replyParts, FleetRegisteredTool, FleetToolGroup', 'Use the existing chat adapter for registered and configured tools. Preserve call IDs, the original trace order, and the exclusion of private memory operations. A group owns expansion. Settled calls keep their existing identities as a sibling streams.'],
+    ['ToolCallRow, ToolCallHeader, toolActivity', 'Build a cheap heading from the recorded action, subject and state. Surface waits, failures and uncertain outcomes. A helper can still be running after its launch call succeeds. Each tool supplies data to the shared presenter.'],
+    ['ToolCallDetails, FleetToolOutput', 'Prepare patch rows and structured result bodies only when the individual call opens. Show only additional input fields. Full output uses the existing scoped loader when the reader asks for it. Keep truncated, absent and confirmed empty evidence distinct.'],
+    ['FleetCommandResult, TerminalBlock, DurableTaskActivityTimeline, OutputPanel', 'Reuse the same panel for commands and task logs. Each body formats its own data. An exit code, HTTP status or process handle appears only when the record supports it. A missing exit code alone cannot establish a running process.'],
+    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap needs a confirmed file count. Summary needs per-repository paths, available line totals and in-progress changes. Reuse recordedChanges and its per-call cache. Preserve earlier confirmed writes if that path is edited again. Group files for Summary only and build file rows on expansion.'],
+    ['WorkOutputs', 'Keep deliverable links and their empty, loading and unavailable states in Summary. The transcript continues to own individual tool results.'],
+    ['fleetChatElements, IntegrationActivityElement', 'Show the source and its recorded message or outcome directly in the conversation. Link the source record when available. Expand raw event details only on request.'],
+    ['ApprovalActivityElement, ApprovalRequestDetails, ApprovalActions', 'Show the resource, requested permission and reason together. Replace the decision controls with the recorded result and update access in Summary.'],
+  ];
+  return `<section class="component-review" aria-label="Chat component review">
+    <h3>Linkwarden conversation · Design approved by Indy</h3>
+    <p>Review the <a href="#linkwarden-restore">combined conversation</a> and the <a href="#linkwarden-tools">tool examples</a>.</p>
+    <details open><summary>Proposed app components and their purpose</summary><dl>${components.map(([names, purpose]) =>
+      `<dt><code>${esc(names)}</code></dt><dd>${esc(purpose)}</dd>`).join('')}</dl></details>
+    <details><summary>Output when the fleet has no deliverables</summary>
+      <div class="summary compact-summary">${fleetList('Output', [], 'No outputs yet.')}</div></details>
+    <p><strong>Measured in the React thread.</strong> Before this change, opening a 100-patch group prepared 100 line-by-line previews.
+      The regression test now checks that opening the group builds no previews and that expanding one patch builds only its own preview.</p>
+    <p>The <a href="#orbit">Orbit preview</a> shows the CLI pet’s opening. Rockets strike different walls and glowing brick chips fall away.
+      Scores and controls stay in native terminal text. Space serves immediately, and reduced motion skips the opening.</p>
+  </section>`;
+}
+
 function reviewView() {
-  return `<div class="page">${pageHeading('A clearer place to work.','Review New fleet, Conversation, Secrets and Terminal in both themes.')}<div class="review-grid"><div><ul class="review-list"><li>${icon('check-circle')}<div><strong>Manrope, with room to read</strong><p>13px / 20px desktop reading text, regular weight; 12px / 16px compact labels. 16px phone reading and typing. Stronger headings, normal tracking.</p></div></li><li>${icon('list-bullets')}<div><strong>A small, permanent Summary</strong><p>A 304–360px rail beside the chat on desktop. On narrow screens, Summary sits inline above the chat.</p></div></li><li>${icon('chat-circle-text')}<div><strong>One conversation for all the work</strong><p>Readable replies, grouped tools, file changes, commands, Slack events, wake-ups, and lasting errors with a recovery action.</p></div></li><li>${icon('note-pencil')}<div><strong>Fewer places to look</strong><p>Visible New fleet writing-pad icon. 20px rail glyphs and 16px action glyphs retain comfortable click targets. Delete stays in overflow.</p></div></li><li>${icon('shield')}<div><strong>Account essentials</strong><p>Security contains only API keys and active sessions. Usage has clear charges and filters. Sign out returns to the avatar menu.</p></div></li></ul><div class="font-specimen">The runner update is ready.<br><span class="subtle">3 files changed. Both scans passed.</span></div></div><aside class="signoff-panel"><h3>Indy’s sign-off</h3><div class="signoff-state">${icon('clock')}Conversation and Terminal approved by Indy</div><p><strong>Selected:</strong> Manrope.</p><p><strong>Approved foundation:</strong> layout, borders, chat states, Usage, Security, Models, and Secrets.</p><p><strong>App loading and Summary approved.</strong> Send a first message to start a fleet. Its chat shows the work and asks for access when needed. Summary shows what wakes it, what it can access, and what it remembers.</p><p>Use existing Secrets. Environment variables are outside the current scope.</p><p>Use 13px desktop conversation/activity text with 20px line height, 12px metadata, and 16px phone reading text. Verify both themes, mobile widths, and 200% zoom.</p><div class="rule"></div><p><strong>Next:</strong> a separate proposal to remove fleet-library CLI surfaces, simplify commands, and verify named fleet handoffs.</p><p class="preview-note">This prototype uses sample data.</p></aside></div><div class="runtime-note"><h3>Use the assistant-ui foundation already in the app.</h3><p>Keep ExternalStoreRuntime over the durable fleet event log. Add typed renderers and composer adapters. Editing and branching need backend contracts; Slack delivery and scheduling stay server responsibilities. </p><p>Streamdown is optional if richer streaming Markdown proves useful. Add virtualization only when measured long-thread performance requires it. No second chat framework is needed.</p></div>${toolCoverageReview()}</div>`;
+  return `<div class="page">${pageHeading('A clearer place to work.','Review New fleet, Conversation, Secrets and Terminal in both themes.')}${chatComponentReview()}<div class="review-grid"><div><ul class="review-list"><li>${icon('check-circle')}<div><strong>Manrope, with room to read</strong><p>13px / 20px desktop reading text, regular weight; 12px / 16px compact labels. 16px phone reading and typing. Stronger headings, normal tracking.</p></div></li><li>${icon('list-bullets')}<div><strong>A small, permanent Summary</strong><p>A 304–360px rail beside the chat on desktop. On narrow screens, Summary sits inline above the chat.</p></div></li><li>${icon('chat-circle-text')}<div><strong>One conversation for all the work</strong><p>Readable replies, grouped tools, file changes, commands, Slack events, wake-ups, and lasting errors with a recovery action.</p></div></li><li>${icon('note-pencil')}<div><strong>Fewer places to look</strong><p>Visible New fleet writing-pad icon. 20px rail glyphs and 16px action glyphs retain comfortable click targets. Delete stays in overflow.</p></div></li><li>${icon('shield')}<div><strong>Account essentials</strong><p>Security contains only API keys and active sessions. Usage has clear charges and filters. Sign out returns to the avatar menu.</p></div></li></ul><div class="font-specimen">The runner update is ready.<br><span class="subtle">3 files changed. Both scans passed.</span></div></div><aside class="signoff-panel"><h3>Indy’s sign-off</h3><div class="signoff-state">${icon('clock')}Previously approved · Conversation and Terminal foundation</div><p><strong>Selected:</strong> Manrope.</p><p><strong>Approved foundation:</strong> layout, borders, chat states, Usage, Security, Models, and Secrets.</p><p><strong>App loading and Summary approved.</strong> Send a first message to start a fleet. Its chat shows the work and asks for access when needed. Summary shows what wakes it, what it can access, and what it remembers.</p><p>Use existing Secrets. Environment variables are outside the current scope.</p><p>Use 13px desktop conversation/activity text with 20px line height, 12px metadata, and 16px phone reading text. Verify both themes, mobile widths, and 200% zoom.</p><div class="rule"></div><p><strong>Next:</strong> a separate proposal to remove fleet-library CLI surfaces, simplify commands, and verify named fleet handoffs.</p><p class="preview-note">This prototype uses sample data.</p></aside></div><div class="runtime-note"><h3>Use the assistant-ui foundation already in the app.</h3><p>Keep ExternalStoreRuntime over the durable fleet event log. Add typed renderers and composer adapters. Editing and branching need backend contracts; Slack delivery and scheduling stay server responsibilities. </p><p>Streamdown is optional if richer streaming Markdown proves useful. Add virtualization only when measured long-thread performance requires it. No second chat framework is needed.</p></div>${toolCoverageReview()}</div>`;
 }
 function scheduleDialog() { dialog('Scheduled wake-up',`<p>${esc(fleetNames[appState.view])} will wake up every 30 minutes to continue its current task.</p><form id="schedule-form"><label class="field">Next wake-up (UTC)<input type="time" id="wake-time" value="${esc(scheduleFor().wake)}" required></label><label class="field">Repeat<select><option>Every 30 minutes</option></select></label>${previewNote()}${modalActions('<button class="primary" type="submit">Save wake-up</button>')}</form>`); }
 const PREVIEW_REPLIES={first:'I’ve started on your message. I’ll ask here if I need access.',greeting:'Hello! What would you like me to check on the release?',checklist:'I can help with the release checklist. Which step would you like to review?',restore:'The title regression reproduces on PR #11. I’ll check the title parser before changing the test.'};
@@ -2403,15 +2882,9 @@ document.addEventListener('click', e=>{
       $('#completion-unavailable').hidden=true;
       $('#action-announcement').textContent='Task details loaded.';
       break;
-    case 'activity-changes':dialog('Launch page changes',`<p>6 files changed across 2 repositories.</p><div class="tool-output"><header>web · 4 files · +248 −3</header><pre>src/components/LaunchPage.tsx
-src/styles/theme.css
-src/components/MobileNav.tsx
-src/components/UsageTable.tsx</pre></div><div class="tool-output"><header>docs · 2 files · +23</header><pre>design-review.md
-launch-checklist.md</pre></div>${previewNote('Illustrative changes for the activity layout.')}`);break;
     case 'package-help':dialog('Package downloads','<p>Let the fleet download packages while its internet access is restricted.</p><p>Public internet access includes package downloads. Turn it off to use your Packages setting again.</p>');break;
     case 'activity-output':dialog('Launch preview','<p>The updated launch page is ready to review.</p>'+previewNote('This output is illustrative and has no external URL.'));break;
     case 'open-browser-screenshot':dialog(exampleDomainPages[1].title,`<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page">`);break;
-    case 'changes':dialog('3 files changed',`<p>platform-images · Runner update</p><div class="tool-output"><header>Dockerfile</header><pre><span class="diff-remove">− FROM rust:1.97</span>\n<span class="diff-add">+ FROM rust:1.98</span></pre></div><p class="preview-note">Also changed: release.yml and README.md. Illustrative diff.</p>`);break;
     case 'reconnect':retryHealthCheck();break;
     case 'reconnect-live-updates':reconnectLiveUpdates(b);break;
     case 'schedule':scheduleDialog();break;
@@ -2476,11 +2949,7 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('change',e=>{
   if (e.target.id === 'terminal-example') {
-    const example = terminalExamples[e.target.value];
-    $('#terminal-command-text').textContent = example.command;
-    $('#runner-list-output').innerHTML = terminalResult(example);
-    $('[data-action=replay-runner-list]').hidden = !example.progress;
-    $('#terminal-progress-label').textContent = example.progress || '';
+    selectTerminalExample(e.target.value);
   }
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
@@ -2592,7 +3061,8 @@ function showActionNotice(message,view,deleted){
 }
 function syncFleetList(){
   const active=eligibleFleets();
-  const current=view=>appState.view===view?'aria-current="page"':'';
+  const selected = appState.view;
+  const current=view=>selected===view?'aria-current="page"':'';
   const row=(view,label)=>`<button class="fleet-row" data-view="${esc(view)}" title="${esc(label)}" ${current(view)}>${overflowLabel(label)}</button>`;
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join('');
   const archived=workspaceFleets.filter(fleet=>appState.lifecycle[fleet.view]==='archived');
@@ -2750,6 +3220,7 @@ function terminalRunnerResults() {
 
 const terminalExamples = {
   runners: {label:'Runner list', command:'agentsfleet platform runners list', progress:'Fetching runners…', render:terminalRunnerResults},
+  orbit: {label:'Orbit paddle game', command:'agentsfleet pet', render:orbitPreviewMarkup},
   fleet: {label:'Fleet list', command:'agentsfleet fleet list', progress:'Fetching fleets…', render:() => `
     <p class="terminal-summary"><strong>Fleets</strong> <em class="terminal-meta">2 shown</em></p>
     <div>Linkwarden restore <span class="attention">Blocked</span></div><div>Merge watch <span class="terminal-meta">Waiting</span></div>`},
@@ -2774,6 +3245,322 @@ const terminalExamples = {
 }</pre>`},
 };
 
+// Browser reference for the terminal game. Positions use the CLI's 31 by 8 playfield.
+function orbitPreviewMarkup() {
+  return `<section class="orbit-preview" aria-label="Orbit game">
+    <header class="orbit-hud"><h3>Orbit</h3><dl>
+      <div><dt>Score</dt><dd data-points>00000</dd></div><div><dt>Best</dt><dd data-best>00000</dd></div><div><dt>Lives</dt><dd data-lives>3</dd></div>
+    </dl></header>
+    <canvas tabindex="0" aria-label="Orbit court. Move the paddle to return the ball and collect the gold star." aria-describedby="orbit-keys">Orbit paddle game</canvas>
+    <p class="orbit-hint" role="status">Ready to serve</p>
+    <div class="orbit-toolbar" id="orbit-keys">
+      <button type="button" data-game="left" aria-label="Move left"><kbd>←</kbd></button><button type="button" data-game="right" aria-label="Move right"><kbd>→</kbd></button>
+      <button type="button" data-game="serve"><kbd>Space</kbd> Serve</button><button type="button" data-game="restart"><kbd>R</kbd> Restart</button>
+      <button type="button" data-game="sound" aria-pressed="false"><kbd>S</kbd> Sound off</button><button type="button" data-game="quit"><kbd>Q</kbd> Quit</button>
+    </div></section>`;
+}
+function drawOrbitCourt(canvas, game, burst) {
+  const box = canvas.getBoundingClientRect();
+  const width = Math.round(box.width * devicePixelRatio);
+  const height = Math.round(box.height * devicePixelRatio);
+  if (!width || !height) return;
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  const g = canvas.getContext('2d');
+  // Draw at display resolution; the terminal renderer should use its available cell pixel dimensions.
+  g.setTransform(width / 960, 0, 0, height / 432, 0, 0);
+  const rect = (x,y,w,h,c) => {g.fillStyle=c; g.fillRect(x,y,w,h);};
+  function shape(points, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    points.forEach(([x,y],i) => i ? g.lineTo(x,y) : g.moveTo(x,y));
+    g.closePath(); g.fill();
+  }
+  const side = 24, cap = 15, cw = (960-2*side)/31, ch = (432-2*cap)/8;
+  const xAt = x => side+(x+0.5)*cw;
+  const yAt = y => cap+(y+0.5)*ch;
+  rect(0,0,960,432,'#334255');
+  const brick = (x,y,w,h,copper) => {
+    rect(x+1,y+1,w-2,h-2,copper?'#ab6240':'#46596c');
+    rect(x+2,y+1,w-4,2,copper?'#e3aa74':'#8092a1');
+    rect(x+2,y+3,2,h-7,copper?'#ca865c':'#61768a');
+    rect(x+3,y+h-4,w-5,2,copper?'#754732':'#2e4051');
+  };
+  for(let x=0;x<960;x+=48){
+    brick(x,0,48,cap,true);
+    brick(x,432-cap,48,cap,false);
+    rect(x+2,433-cap,44,2,'#5b939e');
+  }
+  for(let y=cap,row=0;y<432-cap;y+=22,row++){
+    const h=Math.min(22,432-cap-y);
+    brick(0,y,side,h,row%5===3);brick(960-side,y,side,h,row%5===3);
+  }
+  rect(side,cap,960-2*side,432-2*cap,'#0b1522');
+  rect(side,cap,960-2*side,1,'#e4ae78');
+  rect(side,cap+1,1,432-2*cap-1,'#75899c');
+  rect(959-side,cap+1,1,432-2*cap-1,'#75899c');
+  for(let y=0;y<8;y++)for(let x=0;x<31;x++)rect(xAt(x)-1,yAt(y)-1,2,2,'#23374a');
+  if (burst !== null) drawOrbitLaunch(g, burst, side, cap, 960 - 2 * side, 432 - 2 * cap);
+  const [starX,starY]=orbitStars[game.target], sx=xAt(starX), sy=yAt(starY);
+  shape([[sx,sy-14],[sx+4,sy-4],[sx+14,sy],[sx+4,sy+4],[sx,sy+14],[sx-4,sy+4],[sx-14,sy],[sx-4,sy-4]],'#f9bf57');
+  shape([[sx,sy-10],[sx+2,sy-2],[sx+7,sy],[sx,sy+2],[sx-2,sy]],'#fff2c4');
+  const px = side + game.paddle * cw + 5, py = yAt(6) + ch * 0.85, pw = 5 * cw - 10;
+  rect(px, py + 6, pw, 5, '#d5477d');
+  rect(px + 3, py + 3, pw - 6, 3, '#ffdce7');
+  rect(px + 3, py + 11, pw - 6, 3, '#782b52');
+  for (const end of [px, px + pw - 9]) rect(end, py + 6, 9, 5, '#ff95be');
+  const bx=xAt(game.x), by=yAt(game.y);
+  g.beginPath();g.arc(bx,by,9,0,Math.PI*2);g.fillStyle='#173e44';g.fill();
+  g.beginPath();g.arc(bx,by,7,0,Math.PI*2);g.fillStyle='#73f7d5';g.fill();
+  rect(bx-3,by-4,4,3,'#edfff5');
+  g.save();
+  g.globalCompositeOperation = 'destination-in';
+  const horizontal = g.createLinearGradient(0, 0, 960, 0);
+  for (const [at, color] of [[0, 'transparent'], [0.01, '#000'], [0.99, '#000'], [1, 'transparent']]) horizontal.addColorStop(at, color);
+  g.fillStyle = horizontal; g.fillRect(0, 0, 960, 432);
+  const vertical = g.createLinearGradient(0, 0, 0, 432);
+  for (const [at, color] of [[0, 'transparent'], [0.012, '#000'], [0.97, '#000'], [1, 'transparent']]) vertical.addColorStop(at, color);
+  g.fillStyle = vertical; g.fillRect(0, 0, 960, 432);
+  g.restore();
+}
+
+// Keep the timeline in sync with cli/src/commands/pet/orbit-launch.ts.
+const SHOTS = [
+  { from: [0.18, 0.89], hit: [0, 0.32], bend: -0.045, delay: 0.02, flight: 0.4, push: [1, 0] },
+  { from: [0.42, 0.92], hit: [0.6, 0], bend: 0.09, delay: 0.16, flight: 0.47, push: [0, 1] },
+  { from: [0.63, 0.86], hit: [1, 0.55], bend: -0.12, delay: 0.06, flight: 0.49, push: [-1, 0] },
+  { from: [0.77, 0.27], hit: [0.34, 1], bend: -0.04, delay: 0.39, flight: 0.42, push: [0, -1] }
+];
+const AFTERGLOW = 0.88;
+const ORBIT_LAUNCH_MS = { fast: 1750, slow: 2800 };
+const ORBIT_OPENING_SPEED = "slow";
+function orbitLaunchFrame(elapsedMs, speed) {
+  const elapsed = elapsedMs / (1000 * (ORBIT_LAUNCH_MS[speed] / ORBIT_LAUNCH_MS.fast));
+  const sparks = [];
+  const chips = [];
+  const hits = [];
+  for (const [color, shot] of SHOTS.entries()) {
+    const age = elapsed - shot.delay - shot.flight;
+    if (age >= AFTERGLOW)
+      continue;
+    if (elapsed < shot.delay) {
+      if (shot.delay - elapsed < 0.12) {
+        const [x, y] = shot.from;
+        sparks.push({ x, y, tailX: x, tailY: y + 0.022, color: 0, brightness: 0.65 });
+      }
+      continue;
+    }
+    if (age < 0) {
+      const flight = Math.max(0, 1 + age / shot.flight);
+      const head = rocketPosition(shot, flight);
+      const tail = rocketPosition(shot, Math.max(0, flight - 0.16));
+      sparks.push({ ...head, tailX: tail.x, tailY: tail.y, color, brightness: 1 });
+      for (let n = 1;n <= 5; n++) {
+        const cinder = rocketPosition(shot, Math.max(0, flight - 0.045 * n));
+        const x = cinder.x + (n % 2 === 0 ? 1 : -1) * n * 0.004;
+        const y = cinder.y + n * 0.019;
+        sparks.push({ x, y, tailX: x - 0.009, tailY: y + 0.018, color: 0, brightness: 0.67 - n * 0.09 });
+      }
+      continue;
+    }
+    addImpact({ sparks, chips, hits }, shot, age, color);
+  }
+  return { sparks, chips, hits };
+}
+function addImpact({ sparks, chips, hits }, shot, age, color) {
+  const [hitX, hitY] = shot.hit;
+  const [pushX, pushY] = shot.push;
+  const progress = age / AFTERGLOW;
+  const glow = 1 - progress;
+  hits.push({ x: hitX, y: hitY, color, brightness: glow * glow });
+  for (let n = 0;n < 17; n++) {
+    const tangent = Math.sin(n * 2.4);
+    const speed = 0.09 + n % 5 * 0.045;
+    const dx = pushX * speed - pushY * tangent * 0.27;
+    const dy = pushY * speed * 1.6 + pushX * tangent * 0.39;
+    const tail = Math.max(0, age - 0.13);
+    sparks.push({
+      x: hitX + dx * age,
+      y: hitY + dy * age + 0.43 * age * age,
+      tailX: hitX + dx * tail,
+      tailY: hitY + dy * tail + 0.43 * tail * tail,
+      color: n % 4 === 0 ? 0 : color,
+      brightness: glow
+    });
+  }
+  for (let n = 0;n < 6; n++) {
+    const tangent = Math.sin((n + 1) * 2.4);
+    const drift = 0.09 + n * 0.021;
+    chips.push({
+      x: hitX + (pushX * drift - pushY * tangent * 0.14) * age,
+      y: hitY + (pushY * drift - 0.19 + pushX * tangent * 0.2) * age + 1.15 * age * age,
+      rotation: tangent * (0.5 + age * 14),
+      brightness: glow
+    });
+  }
+}
+function rocketPosition(shot, progress) {
+  const distance = progress * (0.55 + 0.45 * progress);
+  const bend = Math.sin(Math.PI * distance) * shot.bend;
+  const [startX, startY] = shot.from;
+  const [hitX, hitY] = shot.hit;
+  return {
+    x: startX + (hitX - startX) * distance + bend,
+    y: startY + (hitY - startY) * distance + bend * 0.5
+  };
+}
+
+function drawOrbitLaunch(g, elapsed, left, top, width, height) {
+  const {sparks, chips, hits} = orbitLaunchFrame(elapsed, ORBIT_OPENING_SPEED);
+  const colors = ['#ffba5b', '#75fad9', '#abb1ff', '#ff8262'];
+  const xAt = x => left + x * width;
+  const yAt = y => top + y * height;
+  g.save();
+  for (const hit of hits) {
+    const x = xAt(hit.x), y = yAt(hit.y);
+    const radius = 22 * hit.brightness;
+    g.globalAlpha = hit.brightness;
+    g.fillStyle = '#493231';
+    g.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
+    g.fillStyle = colors[hit.color];
+    g.fillRect(x - radius, y - 1.5, 2 * radius, 3);
+    g.fillRect(x - 1.5, y - radius, 3, 2 * radius);
+  }
+  g.beginPath(); g.rect(left, top, width, height); g.clip();
+  for (const spark of sparks) {
+    const tipX = xAt(spark.x), tipY = yAt(spark.y);
+    g.globalAlpha = spark.brightness * 0.35;
+    g.strokeStyle = colors[spark.color];
+    g.lineWidth = 8;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(xAt(spark.tailX), yAt(spark.tailY));
+    g.lineTo(tipX, tipY);
+    g.stroke();
+    g.globalAlpha = spark.brightness;
+    g.lineWidth = 3;
+    g.stroke();
+    g.fillStyle = spark.brightness > 0.58 ? '#e1fff6' : colors[spark.color];
+    g.fillRect(tipX - 2, tipY - 2, 4, 4);
+  }
+  for (const chip of chips) {
+    g.save();
+    g.globalAlpha = chip.brightness;
+    g.translate(xAt(chip.x), yAt(chip.y));
+    g.rotate(chip.rotation);
+    g.fillStyle = '#53677d';
+    g.fillRect(-6, -4, 12, 8);
+    g.fillStyle = '#aa724a';
+    g.fillRect(-6, -4, 10, 2);
+    g.restore();
+  }
+  g.restore();
+}
+const orbitStars=[[19,1],[8,3],[27,2],[15,4]];
+let stopOrbitPreview;
+function mountOrbitPreview() {
+  const root=$('.orbit-preview'),canvas=$('canvas',root), hint=$('.orbit-hint',root);
+  const controls=new AbortController(), opts={signal:controls.signal};
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let game, best=0, sound=false, audio, frame=0, previous=0, opening=null;
+  const announce = text => {if(hint.textContent!==text) hint.textContent=text;};
+  function scores(){
+    $('[data-points]',root).textContent=String(game.score).padStart(5,'0');
+    if(game.score>best)best=game.score;
+    $('[data-best]',root).textContent=String(best).padStart(5,'0');
+    $('[data-lives]',root).textContent=game.lives;
+  }
+  function tick(){
+    let nx=game.x+game.dx;
+    if(nx<0 || nx>30){game.dx=-game.dx;nx=game.x+game.dx;}
+    const ny=game.y+game.dy;
+    if(ny===0)game.dy=1;
+    if(game.dy===1 && ny===6){
+      const hit=Math.round((nx+game.x)/2-game.paddle);
+      if(hit>=0 && hit<5){game.dx=(hit-2)/2;game.dy=-1;game.returns++;game.streak++;game.score+=10*game.streak;chime(330);}
+    }
+    if(ny>=8){
+      game.lives--;game.streak=0;game.playing=false;game.x=15;game.y=3;
+      announce(game.lives?'Missed · Serve again':'Game over · Restart to play');chime(160);
+    } else {
+      game.x=nx;game.y=ny;
+      if(Math.round(nx)===orbitStars[game.target][0] && ny===orbitStars[game.target][1]){
+        game.target=(game.target+1)%orbitStars.length;game.score+=50;chime(780);
+      }
+    }
+    scores();
+  }
+  function draw(t) {
+    frame=0;
+    let age=opening===null ? null : t-opening;
+    if(age!==null && (age >= ORBIT_LAUNCH_MS[ORBIT_OPENING_SPEED] || reduced.matches)){opening=null;age=null;}
+    const step=[135,115,95,80][Math.min(3,Math.floor(game.returns/4))];
+    const needsTick=game.playing && t-previous>=step;
+    if(needsTick){previous=t;tick();}
+    if(needsTick || !game.playing || opening!==null) drawOrbitCourt(canvas,game,age);
+    if(game.playing || opening!==null) frame=requestAnimationFrame(draw);
+  }
+  function paint(){
+    drawOrbitCourt(canvas,game,opening===null?null:Math.max(0,performance.now()-opening));
+    if(!frame && (game.playing || opening!==null))frame=requestAnimationFrame(draw);
+  }
+  function reset(){
+    game={x:15,y:5,paddle:13,dx:1,dy:-1,lives:3,target:0,score:0,returns:0,streak:0,playing:false};
+    opening=reduced.matches?null:performance.now();announce('Ready to serve');scores();paint();
+  }
+  function chime(hz){
+    if(!sound || !audio || audio.state!=='running')return;
+    const oscillator=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
+    oscillator.frequency.value=hz;gain.gain.setValueAtTime(0.045,t);gain.gain.exponentialRampToValueAtTime(0.001,t+0.09);
+    oscillator.connect(gain);gain.connect(audio.destination);oscillator.start(t);oscillator.stop(t+0.1);
+  }
+  function act(action){
+    if(action==='quit'){
+      stopOrbitPreview();
+      $('#runner-list-output').innerHTML='<p class="terminal-summary">Orbit closed.</p><button type="button" class="secondary" id="orbit-replay">Play again</button>';
+      const replay=$('#orbit-replay');replay.onclick=()=>selectTerminalExample('orbit');replay.focus();return;
+    }
+    if(action==='restart'){reset();return;}
+    if(action==='sound'){
+      const Audio=window.AudioContext;
+      if(!Audio)return;
+      sound=!sound;
+      if(sound){audio ||= new Audio();audio.resume().then(()=>chime(440)).catch(()=>{});}
+      const button=$('[data-game=sound]',root);button.setAttribute('aria-pressed',String(sound));button.innerHTML='<kbd>S</kbd> Sound '+(sound?'on':'off');return;
+    }
+    if(!game.lives)return;
+    if(action==='serve' && !game.playing){
+      opening=null;game.playing=true;game.dx=1;game.dy=-1;previous=performance.now();announce('In play');
+    } else if(action==='left' || action==='right'){
+      game.paddle=Math.max(0,Math.min(26,game.paddle+(action==='left'?-1:1)));
+      if(!game.playing && game.lives===3)game.x=game.paddle+2;
+    }
+    paint();
+  }
+  const bindings={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',' ':'serve',r:'restart',s:'sound',q:'quit'};
+  canvas.addEventListener('keydown',e=>{
+    if(e.altKey || e.ctrlKey || e.metaKey)return;
+    const action=bindings[e.key];if(!action)return;
+    e.preventDefault();if(!e.repeat || action==='left' || action==='right')act(action);
+  },opts);
+  root.addEventListener('click',e=>{const button=e.target.closest('[data-game]');if(button){act(button.dataset.game);if(canvas.isConnected)canvas.focus({preventScroll:true});}},opts);
+  const observer=new ResizeObserver(()=>paint());observer.observe(canvas);
+  stopOrbitPreview=()=>{cancelAnimationFrame(frame);controls.abort();observer.disconnect();if(audio)void audio.close();stopOrbitPreview=undefined;};
+  reset();
+  canvas.focus({preventScroll:true});
+}
+
+function selectTerminalExample(key) {
+  const example=terminalExamples[key];
+  stopOrbitPreview?.();
+  $('.terminal-preview').classList.toggle('terminal-orbit', key==='orbit');
+  $('#terminal-example').value=key;
+  $('#terminal-command-text').textContent=example.command;
+  $('#runner-list-output').innerHTML=key==='orbit'?example.render():terminalResult(example);
+  $('[data-action=replay-runner-list]').hidden=!example.progress;
+  $('#terminal-progress-label').textContent=example.progress || '';
+  history.replaceState(null,'',key==='orbit'?'#orbit':'#terminal');
+  if(key==='orbit')mountOrbitPreview();
+}
 function terminalResult(example) {
   const code = example.exitCode ?? 0;
   return `${example.render()}<footer class="terminal-exit ${code === 0 ? 'terminal-meta' : 'terminal-failure'}" aria-label="Shell exit status">Exit ${code}</footer>`;
@@ -2838,6 +3625,14 @@ wideSidebar.addEventListener('change', applySidebarViewport);
 applySidebarViewport();
 function openLinkedView() {
   const view = location.hash.slice(1);
+  if (view === 'orbit') { showView('terminal');selectTerminalExample('orbit');return; }
+  if (view === 'linkwarden-tools' || view === 'linkwarden-live') {
+    showView('linkwarden-restore');
+    const section = document.getElementById(view === 'linkwarden-tools' ? 'tool-reference' : 'fleet-capture');
+    if (view === 'linkwarden-tools') section.open = true;
+    section.scrollIntoView({block:'start'});
+    return;
+  }
   if ($('#modal').open) closePreviewDialog();
   if (modelModalExamples.has(view)) {
     showView('models');
