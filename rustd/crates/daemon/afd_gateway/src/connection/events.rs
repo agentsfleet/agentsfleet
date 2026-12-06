@@ -3,6 +3,7 @@
 use super::assignments::{AssignTrigger, PassRequest};
 use super::{io::IncomingFrame, streams::StreamReceivers, supervisor::ConnectionSupervisor};
 use crate::{Result, error::ErrorKind};
+use af_core::id::Uuid7;
 use af_wire::protocol::StreamKind;
 use afd_bus::Command;
 use std::ops::ControlFlow;
@@ -16,6 +17,7 @@ pub(super) enum ConnectionEvent {
     Frame(IncomingFrame),
     Completed(OperationCompletion),
     Command(Command),
+    FoldWaits(Vec<Uuid7>),
     AssignRequested(AssignTrigger),
     DrainRequested,
     Superseded,
@@ -68,6 +70,10 @@ impl EventSource {
                 Ok(ConnectionEvent::Command(command.ok_or(ErrorKind::Closed)?))
             }
             () = handle.rechecks.notified(), if !connection.command_running => Ok(ConnectionEvent::Command(Command::Recheck)),
+            () = handle.fold_wake.notified() => {
+                let runs = std::mem::take(&mut *handle.fold_waits.lock());
+                Ok(ConnectionEvent::FoldWaits(runs.into_iter().collect()))
+            }
             frame = self.frames.control.recv(), if connection.slots.available(StreamKind::Control) => frame_event(frame),
             pass = self.passes.recv(), if !connection.assign_running => {
                 Ok(ConnectionEvent::AssignRequested(AssignTrigger::Pass(pass.ok_or(ErrorKind::Closed)?)))

@@ -69,7 +69,7 @@ impl RunService {
         runner: &Uuid7,
         run: &Uuid7,
         request: &ContextLoadRequest,
-        now: Timestamp,
+        _now: Timestamp,
     ) -> Result<ThreadContext> {
         let mut connection = self.runs.pool().acquire().await?;
         let held: Option<RunThread> = sqlx::query_as(sql::context::SELECT_RUN_THREAD)
@@ -93,9 +93,7 @@ impl RunService {
                 checkpoint: None,
             });
         }
-        // The id names a row only a first save inserts; a read never uses it.
-        let unused = self.runs.entropy().uuid7(now)?;
-        let checkpoint = Repository::new(&mut connection, held.fleet_id, unused)
+        let checkpoint = Repository::new(&mut connection, held.fleet_id)
             .load()
             .await?;
         Ok(ThreadContext { scope, checkpoint })
@@ -115,7 +113,7 @@ impl RunService {
         &self,
         runner: &Uuid7,
         save: ContextSave,
-        now: Timestamp,
+        _now: Timestamp,
     ) -> Result<()> {
         let mut connection = self.runs.pool().acquire().await?;
         let held: Option<RunThread> = sqlx::query_as(sql::context::SELECT_RUN_THREAD)
@@ -129,14 +127,13 @@ impl RunService {
         let Some(held) = held.filter(|run| !run.durable_task) else {
             return Err(stale_fence());
         };
-        let id = self.runs.entropy().uuid7(now)?;
         let holder = Holder {
             run: &save.run_id,
             runner,
             fence: save.fence,
             active: sql::RUN_STATUS_ACTIVE,
         };
-        Repository::fenced(&mut connection, held.fleet_id, id, holder)
+        Repository::fenced(&mut connection, held.fleet_id, holder)
             .commit(save.resource_version, save.checkpoint)
             .await?;
         Ok(())

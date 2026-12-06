@@ -19,6 +19,14 @@ pub(super) async fn saved_summary(
         policy.model_context_tokens,
         fixed,
     )?;
+    if let Some(loaded) = run.run.compaction.as_ref() {
+        return Ok(Some(context::Saved::from_loaded(
+            loaded.clone(),
+            &run.run.run_id,
+            model,
+            pinned,
+        )));
+    }
     Ok(context::Saved::load(run.verbs, &run.run.run_id, model, pinned).await)
 }
 

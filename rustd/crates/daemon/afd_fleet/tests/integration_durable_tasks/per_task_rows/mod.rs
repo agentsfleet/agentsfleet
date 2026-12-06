@@ -1,5 +1,5 @@
 //! Per-task fence rows: isolation between chat and task rows, memory per run,
-//! and foreign task rejection (M265_001 §4 Dimensions 4.1 through 4.3).
+//! and foreign task rejection (`M265_001` §4 Dimensions 4.1 through 4.3).
 
 mod concurrency;
 

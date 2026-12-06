@@ -31,6 +31,8 @@ async fn assign(answer: impl Fn(&Call) -> Answer + Send + Sync + 'static) -> Ass
     let capture = Capture::install();
     let (plane, mut calls) = plane(answer);
     let run = Uuid7::parse(RUN_ID).unwrap();
+    let _registration = plane.stream.running.assign(run.clone(), false).unwrap();
+    plane.stream.running.mark_fold_waits(&run);
     let host = Host::new();
     let verbs = FencedVerbs::new(
         &plane,
@@ -182,4 +184,63 @@ async fn an_unreadable_reply_hands_the_run_nothing_and_logs_the_verbs_code() {
 
     // The undecodable reply closes the session, so the assignment reports its stream cut.
     assert_failed_assignment(&assigned, error_code::RUN_STREAM_DISCONNECTED);
+}
+
+#[tokio::test]
+async fn an_unnotified_intermediate_assignment_makes_no_request() {
+    let (plane, mut calls) = plane(|_call| {
+        json(&FoldResponse {
+            inputs: vec![input(8, "never polled")],
+        })
+    });
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let _registration = plane.stream.running.assign(run.clone(), false).unwrap();
+    let host = Host::new();
+    let verbs = FencedVerbs::new(
+        &plane,
+        &run,
+        FENCING,
+        &host.halt,
+        &host.stop,
+        &host.decisions,
+    );
+
+    assert_eq!(verbs.assign(AFTER).await, []);
+    assert!(drain(&mut calls).is_empty(), "0 RT without FoldWaits");
+}
+
+#[tokio::test]
+async fn a_fold_waits_signal_triggers_one_intermediate_poll_and_final_always_asks() {
+    let (plane, mut calls) = plane(|_call| {
+        json(&FoldResponse {
+            inputs: vec![input(8, "pushed steer")],
+        })
+    });
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let _registration = plane.stream.running.assign(run.clone(), false).unwrap();
+    let host = Host::new();
+    let verbs = FencedVerbs::new(
+        &plane,
+        &run,
+        FENCING,
+        &host.halt,
+        &host.stop,
+        &host.decisions,
+    );
+
+    plane.stream.running.mark_fold_waits(&run);
+    let woken = verbs.assign(AFTER).await;
+    assert_eq!(woken.len(), 1);
+    assert_eq!(drain(&mut calls).len(), 1);
+
+    assert_eq!(verbs.assign(AFTER).await, []);
+    assert!(drain(&mut calls).is_empty(), "wakeup consumed");
+
+    let final_check = verbs.assign_final(AFTER).await;
+    assert_eq!(final_check.len(), 1);
+    assert_eq!(
+        drain(&mut calls).len(),
+        1,
+        "post-answer backstop always asks"
+    );
 }

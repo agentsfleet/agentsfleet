@@ -91,6 +91,7 @@ fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
             history: Vec::new(),
             finished_calls: Vec::new(),
             memory: None,
+            compaction: None,
             decision: None,
             task: None,
             task_source: None,

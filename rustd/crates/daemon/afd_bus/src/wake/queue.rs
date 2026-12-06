@@ -9,6 +9,7 @@ use af_observability::metrics::label::fleet::WakeQueueOutcome;
 pub(super) struct WakeQueue {
     queue: VecDeque<Uuid7>,
     members: HashSet<Uuid7>,
+    fold_fleets: HashSet<Uuid7>,
     capacity: usize,
 }
 
@@ -17,11 +18,15 @@ impl WakeQueue {
         Self {
             queue: VecDeque::with_capacity(capacity),
             members: HashSet::with_capacity(capacity),
+            fold_fleets: HashSet::with_capacity(capacity),
             capacity,
         }
     }
 
     pub(super) fn ring(&mut self, fleet: Uuid7) -> WakeQueueOutcome {
+        if self.fold_fleets.len() < self.capacity {
+            self.fold_fleets.insert(fleet.clone());
+        }
         if self.members.contains(&fleet) {
             return WakeQueueOutcome::Duplicate;
         }
@@ -46,8 +51,13 @@ impl WakeQueue {
         self.members.clone()
     }
 
+    pub(super) fn take_fold_fleets(&mut self) -> HashSet<Uuid7> {
+        std::mem::take(&mut self.fold_fleets)
+    }
+
     pub(super) fn clear(&mut self) {
         self.queue.clear();
         self.members.clear();
+        self.fold_fleets.clear();
     }
 }

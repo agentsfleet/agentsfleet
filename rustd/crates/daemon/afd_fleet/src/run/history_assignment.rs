@@ -47,6 +47,7 @@ impl RunService {
         &self,
         checked: &CheckedFleetWork,
         checkpointed: bool,
+        after_sequence: Option<i64>,
     ) -> Vec<Turn<'static>> {
         let acquired = &checked.acquired;
         if acquired.opened.head == HeadKind::DurableTask {
@@ -64,6 +65,7 @@ impl RunService {
                 &acquired.fleet_id,
                 &at,
                 carries,
+                after_sequence,
             )
             .await;
         }
@@ -210,19 +212,21 @@ pub fn carries_history(event_type: TurnKind) -> bool {
 }
 
 /// Read the ordinary history before `at` when `carries`; nothing otherwise.
+/// When `after_sequence` is set, skips turns already covered by a saved compaction.
 pub async fn turns_before(
     thread: &dyn Thread,
     workspace: &Uuid7,
     fleet: &Uuid7,
     at: &Cursor,
     carries: bool,
+    after_sequence: Option<i64>,
 ) -> Vec<Turn<'static>> {
     if !carries {
         return Vec::new();
     }
     // Boxed: the page walk holds a row across each call read, and every
     // issue path awaits this.
-    match Box::pin(read(thread, workspace, fleet, at)).await {
+    match Box::pin(read(thread, workspace, fleet, at, after_sequence)).await {
         Ok((turns, bytes)) => {
             metrics::carried(bytes);
             turns
@@ -303,12 +307,14 @@ mod tests {
                     r#"{"durable_task_id":"01924f4e-0000-7000-8000-0000000000a1"}"#,
                 ),
                 false,
+                None,
             )
             .await;
         let plain_turns = plane
             .assignment_history(
                 &checked(HeadKind::Plain, r#"{"message":"continue"}"#),
                 false,
+                None,
             )
             .await;
 

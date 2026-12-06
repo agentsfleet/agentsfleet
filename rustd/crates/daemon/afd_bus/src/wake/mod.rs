@@ -129,6 +129,13 @@ impl Wake {
         self.lock().fleets()
     }
 
+    /// Consumes the fleets rung since the last check so live chat runs on those
+    /// fleets receive one `FoldWaits` notification without re-ringing old fleets.
+    #[must_use]
+    pub fn take_fold_fleets(&self) -> std::collections::HashSet<Uuid7> {
+        self.lock().take_fold_fleets()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, queue::WakeQueue> {
         match self.queue.lock() {
             Ok(guard) => guard,

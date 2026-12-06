@@ -70,6 +70,7 @@ pub trait Thread: Send + Sync + Debug {
         workspace: &Uuid7,
         fleet: &Uuid7,
         at: &Cursor,
+        after_sequence: Option<i64>,
         limit: i64,
     ) -> crate::Result<Vec<FinishedTurn>>;
 
@@ -135,6 +136,7 @@ impl Thread for Conversations {
         workspace: &Uuid7,
         fleet: &Uuid7,
         at: &Cursor,
+        after_sequence: Option<i64>,
         limit: i64,
     ) -> crate::Result<Vec<FinishedTurn>> {
         let mut connection = self.database.acquire().await?;
@@ -146,6 +148,7 @@ impl Thread for Conversations {
             .bind(status::PROCESSED)
             .bind(status::FLEET_ERROR)
             .bind(limit)
+            .bind(after_sequence)
             .fetch_all(&mut *connection)
             .await
             .map_err(query("read a fleet's finished turns"))
@@ -220,6 +223,7 @@ async fn read(
     workspace: &Uuid7,
     fleet: &Uuid7,
     at: &Cursor,
+    after_sequence: Option<i64>,
 ) -> crate::Result<(Vec<Turn<'static>>, usize)> {
     let mut newest_first = Vec::new();
     let mut stored = 0_usize;
@@ -227,7 +231,7 @@ async fn read(
     let page_turns = thread.page_turns();
     'pages: loop {
         let page = thread
-            .finished_before(workspace, fleet, &cursor, page_turns)
+            .finished_before(workspace, fleet, &cursor, after_sequence, page_turns)
             .await?;
         let ended = i64::try_from(page.len()).map_or(true, |read| read < page_turns);
         let Some(oldest) = page.last() else {

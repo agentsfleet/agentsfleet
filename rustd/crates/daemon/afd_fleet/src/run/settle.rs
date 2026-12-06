@@ -44,6 +44,8 @@ pub struct Reported {
     pub run_created_at: Timestamp,
     /// When the event it runs was created, as the run row copied it.
     pub turn_created_at: Timestamp,
+    /// Whether this run serves a durable task (keeps report transactional).
+    pub durable_task: bool,
     /// The catalogue version the report read beside the run; `None` prices
     /// from an uncached read.
     pub catalogue_version: Option<i64>,
@@ -90,6 +92,7 @@ struct RunForReport {
     created_at: Timestamp,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     turn_created_at: Timestamp,
+    durable_task: bool,
     catalogue_version: Option<i64>,
 }
 
@@ -107,6 +110,7 @@ impl RunForReport {
             fence: Fence::from_i64(self.fencing_token),
             run_created_at: self.created_at,
             turn_created_at: self.turn_created_at,
+            durable_task: self.durable_task,
             catalogue_version: self.catalogue_version,
         }
     }

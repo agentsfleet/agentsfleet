@@ -21,6 +21,7 @@ pub(super) async fn notifications(
         let observed = generations.borrow_and_update().recovery();
         if let Some(recovery) = observed {
             registry.request_recovery(recovery);
+            registry.notify_all_fold_waits();
             let credited = registry.candidates(
                 &std::collections::HashSet::new(),
                 &std::collections::HashSet::new(),

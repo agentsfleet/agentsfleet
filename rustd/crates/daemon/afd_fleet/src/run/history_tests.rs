@@ -130,6 +130,7 @@ impl Thread for Fake {
         _workspace: &Uuid7,
         _fleet: &Uuid7,
         at: &Cursor,
+        after_sequence: Option<i64>,
         limit: i64,
     ) -> crate::Result<Vec<FinishedTurn>> {
         self.pages.fetch_add(1, Ordering::SeqCst);
@@ -138,6 +139,7 @@ impl Thread for Fake {
             .iter()
             .filter(|row| [status::PROCESSED, status::FLEET_ERROR].contains(&row.status.as_str()))
             .filter(|row| (row.created_at, &row.turn_id) < (at.created_at, &at.turn_id))
+            .filter(|row| after_sequence.is_none_or(|seq| row.sequence > seq))
             .cloned()
             .collect();
         before.sort_by(|a, b| (b.created_at, &b.turn_id).cmp(&(a.created_at, &a.turn_id)));
@@ -203,7 +205,15 @@ async fn turns_for(thread: &Fake, event_type: TurnKind) -> Vec<Turn<'static>> {
     };
     let workspace = Uuid7::parse(WORKSPACE).unwrap();
     let fleet = Uuid7::parse(FLEET).unwrap();
-    turns_before(thread, &workspace, &fleet, &at, carries_history(event_type)).await
+    turns_before(
+        thread,
+        &workspace,
+        &fleet,
+        &at,
+        carries_history(event_type),
+        None,
+    )
+    .await
 }
 
 /// The fixture assignment carrying `history`.

@@ -54,6 +54,7 @@ mod access_scopes;
 mod bare;
 mod bindings;
 mod chat;
+mod compaction;
 mod decision;
 mod decision_expiry;
 mod decision_unread;

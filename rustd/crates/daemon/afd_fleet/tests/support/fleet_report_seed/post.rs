@@ -34,29 +34,31 @@ impl Held {
     /// keys reach the run's fleet, turn and run. Answers the item.
     pub(crate) async fn post_writes_item(&self, post: &mut PgConnection) -> Uuid7 {
         let item = afd_db::test_util::mint_id();
-        let written = sqlx::query(UPSERT_RECORDS)
-            .bind(&self.acquired.workspace_id)
-            .bind(&self.fleet)
-            .bind(&self.turn_id)
-            .bind(self.fence.as_i64())
-            .bind(vec![item.clone()])
-            .bind(vec![1_i64])
-            .bind(vec!["{}"])
-            .bind(vec![false])
-            .bind(vec!["ok"])
-            .bind(vec![1_i64])
-            .bind(vec![false])
-            .bind(&self.issued.run_id)
-            .bind(vec![self.turn_id.clone()])
-            .bind(vec![ItemKind::ToolCall.as_str()])
-            .bind(vec!["shell"])
-            .bind(vec![ItemStatus::Succeeded.as_str()])
-            .bind(vec![None::<String>]) // changes
-            .bind(vec![None::<String>]) // sources
-            .execute(post)
-            .await
-            .expect("the post's item is written");
-        assert_eq!(written.rows_affected(), 1, "the item names a served turn");
+        let row: (Uuid7, Uuid7, Uuid7, i64, i64, String, bool, Vec<Uuid7>, i64) =
+            sqlx::query_as(UPSERT_RECORDS)
+                .bind(&self.issued.run_id)
+                .bind(&self.runner)
+                .bind(afd_state::sql::RUN_STATUS_ACTIVE)
+                .bind(Some(self.fence.as_i64()))
+                .bind(vec![item.clone()])
+                .bind(vec![1_i64])
+                .bind(vec!["{}"])
+                .bind(vec![false])
+                .bind(vec!["ok"])
+                .bind(vec![1_i64])
+                .bind(vec![false])
+                .bind(vec![self.turn_id.clone()])
+                .bind(vec![ItemKind::ToolCall.as_str()])
+                .bind(vec!["shell"])
+                .bind(vec![ItemStatus::Succeeded.as_str()])
+                .bind(vec![None::<String>]) // changes
+                .bind(vec![None::<String>]) // sources
+                .bind(vec![self.turn_id.clone()])
+                .fetch_one(post)
+                .await
+                .expect("the post's item is written");
+        assert!(row.6, "the fence is authorized");
+        assert_eq!(row.8, 1, "the item names a served turn");
         item
     }
 

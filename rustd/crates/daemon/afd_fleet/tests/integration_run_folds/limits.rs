@@ -107,7 +107,7 @@ async fn test_a_settled_message_is_not_assigned_again() -> Checked {
 
 /// Privacy cleanup can remove the task reference while retaining its generation.
 /// Chat folds skip that task turn without letting it block later person messages
-/// (M265_001 §4 Dimension 4.6).
+/// (`M265_001` §4 Dimension 4.6).
 #[tokio::test]
 async fn a_retained_durable_task_generation_is_skipped_by_the_ordinary_fold() -> Checked {
     let held = held().await;

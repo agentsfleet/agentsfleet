@@ -53,7 +53,6 @@ pub struct Repository<'a> {
     connection: &'a mut PgConnection,
     /// The fleet whose thread the checkpoint keeps: `thread.threads.id`.
     fleet: Uuid7,
-    id: Uuid7,
     holder: Option<Holder<'a>>,
 }
 
@@ -68,31 +67,27 @@ impl std::fmt::Debug for Repository<'_> {
 
 impl<'a> Repository<'a> {
     /// `fleet`'s store, which reads only: a save through it is refused as
-    /// stale-fenced. `id` is a newly minted checkpoint row identity, used
-    /// only on first insert.
+    /// stale-fenced.
     #[must_use]
-    pub const fn new(connection: &'a mut PgConnection, fleet: Uuid7, id: Uuid7) -> Self {
+    pub const fn new(connection: &'a mut PgConnection, fleet: Uuid7) -> Self {
         Self {
             connection,
             fleet,
-            id,
             holder: None,
         }
     }
 
     /// `fleet`'s store whose saves write only while `holder` holds the
-    /// thread at its fence; `id` as for [`Repository::new`].
+    /// thread at its fence.
     #[must_use]
     pub const fn fenced(
         connection: &'a mut PgConnection,
         fleet: Uuid7,
-        id: Uuid7,
         holder: Holder<'a>,
     ) -> Self {
         Self {
             connection,
             fleet,
-            id,
             holder: Some(holder),
         }
     }
@@ -132,13 +127,12 @@ impl<'a> Repository<'a> {
             i64::try_from(checkpoint.generation).map_err(|_overflow| Error::stale())?;
         let expected = i64::try_from(expected).map_err(|_overflow| Error::stale())?;
         let fence = stored_fence(holder.fence)?;
-        // The insert names the new row's id; the update finds the row by thread.
         let statement = if expected == 0 {
-            sqlx::query(FENCED_INSERT).bind(&self.id)
+            FENCED_INSERT
         } else {
-            sqlx::query(FENCED_UPDATE)
+            FENCED_UPDATE
         };
-        let changed = statement
+        let changed = sqlx::query(statement)
             .bind(&self.fleet)
             .bind(generation)
             .bind(sqlx::types::Json(&checkpoint))

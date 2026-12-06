@@ -172,6 +172,12 @@ pub enum Down<'a> {
         #[serde(borrow)]
         answer: Answer<'a, crate::run::TurnCheckpointResponse>,
     },
+    /// A foldable message arrived for a live chat run; the runner may fetch folds.
+    FoldWaits {
+        /// Live run whose inbox has waiting input.
+        #[serde(borrow)]
+        run_id: Cow<'a, str>,
+    },
     /// Stop the named running run.
     Cancel {
         /// Run whose interrupt token must be cancelled.
@@ -205,6 +211,7 @@ impl Down<'_> {
             | Self::Heartbeat { .. }
             | Self::Pong { .. }
             | Self::Renewed { .. }
+            | Self::FoldWaits { .. }
             | Self::Cancel { .. }
             | Self::GoAway { .. } => StreamKind::Control,
         }
@@ -224,9 +231,11 @@ impl Down<'_> {
             | Self::ContextLoaded { request_id, .. }
             | Self::ContextSaved { request_id, .. }
             | Self::Folded { request_id, .. } => Some(*request_id),
-            Self::Run { .. } | Self::Policy { .. } | Self::Cancel { .. } | Self::GoAway { .. } => {
-                None
-            }
+            Self::Run { .. }
+            | Self::Policy { .. }
+            | Self::FoldWaits { .. }
+            | Self::Cancel { .. }
+            | Self::GoAway { .. } => None,
         }
     }
 }

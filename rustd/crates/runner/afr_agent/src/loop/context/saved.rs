@@ -69,6 +69,35 @@ impl std::fmt::Debug for Saved {
 }
 
 impl Saved {
+    /// Builds from a `ContextLoadResponse` already delivered inline on the
+    /// assignment payload, saving the `ContextLoad` RPC round trip.
+    pub(crate) fn from_loaded(
+        loaded: af_wire::context::ContextLoadResponse,
+        run_id: &str,
+        model: String,
+        pinned: String,
+    ) -> Self {
+        let identity = Identity {
+            scope: loaded.scope,
+            model,
+            pinned,
+        };
+        let checkpoint = loaded
+            .checkpoint
+            .and_then(|document| usable(document, &identity, run_id));
+        Self {
+            saving: true,
+            version: loaded.resource_version,
+            digest: checkpoint
+                .as_ref()
+                .map_or_else(String::new, |kept| kept.source_digest.clone()),
+            covered: checkpoint.as_ref().map_or(0, |kept| kept.covered_through),
+            summary: checkpoint.map(|kept| kept.summary),
+            identity,
+            turns: Vec::new(),
+        }
+    }
+
     /// The thread's saved context, read through `verbs` for the run `run_id`
     /// whose checkpoints carry `model` and `pinned`; none when the read
     /// fails, which is logged.
@@ -86,25 +115,7 @@ impl Saved {
                 return None;
             }
         };
-        let identity = Identity {
-            scope: loaded.scope,
-            model,
-            pinned,
-        };
-        let checkpoint = loaded
-            .checkpoint
-            .and_then(|document| usable(document, &identity, run_id));
-        Some(Self {
-            saving: true,
-            version: loaded.resource_version,
-            digest: checkpoint
-                .as_ref()
-                .map_or_else(String::new, |kept| kept.source_digest.clone()),
-            covered: checkpoint.as_ref().map_or(0, |kept| kept.covered_through),
-            summary: checkpoint.map(|kept| kept.summary),
-            identity,
-            turns: Vec::new(),
-        })
+        Some(Self::from_loaded(loaded, run_id, model, pinned))
     }
 
     /// The saved notes, when this run can place them.

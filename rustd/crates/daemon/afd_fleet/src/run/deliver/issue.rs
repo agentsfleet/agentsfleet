@@ -114,8 +114,16 @@ impl RunService {
         } else {
             Vec::new()
         };
+        let (compaction, after_sequence) = if issued.task.is_none()
+            && checked.event_type == af_wire::turn::TurnKind::Chat
+            && turn_resume.is_none()
+        {
+            self.load_chat_compaction(checked, &policy).await
+        } else {
+            (None, None)
+        };
         let history = self
-            .assignment_history(checked, turn_resume.is_some())
+            .assignment_history(checked, turn_resume.is_some(), after_sequence)
             .await;
         let memory = self.window_for(&checked.acquired).await;
         let task_source = self.task_source(checked, &issued).await;
@@ -129,6 +137,7 @@ impl RunService {
             Context {
                 history,
                 memory,
+                compaction,
                 decision: issued.decision,
                 task: issued.task,
                 task_source,
@@ -185,6 +194,45 @@ impl RunService {
             })
     }
 
+    /// The fleet chat's saved compaction summary and, when its identity matches
+    /// this run's model, window and fixed prompt, the turn sequence watermark
+    /// past which history must be read. Best-effort: a read failure returns
+    /// `(None, None)` so the run carries full history and falls back to RPC.
+    async fn load_chat_compaction(
+        &self,
+        checked: &CheckedFleetWork,
+        policy: &ExecutionPolicy<'_>,
+    ) -> (Option<af_wire::context::ContextLoadResponse>, Option<i64>) {
+        let fleet = &checked.acquired.fleet_id;
+        let Ok(mut connection) = self.runs.pool().acquire().await else {
+            return (None, None);
+        };
+        let Ok(checkpoint) = afd_turns::context::Repository::new(&mut connection, fleet.clone())
+            .load()
+            .await
+        else {
+            return (None, None);
+        };
+        let scope = afd_turns::context::fleet_identity(fleet);
+        let after_sequence = checkpoint
+            .as_ref()
+            .filter(|saved| {
+                chat_compaction_identity(&scope, &checked.installed.name, policy)
+                    .is_some_and(|identity| saved.belongs_to(&identity))
+            })
+            .and_then(|saved| i64::try_from(saved.covered_through).ok());
+        let resource_version = checkpoint.as_ref().map_or(0, |saved| saved.generation);
+        let document = checkpoint
+            .as_ref()
+            .and_then(|saved| serde_json::to_value(saved).ok());
+        let response = af_wire::context::ContextLoadResponse {
+            scope,
+            resource_version,
+            checkpoint: document,
+        };
+        (Some(response), after_sequence)
+    }
+
     /// The task source of the turn that opened `acquired`'s chain, if it has one.
     async fn origin_task_source(&self, acquired: &Acquired) -> Result<Option<TaskSource>> {
         let mut connection = self.runs.pool().acquire().await?;
@@ -197,6 +245,27 @@ impl RunService {
         .await?
         .and_then(|origin| origin.task_source()))
     }
+}
+
+/// The `af_context::Identity` the runner computes for a fresh fleet chat run.
+fn chat_compaction_identity(
+    scope: &str,
+    fleet_name: &str,
+    policy: &ExecutionPolicy<'_>,
+) -> Option<af_context::Identity> {
+    let measured = serde_json::to_vec(&(
+        af_wire::context::CHAT_ESTIMATOR,
+        policy.context.model.as_ref(),
+        policy.inference.as_ref(),
+        policy.model_context_tokens,
+    ))
+    .ok()?;
+    let fixed = af_wire::context::fixed_chat_prompt(fleet_name);
+    Some(af_context::Identity {
+        scope: scope.to_owned(),
+        model: af_core::etag::sha256_hex(&measured),
+        pinned: af_core::etag::sha256_hex(fixed.as_bytes()),
+    })
 }
 
 fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
@@ -227,6 +296,7 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
             fence: acquired.fence,
             run_created_at: issued.created_at,
             turn_created_at: acquired.turn_created_at,
+            durable_task: false,
             catalogue_version: Some(acquired.opened.catalogue_version),
         }),
     }

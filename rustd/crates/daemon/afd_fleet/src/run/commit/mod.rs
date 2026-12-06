@@ -15,7 +15,7 @@ use afd_billing::Nanos;
 use afd_billing::biller::Settlement;
 use afd_turns::view::Closed;
 use jiff::Timestamp;
-use sqlx::{Acquire as _, PgConnection};
+use sqlx::PgConnection;
 
 use crate::error::{Result, query};
 use crate::run::delivery::Owing;
@@ -32,7 +32,7 @@ use crate::run::verdict::Terminal;
 mod question;
 mod steps;
 
-use self::steps::{Step, apply_notice, next_step, release, warn_unknown_reply};
+use self::steps::{Step, apply_notice, next_step, warn_unknown_reply};
 
 /// What a query failure names this transaction as.
 const CONTEXT_COMMIT: &str = "report commit";
@@ -111,32 +111,41 @@ impl Runs {
     /// datastore that would not answer, in which case nothing was written.
     pub async fn commit_report(&self, mut report: TerminalReport<'_>) -> Result<Committed> {
         let mut durable_task_settlement = report.durable_task_settlement.take();
+        // Plain chat reports with no task, question, or settled folds execute in
+        // a single autocommit statement (M265_002 T5, 3 -> 1 RT).
+        let autocommit = !report.run.durable_task
+            && durable_task_settlement.is_none()
+            && !report.outcome.verdict.waiting()
+            && (report.folded_through_sequence.is_none() || !report.outcome.verdict.succeeded());
         let mut repriced: Option<Pricing> = None;
         loop {
             let pricing = repriced.as_ref().unwrap_or(report.pricing);
-            let mut connection = self.pool().acquire().await?;
-            let mut transaction = connection.begin().await.map_err(query(CONTEXT_COMMIT))?;
+            let mut lease = if autocommit {
+                steps::Lease::Autocommit(self.pool().acquire().await?)
+            } else {
+                steps::Lease::Tx(
+                    sqlx::Transaction::begin(self.pool().acquire().await?, None)
+                        .await
+                        .map_err(query(CONTEXT_COMMIT))?,
+                )
+            };
             let answer = self
-                .run_report_statement(&mut transaction, &report, pricing)
+                .run_report_statement(lease.as_conn(), &report, pricing)
                 .await?;
             match next_step(answer, repriced.is_some()) {
                 Step::Settle(settled) => {
-                    return self
-                        .settled(
-                            transaction,
-                            &report,
-                            *settled,
-                            durable_task_settlement.take(),
-                        )
-                        .await;
+                    return match lease {
+                        steps::Lease::Tx(tx) => {
+                            self.settled(tx, &report, *settled, durable_task_settlement.take())
+                                .await
+                        }
+                        steps::Lease::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
+                    };
                 }
                 Step::AlreadySettled => return Ok(Committed::AlreadySettled),
                 Step::Reprice(held) => {
                     let posture = Pricing::posture_of(&held.posture)?;
-                    release(transaction).await?;
-                    // Back to the pool before the book read takes one, so a
-                    // report never holds two of a small pool's connections.
-                    drop(connection);
+                    lease.release().await?;
                     repriced = Some(
                         Pricing::load(
                             self.pool(),
@@ -149,8 +158,7 @@ impl Runs {
                     );
                 }
                 Step::KnownRequestsOnly => {
-                    release(transaction).await?;
-                    drop(connection);
+                    lease.release().await?;
                     let settlement = self
                         .record_known_requests(
                             report.runner_id,

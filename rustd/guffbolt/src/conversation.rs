@@ -42,6 +42,13 @@ pub trait Conversation: Send + Sync {
     /// has remembered first.
     fn take_input(&mut self) -> impl Future<Output = Vec<Input>> + Send;
 
+    /// The final check after a step answered without tool calls, before the
+    /// loop ends. Embedders that skip unnotified intermediate polls still run
+    /// one authoritative check here so no message is missed.
+    fn take_final_input(&mut self) -> impl Future<Output = Vec<Input>> + Send {
+        self.take_input()
+    }
+
     /// What the next model call sends of the transcript, asked once the input
     /// is taken: the whole transcript, or a copy fitted to the model's
     /// window, compacted when the transcript no longer fits. The default

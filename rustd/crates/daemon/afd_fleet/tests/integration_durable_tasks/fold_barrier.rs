@@ -1,5 +1,5 @@
 //! A live chat run folds a person's message past queued task continuations,
-//! while the continuations stay unsettled for their own task rows (M265_001 Dimension 4.6).
+//! while the continuations stay unsettled for their own task rows (`M265_001` Dimension 4.6).
 
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use afd_turns::Producer;

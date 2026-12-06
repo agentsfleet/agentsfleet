@@ -96,6 +96,9 @@ impl ConfirmedConnection {
             recovery_scan: parking_lot::Mutex::default(),
             rechecks: Notify::new(),
             commands,
+            cache: Arc::clone(&self.cache),
+            fold_waits: parking_lot::Mutex::default(),
+            fold_wake: Notify::new(),
             snapshot: parking_lot::Mutex::new(SchedulingState {
                 ready: false,
                 degraded: self.runner.is_degraded(),
@@ -145,7 +148,7 @@ impl ConnectionServices {
         gateway: crate::Gateway,
         handle: Arc<ConnectionHandle>,
         authority: afd_runner::capacity::authority::Authority,
-        cache: super::cache::RunCache,
+        cache: Arc<super::cache::RunCache>,
         output: super::StreamWriters,
     ) -> Self {
         let dependencies = &gateway.inner.dependencies;

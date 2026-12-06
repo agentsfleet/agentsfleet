@@ -28,23 +28,10 @@ pub const SELECT_LIVE_RUN: &str = const_format::concatcp!(
     super::standing::RUN_JUDGED
 );
 
-/// Which of the turns a post's records name the run serves: its own, or one
-/// its conversation folded in at its fence.
-///
-/// `$1` fleet, `$2` run, `$3` fence, `$4` the turns named, `$5` the run's
-/// own turn.
-pub const SELECT_SERVED_TURNS: &str = include_str!("select_served_turns.sql");
-
-/// Writes a post's records in one statement, replacing any posted before.
+/// Proves the live run, checks its fence, reads served turns under `FOR SHARE`,
+/// and upserts the post's records in one statement.
 ///
 /// The unique key `(run_id, sequence)` is the upsert's arbiter, so a retried
-/// post rewrites the rows it already wrote and adds none. `id` and
-/// `created_at` are the first write's. A record naming a turn the run does
-/// not serve joins no turn and is not written.
-///
-/// `$1` workspace, `$2` fleet, `$3` the run's own turn, `$4` fence, `$12`
-/// run, then one array per column: `$5` ids, `$6` sequences, `$7` arguments
-/// as JSON text, `$8` truncated arguments, `$9` outputs, `$10` line counts,
-/// `$11` truncated, `$13` turns, `$14` kinds, `$15` tools, `$16` statuses,
-/// `$17` changes and `$18` sources as JSON text or NULL. Both stamps are `now()`.
+/// post rewrites the rows it already wrote and adds none. A record naming a
+/// turn the run does not serve joins no turn and is not written.
 pub const UPSERT_RECORDS: &str = include_str!("upsert_tool_calls.sql");

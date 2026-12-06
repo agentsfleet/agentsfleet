@@ -20964,6 +20964,34 @@
           }
         }
       },
+      "ContextLoadResponse": {
+        "type": "object",
+        "description": "The fleet's compacted context, as a run starts from it.",
+        "required": [
+          "scope",
+          "resource_version"
+        ],
+        "properties": {
+          "checkpoint": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The stored `af_context` checkpoint document; absent before the\nthread's first save."
+          },
+          "resource_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The generation the stored context holds; zero before the thread's\nfirst save. The run's first save expects it.",
+            "minimum": 0
+          },
+          "scope": {
+            "type": "string",
+            "description": "The scope every checkpoint of this thread names. The daemon assigns\nit, so the run saves under the scope the daemon checks."
+          }
+        },
+        "additionalProperties": false
+      },
       "CordonReason": {
         "type": "string",
         "description": "Why the daemon has stopped assigning new work to an operator-active host.",
@@ -27225,6 +27253,17 @@
           "owner"
         ],
         "properties": {
+          "compaction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContextLoadResponse",
+                "description": "Saved chat compaction summary, sent inline on chat runs so the runner skips\n`ContextLoad`. Absent on task runs or read failures, where the runner falls back."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision": {
             "oneOf": [
               {

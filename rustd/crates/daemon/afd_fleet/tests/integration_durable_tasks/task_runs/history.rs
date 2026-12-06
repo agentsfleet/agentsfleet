@@ -92,10 +92,9 @@ async fn saved_summary(case: &Case) {
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO thread.compactions (id, thread_id, resource_version, document, created_at, \
-         updated_at) VALUES ($1, $2, 1, $3::jsonb, clock_timestamp(), clock_timestamp())",
+        "INSERT INTO thread.compactions (thread_id, resource_version, document, created_at, \
+         updated_at) VALUES ($1, 1, $2::jsonb, clock_timestamp(), clock_timestamp())",
     )
-    .bind(mint_id())
     .bind(fleet)
     .bind(document)
     .execute(&mut *connection(case).await)

@@ -69,6 +69,23 @@ pub(super) async fn take_input<C: Conversation + ?Sized>(
     state: &mut DriveState,
 ) -> bool {
     let input = conversation.take_input().await;
+    join_input(conversation, state, input)
+}
+
+/// Joins any final input that arrived while an answer was written.
+pub(super) async fn take_final_input<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    state: &mut DriveState,
+) -> bool {
+    let input = conversation.take_final_input().await;
+    join_input(conversation, state, input)
+}
+
+fn join_input<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    state: &mut DriveState,
+    input: Vec<Input>,
+) -> bool {
     let took = !input.is_empty();
     let transcript = conversation.transcript();
     for Input { text, mark } in input {

@@ -52,6 +52,11 @@ pub(super) struct Issued {
     /// The memory window's entries, key and content, or `None` when the run
     /// carried no window.
     pub(super) memory: Option<Vec<(String, String)>>,
+    pub(super) compaction: Option<af_wire::context::ContextLoadResponse>,
+    pub(super) context_model: String,
+    pub(super) inference: Option<af_wire::inference::ModelInference>,
+    pub(super) model_context_tokens: u32,
+    pub(super) fleet_name: String,
 }
 
 impl Chat {
@@ -167,6 +172,11 @@ impl Chat {
                     .map(|entry| (entry.key.into_owned(), entry.content.into_owned()))
                     .collect()
             }),
+            compaction: run.compaction,
+            context_model: run.policy.context.model.into_owned(),
+            inference: run.policy.inference,
+            model_context_tokens: run.policy.model_context_tokens,
+            fleet_name: run.name.into_owned(),
         }
     }
 

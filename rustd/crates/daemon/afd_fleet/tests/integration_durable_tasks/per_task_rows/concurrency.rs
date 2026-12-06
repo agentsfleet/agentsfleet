@@ -1,5 +1,5 @@
 //! Concurrent chat alongside a live task run, and two concurrent task runs of
-//! one fleet (M265_001 §4 Dimensions 4.4 and 4.5).
+//! one fleet (`M265_001` §4 Dimensions 4.4 and 4.5).
 
 use af_core::{id::Uuid7, test_util::trace::Capture};
 use af_wire::turn::{SteerDisposition, TurnKind};
@@ -10,7 +10,7 @@ use super::{assign_and_issue, bind_tasks, plain_report, raise_worker_capacity, t
 
 /// Dimension 4.4: while a task run is live on its own row, a person's steer
 /// answers `started` and assigns a chat run on the fleet's chat row without
-/// touching the task's generation or used_runs.
+/// touching the task's generation or `used_runs`.
 #[tokio::test]
 async fn integration_a_chat_turn_is_assigned_while_a_task_run_is_live() {
     exercise(async |case| {

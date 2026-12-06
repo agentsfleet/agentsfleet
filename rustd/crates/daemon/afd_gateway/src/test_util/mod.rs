@@ -63,11 +63,11 @@ impl RunnerConnection {
                 .await?,
         )?;
         let authority = allowed(dependencies.runners.confirm_connection(proposed).await?)?;
-        let cache = RunCache::rebuild(&dependencies.database, &runner).await?;
+        let cache = Arc::new(RunCache::rebuild(&dependencies.database, &runner).await?);
         let stop = CancellationToken::new();
         let budget = Budget::default();
         let pipes = Pipes::new(&stop, &budget)?;
-        let handle = handle(&authority, credits, stop);
+        let handle = handle(&authority, credits, stop, Arc::clone(&cache));
         let services = Arc::new(ConnectionServices::connected(
             gateway.clone(),
             handle,
@@ -239,6 +239,7 @@ fn handle(
     authority: &afd_runner::capacity::authority::Authority,
     credits: usize,
     stop: CancellationToken,
+    cache: Arc<RunCache>,
 ) -> Arc<ConnectionHandle> {
     let (commands, _) = mpsc::channel(1);
     let (passes, _) = mpsc::channel(1);
@@ -254,6 +255,9 @@ fn handle(
         recovery_scan: parking_lot::Mutex::default(),
         rechecks: Notify::new(),
         commands,
+        cache,
+        fold_waits: parking_lot::Mutex::default(),
+        fold_wake: Notify::new(),
         snapshot: parking_lot::Mutex::new(SchedulingState {
             ready: false,
             degraded: false,

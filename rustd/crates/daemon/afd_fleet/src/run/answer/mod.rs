@@ -42,6 +42,7 @@ pub(super) fn no_work(runner: &Uuid7, reason: &str) {
 pub(super) struct Context<'a> {
     pub(super) history: Vec<Turn<'a>>,
     pub(super) memory: Option<MemoryLoadResponse<'a>>,
+    pub(super) compaction: Option<af_wire::context::ContextLoadResponse>,
     pub(super) decision: Option<Box<DecisionAssignment>>,
     pub(super) task: Option<af_wire::durable_task::DurableTaskContext<'static>>,
     pub(super) task_source: Option<af_wire::run::TaskSource>,
@@ -87,6 +88,7 @@ pub(super) fn payload<'a>(
         task_source: context.task_source,
         unfinished_tasks: context.unfinished_tasks,
         memory: context.memory,
+        compaction: context.compaction,
         inputs_waiting: acquired.opened.inputs_waiting,
         owner: Owner::Fleet {
             fleet_id: acquired.fleet_id.as_str().into(),
