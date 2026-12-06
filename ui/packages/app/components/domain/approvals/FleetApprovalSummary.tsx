@@ -19,13 +19,19 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const next = () => {setSelected(null); retry();};
   if (!gate && (read.kind === "ready" || read.kind === "loading" && count === 0)) return null;
   const needsApproval = gate ? !selected?.decided : count > 0;
+  const retrying = "retrying" in read && read.retrying;
+  const failureLabel = needsApproval ? "Request details unavailable." : "Couldn’t check approval status.";
   return <WorkSection id="fleet-approvals" className="ph-no-capture ph-no-record" title={needsApproval ? "Needs your approval" : gate ? "Approval decision" : "Approvals"}
     count={needsApproval && count > 0 ? count : undefined} attention={needsApproval}>
     {gate ? <ApprovalActions key={gate.gate_id} gate={gate} inline={inline} onStart={() => setSelected({gate, decided: false})} onNext={next}
       onResolved={fleet => {setSelected({gate, decided: true}); onResolved?.(fleet);}} /> : read.kind === "loading" ?
       <output className="text-eyebrow text-muted-foreground">Reading request…</output> :
-      <SummaryDisclosure label="Request details unavailable.">
-        <Button variant="ghost" size="sm" onClick={retry}>Try again</Button>
+      <SummaryDisclosure label={retrying ? "Checking approval status…" : failureLabel}>
+        {read.kind === "inaccessible" ? <p>{read.status === 401 ? "Reload this page to sign in again."
+          : "Switch accounts or ask your workspace owner for approval access."}</p> :
+        <Button variant="ghost" size="sm" onClick={retrying ? undefined : retry} aria-disabled={retrying} aria-busy={retrying}>
+          {retrying ? "Checking…" : "Try again"}
+        </Button>}
       </SummaryDisclosure>}
   </WorkSection>;
 }
