@@ -3,10 +3,8 @@
 use af_core::id::{TEXT_LEN, Uuid7};
 use af_validate::Sentences;
 use afd_billing::report::{
-    BILLING_ACTIVITY_RUNTIME, BILLING_PERIOD_MONTH, BILLING_PERIOD_TODAY, BILLING_PERIOD_WEEK,
-    Filter, Request, Window,
+    BILLING_PERIOD_MONTH, BILLING_PERIOD_TODAY, BILLING_PERIOD_WEEK, Filter, Request, Window,
 };
-use afd_billing::sql::work;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -16,15 +14,21 @@ pub(super) const DETAIL_QUERY: &str = "Invalid billing report filters";
 const DETAIL_PERIOD: &str = "period must be month, week or today";
 /// The refusal for `model`: the report has no model filter.
 pub const DETAIL_MODEL: &str = "The billing report no longer filters by model";
+/// The refusal for `activity_type`: the report has no activity type filter.
+pub const DETAIL_ACTIVITY_TYPE: &str = "The billing report no longer filters by activity_type";
 const QUERY_PERIOD: &str = "period";
 const QUERY_MODEL: &str = "model";
+const QUERY_ACTIVITY_TYPE: &str = "activity_type";
 const INSTANT_MAX_BYTES: usize = 64;
 const PERIOD_MAX_BYTES: usize = 5;
-const ACTIVITY_TYPE_MAX_BYTES: usize = 7;
-/// `model` is only checked for presence; this bounds what is read.
+/// Removed filters are only checked for presence; this bounds what is read.
 const REMOVED_MAX_BYTES: usize = 1;
 const SENTENCES: Sentences = Sentences::new(
-    &[(QUERY_PERIOD, DETAIL_PERIOD), (QUERY_MODEL, DETAIL_MODEL)],
+    &[
+        (QUERY_PERIOD, DETAIL_PERIOD),
+        (QUERY_MODEL, DETAIL_MODEL),
+        (QUERY_ACTIVITY_TYPE, DETAIL_ACTIVITY_TYPE),
+    ],
     DETAIL_QUERY,
 );
 
@@ -34,7 +38,8 @@ pub(super) struct Bounds {
     period: Option<String>,
     #[garde(inner(length(bytes, max = TEXT_LEN)))]
     fleet_id: Option<String>,
-    #[garde(inner(length(bytes, max = ACTIVITY_TYPE_MAX_BYTES)))]
+    /// Refused outright: the report has no activity type filter.
+    #[garde(inner(length(bytes, max = REMOVED_MAX_BYTES)))]
     activity_type: Option<String>,
     #[garde(inner(length(bytes, max = INSTANT_MAX_BYTES)))]
     through_at: Option<String>,
@@ -55,6 +60,9 @@ pub(super) fn read(query: &str, now: Timestamp) -> Result<Input, Refusal> {
     if raw.model.is_some() {
         return Err(Refusal::malformed(DETAIL_MODEL));
     }
+    if raw.activity_type.is_some() {
+        return Err(Refusal::malformed(DETAIL_ACTIVITY_TYPE));
+    }
     let period = raw.period.as_deref().unwrap_or(BILLING_PERIOD_MONTH);
     let window = window(period, raw.through_at.as_deref(), now)?;
     let fleet = raw.fleet_id.as_deref().map(identifier).transpose()?;
@@ -62,10 +70,7 @@ pub(super) fn read(query: &str, now: Timestamp) -> Result<Input, Refusal> {
         period: period.to_owned(),
         request: Request {
             window,
-            filter: Filter {
-                fleet,
-                work_type: work_type(raw.activity_type.as_deref())?,
-            },
+            filter: Filter { fleet },
         },
     })
 }
@@ -82,7 +87,7 @@ fn bounded(query: &str) -> Result<garde::Valid<Bounds>, Refusal> {
     garde::Unvalidated::new(Bounds {
         period: value(QUERY_PERIOD)?,
         fleet_id: value("fleet_id")?,
-        activity_type: value("activity_type")?,
+        activity_type: value(QUERY_ACTIVITY_TYPE)?,
         through_at: value("through_at")?,
         model: value(QUERY_MODEL)?,
     })
@@ -120,14 +125,6 @@ fn window(period: &str, through: Option<&str>, now: Timestamp) -> Result<Window,
 
 fn identifier(text: &str) -> Result<Uuid7, Refusal> {
     Uuid7::parse(text).map_err(|_identifier| Refusal::malformed(DETAIL_QUERY))
-}
-
-fn work_type(kind: Option<&str>) -> Result<Option<&'static str>, Refusal> {
-    match kind {
-        None => Ok(None),
-        Some(BILLING_ACTIVITY_RUNTIME) => Ok(Some(work::FLEET_RUN)),
-        Some(_) => Err(Refusal::malformed(DETAIL_QUERY)),
-    }
 }
 
 #[cfg(test)]

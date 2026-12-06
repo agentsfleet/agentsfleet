@@ -9940,15 +9940,6 @@ agentsfleetd 0.99.0
               "type": "string",
               "format": "date-time"
             }
-          },
-          {
-            "name": "activity_type",
-            "in": "query",
-            "description": "`runtime`, a fleet run's usage; absent selects every line.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {

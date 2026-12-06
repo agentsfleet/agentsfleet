@@ -13,7 +13,7 @@
 
 use af_wire::usage::LineKind;
 use afd_billing::report::dimension;
-use afd_billing::sql::{posture, work};
+use afd_billing::sql::posture;
 use std::collections::HashSet;
 
 #[path = "report/concurrency.rs"]
@@ -177,9 +177,8 @@ async fn exact_filters_preserve_unfiltered_choices_and_deleted_fleet_labels() {
             (Some(fixture::MODEL_B), 0, None)
         ])
     );
-    // Both filters at once isolate the fleet whose run logged only a model call.
+    // Fleet filter isolates the fleet whose run logged only a model call.
     request.filter.fleet = Some(triage.clone());
-    request.filter.work_type = Some(work::FLEET_RUN);
     let isolated = f.billing.report(&f.tenant, &request).await.unwrap();
     let summary = fixture::summary(&isolated);
     assert_eq!(

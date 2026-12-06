@@ -80,7 +80,9 @@ pub(super) fn statement<'a>(
             .bind(event_types)
             .bind(since)
             .bind(until)
-            .bind(super::store::past_page(limit)),
+            .bind(super::store::past_page(limit))
+            .bind(sql::event_type::RUN_ACQUIRED)
+            .bind(sql::event_type::RUN_RELEASED),
         Some(boundary) => sqlx::query_as(sql::runner_view::LIST_EVENTS_AFTER)
             .bind(runner)
             .bind(event_types)
@@ -88,7 +90,9 @@ pub(super) fn statement<'a>(
             .bind(until)
             .bind(boundary.created_at().to_sqlx())
             .bind(boundary.id())
-            .bind(super::store::past_page(limit)),
+            .bind(super::store::past_page(limit))
+            .bind(sql::event_type::RUN_ACQUIRED)
+            .bind(sql::event_type::RUN_RELEASED),
     }
 }
 

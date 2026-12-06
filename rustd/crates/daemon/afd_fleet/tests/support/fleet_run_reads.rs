@@ -52,7 +52,7 @@ impl Fixtures {
     /// sweep leaves a run once it has billed the tail.
     pub(crate) async fn bill_run_tail(&self, run: &Uuid7) {
         let mut connection = self.database.acquire().await.expect("a pooled connection");
-        sqlx::query("UPDATE thread.runs SET last_metered_at = run_expires_at WHERE id = $1")
+        sqlx::query("UPDATE thread.runs SET last_metered_at = run_expires_at, billed_at = now() WHERE id = $1")
             .bind(run)
             .execute(&mut *connection)
             .await

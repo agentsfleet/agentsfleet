@@ -38,12 +38,12 @@ WITH runner AS (
             NULL, NULL, now(), now(), now(), now())
 ), line AS (
     INSERT INTO billing.usage_lines
-      (id, work_type, work_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
-       run_id, provider, model, posture, requested_at, input_token_count,
+      (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
+       provider, model, posture, requested_at, input_token_count,
        cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
        cache_write_1h_token_count, output_token_count, runtime_ms, platform_model_price_id,
        unpriced_token_count, charged_nanos, created_at)
-    VALUES ($10, $9, $5, 0, 'model', $1, $2, $3, 'Doomed', $6, NULL,
+    VALUES ($9, $5, 0, 'model', $1, $2, $3, 'Doomed', $6,
             'anthropic', 'model-a', 'platform', now(), 10, 2, 0, 0, 0, 3, 0, NULL, 15, 0,
             now())
 )
@@ -89,7 +89,6 @@ async fn a_settled_run_outlives_its_fleet_and_names_its_destination() {
         .bind(mint_id())
         .bind(format!("host-{run}"))
         .bind(format!("hash-{run}"))
-        .bind(afd_billing::sql::work::FLEET_RUN)
         .bind(mint_id())
         .execute(&mut *connection)
         .await

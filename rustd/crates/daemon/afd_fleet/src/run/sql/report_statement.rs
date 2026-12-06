@@ -58,8 +58,6 @@ pub(crate) struct ReportStatement<'a> {
     pub(crate) host_connection: Option<&'a Uuid7>,
     pub(crate) delivery_id: &'a Uuid7,
     pub(crate) delivery_receipt: &'a Uuid7,
-    pub(crate) audit_id: &'a Uuid7,
-    pub(crate) audit_metadata: serde_json::Value,
     /// What the event's thread is owed when a failed run wrote no answer; a
     /// clean run carries none, so its silence stays silence.
     pub(crate) unanswered_notice: Option<&'a str>,
@@ -77,7 +75,6 @@ impl<'a> ReportStatement<'a> {
             .bind(afd_billing::nanos::MS_PER_SEC)
             .bind(crate::run::sql::RUN_STATUS_ACTIVE)
             .bind(settled_status(self.stopped))
-            .bind(afd_billing::sql::work::FLEET_RUN)
             .bind(af_wire::usage::LineKind::Model.as_str())
             .bind(afd_billing::RUN_NANOS_PER_SEC)
             .bind(self.runtime_price.as_ref())
@@ -107,9 +104,6 @@ impl<'a> ReportStatement<'a> {
                     .map(|provider| provider.id())
                     .collect::<Vec<_>>(),
             )
-            .bind(self.audit_id)
-            .bind(afd_runner::sql::event_type::RUN_RELEASED)
-            .bind(sqlx::types::Json(&self.audit_metadata))
             .bind(self.fleet_id)
             .bind(self.workspace_id)
             .bind(i64::from(u32::MAX))
@@ -129,7 +123,7 @@ impl<'a> ReportStatement<'a> {
         ReportAnswer::read(&row, self.run_id)
     }
 
-    /// Binds `$14` to `$25`: the runner's request lines, as parallel arrays.
+    /// Binds `$13` to `$24`: the runner's request lines, as parallel arrays.
     fn bind_lines<'q>(&self, statement: Statement<'q>) -> Statement<'q>
     where
         'a: 'q,

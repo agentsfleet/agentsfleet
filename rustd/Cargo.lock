@@ -968,7 +968,6 @@ version = "0.99.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
- "afd_billing",
  "afd_db",
  "afd_state",
  "jiff 1.1.0",

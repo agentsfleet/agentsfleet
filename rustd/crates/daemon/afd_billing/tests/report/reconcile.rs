@@ -6,7 +6,6 @@ use super::fixture::{self, Fixture, Line};
 use af_core::id::Uuid7;
 use af_wire::usage::LineKind;
 use afd_billing::report::{Aggregate, Filter, dimension};
-use afd_billing::sql::work;
 use jiff_sqlx::ToSqlx as _;
 
 const FLEET_NAMES: [&str; 3] = ["Payment alerts", "Release notes", "Support triage"];
@@ -19,23 +18,23 @@ const LEDGER_REPORT: &str = "\
 WITH lines AS (
     SELECT fleet_id, fleet_name, model, (created_at AT TIME ZONE 'UTC')::date AS day,
            charged_nanos, input_token_count, output_token_count, runtime_ms, unpriced_token_count,
-           ((fleet_id = $4 OR $4::uuid IS NULL) AND ($5::text IS NULL OR work_type = $5)) AS selected
+           (fleet_id = $4 OR $4::uuid IS NULL) AS selected
       FROM billing.usage_lines
      WHERE tenant_id = $1
        AND (created_at AT TIME ZONE 'UTC')::date
            BETWEEN ($2::timestamptz AT TIME ZONE 'UTC')::date AND ($3::timestamptz AT TIME ZONE 'UTC')::date
 ), first_slices AS (
-    SELECT DISTINCT ON (work_type, work_id) work_type, fleet_id, created_at
-      FROM billing.usage_lines WHERE tenant_id = $1 AND kind = $6
-     ORDER BY work_type, work_id, seq
+    SELECT DISTINCT ON (run_id) fleet_id, created_at
+      FROM billing.usage_lines WHERE tenant_id = $1 AND kind = $5
+     ORDER BY run_id, seq
 ), runs AS (
     SELECT fleet_id, COUNT(*) AS runs FROM first_slices
      WHERE (created_at AT TIME ZONE 'UTC')::date
            BETWEEN ($2::timestamptz AT TIME ZONE 'UTC')::date AND ($3::timestamptz AT TIME ZONE 'UTC')::date
-       AND (fleet_id = $4 OR $4::uuid IS NULL) AND ($5::text IS NULL OR work_type = $5)
+       AND (fleet_id = $4 OR $4::uuid IS NULL)
      GROUP BY fleet_id
 )
-SELECT $7::int AS dimension, NULL::text AS key, NULL::text AS label, NULL::text AS day,
+SELECT $6::int AS dimension, NULL::text AS key, NULL::text AS label, NULL::text AS day,
        ARRAY[]::text[] AS models,
        COALESCE(SUM(charged_nanos) FILTER (WHERE selected), 0)::bigint AS charged_nanos,
        COALESCE(SUM(input_token_count) FILTER (WHERE selected), 0)::bigint AS input_tokens,
@@ -46,7 +45,7 @@ SELECT $7::int AS dimension, NULL::text AS key, NULL::text AS label, NULL::text 
        COALESCE(SUM(unpriced_token_count) FILTER (WHERE selected), 0)::bigint AS unpriced_tokens
   FROM lines
 UNION ALL
-SELECT $8, l.fleet_id::text, MAX(l.fleet_name), NULL,
+SELECT $7, l.fleet_id::text, MAX(l.fleet_name), NULL,
        COALESCE(ARRAY_AGG(DISTINCT l.model ORDER BY l.model) FILTER (WHERE l.selected AND l.model <> ''),
                 ARRAY[]::text[]),
        COALESCE(SUM(l.charged_nanos) FILTER (WHERE l.selected), 0)::bigint,
@@ -59,7 +58,7 @@ SELECT $8, l.fleet_id::text, MAX(l.fleet_name), NULL,
   FROM lines l LEFT JOIN runs r ON r.fleet_id IS NOT DISTINCT FROM l.fleet_id
  GROUP BY l.fleet_id
 UNION ALL
-SELECT $9, model, NULL, NULL, ARRAY[]::text[],
+SELECT $8, model, NULL, NULL, ARRAY[]::text[],
        COALESCE(SUM(charged_nanos) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(input_token_count) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(output_token_count) FILTER (WHERE selected), 0)::bigint,
@@ -68,7 +67,7 @@ SELECT $9, model, NULL, NULL, ARRAY[]::text[],
        COALESCE(SUM(unpriced_token_count) FILTER (WHERE selected), 0)::bigint
   FROM lines GROUP BY model
 UNION ALL
-SELECT $10, NULL, NULL, day::text, ARRAY[]::text[],
+SELECT $9, NULL, NULL, day::text, ARRAY[]::text[],
        COALESCE(SUM(charged_nanos) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(input_token_count) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(output_token_count) FILTER (WHERE selected), 0)::bigint,
@@ -125,15 +124,9 @@ async fn report_groups_equal_the_ledger_for_a_seeded_month() {
         Filter::default(),
         Filter {
             fleet: Some(f.fleet.clone()),
-            ..Filter::default()
         },
         Filter {
             fleet: Some(triage.clone()),
-            ..Filter::default()
-        },
-        Filter {
-            work_type: Some(work::FLEET_RUN),
-            ..Filter::default()
         },
     ] {
         let mut request = fixture::request();
@@ -145,7 +138,6 @@ async fn report_groups_equal_the_ledger_for_a_seeded_month() {
             .bind(request.window.from.to_sqlx())
             .bind(request.window.through.to_sqlx())
             .bind(request.filter.fleet.as_ref())
-            .bind(request.filter.work_type)
             .bind(LineKind::Runtime.as_str())
             .bind(dimension::SUMMARY)
             .bind(dimension::FLEET)

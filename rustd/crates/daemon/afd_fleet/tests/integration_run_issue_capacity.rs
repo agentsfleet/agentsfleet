@@ -137,7 +137,10 @@ async fn the_fleet_issuer_refuses_a_third_worker_and_transfers_its_own_park_once
     let after = case.stamp().await?;
     assert!(after.park_expires_at.is_none());
     assert_eq!(after.active, 2);
-    assert_eq!(after.events, before.events + 1);
+    assert_eq!(
+        after.events, before.events,
+        "runs do not append to runner.history"
+    );
     assert_eq!(after.choice, before.choice + 1);
     assert_eq!(
         case.issue(&case.cold).await?.err(),
@@ -171,7 +174,7 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
     assert_eq!(
         case.stamp().await?,
         before,
-        "attach refusal rolls back the consumed park, run, choice and audit row"
+        "attach refusal rolls back the consumed park, run and choice"
     );
     sqlx::query("UPDATE thread.turns SET durable_task_generation=NULL WHERE id=$1")
         .bind(&warm.turn_id)
@@ -181,7 +184,11 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
     let after = case.stamp().await?;
     assert!(after.park_expires_at.is_none());
     assert_eq!(after.active, 2);
-    assert_eq!(after.events, before.events + 1, "the issue's own audit row");
+    assert_eq!(
+        after.events, before.events,
+        "runs do not append to runner.history"
+    );
+    assert_eq!(after.choice, before.choice + 1);
     drop(connection);
     case.fixtures.cleanup().await;
     Ok(())

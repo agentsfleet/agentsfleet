@@ -55,7 +55,6 @@ pub async fn log_lines<'e>(
         .collect::<Result<Vec<i64>>>()?;
     let model_nanos: i64 = sqlx::query_scalar(INSERT_LINES)
         .bind(ids)
-        .bind(settlement.work.work_type())
         .bind(settlement.work.id())
         .bind(&settlement.payer.tenant)
         .bind(&settlement.payer.workspace)

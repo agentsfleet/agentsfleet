@@ -108,7 +108,7 @@ impl Runs {
         if let Err(refused) = self.permits_issue(host, runner_id, &billed) {
             return Ok(Err(refused));
         }
-        let (run_id, event_row_id) = self.mint(now)?;
+        let run_id = self.entropy().uuid7(now)?;
         let decision = match super::decision::freeze(
             &mut transaction,
             runner_id,
@@ -122,7 +122,7 @@ impl Runs {
         };
         let row = run_row(
             (runner_id, acquired, &billed),
-            (&run_id, &event_row_id),
+            &run_id,
             decision.as_deref(),
             host.run_version(),
         );
@@ -178,20 +178,13 @@ impl Runs {
         }
         Ok(())
     }
-
-    /// Draw the independent run and audit identities.
-    fn mint(&self, now: Timestamp) -> Result<(Uuid7, Uuid7)> {
-        let run_id = self.entropy().uuid7(now)?;
-        let event_row_id = self.entropy().uuid7(now)?;
-        Ok((run_id, event_row_id))
-    }
 }
 
 /// The run row the issue writes, from the assignment, the gates' billing, the
-/// minted identities and the host lock's placement revision.
+/// minted run identity and the host lock's placement revision.
 fn run_row<'a>(
     (runner_id, acquired, billed): (&'a Uuid7, &'a Acquired, &Billed<'a>),
-    (run_id, event_row_id): (&'a Uuid7, &'a Uuid7),
+    run_id: &'a Uuid7,
     decision_snapshot: Option<&'a DecisionAssignment>,
     run_version: i64,
 ) -> sql::run::RunRow<'a> {
@@ -208,8 +201,6 @@ fn run_row<'a>(
         model: billed.model,
         fencing_token: acquired.fence.as_i64(),
         status: sql::RUN_STATUS_ACTIVE,
-        event_row_id,
-        kind: acquired.kind.as_str(),
         decision_snapshot,
         run_version,
         held_until: acquired.held_until,

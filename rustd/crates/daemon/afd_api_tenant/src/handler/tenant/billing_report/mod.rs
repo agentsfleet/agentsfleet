@@ -3,7 +3,7 @@
 mod input;
 mod view;
 
-pub use self::input::DETAIL_MODEL;
+pub use self::input::{DETAIL_ACTIVITY_TYPE, DETAIL_MODEL};
 
 /// Why the per-activity charges route answers `410 Gone`.
 pub const DETAIL_CHARGES_REMOVED: &str = "Per-activity charges were removed; GET /v1/tenants/me/billing/reports/current returns settled totals";
@@ -28,7 +28,6 @@ const CACHE_CONTROL: &str = "private, no-store";
     description = "Returns settled totals, spending groups, daily spend and filter choices for every whole Coordinated Universal Time (UTC) day of the selected month, week or today. Runs are counted on the period totals and each fleet. Unsettled usage is excluded.",
     params(
         afd_api_wire::billing::query::Filters,
-        afd_api_wire::billing::query::ReportKind,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = afd_api_wire::billing::Report<'_>),

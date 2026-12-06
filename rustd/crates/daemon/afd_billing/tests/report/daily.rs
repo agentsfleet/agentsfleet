@@ -2,7 +2,6 @@ use super::fixture::{self, Fixture, Line};
 use af_core::id::Uuid7;
 use af_wire::usage::LineKind;
 use afd_billing::report::{Aggregate, Filter, Report, dimension};
-use afd_billing::sql::work;
 
 const BEFORE_MIDNIGHT: &str = "2026-09-30T23:59:59.999Z";
 const MIDNIGHT: &str = "2026-10-01T00:00:00Z";
@@ -17,15 +16,9 @@ async fn daily_spend_reconciles_filtered_snapshot() {
         Filter::default(),
         Filter {
             fleet: Some(f.fleet.clone()),
-            ..Filter::default()
         },
         Filter {
             fleet: Some(triage),
-            ..Filter::default()
-        },
-        Filter {
-            fleet: Some(f.fleet.clone()),
-            work_type: Some(work::FLEET_RUN),
         },
     ] {
         request.filter = filter;

@@ -204,7 +204,7 @@ pub(super) async fn assert_stopped(
     assert_eq!(status, afd_state::sql::RUN_STATUS_STOPPED);
     assert!(marked, "Stop committed the durable cancel mark");
     let billed: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM billing.usage_lines WHERE work_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM billing.usage_lines WHERE run_id=$1")
             .bind(&run)
             .fetch_one(&mut *connection)
             .await?;

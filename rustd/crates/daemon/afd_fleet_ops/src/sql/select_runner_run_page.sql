@@ -38,11 +38,11 @@ LEFT JOIN LATERAL (
            sum(cached_input_token_count) AS cached_input_tokens,
            sum(output_token_count) AS output_tokens
     FROM billing.usage_lines
-    WHERE work_type = $7 AND work_id = l.id
+    WHERE run_id = l.id
 ) u ON true
 WHERE l.runner_id = $1
   AND (l.workspace_id = $2 OR $2 IS NULL)
-  AND ($3::text IS NULL OR l.fleet_id = $8 OR lower(f.name) = lower($3::text))
+  AND ($3::text IS NULL OR l.fleet_id = $7 OR lower(f.name) = lower($3::text))
   AND (l.created_at, l.id) < (COALESCE($5::timestamptz, 'infinity'::timestamptz), $6)
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT $4

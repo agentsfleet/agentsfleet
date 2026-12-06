@@ -25,6 +25,8 @@ CREATE TABLE thread.runs (
     -- Durable Kill decision; a missed notification cannot restore authority.
     cancel_requested_at         TIMESTAMPTZ(3),
     status                      TEXT    NOT NULL,
+    settled_at                  TIMESTAMPTZ(3),
+    billed_at                   TIMESTAMPTZ(3),
     created_at                  TIMESTAMPTZ(3)  NOT NULL,
     updated_at                  TIMESTAMPTZ(3)  NOT NULL,
     -- Opaque once the task row is gone; settled runs outlive a fleet purge.
@@ -50,14 +52,21 @@ CREATE INDEX idx_runs_fleet_id_status_fencing_token
 CREATE INDEX idx_runs_runner_id_created_at_id
     ON thread.runs (runner_id, created_at DESC, id DESC);
 
-CREATE INDEX idx_runs_runner_id_status_run_expires_at
-    ON thread.runs (runner_id, status, run_expires_at);
+-- Omits `run_expires_at` and `last_metered_at` so renewals perform HOT updates on `thread.runs`.
+CREATE INDEX idx_runs_runner_id_status
+    ON thread.runs (runner_id, status);
 
--- Partial, so it holds only the metering backlog: expired runs not yet billed to expiry.
--- Keyed by runner, so a runner's delete asks whether it still owes metering without
--- reading its whole history (`afd_runner/src/sql/runner_admin/delete_runner_if_in_state.sql`).
-CREATE INDEX idx_runs_run_expires_at_unbilled
-    ON thread.runs (runner_id, run_expires_at)
-    WHERE last_metered_at < run_expires_at;
+-- Partial, so it holds only runs whose runtime tail is not yet billed.
+-- Keyed by runner without `run_expires_at` or `last_metered_at`, so renewals stay HOT updates
+-- and a runner's delete asks whether it still owes metering without reading its whole history
+-- (`afd_runner/src/sql/runner_admin/delete_runner_if_in_state.sql`).
+CREATE INDEX idx_runs_runner_id_unbilled
+    ON thread.runs (runner_id)
+    WHERE billed_at IS NULL;
+
+-- Serves the `run_released` arm of the runner history feed (`afd_runner/src/sql/runner_view/`).
+CREATE INDEX idx_runs_runner_id_settled_at_id
+    ON thread.runs (runner_id, settled_at DESC, id DESC)
+    WHERE settled_at IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON thread.runs TO api_runtime;

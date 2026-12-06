@@ -26,11 +26,10 @@
 -- $13-$18 input, cached, write, 5-minute write, 1-hour write, output ·
 -- $19 price · $20 unpriced tokens · $21 charged ·
 -- $22 active status · $23 milliseconds per second · $24 run nanos per second ·
--- $25 run TTL · $26 the run work type ·
--- $27 model line kind · $28 runtime line kind · $29 the most milliseconds one
--- line carries · $30 the host states that renew ·
--- $31 the opening's credential digest (NULL: a trusted domain call) ·
--- $32 the opening's connection · $33 whether the call is a stream's
+-- $25 run TTL · $26 model line kind · $27 runtime line kind · $28 the most milliseconds one
+-- line carries · $29 the host states that renew ·
+-- $30 the opening's credential digest (NULL: a trusted domain call) ·
+-- $31 the opening's connection · $32 whether the call is a stream's
 WITH asked AS (
   SELECT *
   FROM unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::bigint[], $7::uuid[],
@@ -39,11 +38,11 @@ WITH asked AS (
 ), host AS MATERIALIZED (
   SELECT r.id, r.worker_count
   FROM runner.runners r
-  WHERE r.id = $1 AND r.degraded_reason IS NULL AND r.status = ANY($30::text[])
-    -- A stream call ($33) must prove the opening credential and connection; a
+  WHERE r.id = $1 AND r.degraded_reason IS NULL AND r.status = ANY($29::text[])
+    -- A stream call ($32) must prove the opening credential and connection; a
     -- trusted call was proven upstream. A stream call without its proof is refused.
-    AND (NOT $33::boolean
-         OR (r.token_hash = $31::text AND r.connection_id IS NOT DISTINCT FROM $32::uuid))
+    AND (NOT $32::boolean
+         OR (r.token_hash = $30::text AND r.connection_id IS NOT DISTINCT FROM $31::uuid))
   FOR SHARE OF r
 ), census AS MATERIALIZED (
   -- Live runs are counted against a clock read once the host row is held, so
@@ -101,11 +100,11 @@ WITH asked AS (
   JOIN asked a ON a.run_id = p.id
   CROSS JOIN instant i
 ), guard AS MATERIALIZED (
-  -- Capped at the longest runtime one line may claim ($29), which is where the
+  -- Capped at the longest runtime one line may claim ($28), which is where the
   -- rater caps it too, so the charge here is the one the per-run path makes.
   SELECT j.*,
          LEAST((EXTRACT(EPOCH FROM j.metered_until - j.last_metered_at) * $23::bigint)::bigint,
-               $29::bigint) AS d_ms
+               $28::bigint) AS d_ms
   FROM judged j
   WHERE j.fence_holds AND NOT j.cancelled AND j.durable_task_id IS NULL
     AND j.priced_as_held AND j.host_renews AND j.admitted
@@ -132,17 +131,17 @@ WITH asked AS (
   RETURNING s.id
 ), lines AS (
   INSERT INTO billing.usage_lines
-      (id, work_type, work_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name,
-       turn_id, run_id, provider, model, posture, requested_at,
+      (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name,
+       turn_id, provider, model, posture, requested_at,
        input_token_count, cached_input_token_count, cache_write_token_count,
        cache_write_5m_token_count, cache_write_1h_token_count, output_token_count, runtime_ms,
        platform_model_price_id, unpriced_token_count, charged_nanos, created_at)
-  SELECT line.id, $26, g.id, line.kind, line.seq, g.tenant_id, g.workspace_id, g.fleet_id,
-         f.name, g.turn_id, NULL, g.provider, g.model, g.posture, line.requested_at,
+  SELECT line.id, g.id, line.kind, line.seq, g.tenant_id, g.workspace_id, g.fleet_id,
+         f.name, g.turn_id, g.provider, g.model, g.posture, line.requested_at,
          line.input, line.cached, line.write, line.write_5m, line.write_1h, line.output,
          line.runtime_ms, line.price_id, line.unpriced, line.charged, now()
   FROM (
-      SELECT requested.run_id, requested.id, $27::text AS kind, requested.seq,
+      SELECT requested.run_id, requested.id, $26::text AS kind, requested.seq,
              requested.requested_at, requested.input, requested.cached, requested.write,
              requested.write_5m, requested.write_1h, requested.output, 0::bigint AS runtime_ms,
              requested.price_id, requested.unpriced, requested.charged
@@ -152,13 +151,13 @@ WITH asked AS (
           AS requested(run_id, id, seq, requested_at, input, cached, write, write_5m,
                        write_1h, output, price_id, unpriced, charged)
       UNION ALL
-      SELECT r.run_id, r.id, $28::text, r.seq, r.requested_at, 0, 0, 0, 0, 0, 0,
+      SELECT r.run_id, r.id, $27::text, r.seq, r.requested_at, 0, 0, 0, 0, 0, 0,
              r.runtime_ms, r.runtime_price, 0, r.charged
       FROM runtime r
   ) line
   JOIN guard g ON g.id = line.run_id
   JOIN fleet.fleets f ON f.id = g.fleet_id
-  ON CONFLICT (work_type, work_id, kind, seq) DO NOTHING
+  ON CONFLICT (run_id, kind, seq) DO NOTHING
 )
 -- One row per run asked about, in any order; a run the probe never found
 -- answers with every check NULL.

@@ -133,7 +133,7 @@ fn output_line(held: &Held, seq: u32, output: u32) -> RenewRequest {
 /// The charge of the model line numbered `seq` on `run`.
 async fn model_charge(held: &Held, run: &Uuid7, seq: i64) -> i64 {
     sqlx::query_scalar(
-        "SELECT charged_nanos FROM billing.usage_lines WHERE work_id = $1 AND kind = $3 AND seq = $2",
+        "SELECT charged_nanos FROM billing.usage_lines WHERE run_id = $1 AND kind = $3 AND seq = $2",
     )
     .bind(run)
     .bind(seq)
@@ -202,7 +202,7 @@ async fn batch_lines_match_rater() {
 
     let (seq, runtime_ms, charged, price): (i64, i64, i64, Option<Uuid7>) = sqlx::query_as(
         "SELECT seq, runtime_ms, charged_nanos, platform_model_price_id \
-         FROM billing.usage_lines WHERE work_id = $1 AND kind = $2",
+         FROM billing.usage_lines WHERE run_id = $1 AND kind = $2",
     )
     .bind(run)
     .bind(LineKind::Runtime.as_str())

@@ -6,7 +6,6 @@
 
 use super::{Input, read};
 use afd_billing::report::{BILLING_PERIOD_MONTH, BILLING_PERIOD_TODAY};
-use afd_billing::sql::work;
 use jiff::Timestamp;
 
 const NOW: &str = "2026-10-25T12:34:56.789Z";
@@ -46,19 +45,24 @@ fn cutoff_offsets_are_normalized_before_selecting_the_utc_day() {
 }
 
 #[test]
-fn the_fleet_and_runtime_filters_select_their_work() {
-    let input = parsed(&format!("fleet_id={FLEET}&activity_type=runtime"));
+fn the_fleet_filter_selects_its_work() {
+    let input = parsed(&format!("fleet_id={FLEET}"));
     assert_eq!(
         input.request.filter.fleet.map(String::from).as_deref(),
         Some(FLEET)
     );
-    assert_eq!(input.request.filter.work_type, Some(work::FLEET_RUN));
 }
 
-/// No setup run exists to bill, so its filter names nothing a report reads.
+/// `activity_type` left the reporting API, so any value is refused rather than silently ignored.
 #[test]
-fn a_setup_activity_filter_is_refused() {
-    assert!(refused("activity_type=setup"));
+fn a_removed_activity_type_filter_is_refused() {
+    for query in [
+        "activity_type=runtime",
+        "activity_type=setup",
+        "activity_type=other",
+    ] {
+        assert!(refused(query), "{query}");
+    }
 }
 
 #[test]

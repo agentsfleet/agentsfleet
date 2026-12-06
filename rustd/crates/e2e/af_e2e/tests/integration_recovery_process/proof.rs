@@ -228,7 +228,7 @@ pub(super) async fn settled(
     .await?;
     assert_eq!(responses, vec![outcome.clone(), outcome]);
     let usage: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT input_token_count,output_token_count FROM billing.usage_lines WHERE work_id=$1 AND kind=$2")
+        "SELECT input_token_count,output_token_count FROM billing.usage_lines WHERE run_id=$1 AND kind=$2")
         .bind(&winner.run).bind(af_wire::usage::LineKind::Model.as_str()).fetch_all(&mut *connection).await?;
     assert_eq!(
         usage,

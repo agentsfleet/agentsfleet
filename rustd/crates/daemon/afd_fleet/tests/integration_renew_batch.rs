@@ -24,7 +24,7 @@ use crate::support::Fixtures;
 
 /// The run's runtime lines, as `(seq, runtime_ms)`.
 const RUNTIME_LINES: &str = "SELECT seq, runtime_ms FROM billing.usage_lines \
-     WHERE work_id = $1 AND kind = $2 ORDER BY seq";
+     WHERE run_id = $1 AND kind = $2 ORDER BY seq";
 
 /// Renews `runs` on `held`'s host in one frame, on a fresh run service.
 pub(crate) async fn frame(
@@ -153,6 +153,138 @@ async fn host_batch_extends_live_refuses_fenced() {
         runtime_lines(&held, &reassigned.run).await.is_empty(),
         "the reassigned run bills nothing"
     );
+    owner.close().await;
+    held.fixtures.cleanup().await;
+}
+
+/// Reads `(n_tup_upd, n_tup_hot_upd)` for `thread.runs`, clearing the session
+/// stat snapshot first so freshly flushed shared-memory counters are visible.
+async fn runs_update_stats(owner: &afd_db::Db) -> (i64, i64) {
+    let mut connection = owner.acquire().await.expect("stats observer");
+    sqlx::query("SELECT pg_stat_clear_snapshot()")
+        .execute(&mut *connection)
+        .await
+        .expect("clear pgstat snapshot");
+    sqlx::query_as(
+        "SELECT COALESCE(n_tup_upd, 0), COALESCE(n_tup_hot_upd, 0) \
+         FROM pg_stat_user_tables WHERE schemaname = 'thread' AND relname = 'runs'",
+    )
+    .fetch_one(&mut *connection)
+    .await
+    .expect("thread.runs stat row")
+}
+
+/// Verifies Postgres plans the unbilled-run lookup on `idx_runs_runner_id_unbilled`.
+async fn assert_unbilled_index_plan(owner: &afd_db::Db, runner: &Uuid7) {
+    use sqlx::Connection as _;
+    let mut connection = owner.acquire().await.expect("explain observer");
+    let mut tx = connection.begin().await.expect("explain tx");
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .expect("disable seqscan");
+    let lines: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN SELECT 1 FROM thread.runs WHERE runner_id = $1 AND billed_at IS NULL",
+    )
+    .bind(runner)
+    .fetch_all(&mut *tx)
+    .await
+    .expect("explain unbilled index");
+    tx.rollback().await.expect("rollback explain tx");
+    let plan_text = lines.join("\n");
+    assert!(
+        plan_text.contains("idx_runs_runner_id_unbilled"),
+        "unbilled lookup must match idx_runs_runner_id_unbilled:\n{plan_text}"
+    );
+}
+
+/// Verifies `runner.history` stays free of run rows while the history view derives both.
+async fn assert_derived_run_history(held: &Held, owner: &afd_db::Db) {
+    let run_history_rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM runner.history WHERE runner_id = $1 AND event_type = ANY($2::text[])",
+    )
+    .bind(&held.runner)
+    .bind(["run_acquired", "run_released"])
+    .fetch_one(&mut *owner.acquire().await.expect("history observer"))
+    .await
+    .expect("count runner.history run rows");
+    assert_eq!(
+        run_history_rows, 0,
+        "runner.history must hold zero run_acquired/run_released rows"
+    );
+    let filter = afd_runner::RunnerHistoryFilter::new(
+        vec![
+            afd_api_wire::admin::RunnerEventType::RunAcquired,
+            afd_api_wire::admin::RunnerEventType::RunReleased,
+        ],
+        None,
+        None,
+    )
+    .expect("valid runner history filter");
+    let page = held
+        .fixtures
+        .runners()
+        .runner_history(&held.runner, &filter, None, 10)
+        .await
+        .expect("derived runner history reads");
+    let mut types: Vec<_> = page.items().iter().map(|item| item.event_type).collect();
+    types.sort_by_key(|event| format!("{event:?}"));
+    assert_eq!(
+        types,
+        vec![
+            afd_api_wire::admin::RunnerEventType::RunAcquired,
+            afd_api_wire::admin::RunnerEventType::RunReleased,
+        ],
+        "runner history view must derive both run_acquired and run_released from thread.runs"
+    );
+}
+
+// Value: protects=M265_002 S7 + NEW-9: run renewals perform HOT updates on
+// thread.runs, runner.history skips run_acquired/run_released while the runner
+// history view still derives both from thread.runs, and unbilled-run checks
+// use idx_runs_runner_id_unbilled.
+#[tokio::test]
+async fn integration_run_renewals_are_hot_updates_and_runner_history_skips_runs() {
+    const RENEWAL_COUNT: i64 = 5;
+    let held = held_in(Fixtures::create_isolated().await).await;
+    let owner = held.fixtures.open(DbRole::Migrator).await;
+    let renew_db = held.fixtures.open(DbRole::Api).await;
+    let mut renew_plane = held.fixtures.plane();
+    renew_plane.runs = afd_fleet::run::Runs::new(
+        renew_db.clone(),
+        held.fixtures.bus().clone(),
+        af_crypto::entropy::Entropy::new(),
+    );
+    let runs = [&held.issued.run_id];
+    let (before_upd, before_hot) = runs_update_stats(&owner).await;
+
+    for _ in 0..RENEWAL_COUNT {
+        held.run_a_slice().await;
+        let answers = frame_on(&renew_plane, &held, &runs, false).await;
+        assert_eq!(codes(&answers), [None], "{answers:?}");
+    }
+    // Closing `renew_db` forces its backends to flush pending pgstat counters synchronously.
+    drop(renew_plane);
+    renew_db.close().await;
+    let (after_upd, after_hot) = runs_update_stats(&owner).await;
+    let delta_upd = after_upd - before_upd;
+    let delta_hot = after_hot - before_hot;
+    assert!(
+        delta_hot >= RENEWAL_COUNT && delta_hot == delta_upd,
+        "every renewal must be a HOT update on thread.runs: delta_upd={delta_upd} delta_hot={delta_hot}",
+    );
+    assert_unbilled_index_plan(&owner, &held.runner).await;
+
+    let plane = held.fixtures.plane();
+    let request = crate::integration_parked_sandbox::report::processed(&held, None);
+    let mut untimed = af_observability::verb_span::VerbClock::untimed();
+    plane
+        .report_with(&held.runner, &request, held.now, None, &mut untimed)
+        .await
+        .expect("report settles");
+    assert_derived_run_history(&held, &owner).await;
+
+    drop(plane);
     owner.close().await;
     held.fixtures.cleanup().await;
 }

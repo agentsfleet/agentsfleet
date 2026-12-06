@@ -194,10 +194,10 @@ impl Runs {
             .iter()
             .map(|_line| self.entropy().uuid7(now))
             .collect::<core::result::Result<Vec<_>, _>>()?;
-        let [runtime_line_id, delivery_id, delivery_receipt, audit_id] =
-            [(); 4].map(|()| self.entropy().uuid7(now));
-        let (runtime_line_id, delivery_id, delivery_receipt, audit_id) =
-            (runtime_line_id?, delivery_id?, delivery_receipt?, audit_id?);
+        let [runtime_line_id, delivery_id, delivery_receipt] =
+            [(); 3].map(|()| self.entropy().uuid7(now));
+        let (runtime_line_id, delivery_id, delivery_receipt) =
+            (runtime_line_id?, delivery_id?, delivery_receipt?);
         let outcome = &report.outcome;
         let run = report.run;
         let failure_reason = outcome.verdict.label();
@@ -233,12 +233,6 @@ impl Runs {
             host_connection,
             delivery_id: &delivery_id,
             delivery_receipt: &delivery_receipt,
-            audit_id: &audit_id,
-            audit_metadata: serde_json::json!({
-                afd_runner::sql::meta::RUN_ID: report.run_id.as_str(),
-                afd_runner::sql::meta::FLEET_ID: run.fleet_id.as_str(),
-                afd_runner::sql::meta::TURN_ID: run.turn_id.as_str(),
-            }),
             unanswered_notice: notice.as_deref(),
         }
         .run(connection)

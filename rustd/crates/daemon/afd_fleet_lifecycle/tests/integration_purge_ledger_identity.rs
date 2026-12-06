@@ -33,12 +33,6 @@ use crate::support::{Lane, mint};
 /// value read back cannot have come from either by accident.
 const CHARGED_AS: &str = "deploy-bot";
 
-/// A work type and a posture the ledger accepts.
-///
-/// Spelled here rather than borrowed from `afd_billing`: this crate does not
-/// depend on it, and a literal in a fixture that only has to be well formed is
-/// cheaper than a crate edge drawn to share two words.
-const WORK_TYPE: &str = "fleet_run";
 /// The posture column's platform spelling.
 const POSTURE: &str = "platform";
 /// Any model name; nothing here prices it.
@@ -63,22 +57,21 @@ async fn charge(lane: &Lane, fleet: &Uuid7) -> Uuid7 {
     let row = mint();
     sqlx::query(
         "INSERT INTO billing.usage_lines
-           (id, work_type, work_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name,
-            turn_id, run_id, provider, model, posture, requested_at,
+           (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name,
+            turn_id, provider, model, posture, requested_at,
             input_token_count, cached_input_token_count, cache_write_token_count,
             cache_write_5m_token_count, cache_write_1h_token_count, output_token_count,
             runtime_ms, platform_model_price_id, unpriced_token_count, charged_nanos,
             created_at)
-         VALUES ($1, $5, $1, 0, 'model', $2, $3, $4,
+         VALUES ($1, $1, 0, 'model', $2, $3, $4,
                  (SELECT f.name FROM fleet.fleets f WHERE f.id = $4),
-                 $1, NULL, 'anthropic', $7, $6, now(), 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0,
+                 $1, 'anthropic', $6, $5, now(), 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0,
                  now())",
     )
     .bind(&row)
     .bind(&lane.tenant)
     .bind(&lane.workspace)
     .bind(fleet)
-    .bind(WORK_TYPE)
     .bind(POSTURE)
     .bind(MODEL)
     .execute(&mut *lane.connection().await)

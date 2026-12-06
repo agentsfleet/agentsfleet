@@ -13,8 +13,7 @@ use sqlx::AssertSqlSafe;
 /// The tenant's in-period runs, each on a fleet of its own: one usage row and
 /// one run row apiece.
 const SIZES: [usize; 4] = [64, 128, 256, 512];
-const USAGE_INDEX: &str = "uq_usage_daily_tenant_id_day_work_type_fleet_id_model";
-const RUNS_INDEX: &str = "uq_runs_daily_tenant_id_day_work_type_fleet_id";
+const USAGE_INDEX: &str = "uq_usage_daily_tenant_id_day_fleet_id_model";
 /// Another tenant's runs per tenant run: rows in both tables.
 const FOREIGN_RUNS: usize = 16;
 /// Another tenant's usage rows per tenant run, from one long run.
@@ -35,7 +34,7 @@ async fn report_reads_bound_rollup_scans_to_tenant_and_period() {
     let mut previous = 0;
     for size in SIZES {
         grow_by(&f, size - previous).await;
-        sqlx::query("ANALYZE billing.usage_daily, billing.runs_daily")
+        sqlx::query("ANALYZE billing.usage_daily")
             .execute(&mut *f.admin.acquire().await.unwrap())
             .await
             .unwrap();
@@ -91,35 +90,34 @@ async fn assert_scans(f: &Fixture, size: usize) {
         .await
         .unwrap();
     let root = root(&plan);
-    for (table, index) in [("usage_daily", USAGE_INDEX), ("runs_daily", RUNS_INDEX)] {
-        let probe = find(root, "Index Name", index);
-        assert!(probe.is_some(), "{table} is read through {index}: {plan:#}");
-        let probe = probe.unwrap();
-        let condition = probe.get("Index Cond").and_then(Value::as_str).unwrap();
-        assert!(
-            condition.contains("tenant_id") && condition.contains("day"),
-            "{plan:#}"
-        );
-        let scan = find(root, "Relation Name", table).unwrap();
-        assert_eq!(
-            scan.get("Actual Rows").and_then(Value::as_f64),
-            Some(f64::from(u32::try_from(size).unwrap())),
-            "{plan:#}"
-        );
-        assert_eq!(
-            scan.get("Actual Loops").and_then(Value::as_f64),
-            Some(1.0),
-            "{plan:#}"
-        );
-        assert_eq!(
-            scan.get("Rows Removed by Filter")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
-            0.0,
-            "{plan:#}"
-        );
-        println!("report_query={table} scoped_rows={size} scanned_rows={size} index={index}");
-    }
+    let (table, index) = ("usage_daily", USAGE_INDEX);
+    let probe = find(root, "Index Name", index);
+    assert!(probe.is_some(), "{table} is read through {index}: {plan:#}");
+    let probe = probe.unwrap();
+    let condition = probe.get("Index Cond").and_then(Value::as_str).unwrap();
+    assert!(
+        condition.contains("tenant_id") && condition.contains("day"),
+        "{plan:#}"
+    );
+    let scan = find(root, "Relation Name", table).unwrap();
+    assert_eq!(
+        scan.get("Actual Rows").and_then(Value::as_f64),
+        Some(f64::from(u32::try_from(size).unwrap())),
+        "{plan:#}"
+    );
+    assert_eq!(
+        scan.get("Actual Loops").and_then(Value::as_f64),
+        Some(1.0),
+        "{plan:#}"
+    );
+    assert_eq!(
+        scan.get("Rows Removed by Filter")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
+        0.0,
+        "{plan:#}"
+    );
+    println!("report_query={table} scoped_rows={size} scanned_rows={size} index={index}");
 }
 
 pub(super) fn explain(statement: &'static str) -> AssertSqlSafe<String> {

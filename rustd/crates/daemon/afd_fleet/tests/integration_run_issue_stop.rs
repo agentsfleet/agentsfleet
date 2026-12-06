@@ -254,7 +254,6 @@ async fn insert_run(
         .fetch_one(&mut *connection)
         .await
         .expect("the runner's placement version");
-    let event_row_id = mint_id();
     let inserted = afd_fleet::run::sql::run::RunRow {
         run_id,
         runner_id: runner,
@@ -268,8 +267,6 @@ async fn insert_run(
         model: MODEL,
         fencing_token: held.fence.as_i64(),
         status: afd_state::sql::RUN_STATUS_ACTIVE,
-        event_row_id: &event_row_id,
-        kind: held.kind.as_str(),
         decision_snapshot: None,
         run_version,
         held_until: held.held_until,

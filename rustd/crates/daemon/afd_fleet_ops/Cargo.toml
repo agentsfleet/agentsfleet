@@ -18,8 +18,6 @@ test-util = ["af_core/test-util", "afd_db/test-util"]
 af_core = { workspace = true, features = ["sqlx"] }
 afd_db.workspace = true
 afd_api_wire.workspace = true
-# The usage lines' work-type spelling, which a run's token sum filters on.
-afd_billing.workspace = true
 # The run statuses a row is stored in, spelled once beside the statements
 # that write them.
 afd_state.workspace = true
