@@ -117,7 +117,6 @@ fn pending_inputs() -> DurableTaskInputsResponse<'static> {
         message: "hello".to_owned(),
         accepted: Some(DurableTaskAcceptedInterpretation {
             source_turn_id: PENDING.to_owned(),
-            plan_digest: "b".repeat(64),
             message: "hello".to_owned(),
             items: vec![DurableTaskRecoveredItem {
                 binding: DurableTaskItemBinding {

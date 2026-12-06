@@ -107,8 +107,10 @@ pub(crate) enum Verb {
     ContextSave,
     /// Complete native human input and recovered meaning.
     DurableTaskInputs,
-    /// One complete immutable human interpretation.
+    /// One per-call model-written durable task binding.
     DurableTaskBindings,
+    /// Fenced lifecycle control over one fleet task.
+    DurableTaskControl,
     /// Accepted input application or original reply.
     DurableTaskInputReceipt,
     /// One native physical decision reservation.
@@ -182,6 +184,7 @@ impl Verb {
             | Self::ContextLoad
             | Self::ContextSave
             | Self::DurableTaskBindings
+            | Self::DurableTaskControl
             | Self::DurableTaskInputReceipt
             | Self::DurableTaskDecisionReserve
             | Self::DurableTaskEffectPublish
@@ -228,6 +231,7 @@ impl Verb {
             Self::ContextSave => "context_save",
             Self::DurableTaskInputs => "durable_task_inputs",
             Self::DurableTaskBindings => "durable_task_bindings",
+            Self::DurableTaskControl => "durable_task_control",
             Self::DurableTaskInputReceipt => "task_input_receipt",
             Self::DurableTaskDecisionReserve => "task_decision_reserve",
             Self::DurableTaskDecisionRecord => "task_decision_record",
@@ -281,6 +285,7 @@ impl Verb {
             | Self::ContextSave
             | Self::DurableTaskInputs
             | Self::DurableTaskBindings
+            | Self::DurableTaskControl
             | Self::DurableTaskInputReceipt
             | Self::DurableTaskDecisionReserve
             | Self::DurableTaskDecisionRecord

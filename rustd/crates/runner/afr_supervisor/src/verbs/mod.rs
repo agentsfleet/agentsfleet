@@ -186,6 +186,26 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
             .map_err(|failure| unanswered(&failure))
     }
 
+    async fn durable_task_control(
+        &self,
+        durable_task_id: &str,
+        action: af_wire::durable_task::DurableTaskControlAction,
+    ) -> Result<af_wire::durable_task::DurableTaskControlResponse, Unanswered> {
+        let id = Uuid7::parse(durable_task_id).map_err(|source| {
+            let failure = crate::error::Error::from(source);
+            tracing::debug!(event = "task_control_identity_refused", error_code = %failure.code());
+            Unanswered::Refused(Some(failure.code()))
+        })?;
+        let input = af_wire::durable_task::DurableTaskControlInput {
+            fencing_token: self.fencing_token,
+            action,
+        };
+        self.plane
+            .durable_task_control(self.run_id, &id, &input)
+            .await
+            .map_err(|failure| unanswered(&failure))
+    }
+
     async fn durable_task_input_receipt(
         &self,
         mut input: af_wire::durable_task::DurableTaskInputReceiptInput,

@@ -148,8 +148,11 @@ pub const RUN_DURABLE_TASK_DECISION: &str = concatcp!(RUN_DURABLE_TASK_DECISIONS
 
 /// Complete pending human messages under the current run.
 pub const RUN_DURABLE_TASK_INPUTS: &str = concatcp!(RUN, "durable_tasks/inputs");
-/// One span of a person's message bound to a new or unfinished task.
+/// One model-written durable task binding (`task_start` or `task_input`).
 pub const RUN_DURABLE_TASK_BINDINGS: &str = concatcp!(RUN, "durable_tasks/bindings");
+/// Fenced lifecycle control (`pause`, `resume`, `cancel`) over one fleet task.
+pub const RUN_DURABLE_TASK_CONTROL: &str =
+    concatcp!(RUN, "durable_tasks/{durable_task_id}/control");
 /// Immutable native publication collection and recovery watermark reads.
 pub const RUN_DURABLE_TASK_EFFECTS: &str = concatcp!(RUN, "durable_tasks/effects");
 /// One native publication and its attributable remote receipt.

@@ -211,7 +211,6 @@ impl<'a> Decisions<'a> {
                     "false":"A required check failed, is missing or pending, or covers older code."}}}
         ])).expect("independent complete accepted question fixture");
         let item = PreparedDurableTask::from_parts(
-            0..i32::try_from(goal.len()).expect("small source span"),
             (*goal).to_owned(),
             (*goal).to_owned(),
             questions,

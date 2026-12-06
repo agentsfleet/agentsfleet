@@ -1,7 +1,7 @@
-//! A run binds one span of its person's message to a new task once, then
-//! reads the inputs it holds and acknowledges the one it bound.
+//! A run binds fleet-written text to a new task once per operation, then reads
+//! the inputs it holds and acknowledges the one it bound.
 
-use af_core::{etag::sha256_hex, id::Uuid7};
+use af_core::id::Uuid7;
 use af_wire::decision::NoulCriteria;
 use af_wire::durable_task::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskRequestedTarget,
@@ -16,7 +16,6 @@ use super::*;
 pub(super) struct Bound {
     pub task: String,
     pub item: String,
-    pub plan_digest: String,
 }
 
 impl Bound {
@@ -26,9 +25,13 @@ impl Bound {
     }
 }
 
-/// The `task_start` a run sends for the whole message, titled `title`, with
-/// the digest the daemon computes for it.
-fn task_start(fixture: &Fixture, title: &str) -> DurableTaskBindingsInput {
+/// The `task_start` a run sends for `title` and `objective` under `operation`.
+pub(super) fn task_start(
+    fixture: &Fixture,
+    operation: &Uuid7,
+    title: &str,
+    objective: &str,
+) -> DurableTaskBindingsInput {
     let statement = DurableTaskStatement {
         id: "explained".to_owned(),
         question: "Are the pull request's failed checks explained?".to_owned(),
@@ -37,27 +40,23 @@ fn task_start(fixture: &Fixture, title: &str) -> DurableTaskBindingsInput {
             no: "A failed check is unexplained, or the evidence is missing.".to_owned(),
         },
     };
-    let mut input = DurableTaskBindingsInput {
+    DurableTaskBindingsInput {
         fencing_token: fixture.run.fence,
         source_turn_id: fixture.run.source.to_string(),
-        plan_digest: String::new(),
+        operation_id: operation.to_string(),
         items: vec![DurableTaskBindingItem::NewWork {
-            source_start: 0,
-            source_end: i32::try_from(MESSAGE.len()).expect("a short message"),
             title: title.to_owned(),
+            objective: objective.to_owned(),
             target: DurableTaskRequestedTarget::ApiOnly,
             statements: vec![statement],
         }],
-    };
-    let digest = sha256_hex(&serde_json::to_vec(&input.interpretation()).expect("a binding"));
-    input.plan_digest = digest;
-    input
+    }
 }
 
-/// Binds the whole message to a task over HTTP, and makes the fixture run the
-/// task's run.
-pub(super) async fn bind(fixture: &Fixture) -> Bound {
-    let input = task_start(fixture, "Investigate checks");
+/// Binds a task over HTTP without attaching the run to it.
+pub(super) async fn start_task(fixture: &Fixture, title: &str) -> Bound {
+    let operation = mint_id();
+    let input = task_start(fixture, &operation, title, MESSAGE);
     let body = serde_json::to_value(&input).expect("a binding body");
     let accepted = call(
         fixture,
@@ -67,18 +66,27 @@ pub(super) async fn bind(fixture: &Fixture) -> Bound {
         StatusCode::CREATED,
     )
     .await;
-    let task = text(&accepted, "/items/0/durable_task_id").to_owned();
+    Bound {
+        task: text(&accepted, "/items/0/durable_task_id").to_owned(),
+        item: text(&accepted, "/items/0/item_id").to_owned(),
+    }
+}
+
+/// Binds the whole message to a task over HTTP, and makes the fixture run the
+/// task's run.
+pub(super) async fn bind(fixture: &Fixture) -> Bound {
+    let bound = start_task(fixture, "Investigate checks").await;
     let attached = fixture
         .tasks
-        .attach_run(&fixture.run.id, &Uuid7::parse(&task).expect("a task id"), 1)
+        .attach_run(
+            &fixture.run.id,
+            &Uuid7::parse(&bound.task).expect("a task id"),
+            1,
+        )
         .await
         .expect("the run attaches");
     assert!(attached, "a ready task takes its first run");
-    Bound {
-        item: text(&accepted, "/items/0/item_id").to_owned(),
-        task,
-        plan_digest: input.plan_digest,
-    }
+    bound
 }
 
 /// The fleet's tasks, by state.
@@ -90,17 +98,18 @@ async fn task_states(fixture: &Fixture) -> Vec<String> {
         .expect("the fleet's tasks")
 }
 
-// Value: protects=`POST …/durable_tasks/bindings` writes one ready task from a
-// one-item plan, answers its repeat from the stored binding, and refuses a
-// stranger, a stale fence and a second plan for the same message;
+// Value: protects=`POST …/durable_tasks/bindings` writes one ready task per
+// operation, answers its repeat from the stored binding, and refuses a
+// stranger, a stale fence and a conflicting replay of the same operation;
 // fails_when=the route skips the run's ownership or fence, a repeat allocates
-// again, or one message takes two plans; seam=the production router over live
-// Postgres and NATS.
+// again, or a conflicting replay overwrites the first; seam=the production
+// router over live Postgres and NATS.
 #[tokio::test]
 async fn a_task_start_binds_once_over_http() {
     let fixture = Fixture::create().await;
     let route = path(&fixture, "bindings");
-    let input = task_start(&fixture, "Investigate checks");
+    let operation = mint_id();
+    let input = task_start(&fixture, &operation, "Investigate checks", MESSAGE);
     let body = serde_json::to_value(&input).expect("a binding body");
     foreign_and_stale(&fixture, Method::POST, &route, &body).await;
     assert_eq!(task_states(&fixture).await, Vec::<String>::new());
@@ -117,7 +126,7 @@ async fn a_task_start_binds_once_over_http() {
     assert_eq!(field(&replay, "/replayed"), &json!(true));
     assert_eq!(field(&replay, "/items"), field(&accepted, "/items"));
 
-    let other = task_start(&fixture, "A different plan");
+    let other = task_start(&fixture, &operation, "A different plan", MESSAGE);
     let other = serde_json::to_value(&other).expect("a binding body");
     let refused = call(&fixture, Method::POST, &route, &other, StatusCode::CONFLICT).await;
     problem(&refused, "UZ-DT-003");
@@ -125,27 +134,42 @@ async fn a_task_start_binds_once_over_http() {
     fixture.finish().await;
 }
 
-// Value: protects=`GET …/inputs` serves the bound run its person's message and
-// the accepted plan under the run's own fence, and `POST …/input-receipts`
-// records one answer for the bound item, replays it and refuses a different
-// one; fails_when=the page ignores the fence, the receipt is written twice, or
-// a changed answer overwrites the first; seam=the production router over live
-// Postgres and NATS.
+// Value: protects=`GET …/inputs` serves an ordinary run its message and
+// accepted binding, skips them for a bound task run under the run's own fence,
+// and `POST …/input-receipts` records one answer for the bound item, replays it
+// and refuses a different one; fails_when=the page ignores the fence, the
+// receipt is written twice, or a changed answer overwrites the first; seam=the
+// production router over live Postgres and NATS.
 #[tokio::test]
 async fn the_inputs_page_and_its_receipt_answer_over_http() {
     let fixture = Fixture::create().await;
-    let bound = bind(&fixture).await;
+    let bound = start_task(&fixture, "Investigate checks").await;
     let inputs = path(&fixture, "inputs");
 
+    let chat_page = read(&fixture, &fenced(&fixture, &inputs), StatusCode::OK).await;
+    assert_eq!(field(&chat_page, "/current_message"), &json!(MESSAGE));
+    assert_eq!(
+        field(&chat_page, "/current_interpretation/source_turn_id"),
+        &json!(fixture.run.source)
+    );
+
+    let attached = fixture
+        .tasks
+        .attach_run(
+            &fixture.run.id,
+            &Uuid7::parse(&bound.task).expect("a task id"),
+            1,
+        )
+        .await
+        .expect("the run attaches");
+    assert!(attached, "a ready task takes its first run");
+
     let page = read(&fixture, &fenced(&fixture, &inputs), StatusCode::OK).await;
-    assert_eq!(field(&page, "/current_message"), &json!(MESSAGE));
+    assert_eq!(field(&page, "/current_message"), &Value::Null);
+    assert_eq!(field(&page, "/current_interpretation"), &Value::Null);
     assert_eq!(
         field(&page, "/current_durable_task/durable_task_id"),
         &json!(bound.task)
-    );
-    assert_eq!(
-        field(&page, "/current_interpretation/plan_digest"),
-        &json!(bound.plan_digest)
     );
     let stale = format!("{inputs}?fencing_token={}", fixture.run.fence + 1);
     let refused = read(&fixture, &stale, StatusCode::CONFLICT).await;
@@ -153,8 +177,8 @@ async fn the_inputs_page_and_its_receipt_answer_over_http() {
     assert_eq!(field(&refused, "/current_state"), &json!("superseded"));
 
     let receipt = json!({"fencing_token": fixture.run.fence, "operation_id": mint_id(),
-        "source_turn_id": fixture.run.source, "plan_digest": bound.plan_digest,
-        "item_id": bound.item, "durable_task": bound.version(), "mode": "answered",
+        "source_turn_id": fixture.run.source, "item_id": bound.item,
+        "durable_task": bound.version(), "mode": "answered",
         "response_text": "I will read the failed checks."});
     acknowledge(&fixture, &receipt).await;
     fixture.finish().await;

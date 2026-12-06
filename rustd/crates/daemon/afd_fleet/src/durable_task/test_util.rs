@@ -1,8 +1,6 @@
 //! Synthetic plan data for scenarios through the ordinary lifecycle.
 //! These constructors neither validate targets nor change authorization paths.
 
-use std::ops::Range;
-
 use af_core::id::Uuid7;
 use af_wire::{decision::NamedQuestion, durable_task::DurableTaskLimits};
 
@@ -12,7 +10,6 @@ impl PreparedDurableTask {
     /// Assembles already-prepared fixture data; native bind guards still apply.
     #[must_use]
     pub const fn from_parts(
-        source_span: Range<i32>,
         title: String,
         objective: String,
         questions: Vec<NamedQuestion>,
@@ -21,7 +18,6 @@ impl PreparedDurableTask {
         limits: DurableTaskLimits,
     ) -> Self {
         Self {
-            source_span,
             title,
             objective,
             questions,
@@ -33,15 +29,28 @@ impl PreparedDurableTask {
 }
 
 impl PreparedPlan {
-    /// Assembles one complete fixture plan of new tasks without exposing fields.
+    /// Assembles one complete fixture plan of new tasks keyed by `source_turn_id`.
     #[must_use]
     pub fn from_parts(
         source_turn_id: Uuid7,
         digest: String,
         items: Vec<PreparedDurableTask>,
     ) -> Self {
+        let binding_key = source_turn_id.clone();
+        Self::with_key(source_turn_id, binding_key, digest, items)
+    }
+
+    /// Assembles one fixture plan keyed by an explicit per-call `binding_key`.
+    #[must_use]
+    pub fn with_key(
+        source_turn_id: Uuid7,
+        binding_key: Uuid7,
+        digest: String,
+        items: Vec<PreparedDurableTask>,
+    ) -> Self {
         Self {
             source_turn_id,
+            binding_key,
             digest,
             items: items
                 .into_iter()

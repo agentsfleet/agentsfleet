@@ -81,6 +81,7 @@ impl Healthy {
             Some(
                 Verb::DurableTaskInputs
                 | Verb::DurableTaskBindings
+                | Verb::DurableTaskControl
                 | Verb::DurableTaskInputReceipt
                 | Verb::DurableTaskDecisionReserve
                 | Verb::DurableTaskDecisionRecord

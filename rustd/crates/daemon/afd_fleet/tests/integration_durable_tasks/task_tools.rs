@@ -1,7 +1,7 @@
-//! A run's `task_start` binds one span of a person's message to a ready task
-//! and its continuation, and nothing else may.
+//! A run's `task_start` binds model-written objectives to ready tasks and their
+//! continuations, keyed per call (`operation_id`), from human or report turns.
 
-use af_core::{error_code, etag::sha256_hex, id::Uuid7};
+use af_core::{error_code, id::Uuid7};
 use af_wire::decision::NoulCriteria;
 use af_wire::durable_task::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskRequestedTarget, DurableTaskState,
@@ -24,44 +24,26 @@ pub(super) fn statement(id: &str) -> DurableTaskStatement {
     }
 }
 
-/// The digest the daemon computes for `input`, so the binding is the one sent.
-pub(super) fn sealed(mut input: DurableTaskBindingsInput) -> DurableTaskBindingsInput {
-    let digest = sha256_hex(&serde_json::to_vec(&input.interpretation()).expect("a binding"));
-    input.plan_digest = digest;
-    input
-}
-
-/// The span of the case's message that names `GOALS[index]`.
-pub(super) fn goal_span(index: usize) -> (i32, i32) {
-    let message = GOALS.join("; ");
-    let goal = GOALS.get(index).expect("a fixture goal");
-    let start = message.find(goal).expect("the goal is in the message");
-    (
-        i32::try_from(start).expect("a small offset"),
-        i32::try_from(start + goal.len()).expect("a small offset"),
-    )
-}
-
-/// The `task_start` a run sends for `span` of `source`, titled `title`.
+/// The `task_start` a run sends under `source` with a fresh `operation_id`.
 pub(super) fn task_start(
     case: &Case,
     source: &Uuid7,
-    (start, end): (i32, i32),
+    operation_id: &Uuid7,
     title: &str,
+    objective: &str,
     statements: Vec<DurableTaskStatement>,
 ) -> DurableTaskBindingsInput {
-    sealed(DurableTaskBindingsInput {
+    DurableTaskBindingsInput {
         fencing_token: case.run().fencing_token,
         source_turn_id: source.to_string(),
-        plan_digest: "0".repeat(64),
+        operation_id: operation_id.to_string(),
         items: vec![DurableTaskBindingItem::NewWork {
-            source_start: start,
-            source_end: end,
             title: title.to_owned(),
+            objective: objective.to_owned(),
             target: DurableTaskRequestedTarget::ApiOnly,
             statements,
         }],
-    })
+    }
 }
 
 /// `input` as the run verb's extractor proves it.
@@ -73,10 +55,15 @@ pub(super) fn valid(input: DurableTaskBindingsInput) -> garde::Valid<DurableTask
 
 /// The task `case`'s head message starts for its first goal.
 pub(super) async fn started(case: &Case) -> Uuid7 {
+    started_with_op(case, &afd_db::test_util::mint_id()).await
+}
+
+async fn started_with_op(case: &Case, op: &Uuid7) -> Uuid7 {
     let input = task_start(
         case,
         &case.held.turn_id,
-        goal_span(0),
+        op,
+        GOALS[0],
         GOALS[0],
         vec![statement("fixed")],
     );
@@ -128,10 +115,6 @@ pub(super) async fn decision_calls(case: &Case) -> i64 {
         .expect("the fleet's decision calls")
 }
 
-// Value: protects=one task_start writes a ready task whose questions are the
-// call's, stages its continuation and leaves the calling run unbound, with no
-// decision call; fails_when=the binding binds the run, skips the continuation,
-// or rebuilds the questions; seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
 async fn a_task_start_writes_a_ready_task_and_its_continuation() {
     exercise(async |case| {
@@ -171,12 +154,51 @@ async fn a_task_start_writes_a_ready_task_and_its_continuation() {
     .await;
 }
 
-// Value: protects=only a person's message starts a task; fails_when=a
-// webhook's, a schedule's or a machine's turn is taken as a person's words;
-// seam=`DurableTasks::interpret` over live Postgres.
+// Dimension 6.3 — a report turn may start and steer tasks; webhook, schedule,
+// and automation turns are refused with UZ-DT-007.
 #[tokio::test]
-async fn a_task_start_under_a_webhook_turn_is_refused() {
+async fn integration_a_report_turn_may_start_a_task() {
     exercise(async |case| {
+        let existing = started(case).await;
+        let report_source = case
+            .source(
+                Producer::DurableTaskReport,
+                &format!("durable_task:{existing}"),
+            )
+            .await;
+        case.assign(&report_source).await;
+
+        let start_call = task_start(
+            case,
+            &report_source,
+            &afd_db::test_util::mint_id(),
+            "Follow-up task",
+            "Run integration suite after lint fix",
+            vec![statement("follow_up")],
+        );
+        let started_from_report = case
+            .tasks
+            .interpret(case.run(), &valid(start_call))
+            .await
+            .expect("report turn starts a task");
+        assert!(!started_from_report.replayed);
+
+        let steer_call = DurableTaskBindingsInput {
+            fencing_token: case.run().fencing_token,
+            source_turn_id: report_source.to_string(),
+            operation_id: afd_db::test_util::mint_id().to_string(),
+            items: vec![DurableTaskBindingItem::Steer {
+                durable_task_id: existing.to_string(),
+                text: "Verify against new report findings".to_owned(),
+            }],
+        };
+        let steered_from_report = case
+            .tasks
+            .interpret(case.run(), &valid(steer_call))
+            .await
+            .expect("report turn steers a task");
+        assert!(!steered_from_report.replayed);
+
         let person = afd_turns::view::steer_actor("native_durable_task_owner");
         for (producer, actor) in [
             (Producer::Webhook, person.as_str()),
@@ -186,75 +208,66 @@ async fn a_task_start_under_a_webhook_turn_is_refused() {
             let source = case.source(producer, actor).await;
             case.assign(&source).await;
             let before = case.counts().await;
-            let input = task_start(
+            let bad_start = task_start(
                 case,
                 &source,
-                goal_span(0),
+                &afd_db::test_util::mint_id(),
+                GOALS[0],
                 GOALS[0],
                 vec![statement("fixed")],
             );
-
-            let refused = case.tasks.interpret(case.run(), &valid(input)).await;
-
-            assert_eq!(
-                refused.err().map(|refusal| refusal.code()),
-                Some(error_code::DURABLE_TASK_INVALID_TARGET),
-                "{producer:?}"
-            );
+            let bad_steer = DurableTaskBindingsInput {
+                fencing_token: case.run().fencing_token,
+                source_turn_id: source.to_string(),
+                operation_id: afd_db::test_util::mint_id().to_string(),
+                items: vec![DurableTaskBindingItem::Steer {
+                    durable_task_id: existing.to_string(),
+                    text: "disallowed webhook steer".to_owned(),
+                }],
+            };
+            for refused in [
+                case.tasks.interpret(case.run(), &valid(bad_start)).await,
+                case.tasks.interpret(case.run(), &valid(bad_steer)).await,
+            ] {
+                assert_eq!(
+                    refused.err().map(|refusal| refusal.code()),
+                    Some(error_code::DURABLE_TASK_INPUT_AMBIGUOUS),
+                    "{producer:?}"
+                );
+            }
             assert_eq!(case.counts().await.0, before.0, "no task row");
         }
     })
     .await;
 }
 
-// Value: protects=a task's objective is a span of the person's message the run
-// holds; fails_when=a span past the message, or a message the run never held,
-// starts a task; seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-async fn a_task_start_with_a_span_outside_the_message_is_refused() {
+async fn a_task_start_under_an_unheld_turn_or_no_statements_is_refused() {
     exercise(async |case| {
-        let past = task_start(
-            case,
-            &case.held.turn_id,
-            (0, 10_000),
-            "Past",
-            vec![statement("fixed")],
-        );
         let person = afd_turns::view::steer_actor("native_durable_task_owner");
         let unheld = case.source(Producer::Steer, &person).await;
         let foreign = task_start(
             case,
             &unheld,
-            goal_span(0),
+            &afd_db::test_util::mint_id(),
+            GOALS[0],
             GOALS[0],
             vec![statement("fixed")],
         );
-
-        let beyond = case.tasks.interpret(case.run(), &valid(past)).await;
-        let unheld = case.tasks.interpret(case.run(), &valid(foreign)).await;
-
+        let refused = case.tasks.interpret(case.run(), &valid(foreign)).await;
         assert_eq!(
-            beyond.err().map(|refusal| refusal.code()),
-            Some(error_code::DURABLE_TASK_REPLAY_CONFLICT)
-        );
-        assert_eq!(
-            unheld.err().map(|refusal| refusal.code()),
+            refused.err().map(|refusal| refusal.code()),
             Some(error_code::DURABLE_TASK_STALE_STATE)
         );
-        assert_eq!(case.counts().await.0, 0, "no task row");
-    })
-    .await;
-}
-
-// Value: protects=a task needs a statement to be judged by; fails_when=an
-// empty statement list passes the bound and starts an unjudgeable task;
-// seam=the binding's garde bound, and the store it leaves untouched.
-#[tokio::test]
-async fn a_task_start_with_no_statement_is_refused() {
-    exercise(async |case| {
-        let input = task_start(case, &case.held.turn_id, goal_span(0), GOALS[0], Vec::new());
-
-        garde::Unvalidated::new(input)
+        let empty = task_start(
+            case,
+            &case.held.turn_id,
+            &afd_db::test_util::mint_id(),
+            GOALS[0],
+            GOALS[0],
+            Vec::new(),
+        );
+        garde::Unvalidated::new(empty)
             .validate()
             .expect_err("an empty statement list is out of bounds");
         assert_eq!(case.counts().await.0, 0, "no task row");
@@ -262,30 +275,29 @@ async fn a_task_start_with_no_statement_is_refused() {
     .await;
 }
 
-// Value: protects=one source turn takes one plan: the same call answers the
-// first task and another is refused; fails_when=a retried task_start makes a
-// second task, or another plan under the turn is accepted; seam=
-// `DurableTasks::interpret` over live Postgres.
 #[tokio::test]
-async fn a_second_plan_under_one_turn_is_refused() {
+async fn a_replayed_operation_id_returns_the_first_task_and_a_conflicting_one_fails() {
     exercise(async |case| {
-        let first = started(case).await;
-        let other = task_start(
+        let op = afd_db::test_util::mint_id();
+        let first = started_with_op(case, &op).await;
+        let conflicting = task_start(
             case,
             &case.held.turn_id,
-            goal_span(1),
+            &op,
+            GOALS[1],
             GOALS[1],
             vec![statement("other")],
         );
         let same = task_start(
             case,
             &case.held.turn_id,
-            goal_span(0),
+            &op,
+            GOALS[0],
             GOALS[0],
             vec![statement("fixed")],
         );
 
-        let refused = case.tasks.interpret(case.run(), &valid(other)).await;
+        let refused = case.tasks.interpret(case.run(), &valid(conflicting)).await;
         let replay = case
             .tasks
             .interpret(case.run(), &valid(same))

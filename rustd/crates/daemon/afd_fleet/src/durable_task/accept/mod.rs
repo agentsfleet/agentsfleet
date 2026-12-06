@@ -3,7 +3,6 @@
 mod commit;
 mod input;
 mod insert;
-mod plan;
 mod prepare;
 mod replay;
 pub(crate) mod source;

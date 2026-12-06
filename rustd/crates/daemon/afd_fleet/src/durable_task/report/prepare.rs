@@ -47,12 +47,7 @@ pub(super) async fn prepare(
     };
     // `execution::load` matched this id to the run's own task, so it parses.
     let durable_task_id = guard::id(&input.durable_task.durable_task_id, "durable_task_id")?;
-    let wake = wake(
-        input,
-        &owned,
-        &durable_task_id,
-        dependency.as_ref().zip(target.as_ref()),
-    )?;
+    let wake = wake(&owned, &durable_task_id)?;
     Ok(Some(PreparedReport {
         tasks: tasks.clone(),
         run_id: run.run_id.clone(),
@@ -69,20 +64,12 @@ pub(super) async fn prepare(
     }))
 }
 
-/// The continuation a report stages: a `Continue` always, and a `Waiting`
-/// whose bound head's checks already finished; none otherwise.
+/// The continuation a report may stage if it continues, its wait already
+/// finished, or an unread input arrived before commit (`M265_001` §6).
 fn wake(
-    input: &DurableTaskReport,
     owned: &execution::Owned,
     durable_task_id: &af_core::id::Uuid7,
-    read: Option<(&Snapshot, &BoundPr)>,
 ) -> Result<Option<Continuation>> {
-    let finished = read.is_some_and(|(status, target)| status.checks_finished(target));
-    let needs_continuation = input.disposition == DurableTaskDisposition::Continue
-        || input.disposition == DurableTaskDisposition::Waiting && finished;
-    if !needs_continuation {
-        return Ok(None);
-    }
     let generation = owned
         .snapshot
         .context

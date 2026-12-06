@@ -248,3 +248,40 @@ async fn a_check_woken_run_calls_the_model_before_any_goal_check() -> crate::Res
     assert!(output.recovery.is_some());
     Ok(())
 }
+
+// Dimension 6.1 — a task reads the fleet's written input text alone and never
+// the original user message from the source turn.
+#[tokio::test]
+async fn a_task_reads_the_text_the_fleet_wrote() -> crate::Result<()> {
+    let mut native = receipts();
+    native.goals.inputs.current_message = Some("tell the lint task to use pnpm".to_owned());
+    let mut steered = accepted(ITEM, 1);
+    steered.accepted_text = "use pnpm, not npm".to_owned();
+    steered.interpretation = String::new();
+    native.inputs = vec![steered];
+    let script = Script::new([vec![say("Switched to pnpm."), ended(false)]]);
+    let _output = execute(&script, &native, None).await?;
+    let sent = script.sent();
+    let first = sent.first().ok_or_else(crate::decision::unavailable)?;
+    let user_texts: Vec<&str> = first
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            guffbolt::Message::User(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        user_texts
+            .iter()
+            .any(|text| text.contains("use pnpm, not npm")),
+        "task request must carry the fleet-written text: {user_texts:?}"
+    );
+    assert!(
+        user_texts
+            .iter()
+            .all(|text| !text.contains("tell the lint task")),
+        "task request must never carry the raw source message: {user_texts:?}"
+    );
+    Ok(())
+}

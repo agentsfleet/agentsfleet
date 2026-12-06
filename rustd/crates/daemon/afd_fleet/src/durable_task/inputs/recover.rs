@@ -2,7 +2,7 @@
 
 use crate::{
     Result,
-    durable_task::{DurableTaskRefusal, guard::RunRow, row},
+    durable_task::{guard::RunRow, row},
     error::query,
 };
 use af_core::id::Uuid7;
@@ -16,17 +16,15 @@ use std::collections::BTreeMap;
 #[derive(sqlx::FromRow)]
 struct InterpretationRow {
     source_turn_id: Uuid7,
-    plan_digest: String,
     source_producer: String,
     source_request_json: String,
     item_id: Uuid7,
-    durable_task_id: Option<Uuid7>,
+    durable_task_id: Uuid7,
     generation: Option<i64>,
     state: Option<String>,
     input_sequence: Option<i64>,
     action: String,
-    source_start: i32,
-    source_end: i32,
+    accepted_text: String,
     interpretation: String,
     response_text: Option<String>,
 }
@@ -54,21 +52,14 @@ pub(super) async fn read(
             &item.source_producer,
             &item.source_request_json,
         )?;
-        let start = usize::try_from(item.source_start)
-            .map_err(|_overflow| DurableTaskRefusal::InputAmbiguous)?;
-        let end = usize::try_from(item.source_end)
-            .map_err(|_overflow| DurableTaskRefusal::InputAmbiguous)?;
-        let text = message
-            .get(start..end)
-            .ok_or(DurableTaskRefusal::InputAmbiguous)?
-            .to_owned();
         let action = row::action(&item.action)?;
+        let applies_here = current.durable_task_id.as_ref() == Some(&item.durable_task_id)
+            && item.state.as_deref() == Some(DurableTaskState::Running.as_str());
         let binding = DurableTaskItemBinding {
             item_id: item.item_id.into(),
             durable_task_generation: row::optional_counter(item.generation, "generation")?,
-            applies_here: item.durable_task_id == current.durable_task_id
-                && item.state.as_deref() == Some(DurableTaskState::Running.as_str()),
-            durable_task_id: item.durable_task_id.map(String::from),
+            applies_here,
+            durable_task_id: Some(item.durable_task_id.into()),
             action,
             input_sequence: row::optional_counter(item.input_sequence, "input sequence")?,
         };
@@ -76,13 +67,12 @@ pub(super) async fn read(
             .entry(item.source_turn_id.clone())
             .or_insert_with(|| DurableTaskAcceptedInterpretation {
                 source_turn_id: item.source_turn_id.into(),
-                plan_digest: item.plan_digest,
                 message: message.into_owned(),
                 items: Vec::new(),
             });
         accepted.items.push(DurableTaskRecoveredItem {
             binding,
-            accepted_text: text,
+            accepted_text: item.accepted_text,
             interpretation: item.interpretation,
             response_text: item.response_text,
         });

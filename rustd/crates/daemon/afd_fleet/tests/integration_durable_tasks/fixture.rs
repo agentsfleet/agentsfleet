@@ -190,15 +190,11 @@ impl Case {
 }
 
 pub(super) fn items(count: usize, limits: DurableTaskLimits) -> Vec<PreparedDurableTask> {
-    let message = GOALS.join("; ");
     GOALS
         .iter()
         .take(count)
         .map(|goal| {
-            let start = message.find(goal).expect("accepted goal is in the message");
             PreparedDurableTask::from_parts(
-                i32::try_from(start).expect("small start")
-                    ..i32::try_from(start + goal.len()).expect("small end"),
                 (*goal).to_owned(),
                 (*goal).to_owned(),
                 questions(),

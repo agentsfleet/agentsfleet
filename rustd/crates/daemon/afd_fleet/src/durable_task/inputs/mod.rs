@@ -34,14 +34,11 @@ struct Candidate {
 #[derive(sqlx::FromRow)]
 struct InputRow {
     source_turn_id: Uuid7,
-    plan_digest: String,
     item_id: Uuid7,
     durable_task_id: Uuid7,
     generation: i64,
     sequence: i64,
     action: String,
-    source_producer: String,
-    source_request_json: String,
     accepted_text: String,
     interpretation: String,
     applied: bool,
@@ -54,33 +51,39 @@ pub(super) async fn read(
     input: &garde::Valid<DurableTaskInputsQuery>,
 ) -> Result<DurableTaskInputsResponse<'static>> {
     let after = cursor(input.starting_after.as_deref())?;
-    // A `u32` limit always fits a 64-bit `usize`; the policy batch caps it.
-    let limit = usize::try_from(input.limit)
-        .map_err(|_overflow| rejected("Invalid task input limit"))?
-        .min(tasks.dependencies.policy.input_batch());
+    let limit =
+        usize::try_from(input.limit).map_err(|_overflow| rejected("Invalid task input limit"))?;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let current = guard::run(&mut tx, run).await?;
     let current_durable_task = guard::context(&mut tx, &current).await?;
-    let current_message = current_message(&mut tx, &current).await?;
-    let accepted_inputs = accepted(
-        &mut tx,
-        &current,
-        input,
-        tasks.dependencies.policy.input_batch(),
-    )
-    .await?;
-    let humans = pending_humans(&mut tx, &current, after, limit, run).await?;
-    let (humans, next_cursor) = human_page(humans, limit);
-    let sources: Vec<_> = humans
-        .iter()
-        .map(|human| human.id.clone())
-        .chain(std::iter::once(current.source_turn_id.clone()))
-        .collect();
-    let mut recovered = recover::read(&mut tx, &current, &sources).await?;
-    let current_interpretation = recovered.remove(&current.source_turn_id);
-    let candidates = candidates(&mut tx, &current).await?;
-    let inputs = human_inputs(humans, &mut recovered)?;
+    let accepted_inputs = accepted(&mut tx, &current, input).await?;
+    // A task run only consumes accepted inputs bound to it (M265_002 NEW-3);
+    // skip dead human-queue, recovery, and candidate reads on task runs (-4 RT).
+    let (current_message, inputs, current_interpretation, candidates, next_cursor) =
+        if current.durable_task_id.is_some() {
+            (None, Vec::new(), None, Vec::new(), None)
+        } else {
+            let current_message = current_message(&mut tx, &current).await?;
+            let humans = pending_humans(&mut tx, &current, after, limit, run).await?;
+            let (humans, next_cursor) = human_page(humans, limit);
+            let sources: Vec<_> = humans
+                .iter()
+                .map(|human| human.id.clone())
+                .chain(std::iter::once(current.source_turn_id.clone()))
+                .collect();
+            let mut recovered = recover::read(&mut tx, &current, &sources).await?;
+            let current_interpretation = recovered.remove(&current.source_turn_id);
+            let candidates = candidates(&mut tx, &current).await?;
+            let inputs = human_inputs(humans, &mut recovered)?;
+            (
+                current_message,
+                inputs,
+                current_interpretation,
+                candidates,
+                next_cursor,
+            )
+        };
     let execution_deadline = crate::run::deadline::read(&mut tx, run.run_id).await?;
     tx.commit().await.map_err(query("finish task input read"))?;
     transaction::recycle(connection);
@@ -118,14 +121,15 @@ async fn accepted(
     connection: &mut sqlx::PgConnection,
     current: &guard::RunRow,
     input: &garde::Valid<DurableTaskInputsQuery>,
-    batch: usize,
 ) -> Result<Vec<DurableTaskAcceptedInput>> {
+    if current.durable_task_id.is_none() {
+        return Ok(Vec::new());
+    }
     let accepted: Vec<InputRow> = sqlx::query_as(include_str!("../sql/accepted_inputs.sql"))
         .bind(&current.durable_task_id)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
-        // An unset batch knob is `usize::MAX`, which reads every input.
-        .bind(i64::try_from(batch).unwrap_or(i64::MAX))
+        .bind(i64::MAX)
         // `garde` bounds the cursor at `i64::MAX`, so the cast is exact.
         .bind(input.after_input_sequence.map(u64::cast_signed))
         .fetch_all(&mut *connection)
@@ -145,7 +149,6 @@ impl TryFrom<InputRow> for DurableTaskAcceptedInput {
     fn try_from(item: InputRow) -> Result<Self> {
         Ok(Self {
             source_turn_id: item.source_turn_id.into(),
-            plan_digest: item.plan_digest,
             item_id: item.item_id.into(),
             durable_task: DecisionDurableTaskVersion {
                 durable_task_id: item.durable_task_id.into(),
@@ -153,11 +156,6 @@ impl TryFrom<InputRow> for DurableTaskAcceptedInput {
             },
             sequence: row::counter(item.sequence, "input sequence")?,
             action: row::action(&item.action)?,
-            original_message: super::accept::source::message_for(
-                &item.source_producer,
-                &item.source_request_json,
-            )?
-            .into_owned(),
             accepted_text: item.accepted_text,
             interpretation: item.interpretation,
             applied: item.applied,

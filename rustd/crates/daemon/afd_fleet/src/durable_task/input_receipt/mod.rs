@@ -18,7 +18,6 @@ pub(super) async fn accept(
     let digest = af_core::etag::sha256_hex(
         &serde_json::to_vec(&(
             &input.source_turn_id,
-            &input.plan_digest,
             &input.item_id,
             &input.durable_task,
             input.mode,

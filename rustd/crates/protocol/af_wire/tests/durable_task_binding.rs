@@ -1,5 +1,5 @@
-//! A task tool's binding: one item, a new task with its statements or a steer
-//! of an unfinished one, on a span of a person's message.
+//! A task tool's binding: one per-call item, a new task with its model-written
+//! objective and statements or fleet-written steering text for an unfinished task.
 
 #![expect(
     clippy::expect_used,
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 const TURN: &str = "019a0000-0000-7000-8000-000000000001";
 const TASK: &str = "019a0000-0000-7000-8000-000000000002";
-const DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+const OP: &str = "019a0000-0000-7000-8000-000000000003";
 
 /// One statement, with its id and the given question and criteria.
 fn statement_with(id: &str, question: &str, yes: &str, no: &str) -> Value {
@@ -32,12 +32,12 @@ fn statement(id: &str) -> Value {
 }
 
 fn new_work(statements: &Value) -> Value {
-    json!({"action": "new_work", "source_start": 0, "source_end": 12, "title": "Fix the cart",
+    json!({"action": "new_work", "title": "Fix the cart", "objective": "Fix the cart",
         "target": {"kind": "api_only"}, "statements": statements})
 }
 
 fn input(items: &Value) -> Value {
-    json!({"fencing_token": 9, "source_turn_id": TURN, "plan_digest": DIGEST, "items": items})
+    json!({"fencing_token": 9, "source_turn_id": TURN, "operation_id": OP, "items": items})
 }
 
 fn decoded(body: Value) -> DurableTaskBindingsInput {
@@ -50,7 +50,7 @@ fn admitted(body: Value) -> bool {
 }
 
 #[test]
-fn a_new_work_item_carries_its_statements() {
+fn a_new_work_item_carries_its_objective_and_statements() {
     let binding = decoded(input(&json!([new_work(&json!([statement("pr_green")]))])));
 
     binding.validate().expect("a complete new task");
@@ -58,7 +58,7 @@ fn a_new_work_item_carries_its_statements() {
         unreachable!("one item was sent");
     };
     assert_eq!(item.action(), DurableTaskInputAction::NewWork);
-    assert_eq!(item.span(), (0, 12));
+    assert_eq!(item.text(), "Fix the cart");
     assert!(matches!(
         item,
         DurableTaskBindingItem::NewWork { statements, .. } if statements.len() == 1
@@ -66,9 +66,8 @@ fn a_new_work_item_carries_its_statements() {
 }
 
 #[test]
-fn a_steer_item_names_its_task_and_span() {
-    let steer =
-        json!({"action": "steer", "source_start": 3, "source_end": 9, "durable_task_id": TASK});
+fn a_steer_item_names_its_task_and_text() {
+    let steer = json!({"action": "steer", "durable_task_id": TASK, "text": "use pnpm, not npm"});
     let binding = decoded(input(&json!([steer])));
 
     binding.validate().expect("a steer of a named task");
@@ -76,7 +75,7 @@ fn a_steer_item_names_its_task_and_span() {
         unreachable!("one item was sent");
     };
     assert_eq!(item.action(), DurableTaskInputAction::Steer);
-    assert_eq!(item.span(), (3, 9));
+    assert_eq!(item.text(), "use pnpm, not npm");
 }
 
 #[test]
@@ -121,13 +120,13 @@ fn a_statement_outside_its_bounds_is_refused() {
 #[test]
 fn a_retired_field_or_action_fails_to_decode() {
     let item = new_work(&json!([statement("a")]));
-    let with_revision = json!({"fencing_token": 9, "source_turn_id": TURN, "plan_digest": DIGEST,
+    let with_revision = json!({"fencing_token": 9, "source_turn_id": TURN, "operation_id": OP,
         "accepted_revision_id": TURN, "items": [item]});
-    let with_decision = json!({"fencing_token": 9, "source_turn_id": TURN, "plan_digest": DIGEST,
+    let with_decision = json!({"fencing_token": 9, "source_turn_id": TURN, "operation_id": OP,
         "message_decision_call_id": TURN, "items": [item]});
-    let steer_with_title = json!({"action": "steer", "source_start": 0, "source_end": 1,
+    let steer_with_title = json!({"action": "steer", "text": "use pnpm",
         "durable_task_id": TASK, "title": "t"});
-    let conversation = json!({"action": "conversation", "source_start": 0, "source_end": 1});
+    let conversation = json!({"action": "conversation", "text": "hello"});
     let statement_extra = json!({"id": "a", "question": "q",
         "criteria": {"true": "y", "false": "n"}, "weight": 2});
     for body in [
@@ -153,4 +152,5 @@ fn the_interpretation_excludes_the_run_fence() {
     };
     assert_eq!(digest(&first), digest(&refenced));
     assert!(digest(&first).contains(TURN));
+    assert!(digest(&first).contains(OP));
 }

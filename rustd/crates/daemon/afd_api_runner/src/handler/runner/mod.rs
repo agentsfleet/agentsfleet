@@ -17,6 +17,7 @@ pub(crate) mod credential;
 pub(crate) mod decisions;
 pub(crate) mod durable_task_bindings;
 pub(crate) mod durable_task_checkpoints;
+pub(crate) mod durable_task_control;
 pub(crate) mod durable_task_effects;
 pub(crate) mod durable_task_input_receipts;
 pub(crate) mod durable_task_inputs;

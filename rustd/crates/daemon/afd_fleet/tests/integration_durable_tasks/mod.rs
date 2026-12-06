@@ -22,6 +22,7 @@ mod report_evidence;
 mod report_limits;
 mod report_notice;
 mod report_settlement;
+mod slack_access;
 mod stored_state;
 mod task_edits;
 mod task_inputs;

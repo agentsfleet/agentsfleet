@@ -1,14 +1,23 @@
-//! Human controls share the fleet thread and retain all cumulative usage.
+//! Human and fleet-run controls share the fleet thread and retain all cumulative usage.
 
 use af_core::id::Uuid7;
+use af_observability::metrics::label::durable_task::DurableTaskOperation;
 use af_wire::durable_task::DurableTaskState;
 use sqlx::PgConnection;
 
 use super::{
-    DurableTaskControl, DurableTaskRefusal, DurableTaskScope, DurableTaskSnapshot, DurableTasks,
-    continuation::Continuation, guard, read, row, sql, stop_report::StopReport,
+    DurableTaskControl, DurableTaskRefusal, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot,
+    DurableTasks, continuation::Continuation, guard, read, row, sql, stop_report::StopReport,
 };
 use crate::error::{Result, query};
+
+pub(super) const fn operation(control: DurableTaskControl) -> DurableTaskOperation {
+    match control {
+        DurableTaskControl::Pause => DurableTaskOperation::Pause,
+        DurableTaskControl::Resume => DurableTaskOperation::Resume,
+        DurableTaskControl::Cancel => DurableTaskOperation::Cancel,
+    }
+}
 
 const CONTEXT: &str = "control durable task";
 
@@ -18,6 +27,15 @@ struct Locked {
     resource_version: i64,
     generation: i64,
     can_resume: bool,
+}
+
+enum Auth<'a> {
+    Versioned {
+        scope: &'a DurableTaskScope,
+        expected_tag: &'a str,
+        expected_generation: u64,
+    },
+    RunFence(DurableTaskRun<'a>),
 }
 
 pub(super) async fn apply(
@@ -33,6 +51,62 @@ pub(super) async fn apply(
     } else {
         None
     };
+    commit(
+        tasks,
+        durable_task_id,
+        Auth::Versioned {
+            scope,
+            expected_tag,
+            expected_generation,
+        },
+        control,
+        "human_control",
+        continuation,
+    )
+    .await
+}
+
+pub(super) async fn apply_from_run(
+    tasks: &DurableTasks,
+    run: DurableTaskRun<'_>,
+    durable_task_id: &Uuid7,
+    control: DurableTaskControl,
+) -> Result<DurableTaskSnapshot> {
+    let continuation = if control == DurableTaskControl::Resume {
+        match guard::run_scope(tasks.runs.pool(), run).await {
+            Ok(scope) => {
+                match Continuation::read_next(tasks, &scope, durable_task_id, CONTEXT).await {
+                    Ok(wake) => Some(wake),
+                    Err(fault) if fault.code() == af_core::error_code::DURABLE_TASK_NOT_FOUND => {
+                        None
+                    }
+                    Err(fault) => return Err(fault),
+                }
+            }
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    commit(
+        tasks,
+        durable_task_id,
+        Auth::RunFence(run),
+        control,
+        "fleet_control",
+        continuation,
+    )
+    .await
+}
+
+async fn commit(
+    tasks: &DurableTasks,
+    durable_task_id: &Uuid7,
+    auth: Auth<'_>,
+    control: DurableTaskControl,
+    reason: &'static str,
+    continuation: Option<Continuation>,
+) -> Result<DurableTaskSnapshot> {
     let prepared = match continuation.as_ref() {
         Some(wake) => Some(tasks.turns.prepare(wake.turn()).await?),
         None => None,
@@ -40,22 +114,43 @@ pub(super) async fn apply(
     // Cancellation closes the socket, so a blocked statement holds no lock.
     let mut connection = super::transaction::acquire(tasks.runs.pool()).await?;
     let mut transaction = super::transaction::begin(&mut connection).await?;
-    guard::scope(&mut transaction, scope).await?;
+    let (scope, versioned) = match auth {
+        Auth::Versioned {
+            scope,
+            expected_tag,
+            expected_generation,
+        } => {
+            guard::scope(&mut transaction, scope).await?;
+            (scope.clone(), Some((expected_tag, expected_generation)))
+        }
+        Auth::RunFence(run) => {
+            let current = guard::run(&mut transaction, run).await?;
+            (
+                DurableTaskScope {
+                    fleet_id: current.fleet_id,
+                    workspace_id: current.workspace_id,
+                },
+                None,
+            )
+        }
+    };
     let (changed, previous, reply) = transition(
         &mut transaction,
-        scope,
+        &scope,
         durable_task_id,
-        expected_tag,
-        expected_generation,
+        versioned,
         control,
     )
     .await?;
     if changed {
         super::waits::cancel(&mut transaction, durable_task_id).await?;
         super::continuation::retire(&mut transaction, durable_task_id).await?;
-        queue(tasks, &mut transaction, durable_task_id, prepared, previous).await?;
+        if control == DurableTaskControl::Resume {
+            let turn = prepared.ok_or(DurableTaskRefusal::StaleState)?;
+            queue(tasks, &mut transaction, durable_task_id, turn, previous).await?;
+        }
     }
-    let snapshot = read::on(&mut transaction, scope, durable_task_id).await?;
+    let snapshot = read::on(&mut transaction, &scope, durable_task_id).await?;
     let stop = (changed
         && matches!(
             control,
@@ -69,7 +164,7 @@ pub(super) async fn apply(
             title: snapshot.context.title.to_string(),
             generation: snapshot.context.generation,
             state: control.requested().as_str(),
-            reason: Some("human_control".to_owned()),
+            reason: Some(reason.to_owned()),
             summary: None,
             reply_provider,
             reply_address,
@@ -87,10 +182,11 @@ pub(super) async fn apply(
     if changed {
         publish(
             tasks,
-            scope,
+            &scope,
             durable_task_id,
             &snapshot,
             control,
+            reason,
             continuation,
         )
         .await;
@@ -102,8 +198,7 @@ async fn transition(
     connection: &mut PgConnection,
     scope: &DurableTaskScope,
     durable_task_id: &Uuid7,
-    expected_tag: &str,
-    expected_generation: u64,
+    versioned: Option<(&str, u64)>,
     control: DurableTaskControl,
 ) -> Result<(
     bool,
@@ -118,13 +213,17 @@ async fn transition(
         .await
         .map_err(query(CONTEXT))?
         .ok_or(DurableTaskRefusal::NotFound)?;
-    let tag = read::on(connection, scope, durable_task_id).await?.etag();
-    if tag != expected_tag {
-        return Err(crate::error::ErrorKind::DurableTaskPrecondition { current_etag: tag }.into());
-    }
     let previous = row::state(&locked.state)?;
-    if row::counter(locked.generation, "generation")? != expected_generation {
-        return Err(conflict(previous));
+    if let Some((expected_tag, expected_generation)) = versioned {
+        let tag = read::on(connection, scope, durable_task_id).await?.etag();
+        if tag != expected_tag {
+            return Err(
+                crate::error::ErrorKind::DurableTaskPrecondition { current_etag: tag }.into(),
+            );
+        }
+        if row::counter(locked.generation, "generation")? != expected_generation {
+            return Err(conflict(previous));
+        }
     }
     let requested = control.requested();
     let changed = previous != requested;
@@ -161,25 +260,23 @@ async fn queue(
     tasks: &DurableTasks,
     connection: &mut PgConnection,
     durable_task_id: &Uuid7,
-    prepared: Option<afd_turns::PreparedTurn<'_>>,
+    prepared: afd_turns::PreparedTurn<'_>,
     previous: DurableTaskState,
 ) -> Result<()> {
-    if let Some(prepared) = prepared {
-        let admitted = tasks
-            .turns
-            .stage(&mut *connection, prepared)
-            .await
-            .map_err(|source| crate::error::ErrorKind::DurableTaskControlTurn {
-                state: previous,
-                source,
-            })?;
-        sqlx::query(sql::BIND_TURN)
-            .bind(durable_task_id)
-            .bind(&admitted.stored.id)
-            .execute(&mut *connection)
-            .await
-            .map_err(query(CONTEXT))?;
-    }
+    let admitted = tasks
+        .turns
+        .stage(&mut *connection, prepared)
+        .await
+        .map_err(|source| crate::error::ErrorKind::DurableTaskControlTurn {
+            state: previous,
+            source,
+        })?;
+    sqlx::query(sql::BIND_TURN)
+        .bind(durable_task_id)
+        .bind(&admitted.stored.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(query(CONTEXT))?;
     Ok(())
 }
 
@@ -189,6 +286,7 @@ async fn publish(
     durable_task_id: &Uuid7,
     snapshot: &DurableTaskSnapshot,
     control: DurableTaskControl,
+    reason: &'static str,
     continuation: Option<Continuation>,
 ) {
     tasks
@@ -201,7 +299,7 @@ async fn publish(
         event = "dt_transition",
         durable_task_id = durable_task_id.as_str(),
         state = control.requested().as_str(),
-        reason = "human_control"
+        reason
     );
 }
 

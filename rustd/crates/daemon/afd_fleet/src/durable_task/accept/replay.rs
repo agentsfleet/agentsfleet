@@ -1,4 +1,4 @@
-//! A plan is replayed as a whole: one source turn takes one plan, and a
+//! A tool call's binding is replayed by its `(fleet_id, binding_key)` key; a
 //! repeat with another digest is refused.
 
 use af_core::id::Uuid7;
@@ -14,8 +14,8 @@ use crate::error::{Result, query};
 #[derive(sqlx::FromRow)]
 struct Existing {
     item_id: Uuid7,
-    durable_task_id: Option<Uuid7>,
-    plan_digest: String,
+    durable_task_id: Uuid7,
+    binding_digest: String,
     action: String,
     durable_task_state: Option<String>,
     durable_task_generation: Option<i64>,
@@ -28,28 +28,29 @@ pub(super) async fn read(
     plan: &PreparedPlan,
 ) -> Result<Option<DurableTaskBindings>> {
     let rows: Vec<Existing> = sqlx::query_as(sql::REPLAY)
-        .bind(&plan.source_turn_id)
+        .bind(&plan.binding_key)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
         .fetch_all(&mut *connection)
         .await
-        .map_err(query("recover durable interpretation"))?;
+        .map_err(query("recover durable binding"))?;
     if rows.is_empty() {
         return Ok(None);
     }
-    if rows.iter().any(|row| row.plan_digest != plan.digest) {
+    if rows.iter().any(|row| row.binding_digest != plan.digest) {
         return Err(DurableTaskRefusal::ReplayConflict.into());
     }
     let items = rows
         .into_iter()
         .map(|row| {
             let action = super::super::row::action(&row.action)?;
+            let applies_here = current.durable_task_id.as_ref() == Some(&row.durable_task_id)
+                && row.durable_task_state.as_deref()
+                    == Some(af_wire::durable_task::DurableTaskState::Running.as_str());
             Ok(DurableTaskBinding {
-                item_id: row.item_id.clone(),
-                applies_here: row.durable_task_id == current.durable_task_id
-                    && row.durable_task_state.as_deref()
-                        == Some(af_wire::durable_task::DurableTaskState::Running.as_str()),
-                durable_task_id: row.durable_task_id,
+                item_id: row.item_id,
+                applies_here,
+                durable_task_id: Some(row.durable_task_id),
                 durable_task_generation: super::super::row::optional_counter(
                     row.durable_task_generation,
                     "generation",

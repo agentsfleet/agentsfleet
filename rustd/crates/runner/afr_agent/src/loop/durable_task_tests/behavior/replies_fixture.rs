@@ -93,7 +93,6 @@ pub(super) fn source(items: Vec<DurableTaskRecoveredItem>) -> Replies {
     input.current_message = Some(message.clone());
     input.current_interpretation = Some(DurableTaskAcceptedInterpretation {
         source_turn_id: SOURCE.to_owned(),
-        plan_digest: "b".repeat(64),
         message,
         items,
     });

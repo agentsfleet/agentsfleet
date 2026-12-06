@@ -264,6 +264,7 @@ fn fleet_tools_are_offered_only_when_declared() {
         "request_access",
         "task_start",
         "task_input",
+        "task_control",
     ];
 
     let without = catalog.select(&["message"]).unwrap();
@@ -271,7 +272,7 @@ fn fleet_tools_are_offered_only_when_declared() {
 
     let with = catalog.select(&hosted).unwrap();
     assert!(hosted.iter().all(|name| with.offers(name)));
-    assert_eq!(PUBLISHED.len(), 38);
+    assert_eq!(PUBLISHED.len(), 39);
 }
 
 /// A tool a run builds over its own backends is offered with no handler, and

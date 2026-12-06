@@ -115,11 +115,9 @@ impl DurableTaskInputsResponse<'_> {
 pub struct DurableTaskAcceptedInterpretation {
     /// Original admitted source.
     pub source_turn_id: String,
-    /// Complete accepted plan digest.
-    pub plan_digest: String,
     /// Complete original human text.
     pub message: String,
-    /// Native item identities in the accepted original order.
+    /// Native item identities in creation order.
     pub items: Vec<DurableTaskRecoveredItem>,
 }
 
@@ -143,8 +141,6 @@ pub struct DurableTaskRecoveredItem {
 pub struct DurableTaskAcceptedInput {
     /// Original native turn, retained even after queue settlement.
     pub source_turn_id: String,
-    /// Immutable complete interpretation digest.
-    pub plan_digest: String,
     /// Immutable interpreted item.
     pub item_id: String,
     /// Current task and generation that may apply this input.
@@ -153,9 +149,7 @@ pub struct DurableTaskAcceptedInput {
     pub sequence: u64,
     /// Accepted native action.
     pub action: super::DurableTaskInputAction,
-    /// Complete original human message, preserving mixed-request context.
-    pub original_message: String,
-    /// Exact accepted source slice.
+    /// Exact text the fleet wrote for this task.
     pub accepted_text: String,
     /// Accepted interpretation, never recomputed after recovery.
     pub interpretation: String,

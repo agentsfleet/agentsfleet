@@ -308,24 +308,31 @@ impl DurableTaskLifecycle for DurableTasks {
         expected_generation: u64,
         control: DurableTaskControl,
     ) -> Reply<'a, DurableTaskSnapshot> {
-        let operation = match control {
-            DurableTaskControl::Pause => DurableTaskOperation::Pause,
-            DurableTaskControl::Resume => DurableTaskOperation::Resume,
-            DurableTaskControl::Cancel => DurableTaskOperation::Cancel,
-        };
         let span = tracing::info_span!("task_control", durable_task_id = durable_task_id.as_str());
-        observe::trace(
-            operation,
-            control::apply(
-                self,
-                scope,
-                durable_task_id,
-                expected_tag,
-                expected_generation,
-                control,
-            ),
-            span,
-        )
+        let future = control::apply(
+            self,
+            scope,
+            durable_task_id,
+            expected_tag,
+            expected_generation,
+            control,
+        );
+        observe::trace(control::operation(control), future, span)
+    }
+
+    fn control_from_run<'a>(
+        &'a self,
+        run: DurableTaskRun<'a>,
+        durable_task_id: &'a Uuid7,
+        control: DurableTaskControl,
+    ) -> Reply<'a, DurableTaskSnapshot> {
+        let span = tracing::info_span!(
+            "task_control_from_run",
+            run_id = run.run_id.as_str(),
+            durable_task_id = durable_task_id.as_str()
+        );
+        let future = control::apply_from_run(self, run, durable_task_id, control);
+        observe::trace(control::operation(control), future, span)
     }
 
     fn wake_on_check<'a>(&'a self, check: &'a super::DurableTaskCheck<'a>) -> Reply<'a, usize> {

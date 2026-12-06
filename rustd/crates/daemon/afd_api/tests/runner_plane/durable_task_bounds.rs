@@ -145,8 +145,7 @@ async fn an_interpretation_with_no_items_is_refused() {
         &route,
         Some(RUNNER_TOKEN),
         &json!({"fencing_token": 7, "source_turn_id": ITEM_ID,
-            "accepted_revision_id": ITEM_ID, "plan_digest": "a".repeat(64),
-            "message_decision_call_id": ITEM_ID, "items": []})
+            "operation_id": ITEM_ID, "items": []})
         .to_string(),
     )
     .await;
@@ -160,7 +159,7 @@ async fn an_input_receipt_naming_a_non_uuid_operation_is_refused() {
     let route = tasks("input-receipts");
     let receipt = |operation: &str| {
         json!({"fencing_token": 7, "operation_id": operation, "source_turn_id": ITEM_ID,
-            "plan_digest": "a".repeat(64), "item_id": ITEM_ID, "mode": "queued"})
+            "item_id": ITEM_ID, "mode": "queued"})
     };
     for operation in ["not-a-uuid", "01924F4E-0000-6000-8000-00000000B0B0", "é"] {
         bounded(

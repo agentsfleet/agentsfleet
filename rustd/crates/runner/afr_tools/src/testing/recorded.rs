@@ -1,9 +1,23 @@
 //! The recording fakes: a run's verbs answering from a script, and what each
 //! call asked, compared whole.
 
+use std::borrow::Cow;
+use std::sync::Mutex;
+
+use af_core::id::Uuid7;
+use af_wire::access_verb::AccessRequest;
+use af_wire::durable_task::{
+    DurableTaskBindingsInput, DurableTaskBindingsResponse, DurableTaskControlAction,
+    DurableTaskControlResponse,
+};
+use af_wire::steer_verb::FleetSteerAccepted;
+use af_wire::trigger_verb::TriggerVerifier;
 use afr_memory::Loaded;
 
 use crate::run::Run;
+use crate::verbs::{
+    AccessAnswer, FleetsCall, NewTrigger, RunVerbs, ScheduleCall, TriggerCall, Unanswered,
+};
 
 /// One call a tool made through the run's verbs, owned so a suite can read
 /// it after the call returns.
@@ -25,34 +39,32 @@ pub(crate) enum Asked {
     /// A triggers call, its trigger owned.
     Triggers(OwnedTriggerCall),
     /// An access request, as it left the runner.
-    Access(af_wire::access_verb::AccessRequest<'static>),
+    Access(AccessRequest<'static>),
     /// A binding, as it left the runner.
-    Bindings(af_wire::durable_task::DurableTaskBindingsInput),
+    Bindings(DurableTaskBindingsInput),
+    /// A task lifecycle control, as it left the runner.
+    Control {
+        durable_task_id: String,
+        action: DurableTaskControlAction,
+    },
 }
 
-/// A [`crate::verbs::TriggerCall`] with every field owned, compared whole.
+/// A [`TriggerCall`] with every field owned, compared whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OwnedTriggerCall {
     Add {
         call_number: u64,
-        trigger: crate::verbs::NewTrigger<'static>,
+        trigger: NewTrigger<'static>,
     },
     List,
     Remove(String),
 }
 
 /// `call` with every text it borrows owned.
-fn owned_trigger(call: crate::verbs::TriggerCall<'_>) -> OwnedTriggerCall {
-    use crate::verbs::{NewTrigger, TriggerCall};
-    use std::borrow::Cow;
-    let text = |text: Option<Cow<'_, str>>| text.map(|text| Cow::Owned(text.into_owned()));
-    let list = |list: Option<Vec<Cow<'_, str>>>| {
-        list.map(|texts| {
-            texts
-                .into_iter()
-                .map(|t| Cow::Owned(t.into_owned()))
-                .collect()
-        })
+fn owned_trigger(call: TriggerCall<'_>) -> OwnedTriggerCall {
+    let text = |t: Option<Cow<'_, str>>| t.map(|s| Cow::Owned(s.into_owned()));
+    let list = |xs: Option<Vec<Cow<'_, str>>>| {
+        xs.map(|v| v.into_iter().map(|t| Cow::Owned(t.into_owned())).collect())
     };
     match call {
         TriggerCall::Add {
@@ -65,12 +77,10 @@ fn owned_trigger(call: crate::verbs::TriggerCall<'_>) -> OwnedTriggerCall {
                 source: text(trigger.source),
                 events: list(trigger.events),
                 repositories: list(trigger.repositories),
-                verifier: trigger
-                    .verifier
-                    .map(|verifier| af_wire::trigger_verb::TriggerVerifier {
-                        scheme: Cow::Owned(verifier.scheme.into_owned()),
-                        header: text(verifier.header),
-                    }),
+                verifier: trigger.verifier.map(|v| TriggerVerifier {
+                    scheme: Cow::Owned(v.scheme.into_owned()),
+                    header: text(v.header),
+                }),
                 secret_name: text(trigger.secret_name),
                 channel: text(trigger.channel),
             },
@@ -94,17 +104,17 @@ pub(crate) enum OwnedFleetsCall {
     },
 }
 
-impl From<crate::verbs::FleetsCall<'_>> for OwnedFleetsCall {
-    fn from(call: crate::verbs::FleetsCall<'_>) -> Self {
+impl From<FleetsCall<'_>> for OwnedFleetsCall {
+    fn from(call: FleetsCall<'_>) -> Self {
         match call {
-            crate::verbs::FleetsCall::List {
+            FleetsCall::List {
                 limit,
                 starting_after,
             } => Self::List {
                 limit,
                 starting_after: starting_after.map(str::to_owned),
             },
-            crate::verbs::FleetsCall::Events {
+            FleetsCall::Events {
                 fleet,
                 limit,
                 starting_after,
@@ -143,9 +153,8 @@ pub(crate) enum OwnedCall {
     },
 }
 
-impl From<crate::verbs::ScheduleCall<'_>> for OwnedCall {
-    fn from(call: crate::verbs::ScheduleCall<'_>) -> Self {
-        use crate::verbs::ScheduleCall;
+impl From<ScheduleCall<'_>> for OwnedCall {
+    fn from(call: ScheduleCall<'_>) -> Self {
         let owned = |text: Option<&str>| text.map(str::to_owned);
         match call {
             ScheduleCall::Create {
@@ -191,62 +200,63 @@ impl From<crate::verbs::ScheduleCall<'_>> for OwnedCall {
 }
 
 /// What a recorded binding answers with.
-type Bound =
-    Result<af_wire::durable_task::DurableTaskBindingsResponse<'static>, crate::verbs::Unanswered>;
+type Bound = Result<DurableTaskBindingsResponse<'static>, Unanswered>;
+/// What a recorded task control answers with.
+type Controlled = Result<DurableTaskControlResponse, Unanswered>;
 
 /// Run verbs answering every call with `answer`, recording what was asked.
 #[derive(Debug)]
 pub(crate) struct RecordingVerbs {
-    answer: Result<String, crate::verbs::Unanswered>,
-    delivered: Result<bool, crate::verbs::Unanswered>,
-    steered: Result<af_wire::steer_verb::FleetSteerAccepted<'static>, crate::verbs::Unanswered>,
-    access: Result<crate::verbs::AccessAnswer, crate::verbs::Unanswered>,
+    answer: Result<String, Unanswered>,
+    delivered: Result<bool, Unanswered>,
+    steered: Result<FleetSteerAccepted<'static>, Unanswered>,
+    access: Result<AccessAnswer, Unanswered>,
     bound: Bound,
-    asked: std::sync::Mutex<Vec<Asked>>,
+    controlled: Controlled,
+    asked: Mutex<Vec<Asked>>,
 }
 
 /// The event a recorded steer answers with, unless a suite says otherwise.
 pub(crate) const STEERED_EVENT: &str = "0190d5c2-7e1a-7000-8000-00000000e0f1";
 
 impl RecordingVerbs {
-    /// Verbs answering schedules calls with `answer` and messages with
-    /// `delivered`.
+    /// Verbs answering schedules calls with `answer` and messages with `delivered`.
     pub(crate) fn answering(
-        answer: Result<String, crate::verbs::Unanswered>,
-        delivered: Result<bool, crate::verbs::Unanswered>,
+        answer: Result<String, Unanswered>,
+        delivered: Result<bool, Unanswered>,
     ) -> Self {
         Self {
             answer,
             delivered,
-            steered: Ok(af_wire::steer_verb::FleetSteerAccepted {
-                turn_id: std::borrow::Cow::Borrowed(STEERED_EVENT),
+            steered: Ok(FleetSteerAccepted {
+                turn_id: Cow::Borrowed(STEERED_EVENT),
                 replayed: false,
             }),
-            access: Ok(crate::verbs::AccessAnswer::Asked),
-            bound: Err(crate::verbs::Unanswered::Unreachable),
-            asked: std::sync::Mutex::new(Vec::new()),
+            access: Ok(AccessAnswer::Asked),
+            bound: Err(Unanswered::Unreachable),
+            controlled: Err(Unanswered::Unreachable),
+            asked: Mutex::new(Vec::new()),
         }
     }
 
-    /// The same verbs, answering an access request with `access`.
-    pub(crate) fn granting(
-        mut self,
-        access: Result<crate::verbs::AccessAnswer, crate::verbs::Unanswered>,
-    ) -> Self {
+    pub(crate) fn granting(mut self, access: Result<AccessAnswer, Unanswered>) -> Self {
         self.access = access;
         self
     }
 
-    /// The same verbs, answering a binding with `bound`.
     pub(crate) fn binding(mut self, bound: Bound) -> Self {
         self.bound = bound;
         self
     }
 
-    /// The same verbs, answering a steer with `steered`.
+    pub(crate) fn controlling(mut self, controlled: Controlled) -> Self {
+        self.controlled = controlled;
+        self
+    }
+
     pub(crate) fn steering(
         mut self,
-        steered: Result<af_wire::steer_verb::FleetSteerAccepted<'static>, crate::verbs::Unanswered>,
+        steered: Result<FleetSteerAccepted<'static>, Unanswered>,
     ) -> Self {
         self.steered = steered;
         self
@@ -266,37 +276,27 @@ impl RecordingVerbs {
 }
 
 #[async_trait::async_trait]
-impl crate::verbs::RunVerbs for RecordingVerbs {
-    async fn schedules(
-        &self,
-        call: crate::verbs::ScheduleCall<'_>,
-    ) -> Result<String, crate::verbs::Unanswered> {
+impl RunVerbs for RecordingVerbs {
+    async fn schedules(&self, call: ScheduleCall<'_>) -> Result<String, Unanswered> {
         self.record(Asked::Schedules(OwnedCall::from(call)));
         self.answer.clone()
     }
 
-    async fn message(
-        &self,
-        _call_number: u64,
-        text: &str,
-    ) -> Result<bool, crate::verbs::Unanswered> {
+    async fn message(&self, _call_number: u64, text: &str) -> Result<bool, Unanswered> {
         self.record(Asked::Message(text.to_owned()));
         self.delivered
     }
 
-    async fn fleets(
-        &self,
-        call: crate::verbs::FleetsCall<'_>,
-    ) -> Result<String, crate::verbs::Unanswered> {
+    async fn fleets(&self, call: FleetsCall<'_>) -> Result<String, Unanswered> {
         self.record(Asked::Fleets(OwnedFleetsCall::from(call)));
         self.answer.clone()
     }
 
     async fn fleet_steer(
         &self,
-        fleet: &af_core::id::Uuid7,
+        fleet: &Uuid7,
         text: &str,
-    ) -> Result<af_wire::steer_verb::FleetSteerAccepted<'static>, crate::verbs::Unanswered> {
+    ) -> Result<FleetSteerAccepted<'static>, Unanswered> {
         self.record(Asked::Steer {
             fleet: fleet.as_str().to_owned(),
             text: text.to_owned(),
@@ -304,24 +304,16 @@ impl crate::verbs::RunVerbs for RecordingVerbs {
         self.steered.clone()
     }
 
-    async fn triggers(
-        &self,
-        call: crate::verbs::TriggerCall<'_>,
-    ) -> Result<String, crate::verbs::Unanswered> {
+    async fn triggers(&self, call: TriggerCall<'_>) -> Result<String, Unanswered> {
         self.record(Asked::Triggers(owned_trigger(call)));
         self.answer.clone()
     }
 
-    async fn access(
-        &self,
-        request: af_wire::access_verb::AccessRequest<'_>,
-    ) -> Result<crate::verbs::AccessAnswer, crate::verbs::Unanswered> {
-        self.record(Asked::Access(af_wire::access_verb::AccessRequest {
+    async fn access(&self, request: AccessRequest<'_>) -> Result<AccessAnswer, Unanswered> {
+        self.record(Asked::Access(AccessRequest {
             fencing_token: request.fencing_token,
             call_number: request.call_number,
-            name: request
-                .name
-                .map(|name| std::borrow::Cow::Owned(name.into_owned())),
+            name: request.name.map(|name| Cow::Owned(name.into_owned())),
             host: request.host,
             evidence: request.evidence,
             scope: request.scope,
@@ -329,16 +321,25 @@ impl crate::verbs::RunVerbs for RecordingVerbs {
         self.access
     }
 
-    async fn durable_task_bindings(
-        &self,
-        input: af_wire::durable_task::DurableTaskBindingsInput,
-    ) -> Bound {
+    async fn durable_task_bindings(&self, input: DurableTaskBindingsInput) -> Bound {
         self.record(Asked::Bindings(input));
         self.bound.clone()
+    }
+
+    async fn durable_task_control(
+        &self,
+        durable_task_id: &str,
+        action: DurableTaskControlAction,
+    ) -> Controlled {
+        self.record(Asked::Control {
+            durable_task_id: durable_task_id.to_owned(),
+            action,
+        });
+        self.controlled.clone()
     }
 }
 
 /// A run whose verbs are `verbs`, with empty memory and closed egress.
-pub(crate) fn run_with(verbs: &dyn crate::verbs::RunVerbs) -> Run<'_> {
+pub(crate) fn run_with(verbs: &dyn RunVerbs) -> Run<'_> {
     Run::new(Loaded::default(), af_egress::testing::closed(), verbs)
 }

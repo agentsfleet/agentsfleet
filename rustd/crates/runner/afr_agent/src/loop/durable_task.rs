@@ -255,7 +255,6 @@ async fn record_input(
             fencing_token,
             operation_id: crate::decision::identity()?,
             source_turn_id: input.source_turn_id.clone(),
-            plan_digest: input.plan_digest.clone(),
             item_id: input.item_id.clone(),
             durable_task: Some(input.durable_task.clone()),
             mode,

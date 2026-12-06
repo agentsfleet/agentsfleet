@@ -86,8 +86,8 @@ const SETUP_CONTEXT_ADDITIONS: usize = 1;
 /// The first-trigger Svix URL was replaced by the existing per-source route.
 const RETIRED_WEBHOOK_ROUTES: usize = 1;
 
-/// Current-work collection/detail and run-scoped decision reservation/receipt.
-const DURABLE_TASK_ADDITIONS: usize = 16;
+/// Current-work collection/detail, run-scoped decision reservation/receipt, and run task control.
+const DURABLE_TASK_ADDITIONS: usize = 17;
 
 /// The run route a running fleet is assigned the messages it receives through.
 const FOLD_ADDITIONS: usize = 1;

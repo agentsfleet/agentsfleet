@@ -13,11 +13,6 @@ use crate::error::{Result, query};
 
 const CONTEXT: &str = "write durable task binding";
 
-pub(super) struct Acceptance<'a> {
-    pub source: &'a Source,
-    pub unfinished_max: u32,
-}
-
 pub(super) async fn item(
     connection: &mut PgConnection,
     current: &RunRow,
@@ -27,17 +22,20 @@ pub(super) async fn item(
     ordinal: usize,
 ) -> Result<()> {
     let ordinal = super::super::row::sql_small_counter(ordinal, "ordinal")?;
+    let durable_task_id = binding
+        .durable_task_id
+        .as_ref()
+        .ok_or(DurableTaskRefusal::InvalidTarget)?;
     sqlx::query(sql::INSERT_ITEM)
         .bind(&binding.item_id)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
         .bind(&plan.source_turn_id)
+        .bind(&plan.binding_key)
         .bind(ordinal)
         .bind(&plan.digest)
         .bind(item.action().as_str())
-        .bind(item.span().start)
-        .bind(item.span().end)
-        .bind(binding.durable_task_id.as_ref())
+        .bind(durable_task_id)
         .execute(connection)
         .await
         .map_err(query(CONTEXT))?;
@@ -49,7 +47,7 @@ pub(super) async fn task(
     current: &RunRow,
     item: &PreparedDurableTask,
     binding: &DurableTaskBinding,
-    acceptance: Acceptance<'_>,
+    source: &Source,
 ) -> Result<()> {
     let questions =
         serde_json::to_string(&item.questions).map_err(af_core::json::Unreadable::from)?;
@@ -75,14 +73,12 @@ pub(super) async fn task(
         .bind(i64::from(item.limits.runs))
         .bind(i64::from(item.limits.publications))
         .bind(i64::from(item.limits.decision_calls))
-        .bind(&acceptance.source.reply_provider)
-        .bind(&acceptance.source.reply_address)
+        .bind(&source.reply_provider)
+        .bind(&source.reply_address)
         .bind(f64::from(item.limits.wall_seconds))
-        .bind(i64::from(acceptance.unfinished_max))
-        .fetch_optional(connection)
+        .fetch_one(connection)
         .await
-        .map_err(query(CONTEXT))?
-        .ok_or(DurableTaskRefusal::LimitExhausted)?;
+        .map_err(query(CONTEXT))?;
     Ok(())
 }
 

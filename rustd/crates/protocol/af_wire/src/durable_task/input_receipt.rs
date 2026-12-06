@@ -43,10 +43,7 @@ pub struct DurableTaskInputReceiptInput {
     /// Accepted native source, never an invented reply destination.
     #[garde(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))]
     pub source_turn_id: String,
-    /// Complete immutable interpretation identity.
-    #[garde(length(bytes, min = 64, max = 64), pattern(r"^[0-9a-f]{64}$"))]
-    pub plan_digest: String,
-    /// One native action within the complete accepted plan.
+    /// One native item bound under the source turn.
     #[garde(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))]
     pub item_id: String,
     /// Expected associated task; absent only for conversation or clarification.

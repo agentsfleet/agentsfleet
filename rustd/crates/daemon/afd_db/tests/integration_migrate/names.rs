@@ -90,9 +90,13 @@ fn key_names_match(
     arity: i32,
 ) -> bool {
     if target_column == "id" {
-        column.ends_with("_id")
+        (column.ends_with("_id")
             && (column.ends_with(&format!("{}_id", singular(target)))
-                || ROLE_NAMED.contains(&(column, target)))
+                || ROLE_NAMED.contains(&(column, target))))
+            // Shared primary key: each durable task input is keyed by its item's `id` (F15).
+            || (table == "durable_task_inputs"
+                && column == "id"
+                && target == "durable_task_items")
     } else {
         arity > 1
             && (column == target_column

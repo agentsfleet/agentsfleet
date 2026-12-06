@@ -129,7 +129,6 @@ fn receipt(
         fencing_token: case.run().fencing_token,
         operation_id: afd_db::test_util::mint_id().into(),
         source_turn_id: source.to_string(),
-        plan_digest: "a".repeat(64),
         item_id: item.item_id.to_string(),
         durable_task: Some(DecisionDurableTaskVersion {
             durable_task_id: item
@@ -272,11 +271,21 @@ fn assert_event(event: &Value) {
 }
 
 async fn interpreted(case: &Case, source: &Uuid7) {
-    // The binding wrote the source turn's plan under its digest and marked the
-    // turn interpreted, which an answer receipt needs to complete it.
-    let written: bool = sqlx::query_scalar("SELECT interpreted_at IS NOT NULL AND plan IS NOT NULL AND plan_digest=$2 FROM thread.turns WHERE id=$1")
-        .bind(source).bind("a".repeat(64))
-        .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("source plan observer"))
-        .await.expect("the source turn reads");
-    assert!(written, "the source turn holds its plan");
+    // The binding marked the source turn interpreted, which an answer receipt
+    // needs to complete it.
+    let written: bool =
+        sqlx::query_scalar("SELECT interpreted_at IS NOT NULL FROM thread.turns WHERE id=$1")
+            .bind(source)
+            .fetch_one(
+                &mut *case
+                    .held
+                    .fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("source turn observer"),
+            )
+            .await
+            .expect("the source turn reads");
+    assert!(written, "the source turn is marked interpreted");
 }

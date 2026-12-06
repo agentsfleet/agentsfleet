@@ -16,6 +16,7 @@
 mod binding;
 mod checkpoint_objects;
 mod checkpoints;
+mod control;
 mod decisions;
 mod effects;
 mod fixture;

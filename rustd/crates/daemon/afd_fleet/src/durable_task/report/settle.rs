@@ -89,7 +89,7 @@ pub(crate) async fn apply(
         )
         .await;
     }
-    if !current.matches(&settlement) {
+    if !current.matches_snapshot(&settlement) {
         return stop_with(
             connection,
             &current,
@@ -100,6 +100,9 @@ pub(crate) async fn apply(
             Some(UNVERIFIED),
         )
         .await;
+    }
+    if current.input_sequence > current.covered_input_sequence {
+        return settle_unread_input(connection, &current, settlement).await;
     }
     if !current.can_resume
         && matches!(
@@ -150,6 +153,45 @@ pub(crate) async fn apply(
         notice: None,
         stop_report: report_for(&current, state, reason, waiting_question, answer_text),
     })
+}
+
+async fn settle_unread_input(
+    connection: &mut PgConnection,
+    current: &Current,
+    settlement: DurableTaskSettlement<'_>,
+) -> Result<SettledTask> {
+    if !current.can_resume {
+        return stop_with(
+            connection,
+            current,
+            DurableTaskState::Exhausted,
+            Some("run_limit_reached"),
+            DurableTaskState::Exhausted.as_str(),
+            Some(LIMIT),
+            Some(LIMIT),
+        )
+        .await;
+    }
+    let Some(turn) = settlement.turn else {
+        return stop_with(
+            connection,
+            current,
+            DurableTaskState::Blocked,
+            Some("continuation_unavailable"),
+            DurableTaskState::Blocked.as_str(),
+            Some(UNVERIFIED),
+            Some(UNVERIFIED),
+        )
+        .await;
+    };
+    continue_ready(
+        connection,
+        current,
+        settlement.plan,
+        turn,
+        Some("unread_input"),
+    )
+    .await
 }
 
 async fn settle_missing(
@@ -207,7 +249,7 @@ fn report_for(
 }
 
 impl Current {
-    fn matches(&self, settlement: &DurableTaskSettlement<'_>) -> bool {
+    fn matches_snapshot(&self, settlement: &DurableTaskSettlement<'_>) -> bool {
         let old = &settlement.plan.snapshot.context;
         self.within_limits
             && self.durable_task_id == old.durable_task_id
@@ -217,7 +259,6 @@ impl Current {
             && self.effect_cursor.unsigned_abs() == old.effect_cursor
             && self.confirmed_effect_watermark.unsigned_abs() == old.confirmed_effect_watermark
             && self.covered_input_sequence.unsigned_abs() == old.covered_input_sequence
-            && self.input_sequence == self.covered_input_sequence
     }
 
     fn stop_report(

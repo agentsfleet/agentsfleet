@@ -1,7 +1,5 @@
 //! Native task values, constructed after wire validation and target preflight.
 
-use std::ops::Range;
-
 use af_core::id::Uuid7;
 use af_wire::durable_task::{DurableTaskContext, DurableTaskLimits, DurableTaskState};
 
@@ -63,7 +61,6 @@ pub struct DurableTaskRun<'a> {
 /// cannot be built through the public native service interface.
 #[derive(Debug, Clone)]
 pub struct PreparedDurableTask {
-    pub(super) source_span: Range<i32>,
     pub(super) title: String,
     pub(super) objective: String,
     pub(super) questions: Vec<af_wire::decision::NamedQuestion>,
@@ -72,11 +69,13 @@ pub struct PreparedDurableTask {
     pub(super) limits: DurableTaskLimits,
 }
 
-/// One source turn's complete plan; a source turn takes one plan, and a
-/// repeat with another digest is refused.
+/// One tool call's binding; keyed by `binding_key` (`operation_id`) per fleet,
+/// so one source turn may carry multiple calls while a repeat with another
+/// digest is refused.
 #[derive(Debug, Clone)]
 pub struct PreparedPlan {
     pub(super) source_turn_id: Uuid7,
+    pub(super) binding_key: Uuid7,
     pub(super) digest: String,
     pub(super) items: Vec<super::PreparedItem>,
 }
