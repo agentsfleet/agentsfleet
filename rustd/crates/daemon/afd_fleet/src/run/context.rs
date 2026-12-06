@@ -9,7 +9,8 @@
 //!            a chat's run: the thread's `thread.compactions` row, validated,
 //!            and its scope
 //!  ContextSave { run, fencing_token, resource_version, checkpoint }
-//!         ─► `afd_turns::context`'s fenced compare-and-swap on that row
+//!         ─► a task's run is refused as stale-fenced; a chat's run saves via
+//!            `afd_turns::context`'s fenced compare-and-swap on that row
 //! ```
 //!
 //! The save proves the fence in its statement. A read changes nothing, so a
@@ -101,14 +102,15 @@ impl RunService {
     }
 
     /// Saves `save`'s checkpoint for the fleet thread `save.run_id` runs, as
-    /// `runner`'s context verb asks.
+    /// `runner`'s context verb asks. A task's run cannot save over the fleet
+    /// chat's compacted summary.
     ///
     /// # Errors
-    /// The stale-fence refusal when the run is not `runner`'s live run of its
-    /// thread at `save.fence`, and nothing is written. The stale-context
-    /// refusal when another save moved the row past `save.resource_version`,
-    /// or the checkpoint is not the thread's next one. A store that would not
-    /// answer, or an id that could not be minted.
+    /// The stale-fence refusal when the run is not `runner`'s live non-task
+    /// run of its thread at `save.fence`, and nothing is written. The
+    /// stale-context refusal when another save moved the row past
+    /// `save.resource_version`, or the checkpoint is not the thread's next
+    /// one. A store that would not answer, or an id that could not be minted.
     pub async fn save_context(
         &self,
         runner: &Uuid7,
@@ -122,9 +124,9 @@ impl RunService {
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read a run's thread"))?;
-        // A run this runner never held, or one its fleet's deletion removed,
-        // holds no thread, so its save is refused as a superseded run's is.
-        let Some(held) = held else {
+        // A run this runner never held, one its fleet's deletion removed, or a
+        // durable task's run holds no fleet chat context, so its save is refused.
+        let Some(held) = held.filter(|run| !run.durable_task) else {
             return Err(stale_fence());
         };
         let id = self.runs.entropy().uuid7(now)?;

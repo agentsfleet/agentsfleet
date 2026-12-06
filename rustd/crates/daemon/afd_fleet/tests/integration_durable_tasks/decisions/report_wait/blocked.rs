@@ -102,6 +102,50 @@ async fn integration_a_blocked_task_that_never_published_hears_no_check() {
     .await;
 }
 
+// Value: protects=a published task whose Blocked report is rejected unarmed by
+// settle never triggers a follow-up GitHub recheck read in announce;
+// fails_when=announce assumes any generation+1 Blocked snapshot armed a wait
+// without checking snapshot.dependency.active; why_new=§3 added Blocked
+// recheck without checking whether settle armed a wait; seam=production report
+// settlement over live Postgres and the scripted GitHub fixture.
+#[tokio::test]
+async fn integration_an_unarmed_blocked_report_does_not_recheck_github() {
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let server = Server::start(vec![]).await;
+        let version = fixture.bind_goal().await;
+        let tasks = github_authority::publisher(&fixture, &server).await;
+        let input = garde::Unvalidated::new(prepared(case, version.clone()).await)
+            .validate()
+            .expect("bounded publication");
+        script(&server);
+        tasks
+            .publish_effect(case.run(), &input)
+            .await
+            .expect("native publication");
+        // Only prepare reads the published head; settle rejects watermark 0 != 1
+        // and blocks unarmed, so announce must not send a second GitHub read.
+        pending(&server, PUBLISHED);
+        let task = id(&version.durable_task_id);
+        assert_eq!(
+            completed(case, &tasks, stop(version, 0)).await,
+            DurableTaskState::Blocked
+        );
+        let live_waits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM fleet.durable_tasks \
+             WHERE id = $1 AND wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL",
+        )
+        .bind(&task)
+        .fetch_one(&mut *observer(case).await)
+        .await
+        .expect("live wait count");
+        assert_eq!(live_waits, 0, "rejected blocked report arms no wait");
+        server.finish().await;
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+}
+
 /// Binds the fixture task, publishes it to [`PUBLISHED`] and stops it, the
 /// head's checks pending at both reads of its report; and the tasks that did.
 async fn published_and_blocked(fixture: &Decisions<'_>, server: &Server) -> (Uuid7, DurableTasks) {

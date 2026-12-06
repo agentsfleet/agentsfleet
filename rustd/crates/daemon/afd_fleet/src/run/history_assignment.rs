@@ -21,7 +21,7 @@ use crate::{
     error::query,
     run::{
         RunService,
-        envelope::Acquired,
+        envelope::{Acquired, HeadKind},
         pull::CheckedFleetWork,
         sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ACCESS_CALL, SELECT_ANSWER_KEY},
     },
@@ -49,6 +49,9 @@ impl RunService {
         checkpointed: bool,
     ) -> Vec<Turn<'static>> {
         let acquired = &checked.acquired;
+        if acquired.opened.head == HeadKind::DurableTask {
+            return Vec::new();
+        }
         let carries = carries_history(checked.event_type);
         if checked.event_type != TurnKind::Continuation || checkpointed {
             let at = Cursor {
@@ -72,8 +75,11 @@ impl RunService {
     }
 
     async fn access_asking_turn(&self, acquired: &Acquired) -> Result<Vec<Turn<'static>>> {
+        let Some(asked) = asked_turn_id(&acquired.request_json) else {
+            return Ok(Vec::new());
+        };
         let mut connection = self.runs.pool().acquire().await?;
-        let Some((action, asked)) = answer_ids(&mut connection, acquired).await? else {
+        let Some(action) = answer_action(&mut connection, acquired).await? else {
             return Ok(Vec::new());
         };
         let asking: Option<AskingTurn> = sqlx::query_as(SELECT_ACCESS_ASKING_TURN)
@@ -175,14 +181,16 @@ async fn credential_call(
     Ok(vec![request])
 }
 
-async fn answer_ids(
+fn asked_turn_id(request_json: &str) -> Option<Uuid7> {
+    serde_json::from_str::<QuestionAnswer<'_>>(request_json)
+        .ok()
+        .and_then(|answer| Uuid7::parse(&answer.asked_turn_id).ok())
+}
+
+async fn answer_action(
     connection: &mut PgConnection,
     acquired: &Acquired,
-) -> Result<Option<(Uuid7, Uuid7)>> {
-    let asked = serde_json::from_str::<QuestionAnswer<'_>>(&acquired.request_json)
-        .ok()
-        .and_then(|answer| Uuid7::parse(&answer.asked_turn_id).ok());
-    let Some(asked) = asked else { return Ok(None) };
+) -> Result<Option<Uuid7>> {
     let key: Option<String> = sqlx::query_scalar(SELECT_ANSWER_KEY)
         .bind(&acquired.workspace_id)
         .bind(&acquired.fleet_id)
@@ -191,9 +199,7 @@ async fn answer_ids(
         .fetch_optional(connection)
         .await
         .map_err(query("read the continuation producer key"))?;
-    Ok(key
-        .and_then(|key| Uuid7::parse(&key).ok())
-        .map(|action| (action, asked)))
+    Ok(key.and_then(|key| Uuid7::parse(&key).ok()))
 }
 
 /// Whether a run of this turn opens on the fleet's conversation: a chat turn
@@ -234,4 +240,88 @@ fn unavailable<T>(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<T>
     let event = EVENT_HISTORY_UNAVAILABLE;
     tracing::warn!(error_code, fleet_id, agentsfleet_turn_id, event);
     Vec::new()
+}
+
+#[cfg(all(test, feature = "test-util"))]
+mod tests {
+    use af_core::test_util::trace::Capture;
+    use af_wire::turn::TurnKind;
+
+    use super::EVENT_HISTORY_UNAVAILABLE;
+    use crate::run::{
+        envelope::HeadKind, installed, pull::CheckedFleetWork, start_check, test_dead,
+    };
+
+    fn checked(head: HeadKind, request_json: &str) -> CheckedFleetWork {
+        let mut acquired = test_dead::acquired();
+        acquired.event_type = TurnKind::Continuation.as_str().to_owned();
+        acquired.request_json = request_json.to_owned();
+        acquired.opened.head = head;
+        CheckedFleetWork {
+            acquired,
+            installed: installed::Installed {
+                workspace_id: test_dead::id(2),
+                name: "Support triage".to_owned(),
+                model_ref: "anthropic/claude-opus-5".to_owned(),
+                http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
+                package_domains: false,
+                context_json: installed::FRESH_CONTEXT.to_owned(),
+            },
+            event_type: TurnKind::Continuation,
+            resolved: afd_credential::provider::Resolved::new(
+                afd_billing::Posture::Platform,
+                "anthropic".into(),
+                "claude-opus-5".into(),
+                200_000,
+                None,
+                af_crypto::secret::SecretString::new("sk-ant-not-a-real-key".to_owned()),
+            ),
+            billed: start_check::Billed {
+                tenant_id: test_dead::id(3),
+                posture: afd_billing::Posture::Platform,
+                provider: "anthropic".into(),
+                model: "claude-opus-5".into(),
+            },
+        }
+    }
+
+    // Value: protects=a durable task continuation or non-question continuation
+    // returns empty history without acquiring a database pool connection;
+    // fails_when=assignment_history enters access_asking_turn and acquires a
+    // connection before checking head kind or parsing QuestionAnswer;
+    // why_new=§1 left task continuations acquiring a second pool connection;
+    // seam=`RunService::assignment_history` over a dead database pool.
+    #[tokio::test]
+    async fn a_task_or_non_question_continuation_never_acquires_a_connection() {
+        let capture = Capture::install();
+        let plane = test_dead::plane();
+
+        let task_turns = plane
+            .assignment_history(
+                &checked(
+                    HeadKind::DurableTask,
+                    r#"{"durable_task_id":"01924f4e-0000-7000-8000-0000000000a1"}"#,
+                ),
+                false,
+            )
+            .await;
+        let plain_turns = plane
+            .assignment_history(
+                &checked(HeadKind::Plain, r#"{"message":"continue"}"#),
+                false,
+            )
+            .await;
+
+        assert!(task_turns.is_empty(), "{task_turns:?}");
+        assert!(plain_turns.is_empty(), "{plain_turns:?}");
+        let failures: Vec<_> = capture
+            .events()
+            .into_iter()
+            .filter(|line| line.field("event") == Some(EVENT_HISTORY_UNAVAILABLE))
+            .collect();
+        assert!(
+            failures.is_empty(),
+            "continuation with no question answer must not touch the pool: {failures:?}"
+        );
+    }
 }

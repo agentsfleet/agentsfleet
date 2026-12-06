@@ -107,11 +107,12 @@ impl PreparedReport {
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
             // A WAIT, and a stop that read its published head, armed a wait.
-            let armed = matches!(
-                (snapshot.context.state, self.input.disposition),
-                (DurableTaskState::Waiting, _)
-                    | (DurableTaskState::Blocked, DurableTaskDisposition::Blocked)
-            );
+            let armed = snapshot.dependency.as_ref().is_some_and(|wait| wait.active)
+                && matches!(
+                    (snapshot.context.state, self.input.disposition),
+                    (DurableTaskState::Waiting, _)
+                        | (DurableTaskState::Blocked, DurableTaskDisposition::Blocked)
+                );
             if armed
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)

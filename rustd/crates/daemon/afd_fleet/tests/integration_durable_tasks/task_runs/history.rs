@@ -3,12 +3,14 @@
 
 use std::time::Duration;
 
-use af_core::{clock, id::Uuid7, turn::status};
+use af_context::Checkpoint;
+use af_core::{clock, error_code, id::Uuid7, turn::status};
 use af_wire::context::ContextLoadRequest;
 use af_wire::run::Turn;
 use af_wire::tool_detail::{ItemKind, ItemStatus};
 use af_wire::turn::TurnKind;
 use afd_db::test_util::{TurnFacts, TurnSeed, mint_id};
+use afd_fleet::run::ContextSave;
 use afd_turns::Producer;
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -253,6 +255,88 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
         );
         assert!(task_turn.calls.is_empty(), "{:?}", task_turn.calls);
         assert_eq!(task_turn.answer, TASK_ANSWER);
+    })
+    .await;
+}
+
+// Value: protects=a task's run cannot overwrite the fleet chat's compacted
+// summary through ContextSave; fails_when=save_context ignores durable_task
+// and commits generation 2 over thread.compactions; why_new=§1 guarded
+// load_context for task runs without guarding save_context; seam=RunService
+// context save over live Postgres.
+#[tokio::test]
+async fn integration_a_task_run_cannot_save_over_the_fleet_chat_summary() {
+    exercise(async |case| {
+        let _task = started(case).await;
+        saved_summary(case).await;
+        finish_head(case, &case.held.turn_id).await;
+        let _default = crate::integration_run_gates::seed::seed_provider_resolution(
+            &case.held.fixtures,
+            &case.held.fleet,
+        )
+        .await;
+
+        let task_run = deliver_next(case).await;
+        let run_id = Uuid7::parse(
+            task_run
+                .get("run_id")
+                .and_then(Value::as_str)
+                .expect("the task run id"),
+        )
+        .expect("a valid task run id");
+        let fence = task_run
+            .get("fencing_token")
+            .and_then(Value::as_u64)
+            .expect("the task run fence");
+        let overwrite: Checkpoint = serde_json::from_value(json!({
+            "format_version": 1,
+            "identity": {
+                "scope": afd_turns::context::fleet_identity(&case.scope.fleet_id),
+                "model": "fixture-model",
+                "pinned": "fixture-pinned",
+            },
+            "generation": 2,
+            "covered_through": 2,
+            "source_digest": "b".repeat(64),
+            "summary": {
+                "goal": "overwritten by task run",
+                "constraints": [],
+                "decisions": [],
+                "completed": [],
+                "remaining": [],
+                "references": [],
+            },
+        }))
+        .expect("a valid checkpoint document");
+
+        let refused = case
+            .held
+            .fixtures
+            .plane()
+            .save_context(
+                &case.held.runner,
+                ContextSave {
+                    run_id,
+                    fence,
+                    resource_version: 1,
+                    checkpoint: overwrite,
+                },
+                clock::now(),
+            )
+            .await
+            .expect_err("a task run must not save over the chat summary");
+
+        assert_eq!(refused.code(), error_code::RUN_STALE_FENCING_TOKEN);
+        let (version, goal): (i64, String) = sqlx::query_as(
+            "SELECT resource_version, document->'summary'->>'goal' \
+             FROM thread.compactions WHERE thread_id = $1",
+        )
+        .bind(&case.scope.fleet_id)
+        .fetch_one(&mut *connection(case).await)
+        .await
+        .expect("the chat summary stays intact");
+        assert_eq!(version, 1);
+        assert_eq!(goal, "triage the nightly failures");
     })
     .await;
 }
