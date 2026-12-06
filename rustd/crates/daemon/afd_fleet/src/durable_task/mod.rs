@@ -30,6 +30,7 @@ mod row;
 pub(crate) mod run;
 pub(crate) mod sql;
 mod statements;
+pub(crate) mod stop_report;
 pub mod storage;
 #[cfg(feature = "test-util")]
 mod test_util;
@@ -64,20 +65,30 @@ pub use types::{
 pub use waits::DurableTaskCheck;
 
 pub use lifecycle::{DurableTaskFuture, DurableTaskLifecycle};
+pub(crate) use report::SettledTask;
 pub use report::{CheckpointGuard, DurableTaskReportOwner, DurableTaskSettlement, PreparedReport};
 pub(crate) async fn settle_report(
     connection: &mut sqlx::PgConnection,
     run: &Uuid7,
     runner: &Uuid7,
     settlement: Option<DurableTaskSettlement<'_>>,
-) -> Result<Option<&'static str>> {
+    waiting_question: bool,
+    answer_text: &str,
+) -> Result<SettledTask> {
     let judged = settlement
         .as_ref()
         .is_some_and(|settlement| settlement.stop().is_some());
     observe::measure(
         DurableTaskOperation::ReportCommit,
-        report::apply(connection, run, runner, settlement),
-        |notice| match (notice, judged) {
+        report::apply(
+            connection,
+            run,
+            runner,
+            settlement,
+            waiting_question,
+            answer_text,
+        ),
+        |settled| match (settled.notice, judged) {
             (Some(_), _) => DurableTaskOutcome::Unavailable,
             (None, true) => DurableTaskOutcome::Blocked,
             (None, false) => DurableTaskOutcome::Accepted,

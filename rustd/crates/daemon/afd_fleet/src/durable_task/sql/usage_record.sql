@@ -1,7 +1,8 @@
 WITH locked AS MATERIALIZED (
     SELECT l.id AS run_id, l.durable_task_id, l.durable_task_started_at,
            l.durable_task_runtime_accounted_at, l.last_metered_at, l.run_expires_at,
-           t.id AS task_id, t.used_model_nanos, t.max_model_nanos,
+           t.id AS task_id, t.fleet_id, t.workspace_id, t.title, t.reply_provider, t.reply_address,
+           t.used_model_nanos, t.max_model_nanos,
            t.used_running_nanos, t.max_running_nanos, t.terminal_at, t.expires_at
     FROM thread.runs l
     JOIN fleet.durable_tasks t
@@ -43,9 +44,24 @@ WITH locked AS MATERIALIZED (
         checkpoint_cleanup_at = CASE WHEN totals.stop THEN totals.checked_at ELSE t.checkpoint_cleanup_at END,
         updated_at = now()
     FROM totals WHERE t.id = totals.id
-    RETURNING t.status = $5 AND NOT totals.stop AS allowed
+    RETURNING t.status = $5 AND NOT totals.stop AS allowed,
+              totals.stop AS exhausted,
+              t.id AS durable_task_id,
+              t.fleet_id,
+              t.workspace_id,
+              t.generation,
+              t.title,
+              t.reply_provider,
+              t.reply_address
 )
-SELECT COALESCE(
-    (SELECT allowed FROM updated),
-    NOT EXISTS (SELECT 1 FROM locked)
-) AS allowed
+SELECT COALESCE(u.allowed, NOT EXISTS (SELECT 1 FROM locked)) AS allowed,
+       COALESCE(u.exhausted, false) AS exhausted,
+       u.durable_task_id,
+       u.fleet_id,
+       u.workspace_id,
+       u.generation,
+       u.title,
+       u.reply_provider,
+       u.reply_address
+FROM (SELECT 1) AS one
+LEFT JOIN updated u ON true

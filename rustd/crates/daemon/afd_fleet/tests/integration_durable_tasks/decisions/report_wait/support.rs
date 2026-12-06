@@ -180,7 +180,8 @@ pub(super) fn assert_counts(counts: (i64, i64, i64, i64, i64), state: DurableTas
     let expected = match state {
         DurableTaskState::Ready => Some((1, 2, 0, 2, 3)),
         DurableTaskState::Waiting => Some((0, 0, 1, 2, 2)),
-        DurableTaskState::Blocked => Some((0, 0, 0, 2, 2)),
+        // Blocked writes one `durable_task_report` turn queued for chat (M265_001 §5).
+        DurableTaskState::Blocked => Some((0, 0, 0, 2, 3)),
         _ => None,
     }
     .expect("scenario uses Ready, Waiting or Blocked");

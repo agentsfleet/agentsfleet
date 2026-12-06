@@ -239,6 +239,15 @@ impl Runs {
         &self.entropy
     }
 
+    /// A turn ledger bound to this store's pool, bus, and entropy.
+    pub(crate) fn turns(&self) -> afd_turns::Turns {
+        afd_turns::Turns::new(
+            self.database.clone(),
+            self.bus.clone(),
+            self.entropy.clone(),
+        )
+    }
+
     /// Recent-work reminders supplement the authoritative candidate read.
     #[must_use]
     pub const fn wake(&self) -> &Wake {

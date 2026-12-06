@@ -159,9 +159,8 @@ async fn continuation_without_recovery_checkpoint_settles_but_never_wakes() {
                 .is_some()
         );
         settle(case, &report, &durable_task_id).await;
-        // The source turn and the continuation the binding staged; the
-        // report queues none.
-        assert_eq!(case.counts().await, (1, 1, 2));
+        // The source turn, the continuation the binding staged, and one blocked stop report.
+        assert_eq!(case.counts().await, (1, 1, 3));
     })
     .await;
 }

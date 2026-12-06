@@ -30,6 +30,8 @@ pub enum Producer {
     QuestionAnswer,
     /// Native task continuation, keyed by its task/generation/wake identity.
     DurableTaskContinuation,
+    /// Native task stop report queued for the fleet's chat, keyed `<task id>:<generation>`.
+    DurableTaskReport,
     /// A chat mention of the bot, keyed by the provider's own event id, which
     /// the provider signs and repeats on every retry.
     SlackMention,
@@ -46,6 +48,7 @@ impl Producer {
             Self::ScheduleFire => "schedule_fire",
             Self::QuestionAnswer => "question_answer",
             Self::DurableTaskContinuation => "durable_task_continuation",
+            Self::DurableTaskReport => "durable_task_report",
             Self::SlackMention => "slack_mention",
         }
     }

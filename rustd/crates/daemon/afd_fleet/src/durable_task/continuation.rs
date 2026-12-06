@@ -1,6 +1,10 @@
 //! Native continuations are ordinary turns: their `message` is the task's
 //! accepted objective, the person's own words, as a chat turn's message is,
 //! beside the immutable task payload.
+//!
+//! A continuation carries no reply destination (`M265_001` §5): the chat run
+//! started by a task stop report owes the delivery so a Slack thread hears the
+//! fleet once.
 
 use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
@@ -9,13 +13,10 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply};
 use super::{DurableTaskRefusal, DurableTaskScope, DurableTasks, row, sql};
 use crate::error::{Result, query};
 
-/// [`sql::CONTROL_ORIGIN`]'s row: the source the woken continuation answers.
+/// [`sql::CONTROL_ORIGIN`]'s row: the objective and generation of a woken task.
 #[derive(sqlx::FromRow)]
 struct Origin {
-    source_turn_id: Uuid7,
     objective: String,
-    reply_provider: Option<String>,
-    reply_address: Option<String>,
     generation: i64,
 }
 
@@ -26,14 +27,6 @@ pub(super) struct Continuation {
     key: String,
     payload: String,
     generation: u64,
-    destination: Destination,
-}
-
-#[derive(Debug)]
-enum Destination {
-    Inherit(Uuid7),
-    Recorded(afd_connector::Provider, String),
-    None,
 }
 
 impl Continuation {
@@ -57,24 +50,18 @@ impl Continuation {
         let generation = row::counter(origin.generation, "generation")?
             .checked_add(1)
             .ok_or(DurableTaskRefusal::LimitExhausted)?;
-        Self::new(
+        Ok(Self::new(
             scope,
             durable_task_id,
             generation,
-            &origin.source_turn_id,
             &origin.objective,
-        )
-        .with_reply(
-            origin.reply_provider.as_deref(),
-            origin.reply_address.as_deref(),
-        )
+        ))
     }
 
     pub(super) fn new(
         scope: &DurableTaskScope,
         durable_task_id: &Uuid7,
         generation: u64,
-        source: &Uuid7,
         objective: &str,
     ) -> Self {
         Self {
@@ -89,7 +76,6 @@ impl Continuation {
             })
             .to_string(),
             generation,
-            destination: Destination::Inherit(source.clone()),
         }
     }
 
@@ -106,23 +92,6 @@ impl Continuation {
         self
     }
 
-    pub(super) fn with_reply(
-        mut self,
-        provider: Option<&str>,
-        address: Option<&str>,
-    ) -> Result<Self> {
-        self.destination = match (provider, address) {
-            (None, None) => Destination::None,
-            (Some(provider), Some(address)) => Destination::Recorded(
-                afd_connector::Provider::parse(provider)
-                    .ok_or(DurableTaskRefusal::InvalidTarget)?,
-                address.to_owned(),
-            ),
-            _ => return Err(DurableTaskRefusal::InvalidTarget.into()),
-        };
-        Ok(self)
-    }
-
     pub(super) fn turn(&self) -> IncomingTurn<'_> {
         IncomingTurn {
             producer: Producer::DurableTaskContinuation,
@@ -132,14 +101,7 @@ impl Continuation {
             actor: &self.actor,
             event_type: TurnKind::Continuation,
             request_json: &self.payload,
-            reply: match &self.destination {
-                Destination::Recorded(provider, address) => Reply::To {
-                    connector: provider.id(),
-                    address,
-                },
-                Destination::None => Reply::None,
-                Destination::Inherit(source) => Reply::Inherit { turn_id: source },
-            },
+            reply: Reply::None,
         }
     }
 

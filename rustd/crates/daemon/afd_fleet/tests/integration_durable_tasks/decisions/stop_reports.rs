@@ -1,0 +1,272 @@
+//! `M265_001` §5 Dimension 5.1: every task stop (`done`, `blocked`, `paused`,
+//! `cancelled`, `exhausted`, question) writes one `durable_task_report` turn.
+
+use std::{borrow::Cow, sync::Arc};
+
+use af_core::{id::Uuid7, test_util::trace::Capture};
+use af_wire::{
+    durable_task::{
+        DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
+    },
+    report::{Outcome, RenewRequest, ReportRequest},
+    usage::{RequestLines, RequestUsage},
+};
+use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _};
+use afd_turns::Producer;
+
+use super::super::{
+    fixture::{Case, exercise, id},
+    report_settlement::request,
+};
+use super::{
+    fixture::Decisions,
+    goal_evidence::{accepted, decided, goal, report},
+};
+
+const WRITTEN: &str = "dt_report_turn_written";
+
+pub(super) type ReportRow = (Uuid7, String, Option<String>, Option<String>);
+
+pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow> {
+    let prefix = format!("{}:%", task.as_str());
+    sqlx::query_as(
+        "SELECT id, producer_key, reply_provider, reply_address FROM thread.turns \
+         WHERE thread_id = $1 AND producer = $2 AND producer_key LIKE $3 \
+           AND durable_task_id IS NULL ORDER BY sequence",
+    )
+    .bind(&case.held.fleet)
+    .bind(Producer::DurableTaskReport.as_str())
+    .bind(&prefix)
+    .fetch_all(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+    .await
+    .expect("query report turns")
+}
+
+async fn start_one_task(case: &Case, tag: &str) -> Uuid7 {
+    case.tasks
+        .bind(case.run(), &case.plan(tag, 1))
+        .await
+        .expect("bind task")
+        .items
+        .first()
+        .expect("one item")
+        .durable_task_id
+        .clone()
+        .expect("task id")
+}
+
+pub(super) async fn run_report(
+    case: &Case,
+    tasks: &afd_fleet::durable_task::DurableTasks,
+    req: &ReportRequest<'_>,
+) {
+    let mut plane = case.held.fixtures.plane();
+    plane.durable_task_reports = Some(Arc::new(tasks.clone()));
+    let at = af_core::clock::after(case.held.now, crate::report_seed::SLICE);
+    plane
+        .report_with(
+            &case.held.runner,
+            req,
+            at,
+            None,
+            &mut af_observability::verb_span::VerbClock::untimed(),
+        )
+        .await
+        .expect("report commits");
+}
+
+#[expect(
+    clippy::future_not_send,
+    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
+)]
+async fn verify_done_and_replay(case: &Case) {
+    let fixture = Decisions::create(case).await;
+    let task = accepted(&fixture).await;
+    let task_id = id(&task.durable_task_id);
+    let call = decided(&fixture, goal(), &task, |_| {}).await;
+    let req = request(
+        case,
+        Some(report(&task, DurableTaskDisposition::Complete, call)),
+    );
+    let captured = Capture::install();
+    run_report(case, &fixture.tasks, &req).await;
+    let event = captured.only(WRITTEN);
+    drop(captured);
+    assert_eq!(event.field("durable_task_id"), Some(task_id.as_str()));
+    assert_eq!(event.field("generation"), Some("2"));
+    assert_eq!(event.field("state"), Some("done"));
+    run_report(case, &fixture.tasks, &req).await;
+    let rows = report_turns_for(case, &task_id).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows.first().expect("one report").1,
+        format!("{}:2", task_id.as_str())
+    );
+    fixture.model.finish().await.expect("model cleanup");
+}
+
+#[expect(
+    clippy::future_not_send,
+    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
+)]
+async fn verify_control_cancel(case: &Case) {
+    let task_id = start_one_task(case, "stop-cancel").await;
+    let snap = case.tasks.read(&case.scope, &task_id).await.expect("snap");
+    let captured = Capture::install();
+    let cancelled = case
+        .tasks
+        .control(
+            &case.scope,
+            &task_id,
+            &snap.etag(),
+            snap.context.generation,
+            DurableTaskControl::Cancel,
+        )
+        .await
+        .expect("cancel task");
+    let event = captured.only(WRITTEN);
+    drop(captured);
+    assert_eq!(cancelled.context.state, DurableTaskState::Cancelled);
+    assert_eq!(event.field("state"), Some("cancelled"));
+    assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
+}
+
+#[expect(
+    clippy::future_not_send,
+    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
+)]
+async fn verify_metering_exhausted(case: &Case) {
+    let task_id = start_one_task(case, "stop-exhausted").await;
+    case.attach(&task_id).await;
+    case.held
+        .fixtures
+        .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
+        .await;
+    sqlx::query("UPDATE fleet.durable_tasks SET max_model_nanos = 1 WHERE id = $1")
+        .bind(&task_id)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("set low model budget");
+    let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
+    let renew = RenewRequest {
+        requests: RequestLines(vec![RequestUsage {
+            seq: 1,
+            at,
+            input_tokens: 1_000,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
+            cache_write_5m_tokens: 0,
+            cache_write_1h_tokens: 0,
+            output_tokens: 500,
+        }]),
+    };
+    let captured = Capture::install();
+    let outcome = case
+        .held
+        .fixtures
+        .plane()
+        .renew(&case.held.runner, &case.held.run_key, renew, at)
+        .await;
+    let event = captured.only(WRITTEN);
+    drop(captured);
+    assert!(outcome.is_err(), "exhausted task loses renewal lease");
+    assert_eq!(event.field("state"), Some("exhausted"));
+    assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
+}
+
+#[expect(
+    clippy::future_not_send,
+    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
+)]
+async fn verify_question_and_continue(case: &Case, question: bool) {
+    let tag = if question {
+        "stop-question"
+    } else {
+        "stop-continue"
+    };
+    let task_id = start_one_task(case, tag).await;
+    case.attach(&task_id).await;
+    if question {
+        let mut waiting = request(case, None);
+        waiting.outcome = Outcome::Waiting;
+        waiting.response_text = Cow::Borrowed("Should I target branch v2 or main?");
+        let captured = Capture::install();
+        run_report(case, &case.tasks, &waiting).await;
+        let event = captured.only(WRITTEN);
+        drop(captured);
+        assert_eq!(event.field("state"), Some("question"));
+        assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
+        return;
+    }
+    let cp = af_crypto::entropy::Entropy::new()
+        .uuid7(case.held.now)
+        .expect("uuid");
+    let page = af_crypto::entropy::Entropy::new()
+        .uuid7(case.held.now)
+        .expect("uuid");
+    let mut db = case.held.fixtures.database.acquire().await.expect("db");
+    sqlx::query(
+        "INSERT INTO runner.checkpoints \
+            (id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+             format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
+             logical_bytes, entry_count, manifest_root, durable_task_generation, stop_generation, \
+             mode, repository, covered_input_sequence, effect_watermark, expires_at, ready_at, \
+             created_at, updated_at) \
+         VALUES ($1, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
+             0, 0, 'root', 1, 0, 'overlay', '', 0, 0, clock_timestamp() + interval '1 hour', \
+             clock_timestamp(), now(), now())",
+    )
+    .bind(&cp)
+    .bind(&case.scope.workspace_id)
+    .bind(&case.scope.fleet_id)
+    .bind(&task_id)
+    .bind(&case.held.run_key)
+    .bind(case.run().fencing_token.cast_signed())
+    .bind(&page)
+    .execute(&mut *db)
+    .await
+    .expect("seed ready checkpoint");
+    sqlx::query(
+        "UPDATE fleet.durable_tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1",
+    )
+    .bind(&task_id)
+    .bind(&cp)
+    .execute(&mut *db)
+    .await
+    .expect("attach checkpoint");
+    drop(db);
+    let req = request(
+        case,
+        Some(DurableTaskReport {
+            durable_task: DecisionDurableTaskVersion {
+                durable_task_id: task_id.to_string(),
+                generation: 1,
+            },
+            disposition: DurableTaskDisposition::Continue,
+            decision_call_id: None,
+            checkpoint_id: Some(cp.to_string()),
+            covered_input_sequence: 0,
+            effect_watermark: 0,
+        }),
+    );
+    run_report(case, &case.tasks, &req).await;
+    assert_eq!(
+        case.tasks
+            .read(&case.scope, &task_id)
+            .await
+            .expect("snap")
+            .context
+            .state,
+        DurableTaskState::Ready
+    );
+    assert_eq!(report_turns_for(case, &task_id).await.len(), 0);
+}
+
+#[tokio::test]
+async fn integration_one_report_turn_per_stop() {
+    exercise(verify_done_and_replay).await;
+    exercise(verify_control_cancel).await;
+    exercise(verify_metering_exhausted).await;
+    exercise(async |case| verify_question_and_continue(case, true).await).await;
+    exercise(async |case| verify_question_and_continue(case, false).await).await;
+}

@@ -156,7 +156,7 @@ impl Extension<'_> {
         mut transaction: Transaction<'_, Postgres>,
         settlement: Option<&Settlement>,
     ) -> Result<bool> {
-        let allowed = usage::log_measured(
+        let outcome = usage::log_measured(
             &mut transaction,
             self.store.entropy(),
             self.now,
@@ -165,6 +165,9 @@ impl Extension<'_> {
         )
         .await?;
         transaction.commit().await.map_err(query(CONTEXT))?;
-        Ok(allowed)
+        if let Some(stop) = outcome.exhausted {
+            stop.admit(&self.store.turns()).await;
+        }
+        Ok(outcome.allowed)
     }
 }

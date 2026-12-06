@@ -187,9 +187,9 @@ The row a run holds is `COALESCE(thread.runs.durable_task_id, thread.runs.fleet_
 
 A task that stops writes one report turn, producer `durable_task_report`, key `<task id>:<generation>`, with no task id, so it queues for the chat. Every stop writes one: `done`, `blocked`, `paused`, `cancelled`, `exhausted`, and a question to the person; `waiting` is not a stop, and its publish reply already shows in the conversation (§7). Each report costs one chat run and, for a Slack task, one Slack message; a stop the chat ordered reports too, by the owner's ruling, whether it came from settle's `transition`, from `control.rs` (the panel or the fleet's model) or from metering (`usage.rs:49`). A run that reaches its time limit writes none. A live chat run claims every queued report turn at its next model call. A continuation carries no reply destination; the chat run a report starts owes the delivery, so a Slack thread hears the fleet once.
 
-- **Dimension 5.1** — one report per stop → Test `integration_one_report_turn_per_stop` (integration): settle `done` → one report turn; the same report replayed → none; a `CONTINUE` at the time limit → none; a cancel from `control.rs` → one; metering `exhausted` → one.
-- **Dimension 5.2** — reports arriving together fold → Test `integration_reports_arriving_together_fold_into_one_chat_run` (integration): three report turns queued while a chat run is live → that run claims all three.
-- **Dimension 5.3** — one delivery per report → Test `integration_a_slack_task_owes_one_delivery_per_report` (integration): a task started from a Slack mention ends `done` → one delivery row, owed by the chat run; the continuation owes none.
+- **Dimension 5.1** — one report per stop → DONE — Test `integration_one_report_turn_per_stop` (integration): settle `done` → one report turn; the same report replayed → none; a `CONTINUE` at the time limit → none; a cancel from `control.rs` → one; metering `exhausted` → one.
+- **Dimension 5.2** — reports arriving together fold → DONE — Test `integration_reports_arriving_together_fold_into_one_chat_run` (integration): three report turns queued while a chat run is live → that run claims all three.
+- **Dimension 5.3** — one delivery per report → DONE — Test `integration_a_slack_task_owes_one_delivery_per_report` (integration): a task started from a Slack mention ends `done` → one delivery row, owed by the chat run; the continuation owes none.
 
 ### §6 — The fleet's model writes what a task reads, and controls it
 

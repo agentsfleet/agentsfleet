@@ -123,8 +123,8 @@ async fn pause(case: &Case, task: &Uuid7, initial: DurableTaskSnapshot) -> Durab
             .expect("idempotent pause"),
         paused
     );
-    // The source turn and the continuation each new task was staged with.
-    assert_eq!(case.counts().await, (3, 3, 4));
+    // The source turn, three continuations, and one pause stop report (`M265_001` §5).
+    assert_eq!(case.counts().await, (3, 3, 5));
 
     paused
 }
@@ -148,7 +148,7 @@ async fn resume(case: &Case, task: &Uuid7, paused: DurableTaskSnapshot) -> Durab
     assert_eq!(resumed, expected);
     assert_eq!(
         case.counts().await,
-        (3, 3, 5),
+        (3, 3, 6),
         "one generation-bound continuation"
     );
     assert_eq!(
@@ -175,7 +175,7 @@ async fn resume(case: &Case, task: &Uuid7, paused: DurableTaskSnapshot) -> Durab
         .await
         .expect_err("old version cannot repeat a transition");
     assert_eq!(stale.code(), error_code::DURABLE_TASK_PRECONDITION_FAILED);
-    assert_eq!(case.counts().await, (3, 3, 5));
+    assert_eq!(case.counts().await, (3, 3, 6));
 
     resumed
 }
@@ -245,5 +245,5 @@ async fn terminal_is_retained(case: &Case, task: &Uuid7, cancelled: &DurableTask
             .len(),
         2
     );
-    assert_eq!(case.counts().await, (3, 3, 5));
+    assert_eq!(case.counts().await, (3, 3, 7));
 }

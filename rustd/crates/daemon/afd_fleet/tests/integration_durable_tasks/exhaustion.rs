@@ -43,8 +43,8 @@ async fn exhausted(case: &Case) {
         .expect("unfinished work read");
     assert_eq!(page.items, Vec::new(), "cancelled work leaves the list");
     assert!(!page.more);
-    // Two sources and the continuation each new task was staged with.
-    assert_eq!(case.counts().await, (4, 4, 6));
+    // Two sources, four continuations, and one report turn per pause and cancel (4 * 2).
+    assert_eq!(case.counts().await, (4, 4, 14));
 }
 
 async fn refused_resume(case: &Case, task: &Uuid7, resource: &str) {
@@ -130,5 +130,6 @@ async fn cancel_exhausted(
         cancelled, expected,
         "stopping exhausted work retains all measured usage"
     );
-    assert_eq!(case.counts().await, counts);
+    // Cancelling writes one `durable_task_report` turn queued for chat (`M265_001` §5).
+    assert_eq!(case.counts().await, (counts.0, counts.1, counts.2 + 1));
 }

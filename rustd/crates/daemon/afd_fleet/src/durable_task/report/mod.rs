@@ -1,6 +1,7 @@
 //! Task state joins the existing report transaction before its thread is released.
 
 mod checkpoint;
+mod evidence;
 mod prepare;
 mod settle;
 
@@ -158,4 +159,4 @@ impl PreparedReport {
     }
 }
 
-pub(crate) use settle::apply;
+pub(crate) use settle::{SettledTask, apply};

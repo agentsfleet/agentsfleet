@@ -13,7 +13,8 @@
 -- the backlog is found.
 --
 -- $1 fleet · $2 the steer's turn · $3 active run status ·
--- $4 steer producer · $5 machine actor · $6 person actor pattern
+-- $4 steer producer · $5 machine actor · $6 person actor pattern ·
+-- $7 durable task report producer
 WITH message AS MATERIALIZED (
     SELECT a.thread_id AS fleet_id, a.sequence, a.request_json ? 'images' AS has_images
     FROM thread.turns a
@@ -54,8 +55,9 @@ SELECT r.run_turn_id,
                       AND a.sequence > r.head_sequence AND a.sequence < m.sequence
                 ) ahead
                 WHERE NOT (ahead.durable_task_id IS NULL
-                           AND ahead.producer = $4 AND ahead.actor <> $5
-                           AND ahead.actor LIKE $6 AND NOT ahead.has_images))
+                           AND ((ahead.producer = $4 AND ahead.actor <> $5
+                                 AND ahead.actor LIKE $6 AND NOT ahead.has_images)
+                                OR ahead.producer = $7)))
        END AS earlier_waiting
 FROM message m
 LEFT JOIN live_run r ON true

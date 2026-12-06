@@ -106,7 +106,11 @@ async fn a_durable_task_over_its_model_budget_is_not_assigned() {
             .await
             .expect("exhausted owner");
         assert_eq!(saved.context.state, DurableTaskState::Exhausted);
-        assert_eq!(case.counts().await, counts, "no continuation is assigned");
+        assert_eq!(
+            case.counts().await,
+            (counts.0, counts.1, counts.2 + 1),
+            "exhaustion writes one stop report turn and no continuation"
+        );
     })
     .await;
 }
@@ -172,8 +176,8 @@ async fn settle(case: &Case, task: DecisionDurableTaskVersion, reason: Option<&s
     }
     let saved = exhausted(case, &task.durable_task_id, reason).await;
     let retained = evidence(case, &id(&task.durable_task_id)).await;
-    // The source turn and the binding's continuation; exhaustion queues none.
-    assert_eq!(case.counts().await, (1, 1, 2));
+    // The source turn, the binding's continuation, and one exhaustion stop report (`M265_001` §5).
+    assert_eq!(case.counts().await, (1, 1, 3));
     plane
         .report_with(
             &case.held.runner,
@@ -192,7 +196,8 @@ async fn settle(case: &Case, task: DecisionDurableTaskVersion, reason: Option<&s
         saved
     );
     assert_eq!(evidence(case, &id(&task.durable_task_id)).await, retained);
-    assert_eq!(case.counts().await, (1, 1, 2));
+    // Replayed report writes no second stop report turn.
+    assert_eq!(case.counts().await, (1, 1, 3));
 }
 
 async fn evidence(case: &Case, task: &Uuid7) -> Value {

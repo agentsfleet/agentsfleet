@@ -50,6 +50,7 @@ impl Turns {
             .bind(Producer::Steer.as_str())
             .bind(person.machine_actor)
             .bind(person.actor_pattern)
+            .bind(Producer::DurableTaskReport.as_str())
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_RUN_FACTS))?;

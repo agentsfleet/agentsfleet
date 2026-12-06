@@ -19,7 +19,8 @@
 --
 -- $1 run · $2 runner · $3 fence · $4 active run status · $5 read after sequence ·
 -- $6 steer producer · $7 machine actor · $8 person actor pattern · $9 Slack mention producer ·
--- $10 Slack provider · $11 Slack person actor pattern · $12 Slack person actor separator
+-- $10 Slack provider · $11 Slack person actor pattern · $12 Slack person actor separator ·
+-- $13 durable task report producer
 -- Locks, one step each and in this order: the fleet, its thread, the run. The fleet first,
 -- as Stop and a gate answer take it: fleet delete holds it FOR UPDATE and then deletes the
 -- runs and the thread, so this waits there holding nothing. The thread before any fold, as
@@ -91,6 +92,7 @@ WITH fleet AS MATERIALIZED (
                    WHEN producer = $6 THEN actor <> $7 AND actor LIKE $8 AND NOT has_images
                    WHEN producer = $9 THEN COALESCE(
                        connector.slack_person_allowed(workspace_id, actor, $10, $11, $12), false)
+                   WHEN producer = $13 THEN true
                    ELSE false
                END AS foldable
         FROM ahead

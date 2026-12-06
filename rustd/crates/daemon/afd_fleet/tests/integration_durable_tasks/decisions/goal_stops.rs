@@ -152,7 +152,11 @@ async fn a_goal_blocked_report_settles_blocked() {
             .await;
             assert_eq!(reason.as_deref(), Some("goal_blocked"), "{pick}");
             assert_eq!(answer, RUNNER_REPLY, "the runner's reply is kept");
-            assert_eq!(turns, before, "a judged block queues no continuation");
+            assert_eq!(
+                turns,
+                before + 1,
+                "a judged block writes one stop report turn and queues no continuation"
+            );
             assert_eq!(
                 [DurableTaskOutcome::Blocked, DurableTaskOutcome::Accepted]
                     .map(|outcome| commits(&metrics, outcome)),

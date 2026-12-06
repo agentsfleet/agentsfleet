@@ -14,13 +14,10 @@ use sqlx::PgConnection;
 
 #[derive(sqlx::FromRow)]
 struct Origin {
-    source: Uuid7,
     objective: String,
     generation: i64,
     state: String,
     queued: bool,
-    reply_provider: Option<String>,
-    reply_address: Option<String>,
 }
 #[derive(sqlx::FromRow)]
 struct Locked {
@@ -64,13 +61,8 @@ pub(super) async fn wake(
             generation
                 .checked_add(1)
                 .ok_or(DurableTaskRefusal::LimitExhausted)?,
-            &origin.source,
             &origin.objective,
-        )
-        .with_reply(
-            origin.reply_provider.as_deref(),
-            origin.reply_address.as_deref(),
-        )?,
+        ),
     }))
 }
 

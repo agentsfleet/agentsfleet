@@ -40,6 +40,8 @@ mod report_completion;
 mod report_wait;
 mod reservation_refusals;
 mod steps;
+mod stop_reports;
+mod stop_reports_delivery;
 mod timeouts;
 mod unpriced;
 mod unusable;

@@ -70,4 +70,27 @@ impl Turns {
             stored: ledger.stored,
         })
     }
+
+    /// Stages an internal turn on `connection` without sampling the deployment
+    /// backlog ceiling or borrowing a second pool connection.
+    ///
+    /// # Errors
+    /// Preserves entropy, statement, and missing-fleet failures.
+    pub async fn stage_unbounded(
+        &self,
+        connection: &mut PgConnection,
+        turn: IncomingTurn<'_>,
+    ) -> Result<Admitted> {
+        let now = clock::now();
+        let row_id = self.entropy.uuid7(now)?;
+        self.stage(
+            connection,
+            PreparedTurn {
+                turn,
+                row_id,
+                estimate: 0,
+            },
+        )
+        .await
+    }
 }

@@ -136,8 +136,13 @@ impl Runs {
                 Step::Settle(settled) => {
                     return match lease {
                         steps::Lease::Tx(tx) => {
-                            self.settled(tx, &report, *settled, durable_task_settlement.take())
-                                .await
+                            Box::pin(self.settled(
+                                tx,
+                                &report,
+                                *settled,
+                                durable_task_settlement.take(),
+                            ))
+                            .await
                         }
                         steps::Lease::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
                     };
@@ -250,20 +255,25 @@ impl Runs {
         durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
     ) -> Result<Committed> {
         let mut notice = None;
+        let mut stop_report = None;
         if settled.has_durable_task {
-            crate::durable_task::usage::record(
+            let usage = crate::durable_task::usage::record(
                 &mut transaction,
                 report.run_key,
                 settled.model_nanos,
             )
             .await?;
-            notice = crate::durable_task::settle_report(
+            let settled_task = crate::durable_task::settle_report(
                 &mut transaction,
                 report.run_key,
                 report.runner_id,
                 durable_task_settlement,
+                report.outcome.verdict.waiting(),
+                report.outcome.response_text,
             )
             .await?;
+            notice = settled_task.notice;
+            stop_report = usage.exhausted.or(settled_task.stop_report);
             if let Some(notice) = notice {
                 let owed = (
                     self.entropy().uuid7(report.now)?,
@@ -305,7 +315,15 @@ impl Runs {
                 answer,
             )
             .await?;
+        let turns = stop_report.as_ref().map(|_| self.turns());
+        let stop_inserted = match (&stop_report, &turns) {
+            (Some(stop), Some(turns)) => stop.stage(turns, &mut transaction).await?,
+            _ => false,
+        };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
+        if let (Some(stop), Some(turns)) = (stop_report, turns) {
+            stop.confirm(&turns, stop_inserted).await;
+        }
         runner_runs::reported(report.runner_id, succeeded);
         Ok(Committed::Settled {
             accepted_park: settled.accepted_park,

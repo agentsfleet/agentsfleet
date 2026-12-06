@@ -78,12 +78,12 @@ pub(crate) async fn log_measured(
     now: Timestamp,
     settlement: Option<&Settlement>,
     record_task_usage: bool,
-) -> Result<bool> {
+) -> Result<crate::durable_task::usage::UsageOutcome> {
     if let Some(settled) = settlement {
         let fresh = afd_billing::ledger::log_lines(&mut *connection, entropy, now, settled).await?;
         if record_task_usage {
             return crate::durable_task::usage::record(connection, settled.work.id(), fresh).await;
         }
     }
-    Ok(true)
+    Ok(crate::durable_task::usage::UsageOutcome::allowed())
 }

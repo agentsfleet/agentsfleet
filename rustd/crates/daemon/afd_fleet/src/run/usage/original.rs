@@ -60,10 +60,14 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
-        super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
+        let outcome =
+            super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
         tx.commit()
             .await
             .map_err(query("commit original request accounting"))?;
+        if let Some(stop) = outcome.exhausted {
+            stop.admit(&self.turns()).await;
+        }
         Ok(settlement)
     }
 }

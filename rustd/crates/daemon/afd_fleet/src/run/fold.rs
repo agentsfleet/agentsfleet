@@ -129,6 +129,7 @@ impl Runs {
             .bind(afd_connector::Provider::Slack.id())
             .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
             .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+            .bind(afd_turns::Producer::DurableTaskReport.as_str())
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_ASSIGN))?;
