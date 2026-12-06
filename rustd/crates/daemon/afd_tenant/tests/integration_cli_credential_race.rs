@@ -90,16 +90,20 @@ impl Fixture {
             "WITH tenant AS ( \
                INSERT INTO identity.tenants (id, name, created_at) \
                VALUES ($1, $2, now()) \
+             ), person AS ( \
+               INSERT INTO identity.users \
+                 (id, home_tenant_id, oidc_subject, email, display_name, created_at) \
+               VALUES ($3, $1, $4, $5, NULL, now()) \
              ) \
-             INSERT INTO identity.users \
-               (id, tenant_id, oidc_subject, email, display_name, created_at) \
-             VALUES ($3, $1, $4, $5, NULL, now())",
+             INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($6, $1, $3, 'owner', now())",
         )
         .bind(&self.tenant)
         .bind(RACER_TENANT_NAME)
         .bind(&self.user)
         .bind(format!("user_identity_race_{}", self.user))
         .bind(RACER_EMAIL)
+        .bind(afd_db::test_util::mint_id())
         .execute(&mut *connection)
         .await
         .expect("the racer seeds atomically");

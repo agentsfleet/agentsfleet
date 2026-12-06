@@ -172,13 +172,18 @@ impl Fixtures {
     pub(crate) async fn user(&self, id: &Uuid7, tenant: &Uuid7, subject: &str) -> Uuid7 {
         let mut connection = self.connection().await;
         sqlx::query(
-            "INSERT INTO identity.users \
-             (id, tenant_id, oidc_subject, email, created_at) \
-             VALUES ($1, $2, $3, $1 || '@example.test', now())",
+            "WITH person AS ( \
+               INSERT INTO identity.users \
+                 (id, home_tenant_id, oidc_subject, email, created_at) \
+               VALUES ($1, $2, $3, $1 || '@example.test', now()) \
+             ) \
+             INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($4, $2, $1, 'owner', now())",
         )
         .bind(id)
         .bind(tenant)
         .bind(subject)
+        .bind(identifier(minted_seed()))
         .execute(&mut *connection)
         .await
         .expect("the user row must insert");

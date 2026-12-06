@@ -32,14 +32,14 @@ async fn membership_decides_access_and_the_role_it_is_held_with() {
         .authorize(&bob_session, &john.workspace)
         .await
         .expect("the access check answers");
-    assert_eq!(reached, Some(held(&john.tenant, Role::Member)));
+    assert_eq!(reached, Some(held(&john.tenant, &bob.user, Role::Member)));
     let own = workspaces
         .authorize(&bob_session, &bob.workspace)
         .await
         .expect("the access check answers");
     assert_eq!(
         own,
-        Some(held(&bob.tenant, Role::Owner)),
+        Some(held(&bob.tenant, &bob.user, Role::Owner)),
         "Bob still owns his own"
     );
 
@@ -64,7 +64,7 @@ async fn membership_decides_access_and_the_role_it_is_held_with() {
         .expect("the access check answers");
     assert_eq!(
         by_key,
-        Some(held(&john.tenant, Role::Member)),
+        Some(held(&john.tenant, &bob.user, Role::Member)),
         "an api-key reaches the account its person joined"
     );
 

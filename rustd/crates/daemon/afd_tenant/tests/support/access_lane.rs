@@ -52,10 +52,11 @@ pub(crate) fn session(tenant: &Uuid7, subject: &str) -> Principal {
     )
 }
 
-/// The verdict for `tenant`'s workspace held with `role`.
-pub(crate) fn held(tenant: &Uuid7, role: Role) -> Access {
+/// The verdict for `tenant`'s workspace held by `user` with `role`.
+pub(crate) fn held(tenant: &Uuid7, user: &Uuid7, role: Role) -> Access {
     Access {
         tenant: tenant.clone(),
+        user: Some(user.clone()),
         grant: Grant::Membership(role),
     }
 }

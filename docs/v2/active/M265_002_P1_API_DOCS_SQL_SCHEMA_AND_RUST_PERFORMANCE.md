@@ -114,7 +114,7 @@ Land lighter `I11` (`identity.users.home_tenant_id UNIQUE`, membership is the on
 Replace `model.tenant_models.secret_ref` with `secret_id UUID REFERENCES vault.secrets(id)` plus `ON DELETE SET NULL (workspace_id, secret_id)` on `fk_tenant_models_workspace` (`S15` corrected).
 Ship `F11` (`fleets.tenant_model_id UUID` deferred FK), `F12` (`call_run_id UUID`, `call_number BIGINT`), `KS5` (`scope_id UUID`, `action_group_id UUID`), `U1` comment (`S16`), `S17` constraints (including all 3 boolean `DEFAULT`s), `NEW-10` target enum decoding, and `NEW-5` (`Uuid7` compact representation if zero-regression across crates).
 
-- **Dimension 5.1**: membership is the single access grant. Test `integration_identity_grants_only_through_membership` (integration): `home_tenant_id` never grants access without a membership row; member fleet read runs 1 identity statement.
+- **Dimension 5.1**: membership is the single access grant → DONE — Test `integration_identity_grants_only_through_membership` (integration): `home_tenant_id` never grants access without a membership row; member fleet read and models read run 1 identity statement each.
 - **Dimension 5.2**: secret FK works for both secret delete and workspace delete. Test `integration_secret_fk_refuses_in_use_and_allows_workspace_delete` (integration): deleting an in-use secret fails with `23503` in 1 RT; deleting its workspace nulls `(workspace_id, secret_id)` and succeeds.
 - **Dimension 5.3**: UUIDv7 and constraint batch green. `git grep '::uuid'` finds zero product SQL casts; all `F11`, `F12`, `KS5`, `S17`, and `NEW-10` tests pass.
 

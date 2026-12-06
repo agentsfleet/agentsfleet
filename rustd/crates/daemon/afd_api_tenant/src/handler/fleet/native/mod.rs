@@ -10,11 +10,15 @@ mod render;
 pub(crate) mod triggers;
 
 use crate::auth::{Owned, PersonIdentity};
-use afd_fleet_lifecycle::Access;
+use afd_fleet_lifecycle::{Access, VerifiedMember};
 
 fn access<'a>(owned: &'a Owned, person: &'a PersonIdentity) -> Access<'a> {
     Access {
         workspace: &owned.workspace,
         subject: person.subject(),
+        verified: owned.user.as_ref().map(|user| VerifiedMember {
+            user,
+            tenant: &owned.tenant,
+        }),
     }
 }

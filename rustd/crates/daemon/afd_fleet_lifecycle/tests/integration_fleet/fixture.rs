@@ -80,6 +80,7 @@ impl Fixture {
         Access {
             workspace: &self.workspace,
             subject: self.owner.as_str(),
+            verified: None,
         }
     }
 

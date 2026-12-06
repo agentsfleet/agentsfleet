@@ -218,21 +218,35 @@ async fn a_decider_with_no_display_name_reads_as_their_address() {
     );
 }
 
-/// One user row carrying an address and no name at all.
+/// One user row carrying an address and no name at all, with membership in the lane's tenant.
 async fn seed_nameless_person(lane: &Lane, subject: &str, email: &str) {
+    let home = seed_other_tenant(lane).await;
     sqlx::query(
         "INSERT INTO identity.users
-           (id, tenant_id, oidc_subject, email, display_name, created_at)
+           (id, home_tenant_id, oidc_subject, email, display_name, created_at)
          VALUES ($1, $2, $3, $4, NULL, now())
          ON CONFLICT (oidc_subject) DO NOTHING",
     )
     .bind(afd_db::test_util::mint_id())
-    .bind(&lane.tenant)
+    .bind(&home)
     .bind(subject)
     .bind(email)
     .execute(&mut *connection(lane).await)
     .await
     .expect("seeding a nameless person");
+    sqlx::query(
+        "INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at)
+         SELECT $1, $2, u.id, 'owner', now()
+         FROM identity.users u
+         WHERE u.oidc_subject = $3
+         ON CONFLICT (tenant_id, user_id) DO NOTHING",
+    )
+    .bind(afd_db::test_util::mint_id())
+    .bind(&lane.tenant)
+    .bind(subject)
+    .execute(&mut *connection(lane).await)
+    .await
+    .expect("seeding a nameless person's membership");
 }
 
 /// Answers `action` as `subject`, asserting the decision landed.
@@ -248,26 +262,41 @@ async fn resolve_as(lane: &Lane, action: &Uuid7, subject: &str) {
     );
 }
 
-/// One user row under `tenant`, idempotent across a shared database.
+/// One user row holding membership in `tenant`, idempotent across a shared database.
 ///
 /// `ON CONFLICT (oidc_subject)` rather than on the primary key: the subject is
-/// what the join reads and what a re-run collides on. `DO NOTHING`, because a
-/// user row never changes: every caller seeds a subject with one shape.
+/// what the join reads and what a re-run collides on. Each user gets a minted
+/// home tenant so `uq_users_home_tenant_id` holds, and `identity.memberships`
+/// grants membership in `tenant`.
 async fn seed_person(lane: &Lane, tenant: &Uuid7, subject: &str, name: &str) {
+    let home = seed_other_tenant(lane).await;
     sqlx::query(
         "INSERT INTO identity.users
-           (id, tenant_id, oidc_subject, email, display_name, created_at)
+           (id, home_tenant_id, oidc_subject, email, display_name, created_at)
          VALUES ($1, $2, $3, $4, $5, now())
          ON CONFLICT (oidc_subject) DO NOTHING",
     )
     .bind(afd_db::test_util::mint_id())
-    .bind(tenant)
+    .bind(&home)
     .bind(subject)
     .bind(format!("{subject}@fixture.invalid"))
     .bind(name)
     .execute(&mut *connection(lane).await)
     .await
     .expect("seeding a person");
+    sqlx::query(
+        "INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at)
+         SELECT $1, $2, u.id, 'owner', now()
+         FROM identity.users u
+         WHERE u.oidc_subject = $3
+         ON CONFLICT (tenant_id, user_id) DO NOTHING",
+    )
+    .bind(afd_db::test_util::mint_id())
+    .bind(tenant)
+    .bind(subject)
+    .execute(&mut *connection(lane).await)
+    .await
+    .expect("seeding a person's membership");
 }
 
 /// A second tenant, so a cross-tenant user row can exist to be excluded.

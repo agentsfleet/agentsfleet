@@ -79,6 +79,7 @@ mod tests {
     fn access(grant: Grant) -> Access {
         Access {
             tenant: id(TARGET_TENANT),
+            user: None,
             grant,
         }
     }

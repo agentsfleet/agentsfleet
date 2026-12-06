@@ -29,7 +29,7 @@ use std::sync::Arc;
 use af_core::error_code::{self, ErrorCode};
 use af_core::id::Uuid7;
 use afd_auth::principal::Principal;
-use afd_tenant::workspace::access::Access;
+use afd_tenant::workspace::access::{Access, Grant};
 use afd_tenant::workspace::crossing;
 use axum::RequestExt as _;
 use axum::extract::{RawPathParams, Request, State};
@@ -58,19 +58,22 @@ const DETAIL_MALFORMED: &str = "workspace_id must be a valid UUIDv7";
 /// Names who CAN act, because that is the member's next step: ask the owner.
 const DETAIL_OWNER_ONLY: &str = "Only the account owner can do this";
 
-/// The workspace this request acts in, and the tenant that owns it.
+/// The workspace this request acts in, its owning tenant, and the membership
+/// facts resolved by the ownership layer (`M265_002` S14 / I12).
 ///
 /// Inserted by the layer and read back by handlers through
-/// [`crate::auth::WorkspaceContext`]. Carrying the TENANT is the point: it was
-/// resolved by the same statement that authorized the workspace, so a handler
-/// that needs it does not re-read the row, and the value it uses is the one the
-/// verdict was made on.
+/// [`crate::auth::WorkspaceContext`]. Carrying tenant, optional user id, and
+/// grant avoids re-running identity membership queries inside read handlers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owned {
     /// The workspace named in the path, parsed.
     pub workspace: Uuid7,
     /// The tenant the authorizing statement resolved.
     pub tenant: Uuid7,
+    /// The member's `identity.users.id`, or `None` on a platform-wide crossing.
+    pub user: Option<Uuid7>,
+    /// How the caller holds access to the workspace.
+    pub grant: Grant,
 }
 
 /// Everything the ownership layer holds, resolved once when a route is mounted.
@@ -194,7 +197,11 @@ async fn serve_owned<D: Send + Sync>(
     // only this layer sees: a crossing that ran and left no record is
     // the cross-tenant read this layer exists to stop.
     crossing::audit(principal, &access, &workspace, request.method().as_str());
-    let Access { tenant, grant } = access;
+    let Access {
+        tenant,
+        user,
+        grant,
+    } = access;
     // Checked here rather than in a handler for the reason the whole
     // layer is: a secret-writing route mounted tomorrow is withheld
     // from members without its author remembering to ask.
@@ -206,7 +213,12 @@ async fn serve_owned<D: Send + Sync>(
             "workspace_owner_only",
         );
     }
-    let verdict = Owned { workspace, tenant };
+    let verdict = Owned {
+        workspace,
+        tenant,
+        user,
+        grant,
+    };
     request.extensions_mut().insert(verdict.clone());
     let mut response = next.run(request).await;
     // Onto the response too, for the reporting layer outside this one:

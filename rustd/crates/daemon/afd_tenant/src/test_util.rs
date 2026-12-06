@@ -60,7 +60,7 @@ pub async fn sign_up(database: &Db, person: &Signup<'_>) {
            VALUES ($1, $2, $10) \
          ), person AS ( \
            INSERT INTO identity.users \
-             (id, tenant_id, oidc_subject, email, display_name, created_at) \
+             (id, home_tenant_id, oidc_subject, email, display_name, created_at) \
            VALUES ($3, $1, $4, $5, $6, $10) \
          ), membership AS ( \
            INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \

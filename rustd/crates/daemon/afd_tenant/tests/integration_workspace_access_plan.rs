@@ -54,7 +54,7 @@ async fn seed(database: &Db, prefix: &str) {
            SELECT (stem || '000000000001')::uuid, 'plan-' || $1, now() FROM n \
          ), people AS ( \
            INSERT INTO identity.users \
-             (id, tenant_id, oidc_subject, email, display_name, created_at) \
+             (id, home_tenant_id, oidc_subject, email, display_name, created_at) \
            SELECT (stem || '000000000002')::uuid, (stem || '000000000001')::uuid, \
                   'user_plan_' || $1 || '_' || g, 'plan@example.test', NULL, now() FROM n \
          ), memberships AS ( \

@@ -63,6 +63,7 @@ impl Person {
         let access = Access {
             workspace: &live.workspace,
             subject: &self.subject,
+            verified: None,
         };
         let read = self
             .creations

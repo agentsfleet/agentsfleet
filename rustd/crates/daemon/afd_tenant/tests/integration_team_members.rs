@@ -20,26 +20,32 @@ use crate::access_lane::Fixture;
 /// Now, for every call a case makes.
 const NOW: Timestamp = Timestamp::constant(1_767_225_600, 0);
 
-/// An account's own user holds it as owner even without a membership row, so
-/// inviting their address is refused as a member's; an accepted invite would
-/// write a member row and demote them in their own account.
+/// Membership is the single grant (`M265_002` S14): inviting an existing owner
+/// is refused while their membership row exists, and `home_tenant_id` alone
+/// never counts as membership once that row is gone.
 #[tokio::test]
-async fn should_refuse_inviting_an_owner_no_membership_row_backs() {
+async fn should_refuse_inviting_an_owner_through_membership_only() {
     let fixture = Fixture::create().await;
+    let refused = fixture
+        .invite(&fixture.john.email, NOW)
+        .await
+        .expect_err("John holds his account through his owner membership row");
+    assert_eq!(refused.code(), error_code::INVITE_CONFLICT);
+    assert_eq!(refused.invite_conflict(), Some(InviteConflict::Member));
+
     let mut connection = fixture.database.acquire().await.expect("an API connection");
     sqlx::query("DELETE FROM identity.memberships WHERE tenant_id = $1 AND user_id = $2")
         .bind(&fixture.john.tenant)
         .bind(&fixture.john.user)
         .execute(&mut *connection)
         .await
-        .expect("John's account predates memberships");
+        .expect("removing John's membership row");
     drop(connection);
-    let refused = fixture
+
+    let _invite_id = fixture
         .invite(&fixture.john.email, NOW)
         .await
-        .expect_err("John already holds his account");
-    assert_eq!(refused.code(), error_code::INVITE_CONFLICT);
-    assert_eq!(refused.invite_conflict(), Some(InviteConflict::Member));
+        .expect("home_tenant_id alone does not count as membership without a membership row");
     fixture.cleanup().await;
 }
 

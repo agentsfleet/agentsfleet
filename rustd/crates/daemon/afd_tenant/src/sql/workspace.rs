@@ -9,11 +9,11 @@
 //! what makes it affordable as a shared layer rather than as something each
 //! handler decides whether to pay for.
 //!
-//! # Every credential requires a person row
+//! # Every credential requires a membership row
 //!
 //! Access requires a local `identity.users` row matching the credential's
-//! subject: either a membership row in the workspace's tenant, or the user's
-//! own tenant. A token claim with no user row behind it is refused.
+//! subject and an `identity.memberships` row in the workspace's tenant. A
+//! token claim with no user row or no membership row behind it is refused.
 //!
 //! # What is deliberately not here
 //!
@@ -32,10 +32,9 @@
 /// otherwise — which is what keeps "denied" distinguishable from "the
 /// datastore would not answer" all the way up (RULE ECL).
 ///
-/// Two arms admit a person who has a local `identity.users` row: a membership
-/// row in the owning tenant, or the user's own tenant (`w.tenant_id =
-/// u.tenant_id`). The role column is NULL on that second arm when no
-/// membership row backs it.
+/// Admits a person who has a local `identity.users` row and a membership row
+/// in the owning tenant. `identity.users.home_tenant_id` never grants access
+/// on its own.
 ///
 /// One statement and no subquery: the workspace by primary key, the user by
 /// `uq_users_oidc_subject`, the membership by `uq_memberships_tenant_id_user_id`.
@@ -75,10 +74,8 @@ pub const INSERT_WORKSPACE: &str = include_str!("workspace/insert_workspace.sql"
 /// The accounts a signed-in person holds, with their role in each.
 ///
 /// `$1` the identity provider's subject · `$2` the owner role's spelling.
-/// Every membership row, plus the person's own account whether or not a
-/// membership row backs it: the same two arms [`AUTHORIZE_WORKSPACE`] admits
-/// by. The last column is the person's own account, repeated on every row.
-/// No row at all means no user row.
+/// Every membership row held by the person, plus their home tenant repeated on
+/// every row. No row at all means no user row or no memberships.
 pub const SELECT_SUBJECT_ACCOUNTS: &str = include_str!("workspace/select_subject_accounts.sql");
 
 /// The first page of the workspaces across a person's accounts.

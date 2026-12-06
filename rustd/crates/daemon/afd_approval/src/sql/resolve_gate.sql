@@ -42,7 +42,8 @@ WITH fleet AS MATERIALIZED (
       resolved_by_name = (
         SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM identity.users u
           JOIN fleet.fleets z ON z.id = fleet.approval_gates.fleet_id
-          WHERE u.oidc_subject = $3 AND u.tenant_id = z.tenant_id)
+          JOIN identity.memberships m ON m.tenant_id = z.tenant_id AND m.user_id = u.id
+          WHERE u.oidc_subject = $3)
   WHERE action_id = $4 AND resolved_at IS NULL
     AND (fleet_id = $5 OR $5 IS NULL)
     AND fleet_id IN (SELECT fleet_id FROM thread)

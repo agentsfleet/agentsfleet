@@ -94,7 +94,7 @@ struct AccountRow {
 impl AccountRow {
     /// The held account, held as the access check holds it.
     fn parse(self) -> Result<Account> {
-        let (tenant, role) = self.held.parse()?;
+        let (tenant, _user, role) = self.held.parse()?;
         Ok(Account {
             tenant,
             role,

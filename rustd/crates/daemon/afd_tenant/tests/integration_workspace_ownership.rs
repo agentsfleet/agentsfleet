@@ -59,7 +59,7 @@ async fn verify_machine_and_terminal_credentials(workspaces: &Workspaces, fixtur
                 .authorize(&principal, &fixture.own_workspace)
                 .await
                 .expect("owned workspace resolves"),
-            Some(held(&fixture.own_tenant, Role::Owner)),
+            Some(held(&fixture.own_tenant, &fixture.own_user, Role::Owner)),
             "a credential owns its own account and nothing it was not given"
         );
         assert_eq!(
@@ -109,8 +109,8 @@ async fn verify_session_authority(workspaces: &Workspaces, fixture: &Fixture) {
             .authorize(&session, &fixture.own_workspace)
             .await
             .expect("session workspace resolves"),
-        Some(held(&fixture.own_tenant, Role::Owner)),
-        "the user row outranks the stale tenant claim"
+        Some(held(&fixture.own_tenant, &fixture.own_user, Role::Owner)),
+        "the membership row outranks the stale tenant claim"
     );
     assert_eq!(
         workspaces
@@ -162,6 +162,7 @@ async fn verify_platform_override(workspaces: &Workspaces, fixture: &Fixture) {
             .expect("platform override resolves"),
         Some(Access {
             tenant: fixture.other_tenant.clone(),
+            user: None,
             grant: Grant::Platform,
         }),
         "a crossing carries no role in the account it reaches"
@@ -179,6 +180,7 @@ struct Fixture {
     lane: TestDatabase,
     database: afd_db::Db,
     own_tenant: Uuid7,
+    own_user: Uuid7,
     other_tenant: Uuid7,
     own_workspace: Uuid7,
     other_workspace: Uuid7,
@@ -190,6 +192,7 @@ impl Fixture {
         Self {
             database: lane.open(DbRole::Api, &[]).await,
             own_tenant: mint_id(),
+            own_user: mint_id(),
             other_tenant: mint_id(),
             own_workspace: mint_id(),
             other_workspace: mint_id(),
@@ -209,16 +212,20 @@ impl Fixture {
              ), other_workspace AS ( \
                INSERT INTO identity.workspaces (id, tenant_id, name, created_at) \
                VALUES ($4, $2, 'other', now()) \
+             ), person AS ( \
+               INSERT INTO identity.users \
+                 (id, home_tenant_id, oidc_subject, email, display_name, created_at) \
+               VALUES ($6, $1, $5, 'fixture@example.test', NULL, now()) \
              ) \
-             INSERT INTO identity.users \
-               (id, tenant_id, oidc_subject, email, display_name, created_at) \
-             VALUES ($6, $1, $5, 'fixture@example.test', NULL, now())",
+             INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($7, $1, $6, 'owner', now())",
         )
         .bind(&self.own_tenant)
         .bind(&self.other_tenant)
         .bind(&self.own_workspace)
         .bind(&self.other_workspace)
         .bind(SUBJECT)
+        .bind(&self.own_user)
         .bind(mint_id())
         .execute(&mut *connection)
         .await

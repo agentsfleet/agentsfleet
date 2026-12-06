@@ -19,6 +19,8 @@ mod integration_connector_status;
 
 #[path = "integration_current_user.rs"]
 mod integration_current_user;
+#[path = "integration_identity_grants.rs"]
+mod integration_identity_grants;
 
 #[path = "tenant_current_user.rs"]
 mod tenant_current_user;

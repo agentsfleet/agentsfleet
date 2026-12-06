@@ -52,15 +52,6 @@ impl Role {
     pub fn parse(stored: &str) -> Result<Self> {
         from_spelling(stored).ok_or_else(|| error::role_unknown(stored))
     }
-
-    /// The role an access row carries, where no membership row means the
-    /// caller's own account, which they own.
-    ///
-    /// # Errors
-    /// As [`Role::parse`], for a stored value this build does not know.
-    pub fn held(stored: Option<&str>) -> Result<Self> {
-        stored.map_or(Ok(Self::Owner), Self::parse)
-    }
 }
 
 /// How the caller holds access to a workspace.
@@ -72,11 +63,15 @@ pub enum Grant {
     Platform,
 }
 
-/// The ownership verdict: whose workspace this is, and how the caller holds it.
+/// The ownership verdict: whose workspace this is, who the caller is (when
+/// authorized through a membership), and how the caller holds access.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
     /// The tenant that owns the workspace.
     pub tenant: Uuid7,
+    /// The `identity.users.id` row resolved by membership authorization, or
+    /// `None` on a platform-wide crossing (`M265_002` S14 / I12).
+    pub user: Option<Uuid7>,
     /// How the caller reached it.
     pub grant: Grant,
 }

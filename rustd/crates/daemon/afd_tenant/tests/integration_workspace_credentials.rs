@@ -93,8 +93,8 @@ async fn every_person_credential_reaches_the_same_workspaces() {
     assert_eq!(
         opened,
         &vec![
-            Some(held(&fixture.bob.tenant, Role::Owner)),
-            Some(held(&fixture.john.tenant, Role::Member)),
+            Some(held(&fixture.bob.tenant, &fixture.bob.user, Role::Owner)),
+            Some(held(&fixture.john.tenant, &fixture.bob.user, Role::Member)),
             None,
         ],
         "own account as owner, John's as member, Carol's refused"
@@ -189,7 +189,7 @@ async fn a_platform_operator_who_is_a_member_is_held_as_a_member() {
             .expect("the access check answers");
         assert_eq!(
             member,
-            Some(held(&fixture.john.tenant, Role::Member)),
+            Some(held(&fixture.john.tenant, &fixture.bob.user, Role::Member)),
             "{credential:?}: membership is read before the platform override"
         );
         let crossing = workspaces
@@ -200,6 +200,7 @@ async fn a_platform_operator_who_is_a_member_is_held_as_a_member() {
             crossing,
             Some(Access {
                 tenant: fixture.carol.tenant.clone(),
+                user: None,
                 grant: Grant::Platform,
             }),
             "{credential:?}: where no membership exists the override still reaches"
@@ -218,7 +219,10 @@ async fn a_session_ceiling_wins_over_membership() {
         .authorize(&ceiling, &fixture.bob.workspace)
         .await
         .expect("the access check answers");
-    assert_eq!(inside, Some(held(&fixture.bob.tenant, Role::Owner)));
+    assert_eq!(
+        inside,
+        Some(held(&fixture.bob.tenant, &fixture.bob.user, Role::Owner))
+    );
     let joined = workspaces
         .authorize(&ceiling, &fixture.john.workspace)
         .await

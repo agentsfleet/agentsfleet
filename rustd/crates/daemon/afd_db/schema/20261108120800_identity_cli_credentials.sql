@@ -1,5 +1,5 @@
 -- One live CLI login per machine, stored as a hash only. It belongs to a person, so it is
--- deleted with the user. Its tenant is `identity.users.tenant_id` via `user_id`.
+-- deleted with the user. Its tenant is `identity.users.home_tenant_id` via `user_id`.
 -- A live login has `revoked_at IS NULL`.
 CREATE TABLE identity.cli_credentials (
     id                    UUID PRIMARY KEY,

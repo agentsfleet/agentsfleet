@@ -56,6 +56,13 @@ pub(crate) async fn purge<D: TenantPlane>(
     let access = afd_fleet_lifecycle::Access {
         workspace: &owned.workspace,
         subject: person.subject(),
+        verified: owned
+            .user
+            .as_ref()
+            .map(|user| afd_fleet_lifecycle::VerifiedMember {
+                user,
+                tenant: &owned.tenant,
+            }),
     };
     // One transaction holds the fleet's row from the tag check to the purge,
     // so a fleet change waits instead of refusing the delete after its

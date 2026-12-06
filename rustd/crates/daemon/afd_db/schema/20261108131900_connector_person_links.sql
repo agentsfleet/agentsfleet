@@ -24,13 +24,10 @@ RETURNS BOOLEAN LANGUAGE SQL STABLE SET search_path = pg_catalog AS $$
         JOIN connector.installs i ON i.id = l.install_id AND i.provider = $3 AND i.external_account_id = l.team_id
             AND i.workspace_id = l.workspace_id
         JOIN identity.workspaces w ON w.id = l.workspace_id
-        JOIN identity.users u ON u.id = l.user_id
+        JOIN identity.memberships m ON m.tenant_id = w.tenant_id AND m.user_id = l.user_id
         WHERE l.workspace_id = $1
           AND l.team_id = split_part($2, $5, 2)
           AND l.external_user_id = split_part($2, $5, 3)
-          AND (u.tenant_id = w.tenant_id OR EXISTS (
-              SELECT 1 FROM identity.memberships m WHERE m.tenant_id = w.tenant_id AND m.user_id = u.id
-          ))
     )
 $$;
 

@@ -90,7 +90,9 @@ pub(super) async fn frames<D: TenantPlane>(
     principal: Principal,
     opening: &BTreeSet<String>,
 ) -> BoxStream<'static, Frame> {
-    let Owned { workspace, tenant } = owned;
+    let Owned {
+        workspace, tenant, ..
+    } = owned;
     let mut fan_in = services.live().fan_in();
     fan_in.sync_to(opening).await;
     let members = services.live().link(Subject::Members(tenant)).await;

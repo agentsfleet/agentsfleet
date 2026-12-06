@@ -56,21 +56,37 @@ impl Fixture {
             .await
             .expect("the owner's API key seeds");
 
-        // The bystander: a second person of the same tenant, with a credential
-        // of their own. Without one, presenting the starter's token would
-        // present the STARTER, and the callback would refuse on scope rather
-        // than on the state binding this fixture exists to exercise.
+        // The bystander: a second person holding a membership in the same
+        // tenant, with a credential of their own. Without one, presenting the
+        // starter's token would present the STARTER, and the callback would
+        // refuse on scope rather than on the state binding this fixture exists
+        // to exercise.
         let bystander_digest =
             Digest::of(&Presented::new(&self.bystander_token).expect("the token is valid"));
+        TenantSeed::new(&self.bystander_tenant)
+            .name("Connector callback bystander")
+            .insert(&mut *connection)
+            .await
+            .expect("the bystander's home tenant seeds");
         UserSeed::new(
             &self.bystander_user,
-            &self.tenant,
+            &self.bystander_tenant,
             &self.bystander,
             "connector-bystander@example.test",
         )
         .insert(&mut *connection)
         .await
         .expect("the bystander person seeds");
+        sqlx::query(
+            "INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($1, $2, $3, 'member', now())",
+        )
+        .bind(mint_id())
+        .bind(&self.tenant)
+        .bind(&self.bystander_user)
+        .execute(&mut *connection)
+        .await
+        .expect("the bystander membership seeds");
         ApiKeySeed::new(
             &self.bystander_key,
             &self.tenant,
@@ -171,8 +187,9 @@ impl Fixture {
                 .await
                 .expect("the fixture's routing rows clean up");
         }
-        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
+        sqlx::query("DELETE FROM identity.tenants WHERE id IN ($1, $2)")
             .bind(&self.tenant)
+            .bind(&self.bystander_tenant)
             .execute(&mut *transaction)
             .await
             .expect("the scoped fixture cleans up");

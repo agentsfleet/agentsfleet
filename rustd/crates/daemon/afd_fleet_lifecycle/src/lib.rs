@@ -60,7 +60,7 @@ pub mod purge_statements {
 pub use self::access::{SecretAccess, SecretFleet};
 pub use self::creation::{Creations, HeldDelete};
 pub use self::error::{Error, Result};
-pub use self::person::Access;
+pub use self::person::{Access, VerifiedMember};
 pub use self::purge::delete_locked;
 pub use self::read::{After, FleetPage, FleetRow};
 

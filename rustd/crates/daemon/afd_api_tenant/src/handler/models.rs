@@ -8,7 +8,7 @@ use crate::{
 #[cfg(feature = "openapi")]
 use afd_api_wire::workspace_model::{CursorPage, WorkspaceModel};
 use afd_credential::catalogue::ModelsQuery;
-use afd_fleet_lifecycle::Access;
+use afd_fleet_lifecycle::{Access, VerifiedMember};
 use afd_http::handler::{Refusal, fleet_refusal};
 use axum::{
     Json,
@@ -50,6 +50,10 @@ pub(crate) async fn list<D: TenantPlane>(
     let access = Access {
         workspace: &owned.workspace,
         subject: person.subject(),
+        verified: owned.user.as_ref().map(|user| VerifiedMember {
+            user,
+            tenant: &owned.tenant,
+        }),
     };
     let page = services
         .creations()

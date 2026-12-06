@@ -79,7 +79,7 @@ async fn a_signup_opens_every_row_an_account_needs() {
         .await
         .expect("a connection");
     let user: (Uuid7, String) =
-        sqlx::query_as("SELECT tenant_id, email FROM identity.users WHERE oidc_subject = $1")
+        sqlx::query_as("SELECT home_tenant_id, email FROM identity.users WHERE oidc_subject = $1")
             .bind(&subject)
             .fetch_one(&mut *connection)
             .await
