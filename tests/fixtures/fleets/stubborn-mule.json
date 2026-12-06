@@ -2,9 +2,9 @@
   "name": "stubborn-mule",
   "journey": "task",
   "about": "Keeps going until the job is done. It starts a task with its own finish line and works until the check says done.",
-  "first_message": "Acknowledge this message in one line. Handle my next request as a background task using task_start and the api_only target. Use my whole request as its objective and leave execution to the task. Write one completion check in your own words about the current memory_recall result. The check passes exactly when that tool returns a line equal to \"count-to-three (note): three\". It fails when that line is absent from the tool result. Name memory_recall and quote the line in the yes condition. The check reads a single step. Leave the earlier write and its ordering out of both conditions. The task history records them.",
+  "first_message": "Reply in one line that you're ready to start a background task when I send the details.",
   "follow_ups": [
-    "In the background, use memory_store to write the word three once under the key count-to-three. Make the write your first tool call. Keep working until you use memory_recall to read that key after the write succeeds and verify that its value is exactly three."
+    "Start one task now with task_start, target api_only, and source_start 457. The paragraph after the blank line is the task's work. Only the task run calls memory tools. Write exactly one completion check in your own words. In the completed action group, the check passes when a tool result named memory_recall has output equal to \"count-to-three (note): three\". It fails when there is no such tool result in the group. The check concerns that output alone.\n\nExecute this task in your current run. Call memory_store with key count-to-three, content three, category note and visibility private as your first tool call. Make the write exactly once. After it succeeds, call memory_recall with query count-to-three and verify the stored value is three. If the goal check tells you to continue after the read, call memory_recall again with the same query."
   ],
   "remembers": [],
   "asks_for": [],
