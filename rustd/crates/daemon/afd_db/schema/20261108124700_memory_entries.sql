@@ -3,14 +3,20 @@
 -- memory_runtime has no grant on `fleet.fleets`.
 CREATE TABLE memory.entries (
     id                 UUID PRIMARY KEY,
-    fleet_id           UUID    NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
-    workspace_id       UUID    NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
+    fleet_id           UUID    NOT NULL,
+    workspace_id       UUID    NOT NULL,
     key                TEXT    NOT NULL,
     content            TEXT    NOT NULL,
     category           TEXT    NOT NULL,
     workspace_visible  BOOLEAN NOT NULL,
     created_at         TIMESTAMPTZ(3)  NOT NULL,
     updated_at         TIMESTAMPTZ(3)  NOT NULL,
+    -- Composite FK proves `workspace_id` matches the fleet's workspace and cascades workspace
+    -- deletes through `fleet.fleets` using `uq_entries_fleet_id_key` instead of scanning
+    -- `memory.entries` without a full `workspace_id` index (`M265_002` NEW-1).
+    CONSTRAINT fk_entries_fleet_workspace
+        FOREIGN KEY (fleet_id, workspace_id)
+        REFERENCES fleet.fleets (id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT uq_entries_fleet_id_key UNIQUE (fleet_id, key)
 );
 

@@ -78,8 +78,8 @@ impl Schedules {
         {
             return commit_earlier(transaction, earlier).await;
         }
-        if let Some(refused) =
-            admit::refusal(&mut transaction, workspace, &new, keyed.is_some()).await?
+        if guard.is_some()
+            && let Some(refused) = admit::refusal(&mut transaction, workspace, &new).await?
         {
             return Ok(Err(refused));
         }
@@ -92,7 +92,12 @@ impl Schedules {
             return Ok(Err(Refused::Unheld));
         }
 
-        let Some(created) = insert_row(&mut transaction, &new, &schedule_id, token).await? else {
+        let Some(created) =
+            insert_row(&mut transaction, workspace, &new, &schedule_id, token).await?
+        else {
+            if let Some(refused) = admit::refusal(&mut transaction, workspace, &new).await? {
+                return commit_earlier(transaction, Err(refused)).await;
+            }
             // The key was taken after the read above; only a keyed create can
             // still find its own row behind it.
             let earlier = match keyed {
@@ -200,10 +205,12 @@ async fn commit_earlier(
     Ok(earlier)
 }
 
-/// The new row, or `None` when an existing one holds its id or its
-/// scheduler key: the insert does nothing on a conflict.
+/// The new row, or `None` when the workspace does not hold the fleet or an
+/// existing row holds its id or scheduler key: the insert does nothing on a
+/// conflict.
 async fn insert_row(
     connection: &mut sqlx::PgConnection,
+    workspace: &Uuid7,
     new: &NewSchedule<'_>,
     schedule_id: &Uuid7,
     token: &Uuid7,
@@ -225,6 +232,7 @@ async fn insert_row(
         .bind(token)
         .bind(SYNC_RUN)
         .bind(new.once)
+        .bind(workspace)
         .fetch_optional(connection)
         .await
         .map_err(error::query(CONTEXT_WRITE))

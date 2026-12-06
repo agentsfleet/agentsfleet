@@ -37,7 +37,6 @@ pub(super) async fn wake(
             .bind(id)
             .bind(&scope.fleet_id)
             .bind(&scope.workspace_id),
-        None,
         "prepare human-input continuation",
     )
     .await?

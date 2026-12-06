@@ -67,7 +67,6 @@ pub(in crate::durable_task) async fn on_check(
             .bind(HEARING.as_slice())
             .bind(i64::try_from(check.repository_id).unwrap_or(i64::MAX))
             .bind(i64::try_from(check.installation_id).unwrap_or(i64::MAX)),
-        None,
         CONTEXT,
     )
     .await?;

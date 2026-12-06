@@ -23,38 +23,10 @@ CREATE TRIGGER trg_decision_revisions_refuse_update
 
 GRANT SELECT, INSERT ON model.decision_revisions TO api_runtime;
 
--- Stands in for a foreign key's lock without granting UPDATE on immutable revisions: the selected
--- revision stays KEY SHARE locked through commit.
-CREATE FUNCTION model.enforce_decision_revision_owner() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-    selected_revision UUID;
-BEGIN
-    SELECT decision_revision_id INTO selected_revision
-      FROM model.platform_models WHERE id = NEW.id;
-    IF NOT FOUND OR selected_revision IS NULL THEN
-        RETURN NULL;
-    END IF;
-    PERFORM 1 FROM model.decision_revisions
-      WHERE id = selected_revision AND platform_model_id = NEW.id
-      FOR KEY SHARE;
-    IF NOT FOUND THEN
-        RAISE foreign_key_violation
-            USING MESSAGE = TG_NAME, CONSTRAINT = TG_NAME;
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-REVOKE ALL ON FUNCTION model.enforce_decision_revision_owner() FROM PUBLIC;
-
-CREATE CONSTRAINT TRIGGER fk_platform_models_decision_revision_owner
-    AFTER INSERT OR UPDATE ON model.platform_models
-    DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW EXECUTE FUNCTION model.enforce_decision_revision_owner();
-
+-- Proves `decision_revision_id` belongs to the same `platform_models` row without a
+-- `SECURITY DEFINER` trigger, leveraging `uq_decision_revisions_id_model` (`M265_002` S13).
 ALTER TABLE model.platform_models
-    ADD CONSTRAINT fk_platform_models_decision_revision FOREIGN KEY (decision_revision_id)
-        REFERENCES model.decision_revisions (id)
+    ADD CONSTRAINT fk_platform_models_decision_revision
+        FOREIGN KEY (decision_revision_id, id)
+        REFERENCES model.decision_revisions (id, platform_model_id)
         DEFERRABLE INITIALLY DEFERRED;

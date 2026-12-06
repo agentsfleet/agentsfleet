@@ -10,7 +10,6 @@ use sqlx::{
 };
 use tokio::time::{Instant, timeout_at};
 
-use super::{DurableTaskRefusal, DurableTaskScope};
 use crate::error::{Result, query};
 
 /// Includes acquisition and rows.
@@ -21,7 +20,6 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) async fn rows<R>(
     database: &Db,
     statement: QueryAs<'_, Postgres, R, PgArguments>,
-    fleet: Option<&DurableTaskScope>,
     context: &'static str,
 ) -> Result<Vec<R>>
 where
@@ -32,17 +30,6 @@ where
     // No transaction: every statement here is a read, and a read sees its own
     // snapshot whether or not one is open, so opening one only adds two round trips.
     let result = timeout_at(deadline, async {
-        if let Some(scope) = fleet {
-            let owned: bool = sqlx::query_scalar(include_str!("sql/read_scope.sql"))
-                .bind(&scope.fleet_id)
-                .bind(&scope.workspace_id)
-                .fetch_one(&mut *connection)
-                .await
-                .map_err(query(context))?;
-            if !owned {
-                return Err(DurableTaskRefusal::NotFound.into());
-            }
-        }
         statement
             .fetch_all(&mut *connection)
             .await

@@ -39,7 +39,6 @@ use crate::grant_sql;
 use crate::{Result, error};
 
 /// Statement names, for the context a query failure carries.
-const CONTEXT_SCOPE: &str = "grant.fleet.scope";
 const CONTEXT_LIST: &str = "grant.list";
 const CONTEXT_REVOKE: &str = "grant.revoke";
 
@@ -174,46 +173,21 @@ impl IntegrationGrants {
         grant: &Uuid7,
     ) -> Result<Revocation> {
         let mut connection = self.database.acquire().await?;
-        if !holds(&mut connection, workspace, fleet).await? {
-            return Ok(Revocation::FleetAbsent);
-        }
-
-        let revoked = sqlx::query(grant_sql::REVOKE_GRANT)
+        let (fleet_exists, revoked): (bool, bool) = sqlx::query_as(grant_sql::REVOKE_GRANT)
             .bind(status::REVOKED)
             .bind(grant)
             .bind(fleet)
             .bind(workspace)
-            .fetch_optional(&mut *connection)
+            .fetch_one(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_REVOKE))?;
 
-        Ok(revoked.map_or(Revocation::GrantAbsent, |_row| Revocation::Revoked))
+        Ok(match (fleet_exists, revoked) {
+            (false, _) => Revocation::FleetAbsent,
+            (true, true) => Revocation::Revoked,
+            (true, false) => Revocation::GrantAbsent,
+        })
     }
-}
-
-/// Whether `workspace` holds `fleet` at all.
-///
-/// Both verbs open with it, on the connection they already hold, because both
-/// must tell "no such fleet here" from their own absent row — and the two
-/// carry different registry codes at the edge. A free function rather than a
-/// method: it needs the connection and the two identifiers, and nothing else
-/// the store owns.
-///
-/// The predicate decides the authorization in the place that can enforce it,
-/// rather than reading `fleet.fleets.workspace_id` back and comparing it here,
-/// so no row comes back to be compared wrongly.
-async fn holds(
-    connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
-    fleet: &Uuid7,
-) -> Result<bool> {
-    sqlx::query(grant_sql::SELECT_FLEET_IN_WORKSPACE)
-        .bind(fleet)
-        .bind(workspace)
-        .fetch_optional(connection)
-        .await
-        .map(|row| row.is_some())
-        .map_err(error::query(CONTEXT_SCOPE))
 }
 
 /// One grant row as [`grant_sql::SELECT_FLEET_GRANTS`] returns it, by column

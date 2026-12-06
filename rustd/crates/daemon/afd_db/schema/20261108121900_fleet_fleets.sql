@@ -23,6 +23,8 @@ CREATE TABLE fleet.fleets (
     CONSTRAINT fk_fleets_workspace_tenant
         FOREIGN KEY (workspace_id, tenant_id)
         REFERENCES identity.workspaces (id, tenant_id) ON DELETE CASCADE,
+    -- Proves workspace scope on fleet children (`fleet.triggers`, `memory.entries`) (`M265_002` S12/NEW-1).
+    CONSTRAINT uq_fleets_id_workspace_id UNIQUE (id, workspace_id),
     -- For runner runs, which must prove the fleet's workspace and tenant.
     CONSTRAINT uq_fleets_id_workspace_id_tenant_id UNIQUE (id, workspace_id, tenant_id)
 );

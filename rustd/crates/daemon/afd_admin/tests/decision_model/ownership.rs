@@ -50,12 +50,12 @@ async fn deferred_owner_checks_allow_clearing_or_deleting_an_intermediate_select
 async fn immediate_checks_refuse_missing_revisions_without_widening_api_privileges() {
     let scenario = Scenario::create(None).await;
     let mut connection = scenario.database.acquire().await.expect("API connection");
-    let privileges: (bool, bool) = sqlx::query_as("SELECT has_table_privilege(current_user,'model.decision_revisions','UPDATE'),has_function_privilege(current_user,'model.enforce_decision_revision_owner()','EXECUTE')")
+    let privileges: (bool, bool) = sqlx::query_as("SELECT has_table_privilege(current_user,'model.decision_revisions','UPDATE'),to_regprocedure('model.enforce_decision_revision_owner()') IS NULL")
         .fetch_one(&mut *connection).await.expect("effective API privileges");
     assert_eq!(
         privileges,
-        (false, false),
-        "immutable rows and privileged trigger stay closed"
+        (false, true),
+        "immutable rows stay closed and the definer trigger function is gone"
     );
     let before = read(&scenario.models, &scenario.model.id).await;
     assert!(
@@ -66,7 +66,7 @@ async fn immediate_checks_refuse_missing_revisions_without_widening_api_privileg
             .expect("valid API writer passes ownership check")
     );
     let mut transaction = connection.begin().await.expect("immediate check");
-    sqlx::query("SET CONSTRAINTS model.fk_platform_models_decision_revision_owner IMMEDIATE")
+    sqlx::query("SET CONSTRAINTS model.fk_platform_models_decision_revision IMMEDIATE")
         .execute(&mut *transaction)
         .await
         .expect("immediate mode");
@@ -79,7 +79,7 @@ async fn immediate_checks_refuse_missing_revisions_without_widening_api_privileg
             .expect_err("missing revision is rejected at the statement");
     assert!(afd_db::constraint::violates_foreign_key(
         &rejected,
-        "fk_platform_models_decision_revision_owner"
+        "fk_platform_models_decision_revision"
     ));
     transaction
         .rollback()

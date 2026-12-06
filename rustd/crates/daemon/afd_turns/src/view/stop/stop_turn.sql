@@ -62,8 +62,7 @@ WITH target_row AS MATERIALIZED (
 ), closed AS (
   UPDATE fleet.approval_gates g
   SET status = $6, resolved_at = clock_timestamp(), resolved_by = $7, detail = $8,
-      -- A closed card lets go of its grant, or the grant could never raise another.
-      active_grant_id = NULL, updated_at = now()
+      updated_at = now()
   FROM cancelled c
   WHERE g.fleet_id = $2 AND g.turn_id = c.id AND g.resolved_at IS NULL
   RETURNING g.id

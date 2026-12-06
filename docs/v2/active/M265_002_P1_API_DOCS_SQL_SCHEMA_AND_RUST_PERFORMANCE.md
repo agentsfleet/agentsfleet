@@ -104,9 +104,9 @@ Refactor `billing.usage_lines` to key on `run_id`, drop `billing.runs_daily`, me
 Stop writing per-run rows to `runner.history`, add `settled_at` and `billed_at` on `thread.runs`, and replace both `run_expires_at` indexes with HOT-safe partial indexes (`S7` + `NEW-9`).
 Add `approval_gates.grant_id UUID` FK (`S11`), composite `(fleet_id, workspace_id)` FKs on `fleet.triggers` and `memory.entries` (`S12` + `NEW-1`), and composite deferred FK on `model.platform_models` (`S13`).
 
-- **Dimension 4.1**: billing trigger runs 4 internal statements for N lines. Test `integration_usage_lines_single_trigger_and_fleet_name_preserved` (`EXPLAIN` + `pg_stat_get_xact_tuples_updated`): 20 lines update counters once and NULL `fleet_name` never erases an existing name.
-- **Dimension 4.2**: run renewals are real HOT updates. Test `integration_run_renewals_are_hot_updates_and_runner_history_skips_runs` (`pg_stat_user_tables.n_tup_hot_upd` + `EXPLAIN`): renewals increment `n_tup_hot_upd` and `delete_runner_if_in_state` handles expired unbilled runs.
-- **Dimension 4.3**: gate grant FK, scope FKs, and decision FK verified. Integration tests + `EXPLAIN` prove index scans on `approval_gates.grant_id`, `memory.entries` workspace cascade, `fleet.triggers`, and `platform_models` without the definer trigger.
+- **Dimension 4.1**: billing trigger runs 4 internal statements for N lines → DONE — Test `integration_usage_lines_single_trigger_and_fleet_name_preserved` (`EXPLAIN` + `pg_stat_get_xact_tuples_updated`): 20 lines update counters once and NULL `fleet_name` never erases an existing name.
+- **Dimension 4.2**: run renewals are real HOT updates → DONE — Test `integration_run_renewals_are_hot_updates_and_runner_history_skips_runs` (`pg_stat_user_tables.n_tup_hot_upd` + `EXPLAIN`): renewals increment `n_tup_hot_upd` and `delete_runner_if_in_state` handles expired unbilled runs.
+- **Dimension 4.3**: gate grant FK, scope FKs, and decision FK verified → DONE — Integration tests (`grant_id_queries_use_open_and_cascade_indexes`, `test_scope_fks_enforce_workspace_match_and_cascade_through_indexes`, `ownership.rs`) + `EXPLAIN` prove index scans on `approval_gates.grant_id`, `memory.entries` workspace cascade, `fleet.triggers`, and `platform_models` without the definer trigger.
 
 ### §5: Identity single grant, vault secret FK, UUIDv7 batch, and Rust ID performance
 

@@ -102,7 +102,6 @@ pub(super) async fn peek(database: &afd_db::Db, lookup: Lookup<'_>) -> Result<Op
     Ok(crate::durable_task::fetch::rows(
         database,
         statement(sql::PEEK_CALL, lookup),
-        None,
         "read retained physical decision",
     )
     .await?
@@ -142,7 +141,6 @@ pub(super) async fn saved_payload(database: &afd_db::Db, call: &Uuid7) -> Result
     Ok(crate::durable_task::fetch::rows(
         database,
         sqlx::query_as(sql::PAYLOAD).bind(call),
-        None,
         "read saved private decision data",
     )
     .await?
