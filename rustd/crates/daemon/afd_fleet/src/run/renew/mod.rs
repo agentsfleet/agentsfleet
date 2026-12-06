@@ -62,6 +62,10 @@ pub struct Renewing {
     pub model: String,
     /// Whether the run is still `active`.
     pub status: String,
+    /// Whether this run owns a durable task.
+    pub is_durable_task: bool,
+    /// Catalogue version read alongside the run, when available for price caching.
+    pub catalogue_version: Option<i64>,
 }
 
 /// What the extend-and-meter statement decided.
@@ -146,6 +150,8 @@ struct RunForRenew {
     provider: String,
     model: String,
     status: String,
+    is_durable_task: bool,
+    catalogue_version: Option<i64>,
 }
 
 impl From<RunForRenew> for Renewing {
@@ -159,6 +165,8 @@ impl From<RunForRenew> for Renewing {
             provider: row.provider,
             model: row.model,
             status: row.status,
+            is_durable_task: row.is_durable_task,
+            catalogue_version: row.catalogue_version,
         }
     }
 }
@@ -185,22 +193,48 @@ impl RunService {
         let Some(run) = self.runs.load_for_renew(run_id, runner_id).await? else {
             return Err(run_not_found());
         };
+        if let Some(version) = run.catalogue_version {
+            self.runs.latest().observe(version);
+        }
         let run_key = run_id;
+        let posture = Pricing::posture_of(&run.posture)?;
+        let cached = self
+            .runs
+            .prices()
+            .try_get_or_load(
+                self.runs.pool(),
+                posture,
+                &run.provider,
+                &run.model,
+                run.catalogue_version,
+            )
+            .await;
         let admission = if run.cancelled {
             Err(run_cancelled())
         } else if run.status == sql::RUN_STATUS_ACTIVE {
-            self.gate_renewal(&run, run_key, run_id.as_str(), now).await
+            let estimate = match &cached {
+                Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
+                    .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
+                Err(fault) => Err(std::sync::Arc::clone(fault)),
+            };
+            self.funds_cover_at(&run, run_key, run_id.as_str(), estimate)
+                .await
         } else {
             Err(run_lost())
         };
-        let pricing = Pricing::load(
-            self.runs.pool(),
-            Pricing::posture_of(&run.posture)?,
-            &run.provider,
-            &run.model,
-            run_id.as_str(),
-        )
-        .await;
+        let pricing = match cached {
+            Ok(pricing) => pricing,
+            Err(_fault) => std::sync::Arc::new(
+                Pricing::load(
+                    self.runs.pool(),
+                    posture,
+                    &run.provider,
+                    &run.model,
+                    run_id.as_str(),
+                )
+                .await,
+            ),
+        };
         if let Err(refusal) = admission {
             let _known = self
                 .runs
@@ -213,7 +247,11 @@ impl RunService {
             runner_id,
             requests: &request.requests.0,
         };
-        match self.runs.extend(metering, run_key, &pricing, now).await? {
+        match self
+            .runs
+            .extend_for(metering, run_key, &pricing, now, run.is_durable_task)
+            .await?
+        {
             Renewed::Extended {
                 expires_at,
                 settlement,

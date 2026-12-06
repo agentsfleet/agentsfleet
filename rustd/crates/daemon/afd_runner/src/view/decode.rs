@@ -29,31 +29,31 @@ const TABLE_EVENTS: &str = "runner.history";
 /// The columns every runner read selects, by name.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct ItemRow {
-    durable_tasks_enabled: bool,
-    decision_model_id: Option<Uuid7>,
-    tenant_id: Option<Uuid7>,
-    id: Uuid7,
-    host_id: String,
-    sandbox_tier: String,
-    status: String,
-    cordon_reason: Option<String>,
-    cordoned_at: Option<jiff_sqlx::Timestamp>,
-    labels: String,
+    pub(super) durable_tasks_enabled: bool,
+    pub(super) decision_model_id: Option<Uuid7>,
+    pub(super) tenant_id: Option<Uuid7>,
+    pub(super) id: Uuid7,
+    pub(super) host_id: String,
+    pub(super) sandbox_tier: String,
+    pub(super) status: String,
+    pub(super) cordon_reason: Option<String>,
+    pub(super) cordoned_at: Option<jiff_sqlx::Timestamp>,
+    pub(super) labels: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    last_seen_at: Timestamp,
+    pub(super) last_seen_at: Timestamp,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    created_at: Timestamp,
+    pub(super) created_at: Timestamp,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    checked_at: Timestamp,
-    live_run: bool,
-    network_policy: String,
-    registry_allowlist: String,
-    worker_count: i32,
-    capability_report: Option<String>,
-    degraded_reason: Option<String>,
-    host_cpu_count: Option<i32>,
-    host_memory_bytes: Option<i64>,
-    host_free_disk_bytes: Option<i64>,
+    pub(super) checked_at: Timestamp,
+    pub(super) live_run: bool,
+    pub(super) network_policy: String,
+    pub(super) registry_allowlist: String,
+    pub(super) worker_count: i32,
+    pub(super) capability_report: Option<String>,
+    pub(super) degraded_reason: Option<String>,
+    pub(super) host_cpu_count: Option<i32>,
+    pub(super) host_memory_bytes: Option<i64>,
+    pub(super) host_free_disk_bytes: Option<i64>,
 }
 
 /// The detail read: the item's columns, its counts and its last self-test.
@@ -73,12 +73,12 @@ pub(super) struct DetailRow {
 /// One history row, by name.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct TurnRow {
-    id: Uuid7,
-    runner_id: Uuid7,
-    event_type: String,
+    pub(super) id: Uuid7,
+    pub(super) runner_id: Uuid7,
+    pub(super) event_type: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    created_at: Timestamp,
-    metadata: String,
+    pub(super) created_at: Timestamp,
+    pub(super) metadata: String,
 }
 
 impl ItemRow {

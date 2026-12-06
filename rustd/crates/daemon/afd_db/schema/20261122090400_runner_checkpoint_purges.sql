@@ -6,12 +6,11 @@ CREATE TABLE runner.checkpoint_purges (
     workspace_id UUID NOT NULL,
     bucket_reference TEXT NOT NULL,
     next_attempt_at TIMESTAMPTZ(3) NOT NULL,
-    completed_at TIMESTAMPTZ(3),
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL
 );
 
-CREATE INDEX idx_checkpoint_purges_due ON runner.checkpoint_purges (next_attempt_at, checkpoint_object_id)
-    WHERE completed_at IS NULL;
+CREATE INDEX idx_checkpoint_purges_due
+    ON runner.checkpoint_purges (next_attempt_at, checkpoint_object_id);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoint_purges TO api_runtime;

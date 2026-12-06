@@ -24,6 +24,7 @@ struct Extension<'a> {
     key: &'a Uuid7,
     pricing: &'a Pricing,
     now: Timestamp,
+    is_durable_task: bool,
 }
 
 impl Runs {
@@ -38,6 +39,17 @@ impl Runs {
         pricing: &Pricing,
         now: Timestamp,
     ) -> Result<Renewed> {
+        self.extend_for(run, key, pricing, now, true).await
+    }
+
+    pub(crate) async fn extend_for(
+        &self,
+        run: Metering<'_>,
+        key: &Uuid7,
+        pricing: &Pricing,
+        now: Timestamp,
+        is_durable_task: bool,
+    ) -> Result<Renewed> {
         let mut connection = self.pool().acquire().await?;
         let transaction = connection.begin().await.map_err(query(CONTEXT))?;
         Extension {
@@ -46,6 +58,7 @@ impl Runs {
             key,
             pricing,
             now,
+            is_durable_task,
         }
         .run(transaction)
         .await
@@ -143,9 +156,14 @@ impl Extension<'_> {
         mut transaction: Transaction<'_, Postgres>,
         settlement: Option<&Settlement>,
     ) -> Result<bool> {
-        let allowed =
-            usage::log_measured(&mut transaction, self.store.entropy(), self.now, settlement)
-                .await?;
+        let allowed = usage::log_measured(
+            &mut transaction,
+            self.store.entropy(),
+            self.now,
+            settlement,
+            self.is_durable_task,
+        )
+        .await?;
         transaction.commit().await.map_err(query(CONTEXT))?;
         Ok(allowed)
     }

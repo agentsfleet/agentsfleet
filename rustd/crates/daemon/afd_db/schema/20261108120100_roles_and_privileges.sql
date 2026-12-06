@@ -33,8 +33,10 @@ GRANT ALL ON SCHEMA public, identity, fleet, runner, connector, model,
 TO db_migrator;
 
 -- Runtime roles reach data, never DDL; table grants live with each CREATE TABLE.
+-- `memory` USAGE lets api_runtime invoke `memory.window(...)` while `memory.entries`
+-- keeps zero direct grants for api_runtime.
 GRANT USAGE ON SCHEMA identity, fleet, runner, thread, connector, model, billing,
-    vault, audit
+    vault, memory, audit
 TO api_runtime;
 
 GRANT USAGE ON SCHEMA memory TO memory_runtime;

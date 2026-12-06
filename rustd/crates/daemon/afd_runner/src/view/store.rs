@@ -1,9 +1,8 @@
 use af_core::id::Uuid7;
-use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
-use sqlx::Acquire as _;
 
 use super::decode::{DetailRow, ItemRow, TurnRow};
+use super::page_row::PageItemRow;
 use super::{
     KeysetCursor, RunnerDetail, RunnerHistoryFilter, RunnerHistoryPage, RunnerItem, RunnerPage,
     history,
@@ -13,16 +12,14 @@ use crate::scope::RunnerScope;
 use crate::sql;
 use crate::store::Runners;
 
-const CONTEXT_SNAPSHOT: &str = "page read snapshot";
-const CONTEXT_RUNNER_COUNT: &str = "runner list count";
 const CONTEXT_RUNNER_LIST: &str = "runner list page";
 const CONTEXT_RUNNER_DETAIL: &str = "runner detail";
-const CONTEXT_RUNNER_EXISTS: &str = "runner event owner read";
-const CONTEXT_EVENT_COUNT: &str = "runner event count";
 const CONTEXT_EVENT_LIST: &str = "runner event page";
 
 impl Runners {
-    /// Lists one runner's append-only history newest first.
+    /// Lists one runner's append-only history newest first in one autocommit
+    /// statement (owner existence, filtered total, and page share one MVCC
+    /// snapshot).
     ///
     /// # Errors
     /// Reports a missing runner, datastore failures, or malformed history rows.
@@ -34,33 +31,19 @@ impl Runners {
         limit: u32,
     ) -> Result<RunnerHistoryPage> {
         let mut connection = self.pool().acquire().await?;
-        let mut snapshot = connection.begin().await.map_err(query(CONTEXT_SNAPSHOT))?;
-        sqlx::query(sql::runner_view::READ_SNAPSHOT)
-            .execute(&mut *snapshot)
-            .await
-            .map_err(query(CONTEXT_SNAPSHOT))?;
-        let exists = sqlx::query(sql::runner_view::RUNNER_EXISTS)
-            .bind(runner)
-            .fetch_optional(&mut *snapshot)
-            .await
-            .map_err(query(CONTEXT_RUNNER_EXISTS))?;
-        if exists.is_none() {
-            return Err(runner_not_found());
-        }
         let event_types = filter.event_type_names();
-        let total = sqlx::query_scalar(sql::runner_view::COUNT_EVENTS)
-            .bind(runner)
-            .bind(event_types.clone())
-            .bind(filter.since().map(Timestamp::to_sqlx))
-            .bind(filter.until().map(Timestamp::to_sqlx))
-            .fetch_one(&mut *snapshot)
-            .await
-            .map_err(query(CONTEXT_EVENT_COUNT))?;
-        let mut rows = history::statement(runner, filter, event_types, cursor, limit)
-            .fetch_all(&mut *snapshot)
+        let page_rows = history::statement(runner, filter, event_types, cursor, limit)
+            .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_EVENT_LIST))?;
-        snapshot.commit().await.map_err(query(CONTEXT_SNAPSHOT))?;
+        let Some(first) = page_rows.first() else {
+            return Err(runner_not_found());
+        };
+        let total = first.total;
+        let mut rows: Vec<TurnRow> = page_rows
+            .into_iter()
+            .filter_map(|row| row.into_turn().transpose())
+            .collect::<Result<Vec<_>>>()?;
         let more = trim_to_page(&mut rows, limit);
         let items = rows
             .into_iter()
@@ -76,8 +59,8 @@ impl Runners {
 
 impl RunnerScope<'_> {
     /// Lists runners newest first, deriving liveness at the database's clock.
-    /// The total and the page read one snapshot, so a runner registered
-    /// between them is in both or in neither.
+    /// The total and the page read one statement's MVCC snapshot, so a runner
+    /// registered concurrently is in both or in neither.
     ///
     /// # Errors
     /// Reports datastore failures or malformed stored rows.
@@ -87,26 +70,15 @@ impl RunnerScope<'_> {
         limit: u32,
     ) -> Result<RunnerPage> {
         let mut connection = self.runners.pool().acquire().await?;
-        let mut snapshot = connection.begin().await.map_err(query(CONTEXT_SNAPSHOT))?;
-        sqlx::query(sql::runner_view::READ_SNAPSHOT)
-            .execute(&mut *snapshot)
-            .await
-            .map_err(query(CONTEXT_SNAPSHOT))?;
-        let total = sqlx::query_scalar(sql::runner_view::COUNT_RUNNERS)
-            .bind(self.owner.tenant())
-            .bind(self.owner.platform())
-            .fetch_one(&mut *snapshot)
-            .await
-            .map_err(query(CONTEXT_RUNNER_COUNT))?;
         let statement = cursor.map_or_else(
             || {
-                sqlx::query_as::<_, ItemRow>(sql::runner_view::LIST_RUNNERS_FIRST)
+                sqlx::query_as::<_, PageItemRow>(sql::runner_view::LIST_RUNNERS_FIRST)
                     .bind(sql::RUN_STATUS_ACTIVE)
                     .bind(past_page(limit))
                     .bind(self.owner.tenant())
             },
             |boundary| {
-                sqlx::query_as::<_, ItemRow>(sql::runner_view::LIST_RUNNERS_AFTER)
+                sqlx::query_as::<_, PageItemRow>(sql::runner_view::LIST_RUNNERS_AFTER)
                     .bind(sql::RUN_STATUS_ACTIVE)
                     .bind(boundary.created_at().to_sqlx())
                     .bind(boundary.id())
@@ -114,12 +86,16 @@ impl RunnerScope<'_> {
                     .bind(self.owner.tenant())
             },
         );
-        let mut rows = statement
+        let page_rows = statement
             .bind(self.owner.platform())
-            .fetch_all(&mut *snapshot)
+            .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_RUNNER_LIST))?;
-        snapshot.commit().await.map_err(query(CONTEXT_SNAPSHOT))?;
+        let total = page_rows.first().map_or(0, |row| row.total);
+        let mut rows: Vec<ItemRow> = page_rows
+            .into_iter()
+            .filter_map(|row| row.into_item().transpose())
+            .collect::<Result<Vec<_>>>()?;
         let more = trim_to_page(&mut rows, limit);
         let items = rows
             .into_iter()

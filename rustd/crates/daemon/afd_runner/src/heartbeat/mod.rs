@@ -195,7 +195,7 @@ impl Runners {
         // beat its reconciliation.
         let reported = persist_selftest(connection, runner, beat.selftest.as_ref()).await;
         let valid = authority.is_some() && cordon::healthy(beat, incoming, verdict);
-        if self
+        let liveness = self
             .bump_liveness(
                 connection,
                 runner,
@@ -207,19 +207,24 @@ impl Runners {
                     host,
                 },
             )
-            .await
-            == Some(false)
-        {
+            .await;
+        if liveness.is_some_and(|result| !result.accepted) {
             return Ok(Decision::Refused(Refusal::Superseded));
         }
-        let release_parked = parked::reconcile(
-            connection,
-            runner,
-            parked,
-            beat.closing,
-            self.heartbeat_interval(),
-        )
-        .await;
+        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
+            && parked.is_none_or(|list| parked::fleets(list).is_empty());
+        let release_parked = if skip_parks {
+            Vec::new()
+        } else {
+            parked::reconcile(
+                connection,
+                runner,
+                parked,
+                beat.closing,
+                self.heartbeat_interval(),
+            )
+            .await
+        };
         // The gauge's only input. Liveness is a Postgres row a collection
         // callback cannot read — it is a network round trip, and the SDK
         // collects on a thread that must not make one — so the beat that

@@ -1,8 +1,9 @@
 //! The Postgres store's reads: the load input, recall, and the operator
 //! page.
 
+use af_wire::memory::Visibility;
 use afd_db::statement::Bound;
-use sqlx::PgConnection;
+use sqlx::{FromRow as _, PgConnection};
 
 use super::{Failure, PgStore, page, record};
 use crate::error::Result;
@@ -13,6 +14,27 @@ use crate::sql;
 /// Statement names, for the context a query failure carries.
 const CONTEXT_LIST: &str = "memory list";
 const CONTEXT_RECALL: &str = "memory recall";
+
+/// One entry returned by `memory.window(...)` together with its writer's name.
+#[derive(Debug, sqlx::FromRow)]
+struct WindowRow {
+    fleet_id: af_core::id::Uuid7,
+    writer_fleet_name: Option<String>,
+    key: String,
+    content: String,
+    category: String,
+    workspace_visible: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    created_at: jiff::Timestamp,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    updated_at: jiff::Timestamp,
+}
+
+/// One loaded window entry with the writer fleet's display name for shared rows.
+pub(crate) struct WindowEntry {
+    pub(crate) record: Record,
+    pub(crate) writer_fleet_name: String,
+}
 
 /// Runs `statement` and reads every row it returns.
 async fn fetch(
@@ -37,19 +59,47 @@ impl PgStore {
     /// # Errors
     /// The database cannot answer.
     pub async fn window(&self, owner: Owner<'_>, reads: bool) -> Result<Vec<Record>> {
+        let rows = self.window_named(owner, reads).await?;
+        Ok(rows.into_iter().map(|entry| entry.record).collect())
+    }
+
+    /// As [`Self::window`], also carrying each shared entry's writer fleet
+    /// name from `memory.window(...)` in one autocommit statement.
+    pub(crate) async fn window_named(
+        &self,
+        owner: Owner<'_>,
+        reads: bool,
+    ) -> Result<Vec<WindowEntry>> {
         let failure = Failure::Runner(CONTEXT_LIST);
-        self.as_memory_role(failure, async |connection| {
-            let own = sqlx::query(sql::SELECT_ALL_FOR_FLEET).bind(owner.fleet);
-            let mut rows = fetch(connection, own, failure).await?;
-            if reads {
-                let shared = sqlx::query(sql::SELECT_SHARED_IN_WORKSPACE)
-                    .bind(owner.workspace)
-                    .bind(owner.fleet);
-                rows.extend(fetch(connection, shared, failure).await?);
-            }
-            Ok(rows)
-        })
-        .await
+        let mut connection = self.database.acquire().await?;
+        let rows = sqlx::query(sql::SELECT_WINDOW)
+            .bind(owner.fleet)
+            .bind(owner.workspace)
+            .bind(reads)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(|source| failure.raise(source))?;
+        rows.iter()
+            .map(|row| {
+                let decoded = WindowRow::from_row(row).map_err(|source| failure.raise(source))?;
+                Ok(WindowEntry {
+                    writer_fleet_name: decoded.writer_fleet_name.unwrap_or_default(),
+                    record: Record {
+                        fleet: decoded.fleet_id,
+                        key: decoded.key,
+                        content: decoded.content,
+                        category: decoded.category,
+                        visibility: if decoded.workspace_visible {
+                            Visibility::Workspace
+                        } else {
+                            Visibility::Fleet
+                        },
+                        created_at: decoded.created_at,
+                        updated_at: decoded.updated_at,
+                    },
+                })
+            })
+            .collect()
     }
 
     /// Entries whose key or content holds `query`, ignoring case: the fleet's

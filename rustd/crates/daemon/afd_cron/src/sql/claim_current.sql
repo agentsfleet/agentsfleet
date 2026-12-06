@@ -6,6 +6,10 @@ UPDATE fleet.schedules
        last_error = NULL,
        updated_at = now()
  WHERE id = $1 AND fleet_id = $2
+   AND ($6::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM fleet.fleets f
+          WHERE f.id = fleet.schedules.fleet_id AND f.workspace_id = $6::uuid
+       ))
    AND (sync_token IS NULL OR sync_run_expires_at IS NULL
         OR sync_run_expires_at <= clock_timestamp())
 RETURNING

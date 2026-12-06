@@ -18,7 +18,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_cron::{FLEET_SCHEDULES_MAX, Source};
+use afd_cron::Source;
 use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -143,50 +143,23 @@ async fn test_stale_fence_schedule_refused() {
     assigned.finish(supervisor).await;
 }
 
-/// A fleet holding its sixteen refuses the seventeenth, names
-/// the state, and the scheduler is never asked.
+/// A fleet holding sixteen of its own schedules admits the seventeenth
+/// without an invented cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_schedule_cap_refuses_with_code() {
+async fn test_fleet_creates_past_retired_schedule_cap() {
     let mut supervisor = Supervisor::new();
     let qstash = FakeQStash::start().await;
     let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    for slot in 0..FLEET_SCHEDULES_MAX {
+    for slot in 0..16 {
         assigned
             .seed(Source::Fleet, &format!("seeded-{slot}"))
             .await;
     }
 
-    let (status, refused) = assigned.create(false).await;
-    assert_eq!(status, 409, "{refused}");
-    assert_eq!(refused["error_code"], "UZ-SCHED-009");
-    assert_eq!(refused["current_state"], "at_capacity");
-    assert_eq!(qstash.upserts(), 0);
-    let held = i64::try_from(FLEET_SCHEDULES_MAX).expect("a small cap");
-    assert_eq!(assigned.held(Some(Source::Fleet)).await, held);
-    assigned.finish(supervisor).await;
-}
-
-/// The fleet's cap counts only what the fleet made: sixteen of a person's
-/// schedules beside fifteen of its own still leave it one.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_fleet_cap_counts_only_its_own_schedules() {
-    let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    for slot in 0..FLEET_SCHEDULES_MAX {
-        assigned.seed(Source::Api, &format!("person-{slot}")).await;
-    }
-    for slot in 1..FLEET_SCHEDULES_MAX {
-        assigned.seed(Source::Fleet, &format!("own-{slot}")).await;
-    }
-
     let (status, created) = assigned.create(false).await;
-    assert_eq!(
-        status, 201,
-        "a person's schedules spend none of it: {created}"
-    );
-    let held = i64::try_from(FLEET_SCHEDULES_MAX).expect("a small cap");
-    assert_eq!(assigned.held(Some(Source::Fleet)).await, held);
+    assert_eq!(status, 201, "{created}");
+    assert_eq!(qstash.upserts(), 1);
+    assert_eq!(assigned.held(Some(Source::Fleet)).await, 17);
     assigned.finish(supervisor).await;
 }
 

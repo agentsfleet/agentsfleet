@@ -78,7 +78,9 @@ impl Schedules {
         {
             return commit_earlier(transaction, earlier).await;
         }
-        if let Some(refused) = admit::refusal(&mut transaction, workspace, &new).await? {
+        if let Some(refused) =
+            admit::refusal(&mut transaction, workspace, &new, keyed.is_some()).await?
+        {
             return Ok(Err(refused));
         }
         if let Some(guard) = guard
@@ -153,6 +155,7 @@ impl Schedules {
         let Some(row) = sqlx::query_as::<_, Schedule>(sql::SELECT_ONE)
             .bind(schedule_id)
             .bind(new.fleet)
+            .bind(None::<&Uuid7>)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(error::query(CONTEXT_WRITE))?
@@ -176,6 +179,7 @@ impl Schedules {
             .bind(SyncStatus::Syncing.as_str())
             .bind(token)
             .bind(SYNC_RUN)
+            .bind(None::<&Uuid7>)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(error::query(CONTEXT_WRITE))?;

@@ -4,7 +4,6 @@
 use af_core::id::Uuid7;
 use afd_auth::credential::Presented;
 use afd_auth::directory::Digest;
-use afd_cron::MAX_SCHEDULES_PER_FLEET;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
@@ -94,23 +93,10 @@ impl Fixture {
         .expect("the fleet seeds");
     }
 
-    /// Fills this fleet to [`MAX_SCHEDULES_PER_FLEET`], bypassing the API.
-    ///
-    /// Written straight to the table for the reason the calling test states:
-    /// the frozen clock makes a second create over HTTP a key collision, so the
-    /// ceiling is not reachable through the surface being graded. Each row
-    /// carries its own `provider_schedule_id`, which is the uniqueness the table
-    /// actually enforces, and `resource_version` starts at one because zero is banned by a
-    /// check constraint that exists to keep "never synced" distinguishable.
-    ///
-    /// `sync_status` is `failed` rather than any word meaning "not yet tried":
-    /// the column holds one of three states this build parses, and a row
-    /// carrying anything else is unreadable — the list answers an error rather
-    /// than a page, which is how the first draft of this helper failed. Failed
-    /// is also the honest state here, since nothing resolves the scheduler.
-    pub(super) async fn fill_to_the_ceiling(&self) {
+    /// Seeds `count` schedules directly into the table for this fleet.
+    pub(super) async fn fill_schedules(&self, count: usize) {
         let mut connection = self.database.acquire().await.expect("an API connection");
-        for slot in 0..MAX_SCHEDULES_PER_FLEET {
+        for slot in 0..count {
             sqlx::query(
                 "INSERT INTO fleet.schedules \
                    (id, fleet_id, source, provider_schedule_id, cron_expression, timezone, \

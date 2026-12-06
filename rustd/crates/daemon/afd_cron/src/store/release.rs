@@ -41,6 +41,7 @@ impl Schedules {
     ) -> Result<Vec<Schedule>> {
         sqlx::query_as::<_, Schedule>(sql::LIST_FOR_FLEET)
             .bind(fleet)
+            .bind(None::<&Uuid7>)
             .fetch_all(connection)
             .await
             .map_err(error::query(CONTEXT_READ))

@@ -47,7 +47,7 @@ async fn custody(fixture: &Fixture) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM runner.checkpoint_objects WHERE workspace_id = $1),
                 (SELECT count(*) FROM runner.checkpoint_purges
-                  WHERE workspace_id = $1 AND completed_at IS NULL)",
+                  WHERE workspace_id = $1)",
     )
     .bind(&fixture.workspace)
     .fetch_one(&mut *connection)

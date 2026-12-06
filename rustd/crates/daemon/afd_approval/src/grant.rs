@@ -137,17 +137,20 @@ impl IntegrationGrants {
     /// Reports a datastore that would not answer.
     pub async fn page(&self, workspace: &Uuid7, fleet: &Uuid7) -> Result<Option<Vec<GrantRow>>> {
         let mut connection = self.database.acquire().await?;
-        if !holds(&mut connection, workspace, fleet).await? {
-            return Ok(None);
-        }
-
         let rows = sqlx::query_as::<_, StoredGrant>(grant_sql::SELECT_FLEET_GRANTS)
             .bind(fleet)
+            .bind(workspace)
             .fetch_all(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_LIST))?;
-
-        Ok(Some(rows.into_iter().map(GrantRow::from).collect()))
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            rows.into_iter()
+                .filter_map(StoredGrant::into_grant)
+                .collect(),
+        ))
     }
 
     /// Takes one grant back.
@@ -215,35 +218,37 @@ async fn holds(
 
 /// One grant row as [`grant_sql::SELECT_FLEET_GRANTS`] returns it, by column
 /// name, so the projection and the decoder cannot drift by position.
+///
+/// The `LEFT JOIN` against `fleet.fleets` yields one row with NULL grant
+/// columns when the fleet exists in the workspace but holds no grants.
 #[derive(Debug, sqlx::FromRow)]
 struct StoredGrant {
-    id: Uuid7,
-    service: String,
-    grant_type: String,
-    status: String,
+    id: Option<Uuid7>,
+    service: Option<String>,
+    grant_type: Option<String>,
+    status: Option<String>,
     scope: Option<String>,
     requested_scope: Option<String>,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    created_at: Timestamp,
+    created_at: Option<jiff_sqlx::Timestamp>,
     approved_at: Option<jiff_sqlx::Timestamp>,
     revoked_at: Option<jiff_sqlx::Timestamp>,
-    reason: String,
+    reason: Option<String>,
 }
 
-impl From<StoredGrant> for GrantRow {
-    fn from(stored: StoredGrant) -> Self {
-        Self {
-            id: stored.id.into(),
-            service: stored.service,
-            grant_type: stored.grant_type,
-            status: stored.status,
-            scope: stored.scope,
-            requested_scope: stored.requested_scope,
-            created_at: stored.created_at,
-            approved_at: stored.approved_at.map(jiff_sqlx::Timestamp::to_jiff),
-            revoked_at: stored.revoked_at.map(jiff_sqlx::Timestamp::to_jiff),
-            reason: stored.reason,
-        }
+impl StoredGrant {
+    fn into_grant(self) -> Option<GrantRow> {
+        Some(GrantRow {
+            id: self.id?.into(),
+            service: self.service?,
+            grant_type: self.grant_type?,
+            status: self.status?,
+            scope: self.scope,
+            requested_scope: self.requested_scope,
+            created_at: self.created_at?.to_jiff(),
+            approved_at: self.approved_at.map(jiff_sqlx::Timestamp::to_jiff),
+            revoked_at: self.revoked_at.map(jiff_sqlx::Timestamp::to_jiff),
+            reason: self.reason?,
+        })
     }
 }
 

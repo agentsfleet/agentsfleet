@@ -4,7 +4,7 @@ use af_core::id::Uuid7;
 use af_fleet_runtime::config::HttpEgress;
 use jiff::Timestamp;
 use jiff_sqlx::Timestamp as StoredInstant;
-use sqlx::{Connection as _, PgConnection};
+use sqlx::PgConnection;
 
 use super::{CONTEXT, Creations, etag, sql};
 use crate::{
@@ -55,11 +55,9 @@ impl Creations {
     pub async fn read(&self, access: Access<'_>, fleet: &Uuid7) -> Result<SavedFleet> {
         let (row, triggers) = {
             let mut connection = self.database.acquire().await?;
-            let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
-            person::unlocked(&mut tx, access).await?;
-            let row = stored(&mut tx, access.workspace, fleet).await?;
-            let triggers = afd_ingress::trigger::list(&mut tx, fleet).await?;
-            tx.commit().await.map_err(query(CONTEXT))?;
+            person::unlocked(&mut connection, access).await?;
+            let row = stored(&mut connection, access.workspace, fleet).await?;
+            let triggers = afd_ingress::trigger::list(&mut connection, fleet).await?;
             (row, triggers)
         };
         // Read after the fleet's connection went back: the grant store takes

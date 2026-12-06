@@ -20,19 +20,26 @@ pub(super) struct Health<'a> {
     pub(super) host: HostColumns,
 }
 
+/// What [`Runners::bump_liveness`] observed on the runner row.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Liveness {
+    pub(super) accepted: bool,
+    pub(super) has_parked: bool,
+}
+
 impl Runners {
     /// None preserves best-effort heartbeat semantics on a datastore failure;
-    /// false means the statement proved this stream no longer owns the host.
+    /// `accepted == false` means the statement proved this stream no longer owns the host.
     pub(super) async fn bump_liveness(
         &self,
         connection: &mut PgConnection,
         runner: &Uuid7,
         now: Timestamp,
         health: Health<'_>,
-    ) -> Option<bool> {
+    ) -> Option<Liveness> {
         match (self.event_id(now), self.event_id(now)) {
             (Ok(online), Ok(lift)) => {
-                let result: Result<(bool, bool), sqlx::Error> =
+                let result: Result<(bool, bool, bool), sqlx::Error> =
                     sqlx::query_as(sql::runner::HEARTBEAT_WITH_TRANSITION_HISTORY)
                         .bind(runner)
                         .bind(online)
@@ -57,11 +64,14 @@ impl Runners {
                         .fetch_one(&mut *connection)
                         .await;
                 match result {
-                    Ok((accepted, lifted)) => {
+                    Ok((accepted, lifted, has_parked)) => {
                         if lifted {
                             announce_lift(runner);
                         }
-                        return Some(accepted);
+                        return Some(Liveness {
+                            accepted,
+                            has_parked,
+                        });
                     }
                     Err(error) => {
                         write_failed(runner, &error);
@@ -79,7 +89,10 @@ impl Runners {
                 .fetch_optional(connection)
                 .await;
         match result {
-            Ok(row) => Some(row.is_some()),
+            Ok(row) => Some(Liveness {
+                accepted: row.is_some(),
+                has_parked: true,
+            }),
             Err(error) => {
                 write_failed(runner, &error);
                 None

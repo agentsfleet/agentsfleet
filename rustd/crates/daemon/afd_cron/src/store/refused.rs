@@ -40,10 +40,9 @@ pub enum Refused {
     /// Answered identically to a fleet that does not exist — telling them apart
     /// would confirm a fleet id across a workspace boundary.
     NoSuchFleet,
-    /// The fleet already holds [`crate::MAX_SCHEDULES_PER_FLEET`].
+    /// The fleet reached a schedule limit.
     TooMany,
-    /// The fleet already holds [`crate::FLEET_SCHEDULES_MAX`] schedules it
-    /// created itself.
+    /// The fleet reached its own schedule cap.
     ///
     /// Its own refusal rather than [`Refused::TooMany`], because the remedy
     /// differs: the fleet removes one of its own, where a full fleet needs a

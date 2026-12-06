@@ -161,7 +161,7 @@ impl Harness<'_, '_> {
         // A saved conversation can precede several native application receipts.
         // Read every immutable page before permitting another action; never jump
         // the local cursor to the latest native cursor without incorporation.
-        for page in 0..64 {
+        loop {
             for input in &inputs.accepted_inputs {
                 if input.sequence != self.incorporated_input_sequence.saturating_add(1) {
                     return Err(crate::decision::unavailable());
@@ -198,7 +198,7 @@ impl Harness<'_, '_> {
             if complete {
                 break;
             }
-            if inputs.accepted_inputs.is_empty() || page == 63 {
+            if inputs.accepted_inputs.is_empty() {
                 return Err(crate::decision::unavailable());
             }
             inputs = read_inputs(

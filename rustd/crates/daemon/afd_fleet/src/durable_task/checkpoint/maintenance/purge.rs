@@ -7,6 +7,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use futures_util::{StreamExt as _, stream};
+use std::collections::BTreeMap;
 
 #[derive(sqlx::FromRow)]
 struct Purge {
@@ -33,21 +34,35 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
                 if purge.bucket_reference != storage.bucket_reference() {
                     return Err(DurableTaskRefusal::StorageUnavailable.into());
                 }
-                session
-                    .delete(&purge.workspace_id, &purge.object_id)
-                    .await?;
-                acknowledge(tasks, &purge).await
+                session.delete(&purge.workspace_id, &purge.object_id).await
             }
             .await;
-            (purge.object_id, result)
+            (purge.workspace_id, purge.object_id, result)
         }))
         .buffer_unordered(4);
-        while let Some((id, result)) = work.next().await {
+        let mut deleted_by_workspace: BTreeMap<Uuid7, Vec<Uuid7>> = BTreeMap::new();
+        while let Some((workspace_id, object_id, result)) = work.next().await {
             match result {
-                Ok(()) => completed += 1,
+                Ok(()) => deleted_by_workspace
+                    .entry(workspace_id)
+                    .or_default()
+                    .push(object_id),
                 Err(error) => {
                     deferred += 1;
-                    tracing::warn!(event = "dt_storage_purge_deferred", object_id = %id, error_code = %error.code());
+                    tracing::warn!(event = "dt_storage_purge_deferred", object_id = %object_id, error_code = %error.code());
+                }
+            }
+        }
+        for (workspace_id, object_ids) in deleted_by_workspace {
+            match acknowledge(tasks, &workspace_id, &object_ids).await {
+                Ok(()) => {
+                    completed += u64::try_from(object_ids.len()).unwrap_or(u64::MAX);
+                }
+                Err(error) => {
+                    for object_id in object_ids {
+                        deferred += 1;
+                        tracing::warn!(event = "dt_storage_purge_deferred", object_id = %object_id, error_code = %error.code());
+                    }
                 }
             }
         }
@@ -57,28 +72,28 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
 
 async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
-    let mut tx = transaction::begin(&mut connection).await?;
     let purges = sqlx::query_as(include_str!("../sql/purge_claim.sql"))
         .bind(limit)
         .bind(super::CHECKPOINT_MAINTENANCE_PERIOD.as_secs_f64())
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **connection)
         .await
         .map_err(query("claim a worker-sized due storage purge batch"))?;
-    tx.commit()
-        .await
-        .map_err(query("commit purge claims before remote deletion"))?;
     transaction::recycle(connection);
     Ok(purges)
 }
 
-async fn acknowledge(tasks: &DurableTasks, purge: &Purge) -> Result<()> {
+async fn acknowledge(
+    tasks: &DurableTasks,
+    workspace_id: &Uuid7,
+    object_ids: &[Uuid7],
+) -> Result<()> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     // This order is shared with registration and verification.
-    let _parent = super::lock(&mut tx, &purge.workspace_id).await?;
+    let _parent = super::lock(&mut tx, workspace_id).await?;
     sqlx::query(include_str!("../sql/purge_complete.sql"))
-        .bind(&purge.object_id)
-        .bind(&purge.workspace_id)
+        .bind(workspace_id)
+        .bind(object_ids)
         .execute(&mut *tx)
         .await
         .map_err(query("acknowledge remote storage deletion once"))?;

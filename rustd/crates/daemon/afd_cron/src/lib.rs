@@ -56,9 +56,7 @@ pub mod verifier;
 
 pub use self::error::{Error, Result};
 pub use self::fire::{ACTOR_PREFIX, Fire, Fired, schedule_actor};
-pub use self::model::{
-    DesiredStatus, FLEET_SCHEDULES_MAX, MAX_SCHEDULES_PER_FLEET, Schedule, Source, SyncStatus,
-};
+pub use self::model::{DesiredStatus, Schedule, Source, SyncStatus};
 pub use self::qstash::{Attempts, QStash};
 pub use self::scheduler::Scheduler;
 pub use self::service::{Reconciled, Released, Schedules as ScheduleService};

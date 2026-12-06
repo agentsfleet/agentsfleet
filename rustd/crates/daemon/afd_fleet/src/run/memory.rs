@@ -178,11 +178,8 @@ impl RunService {
             .begin()
             .await
             .map_err(crate::error::query("begin memory capture"))?;
-        sqlx::query(include_str!("fence/lock_memory_fleet.sql"))
-            .bind(holder.fleet_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(crate::error::query("hold memory fleet"))?
+        let access = afd_memory::Memories::lock_capture_on(&mut tx, holder.fleet_id)
+            .await?
             .ok_or_else(run_not_found)?;
         let fence = super::write_fence::WriteFence::new(
             holder.runner_id.clone(),
@@ -198,7 +195,7 @@ impl RunService {
         }
         let captured = self
             .memories
-            .capture_on(&mut tx, holder.fleet_id, memory, now)
+            .capture_with_access_on(&mut tx, holder.fleet_id, &access, memory, now)
             .await?;
         if !fence
             .holds(&mut tx)

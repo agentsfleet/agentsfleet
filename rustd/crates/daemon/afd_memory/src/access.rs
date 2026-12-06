@@ -64,7 +64,7 @@ struct AccessRow {
 
 /// Where a fleet is and what it may do with the workspace's shared memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Access {
+pub struct Access {
     /// The workspace the fleet belongs to.
     pub(crate) workspace: Uuid7,
     /// Its two grants.
@@ -100,20 +100,31 @@ impl Directory {
         }))
     }
 
-    pub(crate) async fn lock_capture_on(
+    pub(crate) async fn lock_capture_optional(
         connection: &mut sqlx::PgConnection,
         fleet: &Uuid7,
-    ) -> Result<Access> {
-        let row = sqlx::query_as::<_, AccessRow>(include_str!("sql/lock_capture.sql"))
+    ) -> Result<Option<Access>> {
+        let Some(row) = sqlx::query_as::<_, AccessRow>(include_str!("sql/lock_capture.sql"))
             .bind(fleet)
             .fetch_optional(connection)
             .await
             .map_err(query(CONTEXT_ACCESS))?
-            .ok_or_else(crate::error::fleet_not_found)?;
-        Ok(Access {
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Access {
             workspace: row.workspace_id,
             grants: row.grants.into(),
-        })
+        }))
+    }
+
+    pub(crate) async fn lock_capture_on(
+        connection: &mut sqlx::PgConnection,
+        fleet: &Uuid7,
+    ) -> Result<Access> {
+        Self::lock_capture_optional(connection, fleet)
+            .await?
+            .ok_or_else(crate::error::fleet_not_found)
     }
 
     /// Applies `change` to `fleet` in `workspace`, answering both grants as

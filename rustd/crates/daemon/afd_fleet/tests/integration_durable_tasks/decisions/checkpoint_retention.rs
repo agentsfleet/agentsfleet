@@ -55,6 +55,7 @@ async fn retention(case: &Case) {
         repeated.purged, 0,
         "an acknowledged remote delete is never acknowledged twice"
     );
+    assert_terminal_receipts_swept(case, &tasks, &id(&task.durable_task_id), &mut cursor).await;
     fixture.model.finish().await.expect("model cleanup");
     server.finish().await;
 }
@@ -109,12 +110,70 @@ async fn assert_erased(case: &Case, object: &Uuid7) {
         .acquire()
         .await
         .expect("custody observer");
-    let custody: (bool, bool) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM runner.checkpoint_objects WHERE id = $1), EXISTS (SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id = $1 AND completed_at IS NOT NULL)")
+    let custody: (bool, bool) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM runner.checkpoint_objects WHERE id = $1), EXISTS (SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id = $1)")
         .bind(object).fetch_one(&mut *connection).await.expect("erasure receipt");
     assert_eq!(
         custody,
-        (false, true),
-        "private key erased; opaque remote-delete receipt retained"
+        (false, false),
+        "private key erased and acknowledged purge row deleted"
+    );
+    drop(connection);
+}
+
+async fn assert_terminal_receipts_swept(
+    case: &Case,
+    tasks: &afd_fleet::durable_task::DurableTasks,
+    task: &Uuid7,
+    cursor: &mut CheckpointMaintenanceCursor,
+) {
+    let scope = format!("{}:durable_task:{task}:checkpoint", case.scope.workspace_id);
+    let mut connection = case
+        .held
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("receipt observer");
+    let before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM thread.replay_receipts WHERE scope = $1")
+            .bind(&scope)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("task receipts before sweep");
+    assert!(before > 0, "task plan wrote at least one replay receipt");
+    sqlx::query(
+        "UPDATE fleet.durable_tasks SET terminal_at = now() - interval '8 days', checkpoint_cleanup_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(task)
+    .execute(&mut *connection)
+    .await
+    .expect("terminal task past retention");
+    drop(connection);
+
+    tasks
+        .maintain_checkpoints(cursor)
+        .await
+        .expect("terminal receipt sweep");
+
+    let mut connection = case
+        .held
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("receipt post-check");
+    let (after, cleanup_due): (i64, bool) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM thread.replay_receipts WHERE scope = $1), (SELECT checkpoint_cleanup_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $2)",
+    )
+    .bind(&scope)
+    .bind(task)
+    .fetch_one(&mut *connection)
+    .await
+    .expect("task receipts after sweep");
+    assert_eq!(
+        (after, cleanup_due),
+        (0, false),
+        "terminal task sweep erases task retry receipts and clears cleanup schedule"
     );
     drop(connection);
 }

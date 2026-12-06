@@ -86,9 +86,11 @@ async fn retain_one(tasks: &DurableTasks, task: &DurableTask) -> Result<u64> {
                 "remove obsolete private generations while preserving current pins",
             ))?
             .rows_affected();
+        let scope = super::super::receipt_scope(&task.workspace_id, &task.id);
         sqlx::query(include_str!("../sql/retention_next.sql"))
             .bind(&task.id)
             .bind(tasks.times().terminal_seconds())
+            .bind(&scope)
             .execute(&mut *tx)
             .await
             .map_err(query(

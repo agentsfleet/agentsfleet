@@ -38,37 +38,9 @@
 /// `Schedules::holds_fleet` before the schedule is read or claimed.
 pub const FLEET_IN_WORKSPACE: &str = include_str!("fleet_in_workspace.sql");
 
-/// Takes the fleet's turn among its schedule writers for the length of a
-/// create.
-///
-/// What is protected is a count over rows that do not exist yet: two
-/// concurrent creates both counting 31 would both insert and leave 33. A
-/// transaction-scoped advisory lock keyed by the fleet makes the
-/// count-then-insert atomic with no writer's lock on the fleet row, so the
-/// fleet's intake, reports and items never wait on a create. The row is held
-/// `FOR KEY SHARE` first, which conflicts only with a writer holding it
-/// exclusively.
-///
-/// The cap is a count rather than a constraint because it spans two sources
-/// with caps of their own ([`COUNT_FOR_SOURCE`]), which no single row
-/// constraint can express; see `docs/architecture/concurrency.md`.
-pub const LOCK_FLEET: &str = include_str!("lock_fleet.sql");
-
-/// [`LOCK_FLEET`]'s turn, scoped to the caller's workspace, for an edit.
-///
-/// The same turn a create takes, so an edit and a create on one fleet
-/// serialize; no row means a fleet outside the workspace, and takes no turn.
+/// Takes the fleet's turn among its schedule writers, scoped to the caller's
+/// workspace, for an edit; no row means a fleet outside the workspace.
 pub const LOCK_FLEET_IN_WORKSPACE: &str = include_str!("lock_fleet_in_workspace.sql");
-
-/// How many schedules this fleet already holds.
-pub const COUNT_FOR_FLEET: &str = include_str!("count_for_fleet.sql");
-
-/// How many schedules of one source this fleet holds.
-///
-/// Read under the same fleet lock as [`COUNT_FOR_FLEET`], for a create whose
-/// source carries a cap of its own: a fleet's own schedules are bounded below
-/// the fleet's whole complement.
-pub const COUNT_FOR_SOURCE: &str = include_str!("count_for_source.sql");
 
 /// Whether this fleet already registered that upstream id.
 pub const PROVIDER_SCHEDULE_ID_EXISTS: &str = include_str!("provider_schedule_id_exists.sql");

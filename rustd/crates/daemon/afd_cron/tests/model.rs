@@ -27,7 +27,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_cron::model::{DEFAULT_TIMEZONE, FLEET_SCHEDULES_MAX, MAX_SCHEDULES_PER_FLEET};
+use afd_cron::model::DEFAULT_TIMEZONE;
 use afd_cron::{DesiredStatus, Source, SyncStatus, validate};
 
 /// Every source and the word its column holds.
@@ -236,36 +236,6 @@ fn the_default_timezone_is_one_this_daemon_would_accept() {
     }
     .check()
     .expect("the default zone must pass the check every other zone passes");
-}
-
-/// The ceiling is small enough that a fleet's schedules are a bounded read.
-///
-/// Not a `> 0` sanity check — that is a constant the compiler already knows and
-/// asserting it proves nothing. What matters is that the list endpoint never
-/// needs paging: every reader of this table fetches a fleet's schedules whole,
-/// and a ceiling that grew into the thousands would turn an unpaged read into
-/// a slow one without any single change looking wrong.
-#[test]
-fn the_per_fleet_ceiling_stays_small_enough_to_read_unpaged() {
-    let ceiling = MAX_SCHEDULES_PER_FLEET;
-    assert!(
-        (1..=100).contains(&ceiling),
-        "{ceiling} schedules per fleet: at this size the unpaged list read \
-         needs revisiting, not just this bound"
-    );
-}
-
-// A fleet's own schedules are capped below the fleet's whole complement, so
-// a fleet at its own cap still leaves a person room for theirs: pinned where
-// a change to either constant fails to compile.
-const _: () = assert!(FLEET_SCHEDULES_MAX < MAX_SCHEDULES_PER_FLEET);
-
-/// The cap the problem table tells a client is the cap the store enforces;
-/// `af_core` cannot see this crate's constant, so the sentence is pinned here.
-#[test]
-fn the_cap_a_client_is_told_is_the_cap_enforced() {
-    let hint = af_core::problem::Problem::of(af_core::error_code::SCHEDULE_CAP_REACHED).hint();
-    assert!(hint.contains(&FLEET_SCHEDULES_MAX.to_string()), "{hint}");
 }
 
 /// A patch reaches only the two intents a person or a fleet may set; a

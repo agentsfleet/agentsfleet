@@ -14,14 +14,14 @@
 /// Take the role that may write memory, for this transaction only.
 pub(crate) const ASSUME_MEMORY_ROLE: &str = include_str!("assume_memory_role.sql");
 
-/// Upsert one entry.
+/// Upsert a deduplicated batch of entries for one fleet in one statement.
 ///
 /// The stable `(fleet_id, key)` pair is the fleet's own overwrite mechanism —
 /// a repeated key replaces rather than accumulates, which is what bounds a
 /// fleet's memory growth.
 ///
-/// `$1` row id, `$2` key, `$3` content, `$4` category, `$5` fleet,
-/// `$6` workspace, `$7` workspace-visible, `$8` now.
+/// `$1` row ids, `$2` keys, `$3` contents, `$4` categories, `$5` fleet,
+/// `$6` workspace, `$7` workspace-visible flags, `$8` now.
 pub(crate) const UPSERT_ENTRY: &str = include_str!("upsert_entry.sql");
 
 /// Retention sweep for one category — scratch notes older than a cutoff.
@@ -29,17 +29,12 @@ pub(crate) const UPSERT_ENTRY: &str = include_str!("upsert_entry.sql");
 /// `$1` fleet, `$2` category, `$3` cutoff.
 pub(crate) const DELETE_AGED_IN_CATEGORY: &str = include_str!("delete_aged_in_category.sql");
 
-/// A fleet's whole memory set, newest first — the load's input, unbounded
-/// because the window spends the budget, not the statement.
+/// A fleet's memory window (own entries followed by optional shared workspace
+/// entries with writer fleet names), read in one round trip through
+/// `memory.window(...)`.
 ///
-/// `$1` fleet.
-pub(crate) const SELECT_ALL_FOR_FLEET: &str = include_str!("select_all_for_fleet.sql");
-
-/// Other fleets' shared entries in a workspace, newest first, unbounded
-/// because the window spends the shared budget, not the statement.
-///
-/// `$1` workspace, `$2` the reading fleet.
-pub(crate) const SELECT_SHARED_IN_WORKSPACE: &str = include_str!("select_shared_in_workspace.sql");
+/// `$1` fleet, `$2` workspace, `$3` reads shared workspace entries.
+pub(crate) const SELECT_WINDOW: &str = include_str!("select_window.sql");
 
 /// A fleet's own entries matching a pattern, key matches first.
 ///

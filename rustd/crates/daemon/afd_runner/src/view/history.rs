@@ -10,11 +10,11 @@ use crate::error::Result;
 use crate::sql;
 
 use super::KeysetCursor;
-use super::decode::TurnRow;
+use super::page_row::PageTurnRow;
 
 /// The statement an event page runs: its rows decode by name.
 type HistoryPage<'a> =
-    sqlx::query::QueryAs<'a, sqlx::Postgres, TurnRow, sqlx::postgres::PgArguments>;
+    sqlx::query::QueryAs<'a, sqlx::Postgres, PageTurnRow, sqlx::postgres::PgArguments>;
 
 /// Validated filters over one runner's append-only history.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

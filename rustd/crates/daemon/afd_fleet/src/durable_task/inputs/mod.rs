@@ -62,7 +62,11 @@ pub(super) async fn read(
     let mut tx = transaction::begin(&mut connection).await?;
     let current = guard::run(&mut tx, run).await?;
     let current_durable_task = guard::context(&mut tx, &current).await?;
-    let current_message = current_message(&mut tx, &current).await?;
+    let current_message = if current.durable_task_id.is_some() {
+        None
+    } else {
+        current_message(&mut tx, &current).await?
+    };
     let accepted_inputs = accepted(
         &mut tx,
         &current,

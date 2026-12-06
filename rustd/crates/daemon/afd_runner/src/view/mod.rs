@@ -6,6 +6,7 @@
 
 mod decode;
 mod history;
+mod page_row;
 mod store;
 
 use af_core::id::Uuid7;

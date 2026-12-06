@@ -30,10 +30,7 @@ impl FleetSchedules for SchedulePlane {
     }
 
     async fn list(&self, workspace: &Uuid7, fleet: &Uuid7) -> CronResult<Vec<Schedule>> {
-        if !self.store().holds_fleet(workspace, fleet).await? {
-            return Ok(Vec::new());
-        }
-        self.store().list(fleet).await
+        self.store().list_in_workspace(workspace, fleet).await
     }
 
     async fn one(
@@ -42,10 +39,9 @@ impl FleetSchedules for SchedulePlane {
         fleet: &Uuid7,
         schedule: &Uuid7,
     ) -> CronResult<Option<Schedule>> {
-        if !self.store().holds_fleet(workspace, fleet).await? {
-            return Ok(None);
-        }
-        self.store().one(fleet, schedule).await
+        self.store()
+            .one_in_workspace(workspace, fleet, schedule)
+            .await
     }
 
     async fn create(
@@ -69,13 +65,10 @@ impl FleetSchedules for SchedulePlane {
         change: Change<'_>,
         now: Timestamp,
     ) -> CronResult<Option<Reconciled>> {
-        if !self.store().holds_fleet(workspace, fleet).await? {
-            return Ok(None);
-        }
         let token = self.token(now)?;
         let Some(held) = self
             .store()
-            .claim_change(fleet, schedule, change, &token)
+            .claim_change_in_workspace(workspace, fleet, schedule, change, &token)
             .await?
         else {
             return Ok(None);
@@ -113,11 +106,12 @@ impl FleetSchedules for SchedulePlane {
         now: Timestamp,
         attempts: afd_cron::Attempts,
     ) -> CronResult<Option<Reconciled>> {
-        if !self.store().holds_fleet(workspace, fleet).await? {
-            return Ok(None);
-        }
         let token = self.token(now)?;
-        let Some(held) = self.store().claim_current(fleet, schedule, &token).await? else {
+        let Some(held) = self
+            .store()
+            .claim_current_in_workspace(workspace, fleet, schedule, &token)
+            .await?
+        else {
             return Ok(None);
         };
         Ok(Some(
