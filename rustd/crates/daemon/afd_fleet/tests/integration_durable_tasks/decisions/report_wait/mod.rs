@@ -18,6 +18,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 mod authority;
+mod blocked;
 mod recheck;
 mod support;
 mod wake;

@@ -29,18 +29,21 @@ pub(super) async fn prepare(
             return Ok(None);
         }
     };
-    // Only a WAIT reads the head: the wait is armed on what it shows. A
-    // completion reads nothing, because held statements end a task done.
-    let (dependency, reader) = if input.disposition == DurableTaskDisposition::Waiting {
-        match &target {
-            Some(target) => match read_dependency(tasks, run, &owned, target).await {
-                Some((evidence, reader)) => (Some(evidence), reader),
-                None => return Ok(None),
-            },
-            None => return Ok(None),
-        }
-    } else {
-        (None, None)
+    // A WAIT reads the head, and so does a stop of a task that published: the
+    // wait is armed on what it shows. A completion reads nothing, because held
+    // statements end a task done.
+    let waiting = input.disposition == DurableTaskDisposition::Waiting;
+    let published = input.disposition == DurableTaskDisposition::Blocked
+        && owned.snapshot.context.confirmed_effect_watermark > 0;
+    let read = match &target {
+        Some(target) if waiting || published => read_dependency(tasks, run, &owned, target).await,
+        _ => None,
+    };
+    let (dependency, reader) = match read {
+        Some((evidence, reader)) => (Some(evidence), reader),
+        // A WAIT with no head to arm on is refused; a stop is blocked unarmed.
+        None if waiting => return Ok(None),
+        None => (None, None),
     };
     // `execution::load` matched this id to the run's own task, so it parses.
     let durable_task_id = guard::id(&input.durable_task.durable_task_id, "durable_task_id")?;

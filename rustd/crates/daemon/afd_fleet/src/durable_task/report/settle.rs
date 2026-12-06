@@ -122,19 +122,10 @@ pub(crate) async fn apply(
         return continue_ready(connection, &current, settlement.plan, turn, reason).await;
     }
     transition(connection, &current, state, reason).await?;
-    if state == DurableTaskState::Waiting {
-        let plan = settlement.plan;
-        waits::arm(
-            connection,
-            &current.durable_task_id,
-            plan.target
-                .as_ref()
-                .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,
-            plan.dependency
-                .as_ref()
-                .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,
-        )
-        .await?;
+    // Only a WAIT and a published task's stop read the head. Either waits on
+    // it while it is open there: its next finished check wakes the task once.
+    if let Some((status, target)) = settlement.plan.open_at_head() {
+        waits::arm(connection, &current.durable_task_id, target, status).await?;
     }
     Ok(None)
 }
@@ -256,10 +247,7 @@ async fn resumed(
         return Ok(Some((DurableTaskState::Ready, None)));
     }
     Ok(plan
-        .dependency
-        .as_ref()
-        .zip(plan.target.as_ref())
-        .filter(|(status, target)| status.open && status.head == target.head)
+        .open_at_head()
         // Every check run on the head already finished: continue at once.
         // Otherwise wait, including on a head no check has reached yet.
         .map(|(status, target)| {

@@ -86,7 +86,7 @@ Line counts and hit lists are at `3878295b4`.
 | `rustd/crates/daemon/afd_fleet/src/run/{history_assignment.rs,context.rs,memory.rs,fence/mod.rs}` | EDIT | a task run gets no history or summary (§1); memory proves the calling run's fence (§4) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/{run.rs,control.rs,continuation.rs,types.rs,usage.rs,inputs/**,accept/**,bindings/**,input_receipt/**}` | EDIT | the run carries its task id from insert (§4); a report at every stop (§5); model-written text and a binding per call (§6) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/report/{settle.rs,mod.rs,prepare.rs}`, new `report/report_turn.rs` | EDIT, CREATE | a published task that blocks arms its wait (§3); the report turn (§5); an unread input settles `ready` (§6) |
-| `rustd/crates/daemon/afd_fleet/src/durable_task/waits/{sql/waiting_on_head.sql,sql/wake.sql,wake.rs}` | EDIT | the wake accepts `blocked` (§3) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/{waits/sql/waiting_on_head.sql,waits/sql/wake.sql,waits/wake.rs,lifecycle.rs}` | EDIT | the wake accepts `blocked`, and the trait's doc says so (§3) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/github/{preflight.rs,publish.rs}`, `effects/sql/*.sql` | EDIT | a moved head moves the task to it (§8) |
 | `rustd/crates/daemon/afd_db/schema/{20261108125100_thread_turns.sql,*_fleet_durable_task_items.sql,*_fleet_durable_task_inputs.sql,20261108131900_connector_person_links.sql}` | EDIT | `plan`, `plan_digest`, their check and trigger go, and `fleet.durable_task_person_allowed` drops its two `plan IS NOT NULL` predicates; `source_start` and `source_end` give way to `text` (§6) |
 | `rustd/crates/daemon/afd_turns/src/{incoming.rs,view/steer/disposition.rs,view/history/**}` | EDIT | the report producer (§5); the steer answer (§2, §4); a task turn's title in history (§7) |
@@ -156,9 +156,9 @@ A recovered task run no longer runs a goal check before its first model call: `d
 
 When a task with a confirmed publication settles `blocked`, `prepare.rs` reads its dependency as it does for `Waiting` (`prepare.rs:34`) and `transition` re-arms the wait on the published head after cancelling the old one (`settle.rs:280`); `report/mod.rs:106`'s recheck takes the same path. The wake (`waiting_on_head.sql`, `wake.sql`) accepts `blocked` beside `waiting` and still wakes every task waiting on the head. It stays one-shot: the first finished check cancels the wait.
 
-- **Dimension 3.1** — a blocked publisher wakes once → Test `integration_a_blocked_task_that_published_wakes_once` (integration): publish head H, settle `blocked` → a finished check on H makes the task `ready` at generation +1; a second check on H changes nothing.
-- **Dimension 3.2** — every waiter on a head wakes → Test `integration_every_task_waiting_on_a_head_wakes` (integration): A blocked after publishing H, B moved onto H and waiting → a check on H wakes both.
-- **Dimension 3.3** — a blocked task that never published hears nothing → Test `integration_a_blocked_task_that_never_published_hears_no_check` (integration): blocked, no publication → a check on its old head wakes nothing.
+- **Dimension 3.1** — a blocked publisher wakes once → DONE — Test `integration_a_blocked_task_that_published_wakes_once` (integration): publish head H, settle `blocked` → a finished check on H makes the task `ready` at generation +1; a second check on H changes nothing.
+- **Dimension 3.2** — every waiter on a head wakes → DONE — Test `integration_every_task_waiting_on_a_head_wakes` (integration): A blocked after publishing H, B moved onto H and waiting → a check on H wakes both.
+- **Dimension 3.3** — a blocked task that never published hears nothing → DONE — Test `integration_a_blocked_task_that_never_published_hears_no_check` (integration): blocked, no publication → a check on its old head wakes nothing.
 
 ### §4 — A task holds its own row, and the chat runs beside it
 

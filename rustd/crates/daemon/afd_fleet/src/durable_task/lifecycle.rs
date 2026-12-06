@@ -180,9 +180,9 @@ pub trait DurableTaskLifecycle: Send + Sync + std::fmt::Debug {
         expected_generation: u64,
         control: DurableTaskControl,
     ) -> DurableTaskFuture<'a, DurableTaskSnapshot>;
-    /// Wake every task waiting on a finished check's exact head: each wait is
-    /// cancelled and the next attempt queued once per delivery, answering how
-    /// many woke.
+    /// Wake every task with a wait on a finished check's exact head, whether it
+    /// is waiting or blocked after publishing it: each wait is cancelled and the
+    /// next attempt queued once per delivery, answering how many woke.
     fn wake_on_check<'a>(
         &'a self,
         check: &'a super::DurableTaskCheck<'a>,

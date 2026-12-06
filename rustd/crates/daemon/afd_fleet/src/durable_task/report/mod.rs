@@ -12,7 +12,10 @@ use super::{
     github::{BoundPr, Reader, status::Snapshot},
 };
 use af_core::id::Uuid7;
-use af_wire::{durable_task::DurableTaskReport, report::ReportRequest};
+use af_wire::{
+    durable_task::{DurableTaskDisposition, DurableTaskReport, DurableTaskState},
+    report::ReportRequest,
+};
 
 /// Native report preparation; HTTP cannot construct a semantic permit.
 pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
@@ -93,7 +96,7 @@ impl PreparedReport {
     pub(crate) async fn announce(&self) {
         let id = &self.durable_task_id;
         if let Ok(snapshot) = super::read::read(&self.tasks, &self.scope, id).await {
-            if snapshot.context.state == af_wire::durable_task::DurableTaskState::Ready
+            if snapshot.context.state == DurableTaskState::Ready
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
                 && let Some(wake) = &self.wake
@@ -103,7 +106,13 @@ impl PreparedReport {
             self.tasks
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
-            if snapshot.context.state == af_wire::durable_task::DurableTaskState::Waiting
+            // A WAIT, and a stop that read its published head, armed a wait.
+            let armed = matches!(
+                (snapshot.context.state, self.input.disposition),
+                (DurableTaskState::Waiting, _)
+                    | (DurableTaskState::Blocked, DurableTaskDisposition::Blocked)
+            );
+            if armed
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
             {
@@ -112,16 +121,24 @@ impl PreparedReport {
         }
     }
 
+    /// The checks read on the bound pull request, while it is open at the
+    /// head the task holds; none when either was not read or they differ.
+    fn open_at_head(&self) -> Option<(&Snapshot, &BoundPr)> {
+        self.dependency
+            .as_ref()
+            .zip(self.target.as_ref())
+            .filter(|(status, target)| status.open && status.head == target.head)
+    }
+
     /// Reads the head once more after this report armed its wait. A check
     /// that finished between the report's first read and the arming commit
     /// was delivered while no wait was armed, so this read stands in for that
     /// delivery and wakes the task.
     async fn recheck(&self, generation: u64) {
-        let (Some(github), Some(reader), Some(target), Some(saved)) = (
+        let (Some(github), Some(reader), Some((saved, target))) = (
             self.tasks.dependencies.github.as_ref(),
             self.reader.clone(),
-            self.target.as_ref(),
-            self.dependency.as_ref(),
+            self.open_at_head(),
         ) else {
             return;
         };
