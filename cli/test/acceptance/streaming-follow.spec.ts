@@ -74,7 +74,7 @@ function sseResponse(status: string, tool?: ReturnType<typeof savedToolTrace>["c
   let completion = "";
   if (tool) {
     const {arguments: _savedArguments, duration_ms, ...receipt} = tool;
-    completion = `event: tool_call_completed\ndata: ${JSON.stringify({...receipt, turn_id: TURN_ID, ms: duration_ms})}\n\n`;
+    completion = `event: tool_call_completed\ndata: ${JSON.stringify({...receipt, turn_id: TURN_ID, fencing_token: "1", ms: duration_ms})}\n\n`;
   }
   return new Response(completion + outcome, {
     status: HTTP_OK,
@@ -257,6 +257,8 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(counts.readbacks).toBe(1);
     const toolLines = result.stdout.split("\n").filter(line => line.startsWith("[tool] "));
     expect(toolLines).toEqual(trace.calls.map(call => `[tool] ${call.name} ${call.status} ${call.duration_ms}ms`));
+    expect(result.stdout).toContain("[tool] shell succeeded 264ms\n1.4.5\nExit 0");
+    expect(result.stdout).not.toContain('"command": "bun --version"');
     expect(result.stdout).not.toContain("\n{}\n");
     for (const output of ["github is already approved", "rc=6", "Exit 1", "Process running with session ID 67",
       "1 test passed", "CAUSE.md", "The pull request head changed during validation"]) {

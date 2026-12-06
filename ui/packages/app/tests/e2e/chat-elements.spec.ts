@@ -32,7 +32,15 @@ test("keeps a large tool group and changed-file list collapsed until opened", as
   await expect(files.getByRole("listitem")).toHaveCount(240);
   await expect(files.getByRole("button")).toHaveCount(0);
   expect(await files.evaluate(node => node.clientHeight < node.scrollHeight)).toBe(true);
-  await files.focus();
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  const path = files.getByRole("listitem").first().locator(".overflow-label");
+  await expect(path.locator(":scope > span")).toHaveCSS("white-space", "nowrap");
+  expect(await path.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  await count.focus();
+  await page.keyboard.press("Tab");
+  await expect(files).toBeFocused();
+  await expect(path.locator(":scope > span")).toHaveCSS("white-space", "normal");
+  expect(await path.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.keyboard.press("End");
   await expect.poll(() => files.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await expect(files.getByText("src/receipt-239.ts")).toBeVisible();

@@ -30,3 +30,12 @@
   label:hover .overflow-label > span,
   .overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
+
+/* A read-only list can reveal every path with a single keyboard focus stop. */
+[data-wrap-labels-on-focus]:focus-visible .overflow-label > span {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transform: none;
+  transition: none;
+}

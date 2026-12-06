@@ -65,7 +65,8 @@ const SCALE_PATCHES: ThreadMessageLike = {
   })),
 };
 const SCALE_CHANGES: readonly RecordedChange[] = Array.from({length: 240}, (_, index) => ({
-  path: `src/receipt-${index}.ts`, running: false, lines: {kind: "complete", added: 1, removed: 0},
+  path: index === 0 ? `src/${"deeply-nested-package/".repeat(12)}receipt-0.ts` : `src/receipt-${index}.ts`,
+  running: false, lines: {kind: "complete", added: 1, removed: 0},
 }));
 
 function toolReceiptMessages(scenario: string): ThreadMessageLike[] {
