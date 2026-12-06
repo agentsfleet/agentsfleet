@@ -160,7 +160,7 @@ mod tests {
             r#"{{"run_id":"run","turn_id":"1-0","fencing_token":7,"outcome":"processed",
                 "failure_reason":null,"failure_detail":"","response_text":"done","tokens":0,
                 "requests":[],"telemetry":{{"time_to_first_token_ms":0,"wall_ms":0}},
-                "checkpoint":{{"last_turn_id":"1-0","last_response":""}},
+                "checkpoint":{{"last_turn_id":"1-0"}},
                 "tool_calls":{{"calls":[{}]}}}}"#,
             calls.join(",")
         );

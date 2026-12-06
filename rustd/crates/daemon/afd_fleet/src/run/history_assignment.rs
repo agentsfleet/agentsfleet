@@ -266,7 +266,6 @@ mod tests {
                 model_ref: "anthropic/claude-opus-5".to_owned(),
                 http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
                 package_domains: false,
-                context_json: installed::FRESH_CONTEXT.to_owned(),
             },
             event_type: TurnKind::Continuation,
             resolved: afd_credential::provider::Resolved::new(

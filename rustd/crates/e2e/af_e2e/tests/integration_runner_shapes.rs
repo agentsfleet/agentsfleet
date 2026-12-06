@@ -124,9 +124,8 @@ async fn complete_cycle(http: &reqwest::Client, scene: &Scenario) -> String {
     let captured = post(
         http,
         scene,
-        &format!("/v1/runners/me/memory/{}", scene.fleet),
+        &format!("/v1/runners/me/runs/{run_id}/memory"),
         &json!({
-            "run_id": run_id,
             "fencing_token": fence,
             "memory": [{
                 "key": MEMORY_KEY,

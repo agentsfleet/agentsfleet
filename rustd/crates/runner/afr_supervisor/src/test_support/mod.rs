@@ -178,6 +178,14 @@ impl FakeAgent {
 
 #[async_trait::async_trait]
 impl AgentEngine for FakeAgent {
+    async fn prepare_durable_task(
+        &self,
+        _run: &af_wire::run::RunPayload<'_>,
+        _verbs: &dyn afr_tools::RunVerbs,
+    ) -> afr_agent::Result<Option<afr_agent::PreparedDurableTask>> {
+        Ok(None)
+    }
+
     fn admit(&self, policy: &ExecutionPolicy<'_>) -> afr_agent::Result<Needs> {
         self.connect.admit(policy)?;
         let sandbox = self.catalog.select(&policy.tools)?.needs_sandbox();

@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use afd_cron::{Schedule, SyncStatus};
-use serde_json::{Value, json};
 use sqlx::{Connection as _, PgConnection, Postgres, Transaction};
 
 use super::fixture::*;
@@ -11,7 +10,7 @@ use crate::support::CronLane;
 
 const WAIT_BUDGET: Duration = Duration::from_secs(5);
 const LOCK_SCHEDULE: &str = "SELECT pg_backend_pid() FROM fleet.schedules WHERE id=$1 FOR UPDATE";
-const READ_SESSION: &str = "SELECT resume_context FROM thread.threads WHERE id=$1";
+const READ_SESSION: &str = "SELECT fencing_token FROM thread.threads WHERE id=$1";
 
 // Value: protects=history waits permit a first session's real foreign-key check;
 // fails_when=the parent lock conflicts with KEY SHARE and the insert times out;
@@ -62,15 +61,12 @@ async fn assert_committed(lane: &CronLane, row: &Schedule, finalized: Schedule) 
             ),
         ],
     );
-    let saved: Value = sqlx::query_scalar(READ_SESSION)
+    let saved: i64 = sqlx::query_scalar(READ_SESSION)
         .bind(&lane.fleet)
         .fetch_one(&mut *lane.connection().await)
         .await
         .expect("the session committed");
-    assert_eq!(
-        saved,
-        json!({"last_turn_id":"support-review","last_response":"Support queue reviewed."})
-    );
+    assert_eq!(saved, 1);
     no_work(lane).await;
 }
 
@@ -81,27 +77,22 @@ async fn checkpoint_while_finalizer_waits(
 ) {
     let mut observer = lane.connection().await;
     wait_for_blocked_finalizer(&mut observer, pid).await;
-    // Fleet creation writes the thread, so the first save fills its context.
-    let absent: Option<Value> = sqlx::query_scalar(READ_SESSION)
+    let initial: i64 = sqlx::query_scalar(READ_SESSION)
         .bind(&lane.fleet)
         .fetch_one(&mut *observer)
         .await
         .expect("inspect the fleet's thread");
-    assert_eq!(absent, None, "the thread holds no saved context yet");
+    assert_eq!(initial, 0, "the thread starts at fence 0");
     sqlx::query("SET LOCAL lock_timeout = '1s'")
         .execute(&mut *held)
         .await
         .expect("bound the lock wait");
     let written = sqlx::query(
-        "INSERT INTO thread.threads (id,fleet_id,fencing_token,run_expires_at,resume_context,created_at,updated_at) \
-        VALUES ($1,$1,0,now(),$2,now(),now()) \
-        ON CONFLICT (id) DO UPDATE SET fencing_token=0,run_expires_at=now(), \
-        resume_context=EXCLUDED.resume_context,updated_at=now()",
+        "INSERT INTO thread.threads (id,fleet_id,fencing_token,run_expires_at,created_at,updated_at) \
+        VALUES ($1,$1,1,now(),now(),now()) \
+        ON CONFLICT (id) DO UPDATE SET fencing_token=1,run_expires_at=now(),updated_at=now()",
     )
     .bind(&lane.fleet)
-    .bind(sqlx::types::Json(
-        json!({"last_turn_id":"support-review","last_response":"Support queue reviewed."}),
-    ))
     .execute(&mut *held)
     .await
     .expect("session foreign-key check progresses while finalization waits");

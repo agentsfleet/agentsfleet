@@ -29,36 +29,36 @@
 -- $27 the event's status · $28 response, which is also the answer owed ·
 -- $29 tokens · $30 wall time ·
 -- $31 failure label · $32 failure detail · $33 tool calls · $34 the status an
--- open event holds · $35 the pending gate status · $36 the session document ·
--- $37 the park the runner asked for · $38 the park's idle cap ·
--- $39 the delivery's id · $40 its receipt ·
--- $41 the connectors an answer can be owed to · $42 the audit row's id ·
--- $43 its event type · $44 its metadata · $45 the fleet · $46 its workspace ·
--- $47 the longest runtime one line may claim · $48 the runtime line kind ·
--- $49 the largest count a bigint holds ·
--- $50 the notice owed in the answer's place when a failed run wrote none ·
--- $51-$52 the opening's credential proof and connection · $53 renewable states ·
--- $54 the status Stop writes
+-- open event holds · $35 the pending gate status ·
+-- $36 the park the runner asked for · $37 the park's idle cap ·
+-- $38 the delivery's id · $39 its receipt ·
+-- $40 the connectors an answer can be owed to · $41 the audit row's id ·
+-- $42 its event type · $43 its metadata · $44 the fleet · $45 its workspace ·
+-- $46 the longest runtime one line may claim · $47 the runtime line kind ·
+-- $48 the largest count a bigint holds ·
+-- $49 the notice owed in the answer's place when a failed run wrote none ·
+-- $50-$51 the opening's credential proof and connection · $52 renewable states ·
+-- $53 the status Stop writes
 WITH scope AS MATERIALIZED (
   SELECT f.id
   FROM fleet.fleets f
-  JOIN identity.lock_workspace($46) w ON w.id = f.workspace_id
-  WHERE f.id = $45
+  JOIN identity.lock_workspace($45) w ON w.id = f.workspace_id
+  WHERE f.id = $44
   FOR KEY SHARE OF f
 ), park_host AS MATERIALIZED (
   SELECT r.id
   FROM scope
   JOIN runner.runners r ON r.id = $2
-  WHERE $37::timestamptz IS NOT NULL
-    AND r.degraded_reason IS NULL AND r.status = ANY($53::text[])
-    AND ($51::text IS NULL OR (r.token_hash = $51 AND r.connection_id IS NOT DISTINCT FROM $52::uuid))
+  WHERE $36::timestamptz IS NOT NULL
+    AND r.degraded_reason IS NULL AND r.status = ANY($52::text[])
+    AND ($50::text IS NULL OR (r.token_hash = $50 AND r.connection_id IS NOT DISTINCT FROM $51::uuid))
   FOR SHARE OF r
 ), locked_thread AS MATERIALIZED (
-  SELECT s.fleet_id, s.fencing_token, s.run_expires_at AS thread_expires_at,
+  SELECT s.id, s.fleet_id, s.fencing_token, s.run_expires_at AS thread_expires_at,
          h.id IS NOT NULL AS park_authorized
   FROM thread.threads s
   JOIN scope sc ON sc.id = s.fleet_id
-  JOIN thread.runs l ON l.fleet_id = s.fleet_id
+  JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
   LEFT JOIN park_host h ON h.id = l.runner_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   FOR NO KEY UPDATE OF s
@@ -68,7 +68,7 @@ WITH scope AS MATERIALIZED (
          l.posture, l.provider, l.model, l.durable_task_id, a.fencing_token AS live_fence,
          a.thread_expires_at, a.park_authorized
   FROM thread.runs l
-  JOIN locked_thread a ON a.fleet_id = l.fleet_id
+  JOIN locked_thread a ON a.id = COALESCE(l.durable_task_id, l.fleet_id)
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   FOR NO KEY UPDATE OF l
 ), instant AS MATERIALIZED (
@@ -89,13 +89,13 @@ WITH scope AS MATERIALIZED (
     AND EXISTS (
         SELECT 1 FROM thread.turns a
         WHERE a.id = p.turn_id AND a.thread_id = p.fleet_id
-          AND a.run_fence = p.fencing_token AND (a.settled_at IS NULL OR a.status = $54))
+          AND a.run_fence = p.fencing_token AND (a.settled_at IS NULL OR a.status = $53))
 ), measured AS MATERIALIZED (
-  -- Capped at the longest runtime one line may claim ($47), which is where the
+  -- Capped at the longest runtime one line may claim ($46), which is where the
   -- rater caps it too, so the charge here is the one the per-run path makes.
   SELECT g.*,
          LEAST((EXTRACT(EPOCH FROM g.metered_until - g.last_metered_at) * $3::bigint)::bigint,
-               $47::bigint) AS d_ms
+               $46::bigint) AS d_ms
   FROM guard g
 ), runtime AS MATERIALIZED (
   -- Charged as the rater charges run time: whole nanos, rounded up, in integers.
@@ -130,7 +130,7 @@ WITH scope AS MATERIALIZED (
           AS requested(id, seq, requested_at, input, cached, write, write_5m, write_1h,
                        output, price_id, unpriced, charged)
       UNION ALL
-      SELECT $26::uuid, $48::text, r.seq, r.requested_at, 0, 0, 0, 0, 0, 0, r.runtime_ms, $9::uuid, 0,
+      SELECT $26::uuid, $47::text, r.seq, r.requested_at, 0, 0, 0, 0, 0, 0, r.runtime_ms, $9::uuid, 0,
              r.charged
       FROM runtime r
   ) line
@@ -159,7 +159,7 @@ WITH scope AS MATERIALIZED (
       updated_at = now()
   FROM measured m
   WHERE l.id = m.id
-  RETURNING l.id, l.fleet_id, l.turn_id, l.fencing_token, l.workspace_id,
+  RETURNING l.id, l.fleet_id, l.durable_task_id, l.turn_id, l.fencing_token, l.workspace_id,
             m.run_expires_at, m.thread_expires_at, m.park_authorized,
             (SELECT checked_at FROM instant) AS checked_at
 ), saved_trace AS (
@@ -205,17 +205,15 @@ WITH scope AS MATERIALIZED (
   USING moved m, thread.runs r
   WHERE t.run_id = r.id AND r.fleet_id = m.fleet_id AND r.turn_id = m.turn_id AND r.id <> m.id
 ), released AS (
-  -- The thread's resume context rides the same update that releases the run,
-  -- since one statement may change a row once.
   UPDATE thread.threads s
   SET run_expires_at = clock_timestamp() - interval '1 millisecond', updated_at = now(),
-      resume_context = $36::jsonb,
-      park_expires_at = CASE WHEN m.run_expires_at > m.checked_at AND m.thread_expires_at > m.checked_at
+      park_expires_at = CASE WHEN m.durable_task_id IS NULL
+                             AND m.run_expires_at > m.checked_at AND m.thread_expires_at > m.checked_at
                              AND m.park_authorized
-                             AND $37::timestamptz > clock_timestamp()
-                             THEN LEAST($37::timestamptz, clock_timestamp() + $38::interval) END
+                             AND $36::timestamptz > clock_timestamp()
+                             THEN LEAST($36::timestamptz, clock_timestamp() + $37::interval) END
   FROM moved m
-  WHERE s.fleet_id = m.fleet_id AND s.fencing_token = m.fencing_token
+  WHERE s.id = COALESCE(m.durable_task_id, m.fleet_id) AND s.fencing_token = m.fencing_token
   RETURNING s.park_expires_at
 ), owed AS (
   INSERT INTO thread.deliveries
@@ -223,17 +221,17 @@ WITH scope AS MATERIALIZED (
      receipt, claim_expires_at, delivered_at, attempt_count, created_at, updated_at)
   -- A run that wrote nothing owes nothing, unless it failed: then its thread
   -- is owed the notice, so a person who asked is not left reading silence.
-  SELECT $39, m.fleet_id, m.workspace_id, d.reply_provider, d.reply_address, m.turn_id,
-         COALESCE(NULLIF($28::text, ''), $50::text), $40, clock_timestamp(), NULL, 0, now(), now()
+  SELECT $38, m.fleet_id, m.workspace_id, d.reply_provider, d.reply_address, m.turn_id,
+         COALESCE(NULLIF($28::text, ''), $49::text), $39, clock_timestamp(), NULL, 0, now(), now()
   FROM moved m
   CROSS JOIN settled d
-  WHERE d.reply_provider = ANY($41::text[])
-    AND COALESCE(NULLIF($28::text, ''), $50::text) IS NOT NULL
+  WHERE d.reply_provider = ANY($40::text[])
+    AND COALESCE(NULLIF($28::text, ''), $49::text) IS NOT NULL
   ON CONFLICT ON CONSTRAINT uq_deliveries_fleet_id_turn_id DO NOTHING
   RETURNING id
 ), audit AS (
   INSERT INTO runner.history (id, runner_id, event_type, metadata, last_seen_at, created_at)
-  SELECT $42, $2, $43::text, $44::jsonb, NULL, now() FROM moved
+  SELECT $41, $2, $42::text, $43::jsonb, NULL, now() FROM moved
 )
 SELECT
     (SELECT count(*) FROM moved)::bigint AS moved_runs,
@@ -251,13 +249,13 @@ SELECT
     -- The run's token sums, this statement's lines included. Summed as
     -- numeric: a sum past a bigint answers NULL, and the caller records no
     -- tokens rather than failing a report whose money already settled.
-    CASE WHEN tk.input_tokens <= $49::bigint THEN tk.input_tokens::bigint END
+    CASE WHEN tk.input_tokens <= $48::bigint THEN tk.input_tokens::bigint END
         AS input_tokens,
-    CASE WHEN tk.cached_input_tokens <= $49::bigint THEN tk.cached_input_tokens::bigint END
+    CASE WHEN tk.cached_input_tokens <= $48::bigint THEN tk.cached_input_tokens::bigint END
         AS cached_input_tokens,
-    CASE WHEN tk.cache_write_tokens <= $49::bigint THEN tk.cache_write_tokens::bigint END
+    CASE WHEN tk.cache_write_tokens <= $48::bigint THEN tk.cache_write_tokens::bigint END
         AS cache_write_tokens,
-    CASE WHEN tk.output_tokens <= $49::bigint THEN tk.output_tokens::bigint END
+    CASE WHEN tk.output_tokens <= $48::bigint THEN tk.output_tokens::bigint END
         AS output_tokens,
     ad.nanos AS charged_nanos, ad.model_nanos,
     -- The closing row, as `update_turn_result.sql` answered it.

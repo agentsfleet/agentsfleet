@@ -212,7 +212,7 @@ pub(crate) fn report_body(run_id: &str, turn_id: &Uuid7, fence: u64) -> Value {
             "output_tokens": OUTPUT_TOKENS,
         }],
         "telemetry": {"time_to_first_token_ms": 42, "wall_ms": 1_500},
-        "checkpoint": {"last_turn_id": turn_id, "last_response": "the fixture scene produced this"},
+        "checkpoint": {"last_turn_id": turn_id},
     })
 }
 

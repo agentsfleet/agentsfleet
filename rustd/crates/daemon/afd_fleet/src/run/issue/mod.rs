@@ -213,6 +213,7 @@ fn run_row<'a>(
         decision_snapshot,
         run_version,
         held_until: acquired.held_until,
+        durable_task_id: acquired.durable_task_id.as_ref(),
     }
 }
 

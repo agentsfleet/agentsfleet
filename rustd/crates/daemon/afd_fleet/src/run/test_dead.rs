@@ -94,6 +94,7 @@ pub(crate) fn acquired() -> Acquired {
     Acquired {
         predecessor_run_id: None,
         fleet_id: id(1),
+        durable_task_id: None,
         fence: Fence::from_i64(3),
         held_until: af_core::clock::after(AT, afd_runner::timing::RUN_TTL),
         kind: Kind::Fresh,

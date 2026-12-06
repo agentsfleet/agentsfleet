@@ -42,7 +42,7 @@ pub async fn hold_thread(
     sqlx::query(HOLD_THREAD)
         .bind(fleet)
         .bind(workspace)
-        .fetch_optional(connection)
+        .execute(connection)
         .await?;
     Ok(())
 }

@@ -32,15 +32,15 @@ WITH RECURSIVE workspace AS MATERIALIZED (
   WHERE f.id = $5 AND f.tenant_id = $7 AND f.status = $31
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-  SELECT s.fleet_id, s.run_expires_at
+  SELECT s.id, s.fleet_id, s.run_expires_at
   FROM thread.threads s
   JOIN fleet ON fleet.id = s.fleet_id
-  WHERE s.fleet_id = $5 AND s.last_runner_id = $2 AND s.fencing_token = $10
+  WHERE s.id = COALESCE($34::uuid, $5) AND s.last_runner_id = $2 AND s.fencing_token = $10
   FOR SHARE OF s
 ), run AS MATERIALIZED (
   SELECT l.id, l.turn_id, l.run_expires_at, l.durable_task_stop_generation
   FROM thread.runs l
-  JOIN thread ON thread.fleet_id = l.fleet_id
+  JOIN thread ON thread.id = COALESCE(l.durable_task_id, l.fleet_id)
   WHERE l.id = $3 AND l.runner_id = $2 AND l.status = $30 AND l.fencing_token = $10
     AND l.decision_snapshot = $41::jsonb
     AND l.durable_task_id IS NOT DISTINCT FROM $34::uuid

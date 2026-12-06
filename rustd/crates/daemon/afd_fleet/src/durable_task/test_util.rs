@@ -64,7 +64,33 @@ impl super::DurableTasks {
         task: &Uuid7,
         generation: u64,
     ) -> crate::Result<bool> {
+        use sqlx::Connection as _;
+
         let mut connection = self.runs.pool().acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(crate::error::query("begin fixture task attach"))?;
+        sqlx::query(
+            "INSERT INTO thread.threads \
+                (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at) \
+             SELECT $2, l.fleet_id, l.runner_id, l.fencing_token, l.run_expires_at, now(), now() \
+             FROM thread.runs l WHERE l.id = $1 \
+             ON CONFLICT (id) DO UPDATE SET last_runner_id = EXCLUDED.last_runner_id, \
+                fencing_token = EXCLUDED.fencing_token, run_expires_at = EXCLUDED.run_expires_at, \
+                updated_at = now()",
+        )
+        .bind(run)
+        .bind(task)
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::error::query("seed fixture task thread row"))?;
+        sqlx::query("UPDATE thread.runs SET durable_task_id = $2 WHERE id = $1")
+            .bind(run)
+            .bind(task)
+            .execute(&mut *tx)
+            .await
+            .map_err(crate::error::query("bind fixture run to task"))?;
         let generation = i64::try_from(generation).unwrap_or(i64::MAX);
         let deadline: Option<jiff_sqlx::Timestamp> =
             sqlx::query_scalar(include_str!("sql/issue_run.sql"))
@@ -75,9 +101,19 @@ impl super::DurableTasks {
                 .bind(generation)
                 .bind(self.times().slice_seconds())
                 .bind(super::run::NANOS_PER_SECOND)
-                .fetch_optional(&mut *connection)
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(crate::error::query("attach a fixture run to its task"))?;
-        Ok(deadline.is_some())
+        if deadline.is_some() {
+            tx.commit()
+                .await
+                .map_err(crate::error::query("commit fixture task attach"))?;
+            Ok(true)
+        } else {
+            tx.rollback()
+                .await
+                .map_err(crate::error::query("rollback fixture task attach"))?;
+            Ok(false)
+        }
     }
 }

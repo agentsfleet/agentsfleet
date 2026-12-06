@@ -1,19 +1,20 @@
-//! A live run never folds a message that sits behind a task-bound one.
+//! A live chat run folds a person's message past queued task continuations,
+//! while the continuations stay unsettled for their own task rows (M265_001 Dimension 4.6).
 
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use afd_turns::Producer;
 
 use super::fixture::{Case, exercise};
 
-/// Binding a plan queues its continuations as task-bound messages after the
-/// run's own. A plain run's assignment takes what was sent before them and stops
-/// at the first, as it stops at a parked message.
+/// A chat run is live; queued: a task's continuation, then a person's message.
+/// The person's message folds into the chat run while the task continuations
+/// remain unsettled for their own task rows; a task run still folds nothing.
 #[tokio::test]
-async fn a_durable_task_bound_message_stops_a_live_runs_fold() {
-    exercise(assign_around_bound_continuations).await;
+async fn integration_a_person_message_folds_past_a_task_turn() {
+    exercise(assign_past_bound_continuations).await;
 }
 
-async fn assign_around_bound_continuations(case: &Case) {
+async fn assign_past_bound_continuations(case: &Case) {
     let held = &case.held;
     let actor = afd_turns::view::steer_actor("native_durable_task_owner");
     let before = case
@@ -30,12 +31,10 @@ async fn assign_around_bound_continuations(case: &Case) {
     assert_eq!(
         waiting_durable_task_bound(case).await,
         3,
-        "each task's continuation waits, unparked, behind the test_run"
+        "each task's continuation waits for its own task row"
     );
-    task_run_folds_nothing(case, &bound).await;
-    // Making the run a plain one again leaves the bound continuations as the
-    // only thing that can stop the assignment.
-    clear_durable_task_binding(case).await;
+
+    // Chat run folds both person messages right past the 3 queued task continuations.
     let assigned = held
         .runs
         .assign_folds(&held.runner, &held.issued.run_id, held.fence.as_u64(), 0)
@@ -48,10 +47,17 @@ async fn assign_around_bound_continuations(case: &Case) {
         .collect();
     assert_eq!(
         ids,
-        [before.as_str()],
-        "{} waits behind the task-bound messages",
-        after.as_str()
+        [before.as_str(), after.as_str()],
+        "person messages fold past task turns into the live chat run"
     );
+    assert_eq!(
+        waiting_durable_task_bound(case).await,
+        3,
+        "the task continuations remain unsettled for their task rows"
+    );
+
+    // A durable task run still folds nothing.
+    task_run_folds_nothing(case, &bound).await;
 }
 
 /// A durable task's run is assigned nothing: the fixture run takes the first
@@ -73,29 +79,6 @@ async fn task_run_folds_nothing(case: &Case, bound: &afd_fleet::durable_task::Du
             .len(),
         0
     );
-}
-
-async fn clear_durable_task_binding(case: &Case) {
-    // Both immutable generation witnesses distinguish task work from ordinary chat.
-    sqlx::query(
-        "WITH reset AS (UPDATE thread.runs SET durable_task_id = NULL, durable_task_generation = NULL, \
-         durable_task_stop_generation = NULL, durable_task_started_at = NULL, durable_task_runtime_accounted_at = NULL, \
-         durable_task_execution_deadline_at = NULL WHERE id = $1 RETURNING turn_id) \
-         UPDATE thread.turns a SET durable_task_id = NULL, durable_task_generation = NULL \
-         FROM reset WHERE a.id = reset.turn_id",
-    )
-    .bind(&case.held.issued.run_id)
-    .execute(
-        &mut *case
-            .held
-            .fixtures
-            .database
-            .acquire()
-            .await
-            .expect("connection"),
-    )
-    .await
-    .expect("the run and its turn become an ordinary test_run");
 }
 
 /// The unsettled, unparked, task-bound messages after the run's own.

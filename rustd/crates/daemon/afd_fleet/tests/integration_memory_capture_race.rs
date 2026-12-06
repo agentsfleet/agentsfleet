@@ -32,15 +32,18 @@ async fn a_capture_and_a_tool_post_of_one_run_both_commit() {
     let mut post = connection.begin().await.expect("post transaction");
     let poster = run.post_holds_run(&mut post).await;
     let capture = tokio::spawn({
-        let (plane, runner, fleet) = (run.fixtures.plane(), run.runner.clone(), run.fleet.clone());
+        let (plane, runner, run_id) = (
+            run.fixtures.plane(),
+            run.runner.clone(),
+            run.issued.run_id.clone(),
+        );
         let request = MemoryPushRequest {
-            run_id: Cow::Owned(run.issued.run_id.to_string()),
             fencing_token: run.fence.as_u64(),
             memory: vec![entry("own note", Visibility::Fleet)],
         };
         async move {
             plane
-                .capture(&runner, &fleet, &request, af_core::clock::now())
+                .capture(&runner, &run_id, &request, af_core::clock::now())
                 .await
         }
     });
@@ -99,15 +102,18 @@ async fn capture_after_change(supersede: bool) {
 
 fn delayed_capture(run: &Held) -> tokio::task::JoinHandle<afd_fleet::Result<afd_memory::Captured>> {
     tokio::spawn({
-        let (plane, runner, fleet) = (run.fixtures.plane(), run.runner.clone(), run.fleet.clone());
+        let (plane, runner, run_id) = (
+            run.fixtures.plane(),
+            run.runner.clone(),
+            run.issued.run_id.clone(),
+        );
         let request = MemoryPushRequest {
-            run_id: Cow::Owned(run.issued.run_id.to_string()),
             fencing_token: run.fence.as_u64(),
             memory: vec![entry("stale", Visibility::Workspace)],
         };
         async move {
             plane
-                .capture(&runner, &fleet, &request, af_core::clock::now())
+                .capture(&runner, &run_id, &request, af_core::clock::now())
                 .await
         }
     })

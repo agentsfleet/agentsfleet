@@ -116,7 +116,6 @@ impl Unsent {
             },
             checkpoint: ReportCheckpoint {
                 last_turn_id: Cow::Borrowed(&self.turn_id),
-                last_response: Cow::Borrowed(""),
             },
             tool_calls: None,
             parked_until: None,

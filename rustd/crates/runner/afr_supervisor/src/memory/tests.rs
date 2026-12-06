@@ -51,9 +51,7 @@ async fn load_rides_out_a_blip() {
         }
     });
 
-    let body = load(&plane, &Uuid7::parse(FLEET_ID).unwrap())
-        .await
-        .unwrap();
+    let body = load(&plane, &Uuid7::parse(RUN_ID).unwrap()).await.unwrap();
 
     assert_eq!(
         body.decode::<MemoryLoadResponse<'_>>()
@@ -69,9 +67,9 @@ async fn load_rides_out_a_blip() {
 async fn a_checkpoint_pushes_the_runs_memory_under_the_fencing_token() {
     let (plane, mut calls) = plane(|_call| json(&serde_json::json!({"stored": 1, "skipped": 0})));
     let run = payload(RUN_ID, FLEET_ID);
-    let fleet = Uuid7::parse(FLEET_ID).unwrap();
+    let run_id = Uuid7::parse(RUN_ID).unwrap();
 
-    RunCheckpoint::new(&plane, &fleet, &run)
+    RunCheckpoint::new(&plane, &run_id, &run)
         .push(answer().memory)
         .await
         .unwrap();
@@ -92,9 +90,9 @@ async fn a_checkpoint_the_daemon_refuses_is_returned_once_and_never_retried() {
         Answer::Fail(error::unavailable(Verb::Capture, 503))
     });
     let run = payload(RUN_ID, FLEET_ID);
-    let fleet = Uuid7::parse(FLEET_ID).unwrap();
+    let run_id = Uuid7::parse(RUN_ID).unwrap();
 
-    let refused = RunCheckpoint::new(&plane, &fleet, &run)
+    let refused = RunCheckpoint::new(&plane, &run_id, &run)
         .push(answer().memory)
         .await
         .unwrap_err();
@@ -112,9 +110,9 @@ async fn a_checkpoint_the_daemon_refuses_is_returned_once_and_never_retried() {
 async fn a_recall_carries_the_query_under_the_fencing_token() {
     let (plane, mut calls) = plane(daemon(|_call| None));
     let run = payload(RUN_ID, FLEET_ID);
-    let fleet = Uuid7::parse(FLEET_ID).unwrap();
+    let run_id = Uuid7::parse(RUN_ID).unwrap();
 
-    let found = Recaller::new(&plane, &fleet, &run)
+    let found = Recaller::new(&plane, &run_id, &run)
         .recall(QUERY, LIMIT)
         .await
         .unwrap();
@@ -124,7 +122,6 @@ async fn a_recall_carries_the_query_under_the_fencing_token() {
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].verb, Verb::Recall);
     let body: serde_json::Value = serde_json::from_slice(asked[0].body.as_ref().unwrap()).unwrap();
-    assert_eq!(body["run_id"], RUN_ID);
     assert_eq!(body["fencing_token"], FENCING);
     assert_eq!(body["query"], QUERY);
     assert_eq!(body["limit"], LIMIT);
@@ -139,9 +136,9 @@ async fn a_recall_the_daemon_refuses_is_unanswered_under_its_code_and_never_retr
         Answer::Fail(error::unavailable(Verb::Recall, 503))
     });
     let run = payload(RUN_ID, FLEET_ID);
-    let fleet = Uuid7::parse(FLEET_ID).unwrap();
+    let run_id = Uuid7::parse(RUN_ID).unwrap();
 
-    let unanswered = Recaller::new(&plane, &fleet, &run)
+    let unanswered = Recaller::new(&plane, &run_id, &run)
         .recall(QUERY, LIMIT)
         .await
         .unwrap_err();
@@ -160,11 +157,11 @@ async fn a_recall_the_daemon_refuses_is_unanswered_under_its_code_and_never_retr
 #[tokio::test(start_paused = true)]
 async fn test_memory_push_failure_is_counted() {
     let (plane, _calls) = plane(|_call| Answer::Fail(error::unavailable(Verb::Capture, 500)));
-    let fleet = Uuid7::parse(FLEET_ID).unwrap();
+    let run_id = Uuid7::parse(RUN_ID).unwrap();
     let run = payload(RUN_ID, FLEET_ID);
     let (tally, recorded) = Tally::new();
 
-    let checkpoint = RunCheckpoint::new(&plane, &fleet, &run);
+    let checkpoint = RunCheckpoint::new(&plane, &run_id, &run);
     let checkpointed = scoped(tally, checkpoint.push(answer().memory)).await;
     assert!(checkpointed.is_err(), "nor did the checkpoint");
 

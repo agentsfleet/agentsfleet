@@ -34,26 +34,6 @@ use crate::run::verdict::Terminal;
 /// Statement name, for the context a query failure carries.
 const CONTEXT_TERMINAL: &str = "fleet event terminal";
 
-/// The session cursor a fleet resumes from.
-///
-/// Serialized through `serde` rather than assembled by hand, so the two fields
-/// are escaped the way any JSON reader expects.
-#[derive(Debug, serde::Serialize)]
-struct Checkpoint<'a> {
-    last_turn_id: &'a Uuid7,
-    last_response: &'a str,
-}
-
-/// The session document a run's checkpoint stores: the event it resumes
-/// after, and its whole answer.
-pub(crate) fn checkpoint_document(last_turn_id: &Uuid7, last_response: &str) -> String {
-    serde_json::json!(Checkpoint {
-        last_turn_id,
-        last_response,
-    })
-    .to_string()
-}
-
 impl Runs {
     /// End the event with the runner's verdict, and the tool trace beside it.
     ///

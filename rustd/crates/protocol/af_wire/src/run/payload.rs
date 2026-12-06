@@ -142,7 +142,7 @@ pub struct RunPayload<'a> {
     /// run that is offered no task tools.
     #[serde(default)]
     pub unfinished_tasks: Vec<crate::durable_task::DurableTaskInputCandidate>,
-    /// The fleet's memory window, as `GET /v1/runners/me/memory/{fleet_id}`
+    /// The fleet's memory window, as `GET /v1/runners/me/runs/{run_id}/memory`
     /// returns it. A daemon that reads a report's `memory` sends it on every
     /// run, an empty window included. It is absent when the read failed; the
     /// runner then reads memory itself.

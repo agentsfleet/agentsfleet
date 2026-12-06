@@ -1,10 +1,8 @@
-//! Proving a runner holds a live run on a fleet, and what token it holds.
+//! Proving a runner holds a live run on its thread row, and what token it holds.
 //!
-//! The memory verbs authorize differently from every other verb in this plane.
-//! A report names its RUN and the statement finds the fleet; a memory call
-//! names its FLEET — the runner already holds it in the run payload, so
-//! naming it beats inferring it from ambient state — and the statement has to
-//! find the run.
+//! Every memory verb names its run; the statement derives the fleet from the
+//! run and reads the live fencing sequence from the run's own `thread.threads`
+//! row (`COALESCE(durable_task_id, fleet_id)`).
 //!
 //! # The token is `u64`, and the column is not
 //!
@@ -24,42 +22,24 @@ use crate::run::store::Runs;
 /// Statement name, for the context a query failure carries.
 const CONTEXT_FENCE: &str = "live fence lookup";
 
-/// The run's own token and the fleet's live fencing sequence, if this runner
-/// holds a live run on it.
+/// The run's fleet, its own token, and its thread row's live fencing sequence,
+/// addressed by run id and runner.
 ///
-/// The thread row's token is the live sequence, so a reassignment that bumped it
-/// strands the old holder BELOW it. A fleet with no thread row (only a fleet's
-/// deletion removes one) has no live sequence, and so no live fence.
-///
-/// Where one runner briefly holds two live runs on the fleet — a superseded
-/// one and its successor — the highest token wins: tokens rise with every
-/// issue, where `created_at` is one daemon replica's clock.
-///
-/// `$1` runner, `$2` fleet, `$3` the active status; the deadline is read on
+/// `$1` run, `$2` runner, `$3` the active status; the deadline is read on
 /// `statement_timestamp()`.
-const SELECT_LIVE_FENCE_BY_FLEET: &str = include_str!("select_live_fence_by_fleet.sql");
-
-/// The same fence, addressed by run id when the caller already holds one.
-///
-/// Keyed by run AND fleet, so a run that exists but belongs to another
-/// fleet yields no row — the IDOR cross-check IS the `WHERE`, not a comparison
-/// the handler has to remember to make afterwards.
-///
-/// `$1` run, `$2` runner, `$3` fleet, `$4` the active status; the deadline is
-/// read on `statement_timestamp()`.
 const SELECT_LIVE_FENCE_BY_RUN: &str = include_str!("select_live_fence_by_run.sql");
 
-/// A live run's own token beside its fleet's live sequence.
+/// A live run's own token beside its thread row's live sequence.
 ///
 /// Both, because neither alone decides. A run row stays `active` after a
-/// reassignment has moved the fleet past it, until the reassignment's issue expires it,
-/// so "the run is live" says nothing about whether it still holds the fleet;
+/// reassignment has moved its row past it, until the reassignment's issue expires it,
+/// so "the run is live" says nothing about whether it still holds the row;
 /// and a token compared only against the sequence admits any value above it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Fence {
     /// The token the run was issued with.
     own: i64,
-    /// The fleet's live sequence.
+    /// The row's live sequence.
     live_seq: i64,
 }
 
@@ -74,13 +54,13 @@ impl Fence {
         Ok(Self { own, live_seq })
     }
 
-    /// Whether no reassignment has moved the fleet past this run: the first half
+    /// Whether no reassignment has moved the row past this run: the first half
     /// of the rule [`Self::holds`] applies, from the same function.
     pub(crate) const fn current(self) -> bool {
         fence_current(self.own, self.live_seq)
     }
 
-    /// Whether this run still holds the fleet and `presented` is its own
+    /// Whether this run still holds its row and `presented` is its own
     /// token: the rule report and renew apply, through the same function.
     pub(crate) fn holds(self, presented: u64) -> bool {
         fence_holds(self.own, self.live_seq, presented)
@@ -91,62 +71,32 @@ impl Fence {
         self.own
     }
 
-    /// The fleet's live sequence, for the line a refusal logs.
+    /// The row's live sequence, for the line a refusal logs.
     pub(crate) const fn live_seq(self) -> i64 {
         self.live_seq
     }
 }
 
 impl Runs {
-    /// The run's fence, if `runner_id` holds a live run on the fleet.
+    /// The run's fleet and fence, if `runner_id` holds `run_id` live.
     ///
-    /// `None` means no live run — expired, reassigned, or never held. A run
-    /// that is live but superseded answers a [`Fence`] that is not
-    /// [`current`](Fence::current); a load refuses both, because a runner
-    /// may read a fleet's memory only while it is actually running it.
+    /// `None` means no live run — expired, reassigned, or another runner's.
+    /// The fleet comes from the run row itself, so no caller can reach one
+    /// fleet's memory holding another's run.
     ///
     /// # Errors
     /// Reports a datastore that would not answer, and a stored sequence that is
     /// not a sequence.
-    pub(crate) async fn live_fence_for_fleet(
-        &self,
-        runner_id: &Uuid7,
-        fleet_id: &Uuid7,
-    ) -> Result<Option<Fence>> {
-        let found = sqlx::query(SELECT_LIVE_FENCE_BY_FLEET)
-            .bind(runner_id)
-            .bind(fleet_id)
-            .bind(sql::RUN_STATUS_ACTIVE);
-        self.read_fence(found).await
-    }
-
-    /// The same fence, for a caller naming the run it believes it holds.
-    ///
-    /// Keyed by run AND fleet, so a run belonging to another fleet answers
-    /// `None` — the cross-check that stops a runner reaching one fleet's memory
-    /// with another fleet's run is the statement's `WHERE`, not a comparison
-    /// this code has to remember to make.
-    ///
-    /// # Errors
-    /// As [`Runs::live_fence_for_fleet`].
     pub(crate) async fn live_fence_for_run(
         &self,
         runner_id: &Uuid7,
         run_id: &Uuid7,
-        fleet_id: &Uuid7,
-    ) -> Result<Option<Fence>> {
-        let found = sqlx::query(SELECT_LIVE_FENCE_BY_RUN)
+    ) -> Result<Option<(Uuid7, Fence)>> {
+        let mut connection = self.pool().acquire().await?;
+        let Some(row) = sqlx::query(SELECT_LIVE_FENCE_BY_RUN)
             .bind(run_id)
             .bind(runner_id)
-            .bind(fleet_id)
-            .bind(sql::RUN_STATUS_ACTIVE);
-        self.read_fence(found).await
-    }
-
-    /// Run a prepared fence statement and check its columns are sequences.
-    async fn read_fence(&self, statement: afd_db::statement::Bound<'_>) -> Result<Option<Fence>> {
-        let mut connection = self.pool().acquire().await?;
-        let Some(row) = statement
+            .bind(sql::RUN_STATUS_ACTIVE)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_FENCE))?
@@ -154,13 +104,14 @@ impl Runs {
             return Ok(None);
         };
         let read = LiveFence::from_row(&row).map_err(query(CONTEXT_FENCE))?;
-        Fence::new(read.own, read.live_seq).map(Some)
+        Ok(Some((read.fleet_id, Fence::new(read.own, read.live_seq)?)))
     }
 }
 
-/// A fence statement's answer: the run's own token and the fleet's live one.
+/// A fence statement's answer: the run's fleet, its own token, and its row's live one.
 #[derive(sqlx::FromRow)]
 struct LiveFence {
+    fleet_id: Uuid7,
     own: i64,
     live_seq: i64,
 }

@@ -32,11 +32,12 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 
 ### thread.threads
 
-One row per fleet, written in the transaction that creates the fleet (`20261108123650_thread_threads.sql`).
-Its `id` equals the fleet's id (`ck_threads_id_is_fleet`), and `fleet_id` cascades, so a thread goes with its fleet.
+One chat row per fleet is written when the fleet is created (`20261108123650_thread_threads.sql`).
+Its `id` equals `fleet_id`, and each durable task that runs gets its own row with `id` equal to the task's id.
+Deleting the fleet cascades to every row through `fleet_id`.
 
-The row carries the fence, the live run's lease and the sticky runner with its sandbox park.
-The report sets its `resume_context` for the next run.
+Each row carries its fence, live run lease, and sticky runner.
+Only the fleet's chat row (`id = fleet_id`) holds a sandbox park (`park_expires_at`).
 
 `fencing_token` rises once per assignment, and every write from a run must match it ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
 A new thread starts with its lease already lapsed, and `last_runner_id` is `ON DELETE SET NULL`.

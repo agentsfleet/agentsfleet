@@ -6,7 +6,7 @@ WITH RECURSIVE held AS MATERIALIZED (
            f.status AS fleet_status
     FROM thread.runs l
     JOIN thread.threads s
-      ON s.fleet_id = l.fleet_id AND s.last_runner_id = l.runner_id
+      ON s.id = COALESCE(l.durable_task_id, l.fleet_id) AND s.last_runner_id = l.runner_id
     JOIN fleet.fleets f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND l.durable_task_id IS NULL AND l.durable_task_generation IS NULL

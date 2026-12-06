@@ -164,8 +164,10 @@ async fn the_schema_names_no_draft_or_revision() {
         .fetch_all(&mut *connection)
         .await
         .unwrap();
+    // Per-task fence rows share thread.threads with id = task_id and fleet_id = fleet,
+    // so id = fleet_id is no longer constrained.
     assert!(
-        checks.iter().any(|check| check.contains("id = fleet_id")),
+        !checks.iter().any(|check| check.contains("id = fleet_id")),
         "{checks:?}"
     );
 

@@ -14,10 +14,10 @@ WITH fleet AS MATERIALIZED (
   ORDER BY f.id
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-  -- In id order, as the renewal batch takes threads, when an unscoped action names several.
-  SELECT s.id
+  -- In id order, as the renewal batch takes threads, locking chat and task rows alike.
+  SELECT s.id, s.fleet_id
   FROM thread.threads s
-  WHERE s.id IN (SELECT id FROM fleet)
+  WHERE s.fleet_id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
 ), grant_lock AS MATERIALIZED (
@@ -33,7 +33,7 @@ WITH fleet AS MATERIALIZED (
    AND g.grant_type = ag.evidence->>'kind'
   WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
     AND (ag.fleet_id = $5 OR $5 IS NULL)
-    AND ag.fleet_id IN (SELECT id FROM thread)
+    AND ag.fleet_id IN (SELECT fleet_id FROM thread)
     AND ag.gate_type = $9
   ORDER BY g.id
   FOR UPDATE OF g
@@ -47,7 +47,7 @@ WITH fleet AS MATERIALIZED (
           WHERE u.oidc_subject = $3 AND u.tenant_id = z.tenant_id)
   WHERE action_id = $4 AND resolved_at IS NULL
     AND (fleet_id = $5 OR $5 IS NULL)
-    AND fleet_id IN (SELECT id FROM thread)
+    AND fleet_id IN (SELECT fleet_id FROM thread)
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
                      WHERE z.id = fleet.approval_gates.fleet_id AND z.status = $10)
     -- An aggregate reads every `grant_lock` row, so the grant is locked before any gate is

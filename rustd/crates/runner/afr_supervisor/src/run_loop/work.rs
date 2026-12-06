@@ -26,8 +26,14 @@ impl Run<'_> {
             Ok(needs) => needs,
             Err(refusal) => return self.unhosted(&refusal).into(),
         };
+        let turn_key = self
+            .payload
+            .durable_task
+            .as_ref()
+            .and_then(|task| af_core::id::Uuid7::parse(&task.durable_task_id).ok())
+            .unwrap_or_else(|| self.ids.fleet.clone());
         let assigned = tokio::select! {
-            turn = turns.assign(&self.ids.fleet) => turn,
+            turn = turns.assign(&turn_key) => turn,
             () = self.interrupt.cancelled() => {
                 return failed(FailureClass::RenewalTerminate, DETAIL_RENEWAL).into();
             }
@@ -81,7 +87,7 @@ impl Run<'_> {
         } else {
             afr_telemetry::record::memory_source(afr_telemetry::labels::MemorySource::Fallback);
             let loading = self.timeline.start(Segment::Memory);
-            read = match memory::load(&lessee.plane, &self.ids.fleet).await {
+            read = match memory::load(&lessee.plane, &self.ids.run).await {
                 Ok(read) => read,
                 Err(failure) => {
                     return self
@@ -100,7 +106,7 @@ impl Run<'_> {
             loading.stop();
             &decoded
         };
-        let recaller = memory::Recaller::new(&lessee.plane, &self.ids.fleet, self.payload);
+        let recaller = memory::Recaller::new(&lessee.plane, &self.ids.run, self.payload);
         let seed = Seed {
             window: &memory.memory,
             shared: &memory.shared,

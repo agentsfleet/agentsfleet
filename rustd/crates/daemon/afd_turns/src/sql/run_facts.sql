@@ -19,14 +19,15 @@ WITH message AS MATERIALIZED (
     FROM thread.turns a
     WHERE a.id = $2 AND a.thread_id = $1
 ), live_run AS MATERIALIZED (
-    SELECT l.durable_task_id IS NOT NULL AS durable_task,
+    SELECT false AS durable_task,
            head.sequence AS head_sequence,
            head.reply_provider IS NULL AND head.reply_address IS NULL AS unaddressed,
            l.turn_id AS run_turn_id
     FROM message m
-    JOIN thread.threads s ON s.fleet_id = m.fleet_id
+    JOIN thread.threads s ON s.id = m.fleet_id
     JOIN thread.runs l
-      ON l.fleet_id = s.fleet_id AND l.runner_id = s.last_runner_id
+      ON l.fleet_id = s.fleet_id AND l.durable_task_id IS NULL
+     AND l.runner_id = s.last_runner_id
      AND l.fencing_token = s.fencing_token AND l.status = $3
     -- An admitted turn: a run on a history-only receipt has no conversation.
     JOIN thread.turns head ON head.id = l.turn_id AND head.thread_id = l.fleet_id
@@ -38,13 +39,16 @@ SELECT r.run_turn_id,
        COALESCE(r.unaddressed AND NOT m.has_images, false) AS same_conversation,
        CASE WHEN r.run_turn_id IS NULL THEN EXISTS (
                 SELECT 1 FROM thread.turns a
-                WHERE a.thread_id = m.fleet_id AND a.settled_at IS NULL
+                WHERE a.thread_id = m.fleet_id
+                  AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
+                  AND a.settled_at IS NULL
                   AND a.sequence < m.sequence)
             ELSE EXISTS (
                 SELECT 1 FROM (
                     SELECT a.durable_task_id, a.producer, a.actor, a.request_json ? 'images' AS has_images
                     FROM thread.turns a
                     WHERE a.thread_id = m.fleet_id
+                      AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
                       AND a.reply_provider IS NULL AND a.reply_address IS NULL
                       AND a.settled_at IS NULL
                       AND a.sequence > r.head_sequence AND a.sequence < m.sequence

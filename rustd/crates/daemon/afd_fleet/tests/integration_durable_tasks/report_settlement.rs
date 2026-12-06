@@ -31,7 +31,6 @@ pub(super) fn request(case: &Case, task: Option<DurableTaskReport>) -> ReportReq
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed(case.held.turn_id.as_str()),
-            last_response: Cow::Borrowed("ordinary session cursor"),
         },
         tool_calls: None,
         parked_until: None,

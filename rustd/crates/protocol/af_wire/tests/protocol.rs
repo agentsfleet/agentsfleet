@@ -136,8 +136,8 @@ fn unknown_stream_kinds_are_never_substituted() {
 }
 
 #[test]
-fn the_runner_protocol_is_v9_alone() {
-    assert_eq!(af_wire::protocol::VERSION, "agentsfleet.runner.v9");
+fn the_runner_protocol_is_v10_alone() {
+    assert_eq!(af_wire::protocol::VERSION, "agentsfleet.runner.v10");
 }
 
 /// The tags serde lists when it refuses `refused`'s unknown frame: every tag

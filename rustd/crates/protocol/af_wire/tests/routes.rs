@@ -17,8 +17,8 @@ fn test_route_templates_compose_from_their_segments() {
         ("self", paths::RUNNER_SELF),
         ("stream", paths::RUNNER_STREAM),
         ("credentials_mint", paths::RUNNER_CREDENTIALS_MINT),
-        ("memory", paths::RUNNER_MEMORY_FLEET),
-        ("memory_recall", paths::RUNNER_MEMORY_RECALL),
+        ("memory", paths::RUN_MEMORY),
+        ("memory_recall", paths::RUN_MEMORY_RECALL),
         ("tool_calls", paths::RUN_ITEMS),
         ("schedules", paths::RUN_SCHEDULES),
         ("schedule", paths::RUN_SCHEDULE),
@@ -45,8 +45,8 @@ fn test_route_templates_compose_from_their_segments() {
     self                   /v1/runners/me
     stream                 /v1/runners/me/stream
     credentials_mint       /v1/runners/me/credentials/mint
-    memory                 /v1/runners/me/memory/{fleet_id}
-    memory_recall          /v1/runners/me/memory/{fleet_id}/recall
+    memory                 /v1/runners/me/runs/{run_id}/memory
+    memory_recall          /v1/runners/me/runs/{run_id}/memory/recall
     tool_calls             /v1/runners/me/runs/{run_id}/items
     schedules              /v1/runners/me/runs/{run_id}/schedules
     schedule               /v1/runners/me/runs/{run_id}/schedules/{schedule_id}

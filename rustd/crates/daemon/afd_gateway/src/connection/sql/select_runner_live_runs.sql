@@ -5,8 +5,7 @@ SELECT l.id AS run_id, l.run_expires_at AS expires_at,
        l.fleet_id, l.turn_id, l.created_at, l.turn_created_at,
        l.fencing_token, l.cancel_requested_at IS NOT NULL AS cancelled
 FROM thread.runs l
--- A thread's id is its fleet's.
-JOIN thread.threads s ON s.id = l.fleet_id
+JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
 WHERE l.runner_id = $1 AND l.status = $2
   AND l.run_expires_at > statement_timestamp()
   AND s.last_runner_id = l.runner_id AND s.fencing_token = l.fencing_token

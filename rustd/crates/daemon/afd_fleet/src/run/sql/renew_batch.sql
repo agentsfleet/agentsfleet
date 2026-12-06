@@ -58,13 +58,13 @@ WITH asked AS (
   -- Joined to `census`, so the host row is held FOR SHARE before any thread: a
   -- CTE runs when first read, and an issue holds the host row and then a thread.
   -- A host that may not renew locks nothing, and every run answers lost.
-  SELECT s.fleet_id, s.fencing_token, s.run_expires_at
+  SELECT s.id, s.fleet_id, s.fencing_token, s.run_expires_at
   FROM thread.threads s
-  JOIN thread.runs l ON l.fleet_id = s.fleet_id
+  JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
   JOIN asked a ON a.run_id = l.id
   CROSS JOIN census h
   WHERE l.runner_id = $1 AND l.status = $22
-  ORDER BY s.fleet_id
+  ORDER BY s.id
   FOR NO KEY UPDATE OF s
 ), probe AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.turn_id, l.fencing_token,
@@ -72,10 +72,10 @@ WITH asked AS (
          l.model, l.durable_task_id, l.cancel_requested_at IS NOT NULL AS cancelled,
          s.fencing_token AS live_fence, s.run_expires_at AS thread_expires_at
   FROM thread.runs l
-  JOIN locked_thread s ON s.fleet_id = l.fleet_id
+  JOIN locked_thread s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
   JOIN asked a ON a.run_id = l.id
   WHERE l.runner_id = $1 AND l.status = $22
-  ORDER BY l.fleet_id
+  ORDER BY s.id
   FOR NO KEY UPDATE OF l
 ), instant AS MATERIALIZED (
   -- Read once the locks are held, so every deadline is judged after them.
@@ -128,8 +128,8 @@ WITH asked AS (
   UPDATE thread.threads s
   SET run_expires_at = g.capped, updated_at = now()
   FROM guard g
-  WHERE s.fleet_id = g.fleet_id AND s.fencing_token = g.fencing_token
-  RETURNING s.fleet_id
+  WHERE s.id = COALESCE(g.durable_task_id, g.fleet_id) AND s.fencing_token = g.fencing_token
+  RETURNING s.id
 ), lines AS (
   INSERT INTO billing.usage_lines
       (id, work_type, work_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name,
@@ -167,7 +167,7 @@ SELECT a.run_id,
        j.cancelled, j.fence_holds, j.priced_as_held, j.host_renews, j.admitted,
        j.durable_task_id IS NOT NULL AS has_durable_task,
        m.run_expires_at AS extended_until,
-       (SELECT s.fleet_id FROM moved_thread s WHERE s.fleet_id = j.fleet_id) IS NOT NULL AS thread_moved
+       (SELECT s.id FROM moved_thread s WHERE s.id = COALESCE(j.durable_task_id, j.fleet_id)) IS NOT NULL AS thread_moved
 FROM asked a
 LEFT JOIN judged j ON j.id = a.run_id
 LEFT JOIN moved m ON m.id = a.run_id

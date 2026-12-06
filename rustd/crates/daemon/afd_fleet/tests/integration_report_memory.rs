@@ -18,7 +18,7 @@ use af_wire::report::{Outcome, ReportCheckpoint, ReportRequest, ReportTelemetry}
 use afd_fleet::run::RunService;
 use afd_memory::Memories;
 
-use crate::report_commit::{RESPONSE_ACCEPTED, RESUME_RESPONSE, RESUME_TURN_ID};
+use crate::report_commit::{RESPONSE_ACCEPTED, RESUME_TURN_ID};
 use crate::report_seed::{Held, SLICE_MS, held};
 
 /// What the run learned, key and content.
@@ -69,7 +69,6 @@ pub(crate) fn report<'a>(
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed(RESUME_TURN_ID),
-            last_response: Cow::Borrowed(RESUME_RESPONSE),
         },
         tool_calls: None,
         parked_until: None,

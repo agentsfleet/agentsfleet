@@ -138,11 +138,10 @@ impl RunService {
                 .await,
             ),
         };
-        let last_event = Uuid7::parse(request.checkpoint.last_turn_id.as_ref())?;
+        let _last_event = Uuid7::parse(request.checkpoint.last_turn_id.as_ref())?;
         let mut report = terminal(
             Subject {
                 id: run_id,
-                last_event: &last_event,
                 key: &run_key,
                 runner: runner_id,
                 row: &run,

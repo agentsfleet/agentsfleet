@@ -106,34 +106,36 @@ async fn test_a_settled_message_is_not_assigned_again() -> Checked {
 }
 
 /// Privacy cleanup can remove the task reference while retaining its generation.
+/// Chat folds skip that task turn without letting it block later person messages
+/// (M265_001 §4 Dimension 4.6).
 #[tokio::test]
-async fn a_retained_durable_task_generation_stops_the_ordinary_fold_prefix() -> Checked {
+async fn a_retained_durable_task_generation_is_skipped_by_the_ordinary_fold() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
     let earlier = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
-    let barrier = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
+    let skipped = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
     let later = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
     let mut connection = held.fixtures.database.acquire().await?;
     sqlx::query(
         "UPDATE thread.turns SET durable_task_generation=1 WHERE id=$1 AND durable_task_id IS NULL",
     )
-    .bind(&barrier.id)
+    .bind(&skipped.id)
     .execute(&mut *connection)
     .await?;
     drop(connection);
     assert_eq!(
         assign_as_holder(&held, 0).await?,
-        [earlier.assigned(STEER_TEXT)]
+        [earlier.assigned(STEER_TEXT), later.assigned(STEER_TEXT)]
     );
-    assert_eq!(assign_as_holder(&held, earlier.sequence).await?, Vec::new());
+    assert_eq!(assign_as_holder(&held, later.sequence).await?, Vec::new());
     let mut connection = held.fixtures.database.acquire().await?;
     let untouched: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE id=ANY($1::uuid[])
+        "SELECT count(*) FROM thread.turns WHERE id = $1
         AND input_run_id IS NULL AND input_fence IS NULL AND settled_at IS NULL",
     )
-    .bind([barrier.id, later.id].as_slice())
+    .bind(&skipped.id)
     .fetch_one(&mut *connection)
     .await?;
-    assert_eq!(untouched, 2);
+    assert_eq!(untouched, 1);
     Ok(())
 }

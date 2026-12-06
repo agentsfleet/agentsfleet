@@ -124,19 +124,16 @@ impl MemoryDelta<'_> {
     }
 }
 
-/// `POST /v1/runners/me/memory/{fleet_id}` request.
+/// `POST /v1/runners/me/runs/{run_id}/memory` request.
 //
-// The run and fencing token ride the body exactly as they do on a report: the
-// control plane loads that run, verifies the runner owns it, cross-checks the
-// fleet against the path, and fences the write. Each delta is upserted, so a
-// retried push is idempotent.
+// The path names the run and the fleet comes from the run: the control plane
+// loads that run, verifies the runner owns it, and fences the write against
+// the run's own thread row. Each delta is upserted, so a retried push is
+// idempotent.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryPushRequest<'a> {
-    /// The run authorizing this write.
-    #[serde(borrow)]
-    pub run_id: Cow<'a, str>,
     /// Monotonic guard; a holder a reassignment superseded is rejected.
     pub fencing_token: u64,
     /// The items to remember.
@@ -217,17 +214,13 @@ const fn is_false(granted: &bool) -> bool {
     !*granted
 }
 
-/// `POST /v1/runners/me/memory/{fleet_id}/recall` request.
+/// `POST /v1/runners/me/runs/{run_id}/memory/recall` request.
 //
 // Fenced like a push: a holder a reassignment superseded reads nothing.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryRecallRequest<'a> {
-    /// The run authorizing this read.
-    #[serde(borrow)]
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS))]
-    pub run_id: Cow<'a, str>,
     /// Monotonic guard; a holder a reassignment superseded is rejected.
     #[garde(skip)]
     pub fencing_token: u64,
@@ -241,7 +234,7 @@ pub struct MemoryRecallRequest<'a> {
     pub limit: usize,
 }
 
-/// `POST /v1/runners/me/memory/{fleet_id}/recall` reply: the fleet's own
+/// `POST /v1/runners/me/runs/{run_id}/memory/recall` reply: the fleet's own
 /// matches and, for a granted reader, the workspace's shared ones.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,7 +247,7 @@ pub struct MemoryRecallResponse<'a> {
     pub shared: Vec<SharedMemory<'a>>,
 }
 
-/// `POST /v1/runners/me/memory/{fleet_id}` reply — what the write did.
+/// `POST /v1/runners/me/runs/{run_id}/memory` reply — what the write did.
 //
 // A runner acts on both numbers: `stored` says its memory landed, `skipped`
 // says some was refused for shape and it should look at what it sends. The

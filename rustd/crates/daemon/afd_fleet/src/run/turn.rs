@@ -178,6 +178,7 @@ impl Runs {
             .lock_turn_on(
                 &mut transaction,
                 &acquired.fleet_id,
+                acquired.thread_row_id(),
                 &acquired.turn_id,
                 acquired.fence,
             )

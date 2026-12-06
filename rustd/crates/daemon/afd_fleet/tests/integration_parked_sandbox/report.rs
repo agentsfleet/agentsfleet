@@ -16,7 +16,7 @@ use af_wire::report::{Outcome, ReportCheckpoint, ReportRequest, ReportTelemetry}
 use jiff::Timestamp;
 
 use super::thread;
-use crate::report_commit::{RESPONSE_ACCEPTED, RESUME_RESPONSE, RESUME_TURN_ID};
+use crate::report_commit::{RESPONSE_ACCEPTED, RESUME_TURN_ID};
 use crate::report_seed::{Held, SLICE, SLICE_MS, held};
 use crate::seed::seeded_parts;
 use crate::support::Fixtures;
@@ -43,7 +43,6 @@ pub(crate) fn processed(held: &Held, parked_until: Option<Timestamp>) -> ReportR
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed(RESUME_TURN_ID),
-            last_response: Cow::Borrowed(RESUME_RESPONSE),
         },
         tool_calls: None,
         parked_until,

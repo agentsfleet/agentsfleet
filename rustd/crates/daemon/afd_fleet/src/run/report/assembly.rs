@@ -18,8 +18,6 @@ use crate::run::{
 #[derive(Clone, Copy)]
 pub(super) struct Subject<'a> {
     pub(super) id: &'a Uuid7,
-    /// The checkpoint's validated event identifier.
-    pub(super) last_event: &'a Uuid7,
     pub(super) key: &'a Uuid7,
     pub(super) runner: &'a Uuid7,
     pub(super) row: &'a Reported,
@@ -57,8 +55,6 @@ pub(super) fn terminal<'a>(
             wall_ms: i64::try_from(request.telemetry.wall_ms).unwrap_or(i64::MAX),
             tool_calls,
         },
-        last_turn_id: run.last_event,
-        last_response: request.checkpoint.last_response.as_ref(),
         parked_until: request.parked_until,
         durable_task_settlement: None,
         folded_through_sequence: request.folded_through_sequence,

@@ -14,7 +14,7 @@
 --
 -- $1 run · $2 runner · $3 fence · $4 active status
 WITH held AS MATERIALIZED (
-    SELECT l.fleet_id AS thread_id
+    SELECT COALESCE(l.durable_task_id, l.fleet_id) AS thread_id
     FROM thread.runs l
     WHERE l.id = $1 AND l.runner_id = $2 AND l.fencing_token = $3 AND l.status = $4
 ), thread AS MATERIALIZED (
@@ -27,7 +27,7 @@ WITH held AS MATERIALIZED (
     DELETE FROM thread.runs l
     USING thread t
     WHERE l.id = $1 AND l.runner_id = $2 AND l.fencing_token = $3 AND l.status = $4
-      AND l.fleet_id = t.id
+      AND COALESCE(l.durable_task_id, l.fleet_id) = t.id
     RETURNING t.id AS thread_id
 ), freed AS (
     UPDATE thread.threads s

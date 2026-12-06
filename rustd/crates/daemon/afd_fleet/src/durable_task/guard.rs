@@ -121,9 +121,9 @@ async fn locked_run(
 
 pub(super) async fn scope(connection: &mut PgConnection, scope: &DurableTaskScope) -> Result<()> {
     lock_scope(connection, &scope.fleet_id, &scope.workspace_id).await?;
-    let _thread = sqlx::query_scalar::<_, Uuid7>(sql::LOCK_SCOPE_THREAD)
+    sqlx::query(sql::LOCK_SCOPE_THREAD)
         .bind(&scope.fleet_id)
-        .fetch_optional(connection)
+        .execute(connection)
         .await
         .map_err(query(CONTEXT))?;
     Ok(())

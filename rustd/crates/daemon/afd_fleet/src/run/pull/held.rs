@@ -30,8 +30,15 @@ use crate::run::issue::Refused;
 /// What a pass must let go of when it issues no run.
 struct Held {
     fleet_id: Uuid7,
+    durable_task_id: Option<Uuid7>,
     fence: Fence,
     turn_id: Uuid7,
+}
+
+impl Held {
+    fn thread_row_id(&self) -> &Uuid7 {
+        self.durable_task_id.as_ref().unwrap_or(&self.fleet_id)
+    }
 }
 
 impl RunService {
@@ -54,6 +61,7 @@ impl RunService {
     {
         let held = Held {
             fleet_id: acquired.fleet_id.clone(),
+            durable_task_id: acquired.durable_task_id.clone(),
             fence: acquired.fence,
             turn_id: acquired.turn_id.clone(),
         };
@@ -110,7 +118,7 @@ impl RunService {
     /// Frees the assignment through the one best-effort release every
     /// run-less ending shares, and answers whether it did.
     async fn let_go(&self, held: &Held) -> bool {
-        self.runs.let_go(&held.fleet_id, held.fence).await
+        self.runs.let_go(held.thread_row_id(), held.fence).await
     }
 }
 

@@ -105,3 +105,92 @@ async fn an_unchanged_egress_keeps_the_park() {
         "one sandbox, resumed and parked"
     );
 }
+
+/// Dimension 4.7: a task run on a runner holding the fleet's parked sandbox
+/// leaves that park untouched so the fleet's next chat run still reuses it;
+/// a chat run on another fleet still releases it when park room is full.
+#[tokio::test(start_paused = true)]
+async fn a_task_run_keeps_the_fleets_parked_sandbox() {
+    use super::tests::{healthy, parking_rig as park_rig, parks_nothing};
+    use crate::test_support::{GRANTED_UNTIL, OUTCOME, PROCESSED, reported};
+    use af_wire::durable_task::{
+        DurableTaskContext, DurableTaskLimits, DurableTaskState, DurableTaskTarget,
+        DurableTaskUsage,
+    };
+
+    const OTHER_FLEET: &str = "01890a5d-ac96-774b-bcce-b302099a80bb";
+    const THIRD_RUN: &str = "01890a5d-ac96-774b-bcce-b302099a805f";
+    const FOURTH_RUN: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
+
+    let capture = Capture::install();
+    let (mut rig, counted) = park_rig(healthy, FakeEngine::default(), Behaviour::Answer);
+    rig.lessee.parks.resize(2);
+
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    let _chat_calls = rig.calls();
+    assert_eq!(
+        rig.lessee.parks.fleets().await,
+        [af_core::id::Uuid7::parse(FLEET_ID).unwrap()]
+    );
+
+    let mut task_run = payload(NEXT_RUN_ID, FLEET_ID);
+    task_run.durable_task = Some(DurableTaskContext {
+        durable_task_id: "01890a5d-ac96-774b-bcce-b302099a8099".into(),
+        title: "lint-fixer".into(),
+        originating_item_id: "01890a5d-ac96-774b-bcce-b302099a8098".into(),
+        target: DurableTaskTarget::ApiOnly,
+        generation: 1,
+        stop_generation: 0,
+        objective: "fix lint".into(),
+        goal_digest: "a".repeat(64).into(),
+        questions: vec![],
+        state: DurableTaskState::Running,
+        covered_input_sequence: 0,
+        input_sequence: 0,
+        effect_cursor: 0,
+        confirmed_effect_watermark: 0,
+        checkpoint_id: None,
+        checkpoint_generation: None,
+        expires_at: GRANTED_UNTIL,
+        limits: DurableTaskLimits::default(),
+        usage: DurableTaskUsage::default(),
+    });
+    rig.run(&task_run).await.unwrap();
+    let task_report = reported(&rig.calls());
+    assert_eq!(
+        task_report.get(OUTCOME).and_then(serde_json::Value::as_str),
+        Some(PROCESSED),
+        "{task_report}"
+    );
+    parks_nothing(&task_report);
+    assert_eq!(
+        rig.lessee.parks.fleets().await,
+        [af_core::id::Uuid7::parse(FLEET_ID).unwrap()],
+        "the fleet's parked chat sandbox survives the task run"
+    );
+    assert!(
+        releases(&capture).is_empty(),
+        "no park was released by the task run: {:?}",
+        releases(&capture)
+    );
+    assert_eq!(
+        counted.read(),
+        (2, 1, 0, 1),
+        "chat built+parked; task built+destroyed"
+    );
+
+    rig.run(&resumed(THIRD_RUN, FLEET_ID)).await.unwrap();
+    assert_eq!(
+        counted.read(),
+        (2, 2, 1, 1),
+        "next chat run reused the surviving park"
+    );
+
+    rig.run(&payload(FOURTH_RUN, OTHER_FLEET)).await.unwrap();
+    assert_eq!(
+        rig.lessee.parks.fleets().await,
+        [af_core::id::Uuid7::parse(OTHER_FLEET).unwrap()],
+        "another fleet's chat run still evicts the park"
+    );
+    assert_eq!(releases(&capture), [released(FLEET_ID, Release::Saturated)]);
+}

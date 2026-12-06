@@ -273,6 +273,7 @@ async fn insert_run(
         decision_snapshot: None,
         run_version,
         held_until: held.held_until,
+        durable_task_id: held.durable_task_id.as_ref(),
     }
     .insert(connection)
     .await

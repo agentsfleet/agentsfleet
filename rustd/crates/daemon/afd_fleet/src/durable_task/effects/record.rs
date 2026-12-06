@@ -118,9 +118,9 @@ pub(super) async fn confirm(tasks: &DurableTasks, effect: &Effect, commit: &str)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query("protect any remaining publication parent"))?;
-    let _thread: Option<Uuid7> = sqlx::query_scalar(super::super::sql::LOCK_SCOPE_THREAD)
+    sqlx::query(super::super::sql::LOCK_SCOPE_THREAD)
         .bind(&effect.fleet_id)
-        .fetch_optional(&mut *tx)
+        .execute(&mut *tx)
         .await
         .map_err(query("serialize late publication receipt"))?;
     let held: Option<String> = sqlx::query_scalar(super::super::sql::LOCK_DURABLE_TASK)

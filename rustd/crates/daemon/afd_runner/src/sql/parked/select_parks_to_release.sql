@@ -4,5 +4,5 @@ WHERE NOT EXISTS (
   SELECT 1
   FROM thread.threads s
   JOIN fleet.fleets f ON f.id = s.fleet_id
-  WHERE s.fleet_id = listed AND s.last_runner_id = $1 AND f.status = $3::text
+  WHERE s.id = listed AND s.last_runner_id = $1 AND f.status = $3::text
 )

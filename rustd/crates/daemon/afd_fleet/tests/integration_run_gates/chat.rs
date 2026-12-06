@@ -204,7 +204,6 @@ impl Chat {
             },
             checkpoint: ReportCheckpoint {
                 last_turn_id: Cow::Borrowed(run.turn_id.as_str()),
-                last_response: Cow::Borrowed(answer),
             },
             tool_calls: None,
             parked_until: None,

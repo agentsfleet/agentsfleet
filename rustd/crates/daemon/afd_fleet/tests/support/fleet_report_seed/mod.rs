@@ -7,8 +7,6 @@
     reason = "test support: an unmet precondition should fail the test loudly"
 )]
 
-use std::sync::LazyLock;
-
 use af_core::id::Uuid7;
 use afd_billing::RUN_NANOS_PER_SEC;
 use afd_billing::nanos::MS_PER_SEC;
@@ -44,16 +42,6 @@ pub(crate) const SLICE: std::time::Duration =
 /// Derived rather than written so the assertions read as the arithmetic they
 /// are checking; [`run_fee`] rounds a partial nano up, as the rater does.
 pub(crate) const SLICE_NANOS: i64 = SLICE_MS * RUN_NANOS_PER_SEC / MS_PER_SEC;
-
-/// [`RESUME_TURN_ID`](crate::report_commit::RESUME_TURN_ID) as the
-/// identifier a terminal report carries, parsed once.
-pub(crate) fn resume_event() -> &'static Uuid7 {
-    static RESUME: LazyLock<Uuid7> = LazyLock::new(|| {
-        Uuid7::parse(crate::report_commit::RESUME_TURN_ID)
-            .expect("the resume event id is a canonical UUIDv7")
-    });
-    &RESUME
-}
 
 /// One issued, active run with a funded tenant behind it.
 ///
@@ -182,7 +170,7 @@ impl Held {
             "SELECT l.created_at, l.turn_created_at,
                     l.status = $3 AND l.run_expires_at > statement_timestamp()
                         AND EXISTS (SELECT 1 FROM thread.threads s
-                                    WHERE s.fleet_id = l.fleet_id
+                                    WHERE s.id = COALESCE(l.durable_task_id, l.fleet_id)
                                       AND s.last_runner_id = l.runner_id
                                       AND s.fencing_token = l.fencing_token
                                       AND s.run_expires_at > statement_timestamp())

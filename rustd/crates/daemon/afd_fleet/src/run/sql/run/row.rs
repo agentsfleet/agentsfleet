@@ -90,6 +90,8 @@ pub struct RunRow<'a> {
     /// When the assignment lapses, as the assignment answered it: a pass that outlived
     /// it writes no run.
     pub held_until: Timestamp,
+    /// The durable task the head turn belongs to, bound onto the run from its insert.
+    pub durable_task_id: Option<&'a Uuid7>,
 }
 
 impl RunRow<'_> {
@@ -123,6 +125,7 @@ impl RunRow<'_> {
             .bind(self.decision_snapshot.map(sqlx::types::Json))
             .bind(self.run_version)
             .bind(self.held_until.to_sqlx())
+            .bind(self.durable_task_id)
             .fetch_optional(connection)
             .await
             .map_err(query(

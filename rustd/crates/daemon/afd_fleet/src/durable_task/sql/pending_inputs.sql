@@ -23,7 +23,7 @@ WITH origin AS MATERIALIZED (
             OR (a.input_run_id = $9 AND a.input_fence = $10)
             OR NOT EXISTS (
                 SELECT 1 FROM thread.runs assigned_run
-                JOIN thread.threads s ON s.fleet_id = assigned_run.fleet_id
+                JOIN thread.threads s ON s.id = COALESCE(assigned_run.durable_task_id, assigned_run.fleet_id)
                 WHERE assigned_run.id = a.input_run_id
                   AND assigned_run.fencing_token = a.input_fence
                   AND assigned_run.status = $11 AND assigned_run.run_expires_at > clock_timestamp()

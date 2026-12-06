@@ -31,9 +31,6 @@ pub(crate) const RESPONSE_ACCEPTED: &str = "the fleet finished and said this";
 /// The event the fleet's next run resumes after, as the wire spells it.
 pub(crate) const RESUME_TURN_ID: &str = "0198c3d2-1e00-7000-8000-00000000e5e0";
 
-/// The answer that next run resumes from.
-pub(crate) const RESUME_RESPONSE: &str = "resume from here";
-
 /// No usage line: admission charges nothing, and no report has committed.
 pub(crate) const LEDGER_ROWS_BEFORE_SETTLE: i64 = 0;
 
@@ -71,8 +68,6 @@ pub(crate) fn report<'a>(
             wall_ms: SLICE_MS,
             tool_calls: None,
         },
-        last_turn_id: crate::report_seed::resume_event(),
-        last_response: RESUME_RESPONSE,
         parked_until: None,
         now,
     }
@@ -98,14 +93,6 @@ pub(crate) async fn assert_nothing_landed(held: &Held, why: &str) {
             .await,
         Some(af_core::turn::status::RECEIVED.to_owned()),
         "{why}: the event was never ended"
-    );
-    assert_eq!(
-        held.fixtures
-            .text(Row::Thread(&held.fleet), "resume_context::text")
-            .await,
-        None,
-        "{why}: no cursor was written — a session pointing past a run that did not finish \
-         would feed the next run an answer nobody was charged for"
     );
     assert_eq!(
         held.fixtures.ledger_rows(&held.turn_id).await,

@@ -49,23 +49,23 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
     /// The memory window that seeds one run.
     ///
     /// # Errors
-    /// Refuses a runner holding no live run on the fleet, and reports a
+    /// Refuses a runner not holding `run_id` live, and reports a
     /// datastore that would not answer.
     fn load(
         &self,
         runner_id: &Uuid7,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
     ) -> impl Future<Output = afd_fleet::Result<MemoryLoadResponse<'static>>> + Send;
 
     /// Persist what one run learned.
     ///
     /// # Errors
-    /// Refuses a run that is not this runner's or not this fleet's, and a
-    /// holder the fleet has superseded.
+    /// Refuses a run that is not this runner's, and a holder its row has
+    /// superseded.
     fn capture(
         &self,
         runner_id: &Uuid7,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
         request: &MemoryPushRequest<'_>,
         now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<Captured>> + Send;
@@ -77,7 +77,7 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
     fn recall(
         &self,
         runner_id: &Uuid7,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
         request: &MemoryRecallRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<MemoryRecallResponse<'static>>> + Send;
 

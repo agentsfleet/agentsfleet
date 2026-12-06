@@ -134,6 +134,8 @@ async fn assignment_on_archived_fleet_takes_nothing() {
         .bind(status::RECEIVED)
         .bind(true)
         .bind(afd_credential::provider::PLATFORM_MODEL_REF)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(None::<&Uuid7>)
         .fetch_optional(&mut *fixtures.database.acquire().await.expect("contender"))
         .await
         .expect("the assignment statement runs");

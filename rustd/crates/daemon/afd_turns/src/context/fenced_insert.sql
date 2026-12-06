@@ -16,9 +16,10 @@ WITH locked_thread AS MATERIALIZED (
     SELECT r.id
       FROM thread.runs r
       JOIN locked_thread t
-        ON t.id = r.fleet_id AND t.fencing_token = r.fencing_token
+        ON t.id = COALESCE(r.durable_task_id, r.fleet_id) AND t.fencing_token = r.fencing_token
      WHERE r.id = $6 AND r.fleet_id = $2 AND r.runner_id = $7
        AND r.fencing_token = $8 AND r.status = $9
+       AND r.durable_task_id IS NULL
        FOR SHARE OF r
 )
 INSERT INTO thread.compactions

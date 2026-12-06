@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use sqlx::Row as _;
 
 use crate::recovery_seed::{incoming_turn, ledger, producer_key};
-use crate::report_commit::{RESPONSE_ACCEPTED, RESUME_RESPONSE, RESUME_TURN_ID, report};
+use crate::report_commit::{RESPONSE_ACCEPTED, RESUME_TURN_ID, report};
 use crate::report_seed::{DEEP_POOL, SLICE_MS};
 use crate::seed::{MODEL, POSTURE, PROVIDER, seeded_parts};
 use crate::support::Fixtures;
@@ -121,7 +121,6 @@ impl Stage {
             },
             checkpoint: ReportCheckpoint {
                 last_turn_id: Cow::Borrowed(RESUME_TURN_ID),
-                last_response: Cow::Borrowed(RESUME_RESPONSE),
             },
             tool_calls: None,
             parked_until: None,

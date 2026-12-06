@@ -328,16 +328,13 @@ fn bounded_report<'b, 'a>(beat: &'b HeartbeatRequest<'a>) -> Option<&'b Capabili
 
 /// Reports a best-effort step that could not even be attempted.
 fn report(event: &'static str, runner: &Uuid7, error: &Error) {
-    let code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    let id = runner.as_str();
+    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
+    let runner_id = runner.as_str();
     let Logged {
         error_code: cause_error_code,
         reason,
     } = error.logged();
-    {
-        let (error_code, runner_id) = (&code, &id);
-        tracing::warn!(error_code, cause_error_code, runner_id, reason, event);
-    };
+    tracing::warn!(error_code, cause_error_code, runner_id, reason, event);
 }
 
 mod cordon;

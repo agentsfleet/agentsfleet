@@ -31,6 +31,7 @@ struct HeadTurn {
     expired_runner_id: Option<Uuid7>,
     turn_id: Uuid7,
     workspace_id: Uuid7,
+    durable_task_id: Option<Uuid7>,
     actor: String,
     event_type: String,
     request_json: String,
@@ -91,6 +92,7 @@ struct HeadRow {
 #[derive(sqlx::FromRow)]
 struct Candidate {
     fleet_id: Uuid7,
+    durable_task_id: Option<Uuid7>,
     turn_id: Uuid7,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     turn_created_at: Timestamp,
@@ -135,7 +137,12 @@ impl Runs {
         cost.candidates_scanned = u64::try_from(candidates.len()).unwrap_or(u64::MAX);
         for candidate in &candidates {
             if let Some(acquired) = self
-                .ledger_assign(&mut connection, &candidate.fleet_id, runner)
+                .ledger_assign(
+                    &mut connection,
+                    &candidate.fleet_id,
+                    candidate.durable_task_id.as_ref(),
+                    runner,
+                )
                 .await?
             {
                 if let Some(scan) = recovery {
@@ -157,6 +164,7 @@ impl Runs {
         &self,
         connection: &mut sqlx::PgConnection,
         fleet: &Uuid7,
+        durable_task_id: Option<&Uuid7>,
         runner: &Uuid7,
     ) -> Result<Option<Acquired>> {
         let mut transaction = connection.begin().await.map_err(query(CONTEXT))?;
@@ -176,6 +184,7 @@ impl Runs {
             .bind(self.checkpoint_resume_enabled())
             .bind(afd_credential::provider::PLATFORM_MODEL_REF)
             .bind(afd_turns::Producer::QuestionAnswer.as_str())
+            .bind(durable_task_id)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
@@ -187,6 +196,18 @@ impl Runs {
         let expired = row.expired_runner_id.clone();
         let acquired = row.acquired(fleet, runner);
         transaction.commit().await.map_err(query(CONTEXT))?;
+        let row_kind = if acquired.durable_task_id.is_some() {
+            "task"
+        } else {
+            "fleet"
+        };
+        tracing::info!(
+            event = "thread_fence_assigned",
+            fleet_id = fleet.as_str(),
+            row_kind,
+            durable_task_id = acquired.durable_task_id.as_ref().map(Uuid7::as_str),
+            fencing_token = acquired.fence.as_i64(),
+        );
         if let Some(expired) = &expired {
             runner_runs::expired(expired);
         }
@@ -284,6 +305,7 @@ impl HeadTurn {
         Acquired {
             predecessor_run_id: self.predecessor_run_id,
             fleet_id: fleet.clone(),
+            durable_task_id: self.durable_task_id,
             fence: Fence::from_i64(self.fencing_token),
             held_until: self.run_expires_at,
             kind,

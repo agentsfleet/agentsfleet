@@ -13,6 +13,7 @@ mod gained_durable_task;
 mod input_answers;
 mod input_receipts;
 mod inputs_page;
+mod per_task_rows;
 mod qualification;
 mod read_deadline;
 mod receipt_branches;

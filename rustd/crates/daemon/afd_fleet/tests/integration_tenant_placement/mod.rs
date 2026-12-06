@@ -198,6 +198,8 @@ async fn assign_head(fixtures: &Fixtures, fleet: &Uuid7, runner: &Uuid7) -> bool
         .bind(af_core::turn::status::RECEIVED)
         .bind(true)
         .bind(afd_credential::provider::PLATFORM_MODEL_REF)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(None::<&Uuid7>)
         .fetch_optional(&mut *transaction)
         .await
         .expect("the assignment answers")

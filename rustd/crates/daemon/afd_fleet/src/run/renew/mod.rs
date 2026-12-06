@@ -193,9 +193,6 @@ impl RunService {
         let Some(run) = self.runs.load_for_renew(run_id, runner_id).await? else {
             return Err(run_not_found());
         };
-        if let Some(version) = run.catalogue_version {
-            self.runs.latest().observe(version);
-        }
         let run_key = run_id;
         let posture = Pricing::posture_of(&run.posture)?;
         let cached = self

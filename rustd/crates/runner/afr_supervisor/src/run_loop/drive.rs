@@ -87,7 +87,7 @@ impl Run<'_> {
                 self.ids.run.as_str(),
             )
         });
-        let checkpoint = RunCheckpoint::new(&self.lessee.plane, &self.ids.fleet, self.payload);
+        let checkpoint = RunCheckpoint::new(&self.lessee.plane, &self.ids.run, self.payload);
         let verbs = FencedVerbs::new(
             &self.lessee.plane,
             &self.ids.run,

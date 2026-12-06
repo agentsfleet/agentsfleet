@@ -8,7 +8,7 @@ pub(crate) const ITEM_FIELD: &str = "item_id";
 /// The call's number in its run, which the item is keyed on.
 const CALL_FIELD: &str = "call_number";
 
-use af_wire::paths::{RUN_SCHEDULES_SUFFIX, RUNNER_MEMORY, RUNNER_RUNS, SCHEDULE_RUNS_SUFFIX};
+use af_wire::paths::{RUN_MEMORY_SUFFIX, RUN_SCHEDULES_SUFFIX, RUNNER_RUNS, SCHEDULE_RUNS_SUFFIX};
 use afr_supervisor::test_util::{FENCING, RUN_ID};
 use libtest_mimic::Failed;
 use serde_json::json;
@@ -17,6 +17,18 @@ use crate::run::expect;
 use crate::supervisor::Observed;
 use crate::supervisor_model::{ANSWER, NAME, STEER};
 use crate::supervisor_plane::{GRAFANA, Received, SCHEDULE_ID, SCHEDULE_TURN_ID, TOKEN};
+
+fn is_memory(path: &str) -> bool {
+    path.strip_prefix(RUNNER_RUNS)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_run, suffix)| {
+            suffix == RUN_MEMORY_SUFFIX
+                || suffix
+                    .strip_prefix(RUN_MEMORY_SUFFIX)
+                    .is_some_and(|tail| tail.starts_with('/'))
+        })
+}
 
 pub(crate) fn received<'a>(observed: &'a Observed, suffix: &str) -> Result<&'a Received, Failed> {
     observed
@@ -80,7 +92,7 @@ fn fenced(observed: &Observed) -> Result<(), Failed> {
                 "native report retains its run fence",
             )?;
         }
-        if mutation || request.method == POST && request.path.starts_with(RUNNER_MEMORY) {
+        if mutation || request.method == POST && is_memory(&request.path) {
             expect(
                 request.body.get(FENCING_FIELD) == Some(&json!(FENCING)),
                 format!("fenced request to {}", request.path),
@@ -130,7 +142,7 @@ pub(crate) fn supervisor_results(observed: &Observed) -> Result<(), Failed> {
         .received
         .iter()
         .position(|request| {
-            request.path.starts_with(RUNNER_MEMORY)
+            is_memory(&request.path)
                 && request.method == POST
                 && request.body.to_string().contains("kernel caller verified")
         })

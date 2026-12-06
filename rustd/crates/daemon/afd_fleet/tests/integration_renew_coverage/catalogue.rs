@@ -28,7 +28,10 @@ async fn a_renewal_during_a_catalogue_fault_logs_its_tokens_unpriced() {
     let first = token_charge(&held, &plane, 0, 10_000).await;
     assert!(first > 0, "the fixture rate prices ten thousand tokens");
 
-    renew_through_a_catalogue_fault(&held, &plane, reported(&held, 1, 25_000)).await;
+    // A fresh plane (cold price cache) reads the offline catalogue and logs
+    // the tokens unpriced without failing the renewal.
+    let cold_plane = held.fixtures.plane();
+    renew_through_a_catalogue_fault(&held, &cold_plane, reported(&held, 1, 25_000)).await;
     assert_eq!(
         held.fixtures
             .text(

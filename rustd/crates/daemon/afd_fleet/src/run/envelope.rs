@@ -34,6 +34,9 @@ pub struct Acquired {
     pub predecessor_run_id: Option<Uuid7>,
     /// The fleet whose thread this runner now holds.
     pub fleet_id: Uuid7,
+    /// The durable task whose fence row this runner holds, or `None` for the
+    /// fleet's chat row.
+    pub durable_task_id: Option<Uuid7>,
     /// The assignment's token, which the issued run row carries.
     pub fence: Fence,
     /// When the assignment lapses.
@@ -73,6 +76,15 @@ pub struct Acquired {
     pub earlier_runs: i64,
     /// What the assignment statement read and wrote beside the thread.
     pub opened: Opened,
+}
+
+impl Acquired {
+    /// The `thread.threads` row id this assignment holds: the task's id for a
+    /// task queue, or the fleet's id for its chat queue.
+    #[must_use]
+    pub fn thread_row_id(&self) -> &Uuid7 {
+        self.durable_task_id.as_ref().unwrap_or(&self.fleet_id)
+    }
 }
 
 /// Whether an assigned head belongs to a durable task.

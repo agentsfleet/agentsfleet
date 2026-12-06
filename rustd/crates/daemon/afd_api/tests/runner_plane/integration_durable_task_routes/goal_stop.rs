@@ -85,7 +85,6 @@ fn report<'a>(fixture: &'a Fixture, task: &str, call: &str) -> ReportRequest<'a>
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: source,
-            last_response: Cow::Borrowed(REPLY),
         },
         tool_calls: None,
         parked_until: None,

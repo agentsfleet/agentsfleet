@@ -3,7 +3,7 @@
 use afd_auth::directory::Liveness;
 use http::{Method, StatusCode};
 
-use super::{FLEET_ID, RUN_ID, RUNNER_TOKEN, code_of};
+use super::{RUN_ID, RUNNER_TOKEN, code_of};
 use crate::harness::{Fleet, json_body, runner_id, send};
 
 #[tokio::test]
@@ -46,14 +46,14 @@ async fn runner_conflicts_name_the_state_that_refuses_them() {
         .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
         .with_run_refusal(afd_fleet::Error::stale_fence)
         .router();
-    let memory_path = format!("/v1/runners/me/memory/{FLEET_ID}");
+    let memory_path = format!("/v1/runners/me/runs/{RUN_ID}/memory");
     let recall_path = format!("{memory_path}/recall");
-    let recall = format!(r#"{{"run_id":"{RUN_ID}","fencing_token":1,"query":"x","limit":5}}"#);
-    let capture = format!(r#"{{"run_id":"{RUN_ID}","fencing_token":7,"memory":[]}}"#);
+    let recall = r#"{"fencing_token":1,"query":"x","limit":5}"#;
+    let capture = r#"{"fencing_token":7,"memory":[]}"#;
     for (method, path, body) in [
         (Method::GET, &memory_path, ""),
-        (Method::POST, &recall_path, recall.as_str()),
-        (Method::POST, &memory_path, capture.as_str()),
+        (Method::POST, &recall_path, recall),
+        (Method::POST, &memory_path, capture),
     ] {
         let refused = send(&fenced, method.clone(), path, Some(RUNNER_TOKEN), body).await;
         assert_eq!(refused.status(), StatusCode::CONFLICT, "{method} {path}");

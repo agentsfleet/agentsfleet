@@ -319,9 +319,8 @@ async fn test_memory_verbs_record_their_spans() {
         reason = "a plain client calls the daemon this test booted; a proxy rule and a deadline are not what the test proves"
     )]
     let http = reqwest::Client::new();
-    let path = format!("/v1/runners/me/memory/{}", scene.fleet);
+    let path = format!("/v1/runners/me/runs/{run_id}/memory");
     let push = serde_json::json!({
-        "run_id": run_id,
         "fencing_token": fence,
         "memory": [{"key": "span-probe", "content": "remembered", "category": wire::MEMORY_CATEGORY}],
     });

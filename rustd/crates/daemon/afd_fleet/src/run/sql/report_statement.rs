@@ -52,7 +52,6 @@ pub(crate) struct ReportStatement<'a> {
     pub(crate) failure_reason: Option<String>,
     pub(crate) failure_detail: Option<&'a str>,
     pub(crate) tool_calls: Option<&'a str>,
-    pub(crate) checkpoint: &'a str,
     pub(crate) parked_until: Option<Timestamp>,
     pub(crate) sandbox_idle_park: std::time::Duration,
     pub(crate) host_digest: Option<&'a str>,
@@ -98,7 +97,6 @@ impl<'a> ReportStatement<'a> {
             .bind(self.tool_calls)
             .bind(af_core::turn::status::RECEIVED)
             .bind(afd_api_wire::approval::status::PENDING)
-            .bind(self.checkpoint)
             .bind(self.parked_until.map(Timestamp::to_sqlx))
             .bind(self.sandbox_idle_park)
             .bind(self.delivery_id)

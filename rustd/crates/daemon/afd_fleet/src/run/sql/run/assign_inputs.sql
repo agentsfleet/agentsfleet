@@ -33,9 +33,9 @@ WITH fleet AS MATERIALIZED (
     WHERE f.id = (SELECT l.fleet_id FROM thread.runs l WHERE l.id = $1 AND l.runner_id = $2)
     FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-    SELECT s.fleet_id, s.last_runner_id, s.fencing_token, s.run_expires_at
+    SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.run_expires_at
     FROM thread.threads s
-    JOIN fleet ON fleet.id = s.fleet_id
+    JOIN fleet ON fleet.id = s.id
     FOR NO KEY UPDATE OF s
 ), run AS MATERIALIZED (
     SELECT l.fleet_id, head.sequence AS head_sequence,
@@ -43,7 +43,7 @@ WITH fleet AS MATERIALIZED (
            l.run_expires_at, s.run_expires_at AS thread_expires_at
     FROM thread.runs l
     JOIN thread s
-      ON s.fleet_id = l.fleet_id AND s.last_runner_id = l.runner_id
+      ON s.id = COALESCE(l.durable_task_id, l.fleet_id) AND s.last_runner_id = l.runner_id
      AND s.fencing_token = l.fencing_token
     -- An admitted turn: a run on a history-only receipt has no conversation.
     JOIN thread.turns head
@@ -66,6 +66,7 @@ WITH fleet AS MATERIALIZED (
                 a.request_json ? 'images' AS has_images
          FROM thread.turns a
          WHERE run.reply_provider IS NOT NULL AND a.thread_id = run.fleet_id
+           AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider = run.reply_provider AND a.reply_address = run.reply_address
            AND a.settled_at IS NULL AND a.sequence > GREATEST(run.head_sequence, $5)
          ORDER BY a.sequence)
@@ -74,6 +75,7 @@ WITH fleet AS MATERIALIZED (
                 a.request_json ? 'images' AS has_images
          FROM thread.turns a
          WHERE run.reply_provider IS NULL AND a.thread_id = run.fleet_id
+           AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider IS NULL AND a.reply_address IS NULL
            AND a.settled_at IS NULL AND a.sequence > GREATEST(run.head_sequence, $5)
          ORDER BY a.sequence)

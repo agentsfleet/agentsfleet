@@ -1,29 +1,30 @@
-//! `GET|POST /v1/runners/me/memory/{fleet_id}` — what a fleet remembers.
+//! `GET|POST /v1/runners/me/runs/{run_id}/memory` — what a fleet remembers.
 //!
-//! # The runner NAMES the fleet
+//! # The runner NAMES the run
 //!
-//! It already holds the fleet in its run payload, so naming it explicitly
-//! beats inferring it from ambient run state — and it gives the write path an
-//! IDOR cross-check to make: the body's run must belong to the path's fleet.
+//! Every memory call names the run holding its row; the control plane derives
+//! the fleet from the run row and proves the calling run's fence on its own
+//! `thread.threads` row (`COALESCE(durable_task_id, fleet_id)`).
 //!
 //! # Two verbs, one path, different authorization
 //!
-//! GET asks whether this runner holds a live run on this fleet. POST asks
-//! that AND fences the token, because it writes. Both refusals are the
-//! statement's `WHERE`, decided in `afd_fleet` — this layer supplies the
-//! identity and renders the answer.
+//! GET asks whether this runner holds `run_id` live and current on its row.
+//! POST asks that AND fences the presented token, because it writes. Both
+//! refusals are decided in `afd_fleet` — this layer supplies the identity and
+//! renders the answer.
 
 use std::sync::Arc;
 
 use af_core::error_code;
 use af_wire::memory::{MemoryCaptureResponse, MemoryPushRequest, MemoryRecallRequest};
-use afd_http::handler::{Refusal, parse_fleet_id};
+use afd_http::handler::Refusal;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 use garde::Validate as _;
 
+use super::schedule::run;
 use crate::auth::RunnerIdentity;
 use crate::handler::malformed;
 use crate::services::{RunPlane as _, RunnerPlane};
@@ -43,23 +44,23 @@ const EVENT_RECALL: &str = "runner_memory_recall_failed";
 /// The refusal a recall body this daemon cannot read, or will not search, earns.
 const DETAIL_RECALL_MALFORMED: &str = "Malformed memory recall body";
 
-/// The `current_state` a fenced memory verb names: the fleet has moved past
+/// The `current_state` a fenced memory verb names: the row has moved past
 /// the run, or the token is not the run's own.
 const STATE_SUPERSEDED: &str = "superseded";
 
 /// Seeds a run with its fleet's memory window.
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
-    path = af_wire::paths::RUNNER_MEMORY_FLEET,
+    path = af_wire::paths::RUN_MEMORY,
     tag = afd_http::openapi::tag::MEMORY,
     operation_id = "runner_load_memory",
     summary = "Load what a fleet remembers",
     description = concat!(
-        "Loads a fleet's saved memory at the start of a run. Requires its current work ",
-        "assignment. Replaced assignments return 409 `UZ-RUN-005` with `superseded`.",
+        "Loads the held run's fleet memory at the start of a run. Requires the calling ",
+        "run's live assignment. Replaced assignments return 409 `UZ-RUN-005` with `superseded`.",
     ),
     params(
-        afd_http::openapi::path::FleetOnly,
+        afd_http::openapi::path::Run,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = af_wire::memory::MemoryLoadResponse<'_>),
@@ -72,13 +73,13 @@ const STATE_SUPERSEDED: &str = "superseded";
 pub(crate) async fn load<D: RunnerPlane>(
     State(services): State<Arc<D>>,
     RunnerIdentity(runner): RunnerIdentity,
-    Path(fleet_id): Path<String>,
+    Path(run_id): Path<String>,
 ) -> Response {
-    let fleet = match parse_fleet_id(&fleet_id) {
-        Ok(fleet) => fleet,
+    let run_id = match run(&run_id) {
+        Ok(run_id) => run_id,
         Err(refused) => return refused.into_response(),
     };
-    match services.runs().load(runner.id(), &fleet).await {
+    match services.runs().load(runner.id(), &run_id).await {
         Ok(loaded) => Json(loaded).into_response(),
         Err(error) => Refusal::conflict_or_at(EVENT_LOAD, conflict_state)(error).into_response(),
     }
@@ -87,7 +88,7 @@ pub(crate) async fn load<D: RunnerPlane>(
 /// Searches a fleet's memory past the window a run was seeded with.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
-    path = af_wire::paths::RUNNER_MEMORY_RECALL,
+    path = af_wire::paths::RUN_MEMORY_RECALL,
     tag = afd_http::openapi::tag::MEMORY,
     operation_id = "runner_recall_memory",
     summary = "Search what a fleet remembers",
@@ -98,7 +99,7 @@ pub(crate) async fn load<D: RunnerPlane>(
     ),
     request_body = MemoryRecallRequest<'_>,
     params(
-        afd_http::openapi::path::FleetOnly,
+        afd_http::openapi::path::Run,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = af_wire::memory::MemoryRecallResponse<'_>),
@@ -112,11 +113,11 @@ pub(crate) async fn load<D: RunnerPlane>(
 pub(crate) async fn recall<D: RunnerPlane>(
     State(services): State<Arc<D>>,
     RunnerIdentity(runner): RunnerIdentity,
-    Path(fleet_id): Path<String>,
+    Path(run_id): Path<String>,
     body: Bytes,
 ) -> Response {
-    let fleet = match parse_fleet_id(&fleet_id) {
-        Ok(fleet) => fleet,
+    let run_id = match run(&run_id) {
+        Ok(run_id) => run_id,
         Err(refused) => return refused.into_response(),
     };
     let Ok(request) = afd_http::handler::read_strict_body::<MemoryRecallRequest<'_>>(&body) else {
@@ -125,7 +126,7 @@ pub(crate) async fn recall<D: RunnerPlane>(
     if request.validate().is_err() {
         return malformed(DETAIL_RECALL_MALFORMED);
     }
-    match services.runs().recall(runner.id(), &fleet, &request).await {
+    match services.runs().recall(runner.id(), &run_id, &request).await {
         Ok(recalled) => Json(recalled).into_response(),
         Err(error) => Refusal::conflict_or_at(EVENT_RECALL, conflict_state)(error).into_response(),
     }
@@ -134,7 +135,7 @@ pub(crate) async fn recall<D: RunnerPlane>(
 /// Persists what a run learned.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
-    path = af_wire::paths::RUNNER_MEMORY_FLEET,
+    path = af_wire::paths::RUN_MEMORY,
     tag = afd_http::openapi::tag::MEMORY,
     operation_id = "runner_capture_memory",
     summary = "Capture what a fleet learned",
@@ -145,7 +146,7 @@ pub(crate) async fn recall<D: RunnerPlane>(
     ),
     request_body = MemoryPushRequest<'_>,
     params(
-        afd_http::openapi::path::FleetOnly,
+        afd_http::openapi::path::Run,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = MemoryCaptureResponse),
@@ -159,11 +160,11 @@ pub(crate) async fn recall<D: RunnerPlane>(
 pub(crate) async fn capture<D: RunnerPlane>(
     State(services): State<Arc<D>>,
     RunnerIdentity(runner): RunnerIdentity,
-    Path(fleet_id): Path<String>,
+    Path(run_id): Path<String>,
     body: Bytes,
 ) -> Response {
-    let fleet = match parse_fleet_id(&fleet_id) {
-        Ok(fleet) => fleet,
+    let run_id = match run(&run_id) {
+        Ok(run_id) => run_id,
         Err(refused) => return refused.into_response(),
     };
     // Borrowed out of `body`: every delta's content goes straight into a column.
@@ -175,7 +176,7 @@ pub(crate) async fn capture<D: RunnerPlane>(
 
     match services
         .runs()
-        .capture(runner.id(), &fleet, &request, services.now())
+        .capture(runner.id(), &run_id, &request, services.now())
         .await
     {
         // The tallies only; the sweep and eviction counts stay in the log,

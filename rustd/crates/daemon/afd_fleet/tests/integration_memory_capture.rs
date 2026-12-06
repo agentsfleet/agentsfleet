@@ -63,16 +63,15 @@ const RECALL_LIMIT: usize = 10;
 #[tokio::test]
 async fn test_memory_capture_fencing() {
     let test_run = held().await;
-    let fleet_id = test_run.fleet.clone();
     let plane = test_run.fixtures.plane();
-    let run = test_run.issued.run_id.as_str();
+    let run_id = &test_run.issued.run_id;
 
     // ── The current holder writes ───────────────────────────────────────────
     let stored = plane
         .capture(
             &test_run.runner,
-            &fleet_id,
-            &push(run, test_run.fence.as_u64(), HELD_CONTENT),
+            run_id,
+            &push(test_run.fence.as_u64(), HELD_CONTENT),
             test_run.now,
         )
         .await
@@ -90,8 +89,8 @@ async fn test_memory_capture_fencing() {
     let refusal = plane
         .capture(
             &test_run.runner,
-            &fleet_id,
-            &push(run, superseded, SUPERSEDED_CONTENT),
+            run_id,
+            &push(superseded, SUPERSEDED_CONTENT),
             test_run.now,
         )
         .await
@@ -105,7 +104,7 @@ async fn test_memory_capture_fencing() {
 
     // ── And the store is exactly as the holder left it ──────────────────────
     let window = plane
-        .load(&test_run.runner, &fleet_id)
+        .load(&test_run.runner, run_id)
         .await
         .expect("the holder may read its fleet's memory");
     assert_eq!(
@@ -144,16 +143,15 @@ async fn test_memory_capture_fencing() {
 #[tokio::test]
 async fn test_memory_capture_refuses_a_token_that_is_not_the_holders() {
     let test_run = held().await;
-    let fleet_id = test_run.fleet.clone();
     let plane = test_run.fixtures.plane();
-    let run = test_run.issued.run_id.as_str();
+    let run_id = &test_run.issued.run_id;
 
     for presented in [test_run.fence.as_u64() + 1, u64::MAX] {
         let refusal = plane
             .capture(
                 &test_run.runner,
-                &fleet_id,
-                &push(run, presented, SUPERSEDED_CONTENT),
+                run_id,
+                &push(presented, SUPERSEDED_CONTENT),
                 test_run.now,
             )
             .await
@@ -165,7 +163,7 @@ async fn test_memory_capture_refuses_a_token_that_is_not_the_holders() {
         );
     }
     assert!(
-        stored_window(&test_run, &fleet_id).await.is_empty(),
+        stored_window(&test_run, &test_run.fleet).await.is_empty(),
         "and nothing was written on the way to refusing either token"
     );
 
@@ -184,21 +182,16 @@ async fn test_memory_capture_refuses_a_token_that_is_not_the_holders() {
 #[tokio::test]
 async fn test_memory_routes_refuse_a_superseded_active_run() {
     let test_run = held().await;
-    let fleet_id = test_run.fleet.clone();
     let plane = test_run.fixtures.plane();
-    let run = test_run.issued.run_id.as_str();
+    let run_id = &test_run.issued.run_id;
     // The control: while the fleet has not moved past it, the holder recalls
     // and loads, so each refusal below is the reassignment's doing.
     plane
-        .recall(
-            &test_run.runner,
-            &fleet_id,
-            &recall(run, test_run.fence.as_u64()),
-        )
+        .recall(&test_run.runner, run_id, &recall(test_run.fence.as_u64()))
         .await
         .expect("the holder recalls while the fleet has not moved past it");
     plane
-        .load(&test_run.runner, &fleet_id)
+        .load(&test_run.runner, run_id)
         .await
         .expect("and loads");
     let live = test_run.supersede().await;
@@ -207,8 +200,8 @@ async fn test_memory_routes_refuse_a_superseded_active_run() {
         let pushed = plane
             .capture(
                 &test_run.runner,
-                &fleet_id,
-                &push(run, presented, SUPERSEDED_CONTENT),
+                run_id,
+                &push(presented, SUPERSEDED_CONTENT),
                 test_run.now,
             )
             .await
@@ -220,7 +213,7 @@ async fn test_memory_routes_refuse_a_superseded_active_run() {
         );
 
         let recalled = plane
-            .recall(&test_run.runner, &fleet_id, &recall(run, presented))
+            .recall(&test_run.runner, run_id, &recall(presented))
             .await
             .expect_err("a superseded run cannot recall");
         assert_eq!(
@@ -230,12 +223,12 @@ async fn test_memory_routes_refuse_a_superseded_active_run() {
         );
     }
     let loaded = plane
-        .load(&test_run.runner, &fleet_id)
+        .load(&test_run.runner, run_id)
         .await
         .expect_err("a superseded run cannot load");
     assert_eq!(loaded.code(), error_code::RUN_STALE_FENCING_TOKEN);
     assert!(
-        stored_window(&test_run, &fleet_id).await.is_empty(),
+        stored_window(&test_run, &test_run.fleet).await.is_empty(),
         "no refused capture reached the store"
     );
 
@@ -253,18 +246,14 @@ async fn test_memory_routes_refuse_a_superseded_active_run() {
 #[tokio::test]
 async fn test_memory_capture_refuses_a_run_the_runner_does_not_hold() {
     let test_run = held().await;
-    let fleet_id = test_run.fleet.clone();
     let plane = test_run.fixtures.plane();
+    let run_id = &test_run.issued.run_id;
 
     let refusal = plane
         .capture(
             &test_run.spare,
-            &fleet_id,
-            &push(
-                test_run.issued.run_id.as_str(),
-                test_run.fence.as_u64(),
-                SUPERSEDED_CONTENT,
-            ),
+            run_id,
+            &push(test_run.fence.as_u64(), SUPERSEDED_CONTENT),
             test_run.now,
         )
         .await
@@ -277,7 +266,7 @@ async fn test_memory_capture_refuses_a_run_the_runner_does_not_hold() {
     );
 
     let window = plane
-        .load(&test_run.runner, &fleet_id)
+        .load(&test_run.runner, run_id)
         .await
         .expect("the real holder may read");
     assert!(
@@ -302,9 +291,8 @@ async fn stored_window(test_run: &report_seed::Held, fleet_id: &Uuid7) -> Vec<St
 }
 
 /// One recall body, matching every entry.
-const fn recall(run_id: &str, fencing_token: u64) -> MemoryRecallRequest<'_> {
+const fn recall(fencing_token: u64) -> MemoryRecallRequest<'static> {
     MemoryRecallRequest {
-        run_id: Cow::Borrowed(run_id),
         fencing_token,
         query: Cow::Borrowed(""),
         limit: RECALL_LIMIT,
@@ -316,9 +304,8 @@ const fn recall(run_id: &str, fencing_token: u64) -> MemoryRecallRequest<'_> {
 /// A builder because every case sends the same shape and differs only in the
 /// token and the content — the two fields a literal per call site would let
 /// drift apart, and the exact pair every assertion above turns on.
-fn push<'a>(run_id: &'a str, fencing_token: u64, content: &'a str) -> MemoryPushRequest<'a> {
+fn push(fencing_token: u64, content: &str) -> MemoryPushRequest<'_> {
     MemoryPushRequest {
-        run_id: Cow::Borrowed(run_id),
         fencing_token,
         memory: vec![MemoryDelta {
             key: Cow::Borrowed(KEY),

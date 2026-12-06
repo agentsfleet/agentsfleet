@@ -234,9 +234,11 @@ impl Run<'_> {
     /// parked sandbox could never be resumed, only wait out its idle window in
     /// a worker's park slot.
     fn release_park(&self) {
-        self.lessee
-            .parks
-            .release(self.ids.fleet.clone(), Release::Mismatch);
+        if self.payload.durable_task.is_none() {
+            self.lessee
+                .parks
+                .release(self.ids.fleet.clone(), Release::Mismatch);
+        }
     }
 
     /// The run's egress, resolved, or the startup failure that ends the

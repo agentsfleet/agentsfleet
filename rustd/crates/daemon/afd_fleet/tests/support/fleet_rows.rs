@@ -69,7 +69,7 @@ impl<'a> Row<'a> {
         match self {
             Self::Runner(id) => ("runner.runners", "id = $1", id, None),
             Self::Run(id) => ("thread.runs", "id = $1", id, None),
-            Self::Thread(fleet) => ("thread.threads", "fleet_id = $1", fleet, None),
+            Self::Thread(id) => ("thread.threads", "id = $1", id, None),
             Self::Turn(id) => ("thread.turns", "id = $1", id, None),
             Self::Event(fleet, event) => (
                 "thread.turns",

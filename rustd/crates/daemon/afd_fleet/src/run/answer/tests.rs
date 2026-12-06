@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use super::{Context, payload};
 use crate::run::envelope::Acquired;
-use crate::run::installed::{FRESH_CONTEXT, Installed};
+use crate::run::installed::Installed;
 use crate::run::test_dead;
 
 /// Where the rendered answer says whether to resume the parked sandbox.
@@ -36,7 +36,6 @@ fn installed() -> Installed {
         model_ref: "platform-default".to_owned(),
         http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
         package_domains: false,
-        context_json: FRESH_CONTEXT.to_owned(),
     }
 }
 

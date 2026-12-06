@@ -55,10 +55,6 @@ pub struct TerminalReport<'a> {
     pub pricing: &'a Pricing,
     /// The run's ending, as the event row will carry it.
     pub outcome: Terminal<'a>,
-    /// The event the fleet's next run resumes after.
-    pub last_turn_id: &'a Uuid7,
-    /// The answer that run resumes from.
-    pub last_response: &'a str,
     /// When the sandbox the run left parked for the fleet's next event lapses;
     /// none when the runner parks nothing.
     pub parked_until: Option<Timestamp>,
@@ -190,8 +186,6 @@ impl Runs {
         let (runtime_line_id, delivery_id, delivery_receipt, audit_id) =
             (runtime_line_id?, delivery_id?, delivery_receipt?, audit_id?);
         let outcome = &report.outcome;
-        let checkpoint =
-            crate::run::finalize::checkpoint_document(report.last_turn_id, report.last_response);
         let run = report.run;
         let failure_reason = outcome.verdict.label();
         let notice = outcome
@@ -220,7 +214,6 @@ impl Runs {
             failure_reason,
             failure_detail: outcome.verdict.detail(),
             tool_calls: outcome.tool_calls,
-            checkpoint: &checkpoint,
             parked_until: report.parked_until,
             sandbox_idle_park: self.clock().sandbox_idle_park(),
             host_digest,

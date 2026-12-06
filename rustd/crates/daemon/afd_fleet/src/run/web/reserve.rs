@@ -49,14 +49,14 @@ impl Claim<'_> {
             .await
             .map_err(reservation)?
             .ok_or_else(run_not_found)?;
-        let _: Uuid7 = sqlx::query_scalar(include_str!("sql/thread.sql"))
+        let thread_row: Uuid7 = sqlx::query_scalar(include_str!("sql/thread.sql"))
             .bind(self.run)
             .bind(self.runner)
             .fetch_optional(&mut *tx)
             .await
             .map_err(reservation)?
             .ok_or_else(run_not_found)?;
-        let owner = self.live(&mut tx).await?;
+        let owner = self.live(&mut tx, &thread_row).await?;
         if status != FLEET_STATUS_ACTIVE {
             return Err(run_cancelled());
         }
@@ -74,7 +74,7 @@ impl Claim<'_> {
                 .await
                 .map_err(reservation)?;
             // A competing upsert may have held the counter lock past expiry.
-            self.live(&mut tx).await?;
+            self.live(&mut tx, &thread_row).await?;
         }
         tx.commit().await.map_err(reservation)?;
         #[cfg(any(test, feature = "test-util"))]
@@ -88,7 +88,7 @@ impl Claim<'_> {
         Ok(owner)
     }
 
-    async fn live(&self, connection: &mut PgConnection) -> Result<LiveRun> {
+    async fn live(&self, connection: &mut PgConnection, thread_row: &Uuid7) -> Result<LiveRun> {
         let row: LiveRun = sqlx::query_as(SELECT_STANDING_SHARED)
             .bind(self.run)
             .bind(self.runner)
@@ -98,7 +98,7 @@ impl Claim<'_> {
             .map_err(reservation)?
             .ok_or_else(run_not_found)?;
         let owns: bool = sqlx::query_scalar(include_str!("sql/holds_thread.sql"))
-            .bind(&row.fleet_id)
+            .bind(thread_row)
             .bind(self.runner)
             .bind(row.fence)
             .fetch_one(connection)

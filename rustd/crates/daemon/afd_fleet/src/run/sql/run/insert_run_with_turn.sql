@@ -22,13 +22,14 @@ WITH instant AS MATERIALIZED (
       < r.worker_count
 ), held AS (
   UPDATE thread.threads
-  SET park_expires_at = NULL, updated_at = now()
-  WHERE fleet_id = $3 AND fencing_token = $10
+  SET park_expires_at = CASE WHEN id = fleet_id THEN NULL ELSE park_expires_at END,
+      updated_at = now()
+  WHERE id = COALESCE($19::uuid, $3) AND fleet_id = $3 AND fencing_token = $10
     AND run_expires_at > (SELECT checked_at FROM instant)
     -- The deadline the assignment answered, which a pass that outlived it misses.
     AND $18 > (SELECT checked_at FROM instant)
     AND EXISTS (SELECT 1 FROM host)
-  RETURNING fleet_id, run_expires_at
+  RETURNING id, fleet_id, run_expires_at
 ), after_lock AS MATERIALIZED (
   -- Read once `held` has the thread lock, so a wait on that lock cannot make a
   -- lapsed thread or an assignment whose deadline passed look live.
@@ -52,10 +53,10 @@ WITH instant AS MATERIALIZED (
   -- thread lock: stamping the earlier instant would bill the lock wait as runtime.
   INSERT INTO thread.runs
   (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
-   posture, provider, model, last_metered_at,
+   durable_task_id, posture, provider, model, last_metered_at,
    fencing_token, run_expires_at, status, decision_snapshot, created_at, updated_at)
   SELECT $1, $2, $3, $4, $5, e.id, $15,
-         $7, $8, $9, a.checked_at,
+         $19, $7, $8, $9, a.checked_at,
          $10, h.run_expires_at, $11, $16, a.checked_at, a.checked_at
   FROM held h
   CROSS JOIN after_lock a
