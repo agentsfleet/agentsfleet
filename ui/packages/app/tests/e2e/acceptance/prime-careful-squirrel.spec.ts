@@ -137,7 +137,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(await holders(), "nothing holds the secret before a person approves it").toEqual([]);
     asked = await ask(page);
     const card = await openFleetRequest(page, workspaceId, primed().id, asked.gate, RENDER_TIMEOUT_MS);
-    await expect(page.locator("#fleet-approvals [data-approval-gate]")).toHaveCount(1);
+    await expect(page.getByRole("log", {name: "Chat"}).locator("[data-approval-gate]")).toHaveCount(1);
     await expect(card.getByRole("definition").filter({hasText: wanted.name})).toBeVisible();
     await expect(card.getByRole("button", {name: CARD_DECISION.approve.button, exact: true})).toBeVisible();
     await expect(card.getByRole("button", {name: CARD_DECISION.deny.button, exact: true})).toBeVisible();
