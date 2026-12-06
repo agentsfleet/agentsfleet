@@ -128,23 +128,25 @@ impl DurableTaskRow {
 }
 
 fn target(encoded: &str) -> Result<af_wire::durable_task::DurableTaskTarget> {
-    let value: serde_json::Value =
-        serde_json::from_str(encoded).map_err(af_core::json::Unreadable::from)?;
-    if value.get("kind").and_then(serde_json::Value::as_str) == Some("api_only") {
-        return Ok(af_wire::durable_task::DurableTaskTarget::ApiOnly);
+    match serde_json::from_str::<super::github::StoredTarget>(encoded)
+        .map_err(af_core::json::Unreadable::from)?
+    {
+        super::github::StoredTarget::ApiOnly => {
+            Ok(af_wire::durable_task::DurableTaskTarget::ApiOnly)
+        }
+        super::github::StoredTarget::ExistingPr(target) => {
+            Ok(af_wire::durable_task::DurableTaskTarget::ExistingPr {
+                repository: target.repository,
+                repository_id: target.repository_id,
+                number: target.number,
+                branch: target.branch,
+                base: target.base,
+                head: target.head,
+                tree: target.tree,
+                url: target.url,
+            })
+        }
     }
-    let target: super::github::BoundPr =
-        serde_json::from_value(value).map_err(af_core::json::Unreadable::from)?;
-    Ok(af_wire::durable_task::DurableTaskTarget::ExistingPr {
-        repository: target.repository,
-        repository_id: target.repository_id,
-        number: target.number,
-        branch: target.branch,
-        base: target.base,
-        head: target.head,
-        tree: target.tree,
-        url: target.url,
-    })
 }
 
 pub(super) fn state(stored: &str) -> Result<DurableTaskState> {
@@ -204,9 +206,9 @@ where
 )]
 mod tests {
     use af_core::error_code;
-    use af_wire::durable_task::DurableTaskInputAction;
+    use af_wire::durable_task::{DurableTaskInputAction, DurableTaskTarget};
 
-    use super::{action, optional_counter};
+    use super::{action, optional_counter, target};
 
     // Value: protects=a stored input action reads back as the action it was
     // accepted as, and an unknown spelling is a datastore fault, never a guess;
@@ -245,5 +247,35 @@ mod tests {
             negative.to_string().contains("input sequence"),
             "the refusal names its column: {negative}"
         );
+    }
+
+    #[test]
+    fn stored_target_decodes_api_only_and_existing_pr_in_one_pass_and_rejects_bad_shapes() {
+        assert_eq!(
+            target(r#"{"kind":"api_only"}"#).expect("api_only target"),
+            DurableTaskTarget::ApiOnly
+        );
+        let pr = r#"{"repository":"org/repo","repository_id":7,"installation_id":9,"number":42,"branch":"feat","base":"main","head":"abc","tree":"def","url":"https://github.com/org/repo/pull/42"}"#;
+        assert_eq!(
+            target(pr).expect("existing_pr target"),
+            DurableTaskTarget::ExistingPr {
+                repository: "org/repo".to_owned(),
+                repository_id: 7,
+                number: 42,
+                branch: "feat".to_owned(),
+                base: "main".to_owned(),
+                head: "abc".to_owned(),
+                tree: "def".to_owned(),
+                url: "https://github.com/org/repo/pull/42".to_owned(),
+            }
+        );
+        for bad in [
+            r#"{"kind":"unknown"}"#,
+            r#"{"repository":"org/repo"}"#,
+            "not-json",
+        ] {
+            let err = target(bad).expect_err("malformed target must fail");
+            assert_eq!(err.code(), error_code::INTERNAL_DB_QUERY, "{bad}");
+        }
     }
 }

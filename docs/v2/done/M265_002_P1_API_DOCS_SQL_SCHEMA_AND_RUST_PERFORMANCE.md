@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 06, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, one plain chat message costs 41 + N_chat + K Round Trips (RT), and live durable task checkpoints leak retry keys and purge rows
 
@@ -116,7 +116,7 @@ Ship `F11` (`fleets.tenant_model_id UUID` deferred FK), `F12` (`call_run_id UUID
 
 - **Dimension 5.1**: membership is the single access grant → DONE — Test `integration_identity_grants_only_through_membership` (integration): `home_tenant_id` never grants access without a membership row; member fleet read and models read run 1 identity statement each.
 - **Dimension 5.2**: secret FK works for both secret delete and workspace delete → DONE — Test `integration_secret_fk_refuses_in_use_and_allows_workspace_delete` (integration): deleting an in-use secret fails with `23503` in 1 RT (0 preparatory queries, 0 explicit transactions); unreferenced delete runs 1 RT; deleting its workspace nulls `(workspace_id, secret_id)` and succeeds.
-- **Dimension 5.3**: UUIDv7 and constraint batch green. `git grep '::uuid'` finds zero product SQL casts; all `F11`, `F12`, `KS5`, `S17`, and `NEW-10` tests pass.
+- **Dimension 5.3**: UUIDv7 and constraint batch green → DONE — `git grep '::uuid'` finds zero product SQL text-to-UUID casts; `F11`, `F12`, `KS5`, `S17`, `NEW-10` (`StoredTarget`), and `NEW-5` (zero-intermediate-alloc `Uuid7` `Decode`/`Deserialize` + direct hex `to_bytes`, keeping 16-byte `Box<str>` so async futures stay compact) unit and integration suites pass.
 
 ## Acceptance Rubric
 

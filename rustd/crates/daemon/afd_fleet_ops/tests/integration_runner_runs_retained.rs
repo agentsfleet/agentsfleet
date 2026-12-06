@@ -26,10 +26,10 @@ const SEED: &str = r"
 WITH runner AS (
     INSERT INTO runner.runners
       (id, host_id, token_hash, sandbox_tier, status, labels, network_policy,
-       registry_allowlist, worker_count, run_version, last_seen_at, created_at, updated_at,
-       platform_owned)
+       registry_allowlist, worker_count, run_version, durable_tasks_enabled,
+       last_seen_at, created_at, updated_at, platform_owned)
     VALUES ($4, $7, $8, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
-            '[]'::jsonb, 1, 0, now(), now(), now(), true)
+            '[]'::jsonb, 1, 0, true, now(), now(), now(), true)
 ), event AS (
     INSERT INTO thread.turns
       (thread_id, workspace_id, id, actor, kind, status, request_json, wall_ms,

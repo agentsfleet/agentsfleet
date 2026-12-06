@@ -9,6 +9,8 @@ CREATE TABLE thread.deliveries (
     workspace_id    UUID   NOT NULL,
     provider        TEXT   NOT NULL,
     destination     TEXT   NOT NULL,
+    -- No FK on `turn_id`: deliveries cascade through `fleet_id`, and a turn is never deleted
+    -- independently of its fleet (`M265_002` TS6.2).
     turn_id         UUID   NOT NULL,
     answer          TEXT   NOT NULL,
     receipt         UUID NOT NULL,

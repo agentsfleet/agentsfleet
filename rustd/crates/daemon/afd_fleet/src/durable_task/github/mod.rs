@@ -19,6 +19,7 @@ pub(in crate::durable_task) use http::Reader;
 pub(in crate::durable_task) use preflight::LiveHead;
 pub(super) use publish::Reconciled;
 pub(super) use types::BoundPr;
+pub(in crate::durable_task) use types::StoredTarget;
 
 /// Trusted publisher transport; credentials never reach the coding model.
 #[derive(Debug, Clone)]

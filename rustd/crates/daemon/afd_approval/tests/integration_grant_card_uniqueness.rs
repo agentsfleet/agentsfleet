@@ -41,10 +41,10 @@ async fn a_second_active_reference_is_refused_by_the_database() {
         "INSERT INTO fleet.approval_gates
         (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type,
          proposed_action, evidence, blast_radius, expires_at, status,
-         detail, created_at, updated_at, turn_id, grant_id)
+         detail, connection_consent, created_at, updated_at, turn_id, grant_id)
         SELECT $2, fleet_id, workspace_id, $3, tool_name, action_name, gate_type,
          proposed_action, evidence, blast_radius, expires_at, status,
-         detail, created_at, updated_at, turn_id, grant_id
+         detail, connection_consent, created_at, updated_at, turn_id, grant_id
         FROM fleet.approval_gates WHERE fleet_id = $1",
     )
     .bind(&lane.fleet)
@@ -187,10 +187,10 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
         "INSERT INTO fleet.approval_gates \
          (id, fleet_id, workspace_id, grant_id, action_id, tool_name, action_name, gate_type, \
           proposed_action, evidence, blast_radius, expires_at, status, detail, \
-          created_at, updated_at) \
+          connection_consent, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'sentry', 'sentry', 'integration_grant', \
                  'ask', '{}'::jsonb, 'workspace', now() + interval '1 hour', \
-                 'pending', '', now(), now())",
+                 'pending', '', false, now(), now())",
     )
     .bind(mint())
     .bind(&fleet)
@@ -204,10 +204,10 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
         "INSERT INTO fleet.approval_gates \
          (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
           proposed_action, evidence, blast_radius, expires_at, status, detail, \
-          created_at, updated_at) \
+          connection_consent, created_at, updated_at) \
          SELECT uuidv7(), $1, $2, uuidv7(), 'shell', 'check', 'confirm', \
                 'check', '{}'::jsonb, 'workspace', now() + interval '1 hour', \
-                'pending', '', now(), now() \
+                'pending', '', false, now(), now() \
          FROM generate_series(1, 1000)",
     )
     .bind(&fleet)

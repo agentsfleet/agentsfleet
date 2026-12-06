@@ -25,7 +25,7 @@ CREATE TABLE fleet.approval_gates (
     resolved_by       TEXT,
     resolved_by_name  TEXT,
     detail            TEXT   NOT NULL,
-    connection_consent BOOLEAN NOT NULL DEFAULT false,
+    connection_consent BOOLEAN NOT NULL,
     created_at        TIMESTAMPTZ(3) NOT NULL,
     updated_at        TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT ck_approval_gates_call CHECK ((call_run_id IS NULL) = (call_number IS NULL))

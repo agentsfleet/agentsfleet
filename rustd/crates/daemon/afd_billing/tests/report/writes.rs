@@ -195,16 +195,7 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     let mut conn = f.api.acquire().await.unwrap();
     let mut tx = conn.begin().await.unwrap();
     let run_id = mint_id();
-    let lines: Vec<Line> = (0_i64..20)
-        .map(|seq| {
-            let mut line = Line::call(&f.tenant, &fleet, 10);
-            line.run_id = run_id.clone();
-            line.sequence = seq;
-            line.model = fixture::MODEL_A;
-            line.name = fixture::FLEET_NAME.to_owned();
-            line
-        })
-        .collect();
+    let ids: Vec<_> = (0..20).map(|_| mint_id()).collect();
     sqlx::query(
         "INSERT INTO billing.usage_lines \
             (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
@@ -215,7 +206,7 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
                 $8::timestamptz, 10, 0, 0, 0, 0, 5, 0, 0, 10, $8::timestamptz \
            FROM unnest($1::uuid[], $9::bigint[]) AS src(id, seq)",
     )
-    .bind(lines.iter().map(|l| l.id.clone()).collect::<Vec<_>>())
+    .bind(ids)
     .bind(&run_id)
     .bind(&f.tenant)
     .bind(&workspace)
@@ -239,6 +230,17 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
         "20 usage lines must update fleet.activity_counters once, not 20 times"
     );
 
+    assert_null_fleet_name_preserved(&mut conn, &f.tenant, &workspace, &fleet).await;
+    drop(conn);
+    f.close().await;
+}
+
+async fn assert_null_fleet_name_preserved(
+    conn: &mut sqlx::PgConnection,
+    tenant: &af_core::id::Uuid7,
+    workspace: &af_core::id::Uuid7,
+    fleet: &af_core::id::Uuid7,
+) {
     // A later line with NULL fleet_name must preserve the stored fleet_name (NEW-8).
     sqlx::query(
         "INSERT INTO billing.usage_lines \
@@ -251,9 +253,9 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     )
     .bind(mint_id())
     .bind(mint_id())
-    .bind(&f.tenant)
-    .bind(&workspace)
-    .bind(&fleet)
+    .bind(tenant)
+    .bind(workspace)
+    .bind(fleet)
     .bind(fixture::MODEL_A)
     .bind(fixture::AT)
     .execute(&mut *conn)
@@ -263,8 +265,8 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
         "SELECT fleet_name FROM billing.usage_daily \
           WHERE tenant_id = $1 AND fleet_id = $2 AND model = $3",
     )
-    .bind(&f.tenant)
-    .bind(&fleet)
+    .bind(tenant)
+    .bind(fleet)
     .bind(fixture::MODEL_A)
     .fetch_one(&mut *conn)
     .await
@@ -272,7 +274,7 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     assert_eq!(kept_name.as_deref(), Some(fixture::FLEET_NAME));
 
     let (plan,): (serde_json::Value,) =
-        report::aggregates_query(super::plans::explain, &f.tenant, &fixture::request())
+        report::aggregates_query(super::plans::explain, tenant, &fixture::request())
             .fetch_one(&mut *conn)
             .await
             .unwrap();
@@ -285,8 +287,6 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
         !text.contains("runs_daily"),
         "billing.runs_daily must be gone: {text}"
     );
-    drop(conn);
-    f.close().await;
 }
 
 /// Every run has a slice on each of two days, on one fleet and model, so every

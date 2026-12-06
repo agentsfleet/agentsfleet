@@ -185,13 +185,12 @@ async fn an_entry_whose_credential_is_gone_lists_degraded_beside_an_intact_row()
     let store = providers(&fixture);
 
     let orphaned_workspace = afd_db::test_util::mint_id();
-    {
-        let mut connection = fixture.database.acquire().await.expect("an API connection");
-        afd_db::test_util::WorkspaceSeed::new(&orphaned_workspace, &fixture.tenant)
-            .insert(&mut *connection)
-            .await
-            .expect("the second workspace seeds");
-    }
+    let mut connection = fixture.database.acquire().await.expect("an API connection");
+    afd_db::test_util::WorkspaceSeed::new(&orphaned_workspace, &fixture.tenant)
+        .insert(&mut *connection)
+        .await
+        .expect("the second workspace seeds");
+    drop(connection);
     let orphaned_name = "an-orphaned-provider-key";
     fixture
         .seed_in_workspace(

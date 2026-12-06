@@ -96,14 +96,12 @@ impl Turns {
     ) -> Result<Admitted> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
-        // An unrepeatable producer is keyed on the row it is about to write,
-        // so its unique index still holds and this call is still the only
-        // one that can own it. Minted HERE and not by the caller: the
-        // entropy is the ledger's, so a deployment cannot end up with two
-        // sources that could disagree.
+        // An unrepeatable producer carries NULL `producer_key` (`M265_002` TS6.4):
+        // Postgres treats NULLs as distinct under `UNIQUE (producer, producer_key)`, so
+        // concurrent unkeyed sends never collide and skip the dedupe lookup cleanly.
         let key = match turn.key {
-            Key::Repeated(key) => key,
-            Key::Unrepeatable => row_id.as_str(),
+            Key::Repeated(key) => Some(key),
+            Key::Unrepeatable => None,
         };
         let digest = turn.payload_digest();
         let gates = Gates {
@@ -137,8 +135,8 @@ impl Turns {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
         let key = match turn.key {
-            Key::Repeated(key) => key,
-            Key::Unrepeatable => row_id.as_str(),
+            Key::Repeated(key) => Some(key),
+            Key::Unrepeatable => None,
         };
         let digest = turn.payload_digest();
         let estimate = self.deployment_estimate(now).await;
@@ -209,7 +207,7 @@ impl Turns {
         &self,
         row_id: &Uuid7,
         turn: &IncomingTurn<'_>,
-        key: &str,
+        key: Option<&str>,
         digest: &str,
         gates: Gates,
         model: Option<&dyn ImageModelLookup>,

@@ -1,9 +1,9 @@
 INSERT INTO model.platform_models (
     id, provider, model_name, display_name, advanced, context_cap_tokens,
-    context_source_url, context_verified_at, inference, created_at, updated_at
+    context_source_url, context_verified_at, inference, decision_enabled, created_at, updated_at
 )
 SELECT id, provider, model_name, display_name, advanced, context_cap_tokens,
-       context_source_url, context_verified_at, inference, now(), now()
+       context_source_url, context_verified_at, inference, false, now(), now()
 FROM jsonb_to_recordset($1::jsonb) AS wanted(
     id uuid, provider text, model_name text, display_name text, advanced boolean,
     context_cap_tokens integer, context_source_url text, context_verified_at timestamptz, inference jsonb

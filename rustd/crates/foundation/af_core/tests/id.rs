@@ -274,3 +274,24 @@ fn should_equal_its_canonical_text_from_either_side() {
     assert_eq!(owned, id);
     assert_ne!(id, *"0197a4ba-8d3a-7f13-8abc-123456789abd");
 }
+
+#[test]
+fn should_match_str_hash_for_borrow_lookups_and_accept_escaped_json() {
+    let text = "0197a4ba-8d3a-7f13-8abc-123456789abc";
+    let id = Uuid7::parse(text).expect("the fixture is a v7 spelling");
+    let mut map = std::collections::HashMap::new();
+    map.insert(id.clone(), 42_u32);
+    assert_eq!(map.get(text), Some(&42));
+    assert_eq!(
+        format!("{id:?}"),
+        format!("Uuid7({text:?})"),
+        "Debug keeps the canonical tuple form"
+    );
+    let escaped = format!(r#""\u0030{}""#, &text[1..]);
+    let decoded: Uuid7 = serde_json::from_str(&escaped).expect("escaped canonical JSON parses");
+    assert_eq!(decoded, id);
+    assert_eq!(
+        serde_json::to_string(&id).expect("serializes"),
+        format!(r#""{text}""#)
+    );
+}

@@ -2,7 +2,7 @@
 -- 202 / 404 / 409 / 503 (stage/verdict/).
 --
 -- $1 new row id · $2 fleet · $3 workspace · $4 producer (who sent it) ·
--- $5 dedupe key (a steer's is `<fleet_id>:<operation_id>`) · $6 payload digest ·
+-- $5 dedupe key (a steer's is `<fleet_id>:<operation_id>`, or NULL when unrepeatable) · $6 payload digest ·
 -- $7 actor · $8 event type · $9 request JSON · $10 deployment ceiling ·
 -- $11 current deployment estimate · $12/$13 reply connector and address ·
 -- $14 earlier turn in this workspace to copy a reply from ·
@@ -21,7 +21,7 @@ WITH locked_fleet AS MATERIALIZED (
 already_sent AS (
     SELECT a.id AS id, a.payload_digest AS digest, a.thread_id AS fleet, a.created_at
     FROM thread.turns a, locked_fleet
-    WHERE a.producer = $4 AND a.producer_key = $5
+    WHERE $5::text IS NOT NULL AND a.producer = $4 AND a.producer_key = $5
 ),
 -- 3 and 4. Write the message only when every check passes. A twin that
 --    committed while this one waited on the lock is returned, not duplicated.

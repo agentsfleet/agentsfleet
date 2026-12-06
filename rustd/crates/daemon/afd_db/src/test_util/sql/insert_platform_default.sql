@@ -1,9 +1,10 @@
 WITH model AS (
     INSERT INTO model.platform_models
         (id, model_name, provider, display_name, context_cap_tokens,
-         context_source_url, context_verified_at, advanced, inference, created_at, updated_at)
+         context_source_url, context_verified_at, advanced, inference, decision_enabled,
+         created_at, updated_at)
     VALUES ($6, $3, $1, $3, $4,
-            'https://fixtures.agentsfleet.net/models', $5, false, $7::jsonb, $5, $5)
+            'https://fixtures.agentsfleet.net/models', $5, false, $7::jsonb, false, $5, $5)
     ON CONFLICT (provider, model_name) DO UPDATE SET model_name = EXCLUDED.model_name
     RETURNING id
 ), price AS (

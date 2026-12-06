@@ -79,7 +79,7 @@ async fn a_committed_stage_confirms_without_a_second_queue_record() -> Fallible 
 /// An unrepeatable turn keys its row by the row's own id: two stages of
 /// the same request are two rows, neither read as a retry of the other.
 #[tokio::test]
-async fn an_unrepeatable_stage_is_keyed_by_its_own_row() -> Fallible {
+async fn an_unrepeatable_stage_leaves_producer_key_null() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
     let mut staged = Vec::new();
@@ -100,11 +100,12 @@ async fn an_unrepeatable_stage_is_keyed_by_its_own_row() -> Fallible {
 
     assert_ne!(staged.first(), staged.last(), "two stages, two rows");
     for id in &staged {
-        let key: String = sqlx::query_scalar("SELECT producer_key FROM thread.turns WHERE id = $1")
-            .bind(id)
-            .fetch_one(&mut *lane.database.acquire().await?)
-            .await?;
-        assert_eq!(&key, id, "the row's key is its own id");
+        let key: Option<String> =
+            sqlx::query_scalar("SELECT producer_key FROM thread.turns WHERE id = $1")
+                .bind(id)
+                .fetch_one(&mut *lane.database.acquire().await?)
+                .await?;
+        assert!(key.is_none(), "unrepeatable turn stores NULL producer_key");
     }
     lane.cleanup().await;
     Ok(())

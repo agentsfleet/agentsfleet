@@ -25,13 +25,13 @@ const SEED: &str = r"
 WITH inserted_runners AS (
     INSERT INTO runner.runners
       (id, host_id, token_hash, sandbox_tier, status, labels, network_policy,
-       registry_allowlist, worker_count, run_version, last_seen_at, created_at, updated_at,
-       platform_owned)
+       registry_allowlist, worker_count, run_version, durable_tasks_enabled,
+       last_seen_at, created_at, updated_at, platform_owned)
     VALUES
       ($6, $16, $18, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
-       1, 0, '2025-10-09 08:00:00.020+00', '2025-10-09 08:00:00.020+00', '2025-10-09 08:00:00.020+00', true),
+       1, 0, true, '2025-10-09 08:00:00.020+00', '2025-10-09 08:00:00.020+00', '2025-10-09 08:00:00.020+00', true),
       ($7, $17, $19, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
-       1, 0, '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', true)
+       1, 0, true, '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', true)
 ), inserted_events AS (
     INSERT INTO thread.turns
       (thread_id, workspace_id, id, actor, kind, status, request_json, wall_ms,

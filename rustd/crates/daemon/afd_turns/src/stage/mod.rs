@@ -44,8 +44,8 @@ impl Turns {
         prepared: PreparedTurn<'_>,
     ) -> Result<Admitted> {
         let key = match prepared.turn.key {
-            Key::Repeated(key) => key,
-            Key::Unrepeatable => prepared.row_id.as_str(),
+            Key::Repeated(key) => Some(key),
+            Key::Unrepeatable => None,
         };
         let ledger = self
             .insert_on(

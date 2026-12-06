@@ -8,7 +8,7 @@ use crate::{
     Result,
     durable_task::{
         DurableTaskRefusal, DurableTaskRun, DurableTasks, execution,
-        github::BoundPr,
+        github::StoredTarget,
         guard as durable_task_guard,
         row::{sql_counter, sql_small_counter},
         transaction,
@@ -288,22 +288,23 @@ async fn target(
     fleet: &Uuid7,
     commit: Option<&str>,
 ) -> Result<Target> {
-    let Json(target): Json<serde_json::Value> =
+    let Json(target): Json<StoredTarget> =
         sqlx::query_scalar(include_str!("sql/durable_task_target.sql"))
             .bind(task)
             .fetch_one(connection)
             .await
             .map_err(query("read native recovery repository authority"))?;
-    if target.get("kind").and_then(serde_json::Value::as_str) == Some("api_only") {
-        if commit.is_some() {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
+    let target = match target {
+        StoredTarget::ApiOnly => {
+            if commit.is_some() {
+                return Err(DurableTaskRefusal::InvalidTarget.into());
+            }
+            return Ok(Target::ApiOnly {
+                fleet: fleet.clone(),
+            });
         }
-        return Ok(Target::ApiOnly {
-            fleet: fleet.clone(),
-        });
-    }
-    let target: BoundPr =
-        serde_json::from_value(target).map_err(af_core::json::Unreadable::from)?;
+        StoredTarget::ExistingPr(target) => target,
+    };
     let Some(commit) = commit.filter(|commit| *commit == target.head.as_str()) else {
         return Err(DurableTaskRefusal::InvalidTarget.into());
     };

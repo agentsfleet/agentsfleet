@@ -197,7 +197,7 @@ async fn api(case: &Case) {
         .expect("acquire connection");
     let stored: (Option<String>, Option<af_core::id::Uuid7>) =
         sqlx::query_as("SELECT repository, scope_id FROM runner.checkpoints WHERE id = $1")
-            .bind(&id(&overlay.checkpoint_id))
+            .bind(id(&overlay.checkpoint_id))
             .fetch_one(&mut *connection)
             .await
             .expect("read planned API-only checkpoint");

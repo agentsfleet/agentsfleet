@@ -14,8 +14,7 @@ use af_crypto::entropy::Entropy;
 use afd_connector::provider::Provider;
 use afd_connector::state::nonce;
 use afd_db::config::DbRole;
-use afd_db::test_util::{TestDatabase, mint_id};
-use jiff::Timestamp;
+use afd_db::test_util::TestDatabase;
 use tokio::sync::Barrier;
 
 const SPENDERS: usize = 100;
@@ -28,10 +27,8 @@ async fn nonce_spends_once_under_contention() {
     let fresh = nonce::mint(&entropy).expect("the host has entropy");
     nonce::remember(
         &database,
-        &entropy,
         Provider::Jira,
         &fresh,
-        Timestamp::now(),
         afd_connector::Timing::default().state_ttl,
     )
     .await
@@ -74,10 +71,8 @@ async fn one_providers_nonce_never_spends_under_another() {
     let fresh = nonce::mint(&entropy).expect("the host has entropy");
     nonce::remember(
         &database,
-        &entropy,
         Provider::Slack,
         &fresh,
-        Timestamp::now(),
         afd_connector::Timing::default().state_ttl,
     )
     .await
@@ -105,14 +100,12 @@ async fn expired_nonce_is_refused() {
     let database = lane.open(DbRole::Api, &[]).await;
     let entropy = Entropy::new();
     let stale = nonce::mint(&entropy).expect("the host has entropy");
-    let expired_id = mint_id();
     // The table refuses UPDATE, so the expired row is written expired.
     let mut connection = database.acquire().await.expect("a connection");
     sqlx::query(
-        "INSERT INTO connector.oauth_nonces (id, provider, nonce_digest, created_at, expires_at) \
-         VALUES ($1, $2, sha256(convert_to($3, 'UTF8')), now(), clock_timestamp() - interval '1 second')",
+        "INSERT INTO connector.oauth_nonces (provider, nonce_digest, created_at, expires_at) \
+         VALUES ($1, sha256(convert_to($2, 'UTF8')), now(), clock_timestamp() - interval '1 second')",
     )
-    .bind(&expired_id)
     .bind(Provider::Zoho.id())
     .bind(&stale)
     .execute(&mut *connection)
@@ -125,17 +118,21 @@ async fn expired_nonce_is_refused() {
 
     assert!(!spent, "an expired nonce answers nobody");
     assert!(
-        !exists(&database, &expired_id).await,
+        !exists(&database, Provider::Zoho, &stale).await,
         "presenting an expired nonce removes it; nothing could spend it"
     );
 }
 
-/// Whether the nonce row `id` is still stored.
-async fn exists(database: &afd_db::Db, id: &af_core::id::Uuid7) -> bool {
+/// Whether the nonce row for `(provider, nonce)` is still stored.
+async fn exists(database: &afd_db::Db, provider: Provider, nonce: &str) -> bool {
     let mut connection = database.acquire().await.expect("a connection");
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM connector.oauth_nonces WHERE id = $1)")
-        .bind(id)
-        .fetch_one(&mut *connection)
-        .await
-        .expect("the existence check reads")
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM connector.oauth_nonces \
+          WHERE provider = $1 AND nonce_digest = sha256(convert_to($2, 'UTF8')))",
+    )
+    .bind(provider.id())
+    .bind(nonce)
+    .fetch_one(&mut *connection)
+    .await
+    .expect("the existence check reads")
 }

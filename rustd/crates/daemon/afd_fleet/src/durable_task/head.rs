@@ -7,7 +7,7 @@ use sqlx::{PgConnection, types::Json};
 
 use super::{
     DurableTaskRefusal, DurableTaskScope, DurableTasks,
-    github::{BoundPr, LiveHead},
+    github::{BoundPr, LiveHead, StoredTarget},
     read, sql, transaction,
 };
 use crate::{Result, error::query};
@@ -24,7 +24,7 @@ pub enum HeadRefresh {
 #[derive(sqlx::FromRow)]
 struct TaskTarget {
     status: String,
-    target: Json<serde_json::Value>,
+    target: Json<StoredTarget>,
 }
 
 /// Checks a ready pull-request task against GitHub before issuing its next run.
@@ -105,14 +105,13 @@ async fn ready_pr_target(
     let Some(row) = row else {
         return Ok(None);
     };
-    if row.status != DurableTaskState::Ready.as_str()
-        || row.target.get("kind").and_then(serde_json::Value::as_str) == Some("api_only")
-    {
+    if row.status != DurableTaskState::Ready.as_str() {
         return Ok(None);
     }
-    let target: BoundPr =
-        serde_json::from_value(row.target.0).map_err(af_core::json::Unreadable::from)?;
-    Ok(Some(target))
+    match row.target.0 {
+        StoredTarget::ApiOnly => Ok(None),
+        StoredTarget::ExistingPr(target) => Ok(Some(target)),
+    }
 }
 
 async fn commit_advance(

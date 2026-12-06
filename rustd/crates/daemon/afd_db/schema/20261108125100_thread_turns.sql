@@ -17,8 +17,8 @@ CREATE TABLE thread.turns (
     kind              TEXT   NOT NULL,
     actor             TEXT   NOT NULL,
     status            TEXT   NOT NULL,
-    -- Who sent an admitted fleet input and its retry key, NULL together on a history-only
-    -- receipt.
+    -- Who sent an admitted fleet input and its retry key; `producer_key` is NULL on an
+    -- unrepeatable intake (`M265_002` TS6.4), and all three are NULL on a history-only receipt.
     producer          TEXT,
     producer_key      TEXT,
     payload_digest    TEXT,
@@ -34,7 +34,7 @@ CREATE TABLE thread.turns (
     failure_detail    TEXT,
     resumes_turn_id   UUID,
     -- The fence of the assignment that took this turn as its run's head, and of the run whose
-    -- conversation folded it in.
+    -- conversation folded it in. No FK on `input_run_id`: turns outlive settled runs (`M265_002` TS6.2).
     run_fence           BIGINT,
     input_run_id        UUID,
     input_fence         BIGINT,
@@ -66,7 +66,8 @@ CREATE TABLE thread.turns (
     CONSTRAINT uq_turns_producer_producer_key UNIQUE (producer, producer_key),
     CONSTRAINT uq_turns_thread_id_sequence UNIQUE (thread_id, sequence),
     CONSTRAINT ck_turns_producer_all_or_none
-        CHECK (num_nulls(producer, producer_key, payload_digest) IN (0, 3)),
+        CHECK ((producer IS NULL) = (payload_digest IS NULL)
+               AND (producer_key IS NULL OR producer IS NOT NULL)),
     CONSTRAINT ck_turns_reply_both_or_neither
         CHECK ((reply_provider IS NULL) = (reply_address IS NULL)),
     CONSTRAINT ck_turns_durable_task_generation_positive CHECK (durable_task_generation > 0),

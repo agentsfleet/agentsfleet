@@ -44,7 +44,7 @@ CREATE TABLE runner.runners (
     decision_platform_model_id UUID
         REFERENCES model.platform_models (id) ON DELETE RESTRICT,
     -- Gates new run eligibility only, never the authority of an issued run.
-    durable_tasks_enabled BOOLEAN NOT NULL DEFAULT true,
+    durable_tasks_enabled BOOLEAN NOT NULL,
     -- Ownership is stated at registration, never inferred from a missing tenant: a
     -- platform runner takes every tenant's work, so it must be named as one. Both
     -- columns are fixed after insert (trigger below). Read by the run assignment and

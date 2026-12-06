@@ -254,10 +254,10 @@ impl Fixtures {
             "INSERT INTO runner.runners \
                  (id, host_id, token_hash, sandbox_tier, status, labels, network_policy, \
                   registry_allowlist, worker_count, degraded_reason, last_seen_at, \
-                  run_version, created_at, updated_at, platform_owned) \
+                  run_version, durable_tasks_enabled, created_at, updated_at, platform_owned) \
                  VALUES ($1, $5, $2, 'standard', $3, jsonb_build_array(), \
                          'deny_all_egress', jsonb_build_array(), 1, $4, clock_timestamp(), 0, \
-                         clock_timestamp(), clock_timestamp(), true)",
+                         true, clock_timestamp(), clock_timestamp(), true)",
         )
         .bind(id)
         .bind(digest.as_str())

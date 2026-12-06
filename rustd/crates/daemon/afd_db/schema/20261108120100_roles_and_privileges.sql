@@ -28,7 +28,7 @@ $$;
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
-GRANT ALL ON SCHEMA public, identity, fleet, runner, connector, model,
+GRANT ALL ON SCHEMA public, identity, fleet, runner, thread, connector, model,
     billing, vault, memory, audit
 TO db_migrator;
 
@@ -46,13 +46,13 @@ GRANT USAGE ON SCHEMA audit TO ops_readonly_human, ops_readonly_fleet;
 -- INHERIT FALSE keeps the membership dormant until `SET ROLE` names it.
 GRANT memory_runtime TO api_runtime WITH INHERIT FALSE, SET TRUE;
 
-REVOKE CREATE ON SCHEMA public, identity, fleet, runner, connector, model,
+REVOKE CREATE ON SCHEMA public, identity, fleet, runner, thread, connector, model,
     billing, vault, memory, audit
 FROM api_runtime, memory_runtime, ops_readonly_human, ops_readonly_fleet;
 
 -- Not FOR ROLE db_migrator: defaults bind to whichever role runs the migration, and FOR ROLE
 -- needs a membership a managed non-superuser migrator lacks.
 ALTER DEFAULT PRIVILEGES
-    IN SCHEMA identity, fleet, runner, connector, model, billing, vault,
+    IN SCHEMA identity, fleet, runner, thread, connector, model, billing, vault,
         memory, audit
     REVOKE ALL ON TABLES FROM PUBLIC;

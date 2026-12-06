@@ -185,10 +185,10 @@ async fn seed_approval_gates(connection: &mut sqlx::PgConnection, lane: &Lane, f
             "INSERT INTO fleet.approval_gates
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
                 gate_type, proposed_action, evidence, blast_radius, expires_at,
-                status, detail, created_at, updated_at)
+                status, detail, connection_consent, created_at, updated_at)
              VALUES ($1, $2, $3, $4, 'shell', $5,
                      'confirm', $5, '{}'::jsonb, 'workspace', now() + interval '1 hour',
-                     'pending', '', now(), now())",
+                     'pending', '', false, now(), now())",
         )
         .bind(mint())
         .bind(fleet)

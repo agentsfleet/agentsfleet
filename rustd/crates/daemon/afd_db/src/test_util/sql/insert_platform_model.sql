@@ -1,9 +1,10 @@
 WITH identity AS (
     INSERT INTO model.platform_models
         (id, provider, model_name, display_name, context_cap_tokens,
-         context_source_url, context_verified_at, advanced, inference, created_at, updated_at)
+         context_source_url, context_verified_at, advanced, inference, decision_enabled,
+         created_at, updated_at)
     VALUES ($1, $2, $3, $3, $4, 'https://fixtures.agentsfleet.net/models',
-            COALESCE($8::timestamptz, now()), false, $9::jsonb, now(), now())
+            COALESCE($8::timestamptz, now()), false, $9::jsonb, false, now(), now())
     ON CONFLICT (provider, model_name) DO UPDATE
         SET context_cap_tokens = EXCLUDED.context_cap_tokens,
             context_verified_at = EXCLUDED.context_verified_at,

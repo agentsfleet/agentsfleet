@@ -27,7 +27,7 @@ impl Turns {
         connection: &mut PgConnection,
         row_id: &Uuid7,
         turn: &IncomingTurn<'_>,
-        key: &str,
+        key: Option<&str>,
         digest: &str,
         gates: Gates,
     ) -> Result<Ledger> {

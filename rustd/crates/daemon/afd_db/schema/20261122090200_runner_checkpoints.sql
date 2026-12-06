@@ -5,9 +5,12 @@ CREATE TABLE runner.checkpoints (
     id UUID PRIMARY KEY,
     turn_id UUID REFERENCES thread.turns (id) ON DELETE CASCADE,
     durable_task_id UUID,
-    fleet_id UUID NOT NULL REFERENCES fleet.fleets (id) ON DELETE CASCADE,
+    -- No standalone FK to `fleet.fleets`: turn rows cascade through `turn_id` and task rows
+    -- cascade through `fk_checkpoints_durable_task` (`M265_002` KS6).
+    fleet_id UUID NOT NULL,
     workspace_id UUID NOT NULL REFERENCES identity.workspaces (id) ON DELETE CASCADE,
     generation BIGINT NOT NULL CHECK (generation > 0),
+    -- No FK on `owner_run_id`: checkpoints outlive settled runs (`M265_002` KS6).
     owner_run_id UUID NOT NULL,
     owner_fence BIGINT NOT NULL CHECK (owner_fence > 0),
     format_version INTEGER NOT NULL CHECK (format_version > 0),
@@ -94,7 +97,6 @@ CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_i
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND turn_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id)
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND durable_task_id IS NOT NULL;
-CREATE INDEX idx_checkpoints_fleet_id ON runner.checkpoints (fleet_id);
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
 
