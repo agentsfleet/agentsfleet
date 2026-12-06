@@ -32,7 +32,9 @@ import { purgeFixtureFleet } from "./fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.stubbornMule);
 const proof = proofs(fixture, 4);
-const objective = entry(fixture, fixture.follow_ups, 0, "follow-up");
+const request = entry(fixture, fixture.follow_ups, 0, "follow-up");
+// The first paragraph asks the conversation to start the task. Only its work goes in the objective.
+const objective = entry(fixture, request.split("\n\n"), 1, "task objective");
 const STEP_TIMEOUT_MS = 900_000;
 // The task's action groups, each with a completion check behind it, on one runner queue.
 const TASK_TIMEOUT_MS = 720_000;
@@ -117,11 +119,14 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test(proof(0), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     expect(await tasks(), "a new fleet has no task").toEqual([]);
-    const asked = await say(page, workspaceId, primed().id, objective);
+    const asked = await say(page, workspaceId, primed().id, request);
     assertPassed(classifyTerminalTurn(asked));
     expect(asked.actor).toBe(`${PERSON_ACTOR_PREFIX}${fixtureSubject(PRIME_PERSON)}`);
-    const accepted = asked.tool_calls?.calls.find(call => call.name === TASK_START && call.status === TOOL_CALL_STATUS.SUCCEEDED);
-    const call = StartedSchema.parse(accepted?.arguments);
+    expect(memoryCalls(asked), "the conversation leaves the memory work to the task").toEqual([]);
+    const accepted = asked.tool_calls?.calls.filter(call => call.name === TASK_START && call.status === TOOL_CALL_STATUS.SUCCEEDED) ?? [];
+    expect(accepted, `one successful task start among ${toolsCalled(asked).join(", ") || "no tools"}`).toHaveLength(1);
+    const startedCall = entry(fixture, accepted, 0, "successful start");
+    const call = StartedSchema.parse(startedCall.arguments);
     if (call.source_turn_id != null) expect(call.source_turn_id).toBe(asked.turn_id);
     const listed = await tasks();
     expect(listed, "one message starts one task").toHaveLength(1);
@@ -131,7 +136,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test(proof(1), async () => {
     const {objective: stored, questions} = await detail();
     // The setting-up turn and the task's own work have distinct sources.
-    expect(messageOf(task().asked)).toBe(objective);
+    expect(messageOf(task().asked)).toBe(request);
     expect(stored).toBe(objective);
     expect(questions).toEqual(task().statements.map((statement) => ({
       name: `${GOAL_QUESTION_PREFIX}${statement.id}`,
@@ -150,7 +155,8 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
       const actor = `durable_task:${task().taskId}`;
       const turns = (await threadOf(workspaceId, primed().id)).filter(turn => turn.actor === actor).reverse();
       // The decision can finish before the runner settles its tool trace.
-      if (current.state === DURABLE_TASK_STATUS.done && (turns.length === 0 || turns.some(turn => !turnHasSettled(turn.status)))) return null;
+      const ran = current.state === DURABLE_TASK_STATUS.done || current.usage.runs > 0;
+      if ((ran && turns.length === 0) || turns.some(turn => !turnHasSettled(turn.status))) return null;
       return {current, turns};
     }, TASK_TIMEOUT_MS);
     if (finished === null) throw new Error(`no settled result for task ${task().taskId} after ${TASK_TIMEOUT_MS / 1000} s; last state ${(await detail()).state}`);
@@ -158,6 +164,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     const checked = turns.filter((turn) => goalChecks(turn).length > 0);
     const evidence = turns.map(turn => ({
       turn_id: turn.turn_id,
+      status: turn.status,
       activity: readDurableTaskActivityHistory(turn.durable_task_activity)?.items.map(({progress}) => [progress.operation, progress.phase]),
       memory_calls: memoryCalls(turn),
     }));

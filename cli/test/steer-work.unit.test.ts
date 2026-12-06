@@ -42,6 +42,19 @@ test("JSON mode does not make presentation-only detail requests", async () => {
   expect(requests).toBe(0);
 });
 
+test("saved work replays an owned trace only when the caller has not already read it", async () => {
+  const trace = {calls: [{name: "shell"}]};
+  const saved = {turn_id: TURN, tool_calls: trace};
+  const observed: unknown[] = [];
+  const http = Layer.succeed(HttpClient, {request: <T>() => Effect.succeed(saved as T)});
+  const provider = Layer.merge(http, Layer.succeed(Output, outputDouble()));
+  for (const alreadyRead of [undefined, saved]) {
+    await Effect.runPromise(readSteeredWork(WORKSPACE, FLEET, TURN, TOKEN, undefined, alreadyRead,
+      recorded => { observed.push(recorded); }).pipe(Effect.provide(provider)));
+  }
+  expect(observed).toEqual([trace]);
+});
+
 test("successful readback validates saved task detail and presents the reviewed dependency", async () => {
   const requests: HttpRequestInput[] = [];
   const lines: string[] = [];

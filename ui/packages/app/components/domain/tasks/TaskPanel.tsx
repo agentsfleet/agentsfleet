@@ -37,13 +37,13 @@ const TASK_STATUS: Record<DurableTaskStatus, StatusView> = {
 };
 
 /** Standalone consumers share the same owner; the fleet chat supplies it above both surfaces. */
-export function DurableTaskPanel(props: FleetDurableTaskProps) {
+export function DurableTaskPanel({approvalsInChat = false, ...props}: FleetDurableTaskProps & {approvalsInChat?: boolean}) {
   const view = useFleetDurableTaskView();
-  const work = <CurrentWork />;
+  const work = <CurrentWork approvalsInChat={approvalsInChat} />;
   return view ? work : <FleetDurableTaskProvider {...props}>{work}</FleetDurableTaskProvider>;
 }
 
-function CurrentWork() {
+function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
   const view = useFleetDurableTaskView();
   const turns = view?.turns ?? EMPTY_TURNS;
   const resources = useMemo(() => {
@@ -58,7 +58,11 @@ function CurrentWork() {
     {view.readOnly ? <WorkSection title="Status"><SummaryDisclosure label="Archived" icon={ArchiveBoxIcon}>
       <p>Permanently stopped. This fleet cannot resume.</p>
     </SummaryDisclosure></WorkSection> : null}
-    {!view.readOnly && (!read || !accessLost(read.resource)) ? <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
+    {!view.readOnly && (!read || !accessLost(read.resource)) ? approvalsInChat
+      ? approvals && approvals.count > 0 ? <WorkSection title="Needs your approval" count={approvals.count} attention>
+        <a href="#fleet-approvals" className="text-label underline underline-offset-2">Review in chat</a>
+      </WorkSection> : null
+      : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {read ? <WorkReadStatus resource={read.resource} retry={read.retry} /> : <WorkLoading />}
     {read && page ? <>
     {tasks.length ? <WorkSection title="Background Tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}

@@ -37,9 +37,8 @@ export interface LaneCounts {
   readonly skipped: number;
 }
 
-// Every file that needs the live service. The seven `prime-*` files are the
-// prime set's journeys, one per fixture fleet in tests/fixtures/fleets (queen-bee's
-// carries busy-bee); the rest prove one subject each against a fleet they prime.
+// Every file that needs the live service, including the prime fleet journeys
+// and the restore probe shared with the dashboard acceptance suite.
 const LIVE_ACCEPTANCE_FILES: ReadonlyArray<string> = [
   "test/acceptance/api-key-rotation-live.spec.ts",
   "test/acceptance/concurrency.spec.ts",
@@ -54,6 +53,7 @@ const LIVE_ACCEPTANCE_FILES: ReadonlyArray<string> = [
   "test/acceptance/platform-operator-live.spec.ts",
   "test/acceptance/prime-careful-squirrel-live.spec.ts",
   "test/acceptance/prime-chatty-parrot-live.spec.ts",
+  "test/acceptance/prime-linkwarden-restore-live.spec.ts",
   "test/acceptance/prime-morning-rooster-live.spec.ts",
   "test/acceptance/prime-night-owl-live.spec.ts",
   "test/acceptance/prime-queen-bee-live.spec.ts",

@@ -3,7 +3,8 @@ import { ARGS_LEAF_MAX_BYTES, linesOf, mayBeClipped, stringArg, workspacePath } 
 
 type Lines = {added: number; removed: number};
 export type PatchChange = {path: string; lines: Lines | undefined};
-type PatchRecord = Pick<FleetToolCall, "args" | "outputHead" | "outputTail" | "outputLineCount">;
+type PatchOutput = Pick<FleetToolCall, "outputHead" | "outputTail" | "outputLineCount">;
+type PatchRecord = PatchOutput & Pick<FleetToolCall, "args">;
 type Receipt = {paths: string[]; complete: boolean; lines: Lines | undefined};
 type Hunk = {path: string; kind: string; lines: Lines; certain: boolean};
 const SUCCESS = "Success. Updated the following files:";
@@ -29,23 +30,13 @@ export function recordedPatchChanges(tool: PatchRecord, running: boolean): Patch
   return reconcile(changes, complete ? receipt.lines : undefined);
 }
 
-/** A command header can show the full patch receipt even when per-file counts are unavailable. */
-export function recordedPatchTotals(tool: PatchRecord): Lines | undefined {
-  const actual = nativeReceipt(tool).lines;
-  if (actual) return actual;
-  const files = patchHunks(stringArg(tool.args, "patch"));
-  if (!files.size) return undefined;
-  const total = {added: 0, removed: 0};
-  for (const lines of files.values()) {
-    if (!lines) return undefined;
-    total.added += lines.added;
-    total.removed += lines.removed;
-  }
-  return total;
+/** A collapsed patch header reads its receipt without parsing the patch argument. */
+export function recordedPatchTotals(tool: PatchOutput): Lines | undefined {
+  return nativeReceipt(tool).lines;
 }
 
 /** Head and tail overlap by line number; neither byte-cut boundary is a complete path. */
-function nativeReceipt(tool: PatchRecord): Receipt {
+function nativeReceipt(tool: PatchOutput): Receipt {
   const headText = tool.outputHead ?? "", tailText = tool.outputTail ?? "";
   const head = linesOf(headText), tail = linesOf(tailText);
   if (head[0] !== SUCCESS) return {paths: [], complete: false, lines: undefined};

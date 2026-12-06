@@ -3,7 +3,7 @@ import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { RUNNER_COPY, TAKES_NO_ARGS, patchRows } from "./tool-call-copy-runner";
 import { lineRows, type DiffRow } from "../diff/tool-call-diff";
 import { ARGS_NOT_RECORDED, TOOL_BODY, TOOL_NAME, plainCopy, type ToolCopy, type Verbs } from "../presentation/tool-call-shape";
-import { CLIP_MARK, clipMarked, compactArgs, firstLine, linesOf, mayBeClipped, outputLines, pathArg, stringArg } from "../presentation/tool-call-text";
+import { clipMarked, compactArgs, firstLine, mayBeClipped, outputLines, pathArg, stringArg } from "../presentation/tool-call-text";
 
 // What a tool call says in the thread: a
 // verb that is `-ing` while the call runs and past tense once it returns, the
@@ -27,7 +27,6 @@ export const CELL_STATE = {
 export type CellState = (typeof CELL_STATE)[keyof typeof CELL_STATE];
 
 export const OUTPUT_PREVIEW_ROWS = 3;
-export const COMMAND_RAIL_ROWS = 2;
 const DEFAULT_METHOD = "GET";
 
 export const EMPTY_OUTPUT = "(no output)";
@@ -201,14 +200,5 @@ function editCopy(verbs: Verbs, name: string, args: ToolArgs | undefined, change
 }
 
 function commandCopy(command: string | undefined): ToolCopy {
-  const [first = "", ...rest] = linesOf(command ?? "");
-  const rail = rest.slice(0, COMMAND_RAIL_ROWS);
-  const hiddenLines = rest.length - rail.length;
-  // A cut command ends early: mark its last line shown, unless a "… +N lines"
-  // note already says more follows.
-  const clipped = command !== undefined && mayBeClipped(command) && hiddenLines === 0;
-  const last = rail.at(-1);
-  if (clipped && last === undefined) return { verbs: VERBS.RUN, target: `${first}${CLIP_MARK}`, body: { kind: TOOL_BODY.COMMAND, rail, hiddenLines } };
-  const shownRail = clipped && last !== undefined ? [...rail.slice(0, -1), `${last}${CLIP_MARK}`] : rail;
-  return { verbs: VERBS.RUN, target: first, body: { kind: TOOL_BODY.COMMAND, rail: shownRail, hiddenLines } };
+  return plainCopy(VERBS.RUN, firstLine(command ?? ""));
 }

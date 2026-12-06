@@ -140,9 +140,7 @@ it("recovers a missing middle receipt path from a whole native patch while prese
   expect(changes.every(change => change.lines.kind === "unknown")).toBe(true);
 });
 
-it("keeps header totals unknown for incomplete patches and counts complete hunks", () => {
-  const totals = (patch: string) => recordedPatchTotals({args:{patch}});
-  expect(totals("clipped")).toBeUndefined();
-  expect(totals("*** Begin Patch\n*** Delete File: gone\n*** End Patch")).toBeUndefined();
-  expect(totals("*** Begin Patch\n*** Add File: new\n+one\n+two\n*** End Patch")).toEqual({added: 2, removed: 0});
+it("keeps header totals unknown until the runner records aggregate counts", () => {
+  expect(recordedPatchTotals({outputHead: HEADER + "\nA notes.md"})).toBeUndefined();
+  expect(recordedPatchTotals({outputHead: HEADER + "\nA notes.md\n+2 −0"})).toEqual({added: 2, removed: 0});
 });

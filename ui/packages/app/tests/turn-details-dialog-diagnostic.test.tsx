@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -76,7 +76,7 @@ describe("TurnDetailsDialog diagnostics", () => {
   it("trims only the whitespace around a large result", async () => {
     const response = `${"x".repeat(20_000)}result-tail`;
     await renderDialogWithBody(turn({ response_text: `   ${response}  ` }));
-    expect(screen.getByRole("alert").textContent).toBe(response);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(response));
   });
 
 

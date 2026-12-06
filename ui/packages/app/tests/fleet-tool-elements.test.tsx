@@ -3,7 +3,8 @@ import { expect, it, vi, afterEach } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { ev, mockStream, renderThread } from "./fleet-thread/harness";
-afterEach(() => vi.unstubAllGlobals());
+import * as toolCopy from "@/components/domain/activity/tools/copy/tool-call-copy";
+afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
 it("keeps commands, reads, edits and a new tool readable inside one reply", () => {
   const {container} = renderTools([
@@ -24,7 +25,7 @@ it("keeps commands, reads, edits and a new tool readable inside one reply", () =
   expect(container.textContent).not.toMatch(/not supported|unsupported/i);
   const failed = container.querySelector('[data-tool="exec_command"]');
   expect(failed?.getAttribute("data-state")).toBe("failed");
-  expect(failed?.textContent).toContain("(exit 2)");
+  expect(failed?.textContent).toContain("exit 2");
 });
 
 it("announces the number of lines actually added and removed by a completed edit", () => {
@@ -113,6 +114,44 @@ it("expands and collapses truncated command output in its original panel", async
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(within(command).getByRole("button", {name: "Show less"}));
   expect(within(command).getByText("one")).toBeTruthy();
+});
+
+it("prepares only the patch whose details the operator opens", () => {
+  const diffs = vi.spyOn(toolCopy, "cellDiff");
+  mockStream([ev({id: "patches", role: "user", actor: "operator", text: "Make the updates",
+    status: "processed", tools: Array.from({length: 100}, (_, index) => ({
+      name: "apply_patch", args: {patch: `*** Begin Patch\n*** Add File: notes-${index}.txt\n+note-${index}\n*** End Patch`},
+      callId: `edit-${index}`, done: true, startedAtMs: 0, ms: 1, status: TOOL_CALL_STATUS.SUCCEEDED,
+    }))})]);
+  renderThread();
+  expect(diffs).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
+  const rows = within(screen.getByRole("list", {name: "Tool activity"})).getAllByRole("button", {expanded: false});
+  expect(rows).toHaveLength(100);
+  expect(diffs).not.toHaveBeenCalled();
+  const patch = rows[9];
+  if (!patch) throw new Error("Expected the tenth patch");
+  fireEvent.click(patch);
+  expect(diffs).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("note-9", {exact: true})).toBeTruthy();
+});
+
+it("shows only extra input fields alongside a command panel", () => {
+  renderTools([
+    {name: "exec_command", args: {cmd: "check-suites\ncheck-types\ncheck-format\ncheck-build", yield_time_ms: 1200}, exitCode: 0},
+    {name: "cron_list", args: {}, outputHead: "No schedules"},
+  ]);
+  expect(screen.getByText("Additional input")).toBeTruthy();
+  expect(screen.getByLabelText("Command result").querySelector("code")?.textContent).toBe("check-suites\ncheck-types\ncheck-format\ncheck-build");
+  expect(screen.getByText(/"yield_time_ms": 1200/).textContent).not.toContain("check-suites");
+  expect(screen.queryByRole("heading", {name: "Input"})).toBeNull();
+  expect(screen.queryByText("Succeeded")).toBeNull();
+});
+
+it("does not turn a malformed command argument into a command", () => {
+  renderTools([{name: "exec_command", args: {cmd: 0}, exitCode: 2, outputHead: "Invalid command"}]);
+  expect(screen.getByLabelText("Command result").querySelector("code")).toBeNull();
+  expect(screen.getByText(/"cmd": 0/)).toBeTruthy();
 });
 
 function renderTools(tools: (Partial<FleetToolCall> & {name: string})[], status: FleetTurnStatus = "processed") {

@@ -1,40 +1,40 @@
-import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 import type { CellState } from "./copy/tool-call-copy";
 import { useToolCallElapsed } from "@assistant-ui/react";
 import { formatMs } from "@/lib/utils";
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { CopyButton, DashboardPanel, cn } from "@agentsfleet/design-system";
 import { ToolCallBody } from "./FleetToolCallBody";
 import { ToolCallInputPreview } from "./FleetToolInputElements";
-import { CELL_STATE, toolCopy } from "./copy/tool-call-copy";
-import { ARGS_NOT_RECORDED, type ToolCopy } from "./presentation/tool-call-shape";
+import { CELL_STATE } from "./copy/tool-call-copy";
+import { TOOL_NAME, type ToolCopy } from "./presentation/tool-call-shape";
 import { CELL_COPY } from "./presentation/tool-call-presentation";
+import { httpReceipt } from "./presentation/tool-receipts";
 
-export function ToolCallDetails({name, args, argsText, outcome, state, card, command, fullOutput, toggleOutput}: {
-  command: boolean; card: ToolCopy | undefined; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
+export function ToolCallDetails({name, argsText, outcome, state, card, fullOutput, toggleOutput}: {
+  card: ToolCopy; name: string; argsText: string | undefined; outcome: ToolResult | undefined;
   state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 }) {
-  const changes = outcome?.changes;
-  const copy = useMemo(() => card ?? toolCopy(name, args, changes), [card, name, args, changes]);
   const status = CELL_COPY[state];
+  const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
+  const showOutcome = state !== CELL_STATE.SUCCEEDED;
   return <DashboardPanel padding="none" className="overflow-hidden rounded-lg bg-card">
       <div className="flex items-center justify-between gap-sm border-b border-border px-lg py-sm text-label text-muted-foreground"><span>Action · {name}</span>{argsText === undefined ? null : <CopyButton value={argsText} label="Copy input" />}</div>
       <div className="space-y-sm px-lg py-md font-mono text-label leading-mono">
         <CallDuration running={state === CELL_STATE.RUNNING} />
-        {command ? null : <h4 className="font-sans text-muted-foreground">Input</h4>}
-        {argsText === undefined ? ARGS_NOT_RECORDED : <>
+        {argsText === undefined ? null : <>
+          <h4 className="font-sans text-muted-foreground">Input</h4>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words">{argsText}</pre>
-          {card ? null : <ToolCallInputPreview copy={copy} />}
         </>}
-        {command || state === CELL_STATE.RUNNING ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-          <ToolCallBody outcome={outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
+        <ToolCallInputPreview copy={card} />
+        {state === CELL_STATE.RUNNING ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
+          <ToolCallBody outcome={http?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
       </div>
-      <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
-        {status.icon}
-        <span>{status.label}</span>
-        {outcome?.exitCode !== undefined && outcome.exitCode !== 0 ? <span>(exit {outcome.exitCode})</span> : null}
-      </div>
+      {showOutcome || http ? <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
+        {showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
+          {outcome?.exitCode !== undefined && outcome.exitCode !== 0 ? <span>(exit {outcome.exitCode})</span> : null}</> : null}
+        {http ? <span className="text-muted-foreground">{http.status}</span> : null}
+      </div> : null}
     </DashboardPanel>;
 }
 

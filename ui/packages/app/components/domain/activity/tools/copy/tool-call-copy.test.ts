@@ -70,11 +70,7 @@ describe("toolCopy", () => {
     expect(toolCopy(TOOL_NAME.MEMORY_FORGET, { key: long }).target).toBe(`${long}${CLIP_MARK}`);
     // A cut command marks its last line shown, unless "+N lines" already says more follows.
     expect(toolCopy(TOOL_NAME.EXEC_COMMAND, { cmd: long }).target).toBe(`${long}${CLIP_MARK}`);
-    expect(toolCopy(TOOL_NAME.SHELL, { command: `a\n${long}` }).body).toEqual({ kind: TOOL_BODY.COMMAND, rail: [`${long}${CLIP_MARK}`], hiddenLines: 0 });
-    expect(toolCopy(TOOL_NAME.SHELL, { command: `a\nb\nc\n${long}` }).body).toEqual({ kind: TOOL_BODY.COMMAND, rail: ["b", "c"], hiddenLines: 1 });
-    // A single long line the runner cut: no line left out, but more exists.
-    expect(outputPreview("{\"ok\":", 1, TOOL_CALL_STATUS.SUCCEEDED, "true}")).toEqual({ rows: ["{\"ok\":"], hiddenLines: 0, note: null, cut: true });
-    expect(outputPreview("a\nb\nc\nd", 9, TOOL_CALL_STATUS.SUCCEEDED, "z").cut).toBe(false);
+    expect(toolCopy(TOOL_NAME.SHELL, {command: `a\n${long}`}).target).toBe(`a${CLIP_MARK}`);
   });
 
   it("draws an edit or a patch whole for a full read, and nothing it cannot compare", () => {
@@ -149,10 +145,10 @@ describe("toolCopy", () => {
 
   it("puts a command's first line on the header, two more on the rail, and counts the rest", () => {
     expect(toolCopy(TOOL_NAME.EXEC_COMMAND, { cmd: "a\nb\nc\nd" })).toMatchObject({
-      target: "a",
-      body: { kind: TOOL_BODY.COMMAND, rail: ["b", "c"], hiddenLines: 1 },
+      target: `a${CLIP_MARK}`,
+      body: { kind: TOOL_BODY.OUTPUT },
     });
-    expect(toolCopy(TOOL_NAME.SHELL, {}).body).toEqual({ kind: TOOL_BODY.COMMAND, rail: [], hiddenLines: 0 });
+    expect(toolCopy(TOOL_NAME.SHELL, {}).target).toBe("");
   });
 });
 

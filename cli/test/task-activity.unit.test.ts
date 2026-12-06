@@ -87,6 +87,21 @@ test("command output preserves failures, exit codes and bounded terminal-safe pr
   expect(printer.frame("other", {})).toBe(false);
 });
 
+test("saved tool history fills missed completions and preserves one line for a streamed completion without arguments", () => {
+  const lines: string[] = [];
+  const printer = new ToolActivityPrinter(line => lines.push(line));
+  const live = {call_id: "9:1", name: "shell", status: "succeeded", exit_code: 0, output_head: "checked"};
+  printer.frame("tool_call_completed", {...live, ms: 18});
+  const missed = {name: "file_read", arguments: {path: "CAUSE.md"}, status: "succeeded", output_head: "checked"};
+  const trace = {calls: [{...live, arguments: {command: "cat CAUSE.md"}, duration_ms: 18}, {...missed, call_id: "9:2"}, null, missed]};
+  printer.history(trace);
+  expect(lines).toEqual([
+    "[tool] shell succeeded 18ms\nchecked\nExit 0",
+    '[tool] file_read succeeded\n{\n  "path": "CAUSE.md"\n}\nchecked',
+    '[tool] file_read succeeded\n{\n  "path": "CAUSE.md"\n}\nchecked',
+  ]);
+});
+
 
 test("recorded paths and activity text strip complete terminal sequences", () => {
   const changes = [{path: "x\u001b[31m.rs", added: 1, removed: 0}];
@@ -130,8 +145,12 @@ test("long tool streams retain bounded replay history without losing new command
   const call = (index: number) => ({call_id: `call-${index}`, name: "shell", status: "failed", exit_code: 2});
   for (let index = 0; index < 601; index++) printer.frame("tool_call_completed", call(index));
   printer.frame("tool_call_completed", call(600));
+  printer.history({calls: [call(0), call(600)]});
   expect(lines).toHaveLength(601);
   printer.frame("tool_call_completed", call(0));
   expect(lines).toHaveLength(602);
   expect(lines.at(-1)).toContain("Exit 2");
+  printer.reset();
+  printer.history({calls: [call(0)]});
+  expect(lines).toHaveLength(603);
 });

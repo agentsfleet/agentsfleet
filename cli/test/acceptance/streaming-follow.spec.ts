@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import { composeEnv, runFleetctl, spawnFleetctl } from "./fixtures/cli.js";
 import { makeStubbedStateDir } from "./fixtures/state-dir.ts";
+import { catalogToolCases, linkwardenToolCases, savedToolTrace } from "../../../tests/fixtures/fleet-tool-cases.ts";
 
 const WORKSPACE_ID = "01910000-0000-7000-8000-000000a6e711";
 const FLEET_ID = "01910000-0000-7000-8000-000000a67e57";
@@ -65,12 +66,17 @@ function jsonResponse(body: unknown, status = HTTP_OK): Response {
   });
 }
 
-function sseResponse(status: string): Response {
-  const frame = `event: turn_complete\ndata: ${JSON.stringify({
+function sseResponse(status: string, tool?: ReturnType<typeof savedToolTrace>["calls"][number]): Response {
+  const outcome = `event: turn_complete\ndata: ${JSON.stringify({
     turn_id: TURN_ID,
     status,
   })}\n\n`;
-  return new Response(frame, {
+  let completion = "";
+  if (tool) {
+    const {arguments: _savedArguments, duration_ms, ...receipt} = tool;
+    completion = `event: tool_call_completed\ndata: ${JSON.stringify({...receipt, turn_id: TURN_ID, fencing_token: "1", ms: duration_ms})}\n\n`;
+  }
+  return new Response(completion + outcome, {
     status: HTTP_OK,
     headers: { "content-type": CONTENT_TYPE_SSE },
   });
@@ -83,7 +89,7 @@ function requestKind(pathname: string): "messages" | "stream" | "detail" | "unkn
   return "unknown";
 }
 
-function startSteerStub(mode: ServerMode): StubServer {
+function startSteerStub(mode: ServerMode, toolTrace?: ReturnType<typeof savedToolTrace>): StubServer {
   const counts: RequestCounts = { messages: 0, streams: 0, polls: 0, readbacks: 0 };
   const server = Bun.serve({
     port: 0,
@@ -95,7 +101,7 @@ function startSteerStub(mode: ServerMode): StubServer {
       }
       if (kind === "stream") {
         counts.streams++;
-        if (mode === SERVER_MODE.sseTerminal) return sseResponse(STATUS_PROCESSED);
+        if (mode === SERVER_MODE.sseTerminal) return sseResponse(STATUS_PROCESSED, toolTrace?.calls[0]);
         return new Response("", {
           status: HTTP_OK,
           headers: { "content-type": CONTENT_TYPE_SSE },
@@ -108,7 +114,7 @@ function startSteerStub(mode: ServerMode): StubServer {
         const status = mode === SERVER_MODE.explicitFailure
           ? STATUS_FLEET_ERROR
           : STATUS_PROCESSED;
-        return jsonResponse({ turn_id: TURN_ID, status });
+        return jsonResponse({ turn_id: TURN_ID, status, tool_calls: toolTrace });
       }
       return jsonResponse({ error: "not found" }, 404);
     },
@@ -122,8 +128,8 @@ function startSteerStub(mode: ServerMode): StubServer {
   };
 }
 
-async function runSteer(mode: ServerMode, jsonMode: boolean) {
-  const server = startSteerStub(mode);
+async function runSteer(mode: ServerMode, jsonMode: boolean, toolTrace?: ReturnType<typeof savedToolTrace>) {
+  const server = startSteerStub(mode, toolTrace);
   cleanups.push(() => server.stop());
   const state = await makeStubbedStateDir({
     workspaceId: WORKSPACE_ID,
@@ -242,6 +248,22 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(`${TURN_ID} ${STATUS_PROCESSED}`);
     expect(counts).toEqual({ messages: 1, streams: 1, polls: 0, readbacks: 1 });
+  });
+
+  it("prints the same saved tool catalog and Linkwarden restore evidence as Fleet chat", async () => {
+    const trace = savedToolTrace([...catalogToolCases, ...linkwardenToolCases]);
+    const {result, counts} = await runSteer(SERVER_MODE.sseTerminal, false, trace);
+    expect(result.code).toBe(0);
+    expect(counts.readbacks).toBe(1);
+    const toolLines = result.stdout.split("\n").filter(line => line.startsWith("[tool] "));
+    expect(toolLines).toEqual(trace.calls.map(call => `[tool] ${call.name} ${call.status} ${call.duration_ms}ms`));
+    expect(result.stdout).toContain("[tool] shell succeeded 264ms\n1.4.5\nExit 0");
+    expect(result.stdout).not.toContain('"command": "bun --version"');
+    expect(result.stdout).not.toContain("\n{}\n");
+    for (const output of ["github is already approved", "rc=6", "Exit 1", "Process running with session ID 67",
+      "1 test passed", "CAUSE.md", "The pull request head changed during validation"]) {
+      expect(result.stdout).toContain(output);
+    }
   });
 
   it("falls back after stream loss and prints the same terminal JSON result", async () => {

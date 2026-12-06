@@ -11,12 +11,11 @@ export type CardDecision = (typeof CARD_DECISION)[keyof typeof CARD_DECISION];
 
 type Card = {gate_id: string; proposed_action: string};
 
-/** Opens the fleet's chat on its card. The backend gate identifier pins the card to this fleet's request. */
+/** Opens the fleet's chat at its inline approval card. */
 export async function openFleetRequest(page: Page, workspaceId: string, fleetId: string, gate: Card, timeoutMs: number): Promise<Locator> {
   await page.goto(`${workspaceHref(workspaceId, `fleets/${fleetId}`)}#fleet-approvals`);
-  const request = page.locator(`[data-approval-gate="${gate.gate_id}"]`);
+  const request = page.getByRole("log", {name: "Chat"}).locator(`[data-approval-gate="${gate.gate_id}"]`);
   await expect(request.getByText(gate.proposed_action, {exact: true})).toBeVisible({timeout: timeoutMs});
-  await request.locator("summary").click();
   return request;
 }
 

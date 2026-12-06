@@ -98,7 +98,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
   const showHeaderCue = connectionStatus === CONNECTION_STATUS.CONNECTING || (connectionStatus === CONNECTION_STATUS.LIVE && arrived);
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
   const {workTurns} = stream;
-  const work = useMemo(() => <DurableTaskPanel workspaceId={props.workspaceId} fleetId={props.fleetId}
+  const work = useMemo(() => <DurableTaskPanel approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
     subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
   return (
     <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>

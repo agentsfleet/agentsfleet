@@ -1,5 +1,6 @@
 "use client";
 
+import { OverflowLabel } from "@/components/shared/OverflowLabel";
 import type { TurnStop } from "./useTurnStop";
 import { FleetAddressInput } from "./FleetAddressInput";
 import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
@@ -248,7 +249,8 @@ function PendingSendNotice({ entry, onResend, canResendImage, onDismiss, draftRe
           <span className="block">{sentenceFor(entry)}</span>
           {entry.errorDetail || sendError ? <span className="block wrap-anywhere">{entry.errorDetail ?? sendError}</span> : null}
           {imagesUnavailable ? <span className="block">The attachment is unavailable in this tab.</span> : null}
-          <span id={textId} className={draftMatches ? "sr-only" : "block truncate text-foreground"}>{entry.text}</span>
+          {draftMatches ? <span id={textId} className="sr-only">{entry.text}</span> :
+            <OverflowLabel id={textId} className="text-foreground">{entry.text}</OverflowLabel>}
         </span>
         {entry.state === PENDING_SEND_STATE.SESSION ? (
           <Button asChild type="button" variant="link" size="sm">

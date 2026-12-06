@@ -1,11 +1,13 @@
+import type { OrbitLaunchFrame } from "./orbit-launch.ts";
 import { orbitCourt, orbitStar, type Orbit } from "./orbit.ts";
 
 const CELL_WIDTH = 6;
 const CELL_HEIGHT = 12;
 const SIDE = 18;
 const CAP = 6;
-const PADDLE_DROP = 9;
-const LOWER_COPPER = CAP + orbitCourt.paddleRow * CELL_HEIGHT + CELL_HEIGHT / 2 + PADDLE_DROP - 3;
+const PADDLE_DROP = 13;
+const ORBIT_FLOOR = CAP + orbitCourt.height * CELL_HEIGHT;
+const LOWER_COPPER = ORBIT_FLOOR - CELL_HEIGHT;
 export const ORBIT_PIXEL_WIDTH = orbitCourt.width * CELL_WIDTH + SIDE * 2;
 export const ORBIT_PIXEL_HEIGHT = orbitCourt.height * CELL_HEIGHT + CAP * 2;
 const RGB_CHANNELS = 3;
@@ -25,11 +27,69 @@ const COLORS = {
   glint: [225, 255, 246],
   star: [249, 193, 75],
   miss: [255, 126, 90],
-  paddleBlue: [52, 114, 223],
-  paddleShadow: [29, 55, 121],
-  paddleCap: [151, 202, 255],
-  paddleRail: [255, 239, 199],
+  paddleFace: [213, 71, 125],
+  paddleShadow: [120, 43, 82],
+  paddleCap: [255, 149, 190],
+  paddleRail: [255, 220, 231],
+  floorRim: [91, 147, 158],
 } as const satisfies Record<string, Rgb>;
+const SPARK_COLORS: readonly Rgb[] = [[255, 186, 91], [117, 250, 217], [171, 177, 255], [255, 130, 98]];
+
+function drawLaunch(pixels: Buffer, {sparks, chips, hits}: OrbitLaunchFrame): void {
+  const width = ORBIT_PIXEL_WIDTH - SIDE * 2;
+  const height = ORBIT_PIXEL_HEIGHT - CAP * 2;
+  const xAt = (x: number) => Math.round(SIDE + x * (width - 1));
+  const yAt = (y: number) => Math.round(CAP + y * (height - 1));
+  for (const hit of hits) {
+    const x = xAt(hit.x);
+    const y = yAt(hit.y);
+    const color = SPARK_COLORS[hit.color] ?? COLORS.star;
+    const radius = Math.ceil(hit.brightness * 6);
+    rect(pixels, x - radius, y - radius, radius * 2, radius * 2, glow(COLORS.copperShadow, hit.brightness));
+    rect(pixels, x - radius, y - 1, radius * 2, 2, glow(color, hit.brightness));
+    rect(pixels, x - 1, y - radius, 2, radius * 2, glow(color, hit.brightness));
+  }
+  for (const spark of sparks) {
+    const color = SPARK_COLORS[spark.color] ?? COLORS.star;
+    const tailX = xAt(spark.tailX);
+    const tailY = yAt(spark.tailY);
+    const dx = xAt(spark.x) - tailX;
+    const dy = yAt(spark.y) - tailY;
+    const segments = Math.max(1, Math.abs(dx), Math.abs(dy));
+    for (let i = 0; i <= segments; i++) {
+      const along = i / segments;
+      const strength = spark.brightness * (0.27 + along * 0.73);
+      const x = Math.round(tailX + dx * along);
+      const y = Math.round(tailY + dy * along);
+      if (x < SIDE || x >= SIDE + width || y < CAP || y >= CAP + height) continue;
+      const tint = glow(color, strength);
+      rect(pixels, x, y, 1, 1, tint);
+      if (i === segments && strength > 0.58) {
+        rect(pixels, x - 1, y, 3, 1, tint);
+        rect(pixels, x, y - 1, 1, 3, tint);
+        rect(pixels, x, y, 1, 1, COLORS.glint);
+      }
+    }
+  }
+  for (const chip of chips) {
+    const x = xAt(chip.x);
+    const y = yAt(chip.y);
+    if (y >= CAP + height || y < CAP) continue;
+    const long = Math.cos(chip.rotation) ** 2 > 0.5;
+    rect(pixels, x - 1, y - 1, long ? 4 : 2, long ? 3 : 5, glow(COLORS.rim, chip.brightness));
+    rect(pixels, x - 2, y, long ? 5 : 3, long ? 2 : 4, glow(COLORS.stone, chip.brightness));
+    rect(pixels, x - 1, y - 1, long ? 3 : 1, 1, glow(COLORS.copperRim, chip.brightness));
+  }
+}
+
+function glow(color: Rgb, strength: number): Rgb {
+  const [red, green, blue] = COLORS.court;
+  return [
+    Math.round(red + (color[0] - red) * strength),
+    Math.round(green + (color[1] - green) * strength),
+    Math.round(blue + (color[2] - blue) * strength),
+  ];
+}
 
 function rect(pixels: Buffer, x: number, y: number, w: number, h: number, color: Rgb): void {
   const right = Math.min(x + w, ORBIT_PIXEL_WIDTH);
@@ -55,7 +115,8 @@ function drawMasonry(pixels: Buffer): void {
       const stone = (course + Math.floor(x / brickWidth)) % 3 === 0 ? COLORS.stone : COLORS.slate;
       const face = accentCourse ? COLORS.copper : stone;
       rect(pixels, x, y, brickWidth - 1, courseHeight - 1, face);
-      rect(pixels, x, y, brickWidth - 1, 1, accentCourse ? COLORS.copperRim : COLORS.rim);
+      const rim = y === ORBIT_FLOOR ? COLORS.floorRim : accentCourse ? COLORS.copperRim : COLORS.rim;
+      rect(pixels, x, y, brickWidth - 1, 1, rim);
       rect(pixels, x, y + courseHeight - 2, brickWidth - 1, 1, accentCourse ? COLORS.copperShadow : COLORS.shadow);
     }
   }
@@ -66,22 +127,19 @@ function drawPaddle(pixels: Buffer, collisionLeft: number, y: number): void {
   const edgeInset = 2;
   const x = collisionLeft + edgeInset;
   const width = orbitCourt.paddleWidth * CELL_WIDTH - edgeInset * 2;
-  const capWidth = 5;
-  rect(pixels, x + 1, y - 1, width - 2, 6, COLORS.paddleBlue);
-  rect(pixels, x + 3, y + 4, width - 6, 2, COLORS.paddleShadow);
-  rect(pixels, x + capWidth, y - 2, width - capWidth * 2, 2, COLORS.paddleRail);
-  rect(pixels, x, y - 2, capWidth, 6, COLORS.paddleCap);
-  rect(pixels, x + width - capWidth, y - 2, capWidth, 6, COLORS.paddleCap);
-  rect(pixels, x + 1, y - 3, capWidth - 1, 2, COLORS.paddleRail);
-  rect(pixels, x + width - capWidth, y - 3, capWidth - 1, 2, COLORS.paddleRail);
-  rect(pixels, x + capWidth + 2, y + 2, width - (capWidth + 2) * 2, 1, COLORS.paddleShadow);
+  rect(pixels, x, y + 1, width, 1, COLORS.paddleFace);
+  rect(pixels, x + 1, y, width - 2, 1, COLORS.paddleRail);
+  rect(pixels, x + 1, y + 2, width - 2, 1, COLORS.paddleShadow);
+  rect(pixels, x, y + 1, 3, 1, COLORS.paddleCap);
+  rect(pixels, x + width - 3, y + 1, 3, 1, COLORS.paddleCap);
 }
 
 const backdrop = Buffer.alloc(ORBIT_PIXEL_WIDTH * ORBIT_PIXEL_HEIGHT * RGB_CHANNELS);
 drawMasonry(backdrop);
 
-export function renderOrbitPixels(state: Orbit): Buffer {
+export function renderOrbitPixels(state: Orbit, launch?: OrbitLaunchFrame): Buffer {
   const pixels = Buffer.from(backdrop);
+  if (launch !== undefined) drawLaunch(pixels, launch);
   const xAt = (column: number) => SIDE + Math.round((column + 0.5) * CELL_WIDTH);
   const yAt = (row: number) => CAP + row * CELL_HEIGHT + CELL_HEIGHT / 2;
   const star = orbitStar(state);
@@ -98,14 +156,14 @@ export function renderOrbitPixels(state: Orbit): Buffer {
   const fallingPast = state.vertical === 1 && state.ballY >= orbitCourt.paddleRow;
   const ballX = xAt(state.impact?.x ?? state.ballX);
   let ballY = yAt(state.ballY) + (state.ballY === orbitCourt.paddleRow - 1 ? 4 : 0);
-  if (state.impact?.kind === "paddle") ballY = paddleY - 5;
+  if (state.impact?.kind === "paddle") ballY = paddleY - 3;
   if (state.impact?.kind === "ceiling") ballY = CAP + 2;
   if (fallingPast) {
-    ballY = state.ballY === orbitCourt.paddleRow ? paddleY - 2 : paddleY + 7;
+    ballY = state.ballY === orbitCourt.paddleRow ? paddleY - 2 : ORBIT_FLOOR - 2;
     rect(pixels, ballX, ballY - 6, 1, 3, COLORS.copperRim);
   }
   if (state.impact) {
-    const contactY = state.impact.kind === "ceiling" ? CAP - 2 : paddleY - 3;
+    const contactY = state.impact.kind === "ceiling" ? CAP - 2 : paddleY - 1;
     rect(pixels, ballX - 4, contactY, 9, 1, COLORS.star);
     rect(pixels, ballX - 5, ballY, 1, 1, COLORS.glint);
     rect(pixels, ballX + 5, ballY, 1, 1, COLORS.glint);

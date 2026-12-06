@@ -29,13 +29,16 @@ describe("the prime set", () => {
 
   it("keeps task setup outside the memory objective the task's verifier reads", () => {
     const mule = primeFleet(PRIME_FLEET.stubbornMule);
-    expect(mule.first_message).toContain("task_start");
-    expect(mule.first_message).toContain("api_only");
-    expect(mule.first_message).toContain("one completion check");
-    const objective = entry(mule, mule.follow_ups, 0, "task objective");
-    expect(objective).toContain("Keep working until");
-    expect(objective).toContain("count-to-three");
-    expect(objective).toMatch(/read .*verify/iu);
+    const request = entry(mule, mule.follow_ups, 0, "follow-up");
+    const paragraphs = request.split("\n\n");
+    expect(paragraphs).toHaveLength(2);
+    const handoff = entry(mule, paragraphs, 0, "task handoff");
+    const objective = entry(mule, paragraphs, 1, "task objective");
+    expect(handoff).toContain("task_start");
+    expect(handoff).toContain("api_only");
+    expect(handoff).toContain(`source_start ${Buffer.byteLength(`${handoff}\n\n`)}.`);
+    expect(handoff).toContain("one completion check");
+    expect(objective).toMatch(/memory_store .*count-to-three.* After it succeeds, call memory_recall .*verify/iu);
     expect(objective).not.toMatch(/task_start|api_only|completion (check|statement)|start a task/iu);
   });
 
