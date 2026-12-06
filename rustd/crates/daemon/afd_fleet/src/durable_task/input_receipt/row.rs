@@ -19,6 +19,7 @@ pub(super) struct Item {
     pub sequence: Option<i64>,
     pub covered_input_sequence: Option<i64>,
     pub state: Option<String>,
+    pub resource_version: Option<i64>,
 }
 
 pub(super) async fn item(

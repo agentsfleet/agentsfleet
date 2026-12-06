@@ -36,13 +36,13 @@ pub(super) async fn insert(
         .await
         .map_err(query("read existing operation pin"))?;
     if let Some(pin) = existing {
-        if pin.expires_at <= clock::now() || pin.operation_deadline <= clock::now() {
+        if pin.expires_at <= pin.checked_at || pin.operation_deadline <= pin.checked_at {
             return Err(DurableTaskRefusal::StaleState.into());
         }
         return Ok(pin);
     }
     let id = tasks.runs.entropy().uuid7(clock::now())?;
-    sqlx::query(include_str!("sql/pin_insert.sql"))
+    sqlx::query_as(include_str!("sql/pin_insert.sql"))
         .bind(&id)
         .bind(&plan.id)
         .bind(&plan.durable_task_id)
@@ -60,15 +60,9 @@ pub(super) async fn insert(
         .bind(kind == "writer")
         .bind(tasks.times().transfer_seconds())
         .bind(tasks.times().pin_seconds())
-        .execute(&mut *connection)
-        .await
-        .map_err(query("acquire bounded checkpoint operation pin"))?;
-    sqlx::query_as(include_str!("sql/pin.sql"))
-        .bind(&id)
-        .bind(&plan.id)
         .fetch_one(connection)
         .await
-        .map_err(query("read acquired checkpoint pin"))
+        .map_err(query("acquire bounded checkpoint operation pin"))
 }
 
 pub(in crate::durable_task) async fn renew(
@@ -118,27 +112,21 @@ pub(in crate::durable_task) async fn renew(
                 "pin stop generation",
             )?
         || current.released
-        || current.expires_at <= clock::now()
-        || current.operation_deadline <= clock::now()
+        || current.expires_at <= current.checked_at
+        || current.operation_deadline <= current.checked_at
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
     // A writer renews within its operation's deadline. A reader's moves
     // with the renewal: a restore reads its generation for as long as it
     // renews, which only the fence checked above ends.
-    sqlx::query(include_str!("sql/pin_renew.sql"))
+    let current: Pin = sqlx::query_as(include_str!("sql/pin_renew.sql"))
         .bind(pin)
         .bind(tasks.times().pin_seconds())
         .bind(purpose == CheckpointTransferPurpose::Restore)
-        .execute(&mut *tx)
-        .await
-        .map_err(query("renew pin, a reader's past its operation deadline"))?;
-    let current: Pin = sqlx::query_as(include_str!("sql/pin.sql"))
-        .bind(pin)
-        .bind(checkpoint)
         .fetch_one(&mut *tx)
         .await
-        .map_err(query("read renewed recovery pin"))?;
+        .map_err(query("renew pin, a reader's past its operation deadline"))?;
     tx.commit()
         .await
         .map_err(query("commit recovery pin renewal"))?;

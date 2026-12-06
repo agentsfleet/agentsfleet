@@ -10,3 +10,7 @@ INSERT INTO runner.checkpoint_pins (id, checkpoint_id, kind,
 SELECT $1, $2, $4, $5, $6, $7, $8, 1,
     LEAST(deadline.at, clock_timestamp() + make_interval(secs => $11)), deadline.at, now(), now()
 FROM deadline
+RETURNING id, kind, owner_run_id, owner_fence, durable_task_generation,
+          stop_generation, resource_version, expires_at, operation_expires_at,
+          released_at IS NOT NULL AS released,
+          clock_timestamp() AS checked_at

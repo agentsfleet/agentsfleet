@@ -73,10 +73,10 @@ Section 5 (schema): S14 lighter I11+I12 identity + S15 corrected secret_id FK + 
 Close unaudited claim-only owner access (arm C) in `afd_tenant/src/workspace/sql/authorize_workspace.sql` at 0 RT.
 Gate `turn_checkpoints.resume` on `checkpoint_resume_enabled()` (`T1+K1`, 12 to 0 RT), skip `finished_calls` on first runs (`T6`, 1 to 0 RT), batch `calls_of` per history page on one connection (`T2` + `NEW-4`, N_chat + P to 2P), clean up `tool_detail/store.rs` (`NEW-6`), and drop the redundant `runner.runners` subquery in `select_ledger_candidates.sql` (`NEW-7`).
 
-- **Dimension 1.1**: arm C refused. Test `integration_an_api_key_whose_creator_is_gone_is_refused` (integration): deleted creator with matching claim is refused on workspace routes.
-- **Dimension 1.2**: checkpoint probe gated. Test `integration_plain_chat_with_resume_off_skips_checkpoint_probe` (integration): plain chat assignment with `resume_from_checkpoint = false` skips `turn_checkpoints.resume` and `finished_calls`.
-- **Dimension 1.3**: batched calls and single connection. Test `test_history_batches_calls_per_page_on_one_connection` (unit + `EXPLAIN`): 50 finished turns read calls in 1 query per page, not 50 queries.
-- **Dimension 1.4**: ledger candidates and tool detail trims. Test `integration_ledger_candidates_plan_uses_joined_host_labels` (`EXPLAIN`) and `tool_detail::store` unit tests: no nested `runner.runners` lookup and direct `serde_json` encoding.
+- **Dimension 1.1**: arm C refused → DONE — Test `integration_an_api_key_whose_creator_is_gone_is_refused` (integration): deleted creator with matching claim is refused on workspace routes.
+- **Dimension 1.2**: checkpoint probe gated → DONE — Test `integration_plain_chat_with_resume_off_skips_checkpoint_probe` (integration): plain chat assignment with `resume_from_checkpoint = false` skips `turn_checkpoints.resume` and `finished_calls`.
+- **Dimension 1.3**: batched calls and single connection → DONE — Test `test_history_batches_calls_per_page_on_one_connection` (unit + `EXPLAIN`): 50 finished turns read calls in 1 query per page, not 50 queries.
+- **Dimension 1.4**: ledger candidates and tool detail trims → DONE — Test `integration_ledger_candidates_plan_uses_joined_host_labels` (`EXPLAIN`) and `tool_detail::store` unit tests: no nested `runner.runners` lookup and direct `serde_json` encoding.
 
 ### §2: Live defects, invented limits, and live task/memory/identity trims
 
@@ -84,19 +84,19 @@ Fix live durable task checkpoint leaks `D1` (sweep task retry receipts) and `D2`
 Drop invented limits `MAX_SCHEDULES_PER_FLEET = 32` (`F13`, -3 statements) and `for page in 0..64` (`durable_task.rs:164`).
 Apply live statement trims: `F7` (memory load 4 to 1 RT), `F8` (batched memory save), `F9` (fleet read), `F4` (task renewal 13 to 9 RT), `NEW-3` (strip dead human/candidate reads from task `durable_task_inputs`), `I2A`, `I5` (member remove 6 to 2 RT), `I6` (invite accept 7 to 4 RT), `I7` (workspace create 3 to 2 RT), and `I9` (drop `cli_credentials.tenant_id`).
 
-- **Dimension 2.1**: live checkpoint leaks closed. Test `integration_task_checkpoint_maintenance_sweeps_receipts_and_deletes_purges` (integration): task sweep removes task retry keys and purge acknowledgement deletes purge rows.
-- **Dimension 2.2**: live pin count and lock clock fixed. Test `integration_restore_past_64_released_pins_succeeds` (integration): 65th restore succeeds after prior pins release; `report/row.sql` reads `clock_timestamp()` after locking `t`.
-- **Dimension 2.3**: schedule cap removed. Test `integration_fleet_creates_more_than_32_schedules` (integration): 33rd schedule succeeds without advisory lock or count queries.
-- **Dimension 2.4**: live trims green with `EXPLAIN`. Integration suites across `afd_memory`, `afd_fleet`, `afd_tenant`, and `afd_identity` pass with verified RT reductions and `EXPLAIN (ANALYZE, BUFFERS)` evidence.
+- **Dimension 2.1**: live checkpoint leaks closed → DONE — Test `integration_task_checkpoint_maintenance_sweeps_receipts_and_deletes_purges` (integration): task sweep removes task retry keys and purge acknowledgement deletes purge rows.
+- **Dimension 2.2**: live pin count and lock clock fixed → DONE — Test `integration_restore_past_64_released_pins_succeeds` (integration): 65th restore succeeds after prior pins release; `report/row.sql` reads `clock_timestamp()` after locking `t`.
+- **Dimension 2.3**: schedule cap removed → DONE — Test `integration_fleet_creates_more_than_32_schedules` (integration): 33rd schedule succeeds without advisory lock or count queries.
+- **Dimension 2.4**: live trims green with `EXPLAIN` → DONE — Integration suites across `afd_memory`, `afd_fleet`, `afd_tenant`, and `afd_identity` pass with verified RT reductions and `EXPLAIN (ANALYZE, BUFFERS)` evidence.
 
 ### §3: Shared proofs, zero-bloat threads, compaction filter, and checkpoint guards
 
 Land alongside M265_001 §4: shared thread-holder SQL proof (`S1`), delete `thread.threads.resume_context` and `ReportCheckpoint.last_response` (`S2`), single-statement tool records (`T3`, 5 to 1 RT), push fold-waits frame (`T4`, K to 1 RT), autocommit plain chat report (`T5`, 3 to 1 RT), daemon compaction load + `sequence > covered_through` history filter (`NEW-2`, beats `T8`), web trim (`T9`), `F1` lock fold, `F2` + `S4` one-statement checkpoint guard, `S5` cheaper shared SQL walks and drift fixes, `K6`, `K7`, and `K9`.
 
-- **Dimension 3.1**: `resume_context` removed and `S1` shared proof green. Test `git grep resume_context` returns no product hits and M265_001 §4 Dimensions pass.
-- **Dimension 3.2**: compaction watermark trims history. Test `integration_chat_history_skips_turns_covered_by_compaction` (integration + `EXPLAIN`): 100 turns with `covered_through = 95` reads only 5 turns and runs 0 runner `ContextLoad` verbs.
-- **Dimension 3.3**: single-statement tool records, push fold, and autocommit report. Integration tests prove `T3`, `T4`, and `T5` with lock safety preserved.
-- **Dimension 3.4**: unified checkpoint guard and walks. Integration tests prove `S4`, `S5` drift fixes (`pin_release` fence and database clock), `K6`, `K7`, and `K9`.
+- **Dimension 3.1**: `resume_context` removed and `S1` shared proof green → DONE — Test `git grep resume_context` returns no product hits and M265_001 §4 Dimensions pass.
+- **Dimension 3.2**: compaction watermark trims history → DONE — Test `integration_chat_history_skips_turns_covered_by_compaction` (integration + `EXPLAIN`): 100 turns with `covered_through = 95` reads only 5 turns and runs 0 runner `ContextLoad` verbs.
+- **Dimension 3.3**: single-statement tool records, push fold, and autocommit report → DONE — Integration tests prove `T3`, `T4`, and `T5` with lock safety preserved.
+- **Dimension 3.4**: unified checkpoint guard and walks → DONE — Integration tests prove `S4`, `S5` drift fixes (`pin_release` fence and database clock), `K6`, `K7`, and `K9`.
 
 ### §4: Usage ledger, HOT run indexes, approval grants, and scope FKs
 
@@ -136,3 +136,4 @@ N/A: internal schema, SQL, security, and Rust runtime performance workstream wit
 - **Owner sign-off**: Indy signed Option A at Dec 06, 2026 05:11 PM IST (11:41 UTC), approving query and FK refactors with BEFORE and AFTER `EXPLAIN` plans.
 - **Dev DB drop**: Indy confirmed at Dec 06, 2026 07:51 PM IST (14:21 UTC) that inline schema edits require dropping and re-migrating the dev database ("go").
 - **Global allocator**: Indy approved adding `mimalloc` at Dec 06, 2026 09:25 PM IST (15:55 UTC) ("include mimalloc in this PR") for `agentsfleetd` and `agentsfleet-runner`.
+- **Benchmark targets and merge**: Indy approved adding `make bench-sql` at Dec 06, 2026 10:47 PM IST (17:17 UTC) ("make bench-http, bench-recovery and the explain added as bench too so we can re run it later"). He also authorized moving `M265_002` to `done/` and merging PR #896 once Continuous Integration (CI) and Greptile are green (Dec 06, 2026 10:42 PM IST (17:12 UTC)).

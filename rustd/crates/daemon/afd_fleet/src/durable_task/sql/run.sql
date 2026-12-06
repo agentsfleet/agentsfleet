@@ -1,34 +1,48 @@
-WITH RECURSIVE held AS MATERIALIZED (
+-- Parent-first guard for mutating durable-task verbs: workspace -> fleet -> thread -> run -> clock.
+WITH scope AS MATERIALIZED (
+    SELECT l.fleet_id, l.workspace_id
+    FROM thread.runs l
+    WHERE l.id = $1 AND l.runner_id = $2
+), workspace AS MATERIALIZED (
+    SELECT w.id
+    FROM scope sc, LATERAL identity.lock_workspace(sc.workspace_id) w
+), fleet AS MATERIALIZED (
+    SELECT f.id, f.workspace_id, f.status, f.name
+    FROM fleet.fleets f
+    JOIN scope sc ON f.id = sc.fleet_id
+    JOIN workspace w ON w.id = f.workspace_id
+    FOR KEY SHARE OF f
+), thread AS MATERIALIZED (
+    SELECT s.id, s.fencing_token, s.run_expires_at, s.last_runner_id
+    FROM thread.threads s
+    JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+    JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    WHERE l.id = $1 AND l.runner_id = $2
+    FOR NO KEY UPDATE OF s
+), held AS MATERIALIZED (
     SELECT l.id AS run_id, l.fleet_id, l.workspace_id, l.tenant_id,
            l.turn_id, l.durable_task_id, l.durable_task_generation, l.durable_task_stop_generation,
-           l.fencing_token AS fence, s.fencing_token AS live_fence,
+           l.fencing_token AS fence, t.fencing_token AS live_fence,
            f.status AS fleet_status, f.name AS fleet_name,
-           l.decision_snapshot, COALESCE(r.capability_report @> jsonb_build_object($4::text, true), false) AS capable,
-           l.run_expires_at, s.run_expires_at AS thread_expires_at
+           l.decision_snapshot,
+           COALESCE(r.capability_report @> jsonb_build_object($4::text, true), false) AS capable,
+           l.run_expires_at, t.run_expires_at AS thread_expires_at
     FROM thread.runs l
     JOIN runner.runners r ON r.id = l.runner_id
-    JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
-    JOIN fleet.fleets f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    JOIN thread t ON t.id = COALESCE(l.durable_task_id, l.fleet_id)
+    JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
-      AND s.last_runner_id = l.runner_id
+      AND t.last_runner_id = l.runner_id
     FOR NO KEY UPDATE OF l
-), asked AS (
-    SELECT h.turn_id AS id, 0 AS depth FROM held h
-    UNION ALL
-    SELECT a.resumes_turn_id, s.depth + 1
-    FROM asked s
-    JOIN held h ON true
-    JOIN thread.turns a ON a.id = s.id AND a.thread_id = h.fleet_id AND a.producer = $9
-    JOIN thread.turns n ON n.id = a.resumes_turn_id AND n.thread_id = h.fleet_id
-) CYCLE id SET is_cycle USING path,
-instant AS MATERIALIZED (
+), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at FROM held
 )
 SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
-       (SELECT s.id FROM asked s WHERE NOT s.is_cycle ORDER BY s.depth DESC LIMIT 1) AS source_turn_id,
-       held.durable_task_id, held.durable_task_generation, held.durable_task_stop_generation, held.fence, held.live_fence,
-       held.fleet_status, held.fleet_name,
-       held.decision_snapshot, held.capable, instant.checked_at, held.run_expires_at, held.thread_expires_at
+       thread.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
+       held.durable_task_id, held.durable_task_generation, held.durable_task_stop_generation,
+       held.fence, held.live_fence, held.fleet_status, held.fleet_name,
+       held.decision_snapshot, held.capable, instant.checked_at,
+       held.run_expires_at, held.thread_expires_at
 FROM held CROSS JOIN instant
 WHERE held.run_expires_at > instant.checked_at AND held.thread_expires_at > instant.checked_at
   AND (held.durable_task_id IS NULL OR fleet.durable_task_person_allowed(held.durable_task_id, $5, $6, $7, $8))

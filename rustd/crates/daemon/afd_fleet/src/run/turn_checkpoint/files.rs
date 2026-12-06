@@ -77,7 +77,7 @@ impl<'a> FileOwner<'a> {
 
     pub(super) async fn commit(mut self) -> Result<()> {
         self.fresh().await?;
-        self.owner.commit().await
+        self.owner.commit_checked().await
     }
 }
 

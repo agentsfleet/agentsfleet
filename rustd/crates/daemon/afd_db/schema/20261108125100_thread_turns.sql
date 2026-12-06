@@ -160,3 +160,28 @@ CREATE TRIGGER trg_turns_refuse_plan_change
     EXECUTE FUNCTION thread.turns_refuse_plan_change();
 
 GRANT SELECT, INSERT, UPDATE ON thread.turns TO api_runtime;
+
+-- Walk question-answer turns backward within one thread to the root turn that first asked.
+-- CYCLE prevents any bad pointer from looping; thread_id bounds prevent leaving the thread.
+CREATE FUNCTION thread.root_asking_turn(
+    p_thread_id UUID,
+    p_turn_id UUID,
+    p_answer_producer TEXT
+) RETURNS UUID
+LANGUAGE SQL STABLE PARALLEL SAFE
+SET search_path = pg_catalog, thread
+AS $$
+    WITH RECURSIVE asked AS (
+        SELECT p_turn_id AS id, 0 AS depth
+        UNION ALL
+        SELECT a.resumes_turn_id, s.depth + 1
+        FROM asked s
+        JOIN thread.turns a
+          ON a.id = s.id AND a.thread_id = p_thread_id AND a.producer = p_answer_producer
+        JOIN thread.turns n
+          ON n.id = a.resumes_turn_id AND n.thread_id = p_thread_id
+    ) CYCLE id SET is_cycle USING path
+    SELECT id FROM asked WHERE NOT is_cycle ORDER BY depth DESC LIMIT 1;
+$$;
+
+GRANT EXECUTE ON FUNCTION thread.root_asking_turn(UUID, UUID, TEXT) TO api_runtime;

@@ -113,7 +113,9 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
     let messages: Vec<&str> = issued.history.iter().map(|(m, _)| m.as_str()).collect();
     assert_eq!(
         messages,
-        ["turn-96", "turn-97", "turn-98", "turn-99", "turn-100", "probe"]
+        [
+            "turn-96", "turn-97", "turn-98", "turn-99", "turn-100", "probe"
+        ]
     );
     chat.answer(&chat.runner, &issued, "ok", chat.fixtures.after(SLICE * 3))
         .await;
@@ -128,9 +130,7 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
         .expect("mismatch compaction model");
     let fallback_at = chat.fixtures.after(ASKED_LATER * 2);
     chat.ask(TurnKind::Chat, "fallback", fallback_at).await;
-    let fallback = chat
-        .run(&chat.runner, chat.fixtures.after(SLICE * 4))
-        .await;
+    let fallback = chat.run(&chat.runner, chat.fixtures.after(SLICE * 4)).await;
     assert!(
         fallback.history.len() > messages.len() + 1,
         "mismatched compaction must fall back past covered_through, got {} turns",

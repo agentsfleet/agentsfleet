@@ -85,12 +85,15 @@ impl super::DurableTasks {
         .execute(&mut *tx)
         .await
         .map_err(crate::error::query("seed fixture task thread row"))?;
-        sqlx::query("UPDATE thread.runs SET durable_task_id = $2 WHERE id = $1")
-            .bind(run)
-            .bind(task)
-            .execute(&mut *tx)
-            .await
-            .map_err(crate::error::query("bind fixture run to task"))?;
+        let (fleet_id, workspace_id): (Uuid7, Uuid7) = sqlx::query_as(
+            "UPDATE thread.runs SET durable_task_id = $2 WHERE id = $1 \
+             RETURNING fleet_id, workspace_id",
+        )
+        .bind(run)
+        .bind(task)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(crate::error::query("bind fixture run to task"))?;
         let generation = i64::try_from(generation).unwrap_or(i64::MAX);
         let deadline: Option<jiff_sqlx::Timestamp> =
             sqlx::query_scalar(include_str!("sql/issue_run.sql"))
@@ -101,6 +104,8 @@ impl super::DurableTasks {
                 .bind(generation)
                 .bind(self.times().slice_seconds())
                 .bind(super::run::NANOS_PER_SECOND)
+                .bind(&fleet_id)
+                .bind(&workspace_id)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(crate::error::query("attach a fixture run to its task"))?;

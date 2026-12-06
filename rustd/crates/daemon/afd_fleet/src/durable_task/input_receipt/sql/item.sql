@@ -1,4 +1,5 @@
-SELECT i.durable_task_id, t.generation, t.title, n.sequence, t.covered_input_sequence, t.status AS state
+SELECT i.durable_task_id, t.generation, t.title, n.sequence, t.covered_input_sequence,
+       t.status AS state, t.resource_version
 FROM fleet.durable_task_items i
 LEFT JOIN thread.turns p ON p.id = i.turn_id
     AND p.thread_id = i.fleet_id AND p.workspace_id = i.workspace_id AND p.plan IS NOT NULL

@@ -173,6 +173,8 @@ pub(super) struct Pin {
     #[sqlx(rename = "operation_expires_at")]
     pub operation_deadline: jiff::Timestamp,
     pub released: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    pub checked_at: jiff::Timestamp,
 }
 
 impl Pin {

@@ -265,15 +265,14 @@ async fn transition(
     state: DurableTaskState,
     reason: Option<&str>,
 ) -> Result<()> {
-    waits::cancel(connection, &current.durable_task_id).await?;
-    sqlx::query(include_str!("../waits/sql/transition.sql"))
+    sqlx::query(include_str!("sql/transition.sql"))
         .bind(&current.durable_task_id)
         .bind(state.as_str())
         .bind(state.is_terminal())
+        .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
         .execute(&mut *connection)
         .await
         .map_err(query("commit task state before releasing ordinary run"))?;
-    crate::durable_task::continuation::retire(connection, &current.durable_task_id).await?;
     tracing::info!(
         event = "dt_transition",
         durable_task_id = current.durable_task_id.as_str(),

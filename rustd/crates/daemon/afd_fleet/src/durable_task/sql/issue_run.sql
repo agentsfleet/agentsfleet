@@ -1,8 +1,17 @@
-WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS at), started AS (
+WITH locked AS MATERIALIZED (
+    SELECT id
+    FROM fleet.durable_tasks
+    WHERE id = $2 AND fleet_id = $8 AND workspace_id = $9
+    FOR UPDATE
+), instant AS MATERIALIZED (
+    SELECT clock_timestamp() AS at FROM locked
+), started AS (
     UPDATE fleet.durable_tasks t SET status = $4, used_runs = used_runs + 1,
         resource_version = resource_version + 1, updated_at = now()
-    FROM thread.runs l CROSS JOIN instant
-    WHERE t.id = $2 AND l.id = $1 AND l.durable_task_id = t.id AND l.fleet_id = t.fleet_id AND l.workspace_id = t.workspace_id
+    FROM locked
+    CROSS JOIN instant
+    JOIN thread.runs l ON l.id = $1 AND l.durable_task_id = locked.id
+    WHERE t.id = locked.id AND l.fleet_id = t.fleet_id AND l.workspace_id = t.workspace_id
       AND t.generation = $5 AND t.status IN ($3, $4) AND t.terminal_at IS NULL
       AND t.expires_at > instant.at AND t.used_runs < t.max_runs
       AND t.used_model_nanos < t.max_model_nanos

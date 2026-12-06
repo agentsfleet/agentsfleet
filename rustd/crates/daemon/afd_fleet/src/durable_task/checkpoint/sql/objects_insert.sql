@@ -7,3 +7,7 @@ SELECT n.id, $2, n.repository, n.content_identity, n.plaintext_digest,
 FROM jsonb_to_recordset($1::jsonb) AS n(id uuid, repository text, content_identity text,
     plaintext_digest text, plaintext_size bigint, kind text, format_version integer, cipher text,
     accounted_bytes bigint, object_nonce bytea)
+RETURNING id, content_identity, plaintext_digest, plaintext_size, kind, format_version,
+          owner_checkpoint_id, owner_run_id, owner_fence, bucket_reference, cipher,
+          ciphertext_digest, ciphertext_length, accounted_bytes,
+          verified_at IS NOT NULL AS verified, tombstoned_at IS NOT NULL AS tombstoned, object_nonce

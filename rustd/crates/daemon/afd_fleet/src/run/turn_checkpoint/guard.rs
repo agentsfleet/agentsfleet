@@ -11,7 +11,6 @@ use crate::{
     run::{Runs, sql},
 };
 
-#[derive(sqlx::FromRow)]
 pub(super) struct Current {
     pub id: Uuid7,
     pub fleet_id: Uuid7,
@@ -19,26 +18,37 @@ pub(super) struct Current {
     /// The turn whose checkpoint this run saves and restores: the asking
     /// turn for an answer's run, and the run's own turn otherwise.
     pub turn_id: Uuid7,
-    /// The turn this run serves.
-    pub run_turn_id: Uuid7,
     pub fence: i64,
-    pub thread_fence: i64,
-    pub fleet_status: String,
     pub model: String,
     pub provider: String,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     pub run_expires_at: jiff::Timestamp,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     pub thread_expires_at: jiff::Timestamp,
 }
 
 #[derive(sqlx::FromRow)]
-struct HeldTurn {
+struct LockedGuardRow {
     id: Uuid7,
+    fleet_id: Uuid7,
+    workspace_id: Uuid7,
+    turn_id: Uuid7,
+    run_turn_id: Uuid7,
+    fence: i64,
+    thread_fence: i64,
+    fleet_status: String,
+    model: String,
+    provider: String,
+    host_ok: bool,
+    held_turn_id: Option<Uuid7>,
     run_fence: Option<i64>,
     durable_task_id: Option<Uuid7>,
     durable_task_generation: Option<i64>,
     settled: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    run_expires_at: jiff::Timestamp,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    thread_expires_at: jiff::Timestamp,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
 }
 
 /// Proof cannot outlive its transaction. The outer connection owner closes on cancellation.
@@ -59,26 +69,56 @@ impl<'a> TurnRunGuard<'a> {
             .begin()
             .await
             .map_err(query("begin turn checkpoint ownership"))?;
-        parents(&mut tx, presented).await?;
-        runs.share_host(&mut tx, presented.runner_id)
-            .await?
-            .filter(|host| host.can_continue())
-            .ok_or_else(run_lost)?;
-        let current = current(&mut tx, presented).await?;
-        if !exact_fence(current.fence, current.thread_fence, presented.fencing_token) {
+        let (host_digest, host_connection) = runs.host_proof(presented.runner_id);
+        let row: LockedGuardRow = sqlx::query_as(include_str!("sql/lock_run.sql"))
+            .bind(presented.run_id)
+            .bind(presented.runner_id)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(afd_turns::Producer::QuestionAnswer.as_str())
+            .bind(host_digest)
+            .bind(host_connection)
+            .bind(runs.connected())
+            .bind(afd_runner::capacity::renewable_states())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query("hold ordinary turn checkpoint guard"))?
+            .ok_or_else(run_not_found)?;
+        if !row.host_ok {
+            return Err(run_lost());
+        }
+        if !exact_fence(row.fence, row.thread_fence, presented.fencing_token) {
             return Err(stale_fence());
         }
-        if current.fleet_status != sql::FLEET_STATUS_ACTIVE {
+        if row.fleet_status != sql::FLEET_STATUS_ACTIVE {
             return Err(run_cancelled());
         }
-        hold_turn(&mut tx, &current).await?;
-        let mut owner = Self {
+        let held_turn_id = row.held_turn_id.ok_or_else(run_not_found)?;
+        if held_turn_id != row.run_turn_id
+            || row.run_fence != Some(row.fence)
+            || row.settled
+            || row.durable_task_id.is_some()
+            || row.durable_task_generation.is_some()
+        {
+            return Err(run_lost());
+        }
+        if !live(row.run_expires_at, row.thread_expires_at, row.checked_at) {
+            return Err(run_lost());
+        }
+        Ok(Self {
             tx,
-            current,
+            current: Current {
+                id: row.id,
+                fleet_id: row.fleet_id,
+                workspace_id: row.workspace_id,
+                turn_id: row.turn_id,
+                fence: row.fence,
+                model: row.model,
+                provider: row.provider,
+                run_expires_at: row.run_expires_at,
+                thread_expires_at: row.thread_expires_at,
+            },
             limits: runs.limits().turn_checkpoints,
-        };
-        owner.fresh().await?;
-        Ok(owner)
+        })
     }
 
     /// Every subsequent lock wait is followed by this database-clock proof.
@@ -100,6 +140,11 @@ impl<'a> TurnRunGuard<'a> {
 
     pub(super) async fn commit(mut self) -> Result<()> {
         self.fresh().await?;
+        self.commit_checked().await
+    }
+
+    /// Commits a transaction whose post-lock freshness was already verified.
+    pub(super) async fn commit_checked(self) -> Result<()> {
         self.tx
             .commit()
             .await
@@ -114,63 +159,6 @@ impl<'a> TurnRunGuard<'a> {
             workspace,
         }
     }
-}
-
-async fn parents(connection: &mut PgConnection, presented: TurnRun<'_>) -> Result<()> {
-    let (fleet, workspace): (Uuid7, Uuid7) = sqlx::query_as(crate::durable_task::sql::RUN_SCOPE)
-        .bind(presented.run_id)
-        .bind(presented.runner_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("read turn run scope"))?
-        .ok_or_else(run_not_found)?;
-    sqlx::query_scalar::<_, Uuid7>(crate::durable_task::sql::LOCK_SCOPE)
-        .bind(fleet)
-        .bind(workspace)
-        .fetch_optional(connection)
-        .await
-        .map_err(query("hold turn workspace and fleet"))?
-        .ok_or_else(run_not_found)?;
-    Ok(())
-}
-
-async fn current(connection: &mut PgConnection, presented: TurnRun<'_>) -> Result<Current> {
-    sqlx::query_scalar::<_, Uuid7>(crate::durable_task::sql::LOCK_THREAD)
-        .bind(presented.run_id)
-        .bind(presented.runner_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("hold turn thread"))?
-        .ok_or_else(run_not_found)?;
-    sqlx::query_as(include_str!("sql/lock_run.sql"))
-        .bind(presented.run_id)
-        .bind(presented.runner_id)
-        .bind(sql::RUN_STATUS_ACTIVE)
-        .bind(afd_turns::Producer::QuestionAnswer.as_str())
-        .fetch_optional(connection)
-        .await
-        .map_err(query("hold ordinary turn run"))?
-        .ok_or_else(run_not_found)
-}
-
-async fn hold_turn(connection: &mut PgConnection, current: &Current) -> Result<()> {
-    let held: HeldTurn = sqlx::query_as(include_str!("sql/lock_turn.sql"))
-        .bind(&current.run_turn_id)
-        .bind(&current.fleet_id)
-        .bind(&current.workspace_id)
-        .fetch_optional(connection)
-        .await
-        .map_err(query("hold the ordinary source turn"))?
-        .ok_or_else(run_not_found)?;
-    if held.id != current.run_turn_id
-        || held.run_fence != Some(current.fence)
-        || held.settled
-        || held.durable_task_id.is_some()
-        || held.durable_task_generation.is_some()
-    {
-        return Err(run_lost());
-    }
-    Ok(())
 }
 
 pub(super) fn id(value: &CheckpointOperationId) -> Result<Uuid7> {

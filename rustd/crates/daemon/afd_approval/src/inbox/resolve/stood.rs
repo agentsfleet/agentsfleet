@@ -140,7 +140,10 @@ impl Inbox {
             .await?;
         match landed {
             Some(admitted) => Ok(Some(admitted.id)),
-            None => self.continue_from(resolved, turn_id, continues).await,
+            None => self
+                .continue_from(resolved, turn_id, continues)
+                .await
+                .map(|(id, _)| id),
         }
     }
 }

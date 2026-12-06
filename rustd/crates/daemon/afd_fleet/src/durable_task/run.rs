@@ -84,13 +84,6 @@ async fn attach_durable_task(
     slice_seconds: i32,
 ) -> Result<Option<(Option<DurableTaskContext<'static>>, jiff::Timestamp)>> {
     let task = durable_task_id.clone();
-    let _locked: Option<String> = sqlx::query_scalar(super::sql::LOCK_DURABLE_TASK)
-        .bind(durable_task_id)
-        .bind(&acquired.fleet_id)
-        .bind(&acquired.workspace_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("lock task for ordinary issue"))?;
     let deadline: Option<jiff_sqlx::Timestamp> =
         sqlx::query_scalar(include_str!("sql/issue_run.sql"))
             .bind(run)
@@ -100,6 +93,8 @@ async fn attach_durable_task(
             .bind(generation)
             .bind(slice_seconds)
             .bind(NANOS_PER_SECOND)
+            .bind(&acquired.fleet_id)
+            .bind(&acquired.workspace_id)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("attach task to ordinary run"))?;

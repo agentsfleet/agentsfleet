@@ -73,6 +73,7 @@ fn pin() -> Pin {
         expires_at: instant(),
         operation_deadline: instant(),
         released: false,
+        checked_at: instant(),
     }
 }
 

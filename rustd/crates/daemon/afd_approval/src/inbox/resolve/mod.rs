@@ -154,16 +154,24 @@ impl Inbox {
         // The answer turn is part of RESOLVING, not something a caller
         // remembers to do afterwards: an answer that landed without one is a
         // run a person answered and nothing resumed.
-        let continuation = if let Some(continues) =
+        let (continuation, continued_counters) = if let Some(continues) =
             Continues::of(&resolved.status, &resolved.gate_type)
             && let Some(turn_id) = resolved.turn_id.clone()
         {
-            self.continue_from(&resolved, &turn_id, continues).await
+            match self.continue_from(&resolved, &turn_id, continues).await {
+                Ok((id, counters)) => (Ok(id), counters),
+                Err(fault) => (Err(fault), None),
+            }
         } else {
-            Ok(None)
+            (Ok(None), None)
         };
-        let counters =
-            afd_turns::view::fleet_counters_best_effort(&self.database, &resolved.fleet_id).await;
+        let counters = match continued_counters {
+            Some(counters) => Some(counters),
+            None => {
+                afd_turns::view::fleet_counters_best_effort(&self.database, &resolved.fleet_id)
+                    .await
+            }
+        };
         self.announce(Answer {
             fleet_id: &resolved.fleet_id,
             gate_id: resolved.gate_id.as_str(),
@@ -198,7 +206,7 @@ impl Inbox {
         resolved: &Resolved,
         turn_id: &Uuid7,
         continues: Continues,
-    ) -> Result<Option<Uuid7>> {
+    ) -> Result<(Option<Uuid7>, Option<FleetCounters>)> {
         let actor = format!("{CONTINUATION_ACTOR_PREFIX}{turn_id}");
         let kind = af_wire::turn::TurnKind::Continuation.as_str();
         let body = continues.body(resolved, turn_id);
@@ -246,7 +254,7 @@ impl Inbox {
             afd_bus::observe_notification(&subject, publication);
         }
 
-        Ok(Some(admitted.stored.id))
+        Ok((Some(admitted.stored.id), counters))
     }
 
     /// Inserts the continuation row the turn keyed, answering whether

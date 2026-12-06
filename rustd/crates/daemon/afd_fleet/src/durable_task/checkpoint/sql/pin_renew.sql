@@ -7,3 +7,7 @@ SET resource_version = pin.resource_version + 1,
     updated_at = now()
 FROM (SELECT clock_timestamp() + make_interval(secs => $2) AS until) AS lease
 WHERE pin.id = $1
+RETURNING pin.id, pin.kind, pin.owner_run_id, pin.owner_fence, pin.durable_task_generation,
+          pin.stop_generation, pin.resource_version, pin.expires_at, pin.operation_expires_at,
+          pin.released_at IS NOT NULL AS released,
+          clock_timestamp() AS checked_at

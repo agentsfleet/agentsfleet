@@ -104,18 +104,19 @@ async fn register_content(
         ),
     )
     .await?;
-    let existing = matching(custody, &content).await?;
+    let mut registered = matching(custody, &content).await?;
     let scope = Registration {
         namespace: &custody.namespace,
         format,
         cipher: recorded(&custody.plan.cipher)?,
     };
-    let new = missing(runs, storage, scope, (objects, &content), &existing)?;
+    let new = missing(runs, storage, scope, (objects, &content), &registered)?;
     let ceiling = runs.limits().save_ceilings.of(SaveScope::Turn);
-    if let Some(oversize) = reserve(custody, &new, (storage.bucket_reference(), ceiling)).await? {
-        return Ok(Err(oversize));
-    }
-    let registered = matching(custody, &content).await?;
+    let inserted = match reserve(custody, &new, (storage.bucket_reference(), ceiling)).await? {
+        Ok(inserted) => inserted,
+        Err(oversize) => return Ok(Err(oversize)),
+    };
+    registered.extend(inserted);
     protect_registered(custody, &registered).await?;
     ordered(custody, storage, registered, &content, &key).map(Ok)
 }
@@ -189,7 +190,7 @@ async fn reserve(
     custody: &mut FileOwner<'_>,
     new: &[NewObject],
     (bucket, ceiling): (&str, u64),
-) -> Result<Option<Oversize>> {
+) -> Result<std::result::Result<Vec<StoredObject>, Oversize>> {
     // Only the chunks the daemon must presign are charged; one the workspace
     // already stores costs this save nothing, however large.
     let bytes = new
@@ -197,7 +198,7 @@ async fn reserve(
         .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
         .unwrap_or(i64::MAX);
     if let Some(oversize) = save_ceilings::past(custody.plan.uploaded_bytes, bytes, ceiling) {
-        return Ok(Some(oversize));
+        return Ok(Err(oversize));
     }
     if custody
         .plan
@@ -207,26 +208,27 @@ async fn reserve(
     {
         return Err(TurnCheckpointRefusal::Limit.into());
     }
-    if !new.is_empty() {
-        sqlx::query(checkpoint::OBJECTS_INSERT)
-            .bind(Json(new))
-            .bind(&custody.owner.current.workspace_id)
-            .bind(&custody.plan.id)
-            .bind(&custody.owner.current.id)
-            .bind(custody.owner.current.fence)
-            .bind(bucket)
-            .bind(custody.owner.limits.orphan_seconds())
-            .execute(&mut *custody.owner.tx)
-            .await
-            .map_err(query("allocate encrypted turn chunks"))?;
-        sqlx::query(checkpoint::PLAN_BYTES)
-            .bind(&custody.plan.id)
-            .bind(bytes)
-            .execute(&mut *custody.owner.tx)
-            .await
-            .map_err(query("account turn upload budget"))?;
+    if new.is_empty() {
+        return Ok(Ok(Vec::new()));
     }
-    Ok(None)
+    let inserted: Vec<StoredObject> = sqlx::query_as(checkpoint::OBJECTS_INSERT)
+        .bind(Json(new))
+        .bind(&custody.owner.current.workspace_id)
+        .bind(&custody.plan.id)
+        .bind(&custody.owner.current.id)
+        .bind(custody.owner.current.fence)
+        .bind(bucket)
+        .bind(custody.owner.limits.orphan_seconds())
+        .fetch_all(&mut *custody.owner.tx)
+        .await
+        .map_err(query("allocate encrypted turn chunks"))?;
+    sqlx::query(checkpoint::PLAN_BYTES)
+        .bind(&custody.plan.id)
+        .bind(bytes)
+        .execute(&mut *custody.owner.tx)
+        .await
+        .map_err(query("account turn upload budget"))?;
+    Ok(Ok(inserted))
 }
 
 pub(super) async fn attach(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<()> {
