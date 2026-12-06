@@ -182,9 +182,8 @@ async fn credential_call(
 }
 
 fn asked_turn_id(request_json: &str) -> Option<Uuid7> {
-    serde_json::from_str::<QuestionAnswer<'_>>(request_json)
-        .ok()
-        .and_then(|answer| Uuid7::parse(&answer.asked_turn_id).ok())
+    let answer = serde_json::from_str::<QuestionAnswer<'_>>(request_json).ok()?;
+    Uuid7::parse(&answer.asked_turn_id).ok()
 }
 
 async fn answer_action(
@@ -254,8 +253,10 @@ mod tests {
 
     fn checked(head: HeadKind, request_json: &str) -> CheckedFleetWork {
         let mut acquired = test_dead::acquired();
-        acquired.event_type = TurnKind::Continuation.as_str().to_owned();
-        acquired.request_json = request_json.to_owned();
+        TurnKind::Continuation
+            .as_str()
+            .clone_into(&mut acquired.event_type);
+        request_json.clone_into(&mut acquired.request_json);
         acquired.opened.head = head;
         CheckedFleetWork {
             acquired,
