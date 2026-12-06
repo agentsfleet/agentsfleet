@@ -5,7 +5,7 @@
 SELECT f.id,
        f.name,
        f.status,
-       f.model_ref,
+       f.tenant_model_id,
        f.http_egress,
        f.package_domains,
        f.resource_version,

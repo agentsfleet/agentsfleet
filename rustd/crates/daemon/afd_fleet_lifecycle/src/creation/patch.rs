@@ -29,7 +29,7 @@ const EVENT_TYPE_MODEL_CHANGED: &str = "model_changed";
 struct Changed<'a> {
     status: &'a str,
     name: &'a str,
-    model_ref: &'a str,
+    tenant_model_id: Option<Uuid7>,
     http_egress: HttpEgress,
     package_domains: bool,
 }
@@ -77,27 +77,32 @@ impl Creations {
         if row.status == ARCHIVED {
             return Err(ErrorKind::Archived.into());
         }
+        let previous_model_ref = model::display_ref(row.tenant_model_id.as_ref());
+        let (tenant_model_id, model_changed) = match patch.model_ref.as_deref() {
+            Some(requested) if requested != previous_model_ref => (
+                model::eligible(&mut tx, &person.owner, requested).await?,
+                true,
+            ),
+            _ => (row.tenant_model_id.clone(), false),
+        };
         let changed = Changed {
             status: patch
                 .status
                 .map_or(row.status.as_str(), |status| status.as_str()),
             name: patch.name.as_deref().unwrap_or(&row.name),
-            model_ref: patch.model_ref.as_deref().unwrap_or(&row.model_ref),
+            tenant_model_id,
             http_egress: patch.http_egress.map_or(row.egress()?, stored_egress),
             package_domains: patch.package_domains.unwrap_or(row.package_domains),
         };
-        let model_changed = changed.model_ref != row.model_ref;
-        if model_changed {
-            model::eligible(&mut tx, &person.owner, changed.model_ref).await?;
-        }
         update(&mut tx, access.workspace, fleet, &changed).await?;
         if model_changed {
+            let current_model_ref = model::display_ref(changed.tenant_model_id.as_ref());
             record_model_change(
                 &mut tx,
                 access.workspace,
                 fleet,
-                &row.model_ref,
-                changed.model_ref,
+                &previous_model_ref,
+                &current_model_ref,
             )
             .await?;
         }
@@ -136,7 +141,7 @@ async fn update(
         .bind(workspace)
         .bind(changed.status)
         .bind(changed.name)
-        .bind(changed.model_ref)
+        .bind(changed.tenant_model_id.as_ref())
         .bind(changed.http_egress.as_str())
         .bind(changed.package_domains)
         .execute(connection)

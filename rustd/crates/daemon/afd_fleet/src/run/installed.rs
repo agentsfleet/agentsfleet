@@ -78,7 +78,7 @@ pub(crate) struct FleetWithSession {
     pub(crate) workspace_id: Uuid7,
     pub(crate) status: String,
     pub(crate) name: String,
-    pub(crate) model_ref: String,
+    pub(crate) tenant_model_id: Option<Uuid7>,
     pub(crate) http_egress: String,
     pub(crate) package_domains: bool,
 }
@@ -91,10 +91,14 @@ impl FleetWithSession {
         }
         let http_egress =
             HttpEgress::parse(&self.http_egress).ok_or(ErrorKind::FleetRowUnreadable)?;
+        let model_ref = self.tenant_model_id.map_or_else(
+            || afd_credential::provider::PLATFORM_MODEL_REF.to_owned(),
+            String::from,
+        );
         Ok(Some(Installed {
             workspace_id: self.workspace_id,
             name: self.name,
-            model_ref: self.model_ref,
+            model_ref,
             http_egress,
             package_domains: self.package_domains,
         }))
@@ -103,13 +107,13 @@ impl FleetWithSession {
 
 #[cfg(test)]
 impl FleetWithSession {
-    /// An active, private fleet on the fixture model.
+    /// An active, private fleet on the platform default model.
     pub(crate) fn active(workspace_id: Uuid7) -> Self {
         Self {
             workspace_id,
             status: sql::FLEET_STATUS_ACTIVE.to_owned(),
             name: "Support triage".to_owned(),
-            model_ref: "fixture-model".to_owned(),
+            tenant_model_id: None,
             http_egress: HttpEgress::Restricted.as_str().to_owned(),
             package_domains: false,
         }
@@ -143,7 +147,10 @@ mod tests {
             .expect("an active row installs");
 
         assert_eq!(installed.name, "Support triage");
-        assert_eq!(installed.model_ref, "fixture-model");
+        assert_eq!(
+            installed.model_ref,
+            afd_credential::provider::PLATFORM_MODEL_REF
+        );
         assert_eq!(
             installed.http_egress,
             af_fleet_runtime::config::HttpEgress::Public

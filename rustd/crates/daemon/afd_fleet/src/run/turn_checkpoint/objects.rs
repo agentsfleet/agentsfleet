@@ -18,7 +18,7 @@ use crate::{
         checkpoint::{self, StoredObject, lock_storage},
         storage::{
             WorkspaceKey, recorded,
-            registration::{self, NewObject, Registration},
+            registration::{self, NewObject, ObjectScope, Registration},
         },
     },
     error::query,
@@ -93,9 +93,11 @@ async fn register_content(
     {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
+    let turn_id = custody.owner.current.turn_id.clone();
+    let object_scope = ObjectScope::Scope(&turn_id);
     checkpoint::supersede(
         &mut custody.owner.tx,
-        (&workspace, &custody.namespace),
+        (&workspace, object_scope),
         &content,
         (
             &custody.plan.id,
@@ -106,7 +108,7 @@ async fn register_content(
     .await?;
     let mut registered = matching(custody, &content).await?;
     let scope = Registration {
-        namespace: &custody.namespace,
+        scope: object_scope,
         format,
         cipher: recorded(&custody.plan.cipher)?,
     };
@@ -179,7 +181,8 @@ async fn matching(custody: &mut FileOwner<'_>, content: &[String]) -> Result<Vec
         "../../durable_task/checkpoint/sql/objects_content.sql"
     ))
     .bind(&custody.owner.current.workspace_id)
-    .bind(&custody.namespace)
+    .bind(None::<&str>)
+    .bind(&custody.owner.current.turn_id)
     .bind(content)
     .fetch_all(&mut *custody.owner.tx)
     .await
@@ -246,20 +249,19 @@ pub(super) async fn scoped(
     custody: &mut FileOwner<'_>,
     ids: &[Uuid7],
 ) -> Result<Vec<StoredObject>> {
-    scoped_held(&mut custody.owner, &custody.plan, &custody.namespace, ids).await
+    scoped_held(&mut custody.owner, &custody.plan, ids).await
 }
 
 pub(super) async fn scoped_held(
     owner: &mut guard::TurnRunGuard<'_>,
     plan: &super::row::Plan,
-    namespace: &str,
     ids: &[Uuid7],
 ) -> Result<Vec<StoredObject>> {
     let objects: Vec<StoredObject> = sqlx::query_as(include_str!("sql/objects_scope.sql"))
         .bind(ids)
         .bind(&owner.current.workspace_id)
         .bind(&plan.id)
-        .bind(namespace)
+        .bind(&owner.current.turn_id)
         .fetch_all(&mut *owner.tx)
         .await
         .map_err(query("hold exact event-owned object scope"))?;

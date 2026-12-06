@@ -28,9 +28,7 @@
 
 use af_core::id::Uuid7;
 use afd_db::config::DbRole;
-use afd_db::test_util::{
-    FIXTURE_HTTP_EGRESS, FIXTURE_MODEL_REF, TenantSeed, TestDatabase, mint_id,
-};
+use afd_db::test_util::{FIXTURE_HTTP_EGRESS, TenantSeed, TestDatabase, mint_id};
 use afd_db::{Db, Migrator};
 use afd_runner::sql::parked::CLEAR_DROPPED_PARKS;
 use jiff::Timestamp;
@@ -69,10 +67,10 @@ WITH workspace AS (
     SELECT id, row_number() OVER (ORDER BY id) - 1 AS rank FROM runners
 ), fleets AS (
     INSERT INTO fleet.fleets
-      (id, workspace_id, tenant_id, name, status, model_ref, http_egress, package_domains,
+      (id, workspace_id, tenant_id, name, status, tenant_model_id, http_egress, package_domains,
        required_tags, memory_reads_workspace, memory_publishes_workspace, resource_version,
        created_at, updated_at)
-    SELECT uuidv7(), workspace.id, $1, 'park-plan-' || f, 'active', $6, $7, false, '{}',
+    SELECT uuidv7(), workspace.id, $1, 'park-plan-' || f, 'active', NULL, $6, false, '{}',
            false, false, 1, $2, $2
       FROM workspace, generate_series(1, $3 * $4) f
     RETURNING id
@@ -149,7 +147,6 @@ async fn generic_plan(
         .bind(runners)
         .bind(each)
         .bind(parked_one_in)
-        .bind(FIXTURE_MODEL_REF)
         .bind(FIXTURE_HTTP_EGRESS)
         .execute(&mut *connection)
         .await

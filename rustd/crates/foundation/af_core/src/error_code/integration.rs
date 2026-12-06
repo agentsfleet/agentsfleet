@@ -107,6 +107,12 @@ pub const MODELS_ENTRY_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-MODELS-004"
 /// A model list continuation names another person, workspace or query.
 pub const MODELS_CURSOR: ErrorCode = ErrorCode::declare("UZ-MODELS-005");
 
+/// The model entry is referenced by one or more fleets.
+///
+/// Refused by `fk_fleets_tenant_model`: switch those fleets to another model
+/// before removing this entry.
+pub const MODELS_DELETE_IN_USE: ErrorCode = ErrorCode::declare("UZ-MODELS-006");
+
 /// The GitHub App installation is gone.
 ///
 /// Uninstalled or revoked, so no token can be minted from it. A HUMAN's remedy

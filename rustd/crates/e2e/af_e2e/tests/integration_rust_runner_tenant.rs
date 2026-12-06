@@ -73,7 +73,7 @@ async fn seat_tenant_model(scene: &Scenario) {
         .execute(&mut *connection)
         .await
         .expect("the tenant's model is registered");
-    crate::e2e_native::select_model(&mut connection, &scene.fleet, entry.as_str()).await;
+    crate::e2e_native::select_model(&mut connection, &scene.fleet, Some(&entry)).await;
 }
 
 /// A runner the scenario's tenant registers for its fleet through

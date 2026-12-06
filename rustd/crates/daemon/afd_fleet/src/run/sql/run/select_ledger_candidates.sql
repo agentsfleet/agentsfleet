@@ -9,7 +9,7 @@ WITH instant AS MATERIALIZED (
   FROM runner.runners
   WHERE id = $2 AND cordon_reason IS NULL
 ), active_fleets AS MATERIALIZED (
-  SELECT z.id, z.workspace_id, z.model_ref,
+  SELECT z.id, z.workspace_id, z.tenant_model_id,
          instant.read_at, host.platform_owned AS host_platform, host.durable_task_capable
   FROM fleet.fleets z
   CROSS JOIN instant
@@ -28,12 +28,12 @@ WITH instant AS MATERIALIZED (
 ), queues AS (
   -- Each active fleet's chat queue (`durable_task_id IS NULL`).
   SELECT f.id, f.workspace_id, NULL::uuid AS durable_task_id, NULL::bigint AS task_generation,
-         f.read_at, f.model_ref, f.host_platform, f.durable_task_capable
+         f.read_at, f.tenant_model_id, f.host_platform, f.durable_task_capable
   FROM active_fleets f
   UNION ALL
   -- Each unfinished ready/running durable task of that fleet (when host is task-capable).
   SELECT f.id, f.workspace_id, t.id AS durable_task_id, t.generation AS task_generation,
-         f.read_at, f.model_ref, f.host_platform, f.durable_task_capable
+         f.read_at, f.tenant_model_id, f.host_platform, f.durable_task_capable
   FROM active_fleets f
   JOIN fleet.durable_tasks t ON t.fleet_id = f.id AND t.workspace_id = f.workspace_id
   WHERE f.durable_task_capable
@@ -48,7 +48,7 @@ WITH instant AS MATERIALIZED (
   -- uses `s.id = q.durable_task_id`. Only the fleet's chat row carries a park.
   SELECT q.id, q.durable_task_id, q.task_generation, s.last_runner_id,
          CASE WHEN s.fencing_token > 0 THEN s.run_expires_at END AS released_at,
-         q.read_at, q.model_ref, q.host_platform
+         q.read_at, q.tenant_model_id, q.host_platform
   FROM queues q
   LEFT JOIN thread.threads s ON s.id = COALESCE(q.durable_task_id, q.id)
   WHERE (s.run_expires_at IS NULL OR s.run_expires_at < q.read_at)
@@ -75,8 +75,8 @@ JOIN LATERAL (
 ) head ON true
 WHERE ($12::timestamptz IS NULL OR (head.created_at, head.id)>($12, $13::uuid))
   AND ($14::boolean OR head.durable_task_id IS NOT NULL OR head.head_checkpoint_id IS NULL)
-  -- A tenant runner skips a fleet that runs on the platform model.
-  AND (z.host_platform OR z.model_ref <> $15::text)
+  -- A tenant runner skips a fleet that runs on the platform model (`tenant_model_id IS NULL`).
+  AND (z.host_platform OR z.tenant_model_id IS NOT NULL)
 -- Recovery pages keep the oldest eligible head per queue and ignore locality.
 -- Ordinary passes serve chat queues ahead of task queues so a person's message
 -- is never starved behind task continuations; within each class, parked fleets

@@ -35,10 +35,17 @@ pub(super) async fn select(
     connection: &mut PgConnection,
     input: &CheckpointPlanInput,
     workspace: &Uuid7,
-    repository: &str,
+    repository: Option<&str>,
     commit: Option<&str>,
     pages: &mut Vec<Uuid7>,
 ) -> Result<Option<Base>> {
+    let Some(repository) = repository else {
+        if input.base_id.is_some() || commit.is_some() || input.mode != CheckpointMode::Incremental
+        {
+            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
+        }
+        return Ok(None);
+    };
     if let Some(base) = &input.base_id {
         // The retained base can precede publication; the checkpoint stores the
         // current head separately and report/checkpoint.sql validates that head.

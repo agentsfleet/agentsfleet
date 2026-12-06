@@ -234,7 +234,7 @@ impl Issuance<'_> {
             .bind(guard::wire(&self.input.operation_id)?)
             .bind(self.digest)
             .bind(attempt.assessment_id())
-            .bind(&ready.key)
+            .bind(&ready.key.action_group_id)
             .bind(i16::from(attempt.ordinal()))
             .bind(parent.map(|parent| &parent.id))
             .bind(parent.map(|parent| parent.logical_expires_at.to_sqlx()))
@@ -266,6 +266,7 @@ impl Issuance<'_> {
             .bind(Json(&prepared.assignment))
             .bind(DecisionCallState::Unknown.as_str())
             .bind(afd_turns::Producer::QuestionAnswer.as_str())
-            .bind(af_core::turn::status::WAITING))
+            .bind(af_core::turn::status::WAITING)
+            .bind(&ready.key.context_digest))
     }
 }

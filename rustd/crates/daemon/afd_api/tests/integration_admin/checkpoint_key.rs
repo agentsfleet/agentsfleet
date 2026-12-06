@@ -18,7 +18,7 @@ async fn seed_object(fixture: &Fixture) -> Uuid7 {
     let object = mint_id();
     let mut connection = fixture.database.acquire().await.expect("an API connection");
     sqlx::query(
-        "INSERT INTO runner.checkpoint_objects (id, workspace_id, repository, content_identity,
+        "INSERT INTO runner.checkpoint_objects (id, workspace_id, scope_id, content_identity,
             plaintext_digest, plaintext_size, kind, format_version, bucket_reference, cipher,
             accounted_bytes, owner_checkpoint_id, owner_run_id, owner_fence, object_nonce,
             reclaim_after_at, created_at, updated_at)
@@ -26,7 +26,7 @@ async fn seed_object(fixture: &Fixture) -> Uuid7 {
     )
     .bind(&object)
     .bind(&fixture.workspace)
-    .bind("turn:rotation-fixture")
+    .bind(&object)
     .bind("c".repeat(64))
     .bind("d".repeat(64))
     .bind("file")

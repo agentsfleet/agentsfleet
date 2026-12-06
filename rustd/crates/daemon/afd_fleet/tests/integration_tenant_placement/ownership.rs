@@ -10,9 +10,9 @@ async fn cross_tenant_placement_matrix() {
     let runs = fixtures.runs();
     let t = Owner::new();
     let [own, shared, foreign] = [
-        t.fleet(&fixtures, TENANT_MODEL).await,
-        t.fleet(&fixtures, TENANT_MODEL).await,
-        t.fleet(&fixtures, TENANT_MODEL).await,
+        t.fleet(&fixtures, FleetModel::Tenant).await,
+        t.fleet(&fixtures, FleetModel::Tenant).await,
+        t.fleet(&fixtures, FleetModel::Tenant).await,
     ];
     let u = fixtures.seed_tenant().await;
     let t_runner = tenant_runner(&fixtures, &t.tenant, &t.tag).await;
@@ -48,7 +48,7 @@ async fn cross_tenant_placement_matrix() {
 async fn assignment_statement_refuses_a_foreign_runner() {
     let fixtures = Fixtures::create().await;
     let t = Owner::new();
-    let fleet = t.fleet(&fixtures, TENANT_MODEL).await;
+    let fleet = t.fleet(&fixtures, FleetModel::Tenant).await;
     let u = fixtures.seed_tenant().await;
     let t_runner = tenant_runner(&fixtures, &t.tenant, &t.tag).await;
     let u_runner = tenant_runner(&fixtures, &u, &t.tag).await;
@@ -89,7 +89,7 @@ async fn issue_refuses_a_foreign_runner_under_the_host_lock() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
     let t = Owner::new();
-    let fleet = t.fleet(&fixtures, TENANT_MODEL).await;
+    let fleet = t.fleet(&fixtures, FleetModel::Tenant).await;
     let u = fixtures.seed_tenant().await;
     let t_runner = tenant_runner(&fixtures, &t.tenant, &t.tag).await;
     let u_runner = tenant_runner(&fixtures, &u, &t.tag).await;

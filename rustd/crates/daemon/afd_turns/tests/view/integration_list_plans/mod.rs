@@ -33,9 +33,7 @@
 
 use af_core::id::Uuid7;
 use afd_db::config::DbRole;
-use afd_db::test_util::{
-    FIXTURE_HTTP_EGRESS, FIXTURE_MODEL_REF, TenantSeed, TestDatabase, mint_id,
-};
+use afd_db::test_util::{FIXTURE_HTTP_EGRESS, TenantSeed, TestDatabase, mint_id};
 use afd_db::{Db, Migrator};
 use afd_turns::view::READ_TEXTS;
 use sqlx::{AssertSqlSafe, PgConnection, Row as _};
@@ -69,10 +67,10 @@ WITH workspaces AS (
     RETURNING id
 ), fleets AS (
     INSERT INTO fleet.fleets
-      (id, workspace_id, tenant_id, name, status, model_ref, http_egress, package_domains,
+      (id, workspace_id, tenant_id, name, status, tenant_model_id, http_egress, package_domains,
        required_tags, memory_reads_workspace, memory_publishes_workspace, resource_version,
        created_at, updated_at)
-    SELECT uuidv7(), workspaces.id, $1, 'plan-probe-' || f, 'active', $6, $7, false,
+    SELECT uuidv7(), workspaces.id, $1, 'plan-probe-' || f, 'active', NULL, $6, false,
            '{}'::text[], false, false, 1, $2::timestamptz, $2::timestamptz
       FROM workspaces, generate_series(1, $4) f
     RETURNING id, workspace_id
@@ -156,7 +154,6 @@ async fn generic_plans(
         .bind(workspaces)
         .bind(fleets)
         .bind(events)
-        .bind(FIXTURE_MODEL_REF)
         .bind(FIXTURE_HTTP_EGRESS)
         .execute(&mut *connection)
         .await

@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use jiff_sqlx::Timestamp as StoredInstant;
 use sqlx::PgConnection;
 
-use super::{CONTEXT, Creations, etag, sql};
+use super::{CONTEXT, Creations, etag, model, sql};
 use crate::{
     Access, Result,
     error::{
@@ -22,7 +22,7 @@ pub(super) struct Stored {
     pub(super) id: Uuid7,
     pub(super) name: String,
     pub(super) status: String,
-    pub(super) model_ref: String,
+    pub(super) tenant_model_id: Option<Uuid7>,
     pub(super) http_egress: String,
     pub(super) package_domains: bool,
     pub(super) resource_version: i64,
@@ -117,7 +117,7 @@ pub(super) fn project(
         id: row.id,
         name: row.name,
         status: row.status,
-        model_ref: row.model_ref,
+        model_ref: model::display_ref(row.tenant_model_id.as_ref()),
         http_egress,
         package_domains: row.package_domains,
         triggers,

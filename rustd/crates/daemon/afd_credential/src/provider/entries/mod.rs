@@ -213,6 +213,8 @@ pub enum Removed {
     /// It is the tenant's active selection, so removing it would silently
     /// point the tenant back at the platform default.
     Active,
+    /// One or more fleets still reference this entry (`fk_fleets_tenant_model`).
+    InUse,
 }
 
 /// Whether `entry` is the row `selection` currently runs on.

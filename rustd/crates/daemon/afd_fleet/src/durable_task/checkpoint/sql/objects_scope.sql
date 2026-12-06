@@ -5,7 +5,9 @@ SELECT o.id, o.content_identity, o.plaintext_digest, o.plaintext_size, o.kind,
        o.ciphertext_digest, o.ciphertext_length, o.accounted_bytes,
        o.verified_at IS NOT NULL AS verified, o.tombstoned_at IS NOT NULL AS tombstoned, o.object_nonce
 FROM runner.checkpoint_objects o
-WHERE o.id = ANY($1) AND o.workspace_id = $2 AND o.repository = $5
+WHERE o.id = ANY($1) AND o.workspace_id = $2
+  AND o.repository IS NOT DISTINCT FROM $5
+  AND o.scope_id IS NOT DISTINCT FROM $6
   AND o.tombstoned_at IS NULL
   AND EXISTS (
       SELECT 1 FROM runner.checkpoint_object_refs r

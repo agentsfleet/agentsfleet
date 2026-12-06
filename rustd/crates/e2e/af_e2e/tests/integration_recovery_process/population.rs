@@ -54,7 +54,7 @@ pub(super) async fn select(
     fleet: &Uuid7,
     entry: &Uuid7,
 ) -> Checked {
-    crate::e2e_native::select_model(connection, fleet, entry.as_str()).await;
+    crate::e2e_native::select_model(connection, fleet, Some(entry)).await;
     Ok(())
 }
 

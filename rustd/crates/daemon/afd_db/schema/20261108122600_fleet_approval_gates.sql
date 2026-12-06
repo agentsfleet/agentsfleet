@@ -8,6 +8,10 @@ CREATE TABLE fleet.approval_gates (
     workspace_id      UUID   NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
     turn_id           UUID,
     grant_id          UUID REFERENCES connector.integration_grants(id) ON DELETE CASCADE,
+    -- Typed call provenance for access requests raised during a run (`M265_002` F12).
+    -- No FK on `call_run_id`: gates outlive runs if settled runs are purged.
+    call_run_id       UUID,
+    call_number       BIGINT,
     action_id         UUID   NOT NULL,
     tool_name         TEXT   NOT NULL,
     action_name       TEXT   NOT NULL,
@@ -23,7 +27,8 @@ CREATE TABLE fleet.approval_gates (
     detail            TEXT   NOT NULL,
     connection_consent BOOLEAN NOT NULL DEFAULT false,
     created_at        TIMESTAMPTZ(3) NOT NULL,
-    updated_at        TIMESTAMPTZ(3) NOT NULL
+    updated_at        TIMESTAMPTZ(3) NOT NULL,
+    CONSTRAINT ck_approval_gates_call CHECK ((call_run_id IS NULL) = (call_number IS NULL))
 );
 
 -- At most one open approval card per grant; `grant_id` stays populated after resolution so

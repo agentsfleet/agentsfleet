@@ -298,7 +298,6 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
             .bind(afd_state::sql::FLEET_STATUS_ACTIVE)
             .bind(af_core::turn::status::RECEIVED)
             .bind(false)
-            .bind(afd_credential::provider::PLATFORM_MODEL_REF)
             .bind(Producer::QuestionAnswer.as_str())
             .bind(Some(&bogus))
             .fetch_optional(&mut *conn(&other).await)

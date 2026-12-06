@@ -8,6 +8,7 @@ use af_wire::{
 use sqlx::PgConnection;
 
 use super::{
+    context::AssessmentKey,
     prepare::Prepared,
     quote::FrozenQuote,
     row::{self, Call},
@@ -29,7 +30,7 @@ impl Attempt {
         connection: &mut PgConnection,
         prepared: &Prepared,
         parent: Option<&Uuid7>,
-        key: &str,
+        key: &AssessmentKey,
         digest: &str,
         call: &Uuid7,
         assessment_id: Uuid7,
@@ -42,7 +43,7 @@ impl Attempt {
             .ok_or(DurableTaskRefusal::NotFound)?;
         if parent.attempt_number != 0
             || !parent.issued
-            || parent.assessment_key != key
+            || !parent.matches_key(key)
             || parent.request_digest != digest
             || parent.fleet_id != prepared.current.fleet_id
             || parent.workspace_id != prepared.current.workspace_id

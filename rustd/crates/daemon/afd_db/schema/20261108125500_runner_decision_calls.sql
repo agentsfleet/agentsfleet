@@ -16,7 +16,10 @@ CREATE TABLE runner.decision_calls (
     operation_id UUID NOT NULL,
     request_digest TEXT NOT NULL,
     assessment_id UUID NOT NULL,
-    assessment_key TEXT NOT NULL,
+    -- Typed logical assessment identity (`M265_002` KS5): replaces stringified `assessment_key`
+    -- and removes `LIKE` prefix matching on profile-switch checks.
+    action_group_id UUID NOT NULL,
+    context_digest TEXT NOT NULL,
     attempt_number SMALLINT NOT NULL CHECK (attempt_number >= 0 AND attempt_number <= 1),
     retry_of_decision_call_id UUID REFERENCES runner.decision_calls (id),
     logical_expires_at TIMESTAMPTZ(3) NOT NULL,
@@ -52,7 +55,8 @@ CREATE TABLE runner.decision_calls (
     updated_at TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_decision_calls_scope UNIQUE (id, fleet_id, workspace_id, tenant_id),
     CONSTRAINT uq_decision_calls_operation UNIQUE (original_run_id, operation_id),
-    CONSTRAINT uq_decision_calls_assessment UNIQUE (assessment_key, attempt_number),
+    CONSTRAINT uq_decision_calls_assessment UNIQUE NULLS NOT DISTINCT
+        (durable_task_id, durable_task_generation, action_group_id, context_digest, attempt_number),
     CONSTRAINT uq_decision_calls_usage UNIQUE (original_run_id, usage_sequence),
     CONSTRAINT ck_decision_calls_attempt CHECK (
         (attempt_number = 0 AND retry_of_decision_call_id IS NULL)

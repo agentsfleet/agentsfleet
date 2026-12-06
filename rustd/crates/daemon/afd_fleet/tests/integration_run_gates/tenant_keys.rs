@@ -94,7 +94,7 @@ async fn seat_tenant_model(fixtures: &Fixtures, tenant: &Uuid7, fleet: &Uuid7) {
         .execute(&mut *connection)
         .await
         .expect("the tenant's model is registered");
-    fixtures.set_model(fleet, entry.as_str()).await;
+    fixtures.set_model(fleet, Some(&entry)).await;
 }
 
 /// The delivered policy's provider key.

@@ -22,7 +22,7 @@
 //! flag and no path that can forget.
 
 use af_core::id::Uuid7;
-use afd_db::constraint::violates_unique;
+use afd_db::constraint::{violates_foreign_key, violates_unique};
 use jiff::Timestamp;
 use sqlx::{Acquire as _, Transaction};
 
@@ -36,6 +36,10 @@ use crate::provider::store::Providers;
 /// The entry's domain key, `(tenant, model, secret_ref)`: the one unique
 /// constraint a retarget can collide with (`afd_db/schema/20261108121500_model_tenant_models.sql`).
 const UQ_ENTRY_DOMAIN_KEY: &str = "uq_tenant_models_tenant_workspace_model_secret";
+
+/// The deferred foreign key from `fleet.fleets.tenant_model_id` to
+/// `model.tenant_models.id` (`afd_db/schema/20261108121900_fleet_fleets.sql`).
+const FK_FLEETS_TENANT_MODEL: &str = "fk_fleets_tenant_model";
 
 /// The context a failed registry write reports under.
 const CONTEXT_WRITE: &str = "tenant model registry write";
@@ -183,14 +187,24 @@ impl Providers {
             return Ok(Removed::Active);
         }
 
-        sqlx::query(sql::DELETE_ENTRY)
+        let deleted = sqlx::query(sql::DELETE_ENTRY)
             .bind(entry_id)
             .bind(tenant)
             .execute(&mut *transaction)
-            .await
-            .map_err(query(CONTEXT_WRITE))?;
-        transaction.commit().await.map_err(query(CONTEXT_WRITE))?;
-        Ok(Removed::Done)
+            .await;
+        if let Err(err) = deleted {
+            if violates_foreign_key(&err, FK_FLEETS_TENANT_MODEL) {
+                return Ok(Removed::InUse);
+            }
+            return Err(query(CONTEXT_WRITE)(err));
+        }
+        // `fk_fleets_tenant_model` is `DEFERRABLE INITIALLY DEFERRED`, so
+        // PostgreSQL raises `23503` at commit time when a fleet still points here.
+        match transaction.commit().await {
+            Ok(()) => Ok(Removed::Done),
+            Err(err) if violates_foreign_key(&err, FK_FLEETS_TENANT_MODEL) => Ok(Removed::InUse),
+            Err(err) => Err(query(CONTEXT_WRITE)(err)),
+        }
     }
 
     /// One entry by id, or nothing if this tenant has no such row.

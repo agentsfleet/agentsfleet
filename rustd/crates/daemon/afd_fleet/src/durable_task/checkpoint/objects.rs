@@ -168,9 +168,10 @@ async fn allocate(
     if content.iter().collect::<BTreeSet<_>>().len() != content.len() {
         return Err(DurableTaskRefusal::ReplayConflict.into());
     }
+    let scope = plan.object_scope()?;
     super::supersede(
         connection,
-        (&plan.workspace_id, &plan.repository),
+        (&plan.workspace_id, scope),
         &content,
         (&plan.id, &plan.owner_run_id, plan.owner_fence),
     )
@@ -193,6 +194,7 @@ fn missing(
     (descriptors, content): (&[CheckpointPlaintext], &[String]),
     existing: &[Object],
 ) -> Result<Vec<NewObject>> {
+    let scope = plan.object_scope()?;
     let found: BTreeSet<_> = existing
         .iter()
         .map(|object| object.content_identity.as_str())
@@ -206,7 +208,7 @@ fn missing(
                 &tasks.runs,
                 storage.keys(),
                 Registration {
-                    namespace: &plan.repository,
+                    scope,
                     format: plan.format_version,
                     cipher: recorded(&plan.cipher)?,
                 },
@@ -222,9 +224,11 @@ async fn matching(
     plan: &Plan,
     content: &[String],
 ) -> Result<Vec<Object>> {
+    let (repository, scope_id) = plan.object_scope()?.columns();
     sqlx::query_as(include_str!("sql/objects_content.sql"))
         .bind(&plan.workspace_id)
-        .bind(&plan.repository)
+        .bind(repository)
+        .bind(scope_id)
         .bind(content)
         .fetch_all(connection)
         .await

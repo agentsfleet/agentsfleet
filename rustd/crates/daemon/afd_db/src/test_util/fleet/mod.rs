@@ -57,7 +57,7 @@ pub struct FleetSeed<'a> {
     tenant_id: &'a Uuid7,
     status: &'a str,
     name: &'a str,
-    model_ref: &'a str,
+    tenant_model_id: Option<&'a Uuid7>,
     http_egress: &'a str,
     package_domains: bool,
     required_tags: &'a [&'a str],
@@ -85,7 +85,7 @@ impl<'a> FleetSeed<'a> {
             tenant_id,
             status,
             name: id.as_str(),
-            model_ref: FIXTURE_MODEL_REF,
+            tenant_model_id: None,
             http_egress: FIXTURE_HTTP_EGRESS,
             package_domains: false,
             required_tags: UNPLACED,
@@ -104,9 +104,9 @@ impl<'a> FleetSeed<'a> {
         self
     }
 
-    /// The workspace model the fleet's runs resolve.
-    pub const fn model(mut self, model_ref: &'a str) -> Self {
-        self.model_ref = model_ref;
+    /// The tenant model entry the fleet's runs resolve (`None` = platform default).
+    pub const fn model(mut self, tenant_model_id: Option<&'a Uuid7>) -> Self {
+        self.tenant_model_id = tenant_model_id;
         self
     }
 
@@ -164,7 +164,7 @@ impl<'a> FleetSeed<'a> {
             .bind(self.tenant_id)
             .bind(self.name)
             .bind(self.status)
-            .bind(self.model_ref)
+            .bind(self.tenant_model_id)
             .bind(self.http_egress)
             .bind(self.package_domains)
             .bind(self.required_tags)

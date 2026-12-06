@@ -122,7 +122,7 @@ async fn select_text_model(scene: &Scenario, fleet: &Uuid7) -> Uuid7 {
     .execute(&mut *connection)
     .await
     .expect("text model entry");
-    crate::e2e_native::select_model(&mut connection, fleet, entry.as_str()).await;
+    crate::e2e_native::select_model(&mut connection, fleet, Some(&entry)).await;
     catalogue
 }
 

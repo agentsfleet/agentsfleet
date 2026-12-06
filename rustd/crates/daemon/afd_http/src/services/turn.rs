@@ -264,10 +264,12 @@ impl afd_turns::ImageModelLookup for ImageModels {
         &self,
         connection: &'a mut sqlx::PgConnection,
         tenant: &'a Uuid7,
-        reference: &'a str,
+        tenant_model_id: Option<&'a Uuid7>,
     ) -> std::pin::Pin<Box<dyn Future<Output = afd_turns::Result<Option<String>>> + Send + 'a>>
     {
         Box::pin(async move {
+            let reference =
+                tenant_model_id.map_or(afd_credential::provider::PLATFORM_MODEL_REF, Uuid7::as_str);
             let model = afd_credential::provider::runtime_model(connection, tenant, reference)
                 .await
                 .map_err(|source| {
@@ -304,7 +306,7 @@ mod integration_image_models {
         let reference = mint_id();
         assert_eq!(
             ImageModels
-                .refusing_model(&mut connection, &owner, reference.as_str())
+                .refusing_model(&mut connection, &owner, Some(&reference))
                 .await?,
             Some(reference.as_str().to_owned()),
         );
@@ -316,7 +318,7 @@ mod integration_image_models {
             .execute(&mut *transaction)
             .await?;
         let refusal = ImageModels
-            .refusing_model(&mut transaction, &owner, reference.as_str())
+            .refusing_model(&mut transaction, &owner, Some(&reference))
             .await;
         let failure = refusal
             .err()

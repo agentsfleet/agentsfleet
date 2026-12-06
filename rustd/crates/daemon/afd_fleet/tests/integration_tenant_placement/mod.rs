@@ -16,8 +16,15 @@ use crate::requests::{enrolment_tagged, placement_tag};
 use crate::seed::{ACTOR, PROVIDER, REQUEST_JSON, reports_capable, select_fleet};
 use crate::support::Fixtures;
 
-/// A tenant's own model: anything but the platform default.
+/// A tenant's own model name, used when seeding a `model.tenant_models` row.
 const TENANT_MODEL: &str = "tenant-own-model";
+
+/// Which model posture a seeded fleet uses.
+#[derive(Clone, Copy)]
+enum FleetModel {
+    Platform,
+    Tenant,
+}
 
 /// One tenant's workspace and the tag its fleets and runners share.
 struct Owner {
@@ -37,11 +44,27 @@ impl Owner {
     }
 
     /// A fleet on `model` with one queued turn.
-    async fn fleet(&self, fixtures: &Fixtures, model: &str) -> Uuid7 {
+    async fn fleet(&self, fixtures: &Fixtures, model: FleetModel) -> Uuid7 {
         let fleet = mint_id();
         fixtures
-            .seed_fleet_on(&fleet, &self.workspace, &self.tenant, &self.tag, model)
+            .seed_fleet_on(&fleet, &self.workspace, &self.tenant, &self.tag, None)
             .await;
+        if matches!(model, FleetModel::Tenant) {
+            let model_id = mint_id();
+            let mut connection = fixtures.database.acquire().await.expect("a connection");
+            sqlx::query(
+                "INSERT INTO model.tenant_models (id, tenant_id, workspace_id, model_name, secret_id, selected, created_at, updated_at) \
+                 VALUES ($1, $2, NULL, $3, NULL, false, now(), now())",
+            )
+            .bind(&model_id)
+            .bind(&self.tenant)
+            .bind(TENANT_MODEL)
+            .execute(&mut *connection)
+            .await
+            .expect("the tenant model row inserts");
+            drop(connection);
+            fixtures.set_model(&fleet, Some(&model_id)).await;
+        }
         crate::queue::enqueue(
             &fixtures.database,
             &fleet,
@@ -197,7 +220,6 @@ async fn assign_head(fixtures: &Fixtures, fleet: &Uuid7, runner: &Uuid7) -> bool
         .bind(afd_state::sql::FLEET_STATUS_ACTIVE)
         .bind(af_core::turn::status::RECEIVED)
         .bind(true)
-        .bind(afd_credential::provider::PLATFORM_MODEL_REF)
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
         .bind(None::<&Uuid7>)
         .fetch_optional(&mut *transaction)

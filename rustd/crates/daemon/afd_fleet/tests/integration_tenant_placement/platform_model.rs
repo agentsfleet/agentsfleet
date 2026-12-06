@@ -10,9 +10,7 @@ async fn platform_model_work_never_reaches_a_tenant_runner() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
     let t = Owner::new();
-    let fleet = t
-        .fleet(&fixtures, afd_credential::provider::PLATFORM_MODEL_REF)
-        .await;
+    let fleet = t.fleet(&fixtures, FleetModel::Platform).await;
     let t_runner = tenant_runner(&fixtures, &t.tenant, &t.tag).await;
 
     for poll in 1..=2 {
@@ -45,7 +43,7 @@ async fn issue_refuses_platform_posture_on_a_tenant_runner() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
     let t = Owner::new();
-    let fleet = t.fleet(&fixtures, TENANT_MODEL).await;
+    let fleet = t.fleet(&fixtures, FleetModel::Tenant).await;
     let t_runner = tenant_runner(&fixtures, &t.tenant, &t.tag).await;
     let held = select_fleet(&runs, &t_runner, &fleet)
         .await
@@ -81,7 +79,7 @@ async fn held_fleet_on_the_platform_model_waits_for_its_hold() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
     let t = Owner::new();
-    let fleet = t.fleet(&fixtures, TENANT_MODEL).await;
+    let fleet = t.fleet(&fixtures, FleetModel::Tenant).await;
     let t_runner = tenant_runner(&fixtures, &t.tenant, &t.tag).await;
     let first = select_fleet(&runs, &t_runner, &fleet)
         .await
@@ -101,9 +99,7 @@ async fn held_fleet_on_the_platform_model_waits_for_its_hold() {
     )
     .await;
 
-    fixtures
-        .set_model(&fleet, afd_credential::provider::PLATFORM_MODEL_REF)
-        .await;
+    fixtures.set_model(&fleet, None).await;
     crate::queue::enqueue(
         &fixtures.database,
         &fleet,

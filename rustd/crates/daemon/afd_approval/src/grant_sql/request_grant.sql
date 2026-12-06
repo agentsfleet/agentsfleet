@@ -51,10 +51,12 @@ WITH requested AS MATERIALIZED (
   INSERT INTO fleet.approval_gates
     (id, fleet_id, workspace_id, action_id, tool_name, action_name,
      gate_type, proposed_action, evidence, blast_radius, expires_at,
-     status, detail, connection_consent, created_at, updated_at, turn_id, grant_id)
+     status, detail, connection_consent, created_at, updated_at, turn_id, grant_id,
+     call_run_id, call_number)
   SELECT $7, $1, $8, $9, $2, $2,
          $11, $12, $13::jsonb, $14, clock_timestamp() + $15::interval,
-         $16, '', ($17 AND reopened.prior_status != $6), now(), now(), $10, reopened.id
+         $16, '', ($17 AND reopened.prior_status != $6), now(), now(), $10, reopened.id,
+         $19, $20
   FROM reopened
   WHERE NOT EXISTS (SELECT 1 FROM open_card)
   ON CONFLICT (grant_id) WHERE grant_id IS NOT NULL AND resolved_at IS NULL DO NOTHING

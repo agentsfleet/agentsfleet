@@ -3,7 +3,7 @@
 -- as the fleet's event in one update, so a chat's assignment stays one round trip: a change to
 -- the thread's bookkeeping belongs in both.
 WITH fleet AS MATERIALIZED (
-  SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.model_ref, f.http_egress,
+  SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress,
          f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace
   FROM fleet.fleets f
   JOIN runner.runners placed ON placed.id = $2
@@ -13,7 +13,7 @@ WITH fleet AS MATERIALIZED (
     AND (placed.platform_owned OR placed.tenant_id = f.tenant_id)
 ), locked_thread AS MATERIALIZED (
   SELECT s.id FROM thread.threads s
-  WHERE s.id = COALESCE($16::uuid, $1)
+  WHERE s.id = COALESCE($15::uuid, $1)
   FOR NO KEY UPDATE OF s SKIP LOCKED
 ), instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM locked_thread) locked
@@ -21,27 +21,27 @@ WITH fleet AS MATERIALIZED (
   INSERT INTO thread.threads AS s
     (id, fleet_id, last_runner_id, fencing_token, run_expires_at, park_expires_at,
      created_at, updated_at)
-  SELECT COALESCE($16::uuid, $1), $1, $2, 1, instant.checked_at + $3::interval, NULL, now(), now()
+  SELECT COALESCE($15::uuid, $1), $1, $2, 1, instant.checked_at + $3::interval, NULL, now(), now()
   FROM instant
   WHERE EXISTS (SELECT 1 FROM fleet)
     AND EXISTS (SELECT 1 FROM runner.runners host WHERE host.id = $2 AND host.cordon_reason IS NULL)
     -- Invariant 3: a task row is written only for an unsettled turn of this fleet,
     -- which `fk_turns_durable_task_id_scope` ties to the fleet.
-    AND ($16::uuid IS NULL OR EXISTS (
+    AND ($15::uuid IS NULL OR EXISTS (
           SELECT 1 FROM thread.turns a
-          WHERE a.thread_id = $1 AND a.durable_task_id = $16::uuid AND a.settled_at IS NULL
+          WHERE a.thread_id = $1 AND a.durable_task_id = $15::uuid AND a.settled_at IS NULL
         ))
     AND (EXISTS (SELECT 1 FROM locked_thread)
-         OR NOT EXISTS (SELECT 1 FROM thread.threads WHERE id = COALESCE($16::uuid, $1)))
+         OR NOT EXISTS (SELECT 1 FROM thread.threads WHERE id = COALESCE($15::uuid, $1)))
   ON CONFLICT (id) DO UPDATE
     SET last_runner_id = EXCLUDED.last_runner_id,
         fencing_token = s.fencing_token + 1,
         run_expires_at = clock_timestamp() + $3::interval,
-        park_expires_at = CASE WHEN $16::uuid IS NULL AND s.last_runner_id = EXCLUDED.last_runner_id
+        park_expires_at = CASE WHEN $15::uuid IS NULL AND s.last_runner_id = EXCLUDED.last_runner_id
                                THEN s.park_expires_at END,
         updated_at = now()
     WHERE s.run_expires_at < (SELECT checked_at FROM instant)
-      AND ($16::uuid IS NOT NULL
+      AND ($15::uuid IS NOT NULL
            OR s.park_expires_at IS NULL
            OR s.park_expires_at <= (SELECT checked_at FROM instant)
            OR s.last_runner_id = $2
@@ -51,15 +51,15 @@ WITH fleet AS MATERIALIZED (
                AND r.last_seen_at > (SELECT checked_at FROM instant) - $4::interval
                AND r.status = $5 AND r.degraded_reason IS NULL))
   RETURNING WITH (OLD AS prior) s.fencing_token, s.run_expires_at,
-            ($16::uuid IS NULL AND prior.park_expires_at > (SELECT checked_at FROM instant)) AS parked,
+            ($15::uuid IS NULL AND prior.park_expires_at > (SELECT checked_at FROM instant)) AS parked,
             prior.last_runner_id AS keeper
 ), first_head AS MATERIALIZED (
   SELECT a.id, a.durable_task_id, host.platform_owned AS host_platform FROM thread.turns a
   JOIN fleet f ON f.id = a.thread_id AND f.workspace_id = a.workspace_id
   JOIN runner.runners host ON host.id = $2
   WHERE a.thread_id = $1 AND a.settled_at IS NULL AND host.cordon_reason IS NULL
-    AND (($16::uuid IS NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
-         OR ($16::uuid IS NOT NULL AND a.durable_task_id = $16::uuid AND EXISTS (
+    AND (($15::uuid IS NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
+         OR ($15::uuid IS NOT NULL AND a.durable_task_id = $15::uuid AND EXISTS (
            SELECT 1 FROM fleet.durable_tasks t JOIN runner.runners r ON r.id = $2
            WHERE t.id = a.durable_task_id AND t.generation = a.durable_task_generation AND t.fleet_id = a.thread_id AND t.workspace_id = a.workspace_id
              AND r.durable_tasks_enabled AND r.capability_report @> jsonb_build_object($8::text, true)
@@ -71,11 +71,11 @@ WITH fleet AS MATERIALIZED (
   LIMIT 1
 ), head AS MATERIALIZED (
   -- A tenant runner never receives the platform model key: the fleet must name the
-  -- tenant's own model. Tested after the head is chosen, so a refused head blocks its
-  -- fleet instead of being jumped.
+  -- tenant's own model (`tenant_model_id IS NOT NULL`). Tested after the head is chosen,
+  -- so a refused head blocks its fleet instead of being jumped.
   SELECT h.id FROM first_head h
   CROSS JOIN fleet f
-  WHERE h.host_platform OR f.model_ref <> $14::text
+  WHERE h.host_platform OR f.tenant_model_id IS NOT NULL
 ), locked AS (
   SELECT a.id FROM thread.turns a
   JOIN head h ON h.id = a.id
@@ -97,7 +97,7 @@ WITH fleet AS MATERIALIZED (
             a.id, a.workspace_id, a.actor, a.kind AS event_type, a.request_json::text AS request_json,
             a.created_at, a.durable_task_id, a.durable_task_generation,
             a.sequence, a.reply_provider, a.reply_address, a.status,
-            a.head_checkpoint_id IS NOT NULL OR a.producer = $15 AS may_resume_checkpoint,
+            a.head_checkpoint_id IS NOT NULL OR a.producer = $14 AS may_resume_checkpoint,
             prior.run_fence IS NOT NULL AS redelivered,
             prior.opened_at IS NULL AS inserted
 ), prior_run AS MATERIALIZED (
@@ -142,7 +142,7 @@ SELECT a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type
        -- its turn, so each one is a run that lapsed without reporting.
        (SELECT count(*) FROM thread.runs x
          WHERE x.turn_id = a.id AND x.fleet_id = $1) AS earlier_runs,
-       f.tenant_id, f.name, f.status, f.model_ref, f.http_egress, f.package_domains,
+       f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress, f.package_domains,
        f.memory_reads_workspace, f.memory_publishes_workspace,
        a.inserted, a.created_at AS opened_at, a.status AS event_status,
        k.event_count, k.budget_used_nanos,

@@ -98,7 +98,8 @@ impl Signing<'_, '_> {
             crate::durable_task::storage::CheckpointKeys::mismatched(&self.plan.workspace_id);
             return Err(DurableTaskRefusal::CheckpointIncompatible.into());
         }
-        let mut wire = object.described(self.storage, &self.plan.repository)?;
+        let namespace = self.plan.namespace()?;
+        let mut wire = object.described(self.storage, &namespace)?;
         wire.transfer = self.transfer(&id, &wire).await?;
         wire.data_key = Some(self.key.wire());
         Ok(wire)

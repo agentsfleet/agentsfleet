@@ -4,7 +4,10 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{DecisionAssessment, DurableTaskContext};
 use serde::{Deserialize, Serialize};
 
-use crate::Result;
+use crate::{
+    Result,
+    durable_task::{DurableTaskRefusal, guard},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
 pub(super) struct DurableTaskStamp {
@@ -55,18 +58,30 @@ enum Subject<'a> {
     Goal { action_group_id: &'a str },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SubjectId {
+    pub durable_task_id: Uuid7,
+    pub durable_task_generation: i64,
+    pub action_group_id: Uuid7,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AssessmentKey {
+    pub durable_task_id: Uuid7,
+    pub durable_task_generation: i64,
+    pub action_group_id: Uuid7,
+    pub context_digest: String,
+}
+
 impl AssessedContext {
-    pub(super) fn subject(&self) -> Result<String> {
-        subject(
+    pub(super) fn key(&self) -> Result<AssessmentKey> {
+        let DecisionAssessment::Goal { action_group_id } = &self.assessment;
+        let subject_id = subject_id(
             &self.assessment,
             self.execution
                 .as_ref()
-                .map(|task| (task.durable_task_id.as_str(), task.generation)),
-        )
-    }
-
-    pub(super) fn key(&self) -> Result<String> {
-        let DecisionAssessment::Goal { action_group_id } = &self.assessment;
+                .map(|task| (&task.durable_task_id, task.generation)),
+        )?;
         let subject = Subject::Goal { action_group_id };
         let bytes = serde_json::to_vec(&(
             subject,
@@ -75,19 +90,26 @@ impl AssessedContext {
             &self.execution,
         ))
         .map_err(af_core::json::Unreadable::from)?;
-        Ok(format!(
-            "{}/{}",
-            self.subject()?,
-            af_core::etag::sha256_hex(&bytes)
-        ))
+        Ok(AssessmentKey {
+            durable_task_id: subject_id.durable_task_id,
+            durable_task_generation: subject_id.durable_task_generation,
+            action_group_id: subject_id.action_group_id,
+            context_digest: af_core::etag::sha256_hex(&bytes),
+        })
     }
 }
 
-pub(super) fn subject(
+pub(super) fn subject_id(
     assessment: &DecisionAssessment,
-    task: Option<(&str, u64)>,
-) -> Result<String> {
+    task: Option<(&Uuid7, u64)>,
+) -> Result<SubjectId> {
     let DecisionAssessment::Goal { action_group_id } = assessment;
-    let (task, generation) = task.ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?;
-    Ok(format!("task/{task}/{generation}/group/{action_group_id}"))
+    let (task_id, generation) = task.ok_or(DurableTaskRefusal::InvalidTarget)?;
+    let durable_task_generation =
+        i64::try_from(generation).map_err(|_range| DurableTaskRefusal::InvalidTarget)?;
+    Ok(SubjectId {
+        durable_task_id: task_id.clone(),
+        durable_task_generation,
+        action_group_id: guard::wire(action_group_id)?,
+    })
 }

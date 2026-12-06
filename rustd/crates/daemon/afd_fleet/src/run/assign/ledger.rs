@@ -130,7 +130,6 @@ impl Runs {
             .bind(after.map(|key| key.created.to_sqlx()))
             .bind(after.map(|key| &key.turn))
             .bind(self.checkpoint_resume_enabled())
-            .bind(afd_credential::provider::PLATFORM_MODEL_REF)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT))?;
@@ -182,7 +181,6 @@ impl Runs {
             .bind(sql::FLEET_STATUS_ACTIVE)
             .bind(af_core::turn::status::RECEIVED)
             .bind(self.checkpoint_resume_enabled())
-            .bind(afd_credential::provider::PLATFORM_MODEL_REF)
             .bind(afd_turns::Producer::QuestionAnswer.as_str())
             .bind(durable_task_id)
             .fetch_optional(&mut *transaction)
