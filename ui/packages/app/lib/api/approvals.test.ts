@@ -69,7 +69,10 @@ it("reads only the selected gate with the active credential and no cached respon
   await expect(getApprovalStatus(scope, TOKEN)).rejects.toMatchObject({status: 502});
 });
 
-it("aborts an unanswered status GET at its ten-second deadline", async () => {
+it.each([
+  ["status", () => getApprovalStatus({workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID}, TOKEN)],
+  ["list", () => listApprovals(WORKSPACE_ID, TOKEN, {fleetId: FLEET_ID, status: "pending", limit: 1})],
+] as const)("aborts an unanswered approvals %s at its ten-second deadline", async (_, readApproval) => {
   const controller = new AbortController();
   const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(controller.signal);
   try {
@@ -77,7 +80,7 @@ it("aborts an unanswered status GET at its ten-second deadline", async () => {
       expect(init.signal).toBe(controller.signal);
       controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {once: true});
     }));
-    const read = getApprovalStatus({workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID}, TOKEN);
+    const read = readApproval();
     expect(deadline).toHaveBeenCalledExactlyOnceWith(10_000);
     const timedOut = expect(read).rejects.toMatchObject({status: 408, code: "TIMEOUT"});
     controller.abort(new DOMException("Deadline reached", "TimeoutError"));
@@ -97,6 +100,7 @@ describe("listApprovals", () => {
       `${BACKEND_BASE}${PATH_PREFIX}`,
       expect.objectContaining({
         method: "GET",
+        cache: "no-store",
         headers: expect.objectContaining({ Authorization: `Bearer ${TOKEN}` }),
       }),
     );
