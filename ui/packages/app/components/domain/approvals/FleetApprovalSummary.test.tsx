@@ -1,6 +1,6 @@
 import type { ApprovalsListResponse, ResolveOutcome } from "@/lib/api/approvals";
 import type { ActionResult } from "@/lib/actions/with-token";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { ACCESS, GATE, PROPS, mocks, openRequest, page } from "@/tests/helpers/fleet-approval-fixtures";
 import { WorkApprovals } from "@/components/domain/conversation/summary/WorkContextSections";
@@ -58,13 +58,18 @@ it("keeps the open approval button mounted while refreshing the same request", a
   expect(screen.getByRole("button", {name: "Approve"})).toBe(approve);
 });
 
-it("clears actions on authorization refusal and ignores a superseded read", async () => {
+it.each([
+  [401, "Reload this page to sign in again."],
+  [403, "Switch accounts or ask your workspace owner for approval access."],
+] as const)("shows recovery guidance for %s and ignores a superseded read", async (status, guidance) => {
   const old = Promise.withResolvers<ActionResult<ApprovalsListResponse>>();
-  mocks.list.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ok: false, status: 403, error: "Forbidden"});
+  mocks.list.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ok: false, status, error: "Approval access failed"});
   const view = render(<FleetApprovalSummary {...PROPS} />);
   view.rerender(<FleetApprovalSummary {...PROPS} revision={2} />);
-  expect(await screen.findByText("Request details unavailable.")).toBeTruthy();
+  fireEvent.click(await screen.findByText("Request details unavailable."));
   await act(async () => old.reject(new Error("late response")));
+  expect(screen.getByText(guidance)).toBeTruthy();
+  expect(screen.queryByRole("button", {name: "Try again"})).toBeNull();
   expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
   await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
 });
@@ -103,12 +108,30 @@ it("discovers the first gate even when the rendered pending count was zero", asy
 });
 
 it("keeps an unavailable inbox distinct from confirmed zero pending approvals", async () => {
-  mocks.list.mockResolvedValue({ok: false, status: 503, error: "Unavailable"});
+  const unavailable = {ok: false, status: 503, error: "Unavailable"} as const;
+  const retried = Promise.withResolvers<ActionResult<ApprovalsListResponse>>();
+  mocks.list.mockResolvedValueOnce(unavailable).mockReturnValueOnce(retried.promise).mockResolvedValueOnce(page([]));
   render(<FleetApprovalSummary {...PROPS} count={0} />);
-  expect(await screen.findByRole("region", {name: "Approvals"})).toBeTruthy();
-  fireEvent.click(screen.getByText("Request details unavailable."));
-  expect(screen.getByRole("button", {name: "Try again"})).toBeTruthy();
+  const approvals = await screen.findByRole("region", {name: "Approvals"});
+  fireEvent.click(within(approvals).getByRole("status"));
   expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
+  const retry = screen.getByRole("button", {name: "Try again"});
+  fireEvent.click(retry);
+  expect(screen.getByText("Checking approval status…")).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Checking…"})).toBe(retry);
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  expect(retry.closest("details")).toHaveProperty("open", true);
+  fireEvent.click(retry);
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+
+  await act(async () => retried.resolve(unavailable));
+  expect(screen.getByText("Couldn’t check approval status.")).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Try again"})).toBe(retry);
+  expect(retry.getAttribute("aria-disabled")).toBe("false");
+  expect(retry.closest("details")).toHaveProperty("open", true);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole("region", {name: "Approvals"})).toBeNull());
+  expect(mocks.list).toHaveBeenCalledTimes(3);
 });
 
 it("refreshes approval details when the pending count changes without a stream hint", async () => {

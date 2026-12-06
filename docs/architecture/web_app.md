@@ -114,6 +114,11 @@ When the fleet calls `request_access` and the request needs a person ([access](u
 The workspace's connection answers the rest at once, and the approvals history names it `Workspace connection (<name>)`.
 A 403 leaves the card open with its message.
 
+The chat reads the fleet's pending requests through the workspace approvals API. [Approval reader](../../ui/packages/app/components/domain/approvals/use-fleet-approval.ts)
+
+A failed lookup with no known pending requests shows **Couldn’t check approval status**.
+The dashboard keeps the disclosure open after **Try again** and clears the notice when the API confirms an empty list. [Approval summary](../../ui/packages/app/components/domain/approvals/FleetApprovalSummary.tsx)
+
 The header's model picker sends one `PATCH F` with `model_ref`; the **Allow all** and **Packages** switches each send one `PATCH F` and start off.
 
 ### The chat stream in the browser

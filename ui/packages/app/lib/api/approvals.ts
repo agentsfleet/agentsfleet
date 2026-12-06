@@ -87,6 +87,9 @@ export type ListApprovalsOpts = {
   limit?: number;
 };
 
+// The selected approval's status read and the inbox read share the status deadline.
+const APPROVAL_READ_TIMEOUT_MS = 10_000;
+
 export async function listApprovals(
   workspaceId: string,
   token: string,
@@ -102,12 +105,14 @@ export async function listApprovals(
   const path = qs
     ? `/v1/workspaces/${workspaceId}/approvals?${qs}`
     : `/v1/workspaces/${workspaceId}/approvals`;
-  return request<ApprovalsListResponse>(path, { method: "GET" }, token);
+  return request<ApprovalsListResponse>(path, {
+    method: "GET", cache: "no-store", signal: AbortSignal.timeout(APPROVAL_READ_TIMEOUT_MS),
+  }, token);
 }
 /** Fetch the selected gate. Return only its verified status and decision attribution. */
 export async function getApprovalStatus(identity: ApprovalIdentity, token: string): Promise<CheckedApproval> {
   const path = `/v1/workspaces/${encodeURIComponent(identity.workspace_id)}/approvals/${encodeURIComponent(identity.gate_id)}`;
-  const row = await request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(10_000)}, token);
+  const row = await request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(APPROVAL_READ_TIMEOUT_MS)}, token);
   const checked = checkedApproval(row, identity);
   if (!checked) throw new ApiError("The request status could not be confirmed.", 502, "UZ-UNKNOWN");
   return checked;
