@@ -110,6 +110,9 @@ pub struct Opened {
     pub inputs_waiting: bool,
     /// Whether the head turn belongs to a durable task.
     pub head: HeadKind,
+    /// Whether this turn may resolve a turn-level recovery checkpoint (either
+    /// it holds a head checkpoint or answers an asking turn that may hold one).
+    pub may_resume_checkpoint: bool,
     /// Whether the run can be judged: the host is task-capable and has a
     /// decision profile selected, so the run may start and join durable tasks.
     pub judged: bool,
@@ -133,6 +136,7 @@ impl Opened {
             memory: afd_api_wire::fleet::MemoryAccess::default(),
             inputs_waiting: true,
             head: HeadKind::DurableTask,
+            may_resume_checkpoint: false,
             judged: false,
             setup: FleetWithSession::active(workspace_id),
         }

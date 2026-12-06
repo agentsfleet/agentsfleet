@@ -95,6 +95,7 @@ struct Fake {
     rows: Option<Vec<FinishedTurn>>,
     calls: Vec<CallRow>,
     pages: AtomicUsize,
+    call_batches: AtomicUsize,
     asked: Mutex<Vec<Uuid7>>,
     page_turns: i64,
 }
@@ -105,6 +106,7 @@ impl Fake {
             rows,
             calls: Vec::new(),
             pages: AtomicUsize::new(0),
+            call_batches: AtomicUsize::new(0),
             asked: Mutex::new(Vec::new()),
             page_turns: HISTORY_PAGE_TURNS,
         }
@@ -158,6 +160,34 @@ impl Thread for Fake {
             .filter(|call| tool.is_none_or(|name| call.tool == name))
             .cloned()
             .collect())
+    }
+
+    async fn calls_of_turns(
+        &self,
+        _workspace: &Uuid7,
+        _fleet: &Uuid7,
+        turns: &[Uuid7],
+        max_bytes: usize,
+    ) -> crate::Result<Vec<CallRow>> {
+        if turns.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.call_batches.fetch_add(1, Ordering::SeqCst);
+        let mut prior_bytes = 0_usize;
+        let mut out = Vec::new();
+        for (idx, turn) in turns.iter().enumerate() {
+            if idx > 0 && prior_bytes >= max_bytes {
+                break;
+            }
+            self.asked.lock().unwrap().push(turn.clone());
+            let mut turn_bytes = 0_usize;
+            for call in self.calls.iter().filter(|call| call.turn_id == *turn) {
+                turn_bytes += call.stored_bytes();
+                out.push(call.clone());
+            }
+            prior_bytes += turn_bytes;
+        }
+        Ok(out)
     }
 
     fn page_turns(&self) -> i64 {
@@ -641,4 +671,31 @@ async fn a_task_turn_names_its_task_and_carries_no_call() {
     assert!(turns[1].calls.is_empty(), "{:?}", turns[1].calls);
     assert_eq!(turns[1].answer, "fixed 9 of 14");
     assert_eq!(*thread.asked.lock().unwrap(), [turn_id(1)]);
+}
+
+// Value: protects=history tool calls are read in one batched statement per page
+// rather than N separate per-turn queries; fails_when=read calls calls_of once
+// per turn again; why_new=T2 batches calls_of_turns per page; seam=turns_before.
+#[tokio::test]
+async fn test_history_batches_calls_per_page() {
+    let page = u64::try_from(HISTORY_PAGE_TURNS).unwrap();
+    let calls: Vec<CallRow> = (1..=page)
+        .map(|index| made(index, 1, 1, "shell", "ok"))
+        .collect();
+    let thread = Fake::new(Some(processed(page, "a"))).with_calls(calls);
+
+    let turns = turns_for(&thread, TurnKind::Chat).await;
+
+    assert_eq!(turns.len(), usize::try_from(page).unwrap());
+    assert_eq!(
+        thread.pages.load(Ordering::SeqCst),
+        2,
+        "one full page plus the empty stop page"
+    );
+    assert_eq!(
+        thread.call_batches.load(Ordering::SeqCst),
+        1,
+        "100 turns read tool calls in 1 batched query, not 100"
+    );
+    assert!(turns.iter().all(|turn| turn.calls.len() == 1));
 }

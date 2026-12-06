@@ -93,9 +93,9 @@ fn narrow_all<'a>(calls: &[RawToolCallRecord<'a>]) -> (BTreeMap<u64, Admissible<
 
 /// The candidates whose turn is one of `served`, and a skip for each that
 /// names another.
-fn serving<'a>(
+fn serving<'a, S: std::borrow::Borrow<str> + Ord>(
     candidates: BTreeMap<u64, Admissible<'a>>,
-    served: &BTreeSet<String>,
+    served: &BTreeSet<S>,
 ) -> (BTreeMap<u64, Admissible<'a>>, Vec<Skip>) {
     let mut kept = BTreeMap::new();
     let mut unserved = Vec::new();

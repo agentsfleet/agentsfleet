@@ -36,8 +36,8 @@ pub(super) const ASKED_LATER: Duration = Duration::from_secs(60);
 /// resolve against, held for the case's life.
 pub(super) struct Chat {
     pub(super) fixtures: Fixtures,
-    fleet: Uuid7,
-    workspace: Uuid7,
+    pub(super) fleet: Uuid7,
+    pub(super) workspace: Uuid7,
     pub(super) runner: Uuid7,
     pub(super) spare: Uuid7,
     _default: PlatformDefault,

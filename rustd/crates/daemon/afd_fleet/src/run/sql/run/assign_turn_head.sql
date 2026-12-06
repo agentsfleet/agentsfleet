@@ -89,6 +89,7 @@ WITH fleet AS MATERIALIZED (
             a.id, a.workspace_id, a.actor, a.kind AS event_type, a.request_json::text AS request_json,
             a.created_at, a.durable_task_id, a.durable_task_generation,
             a.sequence, a.reply_provider, a.reply_address, a.status,
+            a.head_checkpoint_id IS NOT NULL OR a.producer = $15 AS may_resume_checkpoint,
             prior.run_fence IS NOT NULL AS redelivered,
             prior.opened_at IS NULL AS inserted
 ), prior_run AS MATERIALIZED (
@@ -146,6 +147,9 @@ SELECT a.id AS turn_id, a.workspace_id, a.actor, a.event_type,
        -- Whether the head belongs to a durable task: only such an issue reads
        -- its task source (`task/sql/issue_source.sql`).
        (a.durable_task_id IS NOT NULL OR a.durable_task_generation IS NOT NULL) AS tasked,
+       -- Whether this turn carries a checkpoint head or answers an asking turn
+       -- that may carry one; fresh plain turns skip the 12-RT resume probe.
+       a.may_resume_checkpoint,
        -- Whether the host can judge a task: task-capable, with a decision profile selected.
        -- Only such a run is offered the task tools.
        (SELECT r.durable_tasks_enabled

@@ -82,6 +82,8 @@ struct OpenedRow {
 struct HeadRow {
     /// Whether the head turn belongs to a durable task.
     tasked: bool,
+    /// Whether the turn may resolve a turn checkpoint.
+    may_resume_checkpoint: bool,
     /// Whether the host may judge the run's tasks.
     judged: bool,
 }
@@ -173,6 +175,7 @@ impl Runs {
             .bind(af_core::turn::status::RECEIVED)
             .bind(self.checkpoint_resume_enabled())
             .bind(afd_credential::provider::PLATFORM_MODEL_REF)
+            .bind(afd_turns::Producer::QuestionAnswer.as_str())
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
@@ -239,7 +242,12 @@ impl HeadTurn {
             platform_secret_id,
             platform_secret_digest,
             inputs_waiting,
-            head: HeadRow { tasked, judged },
+            head:
+                HeadRow {
+                    tasked,
+                    may_resume_checkpoint,
+                    judged,
+                },
             ..
         } = self.opened;
         let platform_key = platform_secret_id
@@ -269,6 +277,7 @@ impl HeadTurn {
             } else {
                 HeadKind::Plain
             },
+            may_resume_checkpoint,
             judged,
             setup: self.setup,
         };

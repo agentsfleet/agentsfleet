@@ -1,5 +1,19 @@
 WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
+), host AS MATERIALIZED (
+  SELECT id, platform_owned, tenant_id,
+         (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable,
+         CASE WHEN jsonb_typeof(labels) = 'array'
+              THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[])
+              ELSE '{}'::text[] END AS tags
+  FROM runner.runners
+  WHERE id = $2 AND cordon_reason IS NULL
+), backlog AS MATERIALIZED (
+  -- Only fleets with unsettled admitted work enter the join, so candidate
+  -- discovery scales with the live backlog rather than every active fleet.
+  SELECT DISTINCT thread_id
+  FROM thread.turns
+  WHERE settled_at IS NULL AND producer IS NOT NULL
 ), eligible AS MATERIALIZED (
   -- A thread's last release, once an assignment has taken it; creation writes
   -- an expired deadline that releases nothing.
@@ -7,21 +21,15 @@ WITH instant AS MATERIALIZED (
          CASE WHEN s.fencing_token > 0 THEN s.run_expires_at END AS released_at,
          instant.read_at, z.model_ref,
          host.platform_owned AS host_platform,
-         (host.durable_tasks_enabled AND COALESCE(host.capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable
-  FROM fleet.fleets z
+         host.durable_task_capable
+  FROM backlog b
+  JOIN fleet.fleets z ON z.id = b.thread_id
   CROSS JOIN instant
-  JOIN runner.runners host ON host.id = $2
+  CROSS JOIN host
   LEFT JOIN thread.threads s ON s.fleet_id = z.id
-  WHERE z.status = $1 AND host.cordon_reason IS NULL
+  WHERE z.status = $1
     -- A tenant's runner takes only its tenant's work; the assignment enforces it.
     AND (host.platform_owned OR host.tenant_id = z.tenant_id)
-    -- Table-wide: an empty ledger answers before any fleet is read.
-    AND EXISTS (SELECT 1 FROM thread.turns WHERE settled_at IS NULL AND producer IS NOT NULL)
-    -- Per fleet: only fleets with unsettled work reach the joins below, so the
-    -- scan grows with the backlog rather than with the active fleets. A scalar
-    -- subquery, not EXISTS: the planner never flattens it into a semi-join, so
-    -- stale statistics cannot turn this probe into a walk of every unsettled turn.
-    AND (SELECT true FROM thread.turns u WHERE u.thread_id = z.id AND u.settled_at IS NULL LIMIT 1)
     AND (s.run_expires_at IS NULL OR s.run_expires_at < instant.read_at)
     AND (s.park_expires_at IS NULL
          OR s.park_expires_at <= instant.read_at
@@ -31,11 +39,7 @@ WITH instant AS MATERIALIZED (
            WHERE r.id = s.last_runner_id
              AND r.last_seen_at > instant.read_at - $4::interval
              AND r.status = $5 AND r.degraded_reason IS NULL))
-    AND z.required_tags <@ (
-      SELECT COALESCE(array_agg(e), '{}'::text[])
-      FROM jsonb_array_elements_text(
-        (SELECT CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END
-         FROM runner.runners WHERE id = $2)) AS e)
+    AND z.required_tags <@ host.tags
 )
 SELECT z.id AS fleet_id, head.id AS turn_id, head.created_at AS turn_created_at
 FROM eligible z

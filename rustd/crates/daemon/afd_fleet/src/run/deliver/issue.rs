@@ -9,7 +9,6 @@ use af_wire::{
     policy::ExecutionPolicy,
     run::{RunPayload, TaskSource},
 };
-use futures_util::future;
 use jiff::Timestamp;
 
 use crate::{
@@ -91,7 +90,10 @@ impl RunService {
     {
         withhold_task_tools(&mut policy.tools, issued.decision.is_some());
         let unfinished_tasks = self.unfinished_tasks(checked, &issued).await?;
-        let turn_resume = if issued.task.is_none() {
+        let turn_resume = if issued.task.is_none()
+            && self.runs.checkpoint_resume_enabled()
+            && checked.acquired.opened.may_resume_checkpoint
+        {
             let run = super::super::turn_checkpoint::TurnRun {
                 runner_id: runner,
                 run_id: &issued.run_id,
@@ -101,19 +103,21 @@ impl RunService {
         } else {
             None
         };
-        let finished_calls = self
-            .runs
-            .finished_calls(
-                &checked.acquired.fleet_id,
-                &checked.acquired.turn_id,
-                &issued.run_id,
-            )
-            .await?;
-        let (history, memory) = future::join(
-            self.assignment_history(checked, turn_resume.is_some()),
-            self.window_for(&checked.acquired),
-        )
-        .await;
+        let finished_calls = if checked.acquired.earlier_runs > 0 {
+            self.runs
+                .finished_calls(
+                    &checked.acquired.fleet_id,
+                    &checked.acquired.turn_id,
+                    &issued.run_id,
+                )
+                .await?
+        } else {
+            Vec::new()
+        };
+        let history = self
+            .assignment_history(checked, turn_resume.is_some())
+            .await;
+        let memory = self.window_for(&checked.acquired).await;
         let task_source = self.task_source(checked, &issued).await;
         let metadata = metadata(&issued, checked);
         let body = history::fit_frame(payload(

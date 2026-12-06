@@ -189,6 +189,12 @@ impl PartialEq<str> for Uuid7 {
     }
 }
 
+impl std::borrow::Borrow<str> for Uuid7 {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
 impl PartialEq<&str> for Uuid7 {
     fn eq(&self, other: &&str) -> bool {
         self.as_str() == *other

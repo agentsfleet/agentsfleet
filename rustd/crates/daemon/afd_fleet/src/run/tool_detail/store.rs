@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use af_core::id::Uuid7;
 use af_wire::tool_trace::FileChange;
 use jiff::Timestamp;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sqlx::{Acquire as _, PgConnection};
 
 use super::{Admissible, Kept, named_turns, serving};
@@ -88,7 +88,9 @@ impl Runs {
             columns.tools.push(record.tool.into_owned());
             columns.statuses.push(record.status.as_str());
             columns.sources.push(
-                (!record.sources.is_empty()).then(|| serde_json::json!(record.sources).to_string()),
+                (!record.sources.is_empty())
+                    .then(|| serde_json::to_string(&record.sources).ok())
+                    .flatten(),
             );
             columns.changes.push(changes_text(&record.changes));
         }
@@ -133,14 +135,13 @@ async fn locked_target(
         .map_err(query(CONTEXT_KEEP))
 }
 
-/// Which of `named` the run `run_id`, holding `target`, serves, as their
-/// canonical text.
+/// Which of `named` the run `run_id`, holding `target`, serves.
 async fn served_turns(
     connection: &mut PgConnection,
     target: &LiveRun,
     run_id: &Uuid7,
     named: &[Uuid7],
-) -> Result<BTreeSet<String>> {
+) -> Result<BTreeSet<Uuid7>> {
     let served: Vec<Uuid7> = sqlx::query_scalar(statement::SELECT_SERVED_TURNS)
         .bind(&target.fleet_id)
         .bind(run_id)
@@ -150,23 +151,15 @@ async fn served_turns(
         .fetch_all(&mut *connection)
         .await
         .map_err(query(CONTEXT_KEEP))?;
-    Ok(served.iter().map(|turn| turn.as_str().to_owned()).collect())
+    Ok(served.into_iter().collect())
 }
 
 /// An edit's changes as the `changes` column holds them, the wire's own
 /// spelling; none for a record that changed nothing.
 fn changes_text(changes: &[FileChange<'_>]) -> Option<String> {
-    if changes.is_empty() {
-        return None;
-    }
-    let rows = changes.iter().map(|change| {
-        let mut row = Map::new();
-        row.insert("path".to_owned(), Value::from(change.path.as_ref()));
-        row.insert("added".to_owned(), Value::from(change.added));
-        row.insert("removed".to_owned(), Value::from(change.removed));
-        Value::Object(row)
-    });
-    Some(Value::Array(rows.collect()).to_string())
+    (!changes.is_empty())
+        .then(|| serde_json::to_string(changes).ok())
+        .flatten()
 }
 
 /// The upsert's arrays, one per column, filled in step.
