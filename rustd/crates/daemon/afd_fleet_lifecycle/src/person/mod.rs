@@ -31,7 +31,6 @@ pub(crate) struct Person {
 struct PersonRow {
     user_id: Uuid7,
     owner_id: Uuid7,
-    personal_owner: bool,
 }
 
 /// The authenticated person, still a member, with their row key-shared until
@@ -58,19 +57,8 @@ async fn person(
         .await
         .map_err(query(CONTEXT))?
         .ok_or(ErrorKind::Hidden)?;
-    if !row.personal_owner {
-        let membership: Option<Uuid7> = sqlx::query_scalar(sql::MEMBER)
-            .bind(&row.owner_id)
-            .bind(&row.user_id)
-            .fetch_optional(connection)
-            .await
-            .map_err(query(CONTEXT))?;
-        if membership.is_none() {
-            return Err(ErrorKind::Hidden.into());
-        }
-    }
     Ok(Person {
-        id: row.user_id.clone(),
-        owner: row.owner_id.clone(),
+        id: row.user_id,
+        owner: row.owner_id,
     })
 }

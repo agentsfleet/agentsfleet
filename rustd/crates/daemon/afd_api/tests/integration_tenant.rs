@@ -13,7 +13,7 @@ use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, mint_id};
+use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, UserSeed, mint_id};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -266,6 +266,15 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the tenant seeds");
+        UserSeed::new(
+            &mint_id(),
+            &self.tenant,
+            SUBJECT,
+            "tenant-lifecycle@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("the tenant user seeds");
         ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
             .insert(&mut *connection)
             .await

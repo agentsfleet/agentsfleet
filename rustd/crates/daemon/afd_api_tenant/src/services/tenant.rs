@@ -33,7 +33,7 @@ pub trait TenantWorkspaces: Send + Sync + std::fmt::Debug + 'static {
     fn accounts_of(
         &self,
         person: &Person,
-    ) -> impl Future<Output = afd_tenant::Result<Accounts>> + Send;
+    ) -> impl Future<Output = afd_tenant::Result<Option<Accounts>>> + Send;
 
     /// One page of the workspaces across `tenants`, oldest first.
     ///
@@ -67,7 +67,7 @@ impl TenantWorkspaces for afd_tenant::workspace::Workspaces {
     fn accounts_of(
         &self,
         person: &Person,
-    ) -> impl Future<Output = afd_tenant::Result<Accounts>> + Send {
+    ) -> impl Future<Output = afd_tenant::Result<Option<Accounts>>> + Send {
         Self::accounts_of(self, person)
     }
 

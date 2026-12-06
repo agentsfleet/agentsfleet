@@ -9,13 +9,11 @@
 //! what makes it affordable as a shared layer rather than as something each
 //! handler decides whether to pay for.
 //!
-//! # The authority order lives in the `COALESCE`
+//! # Every credential requires a person row
 //!
-//! The `identity.users` row named by the identity provider's subject OUTRANKS the
-//! token's tenant claim. Every person credential binds its subject — a session
-//! its token's `sub`, an `afc_` its user row's, an `agt_t` its creator's — so
-//! the claim decides only when no user row exists, which is an API key whose
-//! creator is gone.
+//! Access requires a local `identity.users` row matching the credential's
+//! subject: either a membership row in the workspace's tenant, or the user's
+//! own tenant. A token claim with no user row behind it is refused.
 //!
 //! # What is deliberately not here
 //!
@@ -29,18 +27,15 @@
 
 /// May this principal open this workspace, and with which role?
 ///
-/// `$1` workspace id · `$2` the identity provider's subject · `$3` the tenant
-/// claim. Answers the owning tenant and the caller's stored
-/// role when allowed, and NO ROW otherwise — which is what keeps "denied"
-/// distinguishable from "the datastore would not answer" all the way up
-/// (RULE ECL).
+/// `$1` workspace id · `$2` the identity provider's subject. Answers the
+/// owning tenant and the caller's stored role when allowed, and NO ROW
+/// otherwise — which is what keeps "denied" distinguishable from "the
+/// datastore would not answer" all the way up (RULE ECL).
 ///
-/// Two arms admit. A membership row for the subject's user in the owning
-/// tenant admits with that row's role. The caller's own account — the user
-/// row's tenant, or the claim when no user row exists — admits whether or not
-/// a membership row backs it, and a subject with no user row reaches nothing
-/// else. The role column is
-/// NULL on that second arm when no membership row backs it.
+/// Two arms admit a person who has a local `identity.users` row: a membership
+/// row in the owning tenant, or the user's own tenant (`w.tenant_id =
+/// u.tenant_id`). The role column is NULL on that second arm when no
+/// membership row backs it.
 ///
 /// One statement and no subquery: the workspace by primary key, the user by
 /// `uq_users_oidc_subject`, the membership by `uq_memberships_tenant_id_user_id`.
@@ -61,13 +56,6 @@ pub const SELECT_WORKSPACE_TENANT: &str = include_str!("workspace/select_workspa
 /// no workspace identifier at all. `resolvePrincipalTenant`'s statement.
 pub const SELECT_USER_TENANT_BY_SUBJECT: &str =
     include_str!("workspace/select_user_tenant_by_subject.sql");
-
-/// Does the tenant a session claims actually exist?
-///
-/// Asked because a stale session can name a deleted tenant, and refusing it
-/// here with the session sentence beats letting the insert's foreign key
-/// answer as a 500.
-pub const SELECT_TENANT_EXISTS: &str = include_str!("workspace/select_tenant_exists.sql");
 
 /// One workspace row.
 ///
@@ -90,14 +78,8 @@ pub const INSERT_WORKSPACE: &str = include_str!("workspace/insert_workspace.sql"
 /// Every membership row, plus the person's own account whether or not a
 /// membership row backs it: the same two arms [`AUTHORIZE_WORKSPACE`] admits
 /// by. The last column is the person's own account, repeated on every row.
-/// No row at all means no user row, and the caller falls back to the claim.
+/// No row at all means no user row.
 pub const SELECT_SUBJECT_ACCOUNTS: &str = include_str!("workspace/select_subject_accounts.sql");
-
-/// The one account a subject with no user row holds: the claim's own.
-///
-/// `$1` the tenant claim · `$2` the owner role's spelling. No row when the
-/// claim names no tenant, and the list is then empty rather than refused.
-pub const SELECT_TENANT_ACCOUNT: &str = include_str!("workspace/select_tenant_account.sql");
 
 /// The first page of the workspaces across a person's accounts.
 pub const SELECT_TENANT_WORKSPACES_PAGE_FIRST: &str =

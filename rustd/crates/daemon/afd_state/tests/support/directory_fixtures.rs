@@ -217,7 +217,7 @@ impl Fixtures {
     pub(crate) async fn cli_credential(
         &self,
         user: &Uuid7,
-        tenant: &Uuid7,
+        _tenant: &Uuid7,
         digest: &Digest,
         revoked: bool,
     ) {
@@ -225,12 +225,11 @@ impl Fixtures {
         let mut connection = self.connection().await;
         sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO identity.cli_credentials \
-                 (id, user_id, tenant_id, machine_name, credential_hash, \
+                 (id, user_id, machine_name, credential_hash, \
                   revoked_at, created_at, updated_at) \
-                 VALUES ($4, $1, $2, 'fixture', $3, {revoked_at}, now(), now())"
+                 VALUES ($3, $1, 'fixture', $2, {revoked_at}, now(), now())"
         )))
         .bind(user)
-        .bind(tenant)
         .bind(digest.as_str())
         .bind(identifier(minted_seed()))
         .execute(&mut *connection)

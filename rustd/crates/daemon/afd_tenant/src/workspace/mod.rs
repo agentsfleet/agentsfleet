@@ -100,14 +100,12 @@ impl Workspaces {
     /// tenant match, and is held as owner.
     async fn membership(&self, person: &Person, workspace: &Uuid7) -> Result<Option<Access>> {
         let mut connection = self.database.acquire().await?;
-        // `$2` the subject, which outranks `$3` the claim: every credential
-        // binds its person's subject, so how they signed in never decides
-        // which accounts they reach. A runner never gets here; it is not a
-        // `Person`.
+        // Every person credential requires a local `identity.users` row bound
+        // by subject; a claim with no user row behind it is refused. A runner
+        // never gets here because it is not a `Person`.
         let row: Option<HeldRow> = sqlx::query_as(sql::AUTHORIZE_WORKSPACE)
             .bind(workspace)
             .bind(person.subject().as_str())
-            .bind(person.tenant())
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_AUTHORIZE))?;
@@ -172,9 +170,7 @@ impl Workspaces {
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query("resolve subject tenant"))?;
-        // The claim stands when no user row exists — an API key whose creator
-        // is gone — which is the same fallback the `COALESCE` encodes.
-        Ok(Some(tenant.unwrap_or_else(|| person.tenant().clone())))
+        Ok(tenant)
     }
 }
 
@@ -191,6 +187,7 @@ impl HeldRow {
     /// A row with no stored role is the caller's own account admitted without
     /// a membership row, and it is held as its owner.
     fn parse(self) -> Result<(Uuid7, Role)> {
-        Ok((self.tenant_id.clone(), Role::held(self.role.as_deref())?))
+        let role = Role::held(self.role.as_deref())?;
+        Ok((self.tenant_id, role))
     }
 }

@@ -15,10 +15,3 @@ pub(crate) const PERSON: &str = include_str!("person.sql");
 ///
 /// `$1` workspace, `$2` authenticated identity-provider subject.
 pub(crate) const PERSON_READ: &str = include_str!("person_read.sql");
-
-/// Read before touching private state, so a committed revocation wins before
-/// replay. Not locked, for the reason [`PERSON`] gives: a revocation that
-/// commits while this request runs does not wait for it.
-///
-/// `$1` owner tenant, `$2` person.
-pub(crate) const MEMBER: &str = include_str!("member.sql");

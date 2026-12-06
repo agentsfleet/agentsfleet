@@ -120,7 +120,7 @@ async fn verify_session_authority(workspaces: &Workspaces, fixture: &Fixture) {
         Some(fixture.own_tenant.clone())
     );
 
-    let claim_fallback = person(
+    let claim_only = person(
         PersonCredential::SessionToken {
             workspace_scope: None,
         },
@@ -130,10 +130,19 @@ async fn verify_session_authority(workspaces: &Workspaces, fixture: &Fixture) {
     );
     assert_eq!(
         workspaces
-            .tenant_of(&claim_fallback)
+            .authorize(&claim_only, &fixture.own_workspace)
             .await
-            .expect("an absent user falls back to the claim"),
-        Some(fixture.own_tenant.clone())
+            .expect("an absent user check resolves"),
+        None,
+        "a claim with no user row is refused"
+    );
+    assert_eq!(
+        workspaces
+            .tenant_of(&claim_only)
+            .await
+            .expect("an absent user tenant lookup resolves"),
+        None,
+        "a claim with no user row resolves to no tenant"
     );
 }
 

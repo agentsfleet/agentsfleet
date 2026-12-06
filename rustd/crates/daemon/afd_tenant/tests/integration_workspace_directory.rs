@@ -47,7 +47,8 @@ async fn should_walk_keyset_across_held_accounts() {
     let accounts = workspaces
         .accounts_of(bob.person().expect("a session is a person"))
         .await
-        .expect("the account read answers");
+        .expect("the account read answers")
+        .expect("Bob has a local user row");
     let tenants = accounts.tenants();
     let whole = workspaces
         .page(&tenants, None, None, 50)

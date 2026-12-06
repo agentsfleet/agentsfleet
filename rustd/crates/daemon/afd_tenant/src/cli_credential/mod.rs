@@ -161,7 +161,6 @@ impl CliCredentials {
         sqlx::query(sql::INSERT_CLI_CREDENTIAL)
             .bind(&id)
             .bind(request.user)
-            .bind(request.tenant)
             .bind(request.machine.as_str())
             .bind(credential.digest().as_str())
             .execute(&mut *transaction)
@@ -236,8 +235,8 @@ impl UserRow {
     /// The identity this row stores.
     fn parse(self) -> UserIdentity {
         UserIdentity {
-            id: self.id.clone(),
-            tenant: self.tenant_id.clone(),
+            id: self.id,
+            tenant: self.tenant_id,
             email: self.email,
             display_name: self.display_name,
             tenant_name: self.tenant_name,

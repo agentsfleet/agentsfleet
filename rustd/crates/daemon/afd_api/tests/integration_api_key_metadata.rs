@@ -13,7 +13,7 @@ use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, mint_id};
+use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, UserSeed, mint_id};
 use axum::Router;
 use http::{Method, StatusCode};
 use serde_json::Value;
@@ -464,6 +464,15 @@ impl Account {
             .insert(&mut *connection)
             .await
             .expect("the tenant seeds");
+        UserSeed::new(
+            &mint_id(),
+            &account.tenant,
+            subject,
+            &format!("{subject}@example.test"),
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its owner user seeds");
         ApiKeySeed::new(&account.key, &account.tenant, digest.as_str(), subject)
             .insert(&mut *connection)
             .await

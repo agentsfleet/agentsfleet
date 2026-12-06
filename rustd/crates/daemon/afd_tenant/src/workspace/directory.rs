@@ -11,7 +11,7 @@
 //! to drift apart, and the wire answer is byte-identical either way.
 
 use af_core::id::Uuid7;
-use afd_db::constraint::violates_unique;
+use afd_db::constraint::{violates_foreign_key, violates_unique};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
@@ -27,8 +27,10 @@ const CONTEXT_PAGE: &str = "list tenant workspaces";
 /// The context the create's insert reports under.
 const CONTEXT_CREATE: &str = "create workspace";
 
-/// The context the tenant-existence read reports under.
-const CONTEXT_TENANT: &str = "check tenant exists";
+/// The foreign key that refuses an insert naming a vanished tenant.
+///
+/// Must equal the name in `afd_db/schema/20261108120300_identity_workspaces.sql`.
+const TENANT_CONSTRAINT: &str = "fk_workspaces_tenant_id";
 
 /// The index that arbitrates a per-tenant name.
 ///
@@ -171,17 +173,6 @@ impl Workspaces {
         now: Timestamp,
     ) -> Result<Created> {
         let mut connection = self.database.acquire().await?;
-        // Asked before the insert because a stale session can name a deleted
-        // tenant, and this sentence beats the foreign key's 500. The race
-        // between check and insert stays, and loses only a clearer refusal.
-        let exists: Option<i32> = sqlx::query_scalar(sql::SELECT_TENANT_EXISTS)
-            .bind(tenant)
-            .fetch_optional(connection.as_mut())
-            .await
-            .map_err(error::query(CONTEXT_TENANT))?;
-        if exists.is_none() {
-            return Err(error::workspace_tenant_vanished());
-        }
 
         if let Some(name) = chosen {
             let id = self.entropy.uuid7(now)?;
@@ -195,6 +186,9 @@ impl Workspaces {
                 }),
                 Err(source) if violates_unique(&source, NAME_CONSTRAINT) => {
                     Err(error::workspace_name_exists())
+                }
+                Err(source) if violates_foreign_key(&source, TENANT_CONSTRAINT) => {
+                    Err(error::workspace_tenant_vanished())
                 }
                 Err(source) => Err(error::query(CONTEXT_CREATE)(source)),
             };
@@ -211,6 +205,9 @@ impl Workspaces {
                         && attempt + 1 < GENERATED_ATTEMPTS =>
                 {
                     attempt += 1;
+                }
+                Err(source) if violates_foreign_key(&source, TENANT_CONSTRAINT) => {
+                    return Err(error::workspace_tenant_vanished());
                 }
                 // Exhausted, or broken some other way. Either way the chain
                 // is the log's; the caller hears the datastore refused.

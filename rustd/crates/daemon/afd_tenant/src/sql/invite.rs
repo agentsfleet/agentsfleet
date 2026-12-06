@@ -23,7 +23,7 @@ pub const SELECT_MEMBER_BY_EMAIL: &str = include_str!("invite/select_member_by_e
 /// Locks the address's pending invites until the issuing transaction commits.
 ///
 /// `$1` tenant · `$2` address. Taken before [`SELECT_MEMBER_BY_EMAIL`], on the
-/// same rows [`LOCK_INVITE`] holds while an accept runs: an accept in flight
+/// same rows [`ACCEPT_INVITE`] holds while an accept runs: an accept in flight
 /// makes the issue wait, its accepted row then drops out of this predicate,
 /// and the member check that follows reads the membership it wrote. Without
 /// it the check could miss that join and the accept would clear the
@@ -77,37 +77,21 @@ pub const SELECT_JOINED_THROUGH_INVITE: &str =
 /// so compared against `statement_timestamp()`.
 pub const SELECT_PENDING_FOR_EMAIL: &str = include_str!("invite/select_pending_for_email.sql");
 
-/// The invite an accept acts on, locked until the accept commits, and the
-/// clock read after the lock.
+/// Locks an invite and accepts it atomically when open for this address,
+/// reading the database clock after the lock and returning the account's
+/// workspaces on a fresh join.
 ///
-/// `$1` invite. The lock is what makes two tabs accepting at once one accept:
-/// the second waits, then reads the first one's stamp. `locked_at` is
-/// `clock_timestamp()` read in a step that depends on the locked row, so an
-/// invite that expired while this waited for it is judged expired.
-pub const LOCK_INVITE: &str = include_str!("invite/lock_invite.sql");
+/// `$1` invite · `$2` membership id · `$3` user · `$4` folded address · `$5`
+/// owner role · `$6` member role. Two tabs accepting at once serialise on
+/// `FOR UPDATE`: the second waits, then reads the first one's stamp and falls
+/// through to [`REPLAY_ACCEPT`] in a fresh snapshot.
+pub const ACCEPT_INVITE: &str = include_str!("invite/accept_invite.sql");
 
-/// The membership an accept writes. A second accept writes nothing.
+/// Verifies a replay caller still holds membership and reads the account's
+/// workspaces, oldest first, in a fresh snapshot after [`ACCEPT_INVITE`].
 ///
-/// `$1` id · `$2` tenant · `$3` user · `$4` role.
-pub const INSERT_MEMBERSHIP: &str = include_str!("invite/insert_membership.sql");
-
-/// Whether a person still holds a membership in the account.
-///
-/// `$1` tenant · `$2` user. Asked when an invite the caller already accepted is
-/// accepted again: a replay answers as the first accept did, but only while
-/// the membership stands, so a removed member cannot rejoin through an old link.
-pub const SELECT_MEMBERSHIP_EXISTS: &str = include_str!("invite/select_membership_exists.sql");
-
-/// Stamps an invite accepted, once.
-///
-/// `$1` invite · `$2` user.
-pub const MARK_ACCEPTED: &str = include_str!("invite/mark_accepted.sql");
-
-/// The workspaces an account holds, oldest first: what an accept opened.
-///
-/// `$1` tenant.
-pub const SELECT_TENANT_WORKSPACE_IDS: &str =
-    include_str!("invite/select_tenant_workspace_ids.sql");
+/// `$1` tenant · `$2` user.
+pub const REPLAY_ACCEPT: &str = include_str!("invite/replay_accept.sql");
 
 /// Counts one more send of a pending invite, and reads what its email says.
 ///

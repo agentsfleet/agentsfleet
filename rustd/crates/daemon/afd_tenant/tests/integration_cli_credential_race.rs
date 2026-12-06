@@ -40,7 +40,6 @@ async fn two_logins_from_one_machine_at_once_leave_one_live_credential() {
     let credentials = CliCredentials::new(fixture.database.clone(), Entropy::new());
     let request = MintRequest {
         user: &fixture.user,
-        tenant: &fixture.tenant,
         machine: MachineName::parse(MACHINE).expect("a well-formed machine name"),
         deployment: DEPLOYMENT,
     };

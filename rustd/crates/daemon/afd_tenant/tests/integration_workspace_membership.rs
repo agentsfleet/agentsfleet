@@ -99,7 +99,8 @@ async fn the_accounts_a_person_holds_are_their_own_and_every_membership() {
     let accounts = workspaces
         .accounts_of(bob_session.person().expect("a session is a person"))
         .await
-        .expect("the account read answers");
+        .expect("the account read answers")
+        .expect("Bob has a local user row");
     assert_eq!(accounts.home, bob.tenant.clone());
     assert_eq!(accounts.held.len(), 2, "{accounts:?}");
     let johns = accounts.get(&john.tenant).expect("John's account is held");
@@ -138,7 +139,8 @@ async fn an_api_key_holds_the_persons_accounts(
     let by_key = workspaces
         .accounts_of(key.person().expect("a tenant api-key acts for a person"))
         .await
-        .expect("the account read answers");
+        .expect("the account read answers")
+        .expect("Bob has a local user row");
     assert_eq!(by_key.held.len(), 2, "{by_key:?}");
     let johns = by_key.get(&john.tenant).expect("John's account is held");
     assert_eq!(johns.role, Role::Member);
@@ -150,12 +152,9 @@ async fn an_api_key_holds_the_persons_accounts(
     );
 }
 
-/// A session whose subject has no user row falls back to the account its
-/// claim names, held as owner; a claim naming no account holds nothing.
+/// A session whose subject has no user row holds no accounts and is refused.
 #[tokio::test]
-async fn should_fall_back_to_claim_when_session_subject_has_no_user_row() {
-    // The account's own name does not match its owner's, so the name read back
-    // can only be the owner's if the owner join found them.
+async fn should_return_none_when_session_subject_has_no_user_row() {
     let fixture =
         Fixture::with_john(Account::minted("John").with_account_name(RENAMED_ACCOUNT)).await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
@@ -166,16 +165,7 @@ async fn should_fall_back_to_claim_when_session_subject_has_no_user_row() {
         .accounts_of(claim.person().expect("a session is a person"))
         .await
         .expect("the account read answers");
-    assert_eq!(claimed.home, fixture.john.tenant.clone());
-    assert_eq!(claimed.held.len(), 1, "{claimed:?}");
-    let johns = claimed
-        .get(&fixture.john.tenant)
-        .expect("the claimed account is held");
-    assert_eq!(
-        (johns.role, johns.owner_name.as_str()),
-        (Role::Owner, fixture.john.name),
-        "the claimed account is named after its owner, not its own stored name"
-    );
+    assert_eq!(claimed, None, "no user row means no held accounts");
 
     let nowhere = mint_id();
     let nowhere_claim = session(&nowhere, &unknown);
@@ -183,8 +173,7 @@ async fn should_fall_back_to_claim_when_session_subject_has_no_user_row() {
         .accounts_of(nowhere_claim.person().expect("a session is a person"))
         .await
         .expect("the account read answers");
-    assert_eq!(empty.home, nowhere.clone());
-    assert!(empty.held.is_empty(), "{empty:?}");
+    assert_eq!(empty, None, "no user row means no held accounts");
     fixture.cleanup().await;
 }
 

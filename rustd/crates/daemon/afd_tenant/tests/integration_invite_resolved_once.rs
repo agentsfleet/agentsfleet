@@ -15,9 +15,11 @@ use af_core::error_code;
 use af_core::id::Uuid7;
 use afd_db::test_util::mint_id;
 use afd_tenant::error::InviteConflict;
-use afd_tenant::sql::invite::{INSERT_INVITE, MARK_ACCEPTED, REVOKE_INVITE};
+use afd_tenant::sql::invite::{ACCEPT_INVITE, INSERT_INVITE, REVOKE_INVITE};
 use afd_tenant::team::Email;
+use afd_tenant::workspace::access::{ROLE_MEMBER, ROLE_OWNER};
 use jiff::Timestamp;
+use sqlx::Row as _;
 
 use crate::access_lane::Fixture;
 
@@ -87,17 +89,18 @@ async fn test_resolution_happens_once_for_an_accepted_invite() {
     assert_eq!(again.code(), error_code::INVITE_NOT_FOUND);
 
     let mut connection = fixture.database.acquire().await.expect("a connection");
-    let accepted = sqlx::query(MARK_ACCEPTED)
+    let row = sqlx::query(ACCEPT_INVITE)
         .bind(&invite)
+        .bind(mint_id())
         .bind(&fixture.bob.user)
-        .execute(&mut *connection)
+        .bind(fixture.bob.email.to_lowercase())
+        .bind(ROLE_OWNER)
+        .bind(ROLE_MEMBER)
+        .fetch_one(&mut *connection)
         .await
         .expect("the guarded accept runs");
-    assert_eq!(
-        accepted.rows_affected(),
-        0,
-        "the accept is guarded on resolved_at"
-    );
+    let joined_now: bool = row.try_get("joined_now").expect("joined_now is bool");
+    assert!(!joined_now, "the accept is guarded on resolved_at");
     let revoked = sqlx::query(REVOKE_INVITE)
         .bind(&fixture.john.tenant)
         .bind(&invite)

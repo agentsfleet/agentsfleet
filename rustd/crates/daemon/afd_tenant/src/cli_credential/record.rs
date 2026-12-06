@@ -36,8 +36,6 @@ pub struct UserIdentity {
 pub struct MintRequest<'a> {
     /// Whose credential it is, as `identity.users.id`.
     pub user: &'a Uuid7,
-    /// The tenant that user belongs to.
-    pub tenant: &'a Uuid7,
     /// The terminal's label, already parsed.
     pub machine: MachineName<'a>,
     /// The deployment answering this request.
