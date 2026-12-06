@@ -120,6 +120,7 @@ async fn a_checkpoint_free_credential_decision_keeps_the_persons_request() {
             images: Vec::new(),
             calls: Vec::new(),
             answer: waiting.into(),
+            task: None,
         });
         let script = Script::new([vec![say("acknowledged")]]);
         let (_output, _frames) =

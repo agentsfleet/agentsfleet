@@ -30,6 +30,7 @@ pub(super) fn assignment() -> Result<DecisionAssignment, Failed> {
 pub(super) fn task(config: &Config) -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: TASK.into(),
+        title: "lint-fixer".into(),
         originating_item_id: TASK.into(),
         target: config.target(),
         generation: 1,

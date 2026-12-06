@@ -1,4 +1,5 @@
-//! A run offered the task tools is told the fleet's unfinished tasks.
+//! A run offered the task tools is told the fleet's unfinished tasks, and a
+//! task's run is told the task it is.
 
 use af_wire::durable_task::{DurableTaskInputCandidate, DurableTaskState};
 use af_wire::run::RunPayload;
@@ -59,4 +60,47 @@ fn a_run_without_a_decision_profile_is_told_nothing_about_tasks() {
 
     assert!(prompt.task_context.is_none());
     assert!(!prompt.instructions.contains("## Durable tasks"));
+}
+
+/// What a task's run is told first, its title filled in.
+const LINT_FIXER: &str = "You are the task «lint-fixer» of this fleet; your work is this task's \
+                          objective, and the fleet's chat is not yours to answer.\n";
+
+/// A task's run opens as the task it is, and is told nothing of the fleet's
+/// tasks; a chat run, offered the task tools, is never told it is a task.
+#[test]
+fn a_task_run_opens_as_the_task() {
+    let mut task = crate::engine::recovery_tests::task();
+    task.title = "lint-fixer".into();
+    let mut task_run = payload(&[], unbounded());
+    task_run.decision = Some(Box::new(decision_assignment()));
+    task_run.durable_task = Some(task);
+
+    let task_prompt = prompt(&task_run);
+    let chat_prompt = prompt(&tasking(true));
+
+    assert!(
+        task_prompt.instructions.starts_with(LINT_FIXER),
+        "{}",
+        task_prompt.instructions
+    );
+    assert!(
+        task_prompt.fixed.starts_with(LINT_FIXER),
+        "{}",
+        task_prompt.fixed
+    );
+    assert!(task_prompt.task_context.is_none());
+    assert!(
+        !task_prompt
+            .instructions
+            .contains("The fleet has no unfinished task."),
+        "{}",
+        task_prompt.instructions
+    );
+    assert!(
+        !chat_prompt.instructions.contains("You are the task"),
+        "{}",
+        chat_prompt.instructions
+    );
+    assert!(chat_prompt.task_context.is_some());
 }

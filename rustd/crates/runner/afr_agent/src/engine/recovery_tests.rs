@@ -10,6 +10,7 @@ use guffbolt::{Call, Message, Replay};
 pub(crate) fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: "019f0000-0000-7000-8000-000000000001".into(),
+        title: "lint-fixer".into(),
         originating_item_id: "019f0000-0000-7000-8000-000000000002".into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 1,

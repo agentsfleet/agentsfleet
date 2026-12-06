@@ -74,10 +74,10 @@ impl DurableTaskRow {
                 .dependency
                 .as_deref()
                 .map(|value| af_core::etag::sha256_hex(value.as_bytes())),
-            title: self.title,
             resource_version: counter(self.resource_version, "resource_version")?,
             context: DurableTaskContext {
                 durable_task_id: Cow::Owned(self.id.into()),
+                title: Cow::Owned(self.title),
                 originating_item_id: Cow::Owned(self.originating_item_id.into()),
                 target: target(&self.target)?,
                 generation: counter(self.generation, "generation")?,

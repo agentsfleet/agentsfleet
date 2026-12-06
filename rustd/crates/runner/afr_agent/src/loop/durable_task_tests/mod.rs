@@ -83,6 +83,7 @@ fn inputs() -> DurableTaskInputsResponse<'static> {
 fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: SOURCE.into(),
+        title: "lint-fixer".into(),
         originating_item_id: ITEM.into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 1,

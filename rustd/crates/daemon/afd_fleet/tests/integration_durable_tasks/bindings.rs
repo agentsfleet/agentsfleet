@@ -112,7 +112,7 @@ async fn accepted_goals(case: &Case, bindings: &DurableTaskBindings) {
         );
         assert_eq!(
             (
-                snapshot.title.as_str(),
+                current.title.as_ref(),
                 current.objective.as_ref(),
                 current.durable_task_id.as_ref()
             ),

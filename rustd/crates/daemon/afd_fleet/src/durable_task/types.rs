@@ -121,10 +121,8 @@ pub struct DurableTaskSnapshot {
     /// Latest native publication attempt, including an unconfirmed outcome.
     pub publication: Option<af_wire::durable_task::DurableTaskEffect>,
     pub(super) publication_digest: Option<String>,
-    /// Native state and cumulative usage.
+    /// Native state and cumulative usage, and the task's title.
     pub context: DurableTaskContext<'static>,
-    /// User-facing compact name.
-    pub title: String,
     /// Version of the entire native resource, including accounted progress.
     pub resource_version: u64,
 }

@@ -22880,6 +22880,7 @@
         "description": "Context for a task-bound run; ordinary runs omit this owner.",
         "required": [
           "durable_task_id",
+          "title",
           "originating_item_id",
           "target",
           "generation",
@@ -22988,6 +22989,10 @@
           "target": {
             "$ref": "#/components/schemas/DurableTaskTarget",
             "description": "Exact target selected by the native turn, never changed by recovered notes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name the fleet gave the task, which its run's instructions open with."
           },
           "usage": {
             "$ref": "#/components/schemas/DurableTaskUsage",
@@ -28731,6 +28736,24 @@
         },
         "additionalProperties": false
       },
+      "TaskLabel": {
+        "type": "object",
+        "description": "The task a turn of the fleet's thread was run for, so the chat reads that\nturn's answer as the task's and not its own.",
+        "required": [
+          "durable_task_id",
+          "title"
+        ],
+        "properties": {
+          "durable_task_id": {
+            "type": "string",
+            "description": "The task's id."
+          },
+          "title": {
+            "type": "string",
+            "description": "The task's title."
+          }
+        }
+      },
       "TaskSource": {
         "type": "object",
         "description": "The latest human message and its original byte length, retained for task tools on restore.",
@@ -29409,7 +29432,7 @@
             "items": {
               "$ref": "#/components/schemas/EarlierCall"
             },
-            "description": "Every tool call the turn's run made, in the order it made them, as\n`thread.items` keeps them; empty for a turn that called none."
+            "description": "Every tool call the turn's run made, in the order it made them, as\n`thread.items` keeps them; empty for a turn that called none. A task's\nturn carries none, since its calls are the task's own work."
           },
           "event_type": {
             "oneOf": [
@@ -29438,6 +29461,17 @@
             "format": "int64",
             "description": "The turn's place in its thread (`thread.turns.sequence`). A saved\nsummary's watermark counts in it, and a run skips the turns a loaded\nsummary covers.",
             "minimum": 0
+          },
+          "task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskLabel",
+                "description": "The task whose run this turn was; absent for the fleet's own turns."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

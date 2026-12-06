@@ -151,7 +151,7 @@ pub(super) fn render_one(saved: afd_fleet::durable_task::DurableTaskSnapshot) ->
             dependency: saved.dependency,
             publication: saved.publication,
             etag: Cow::Owned(tag),
-            title: Cow::Owned(saved.title),
+            title: saved.context.title.clone(),
             resource_version: saved.resource_version,
             context: saved.context,
         }),

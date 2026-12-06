@@ -80,3 +80,21 @@ async fn a_slice_ending_on_a_stop_replies_with_its_cause_alone() -> crate::Resul
     }
     Ok(())
 }
+
+// Value: protects=no reply tells a person a recovery reconciled; fails_when=a
+// goal result with no answer replies with recovery's words; seam=the reply a
+// run ending on its goal check gives.
+#[test]
+fn no_reply_says_recovery_reconciled() {
+    for next in [
+        GoalNext::Complete,
+        GoalNext::Waiting,
+        GoalNext::Continue,
+        GoalNext::Stopped(GoalStop::Blocked),
+        GoalNext::Stopped(GoalStop::Uncertain),
+    ] {
+        let reply = super::super::super::durable_task::reply(next, "");
+        assert!(!reply.is_empty(), "{next:?}");
+        assert!(!reply.contains("Recovery reconciled"), "{next:?}: {reply}");
+    }
+}

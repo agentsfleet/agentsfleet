@@ -53,7 +53,7 @@ fn push(server: &Server, method: &str, path: &str, response: &Value) {
     server.push(json!({"fixture_request":{"method":method,"path":format!("/repos/example/linkwarden/{path}")},"response":response}));
 }
 
-fn script(server: &Server) {
+pub(super) fn script(server: &Server) {
     preparation(server);
     server.push(json!({"fixture_request":{"method":"POST","path":"/graphql","publication":true},
         "response":{"data":{"createCommitOnBranch":{"commit":{"oid":"3".repeat(40),"tree":{"oid":"2".repeat(40)},"parents":{"nodes":[{"oid":"0".repeat(40)}]}}}}}}));

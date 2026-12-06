@@ -37,12 +37,29 @@ pub struct Turn<'a> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<crate::turn::MessageImage>,
     /// Every tool call the turn's run made, in the order it made them, as
-    /// `thread.items` keeps them; empty for a turn that called none.
+    /// `thread.items` keeps them; empty for a turn that called none. A task's
+    /// turn carries none, since its calls are the task's own work.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<EarlierCall<'a>>,
     /// The fleet's answer, or the fixed text a reply-less or failed run reads as.
     #[serde(borrow)]
     pub answer: Cow<'a, str>,
+    /// The task whose run this turn was; absent for the fleet's own turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskLabel<'a>>,
+}
+
+/// The task a turn of the fleet's thread was run for, so the chat reads that
+/// turn's answer as the task's and not its own.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLabel<'a> {
+    /// The task's id.
+    #[serde(borrow)]
+    pub durable_task_id: Cow<'a, str>,
+    /// The task's title.
+    #[serde(borrow)]
+    pub title: Cow<'a, str>,
 }
 
 /// One tool call an earlier turn's run made: what it called, with what, and

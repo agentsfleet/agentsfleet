@@ -47,6 +47,7 @@ fn taken() -> crate::recovery::Taken {
 fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: ID.into(),
+        title: "lint-fixer".into(),
         originating_item_id: ID.into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 7,

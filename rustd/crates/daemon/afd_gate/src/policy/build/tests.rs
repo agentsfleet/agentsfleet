@@ -73,16 +73,35 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     Ok(())
 }
 
+// Value: protects=a task's own run never starts or steers a task, while a
+// judged chat run keeps both task tools; fails_when=the policy offers the
+// task tools by judgement alone, or withholds them from a chat run;
+// seam=the one policy assembler.
 #[test]
-fn a_judged_run_is_offered_the_task_tools() -> Outcome {
+fn a_task_run_is_offered_no_task_tool() -> Outcome {
     let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
-    let policy = ready(Inputs {
-        judged: true,
-        ..inputs(&approved, &declared, &resolved)
-    })?;
+    let judged = |durable_task| {
+        ready(Inputs {
+            judged: true,
+            durable_task,
+            ..inputs(&approved, &declared, &resolved)
+        })
+    };
+    let offers =
+        |policy: &ExecutionPolicy<'_>, name: &str| policy.tools.iter().any(|tool| tool == name);
 
-    assert!(policy.tools.iter().any(|tool| tool == "task_start"));
-    assert!(policy.tools.iter().any(|tool| tool == "task_input"));
+    let task = judged(true)?;
+    let chat = judged(false)?;
+
+    assert!(!offers(&task, "task_start"), "{:?}", task.tools);
+    assert!(!offers(&task, "task_input"), "{:?}", task.tools);
+    assert_eq!(
+        task.tools,
+        catalog::offered(false),
+        "only the task tools go"
+    );
+    assert!(offers(&chat, "task_start"), "{:?}", chat.tools);
+    assert!(offers(&chat, "task_input"), "{:?}", chat.tools);
     Ok(())
 }
 
