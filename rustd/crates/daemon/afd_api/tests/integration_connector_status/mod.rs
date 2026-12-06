@@ -144,8 +144,10 @@ impl Fixture {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "INSERT INTO model.tenant_models \
-               (id, tenant_id, model_name, secret_ref, workspace_id, selected, created_at, updated_at) \
-             VALUES ($1, $2, 'fixture-model', $3, $4, false, now(), now())",
+               (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
+             SELECT $1, $2, 'fixture-model', s.id, $4, false, now(), now() \
+               FROM vault.secrets s \
+              WHERE s.workspace_id = $4 AND s.key_name = $3",
         )
         .bind(&id)
         .bind(&self.tenant)

@@ -130,14 +130,14 @@ impl Fixture {
     }
 
     async fn seed(&self, name: &str, plaintext: &[u8]) {
+        self.seed_at(&self.workspace, name, plaintext).await;
+    }
+
+    async fn seed_at(&self, workspace: &Uuid7, name: &str, plaintext: &[u8]) {
         let envelope = Sealer::new()
-            .seal(
-                &self.kek,
-                &Aad::new(self.workspace.as_str(), name),
-                plaintext,
-            )
+            .seal(&self.kek, &Aad::new(workspace.as_str(), name), plaintext)
             .expect("the fixture envelope seals");
-        self.insert(name, &envelope).await;
+        self.insert_at(workspace, name, &envelope).await;
     }
 
     /// Seeds a credential WITH the non-secret projection columns.
@@ -153,13 +153,31 @@ impl Fixture {
         meta_provider: Option<&str>,
         meta_has_key: Option<bool>,
     ) {
-        self.seed(name, plaintext).await;
+        self.seed_in_workspace(
+            &self.workspace,
+            name,
+            plaintext,
+            meta_provider,
+            meta_has_key,
+        )
+        .await;
+    }
+
+    async fn seed_in_workspace(
+        &self,
+        workspace: &Uuid7,
+        name: &str,
+        plaintext: &[u8],
+        meta_provider: Option<&str>,
+        meta_has_key: Option<bool>,
+    ) {
+        self.seed_at(workspace, name, plaintext).await;
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "UPDATE vault.secrets SET meta_provider = $3, meta_has_key = $4 \
              WHERE workspace_id = $1 AND key_name = $2",
         )
-        .bind(&self.workspace)
+        .bind(workspace)
         .bind(name)
         .bind(meta_provider)
         .bind(meta_has_key)
@@ -227,6 +245,10 @@ impl Fixture {
     }
 
     async fn insert(&self, name: &str, envelope: &Envelope) {
+        self.insert_at(&self.workspace, name, envelope).await;
+    }
+
+    async fn insert_at(&self, workspace: &Uuid7, name: &str, envelope: &Envelope) {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "INSERT INTO vault.secrets \
@@ -235,7 +257,7 @@ impl Fixture {
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())",
         )
         .bind(mint_id())
-        .bind(&self.workspace)
+        .bind(workspace)
         .bind(name)
         .bind(envelope.kek_version())
         .bind(envelope.wrapped_dek())

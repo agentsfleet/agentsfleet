@@ -64,14 +64,14 @@ impl Providers {
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_WRITE))?;
 
-        let locked = sqlx::query(provider_sql::LOCK_CREDENTIAL_FOR_REFERENCE)
+        let locked: Option<Uuid7> = sqlx::query_scalar(provider_sql::LOCK_CREDENTIAL_FOR_REFERENCE)
             .bind(tenant)
             .bind(credential.name)
             .bind(credential.workspace_id)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT_WRITE))?;
-        if locked.is_none() {
+        let Some(secret_id) = locked else {
             // Zero rows is two different facts, and the same fork activation
             // reaches off the same lock.
             return Ok(if self.holds_a_workspace(&mut transaction, tenant).await? {
@@ -79,13 +79,13 @@ impl Providers {
             } else {
                 Added::NoWorkspace
             });
-        }
+        };
 
         let stored = sqlx::query_as::<_, EntryRow>(sql::INSERT_ENTRY)
             .bind(self.mint_entry_id(now)?)
             .bind(tenant)
             .bind(model_name)
-            .bind(credential.name)
+            .bind(&secret_id)
             .bind(credential.workspace_id)
             .fetch_optional(&mut *transaction)
             .await

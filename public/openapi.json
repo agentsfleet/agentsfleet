@@ -18247,7 +18247,7 @@ agentsfleetd 0.99.0
           "Secrets"
         ],
         "summary": "Delete a secret from the workspace vault",
-        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`, with the number of references. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
+        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
         "operationId": "delete_workspace_secret",
         "parameters": [
           {

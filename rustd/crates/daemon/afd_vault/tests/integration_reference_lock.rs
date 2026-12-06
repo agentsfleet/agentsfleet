@@ -148,10 +148,9 @@ async fn a_delete_is_refused_while_the_model_registry_still_names_the_secret() {
         refused.code(),
         error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES
     );
-    assert_eq!(
-        refused.referenced_by(),
-        Some(2),
-        "the count comes from the statement that took the locks"
+    assert!(
+        refused.is_still_referenced(),
+        "fk_tenant_models_secret reports the reference conflict"
     );
     assert_eq!(
         lane.secret_count(&lane.workspace).await,
@@ -196,7 +195,7 @@ async fn references_are_counted_against_the_workspaces_owner_not_the_caller() {
         .await
         .expect_err("the owning tenant's entry counts");
 
-    assert_eq!(refused.referenced_by(), Some(1));
+    assert!(refused.is_still_referenced());
 
     lane.cleanup().await;
 }

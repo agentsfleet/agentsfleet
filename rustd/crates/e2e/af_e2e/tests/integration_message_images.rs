@@ -109,8 +109,10 @@ async fn select_text_model(scene: &Scenario, fleet: &Uuid7) -> Uuid7 {
         .expect("text model catalogue");
     sqlx::query(
         "INSERT INTO model.tenant_models
-        (id, tenant_id, model_name, secret_ref, workspace_id, selected, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, false, now(), now())",
+        (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at)
+        SELECT $1, $2, $3, s.id, $5, false, now(), now()
+          FROM vault.secrets s
+         WHERE s.workspace_id = $5 AND s.key_name = $4",
     )
     .bind(&entry)
     .bind(&scene.tenant)

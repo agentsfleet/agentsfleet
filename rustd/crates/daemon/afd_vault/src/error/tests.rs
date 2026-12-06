@@ -28,7 +28,7 @@ fn a_crypto_failure_answers_the_fixed_internal_sentence_and_keeps_its_cause() {
     assert_eq!(error.code(), error_code::INTERNAL_OPERATION_FAILED);
     assert_eq!(error.detail(), detail::OPERATION_FAILED);
     assert!(!error.is_datastore_unavailable());
-    assert_eq!(error.referenced_by(), None);
+    assert!(!error.is_still_referenced());
     assert!(
         error.source().is_some(),
         "the operator still gets the crypto cause through the chain"
@@ -57,7 +57,7 @@ fn only_a_datastore_that_would_not_answer_and_a_failed_statement_are_retryable()
         super::ErrorKind::DataTooLarge,
         super::ErrorKind::NotFound,
         super::ErrorKind::NameTaken,
-        super::ErrorKind::WorkspaceUnknown,
+        super::ErrorKind::StillReferenced,
     ] {
         let label = format!("{refused:?}");
         assert!(!Error::from(refused).is_retryable(), "{label}");

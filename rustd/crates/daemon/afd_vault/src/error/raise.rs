@@ -18,11 +18,8 @@ pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
     move |source| ErrorKind::Query { context, source }.into()
 }
 
-/// Refuses a delete over credentials the model registry still names.
-///
-/// The count comes from the statement that took the entry locks, so it is
-/// stable for the life of the transaction that raised this — see
-/// [`crate::delete`].
-pub(crate) fn still_referenced(count: u32) -> Error {
-    ErrorKind::StillReferenced { count }.into()
+/// Refuses a delete over a credential that `model.tenant_models` still references
+/// (`fk_tenant_models_secret`, SQLSTATE `23503`).
+pub(crate) fn still_referenced() -> Error {
+    ErrorKind::StillReferenced.into()
 }

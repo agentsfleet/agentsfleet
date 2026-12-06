@@ -1,4 +1,4 @@
-SELECT s.meta_provider, s.meta_has_key,
+SELECT s.id AS secret_id, s.meta_provider, s.meta_has_key,
        s.dek_ciphertext, s.dek_nonce, s.dek_tag,
        s.secret_nonce, s.secret_ciphertext, s.secret_tag, s.kek_version,
        w.id AS workspace_id

@@ -300,7 +300,7 @@ pub(crate) async fn replace<D: TenantPlane>(
     summary = "Delete a secret from the workspace vault",
     description = concat!(
         "Deletes a secret; missing secrets also return 204. Models still using it cause 409 ",
-        "`UZ-VAULT-004`, with the number of references. Deleting a connector's `{provider}` ",
+        "`UZ-VAULT-004`. Deleting a connector's `{provider}` ",
         "secret also removes its event routing and requires `connector:write`. The ",
         "workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
     ),
@@ -334,13 +334,13 @@ pub(crate) async fn remove<D: TenantPlane>(
             Ok(Forgotten::Disconnected | Forgotten::AlreadyAbsent) => {
                 Ok(StatusCode::NO_CONTENT.into_response())
             }
-            Err(refused) => Err(delete_refusal(refused.referenced_by(), refused)),
+            Err(refused) => Err(delete_refusal(refused.is_still_referenced(), refused)),
         };
     }
 
     match services.secrets().remove(&owned.workspace, &name).await {
         Ok(Deleted::Removed | Deleted::AlreadyAbsent) => Ok(StatusCode::NO_CONTENT.into_response()),
-        Err(refused) => Err(delete_refusal(refused.referenced_by(), refused)),
+        Err(refused) => Err(delete_refusal(refused.is_still_referenced(), refused)),
     }
 }
 

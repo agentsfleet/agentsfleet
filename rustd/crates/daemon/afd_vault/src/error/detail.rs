@@ -32,9 +32,5 @@ pub const NOT_FOUND: &str = "secret not found in this workspace";
 /// `MSG_SECRET_NAME_TAKEN`.
 pub const NAME_TAKEN: &str = "a secret with this name already exists in this workspace; replace its value with `agentsfleet secrets update` instead of creating it again";
 
-/// The count-free form of the still-referenced refusal.
-///
-/// This is what [`super::Error::detail`] answers — a `&'static str` by the
-/// edge's own contract — while the counted form is rendered by the delete
-/// handler from [`super::Error::referenced_by`].
+/// The refusal sentence when `fk_tenant_models_secret` stops a secret delete.
 pub const STILL_REFERENCED: &str = "Secret is referenced by model registry entries";

@@ -227,8 +227,10 @@ impl Lane {
     pub(crate) async fn seed_model_entry(&self, model_id: &str, secret_ref: &str) {
         sqlx::query(
             "INSERT INTO model.tenant_models \
-               (id, tenant_id, model_name, secret_ref, workspace_id, selected, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, false, now(), now())",
+               (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
+             SELECT $1, $2, $3, s.id, $5, false, now(), now() \
+               FROM vault.secrets s \
+              WHERE s.workspace_id = $5 AND s.key_name = $4",
         )
         .bind(mint_id())
         .bind(&self.tenant)
@@ -242,12 +244,18 @@ impl Lane {
 
     /// Removes every registry entry naming `secret_ref`.
     pub(crate) async fn clear_model_entries(&self, secret_ref: &str) {
-        sqlx::query("DELETE FROM model.tenant_models WHERE tenant_id = $1 AND secret_ref = $2")
-            .bind(&self.tenant)
-            .bind(secret_ref)
-            .execute(&mut *self.connection().await)
-            .await
-            .expect("clearing model registry entries");
+        sqlx::query(
+            "DELETE FROM model.tenant_models m \
+              USING vault.secrets s \
+              WHERE m.tenant_id = $1 AND s.id = m.secret_id \
+                AND s.workspace_id = $2 AND s.key_name = $3",
+        )
+        .bind(&self.tenant)
+        .bind(&self.workspace)
+        .bind(secret_ref)
+        .execute(&mut *self.connection().await)
+        .await
+        .expect("clearing model registry entries");
     }
 
     /// How many secret rows a workspace holds.

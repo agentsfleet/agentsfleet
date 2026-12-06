@@ -23,7 +23,7 @@ const TENANT_KEY: &str = "sk-tenant-fixture-key";
 const TENANT_SECRET: &str = "tenant-runner-model";
 
 const TENANT_MODEL_ENTRY: &str = "INSERT INTO model.tenant_models \
-    (id, tenant_id, model_name, secret_ref, workspace_id, selected, created_at, updated_at) \
+    (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
     VALUES ($1, $2, $3, $4, $5, false, now(), now())";
 
 const TENANT_SECRET_ROW: &str = "INSERT INTO vault.secrets \
@@ -68,9 +68,10 @@ async fn seat_tenant_model(fixtures: &Fixtures, tenant: &Uuid7, fleet: &Uuid7) {
             body.as_bytes(),
         )
         .expect("the tenant key seals");
+    let secret_id = mint_id();
     let mut connection = fixtures.database.acquire().await.expect("a connection");
     sqlx::query(TENANT_SECRET_ROW)
-        .bind(mint_id())
+        .bind(&secret_id)
         .bind(&workspace)
         .bind(TENANT_SECRET)
         .bind(sealed.wrapped_dek())
@@ -88,7 +89,7 @@ async fn seat_tenant_model(fixtures: &Fixtures, tenant: &Uuid7, fleet: &Uuid7) {
         .bind(&entry)
         .bind(tenant)
         .bind(MODEL)
-        .bind(TENANT_SECRET)
+        .bind(&secret_id)
         .bind(&workspace)
         .execute(&mut *connection)
         .await

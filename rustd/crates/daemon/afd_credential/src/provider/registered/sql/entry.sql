@@ -6,7 +6,7 @@ WITH locked AS MATERIALIZED (
            r.number, s.workspace_id AS workspace_id, s.key_name,
            m.inference
       FROM model.tenant_models e
-      JOIN vault.secrets s ON s.workspace_id = e.workspace_id AND s.key_name = e.secret_ref
+      JOIN vault.secrets s ON s.id = e.secret_id
       JOIN model.platform_models m ON m.provider = s.meta_provider AND m.model_name = e.model_name
      CROSS JOIN model.revision r
      WHERE e.tenant_id = $1 AND e.id = $2

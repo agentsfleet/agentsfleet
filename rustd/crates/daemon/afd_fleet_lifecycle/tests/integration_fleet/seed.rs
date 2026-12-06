@@ -27,8 +27,10 @@ VALUES ($1,$2,$3,'member',now())";
 
 /// The owner's tenant model entry for one catalogue model.
 const TENANT_MODEL: &str = "\
-INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_ref,workspace_id,selected,created_at,updated_at)
-VALUES ($1,$2,$3,$4,$5,false,now(),now())";
+INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_id,workspace_id,selected,created_at,updated_at)
+SELECT $1,$2,$3,s.id,$5,false,now(),now()
+  FROM vault.secrets s
+ WHERE s.workspace_id=$5 AND s.key_name=$4";
 
 pub(super) async fn people(f: &Fixture) {
     let mut connection = f.connection().await;

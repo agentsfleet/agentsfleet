@@ -184,11 +184,46 @@ async fn an_entry_whose_credential_is_gone_lists_degraded_beside_an_intact_row()
         .await;
     let store = providers(&fixture);
 
+    let orphaned_workspace = afd_db::test_util::mint_id();
+    {
+        let mut connection = fixture.database.acquire().await.expect("an API connection");
+        afd_db::test_util::WorkspaceSeed::new(&orphaned_workspace, &fixture.tenant)
+            .insert(&mut *connection)
+            .await
+            .expect("the second workspace seeds");
+    }
+    let orphaned_name = "an-orphaned-provider-key";
+    fixture
+        .seed_in_workspace(
+            &orphaned_workspace,
+            orphaned_name,
+            BODY,
+            Some(&provider),
+            Some(true),
+        )
+        .await;
     let orphaned_model = unique_model();
     fixture
         .seed_catalogue(&provider, &orphaned_model, CAP)
         .await;
-    let orphaned = add(&store, &fixture, &orphaned_model).await;
+    let orphaned = {
+        let Added::Stored(entry) = store
+            .add_entry(
+                &fixture.tenant,
+                &orphaned_model,
+                afd_credential::provider::KeyRef {
+                    workspace_id: &orphaned_workspace,
+                    name: orphaned_name,
+                },
+                NOW,
+            )
+            .await
+            .expect("the orphaned entry is an outcome")
+        else {
+            panic!("the second workspace credential is stored, so the entry stores");
+        };
+        entry
+    };
 
     // A SECOND credential, kept, so the page has an intact row to prove the
     // degradation is per-row rather than a page-wide give-up.
@@ -209,14 +244,14 @@ async fn an_entry_whose_credential_is_gone_lists_degraded_beside_an_intact_row()
         entry
     };
 
-    // Out of band: the registry keeps its row, the vault loses its own.
+    // Deleting the credential's workspace cascades vault.secrets and nulls
+    // `(workspace_id, secret_id)` while preserving the historical model row.
     let mut connection = fixture.database.acquire().await.expect("an API connection");
-    sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2")
-        .bind(&fixture.workspace)
-        .bind(CREDENTIAL)
+    sqlx::query("DELETE FROM identity.workspaces WHERE id = $1")
+        .bind(&orphaned_workspace)
         .execute(&mut *connection)
         .await
-        .expect("the credential is deleted out from under its entry");
+        .expect("deleting the workspace leaves the model row degraded");
     drop(connection);
 
     let page = store

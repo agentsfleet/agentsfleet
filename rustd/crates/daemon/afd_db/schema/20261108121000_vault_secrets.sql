@@ -18,7 +18,10 @@ CREATE TABLE vault.secrets (
     meta_has_key       BOOLEAN,
     created_at         TIMESTAMPTZ(3)  NOT NULL,
     updated_at         TIMESTAMPTZ(3)  NOT NULL,
-    CONSTRAINT uq_secrets_workspace_id_key_name UNIQUE (workspace_id, key_name)
+    CONSTRAINT uq_secrets_workspace_id_key_name UNIQUE (workspace_id, key_name),
+    -- Supports `model.tenant_models`'s composite `(secret_id, workspace_id)` FK so every
+    -- model entry proves workspace provenance while workspace deletion sets both columns NULL.
+    CONSTRAINT uq_secrets_id_workspace_id UNIQUE (id, workspace_id)
 );
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON vault.secrets TO api_runtime;
