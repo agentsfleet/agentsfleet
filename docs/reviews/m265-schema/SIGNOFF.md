@@ -38,7 +38,7 @@ FK: 82 declared foreign keys checked, 0 invalid; 4 should exist, 3 are redundant
    - N is the number of earlier finished turns and K the number of model calls; this assumes one history page.
    - With my calls signed it costs **20** (23 without the memory fix F7; T7, which I decline, would make it 19).
    - Example with N = 30 and K = 4: **75 → 20**.
-   - The worst single offender runs on every chat message: a checkpoint resume probe of 12 RT that runs with the feature switched off (section 6).
+   - The worst single offender runs on every chat message: a checkpoint resume probe of 12 RT. It runs with the feature switched off (section 6).
 2. **The largest refactors worth building:**
    - The usage ledger: N + 4 trigger statements per metering insert become 4, and one table goes.
    - `runner.history` stops duplicating runs: −2 rows per message.
@@ -164,7 +164,7 @@ NULL role → Role::Owner (workspace/access.rs:61-63)
 | B, a users row with no membership row | **nobody through a product path.** Sign-up writes the user and the `owner` row in one transaction. Invites bind only `member`. The founder cannot be removed as last owner. Reachable only by SQL or test seeds. | Owner on every workspace route |
 | C, no users row and a matching claim | **only someone who holds the identity provider's admin key** (hand-writing `public_metadata.tenant_id`) **or SQL access** | Owner on workspace routes. It has no audit record (`crossing::audit` skips it), reaches the tenant plane through the `tenant_of` fallback, and can mint an `agt_t` key that persists |
 
-The party that can reach arm C can already grant itself `workspace:any` (`docs/AUTH.md:183`). What arm C adds on top is three things: no audit record, the tenant plane, and persistence.
+The party that can reach arm C can already grant itself `workspace:any` (`docs/AUTH.md:183`). What arm C adds on top is three things: no audit record, the tenant plane, and a lasting `agt_t` key it can mint.
 
 ```
                      sign-up   first workspace   closes        reopens                    ☠️
