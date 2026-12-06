@@ -87,6 +87,8 @@ clap.workspace = true
 serde_json.workspace = true
 # `run`'s runtime, and the token every supervised task stops on.
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+# Replaces musl `mallocng` in the multi-threaded Tokio runner binary.
+mimalloc.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

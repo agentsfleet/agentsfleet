@@ -716,6 +716,12 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 # existing call sites (`hub.rs`, `jwks/cache.rs`) depend on a stated feature
 # rather than on unification holding.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "macros"] }
+# Multi-threaded global allocator for `agentsfleetd` and `agentsfleet-runner`.
+# Both binaries ship statically linked against musl (`mallocng` has no per-thread
+# cache and serializes cross-thread frees under Tokio work-stealing). `mimalloc`
+# handles cross-thread frees via lock-free per-page lists, detects OS page size
+# at runtime across amd64/arm64, and builds cleanly via `cc` with low RSS.
+mimalloc = { version = "0.1.52", default-features = false }
 # The HTTP shell. axum is the router that matches paths and extracts
 # parameters for us — matching logic that is not ours to keep correct.
 #

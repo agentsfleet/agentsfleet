@@ -133,4 +133,6 @@ N/A: internal schema, SQL, security, and Rust runtime performance workstream wit
 ## Discovery (consult log)
 
 - **Reviews**: Four Fable 5.2 area reviews and devil's-advocate verdicts in `docs/reviews/m265-schema/review-evidence.json`, consolidated in `SIGNOFF.md`, then independently audited against `6e02193fb` in `docs/reviews/m265-schema/second-review.md`.
-- **Owner sign-off**: Indy signed Option A at Dec 06, 2026 05:11 PM IST (11:41 UTC), approving query and FK refactors to cut SQL statements, requiring BEFORE and AFTER `EXPLAIN` plans and a complete report of all changes.
+- **Owner sign-off**: Indy signed Option A at Dec 06, 2026 05:11 PM IST (11:41 UTC), approving query and FK refactors with BEFORE and AFTER `EXPLAIN` plans.
+- **Dev DB drop**: Indy confirmed at Dec 06, 2026 07:51 PM IST (14:21 UTC) that inline schema edits require dropping and re-migrating the dev database ("go").
+- **Global allocator**: Indy approved adding `mimalloc` at Dec 06, 2026 09:25 PM IST (15:55 UTC) ("include mimalloc in this PR") for `agentsfleetd` and `agentsfleet-runner`.

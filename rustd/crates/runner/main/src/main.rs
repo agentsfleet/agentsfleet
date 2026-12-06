@@ -31,7 +31,11 @@ use af_core::error_code::{Coded as _, Logged};
 use afr_supervisor::StorageHome;
 use afr_telemetry::{Endpoint, SpanLayer, Telemetry};
 use clap::{Parser, Subcommand};
+use mimalloc::MiMalloc;
 use tokio_util::sync::CancellationToken;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::Layer as _;
 use tracing_subscriber::filter::Targets;
