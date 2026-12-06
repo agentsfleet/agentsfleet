@@ -234,10 +234,7 @@ async fn expiring_slice_assesses_continuation_before_starting_another_action() -
             .disposition,
         DurableTaskDisposition::Continue
     );
-    assert_eq!(
-        output.result.content,
-        "The task remains in progress. Its state will be saved before the next execution slice."
-    );
+    assert_eq!(output.result.content, "continuing");
     assert!(script.sent().is_empty());
     assert!(output.recovery.is_some());
     assert_eq!(

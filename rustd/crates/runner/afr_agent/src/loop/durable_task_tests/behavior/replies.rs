@@ -98,3 +98,20 @@ fn no_reply_says_recovery_reconciled() {
         assert!(!reply.contains("Recovery reconciled"), "{next:?}: {reply}");
     }
 }
+
+// Dimension 7.1 — a run at its time limit replies with its last answer and
+// "continuing" (never "remains in progress"), or "continuing" alone when empty.
+#[test]
+fn a_run_at_its_time_limit_replies_with_its_last_answer() {
+    let answer = "Fixed 9 of 14 lint errors; next src/api";
+    let with_answer = super::super::super::durable_task::reply(GoalNext::Continue, answer);
+    assert!(with_answer.contains(answer), "{with_answer}");
+    assert!(with_answer.contains("continuing"), "{with_answer}");
+    assert!(
+        !with_answer.contains("remains in progress"),
+        "{with_answer}"
+    );
+
+    let empty = super::super::super::durable_task::reply(GoalNext::Continue, "");
+    assert_eq!(empty, "continuing");
+}

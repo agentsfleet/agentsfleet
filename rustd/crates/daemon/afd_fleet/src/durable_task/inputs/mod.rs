@@ -5,8 +5,9 @@ mod recover;
 use af_core::id::Uuid7;
 use af_core::paging::Cursor;
 use af_wire::durable_task::{
-    DecisionDurableTaskVersion, DurableTaskAcceptedInput, DurableTaskHumanInput,
-    DurableTaskInputCandidate, DurableTaskInputsQuery, DurableTaskInputsResponse,
+    DecisionDurableTaskVersion, DurableTaskAcceptedInput, DurableTaskCandidatePullRequest,
+    DurableTaskCheck, DurableTaskEffectState, DurableTaskHumanInput, DurableTaskInputCandidate,
+    DurableTaskInputsQuery, DurableTaskInputsResponse, DurableTaskTarget,
 };
 
 use super::{DurableTaskRun, DurableTasks, guard, row, transaction};
@@ -29,6 +30,10 @@ struct Candidate {
     title: String,
     state: String,
     generation: i64,
+    target: String,
+    wait_checks: Option<String>,
+    last_commit: Option<String>,
+    last_answer: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -185,20 +190,42 @@ pub(crate) async fn unfinished(
     let candidates: Vec<Candidate> = sqlx::query_as(include_str!("../sql/input_candidates.sql"))
         .bind(fleet)
         .bind(workspace)
+        .bind(DurableTaskEffectState::Confirmed.as_str())
         .fetch_all(connection)
         .await
         .map_err(query("read a fleet's unfinished tasks"))?;
-    candidates
-        .into_iter()
-        .map(|candidate| {
-            Ok(DurableTaskInputCandidate {
-                durable_task_id: candidate.id.into(),
-                title: candidate.title,
-                state: row::state(&candidate.state)?,
-                generation: row::counter(candidate.generation, "generation")?,
-            })
-        })
-        .collect()
+    candidates.into_iter().map(decode_candidate).collect()
+}
+
+fn decode_candidate(candidate: Candidate) -> Result<DurableTaskInputCandidate> {
+    let pull_request = match serde_json::from_str::<DurableTaskTarget>(&candidate.target) {
+        Ok(DurableTaskTarget::ExistingPr {
+            repository,
+            number,
+            url,
+            ..
+        }) => Some(DurableTaskCandidatePullRequest {
+            repository,
+            number,
+            url,
+        }),
+        _ => None,
+    };
+    let checks: Vec<DurableTaskCheck> = candidate
+        .wait_checks
+        .as_deref()
+        .and_then(|json| serde_json::from_str(json).ok())
+        .unwrap_or_default();
+    Ok(DurableTaskInputCandidate {
+        durable_task_id: candidate.id.into(),
+        title: candidate.title,
+        state: row::state(&candidate.state)?,
+        generation: row::counter(candidate.generation, "generation")?,
+        pull_request,
+        last_commit: candidate.last_commit,
+        checks,
+        last_answer: candidate.last_answer,
+    })
 }
 
 async fn pending_humans(

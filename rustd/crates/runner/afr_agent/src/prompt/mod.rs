@@ -14,18 +14,20 @@
 //! task ran opens with that task's title and id, so the chat reads its answer
 //! as the task's.
 
+mod tasks;
+
 use std::fmt;
 
-use af_wire::durable_task::DurableTaskInputCandidate;
 use af_wire::memory::{LOAD_WINDOW_BYTES, MemoryDelta, PINNED_CATEGORY};
 use af_wire::policy::repository::{self, FIELD_REF, REFS_HEADS, REFS_PATH};
 use af_wire::policy::{ExecutionPolicy, HttpEgress, HttpMethod, RepositoryAccess};
 use af_wire::run::{RunPayload, Turn};
 use af_wire::turn::{TurnKind, message_of};
 use afr_memory::Seed;
-use afr_tools::catalog::is_task_tool;
 use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
+
+use tasks::Tasks;
 
 /// The heading the fleet's pinned memory renders under.
 const PINNED_MEMORY: &str = "## Pinned memory";
@@ -33,8 +35,6 @@ const PINNED_MEMORY: &str = "## Pinned memory";
 const TRUSTED_REPAIR_CONTEXT: &str = "## Trusted repair context";
 /// The heading the workspace's checkouts render under.
 const WORKSPACE: &str = "## Workspace";
-/// The heading the fleet's unfinished tasks render under.
-const DURABLE_TASKS: &str = "## Durable tasks";
 /// The branch a checkout is on when its binding names no base: a read
 /// binding's, which the supervisor checks out at the remote's default.
 const DEFAULT_BRANCH: &str = "its default branch";
@@ -290,36 +290,6 @@ impl fmt::Display for Workspace<'_> {
                 f,
                 "\n{} is checked out at ./{} on {branch}, with origin set",
                 checkout.repository, checkout.name
-            )
-        })
-    }
-}
-
-/// The unfinished tasks a later message may steer, newest first.
-struct Tasks<'p>(&'p [DurableTaskInputCandidate]);
-
-impl<'p> Tasks<'p> {
-    /// The block for `run`; `None` when it is not offered the task tools.
-    fn of(run: &'p RunPayload<'_>) -> Option<Self> {
-        (run.decision.is_some() && run.policy.tools.iter().any(|name| is_task_tool(name)))
-            .then_some(Self(&run.unfinished_tasks))
-    }
-}
-
-impl fmt::Display for Tasks<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{DURABLE_TASKS}")?;
-        if self.0.is_empty() {
-            return write!(f, "\nThe fleet has no unfinished task.");
-        }
-        self.0.iter().try_for_each(|task| {
-            write!(
-                f,
-                "\n- {}: {} ({}, generation {})",
-                task.durable_task_id,
-                task.title,
-                task.state.as_str(),
-                task.generation
             )
         })
     }

@@ -30,9 +30,9 @@ pub use effect::{
     DurableTaskEffectsPage, DurableTaskEffectsQuery, DurableTaskFileChange,
 };
 pub use input::{
-    DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation, DurableTaskHumanInput,
-    DurableTaskInputCandidate, DurableTaskInputsQuery, DurableTaskInputsResponse,
-    DurableTaskRecoveredItem,
+    DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation, DurableTaskCandidatePullRequest,
+    DurableTaskHumanInput, DurableTaskInputCandidate, DurableTaskInputsQuery,
+    DurableTaskInputsResponse, DurableTaskRecoveredItem,
 };
 pub use target::DurableTaskTarget;
 mod dependency;

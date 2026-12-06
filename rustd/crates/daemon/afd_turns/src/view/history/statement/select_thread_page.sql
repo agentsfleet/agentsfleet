@@ -6,6 +6,9 @@ SELECT thread_id AS fleet_id, id AS turn_id, workspace_id,
           FROM billing.usage_lines charge
          WHERE charge.turn_id = thread.turns.id
            AND charge.fleet_id = thread.turns.thread_id) AS cost_nanos,
+       durable_task_id,
+       (SELECT dt.title FROM fleet.durable_tasks dt
+         WHERE dt.id = thread.turns.durable_task_id) AS durable_task_title,
        request_json::text AS request_json, answer_text AS response_text, tool_calls::text AS tool_calls, durable_task_activity
 FROM thread.turns
 WHERE workspace_id = $1

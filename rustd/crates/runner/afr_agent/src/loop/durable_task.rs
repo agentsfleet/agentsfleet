@@ -18,9 +18,6 @@ type Answer = guffbolt::Answer<af_providers::Error>;
 const CONTINUE: &str = "The accepted task goal remains incomplete. Continue the next bounded action group using the current evidence.";
 /// What the assessment that ends an execution slice is told.
 const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for continuation.";
-/// What a person reads when a slice ends and the task goes on in the next.
-const YIELDING: &str =
-    "The task remains in progress. Its state will be saved before the next execution slice.";
 /// What a person reads when the goal check picked `BLOCKED`, or `DONE` while a
 /// statement is unmet. The policy holds no `BLOCKED` threshold, so this names
 /// what the check judged, not a verdict.
@@ -66,10 +63,11 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
             return Some(Ending::Stopped);
         }
         if root.durable_task_yield_due() {
+            let last_answer = last_assistant_answer(&root.transcript);
             return Some(
                 // The slice's prompt is the check's evidence, never the
                 // person's reply.
-                root.assess_durable_task(SLICE_ENDING, "")
+                root.assess_durable_task(SLICE_ENDING, &last_answer)
                     .await
                     .unwrap_or(Ending::Stopped),
             );
@@ -226,7 +224,13 @@ impl Harness<'_, '_> {
 pub(super) fn reply(next: GoalNext, said: &str) -> String {
     let said = said.trim();
     let stop = match next {
-        GoalNext::Continue => return YIELDING.to_owned(),
+        GoalNext::Continue => {
+            return if said.is_empty() {
+                "continuing".to_owned()
+            } else {
+                format!("{said}\n\ncontinuing")
+            };
+        }
         GoalNext::Complete | GoalNext::Waiting if !said.is_empty() => return said.to_owned(),
         GoalNext::Complete => return COMPLETED.to_owned(),
         GoalNext::Waiting => return WAITING.to_owned(),
@@ -241,6 +245,20 @@ pub(super) fn reply(next: GoalNext, said: &str) -> String {
     } else {
         format!("{said}\n\n{cause}")
     }
+}
+
+fn last_assistant_answer(transcript: &guffbolt::Transcript) -> String {
+    transcript
+        .messages()
+        .iter()
+        .rev()
+        .find_map(|message| match message {
+            guffbolt::Message::Assistant { text, .. } if !text.trim().is_empty() => {
+                Some(text.trim().to_owned())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 async fn record_input(

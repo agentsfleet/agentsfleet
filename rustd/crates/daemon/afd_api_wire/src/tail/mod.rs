@@ -81,6 +81,12 @@ pub struct TailRow<'a> {
     /// What this turn actually cost, summed over its telemetry rows.
     #[serde(with = "af_wire::nanos::option")]
     pub cost_nanos: Option<i64>,
+    /// Durable task this turn ran for, absent on ordinary chat turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub durable_task_id: Option<Cow<'a, str>>,
+    /// Title of the durable task this turn ran for, absent on ordinary chat turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub durable_task_title: Option<Cow<'a, str>>,
 }
 
 impl<'a> From<TurnSummary<'a>> for TailRow<'a> {
@@ -98,6 +104,8 @@ impl<'a> From<TurnSummary<'a>> for TailRow<'a> {
             created_at,
             updated_at,
             cost_nanos,
+            durable_task_id,
+            durable_task_title,
             ..
         } = row;
         Self {
@@ -113,6 +121,8 @@ impl<'a> From<TurnSummary<'a>> for TailRow<'a> {
             created_at,
             updated_at,
             cost_nanos,
+            durable_task_id,
+            durable_task_title,
         }
     }
 }

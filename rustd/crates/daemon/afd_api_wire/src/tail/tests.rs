@@ -41,6 +41,8 @@ fn row() -> TurnSummary<'static> {
         created_at: jiff::Timestamp::constant(1_725_000_000, 0),
         updated_at: jiff::Timestamp::constant(1_725_000_012, 0),
         cost_nanos: Some(40_000_000),
+        durable_task_id: None,
+        durable_task_title: None,
     }
 }
 

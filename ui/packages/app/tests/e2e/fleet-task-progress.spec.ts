@@ -1,0 +1,27 @@
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/chat-probe";
+
+test("task runs render as labelled blocks with a question card", async ({ page, chatProbe }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto(`${chatProbe}?taskProgress=1`);
+
+  const blocks = page.getByTestId("task-run-block");
+  await expect(blocks).toHaveCount(2);
+
+  const first = blocks.nth(0);
+  await expect(first.getByTestId("task-run-title")).toHaveText("lint-fixer");
+  await expect(first.getByTestId("task-run-state")).toHaveText("In progress");
+  await expect(first.getByText(/Fixed 9 of 14 lint errors; next src\/api/)).toBeVisible();
+
+  const second = blocks.nth(1);
+  await expect(second.getByTestId("task-run-title")).toHaveText("test-fixer");
+  await expect(second.getByTestId("task-run-state")).toHaveText("Waiting");
+  await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
+
+  // Inline question card rendered in the conversation.
+  await expect(
+    page.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?"),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
+});

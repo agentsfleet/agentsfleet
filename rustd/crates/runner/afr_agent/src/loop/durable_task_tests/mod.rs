@@ -242,6 +242,10 @@ async fn a_run_bound_to_no_task_prepares_nothing() -> crate::Result<()> {
         title: "Investigate the failure".to_owned(),
         state: DurableTaskState::Waiting,
         generation: 1,
+        pull_request: None,
+        last_commit: None,
+        checks: Vec::new(),
+        last_answer: None,
     }];
     let native = Reads::answering(Ok(pending_inputs()));
 

@@ -66,6 +66,7 @@ mod restart;
 pub(crate) mod seed;
 mod slack;
 mod stops;
+mod task_records;
 mod tenant_keys;
 mod waiting_wake;
 mod web;

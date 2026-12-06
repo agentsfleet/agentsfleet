@@ -1,7 +1,9 @@
 //! A run offered the task tools is told the fleet's unfinished tasks, and a
 //! task's run is told the task it is.
 
-use af_wire::durable_task::{DurableTaskInputCandidate, DurableTaskState};
+use af_wire::durable_task::{
+    DurableTaskCandidatePullRequest, DurableTaskCheck, DurableTaskInputCandidate, DurableTaskState,
+};
 use af_wire::run::RunPayload;
 use afr_tools::catalog::{TASK_INPUT, TASK_START};
 
@@ -24,6 +26,10 @@ fn a_run_offered_the_task_tools_is_told_its_unfinished_tasks() {
         title: "Fix the null-cart error".to_owned(),
         state: DurableTaskState::Waiting,
         generation: 3,
+        pull_request: None,
+        last_commit: None,
+        checks: Vec::new(),
+        last_answer: None,
     }];
 
     let prompt = prompt(&run);
@@ -34,6 +40,44 @@ fn a_run_offered_the_task_tools_is_told_its_unfinished_tasks() {
             "## Durable tasks\n\
          - 0190d5c2-7e1a-7000-8000-00000000b0b2: Fix the null-cart error (waiting, generation 3)"
         )
+    );
+}
+
+#[test]
+fn task_record_renders_pull_request_commit_checks_and_last_answer() {
+    let mut run = tasking(true);
+    run.unfinished_tasks = vec![DurableTaskInputCandidate {
+        durable_task_id: "0190d5c2-7e1a-7000-8000-00000000b0b2".to_owned(),
+        title: "lint-fixer".to_owned(),
+        state: DurableTaskState::Blocked,
+        generation: 4,
+        pull_request: Some(DurableTaskCandidatePullRequest {
+            repository: "acme/shop".to_owned(),
+            number: 88,
+            url: "https://github.com/acme/shop/pull/88".to_owned(),
+        }),
+        last_commit: Some("a".repeat(40)),
+        checks: vec![DurableTaskCheck {
+            id: 9,
+            name: "ci/lint".to_owned(),
+            app: "github-actions".to_owned(),
+            status: "completed".to_owned(),
+            conclusion: Some("failure".to_owned()),
+        }],
+        last_answer: Some("Fixed 9 of 14 lint errors; next src/api".to_owned()),
+    }];
+
+    let rendered = prompt(&run).task_context.unwrap_or_default();
+    assert!(
+        rendered.contains("lint-fixer (blocked, generation 4)"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("acme/shop #88"), "{rendered}");
+    assert!(rendered.contains(&"a".repeat(40)), "{rendered}");
+    assert!(rendered.contains("ci/lint=failure"), "{rendered}");
+    assert!(
+        rendered.contains("Fixed 9 of 14 lint errors; next src/api"),
+        "{rendered}"
     );
 }
 

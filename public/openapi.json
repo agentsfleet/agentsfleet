@@ -22984,6 +22984,31 @@
           }
         }
       },
+      "DurableTaskCandidatePullRequest": {
+        "type": "object",
+        "description": "Pull request target summary carried on an unfinished task record.",
+        "required": [
+          "repository",
+          "number",
+          "url"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pull request number.",
+            "minimum": 0
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository slug (`owner/name`)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Public pull request URL."
+          }
+        }
+      },
       "DurableTaskCheck": {
         "type": "object",
         "description": "One check run on the observed head, from any app (Actions, Vercel, Greptile).",
@@ -23446,7 +23471,7 @@
       },
       "DurableTaskInputCandidate": {
         "type": "object",
-        "description": "A fleet's unfinished task, compact enough for a model to name the one a\nperson's message steers without loading its private evidence.",
+        "description": "A fleet's unfinished task record: what a chat run reads to route messages\nand answer status questions without touching any task.",
         "required": [
           "durable_task_id",
           "title",
@@ -23454,6 +23479,13 @@
           "generation"
         ],
         "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DurableTaskCheck"
+            },
+            "description": "Latest recorded check runs on the task's waited head."
+          },
           "durable_task_id": {
             "type": "string",
             "description": "Native task identity."
@@ -23463,6 +23495,31 @@
             "format": "int64",
             "description": "Current native generation, required for an accepted steer.",
             "minimum": 0
+          },
+          "last_answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Answer recorded by the task's most recent finished run."
+          },
+          "last_commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest confirmed published commit, when the task has published."
+          },
+          "pull_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DurableTaskCandidatePullRequest",
+                "description": "Linked pull request, when the task targets an existing pull request."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/DurableTaskState",
@@ -29711,6 +29768,20 @@
             "$ref": "#/components/schemas/DurableTaskActivityHistory",
             "description": "Retained public task progress, separate from private conversation state."
           },
+          "durable_task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "durable_task_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
+          },
           "event_type": {
             "type": "string",
             "description": "How the turn entered the system, as stored."
@@ -29980,6 +30051,20 @@
             "type": "string",
             "format": "date-time",
             "description": "When the row was created."
+          },
+          "durable_task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "durable_task_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
           },
           "event_type": {
             "type": "string",
