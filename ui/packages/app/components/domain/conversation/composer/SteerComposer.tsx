@@ -249,7 +249,8 @@ function PendingSendNotice({ entry, onResend, canResendImage, onDismiss, draftRe
           <span className="block">{sentenceFor(entry)}</span>
           {entry.errorDetail || sendError ? <span className="block wrap-anywhere">{entry.errorDetail ?? sendError}</span> : null}
           {imagesUnavailable ? <span className="block">The attachment is unavailable in this tab.</span> : null}
-          <OverflowLabel id={textId} className={draftMatches ? "sr-only" : "text-foreground"}>{entry.text}</OverflowLabel>
+          {draftMatches ? <span id={textId} className="sr-only">{entry.text}</span> :
+            <OverflowLabel id={textId} className="text-foreground">{entry.text}</OverflowLabel>}
         </span>
         {entry.state === PENDING_SEND_STATE.SESSION ? (
           <Button asChild type="button" variant="link" size="sm">

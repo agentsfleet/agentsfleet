@@ -60,7 +60,9 @@ test("an interrupted send offers inline retry and reuses the original operation"
   const returned = alert.getByText(message, {exact: true});
   await expect(returned).toHaveCSS("width", "1px");
   await input.fill("A different draft");
-  await expect(returned).toHaveClass(/truncate/);
+  await expect(returned.locator("..")).toHaveClass(/overflow-label/);
+  await expect(returned).toBeVisible();
+  await expect(returned).toHaveCSS("white-space", "nowrap");
   await expect(retry).toHaveAccessibleDescription(message);
   await input.fill(message);
   await page.screenshot({path: info.outputPath("send-interrupted.png"), animations: "disabled", scale: "css"});
