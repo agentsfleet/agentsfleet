@@ -195,7 +195,8 @@ WITH scope AS MATERIALIZED (
             a.reply_provider, a.reply_address, prior.status = $34 AS closed,
             a.thread_id AS fleet_id, a.id AS turn_id, a.workspace_id, a.actor,
             a.kind AS event_type, a.status, a.token_count, a.wall_ms, a.failure_reason,
-            a.failure_detail, a.resumes_turn_id AS resumes_turn_id, a.created_at, a.updated_at
+            a.failure_detail, a.resumes_turn_id AS resumes_turn_id, a.durable_task_id,
+            a.created_at, a.updated_at
 ), closed AS (
   SELECT * FROM settled WHERE closed
 ), dropped AS (
@@ -260,8 +261,8 @@ SELECT
     ad.nanos AS charged_nanos, ad.model_nanos,
     -- The closing row, as `update_turn_result.sql` answered it.
     c.fleet_id, c.turn_id, c.workspace_id, c.actor, c.event_type, c.status, c.token_count,
-    c.wall_ms, c.failure_reason, c.failure_detail, c.resumes_turn_id, c.created_at,
-    c.updated_at,
+    c.wall_ms, c.failure_reason, c.failure_detail, c.resumes_turn_id, c.durable_task_id,
+    dt.title AS durable_task_title, c.created_at, c.updated_at,
     -- NULL only when the event has no line at all, as before.
     CASE WHEN ad.lines = 0 AND NOT EXISTS (
               SELECT 1 FROM billing.usage_lines charge
@@ -294,3 +295,4 @@ CROSS JOIN LATERAL (
 LEFT JOIN probe p ON true
 LEFT JOIN closed c ON true
 LEFT JOIN fleet.fleets f ON f.id = c.fleet_id
+LEFT JOIN fleet.durable_tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id

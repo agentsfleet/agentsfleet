@@ -168,6 +168,68 @@ pub(super) async fn confirm(tasks: &DurableTasks, effect: &Effect, commit: &str)
 pub(super) async fn refuse(tasks: &DurableTasks, effect: &Effect) -> Result<()> {
     state(tasks, effect, "refused", "prepared").await
 }
+
+/// Refuses a stale publication whose pull-request branch moved and advances the
+/// task's stored head and tree to the live commit while leaving its checkpoint intact.
+pub(super) async fn refuse_moved(
+    tasks: &DurableTasks,
+    effect: &Effect,
+    moved: &super::super::github::LiveHead,
+) -> Result<()> {
+    let scope = DurableTaskScope {
+        fleet_id: effect.fleet_id.clone(),
+        workspace_id: effect.workspace_id.clone(),
+    };
+    let mut connection = transaction::acquire(tasks.runs.pool()).await?;
+    let mut tx = transaction::begin(&mut connection).await?;
+    let _parent: Option<Uuid7> = sqlx::query_scalar(super::super::sql::LOCK_SCOPE)
+        .bind(&effect.fleet_id)
+        .bind(&effect.workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query("protect moved-head refusal parent"))?;
+    sqlx::query(super::super::sql::LOCK_SCOPE_THREAD)
+        .bind(&effect.fleet_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query("serialize moved-head target advance"))?;
+    let held: Option<String> = sqlx::query_scalar(super::super::sql::LOCK_DURABLE_TASK)
+        .bind(&effect.durable_task_id)
+        .bind(&effect.fleet_id)
+        .bind(&effect.workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query("lock moved-head task owner"))?;
+    sqlx::query(include_str!("sql/refuse_moved.sql"))
+        .bind(&effect.id)
+        .bind("refused")
+        .bind("prepared")
+        .bind(&moved.head)
+        .bind(&moved.tree)
+        .execute(&mut *tx)
+        .await
+        .map_err(query("refuse stale publication and advance task head"))?;
+    tx.commit()
+        .await
+        .map_err(query("commit moved-head refusal"))?;
+    transaction::recycle(connection);
+    if held.is_some() {
+        let id = effect.durable_task_id.clone();
+        if let Ok(snapshot) = super::super::read::read(tasks, &scope, &id).await {
+            tasks
+                .publish_changed(&scope, &id, snapshot.resource_version)
+                .await;
+        }
+    }
+    tracing::info!(
+        event = "dt_target_head_moved",
+        durable_task_id = effect.durable_task_id.as_str(),
+        head = moved.head.as_str(),
+        reason = "publish_refused"
+    );
+    Ok(())
+}
+
 pub(super) async fn unknown(tasks: &DurableTasks, effect: &Effect) -> Result<()> {
     state(tasks, effect, "unknown", "issued").await
 }

@@ -105,8 +105,12 @@ impl RunService {
         &self,
         runner_id: &Uuid7,
         run_id: &Uuid7,
+        durable_task: bool,
         request: &ReportRequest<'_>,
     ) -> crate::Result<Option<crate::durable_task::PreparedReport>> {
+        if !durable_task && request.durable_task.is_none() {
+            return Ok(None);
+        }
         match &self.durable_task_reports {
             Some(owner) => {
                 owner

@@ -161,7 +161,9 @@ impl Run<'_> {
                     && build
                         .prepared_durable_task
                         .and_then(|prepared| prepared.inputs.current_durable_task.as_ref())
-                        .is_none_or(|task| task.checkpoint_id.is_none()) =>
+                        .is_none_or(|task| {
+                            task.checkpoint_id.is_none() || task.moved_head().is_some()
+                        }) =>
             {
                 let _checking_out = self.timeline.start(Segment::Checkout);
                 self.check_out(sandbox.as_ref(), plan, build.stop).await

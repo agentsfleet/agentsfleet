@@ -102,7 +102,7 @@ impl RunService {
 
         let run_key = run_id.clone();
         let durable_task_plan = self
-            .prepare_durable_task_report(runner_id, &run_key, request)
+            .prepare_durable_task_report(runner_id, &run_key, run.durable_task, request)
             .await?;
         let durable_task_settlement = match &durable_task_plan {
             Some(plan) => Some(plan.settlement().await?),

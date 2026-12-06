@@ -23,7 +23,7 @@ Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`,
 ## Why it exists
 
 One fleet has one conversation, and every part of it needs one home.
-The thread row is where two assignments of one fleet meet, so only one run holds the fleet at a time.
+Each `thread.threads` row (one for chat and one per active durable task) serializes assignments for its own queue, so at most one run holds each row at a time.
 The turn rows are the work queue, so accepted work survives any process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
@@ -64,7 +64,6 @@ The columns that carry a design rule:
 - **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
 - **Run stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the run that folded it in.
 - **Answer.** `tool_calls` is a summary, and `thread.items` holds the detail.
-- **Plan.** A durable task's accepted `plan` is written once, and `trg_turns_refuse_plan_change` refuses a second write.
 
 Foreign keys go to `thread.threads` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
 `fk_turns_durable_task_id_scope` points at `fleet.durable_tasks` by `(id, fleet_id, workspace_id)`.

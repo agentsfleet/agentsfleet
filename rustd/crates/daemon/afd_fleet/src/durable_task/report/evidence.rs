@@ -15,7 +15,10 @@ pub(super) async fn decide(
     settlement: &DurableTaskSettlement<'_>,
 ) -> Result<Option<(DurableTaskState, Option<&'static str>)>> {
     let plan = settlement.plan;
-    if let Some(call) = &plan.input.decision_call_id {
+    let Some(input) = plan.input.as_ref() else {
+        return Ok(None);
+    };
+    if let Some(call) = &input.decision_call_id {
         let active: Option<Uuid7> = sqlx::query_scalar(include_str!("profile.sql"))
             .bind(crate::durable_task::guard::wire(call)?)
             .bind(&plan.run_id)
@@ -47,21 +50,21 @@ pub(super) async fn decide(
     if !current.effects_resolved {
         return Ok(None);
     }
-    let input = &plan.input;
     if input.covered_input_sequence != current.covered_input_sequence.unsigned_abs()
         || input.effect_watermark != current.confirmed_effect_watermark.unsigned_abs()
     {
         return Ok(None);
     }
-    next(connection, current, plan).await
+    next(connection, current, plan, input).await
 }
 
 async fn next(
     connection: &mut PgConnection,
     current: &Current,
     plan: &PreparedReport,
+    input: &af_wire::durable_task::DurableTaskReport,
 ) -> Result<Option<(DurableTaskState, Option<&'static str>)>> {
-    match plan.input.disposition {
+    match input.disposition {
         DurableTaskDisposition::Blocked => Ok(Some((
             DurableTaskState::Blocked,
             Some(
@@ -73,7 +76,7 @@ async fn next(
         // statements are its completion checks; no check result grants or refuses it.
         DurableTaskDisposition::Complete => Ok(Some((DurableTaskState::Done, None))),
         DurableTaskDisposition::Continue | DurableTaskDisposition::Waiting => {
-            resumed(connection, current, plan).await
+            resumed(connection, current, plan, input).await
         }
     }
 }
@@ -82,8 +85,8 @@ async fn resumed(
     connection: &mut PgConnection,
     current: &Current,
     plan: &PreparedReport,
+    input: &af_wire::durable_task::DurableTaskReport,
 ) -> Result<Option<(DurableTaskState, Option<&'static str>)>> {
-    let input = &plan.input;
     if input.checkpoint_id.as_deref() != current.checkpoint_id.as_ref().map(Uuid7::as_str) {
         return Ok(None);
     }

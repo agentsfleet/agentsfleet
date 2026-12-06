@@ -62,6 +62,7 @@ fn task() -> DurableTaskContext<'static> {
         confirmed_effect_watermark: 2,
         checkpoint_id: Some(ID.into()),
         checkpoint_generation: Some(1),
+        checkpoint_commit_oid: None,
         expires_at: clock::after(clock::now(), Duration::from_hours(1)),
         limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),

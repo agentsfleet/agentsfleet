@@ -289,6 +289,7 @@ pub(super) fn recovered_history(
     DurableTaskRecovery {
         task,
         history: Zeroizing::new(history.expose().to_vec()),
+        moved_head: None,
     }
 }
 

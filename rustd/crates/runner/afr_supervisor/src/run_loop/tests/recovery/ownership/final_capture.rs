@@ -30,6 +30,7 @@ pub(super) fn ending(fixture: &Fixture) -> Result<Ending> {
     output.recovery = Some(DurableTaskRecovery {
         task,
         history: Zeroizing::new(b"saved conversation".to_vec()),
+        moved_head: None,
     });
     Ok(Ending::Ran {
         output: Box::new(output),

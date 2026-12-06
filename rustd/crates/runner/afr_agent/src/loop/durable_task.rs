@@ -206,8 +206,19 @@ impl Harness<'_, '_> {
             )
             .await?;
         }
+        let moved_away = target_head(prepared.inputs.current_durable_task.as_ref())
+            .zip(target_head(inputs.current_durable_task.as_ref()))
+            .is_some_and(|(before, after)| {
+                before != after
+                    && inputs.current_durable_task.as_ref().is_some_and(|task| {
+                        task.confirmed_effect_watermark == self.confirmed_effect_watermark
+                    })
+            });
         prepared.execution_deadline = inputs.execution_deadline;
         prepared.inputs = inputs;
+        if moved_away {
+            return Err(crate::decision::unavailable());
+        }
         if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
             if self.incorporated_input_sequence < task.input_sequence {
                 return Err(crate::decision::unavailable());
@@ -216,6 +227,15 @@ impl Harness<'_, '_> {
             task.confirmed_effect_watermark = self.confirmed_effect_watermark;
         }
         Ok(())
+    }
+}
+
+fn target_head<'a>(
+    task: Option<&'a af_wire::durable_task::DurableTaskContext<'_>>,
+) -> Option<&'a str> {
+    match &task?.target {
+        af_wire::durable_task::DurableTaskTarget::ExistingPr { head, .. } => Some(head.as_str()),
+        af_wire::durable_task::DurableTaskTarget::ApiOnly => None,
     }
 }
 

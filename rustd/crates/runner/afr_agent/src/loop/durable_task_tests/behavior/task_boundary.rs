@@ -126,6 +126,7 @@ async fn recovered_history_without_a_current_native_task_is_refused_before_any_m
     let recovered = crate::DurableTaskRecovery {
         task: task(),
         history: zeroize::Zeroizing::new(b"{}".to_vec()),
+        moved_head: None,
     };
 
     let refused = engine

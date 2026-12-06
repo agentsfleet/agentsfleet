@@ -39,6 +39,7 @@ use afd_fleet::test_util::decision as reply;
 mod report_completion;
 mod report_wait;
 mod reservation_refusals;
+mod shared_pr;
 mod steps;
 mod stop_reports;
 mod stop_reports_delivery;

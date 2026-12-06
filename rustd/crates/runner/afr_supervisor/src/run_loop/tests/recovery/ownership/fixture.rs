@@ -35,6 +35,7 @@ impl Fixture {
             confirmed_effect_watermark: 5,
             checkpoint_id: Some(ID.into()),
             checkpoint_generation: Some(1),
+            checkpoint_commit_oid: None,
             expires_at: af_core::clock::after(
                 af_core::clock::now(),
                 std::time::Duration::from_mins(10),

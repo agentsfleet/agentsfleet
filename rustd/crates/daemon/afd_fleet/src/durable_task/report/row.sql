@@ -3,7 +3,7 @@ WITH locked AS MATERIALIZED (
            t.reply_provider, t.reply_address, t.status, t.generation, t.stop_generation,
            l.durable_task_generation, l.durable_task_stop_generation,
            t.goal_digest, t.covered_input_sequence, t.input_sequence, t.effect_cursor, t.confirmed_effect_watermark,
-           t.checkpoint_id, t.used_runs < t.max_runs AS can_resume,
+           t.checkpoint_id, t.used_runs < t.max_runs AS can_resume, t.target,
            t.expires_at, t.used_model_nanos, t.max_model_nanos, t.used_running_nanos, t.max_running_nanos
     FROM thread.runs l
     JOIN fleet.durable_tasks t ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
@@ -20,5 +20,10 @@ SELECT locked.durable_task_id, locked.fleet_id, locked.workspace_id, locked.titl
        locked.expires_at > now_ts.at AND locked.used_model_nanos < locked.max_model_nanos
          AND locked.used_running_nanos < locked.max_running_nanos AS within_limits,
        NOT EXISTS (SELECT 1 FROM fleet.durable_task_effects e
-           WHERE e.durable_task_id = locked.durable_task_id AND e.status NOT IN ($3, $4)) AS effects_resolved
+           WHERE e.durable_task_id = locked.durable_task_id AND e.status NOT IN ($3, $4)) AS effects_resolved,
+       EXISTS (SELECT 1 FROM fleet.durable_task_effects e
+           WHERE e.durable_task_id = locked.durable_task_id
+             AND e.original_run_id = $1
+             AND e.status = $4
+             AND locked.target->>'head' IS DISTINCT FROM e.expected_head) AS head_moved
 FROM locked CROSS JOIN now_ts

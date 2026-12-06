@@ -151,6 +151,7 @@ async fn a_task_run_keeps_the_fleets_parked_sandbox() {
         confirmed_effect_watermark: 0,
         checkpoint_id: None,
         checkpoint_generation: None,
+        checkpoint_commit_oid: None,
         expires_at: GRANTED_UNTIL,
         limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),

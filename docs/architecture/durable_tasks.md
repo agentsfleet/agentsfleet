@@ -18,22 +18,22 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 
 | Fact | Value | Source |
 |---|---|---|
-| Who starts a task | The fleet's own model, with `task_start`, only from a person's message | `afd_fleet::durable_task::bindings` |
+| Who starts a task | The fleet's own model, with `task_start`, from a person's message or a task stop report | `afd_fleet::durable_task::bindings` |
 | Who judges it done | A decision model, from the task's statements | `af_providers::decision` |
 | Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled`, `exhausted` | `af_wire::durable_task::state` |
-| Runs per fleet at once | One; several tasks share the fleet's thread in turn | [`data_flow.md`](./data_flow.md) |
+| Runs per fleet at once | One chat run beside one active run per durable task; each owns a `thread.threads` row | [`data_flow.md`](./data_flow.md) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
 | Example fleet | [`stubborn-mule`](../../tests/fixtures/fleets/stubborn-mule.json) | prime fixture set |
 
 ```text
 Fleet: Linkwarden repair
-  ordinary message ─► turn ─► run ─► answer
-  task A: repair PR X        run A1 ─► wait for checks ─► run A2 ─► done
-  task B: investigate Y      run B1 ─► blocked on access
+  chat row (id = fleet_id):  ordinary message ─► chat run ─► answer
+  task A row (id = task_a):  repair PR X      ─► run A1 ─► wait ─► run A2 ─► done
+  task B row (id = task_b):  investigate Y    ─► run B1 ─► blocked on access
 
-Fleet thread over time: [A1][B1][idle][A2]   one active run at a time
+Rows run beside each other; each row holds at most one active run at a time.
 ```
 
 ## Why it exists
@@ -51,39 +51,37 @@ A greeting, a status question or a one-request answer needs no task.
 ```text
 Person: "Fix the null-cart error until PR 88's checks pass"
    │
-queued turn ─► ordinary run ─► fleet's model calls
-   task_start {title, source_turn_id, source_start, source_end, target, statements}
+queued turn ─► chat run ─► fleet's model calls
+   task_start {title, target, statements}
    │
-POST L/durable_tasks/bindings   (one item)
+POST L/durable_tasks/bindings   (one item, keyed by tool call)
    │
-daemon checks source turn, span, target, statements, limits
+daemon checks source turn, target, statements, limits
    │
-one transaction: the turn's plan + one task item
-                 + task (ready) + staged continuation turn
+one transaction: one task item + task (ready) + staged continuation turn
    │
-calling run stays ordinary and ends ─► continuation runs as the task's first attempt
+chat run stays ordinary and ends ─► continuation runs on the task's own row
 ```
 
 `L` is the run route prefix `/v1/runners/me/runs/{run_id}`, and `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`.
-`task_start` and `task_input` are offered only when the runner is task-capable and the run carries a decision profile.
-An ordinary run's payload lists the fleet's unfinished tasks, so the model can name one.
+`task_start`, `task_input` and `task_control` are offered only when the runner is task-capable and the run carries a decision profile.
+Each chat run receives the fleet's unfinished task records (title, state, generation, pull request, last commit, checks and last answer) in `prompt/tasks.rs`.
 
-| Tool | Item it posts | What the daemon commits |
+| Tool | Request it posts | What the daemon commits |
 |---|---|---|
-| `task_start` | A new-work item | The turn's `plan`, one item row, a `ready` task whose `questions` are the call's statements, and a staged continuation turn |
-| `task_input` | A steer item for an unfinished task | One input under the task's current generation, which cancels the task's wait and queues its continuation |
+| `task_start` | A new-work item | One item row, a `ready` task with the call's statements, and a staged continuation turn |
+| `task_input` | `{durable_task_id, text}` | One fleet-written input under the task's generation, cancelling any wait and queueing its continuation |
+| `task_control` | `POST L/durable_tasks/{durable_task_id}/control` with `{action}` | Transitions the fleet's task (`pause`, `resume`, or `cancel`) under the calling run's fence |
 
 The daemon refuses a binding, writing nothing, unless every check holds:
 
 - The source turn is the run's head turn or one folded into it.
-- The source turn is a person's message: a signed-in person's, or an allowed Slack person's mention. A webhook, schedule or API key turn is refused `UZ-DT-004`.
-- The objective is a span inside that message.
+- The source turn is a person's message or a task stop report (`durable_task_report`). A webhook, schedule or API key turn is refused `UZ-DT-007`.
 - A new item's target is valid and holds at least one statement, each with a stable key and nonblank text.
-- The task limits and the unfinished-task cap hold; past the cap the answer is `UZ-DT-005`.
-- A steer names an unfinished task of this fleet; anything else is `UZ-DT-001`.
+- A `task_input` text fits the run frame; oversized text is refused whole.
+- A steer or control names an unfinished task of this fleet; anything else is `UZ-DT-001`.
 
-One source turn takes one plan, written once (`trg_turns_refuse_plan_change`).
-The same call again returns the first task; a different call naming the same turn is refused `UZ-DT-003`.
+Bindings are keyed by their tool call (`operation_id`), so one message can start or steer several tasks.
 A refusal returns to the model, which may correct its call ([capabilities](capabilities.md#tools-that-change-the-fleet)).
 
 ### Completion statements
@@ -124,10 +122,14 @@ The goal check runs after every action group, so a stop can end a run partway th
 An unsure check partway through stops the run and asks the person too; the person's reply wakes the task and queues its next attempt.
 
 A stopped task's reply is the model's own answer, then the cause and `agentsfleet fleet steer`.
-A stop at the end of a run's time slice replies with the cause alone.
+A run that reaches its time limit replies with the model's last answer and `"continuing"` (or `"continuing"` alone).
+Every stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, or a question) writes one `durable_task_report` turn (key `<task_id>:<generation>`) so the fleet chat reports back once.
 An unknown choice, or a missing or non-finite number, leaves no goal report, and the task blocks as `completion_unverified`.
 
-Waiting frees the fleet's thread, so other turns and tasks run meanwhile.
+Task runs carry `durable_task_id` and `durable_task_title` on their history turns and render in labelled `TaskRunBlock` groups in the conversation.
+If an unread input arrives while a task run settles, the daemon moves the task to `ready` and queues a continuation instead of blocking it.
+
+Waiting frees the task's row; the fleet chat row stays free throughout so status questions run beside active tasks.
 A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the head and check runs read when it was armed.
 Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
 
@@ -266,6 +268,11 @@ After a lost acknowledgement, the effect is `unknown` (`UZ-DT-010`) until a read
 A run offered `propose_change` reads one guidance line: changes reach the pull request only through it, and `git push` is refused.
 The root logs `task_publication_offered` with the task, `offered`, `target_kind` and, when withheld, `withheld_by` (`no_shell` or `api_only`).
 
+Several tasks may share one pull request.
+When another task or a person advances the branch head, the daemon moves the task's stored head and tree to the live commit and leaves its checkpoint untouched.
+The next run sees its checkpoint commit differ from the task's head, checks out the live head fresh, restores only its conversation history, and notes that unpublished edits were not carried.
+If GitHub is unreachable when checking a ready task's head, the task stays `ready` with its stored head unchanged.
+
 ### Recovery after worker loss
 
 A task's run saves a checkpoint of its files, Git state and covered conversation before yielding.
@@ -307,8 +314,7 @@ Smaller run limits and the payer's balance always win, and no fleet has a budget
 | Publications | 8 | same |
 | Decision calls, retries included | 128 | same |
 
-`[fleet.durable_tasks]` caps the rest, and the code default for each is no cap.
-Production sets 16 unfinished tasks per fleet, 4 inputs per read, 4 actions per message and 6 statements per task.
+No unfinished-task cap, per-message action cap, read-batch cap or completion-statement cap exists in code or deploy configs.
 
 Gates compare spent against the maximum and reserve nothing, so concurrent decision calls can pass the model allowance by one call's cost.
 A decision call counts against its allowance once, on its first report.

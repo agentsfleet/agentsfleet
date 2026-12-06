@@ -48,6 +48,9 @@ pub struct DurableTaskContext<'a> {
     pub checkpoint_id: Option<Cow<'a, str>>,
     /// Last complete saved generation, distinct from allocated failed plans.
     pub checkpoint_generation: Option<u64>,
+    /// Commit the saved checkpoint was captured at; absent for API-only or unsaved tasks.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_commit_oid: Option<Cow<'a, str>>,
     /// Existing wall deadline; waking does not extend it.
     #[serde(with = "crate::instant")]
     pub expires_at: jiff::Timestamp,
@@ -78,9 +81,24 @@ impl DurableTaskContext<'_> {
             confirmed_effect_watermark: self.confirmed_effect_watermark,
             checkpoint_id: self.checkpoint_id.map(|id| Cow::Owned(id.into_owned())),
             checkpoint_generation: self.checkpoint_generation,
+            checkpoint_commit_oid: self
+                .checkpoint_commit_oid
+                .map(|oid| Cow::Owned(oid.into_owned())),
             expires_at: self.expires_at,
             limits: self.limits,
             usage: self.usage,
         }
+    }
+
+    /// When a saved checkpoint's commit differs from the bound pull request's
+    /// current head, returns the live head commit OID.
+    #[must_use]
+    pub fn moved_head(&self) -> Option<&str> {
+        self.checkpoint_id.as_ref()?;
+        let super::DurableTaskTarget::ExistingPr { head, .. } = &self.target else {
+            return None;
+        };
+        let saved = self.checkpoint_commit_oid.as_deref()?;
+        (saved != head.as_str()).then_some(head.as_str())
     }
 }

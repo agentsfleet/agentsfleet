@@ -9,8 +9,9 @@ pub use checkpoint::CheckpointGuard;
 
 use super::{
     DurableTaskFuture, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot, DurableTasks,
+    HeadRefresh,
     continuation::Continuation,
-    github::{BoundPr, Reader, status::Snapshot},
+    github::{BoundPr, LiveHead, Reader, status::Snapshot},
 };
 use af_core::id::Uuid7;
 use af_wire::{
@@ -26,6 +27,17 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
         run: DurableTaskRun<'a>,
         input: &'a ReportRequest<'a>,
     ) -> DurableTaskFuture<'a, Option<PreparedReport>>;
+
+    /// Check a ready pull-request task's live head before issuing its next run.
+    fn refresh_head<'a>(
+        &'a self,
+        scope: DurableTaskScope,
+        durable_task_id: Uuid7,
+        approved: &'a afd_gate::policy::approved::Approved,
+    ) -> DurableTaskFuture<'a, HeadRefresh> {
+        let _ = (scope, durable_task_id, approved);
+        Box::pin(async { Ok(HeadRefresh::Proceed) })
+    }
 }
 
 /// Immutable native preparation with no credential or model-selected authority.
@@ -37,7 +49,7 @@ pub struct PreparedReport {
     durable_task_id: Uuid7,
     scope: DurableTaskScope,
     snapshot: DurableTaskSnapshot,
-    input: DurableTaskReport,
+    input: Option<DurableTaskReport>,
     target: Option<BoundPr>,
     dependency: Option<Snapshot>,
     /// The credential that read `dependency`, for the read after a wait is armed.
@@ -45,6 +57,10 @@ pub struct PreparedReport {
     wake: Option<Continuation>,
     /// Why the goal check stopped the task, for a `Blocked` naming its call.
     stop: Option<af_wire::decision::GoalStop>,
+    /// When the pull request moved during a failed or stopped run, restarts ready on the new head.
+    restart_on_moved_head: bool,
+    /// Pending target update discovered at report preparation (`(expected_head, live_head)`).
+    moved_head: Option<(String, LiveHead)>,
 }
 
 impl DurableTaskReportOwner for DurableTasks {
@@ -53,12 +69,13 @@ impl DurableTaskReportOwner for DurableTasks {
         run: DurableTaskRun<'a>,
         input: &'a ReportRequest<'a>,
     ) -> DurableTaskFuture<'a, Option<PreparedReport>> {
-        let Some(task) = &input.durable_task else {
-            return Box::pin(async { Ok(None) });
+        let future: DurableTaskFuture<'a, Option<PreparedReport>> = match &input.durable_task {
+            Some(task) => Box::pin(prepare::prepare(self, run, task)),
+            None => Box::pin(prepare::prepare_moved_head(self, run, input)),
         };
         Box::pin(super::observe::measure(
             af_observability::metrics::label::durable_task::DurableTaskOperation::ReportPrepare,
-            prepare::prepare(self, run, task),
+            future,
             |prepared| {
                 if prepared.is_some() {
                     af_observability::metrics::label::durable_task::DurableTaskOutcome::Accepted
@@ -67,6 +84,17 @@ impl DurableTaskReportOwner for DurableTasks {
                 }
             },
         ))
+    }
+
+    fn refresh_head<'a>(
+        &'a self,
+        scope: DurableTaskScope,
+        durable_task_id: Uuid7,
+        approved: &'a afd_gate::policy::approved::Approved,
+    ) -> DurableTaskFuture<'a, HeadRefresh> {
+        Box::pin(
+            async move { super::head::refresh(self, &scope, &durable_task_id, approved).await },
+        )
     }
 }
 
@@ -110,9 +138,15 @@ impl PreparedReport {
             // A WAIT, and a stop that read its published head, armed a wait.
             let armed = snapshot.dependency.as_ref().is_some_and(|wait| wait.active)
                 && matches!(
-                    (snapshot.context.state, self.input.disposition),
-                    (DurableTaskState::Waiting, _)
-                        | (DurableTaskState::Blocked, DurableTaskDisposition::Blocked)
+                    (
+                        snapshot.context.state,
+                        self.input.as_ref().map(|input| input.disposition)
+                    ),
+                    (DurableTaskState::Waiting, Some(_))
+                        | (
+                            DurableTaskState::Blocked,
+                            Some(DurableTaskDisposition::Blocked)
+                        )
                 );
             if armed
                 && Some(snapshot.context.generation)

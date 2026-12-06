@@ -15,6 +15,7 @@ mod execution;
 mod fetch;
 mod github;
 mod guard;
+mod head;
 mod implementation;
 mod input_receipt;
 pub(crate) mod inputs;
@@ -54,6 +55,7 @@ pub use decision::LOCKED_DECISION_CALL_STATEMENT;
 pub use decision::ReservedDecision;
 pub use dependencies::DurableTaskDependencies;
 pub use github::Github;
+pub use head::HeadRefresh;
 use prepared::PreparedItem;
 pub use refusal::DurableTaskRefusal;
 pub use types::{

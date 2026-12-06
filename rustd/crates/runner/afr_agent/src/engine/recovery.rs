@@ -13,6 +13,9 @@ pub struct DurableTaskRecovery {
     pub task: DurableTaskContext<'static>,
     /// Serialized private conversation; never included in the ordinary report.
     pub history: Zeroizing<Vec<u8>>,
+    /// Live pull-request head commit when the branch moved ahead of the checkpoint;
+    /// this run starts on a fresh checkout and carries no unpublished edits.
+    pub moved_head: Option<String>,
 }
 
 impl std::fmt::Debug for DurableTaskRecovery {
@@ -57,7 +60,19 @@ impl DurableTaskRecovery {
             ));
         }
         let history = Zeroizing::new(serde_json::to_vec(&history)?);
-        Ok(Self { task, history })
+        Ok(Self {
+            task,
+            history,
+            moved_head: None,
+        })
+    }
+
+    /// Marks this restored conversation as resuming on a fresh checkout of `commit`
+    /// because the pull request head moved ahead of the saved checkpoint.
+    #[must_use]
+    pub fn with_moved_head(mut self, commit: String) -> Self {
+        self.moved_head = Some(commit);
+        self
     }
 
     pub(crate) fn restore(

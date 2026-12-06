@@ -16,6 +16,7 @@ use af_wire::credentials::MintCredentialRequest;
 use std::borrow::Cow;
 
 pub(in crate::durable_task) use http::Reader;
+pub(in crate::durable_task) use preflight::LiveHead;
 pub(super) use publish::Reconciled;
 pub(super) use types::BoundPr;
 
@@ -73,6 +74,26 @@ impl Github {
         self.session_with(run, Some(repository)).await
     }
 
+    /// Mints a read-only GitHub session for a `ready` task before run issuance.
+    pub(super) async fn read_session_for_scope(
+        &self,
+        scope: &super::DurableTaskScope,
+        approved: &afd_gate::policy::approved::Approved,
+        repository: &str,
+    ) -> Result<http::Session<'_>> {
+        let credential = self
+            .plane
+            .mint_durable_task_reader_for_scope(scope, approved, repository, clock::now())
+            .await?;
+        let installation = self.workspace_installation(&scope.workspace_id).await?;
+        Ok(http::Session::new(
+            &self.client,
+            credential,
+            installation,
+            true,
+        ))
+    }
+
     async fn session_with(
         &self,
         run: DurableTaskRun<'_>,
@@ -98,10 +119,20 @@ impl Github {
             .mint_scope(run.runner_id, run.run_id)
             .await?
             .ok_or(super::DurableTaskRefusal::StaleState)?;
+        let installation = self.workspace_installation(&scope.workspace_id).await?;
+        Ok(http::Session::new(
+            &self.client,
+            credential,
+            installation,
+            repository.is_some(),
+        ))
+    }
+
+    async fn workspace_installation(&self, workspace_id: &af_core::id::Uuid7) -> Result<u64> {
         let handle = self
             .plane
             .vault
-            .find(&scope.workspace_id, "github")
+            .find(workspace_id, "github")
             .await?
             .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
         let handle: serde_json::Value =
@@ -111,16 +142,11 @@ impl Github {
         if !self
             .plane
             .runs
-            .holds_install(&scope.workspace_id, "github", &installation.to_string())
+            .holds_install(workspace_id, "github", &installation.to_string())
             .await?
         {
             return Err(super::DurableTaskRefusal::InvalidTarget.into());
         }
-        Ok(http::Session::new(
-            &self.client,
-            credential,
-            installation,
-            repository.is_some(),
-        ))
+        Ok(installation)
     }
 }

@@ -95,6 +95,22 @@ impl RunService {
                     .map(|()| Step::Stop);
             }
         };
+        if let (Some(durable_task_id), Some(owner)) = (
+            checked.acquired.durable_task_id.as_ref(),
+            self.durable_task_reports.as_ref(),
+        ) {
+            let scope = crate::durable_task::DurableTaskScope {
+                fleet_id: checked.acquired.fleet_id.clone(),
+                workspace_id: checked.acquired.workspace_id.clone(),
+            };
+            if owner
+                .refresh_head(scope, durable_task_id.clone(), &approved)
+                .await?
+                == crate::durable_task::HeadRefresh::Unavailable
+            {
+                return Ok(Step::Stop);
+            }
+        }
         self.issue_ready(runner_id, &checked, policy, now, began, emit)
             .await
     }

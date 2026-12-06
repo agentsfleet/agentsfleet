@@ -2,21 +2,19 @@
 //! together: the children ride the root's drive state.
 
 use af_secrets::Scrub;
-use af_wire::durable_task::DurableTaskContext;
-use af_wire::run::{EarlierCall, TurnWorkspace};
+use af_wire::{
+    durable_task::DurableTaskContext,
+    run::{EarlierCall, TurnWorkspace},
+};
 use afr_memory::Loaded;
-use guffbolt::Message;
-use guffbolt::agents::Pause;
+use guffbolt::{DriveState, Message, agents::Pause};
 
-use super::Ending;
-use super::Harness;
-use super::recovery_receipt::Owner;
-use crate::engine::{AgentRun, RootRecovery};
-use crate::error::recovery_invalid;
+use super::{Ending, Harness, recovery_receipt::Owner};
 use crate::{
     DurableTaskRecovery, RecoverySkip, RecoverySnapshot, RecoveryState, Result, TurnSnapshot,
+    engine::{AgentRun, RootRecovery},
+    error::recovery_invalid,
 };
-use guffbolt::DriveState;
 
 pub(super) struct RootSetup<'run> {
     pub(super) opening: Vec<Message>,
@@ -41,7 +39,7 @@ pub(super) fn prepare_root<'run>(
     let mut state = if let Some(recovered) = run.recovered_durable_task {
         let current = run
             .prepared_durable_task
-            .and_then(|prepared| prepared.inputs.current_durable_task.as_ref())
+            .and_then(|p| p.inputs.current_durable_task.as_ref())
             .ok_or_else(|| recovery_invalid("recovered history has no current native task"))?;
         Some(DurableTaskRecovery::restore(
             &recovered.history,
@@ -63,7 +61,13 @@ pub(super) fn prepare_root<'run>(
         opening = std::mem::take(&mut saved.messages);
         // An answer resumes at the asking call: its result is the next message.
         if run.run.event.question_answer().is_none() {
-            opening.push(Message::User(format!("Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{finished}")));
+            let moved = run.recovered_durable_task.and_then(|r| r.moved_head.as_deref()).map_or_else(
+                String::new,
+                |c| format!(" The pull request head moved to commit {c}; this run starts on a fresh checkout of that commit and your unpublished edits were not carried."),
+            );
+            opening.push(Message::User(format!(
+                "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{finished}"
+            )));
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
@@ -84,20 +88,18 @@ pub(super) fn prepare_root<'run>(
 /// Each call an earlier run of the turn finished, one line apiece: its tool,
 /// what it was called with and what it answered. Empty when there were none.
 pub(super) fn finished_note(calls: &[EarlierCall<'_>]) -> String {
+    use std::fmt::Write as _;
     if calls.is_empty() {
         return String::new();
     }
-    let lines: Vec<String> = calls
-        .iter()
-        .map(|call| {
-            let arguments = serde_json::Value::Object(call.arguments.clone());
-            format!("\n- {} {arguments} -> {}", call.tool, call.output)
-        })
-        .collect();
-    let lines = lines.concat();
-    format!(
-        "\n\nAn earlier run of this turn died after finishing these calls; their effects stand, so do not repeat them:{lines}"
-    )
+    let mut out = String::from(
+        "\n\nAn earlier run of this turn died after finishing these calls; their effects stand, so do not repeat them:",
+    );
+    for call in calls {
+        let args = serde_json::Value::Object(call.arguments.clone());
+        let _written = write!(out, "\n- {} {args} -> {}", call.tool, call.output).is_ok();
+    }
+    out
 }
 
 impl<'run> Harness<'_, 'run> {
@@ -170,28 +172,23 @@ impl<'run> Harness<'_, 'run> {
             return None;
         };
         // An ordinary turn's boundary save is optional; a task's keeps retrying.
-        let optional = self.task.is_none();
-        self.save_under(sink, workspace, driver, &pause, optional)
+        self.save_under(sink, workspace, driver, &pause, self.task.is_none())
             .await
     }
 
-    /// A checkpoint at the call that asked the person, under the pause the
-    /// run's end took, so the answer resumes the run from the asking call. A
-    /// refused save already logged why; the run still reports its question.
     pub(super) async fn save_waiting(&mut self, pause: Option<&Pause>) {
         let started = std::time::Instant::now();
         let driver = self.driver.clone();
-        let Some((sink, workspace)) = self.boundary(&driver) else {
-            return;
-        };
-        let Some(pause) = pause else {
-            skipped(RecoverySkip::BusyChildren);
-            return;
-        };
-        let _ending = self
-            .save_under(sink, workspace, &driver, pause, false)
-            .await;
-        self.spent(started);
+        if let Some((sink, workspace)) = self.boundary(&driver) {
+            if let Some(pause) = pause {
+                let _ending = self
+                    .save_under(sink, workspace, &driver, pause, false)
+                    .await;
+            } else {
+                skipped(RecoverySkip::BusyChildren);
+            }
+            self.spent(started);
+        }
     }
 
     /// Where a root's checkpoint goes and the workspace it records, when this
@@ -302,33 +299,31 @@ impl<'run> Harness<'_, 'run> {
 }
 
 pub(super) fn restored(run: &AgentRun<'_>) {
-    let (checkpoint_id, generation) = if let Some(recovered) = run.recovered_turn {
-        (
-            recovered.descriptor.checkpoint_id.0.as_str(),
-            recovered.descriptor.generation,
-        )
-    } else if let Some(recovered) = run.recovered_durable_task {
-        let (Some(id), Some(generation)) = (
-            recovered.task.checkpoint_id.as_deref(),
-            recovered.task.checkpoint_generation,
-        ) else {
-            return;
-        };
-        (id, generation)
-    } else {
-        return;
-    };
-    let run_id = run.run.run_id.as_ref();
-    let turn_id = run.run.event.turn_id.as_ref();
-    let fencing_token = run.run.fencing_token;
-    tracing::debug!(
-        event = "respawn_checkpoint_restored",
-        run_id,
-        turn_id,
-        fencing_token,
-        checkpoint_id,
-        generation
-    );
+    let found = run
+        .recovered_turn
+        .map(|r| {
+            (
+                r.descriptor.checkpoint_id.0.as_str(),
+                r.descriptor.generation,
+            )
+        })
+        .or_else(|| {
+            let r = run.recovered_durable_task?;
+            Some((
+                r.task.checkpoint_id.as_deref()?,
+                r.task.checkpoint_generation?,
+            ))
+        });
+    if let Some((checkpoint_id, generation)) = found {
+        tracing::debug!(
+            event = "respawn_checkpoint_restored",
+            run_id = run.run.run_id.as_ref(),
+            turn_id = run.run.event.turn_id.as_ref(),
+            fencing_token = run.run.fencing_token,
+            checkpoint_id,
+            generation
+        );
+    }
 }
 
 /// Continuing plain roots use the same ordered boundary hook as task roots.

@@ -39,6 +39,18 @@ struct Branch {
     commit: Object,
 }
 
+/// Live pull-request head and commit tree observed after the branch moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::durable_task) struct LiveHead {
+    pub head: String,
+    pub tree: String,
+}
+
+enum CheckedHead {
+    Current,
+    Moved(String),
+}
+
 impl Github {
     pub(in crate::durable_task) async fn prepare(
         &self,
@@ -143,7 +155,7 @@ impl BoundPr {
         Ok(())
     }
 
-    pub(super) async fn verify(&self, session: &Session<'_>) -> Result<()> {
+    async fn check_head(&self, session: &Session<'_>) -> Result<CheckedHead> {
         let (owner, name) = self
             .repository
             .split_once('/')
@@ -165,12 +177,48 @@ impl BoundPr {
             || pr.base.repo.id != self.repository_id
             || session.installation_id != self.installation_id
             || branch.protected
-            || pr.head.sha != self.head
-            || branch.commit.sha != self.head
+            || pr.head.sha != branch.commit.sha
         {
             return Err(DurableTaskRefusal::StaleState.into());
         }
-        Ok(())
+        if pr.head.sha == self.head {
+            Ok(CheckedHead::Current)
+        } else {
+            Ok(CheckedHead::Moved(pr.head.sha))
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) async fn verify(&self, session: &Session<'_>) -> Result<()> {
+        match self.check_head(session).await? {
+            CheckedHead::Current => Ok(()),
+            CheckedHead::Moved(_) => Err(DurableTaskRefusal::StaleState.into()),
+        }
+    }
+
+    /// Verifies the bound pull request and returns the live head and tree when
+    /// another task or a person moved the branch ahead of this task's stored head.
+    pub(in crate::durable_task) async fn live_head(
+        &self,
+        session: &Session<'_>,
+    ) -> Result<Option<LiveHead>> {
+        let CheckedHead::Moved(head) = self.check_head(session).await? else {
+            return Ok(None);
+        };
+        let (owner, name) = self
+            .repository
+            .split_once('/')
+            .ok_or(DurableTaskRefusal::InvalidTarget)?;
+        let commit: super::types::Commit = session
+            .get(&path(&["repos", owner, name, "git", "commits", &head])?)
+            .await?;
+        if commit.sha != head {
+            return Err(DurableTaskRefusal::InvalidTarget.into());
+        }
+        Ok(Some(LiveHead {
+            head,
+            tree: commit.tree.sha,
+        }))
     }
 }
 

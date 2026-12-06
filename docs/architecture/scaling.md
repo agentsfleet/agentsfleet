@@ -99,7 +99,7 @@ The bus `publish_deadline_ms` (250) and `connect_timeout_ms` (5000) are compiled
 
 ### Workers per host
 
-`worker_count` sets how many fleets one runner host runs at once.
+`worker_count` sets how many concurrent runs (chat and durable tasks) one runner host runs at once.
 It is a capacity knob, because workers share the host's CPU, memory, disk and network.
 
 It also widens the failure domain: one host loss interrupts N runs, not one.
