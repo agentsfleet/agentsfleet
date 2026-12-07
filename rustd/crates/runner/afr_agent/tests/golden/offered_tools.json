@@ -745,7 +745,7 @@
   },
   {
     "name": "task_start",
-    "description": "Call this tool only when the newest message or task report asks for work that must keep going past this run, such as fixing something until a check passes. Do not call it for a question, a greeting or an approval; answer those in plain text. Starts a task with the objective you write, judged done against the statements you write; its first run follows this one.",
+    "description": "Call this tool only when the newest message or task report asks for work that must keep going past this run, such as fixing something until a check passes. A change to an existing pull request is always such work: only a task publishes to its branch, and this run cannot push there. Do not call it for a question, a greeting or an approval; answer those in plain text. Starts a task with the objective you write, judged done against the statements you write; its first run follows this one.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

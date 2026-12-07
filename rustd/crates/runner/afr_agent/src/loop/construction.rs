@@ -170,6 +170,10 @@ impl Harness<'_, '_> {
 /// earlier turn is still a secret.
 /// `saved` learns where each turn sits.
 ///
+/// When the run `answered` the last turn's asking call, that turn ends at the
+/// call's result, which carries the decision, as a restored run's transcript
+/// does: no answer text follows it.
+///
 /// # Errors
 /// The saved summary cannot be quoted.
 pub(super) fn opening(
@@ -178,15 +182,18 @@ pub(super) fn opening(
     history: &[Turn<'_>],
     calls: bool,
     image_input: bool,
+    answered: bool,
 ) -> crate::error::Result<Vec<Message>> {
     let mut messages = Vec::new();
     if let Some(summary) = saved.as_deref().and_then(context::Saved::summary) {
         messages.push(Message::User(summary.context()?));
     }
-    for turn in history {
+    let asking = history.len().checked_sub(1);
+    for (index, turn) in history.iter().enumerate() {
         if saved.as_deref().is_some_and(|kept| kept.covers(turn)) {
             continue;
         }
+        let ends_at_call = answered && calls && Some(index) == asking && !turn.calls.is_empty();
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
         let images = if image_input {
@@ -204,12 +211,14 @@ pub(super) fn opening(
                 answer.push_str("\n\n");
             }
         }
-        answer.push_str(&scrub.clean(turn.answer.to_string()).into_inner());
-        messages.push(Message::Assistant {
-            text: answer,
-            calls: Vec::new(),
-            replay: Replay::default(),
-        });
+        if !ends_at_call {
+            answer.push_str(&scrub.clean(turn.answer.to_string()).into_inner());
+            messages.push(Message::Assistant {
+                text: answer,
+                calls: Vec::new(),
+                replay: Replay::default(),
+            });
+        }
         if let Some(kept) = saved.as_deref_mut() {
             kept.placed(turn.sequence, start..messages.len());
         }

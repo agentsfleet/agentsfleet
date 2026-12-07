@@ -127,6 +127,7 @@ impl AgentEngine for Loop {
             &run.run.history,
             !names.is_empty(),
             image_input,
+            run.run.event.question_answer().is_some(),
         )?;
         let recovery_boundary::RootSetup {
             opening,

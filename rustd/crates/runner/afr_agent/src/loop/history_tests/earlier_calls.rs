@@ -36,14 +36,24 @@ async fn first_request_with_a_tool(run: &RunPayload<'_>) -> crate::fixture::Sent
     script.sent().remove(0)
 }
 
-#[tokio::test]
-async fn an_access_continuation_sends_the_tool_call_and_its_decision_to_the_model() {
-    const OUTPUT: &str =
-        "Waiting for a person to approve access to sentry.\n\nThe access request was approved.";
-    let mut run = with_history(&[("Ask for sentry.", "")]);
+/// A continuation answering an access card with `approved`.
+fn access_continuation(asked: &str, answer: &str) -> RunPayload<'static> {
+    let mut run = with_history(&[(asked, answer)]);
     run.event.event_type = TurnKind::Continuation;
     run.event.request_json = r#"{"message":"approved","asked_turn_id":"asking"}"#.into();
     run.policy.tools = vec![UPDATE_PLAN.name().into()];
+    run
+}
+
+// Value: protects=an approval resumes at the access call, so the person's
+// request stays the newest message the model reads; fails_when=a fresh
+// opening adds "approved" as a person's message after the call's result, or
+// answer text after it; seam=the opening and the root's first message.
+#[tokio::test]
+async fn an_access_continuation_resumes_at_the_call_with_the_request_still_newest() {
+    const OUTPUT: &str =
+        "Waiting for a person to approve access to sentry.\n\nThe access request was approved.";
+    let mut run = access_continuation("Fix PR 7 until its checks pass.", "mint credentials");
     run.history[0].calls = vec![EarlierCall {
         tool: "request_access".into(),
         arguments: serde_json::Map::from_iter([("name".to_owned(), json!("sentry"))]),
@@ -57,13 +67,32 @@ async fn an_access_continuation_sends_the_tool_call_and_its_decision_to_the_mode
             call.id == "earlier_3_1" && call.name == "request_access" && call.arguments == json!({"name": "sentry"}))
     ));
     assert_eq!(
-        sent.messages.get(2),
+        sent.messages.last(),
         Some(&Message::ToolResult {
             call_id: "earlier_3_1".into(),
             output: OUTPUT.into(),
             image: None,
         })
     );
+    let people: Vec<_> = sent
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::User(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(people, ["Fix PR 7 until its checks pass."]);
+}
+
+// Value: protects=an approval whose call did not replay still reaches the
+// model, after the asking turn's answer; fails_when=the conversation ends on
+// the assistant's text with no decision; seam=the root's first message.
+#[tokio::test]
+async fn an_access_continuation_without_its_call_reads_the_decision_as_a_message() {
+    let run = access_continuation("Ask for sentry.", "mint credentials");
+
+    let sent = first_request_with_a_tool(&run).await;
     assert_eq!(
         sent.messages.last(),
         Some(&Message::User("approved".into()))
