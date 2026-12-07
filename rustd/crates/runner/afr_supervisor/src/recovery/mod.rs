@@ -3,6 +3,7 @@
 mod activity;
 mod admission;
 mod capture;
+mod capture_wait;
 mod catalog;
 #[cfg(test)]
 mod catalog_read_tests;
@@ -36,7 +37,7 @@ mod uploads;
 #[cfg(test)]
 mod uploads_tests;
 
-pub(crate) use admission::RecoveryResources;
+pub(crate) use admission::{FileSlot, RecoveryResources};
 pub(super) use capture::Capture;
 pub(crate) use lineage::Lineage;
 pub(super) use restore::Restore;

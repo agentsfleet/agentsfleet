@@ -109,3 +109,15 @@ async fn default_report_owner_refresh_head_proceeds() {
         Ok(crate::durable_task::HeadRefresh::Proceed)
     ));
 }
+
+// Value: protects=a plan refused for a base another task is saving names
+// that state, so its 409 says what to wait for; fails_when=the conflict is
+// rendered with no state, or another refusal gains one; seam=the state the
+// checkpoint plan route renders its conflict with.
+#[test]
+fn only_a_pending_base_names_its_current_state() {
+    let pending = crate::Error::from(DurableTaskRefusal::BasePending);
+    assert_eq!(pending.durable_task_current_state(), Some("saving"));
+    let stale = crate::Error::from(DurableTaskRefusal::StaleState);
+    assert_eq!(stale.durable_task_current_state(), None);
+}

@@ -31,8 +31,6 @@ test-util = [
   "afd_billing/test-util",
   # Turns::for_tests seeds the real ledger in run integration tests.
   "afd_turns/test-util",
-  # The pointed admission a mixed-kind run suite places its own queued turn
-  # with, beside a runtime run on the same host.
   # The scripted GitHub (`test_util::github`) this crate's suites and
   # `af_e2e`'s booted daemon publish to, over TLS from its own CA, verifying
   # the App exchange's JWT.
@@ -42,6 +40,8 @@ test-util = [
   "dep:jsonwebtoken",
   "tokio/net",
   "tokio/io-util",
+  # The pointed admission a mixed-kind run suite places its own queued turn
+  # with, beside a runtime run on the same host.
 ]
 
 # Each dependency is added by the module that uses it, for the reason

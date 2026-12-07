@@ -262,6 +262,7 @@ impl<'a> BoundaryOwner<'a, '_> {
             base: state.and_then(|state| state.base.as_ref()),
             stop: &self.stop,
             lineage: self.lineage.as_ref(),
+            slot: None,
         }
         .run_over(
             source,

@@ -95,6 +95,7 @@ pub(in crate::durable_task) async fn create(
         sqlx::query(include_str!("sql/retire_unfinished_base.sql"))
             .bind(&owned.current.workspace_id)
             .bind(repository)
+            .bind(crate::run::sql::RUN_STATUS_ACTIVE)
             .execute(&mut *tx)
             .await
             .map_err(query("retire abandoned unfinished repository bases"))?;

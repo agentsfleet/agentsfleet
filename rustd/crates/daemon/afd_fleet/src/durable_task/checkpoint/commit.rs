@@ -139,6 +139,10 @@ async fn mark_ready(
             .map_err(query("retain independently owned verified repository base"))?;
         if base_ready.rows_affected() == 1 {
             plan.base_manifest_root = Some(input.manifest_root.clone());
+        } else if plan.base_manifest_root.is_none() {
+            // Another plan retired this unsaved base, judging its saver gone:
+            // a checkpoint over it could never be restored.
+            return Err(DurableTaskRefusal::StaleState.into());
         }
     } else {
         sqlx::query(include_str!("sql/durable_task_checkpoint.sql"))

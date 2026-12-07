@@ -42,6 +42,9 @@ pub enum DurableTaskRefusal {
 }
 
 impl DurableTaskRefusal {
+    /// The `current_state` a [`Self::BasePending`] conflict names.
+    pub const BASE_SAVING: &'static str = "saving";
+
     /// The fixed public code for this lifecycle outcome.
     #[must_use]
     pub const fn code(self) -> ErrorCode {

@@ -3,6 +3,7 @@
 use super::transfer::Transfers;
 use crate::{Result, error};
 use afr_agent::FileRecoveryPermit;
+use parking_lot::Mutex;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -48,6 +49,39 @@ impl RecoveryResources {
     }
 }
 
+/// One file slot a run holds, gives back while it only waits on another
+/// task, and takes again before it touches files.
+#[derive(Debug)]
+pub(crate) struct FileSlot<'a> {
+    resources: &'a RecoveryResources,
+    held: Mutex<Option<FileRecoveryPermit>>,
+}
+
+impl<'a> FileSlot<'a> {
+    /// Queues for one of `resources`' slots until `stop`.
+    pub(crate) async fn take(
+        resources: &'a RecoveryResources,
+        stop: &CancellationToken,
+    ) -> Result<Self> {
+        let held = Mutex::new(Some(resources.file(stop).await?));
+        Ok(Self { resources, held })
+    }
+
+    /// Gives the slot back to the host's other file work.
+    pub(crate) fn release(&self) {
+        drop(self.held.lock().take());
+    }
+
+    /// Holds a slot again, queueing behind the work that took it meanwhile.
+    pub(crate) async fn retake(&self, stop: &CancellationToken) -> Result<()> {
+        if self.held.lock().is_none() {
+            let permit = self.resources.file(stop).await?;
+            *self.held.lock() = Some(permit);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +102,22 @@ mod tests {
         assert!(resources.try_file().is_none());
         drop(writer);
         assert!(resources.try_file().is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_slot_given_back_frees_capacity_until_it_is_taken_again() -> Result<()> {
+        let resources = RecoveryResources::new()?;
+        let stop = CancellationToken::new();
+        let _other = resources.file(&stop).await?;
+        let slot = FileSlot::take(&resources, &stop).await?;
+        assert!(resources.try_file().is_none());
+        slot.release();
+        slot.release();
+        assert!(resources.try_file().is_some());
+        slot.retake(&stop).await?;
+        slot.retake(&stop).await?;
+        assert!(resources.try_file().is_none());
         Ok(())
     }
 

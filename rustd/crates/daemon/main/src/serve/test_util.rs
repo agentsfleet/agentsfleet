@@ -8,6 +8,9 @@ use afd_credential::credential::Exchanger;
 use super::{BootFailure, Booted, open, open_analytics, preflight};
 use crate::supervisor::Supervisor;
 
+/// The bound on the daemon's own storage and GitHub client.
+pub const CLIENT_TIMEOUT: std::time::Duration = super::guarded::TIMEOUT;
+
 /// Boots real admission and routing while connector calls stay on a local vendor.
 ///
 /// # Errors

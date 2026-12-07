@@ -1,5 +1,5 @@
 //! Two tasks starting on one pull-request head share the repository base the
-//! first one saves, and a base whose saver's window ended holds nobody.
+//! first one saves, and a base whose saver ran out of time or died holds nobody.
 
 use std::sync::Arc;
 
@@ -80,14 +80,12 @@ async fn lapsed_saver(case: &Case) {
         .await
         .expect("A allocates the base");
     let base_a = id(planned_a.base_id.as_deref().expect("a base"));
-    let lapsed = sqlx::query(
+    set(
+        case,
         "UPDATE runner.checkpoints SET expires_at = now() - interval '1 minute' WHERE id = $1",
+        &id(&planned_a.checkpoint_id),
     )
-    .bind(id(&planned_a.checkpoint_id))
-    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-    .await
-    .expect("A's transfer window ends");
-    assert_eq!(lapsed.rows_affected(), 1);
+    .await;
 
     let planned_b = plan(&tasks, case, &run_b, base_request(case, &run_b))
         .await
@@ -103,6 +101,85 @@ async fn lapsed_saver(case: &Case) {
 
     server.finish().await;
     fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// A's run loses its lease with the base unsaved: B's plan retires that base
+/// at once, inside A's transfer window, and allocates its own.
+#[tokio::test]
+async fn integration_a_base_whose_saver_died_holds_no_other_task() {
+    exercise(dead_saver).await;
+}
+
+async fn dead_saver(case: &Case) {
+    let (fixture, server, [run_a, run_b]) = Box::pin(two_runs(case)).await;
+    let tasks = storage(&fixture);
+    let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
+        .await
+        .expect("A allocates the base");
+    let base_a = id(planned_a.base_id.as_deref().expect("a base"));
+    set(
+        case,
+        "UPDATE thread.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
+        &run_a.run_id,
+    )
+    .await;
+
+    let planned_b = plan(&tasks, case, &run_b, base_request(case, &run_b))
+        .await
+        .expect("B is not held by a saver that is gone");
+    let base_b = planned_b.base_id.clone().expect("B's own base");
+    assert_ne!(base_b, base_a.to_string(), "B allocates a fresh base");
+    assert!(retired(case, &base_a).await, "A's unsaved base is retired");
+    assert_eq!(live_bases(case).await, 1, "only B's base is live");
+
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// A's base is retired under it while A's run and window still stand: its
+/// save is refused whole, so no checkpoint is published over a retired base.
+#[tokio::test]
+async fn integration_a_save_over_a_retired_base_is_refused() {
+    exercise(retired_under_saver).await;
+}
+
+async fn retired_under_saver(case: &Case) {
+    let (fixture, server, [run_a, _run_b]) = Box::pin(two_runs(case)).await;
+    let tasks = storage(&fixture);
+    let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
+        .await
+        .expect("A allocates the base");
+    set(
+        case,
+        "UPDATE runner.checkpoint_bases SET retired_at = now() WHERE id = $1",
+        &id(planned_a.base_id.as_deref().expect("a base")),
+    )
+    .await;
+
+    let refused = save(&tasks, case, &run_a, &planned_a)
+        .await
+        .expect_err("nothing is saved over a retired base");
+    assert_eq!(refused.code(), error_code::DURABLE_TASK_STALE_STATE);
+    let published: bool =
+        sqlx::query_scalar("SELECT ready_at IS NOT NULL FROM runner.checkpoints WHERE id = $1")
+            .bind(id(&planned_a.checkpoint_id))
+            .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+            .await
+            .expect("read A's checkpoint");
+    assert!(!published, "A's checkpoint stays unpublished");
+
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// Runs `statement` on the one row `row` names.
+async fn set(case: &Case, statement: &'static str, row: &Uuid7) {
+    let changed = sqlx::query(statement)
+        .bind(row)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("the fixture statement runs");
+    assert_eq!(changed.rows_affected(), 1, "{statement}");
 }
 
 /// Two `pull-request` tasks of the fixture fleet, both assigned on `H0`.

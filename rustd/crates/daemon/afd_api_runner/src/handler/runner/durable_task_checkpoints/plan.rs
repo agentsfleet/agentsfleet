@@ -42,7 +42,10 @@ pub(crate) async fn handle<D: RunnerPlane>(
         .tasks()
         .plan_checkpoint(run, &input)
         .await
-        .map_err(Refusal::at(super::EVENT))?;
+        .map_err(Refusal::conflict_or_at(
+            super::EVENT,
+            afd_fleet::Error::durable_task_current_state,
+        ))?;
     let status = if result.replayed {
         StatusCode::OK
     } else {

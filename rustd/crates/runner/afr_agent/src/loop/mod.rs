@@ -263,7 +263,7 @@ impl Harness<'_, '_> {
 mod construction;
 mod context;
 mod conversation;
-mod durable_task;
+pub(crate) mod durable_task;
 mod durable_task_effects;
 mod durable_task_evidence;
 mod durable_task_replies;

@@ -3,7 +3,7 @@
 
 use super::{Lineage, Session, catalog::Catalog, transfer::Transfers, tree::ChangeSource, uploads};
 use crate::{Result, client::ControlPlane, error};
-use af_core::{error_code, id::Uuid7};
+use af_core::id::Uuid7;
 use af_wire::activity::{
     DurableTaskActivityOperation as Operation, DurableTaskActivityPhase as Phase,
 };
@@ -29,6 +29,9 @@ pub(crate) struct Capture<'a> {
     /// The tree the task's current checkpoint resolves to, when this run
     /// committed it: what a quiesce that read only what changed builds on.
     pub(crate) lineage: Option<&'a Lineage>,
+    /// The host's file slot this capture runs under, given back while it
+    /// only waits for another task to save its base.
+    pub(crate) slot: Option<&'a super::FileSlot<'a>>,
 }
 
 impl Capture<'_> {
@@ -200,46 +203,6 @@ impl Capture<'_> {
         };
         let plan = self.plan_once_base_is_saved(&input).await?;
         Ok((task, plan))
-    }
-
-    /// Plans `input`, waiting while another task's capture still saves the
-    /// repository base this plan reuses. The daemon bounds the wait: it stops
-    /// answering pending once that capture's transfer window ends. A refused
-    /// plan commits no receipt, so each try sends the same operation.
-    async fn plan_once_base_is_saved(&self, input: &CheckpointPlanInput) -> Result<CheckpointPlan> {
-        let mut pauses = self.plane.runtime.endless();
-        let mut attempt = 0_u32;
-        let waiting = async {
-            loop {
-                let failure = match self
-                    .plane
-                    .durable_task_checkpoint_plan(self.run, input)
-                    .await
-                {
-                    Err(failure)
-                        if failure.refusal_code()
-                            == Some(error_code::DURABLE_TASK_BASE_PENDING) =>
-                    {
-                        failure
-                    }
-                    planned => return planned,
-                };
-                let Some(pause) = pauses.next() else {
-                    return Err(failure);
-                };
-                attempt = attempt.saturating_add(1);
-                let event = "checkpoint_base_pending_wait";
-                let error_code = failure.code().as_str();
-                let durable_task_id = self.task.durable_task_id.as_ref();
-                let wait_ms = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX);
-                tracing::info!(event, error_code, durable_task_id, attempt, wait_ms);
-                tokio::time::sleep(pause).await;
-            }
-        };
-        self.stop
-            .run_until_cancelled(waiting)
-            .await
-            .ok_or_else(|| error::config("checkpoint capture was cancelled"))?
     }
 }
 

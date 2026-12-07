@@ -1,5 +1,5 @@
 //! Shared harness and database seeding for KVM durable-task concurrency and
-//! task-row failover suites (`M265_001` §4 Dimensions 4.8 and 4.9).
+//! task-row failover suites.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(

@@ -85,6 +85,63 @@ async fn an_access_continuation_resumes_at_the_call_with_the_request_still_newes
     assert_eq!(people, ["Fix PR 7 until its checks pass."]);
 }
 
+// Value: protects=a web host's decision reaches the model, since a refused
+// read's result does not say it; fails_when=the conversation ends on the
+// refused read and the model never learns to retry; seam=the opening and the
+// root's first message.
+#[tokio::test]
+async fn a_host_continuation_keeps_the_decision_after_its_refused_read() {
+    const DECISION: &str = "Access to support.vendor.example approved. Retry web_fetch under the current network policy.";
+    const REFUSED: &str = "redirected to support.vendor.example; call request_access";
+    let mut run = access_continuation("Read https://docs.vendor.example/guide", "");
+    run.event.request_json = json!({"message": DECISION, "asked_turn_id": "asking"})
+        .to_string()
+        .into();
+    run.history[0].calls = vec![EarlierCall {
+        tool: "web_fetch".into(),
+        status: ItemStatus::Failed,
+        ..earlier_call(1, REFUSED)
+    }];
+
+    let sent = first_request_with_a_tool(&run).await;
+    assert!(sent.messages.iter().any(|message| matches!(
+        message,
+        Message::ToolResult { call_id, output, .. } if call_id == "earlier_3_1" && output.contains(REFUSED)
+    )));
+    assert_eq!(sent.messages.last(), Some(&Message::User(DECISION.into())));
+}
+
+// Value: protects=what a dead run of the answering turn already did still
+// reaches the model when the approval resumes at the access call;
+// fails_when=the note is dropped with the person's message, or "approved"
+// returns beside it; seam=the root's first message.
+#[tokio::test]
+async fn an_access_continuation_after_a_dead_run_names_its_finished_calls() {
+    let mut run = access_continuation("Fix PR 7 until its checks pass.", "mint credentials");
+    run.history[0].calls = vec![EarlierCall {
+        tool: "request_access".into(),
+        ..earlier_call(1, "The access request was approved.")
+    }];
+    run.finished_calls = vec![earlier_call(2, "planned")];
+
+    let sent = first_request_with_a_tool(&run).await;
+    let last = sent.messages.last();
+    let note = if let Some(Message::User(note)) = last {
+        note.as_str()
+    } else {
+        ""
+    };
+    assert!(
+        note.starts_with("An earlier run of this turn died"),
+        "the finished calls close the opening: {last:?}"
+    );
+    assert!(
+        note.contains("update_plan") && note.contains("planned"),
+        "{note}"
+    );
+    assert!(!sent.messages.contains(&Message::User("approved".into())));
+}
+
 // Value: protects=an approval whose call did not replay still reaches the
 // model, after the asking turn's answer; fails_when=the conversation ends on
 // the assistant's text with no decision; seam=the root's first message.

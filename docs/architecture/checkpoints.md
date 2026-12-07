@@ -97,6 +97,18 @@ thread.replay_receipts:  scope <workspace>:turn:<turn>:checkpoint, (scope, opera
 
 The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) enforces one owner per row. A base outlives the task that first captured it ([bases](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql)).
 
+Two tasks that start on one pull-request head share one base. The first plan allocates it and saves it. A second plan for the same commit is refused `409 UZ-DT-011` with `current_state` `saving` until the first commits ([base selection](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/base.rs)).
+
+```text
+task A ── plan ──► base allocated ── upload ── commit ──► base ready
+task B ── plan ──► 409 UZ-DT-011 ── wait on backoff ── plan again ──► shares A's base
+                        │
+                        └─ A's run is gone, or A's transfer window ended:
+                           B's next plan retires A's base and allocates its own
+```
+
+The runner sends the same plan operation again on its backoff, and gives the host's file slot back while it waits ([wait](../../rustd/crates/runner/afr_supervisor/src/recovery/capture_wait.rs)). An unfinished base is retired at the next plan once no live run with an unexpired plan still saves it ([statement](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/retire_unfinished_base.sql)). A commit over a retired base is refused `UZ-DT-002`, so no checkpoint is published over it.
+
 Storage writes for one workspace run one at a time. Object registration, verification, purge acknowledgement, base removal and a key rotation's object removal first call `identity.lock_workspace_storage`.
 It takes `FOR NO KEY UPDATE` on the workspace row, so the key-share locks of `identity.lock_workspace` and foreign keys stay free ([function](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)).
 

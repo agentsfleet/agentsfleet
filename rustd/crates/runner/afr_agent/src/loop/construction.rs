@@ -5,6 +5,7 @@ use crate::{context::Checkpoints, events::Live, offer, prompt::earlier_message, 
 use af_wire::durable_task::DurableTaskTarget;
 use af_wire::run::{EarlierCall, Turn};
 use af_wire::tool_trace::CALL_ID_SEPARATOR;
+use afr_tools::catalog::REQUEST_ACCESS;
 use guffbolt::agents::Seat;
 use guffbolt::{Call, Message, Replay, Transcript};
 
@@ -170,9 +171,10 @@ impl Harness<'_, '_> {
 /// earlier turn is still a secret.
 /// `saved` learns where each turn sits.
 ///
-/// When the run `answered` the last turn's asking call, that turn ends at the
+/// When the run `answered` the last turn's access call, that turn ends at the
 /// call's result, which carries the decision, as a restored run's transcript
-/// does: no answer text follows it.
+/// does: no answer text follows it. A refused read's result carries none, so
+/// its turn keeps its answer and the person's decision follows as a message.
 ///
 /// # Errors
 /// The saved summary cannot be quoted.
@@ -193,7 +195,13 @@ pub(super) fn opening(
         if saved.as_deref().is_some_and(|kept| kept.covers(turn)) {
             continue;
         }
-        let ends_at_call = answered && calls && Some(index) == asking && !turn.calls.is_empty();
+        let ends_at_call = answered
+            && calls
+            && Some(index) == asking
+            && turn
+                .calls
+                .last()
+                .is_some_and(|call| call.tool == REQUEST_ACCESS.name());
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
         let images = if image_input {

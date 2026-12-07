@@ -1,6 +1,5 @@
 //! End-to-end KVM proofs for durable task concurrency, task-row failover and a
-//! task that fixes its pull request on another host (`M265_001` §4 Dimensions
-//! 4.8 and 4.9, §8 Dimension 8.4).
+//! task that fixes its pull request on another host.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(
@@ -13,8 +12,12 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+mod another_host;
+mod failing_check;
 mod failing_pr;
 mod harness;
+mod pr_waits;
+mod unjudged;
 mod wait;
 
 use std::sync::Arc;
@@ -25,22 +28,17 @@ use afr_engine::{Engine, HostProbe};
 use agentsfleetd::supervisor::Supervisor;
 use tokio_util::sync::CancellationToken;
 
-use afd_fleet::test_util::github::Server;
-
 use crate::e2e::scenario_with_provider;
 use crate::integration_tenant_registry::provider_granting;
-use failing_pr::{
-    FIX_ONE, FIX_TWO, FLEET, GITHUB_TIMEOUT, PullRequest, Unjudged, confirmed, fail_check, fixer,
-    installation, seal_webhook_secret, wait_for_blocked_on, wait_for_chat_settled,
-    wait_for_drained,
-};
 use harness::{
-    STATUS_ANSWER, TaskHarness, configure_runner, seed_ready_task, seed_ready_task_on,
-    settle_initial_turn, spawn_supervisor,
+    STATUS_ANSWER, TaskHarness, configure_runner, seed_ready_task, settle_initial_turn,
+    spawn_supervisor,
 };
 #[cfg(target_os = "linux")]
-use wait::{POLL, thread_fence, wait_for_replacement_active};
-use wait::{register_replacement_runner, wait_for_replacement_report};
+use wait::{
+    POLL, register_replacement_runner, thread_fence, wait_for_replacement_active,
+    wait_for_replacement_report,
+};
 use wait::{
     send_status_steer, wait_for_active_task_runs, wait_for_entered, wait_for_reported_tasks,
     wait_for_turn_processed,
@@ -210,11 +208,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     scene.cleanup().await;
 }
 
-/// A booted host: its engine, its probe, and what releases it once its
-/// runner has stopped.
-type Host = (Box<dyn Engine>, HostProbe, Box<dyn FnOnce() + Send>);
-
-/// Dimension 8.4: run 1 publishes on the first host and blocks waiting on its
+/// Run 1 publishes on the first host and blocks waiting on its
 /// check; the check fails and wakes the task; run 2 lands on another host,
 /// restores run 1's checkpoint and publishes its fix on top of run 1's commit.
 #[cfg(target_os = "linux")]
@@ -222,172 +216,20 @@ type Host = (Box<dyn Engine>, HostProbe, Box<dyn FnOnce() + Send>);
 async fn integration_rust_runner_task_resumes_on_another_host_to_fix_its_failing_pull_request() {
     use afr_engine_firecracker::test_util::KvmHost;
 
-    Box::pin(drive_fix_on_another_host(|| -> Host {
-        let KvmHost {
-            engine,
-            probe,
-            lease,
-        } = crate::kvm_host::boot();
-        let release = move || {
-            assert_eq!(lease.left(), Vec::<std::path::PathBuf>::new());
-            assert_eq!(lease.monitors(), Vec::<u32>::new());
-            lease.close().expect("the host lease closes");
-        };
-        (Box::new(engine), probe, Box::new(release))
-    }))
+    Box::pin(another_host::drive_fix_on_another_host(
+        || -> another_host::Host {
+            let KvmHost {
+                engine,
+                probe,
+                lease,
+            } = crate::kvm_host::boot();
+            let release = move || {
+                assert_eq!(lease.left(), Vec::<std::path::PathBuf>::new());
+                assert_eq!(lease.monitors(), Vec::<u32>::new());
+                lease.close().expect("the host lease closes");
+            };
+            (Box::new(engine), probe, Box::new(release))
+        },
+    ))
     .await;
-}
-
-async fn drive_fix_on_another_host(boot: impl Fn() -> Host) {
-    let custody = crate::custody::Custody::from_env().expect("the CI R2 bucket is named");
-    let pr = PullRequest::new();
-    let github = Server::bearing(crate::definition_install::MINTED_TOKEN, Vec::new()).await;
-    let client = github
-        .pin(afd_identity::direct(GITHUB_TIMEOUT))
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .build()
-        .expect("the daemon's pinned GitHub client builds");
-    let mut supervisor = Supervisor::new();
-    let scene = crate::definition_install::install_publishing(
-        &mut supervisor,
-        FLEET,
-        &custody.knobs(),
-        client,
-    )
-    .await;
-    custody
-        .seed(&scene)
-        .await
-        .expect("the bucket's custody seeds");
-    seal_webhook_secret(&scene, custody.admin()).await;
-    settle_initial_turn(&scene).await;
-    // A task run and the chat run its stop report starts, side by side.
-    configure_runner(&scene, &scene.runner_id, 2, None).await;
-    let installation = installation(&scene).await;
-    pr.script(&github);
-    let task = seed_ready_task_on(&scene, FLEET, &pr.target(installation)).await;
-
-    let (model_one, asked_one) = fixer(&FIX_ONE);
-    let first = run_host(&scene, &scene.token, &pr, boot(), model_one);
-    wait_for_blocked_on(&scene, &task, pr.first(), &github).await;
-    wait_for_chat_settled(&scene, &task, &github).await;
-    first.stop().await;
-
-    let (replacement_id, replacement_token) = register_replacement_runner(&scene).await;
-    let (model_two, asked_two) = fixer(&FIX_TWO);
-    let second = run_host(&scene, &replacement_token, &pr, boot(), model_two);
-    fail_check(&scene, installation, pr.first()).await;
-    // Blocked on run 2's commit first: that wait prints why it never came;
-    // the replacement's report is then already in.
-    wait_for_blocked_on(&scene, &task, pr.second(), &github).await;
-    wait_for_replacement_report(&scene, &task, &replacement_id).await;
-    wait_for_drained(&scene, &task, &github).await;
-    second.stop().await;
-
-    let (first_tree, second_tree) = pr.trees();
-    assert_eq!(
-        confirmed(&scene, &task).await,
-        vec![
-            (
-                pr.base().to_owned(),
-                first_tree.to_owned(),
-                pr.first().to_owned(),
-                scene.runner_id.clone(),
-            ),
-            (
-                pr.first().to_owned(),
-                second_tree.to_owned(),
-                pr.second().to_owned(),
-                replacement_id,
-            ),
-        ],
-        "run 2 published on another host, on top of run 1's commit"
-    );
-    assert_eq!(
-        task_requests(&asked_one).len(),
-        1,
-        "run 1 asked its model once"
-    );
-    let resumed = task_requests(&asked_two);
-    assert_eq!(resumed.len(), 1, "run 2 asked its model once");
-    let resumed = resumed.first().expect("run 2's request");
-    assert!(
-        resumed
-            .user
-            .iter()
-            .any(|text| text.starts_with("Resume the accepted objective")),
-        "run 2 resumed its restored history: {:?}",
-        resumed.user
-    );
-    assert!(
-        resumed
-            .results
-            .iter()
-            .any(|result| result.contains(pr.first())),
-        "run 2's restored history holds run 1's publication: {:?}",
-        resumed.results
-    );
-    github.finish().await;
-    supervisor.shutdown().await;
-    scene.cleanup().await;
-}
-
-/// A runner on `host`, holding `token`, running tasks with `model` and
-/// fetching their repository from `pr`'s origin.
-fn run_host(
-    scene: &crate::e2e::Scenario,
-    token: &str,
-    pr: &PullRequest,
-    (engine, probe, release): Host,
-    model: crate::fake_model::FakeModel,
-) -> Running {
-    let home = tempfile::tempdir().expect("a runner home");
-    let stop = CancellationToken::new();
-    let runner = spawn_supervisor(
-        scene,
-        token,
-        home.path(),
-        engine,
-        Box::new(Unjudged::over(model)),
-        probe,
-        Some(pr.origin.clone()),
-        stop.clone(),
-    );
-    Running {
-        runner,
-        stop,
-        release,
-        _home: home,
-    }
-}
-
-/// A runner [`run_host`] started.
-struct Running {
-    runner: tokio::task::JoinHandle<afr_supervisor::Result<()>>,
-    stop: CancellationToken,
-    release: Box<dyn FnOnce() + Send>,
-    _home: tempfile::TempDir,
-}
-
-impl Running {
-    /// Stops the runner, then releases its host.
-    async fn stop(self) {
-        self.stop.cancel();
-        self.runner
-            .await
-            .expect("the runner joins")
-            .expect("the runner stops cleanly");
-        (self.release)();
-    }
-}
-
-/// The requests a task run made of `transcript`'s model: the ones offered
-/// `propose_change`.
-fn task_requests(transcript: &crate::fake_model::Transcript) -> Vec<crate::fake_model::Asked> {
-    transcript
-        .asked()
-        .into_iter()
-        .filter(|asked| asked.tools.iter().any(|tool| tool == "propose_change"))
-        .collect()
 }

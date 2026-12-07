@@ -71,17 +71,13 @@ pub(super) fn prepare_root<'run>(
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
-        // An answer whose asking call replayed resumes at that call's result,
-        // as a restored run does: the result is the decision, and a person's
-        // message after it would read as the newest request.
-        let resumed_at_call = run.run.event.question_answer().is_some()
-            && matches!(opening.last(), Some(Message::ToolResult { .. }));
-        if !resumed_at_call {
+        // An answer whose access call replayed resumes at that call's result:
+        // it is the decision, and a message after it would read as a request.
+        let at_call = matches!(opening.last(), Some(Message::ToolResult { .. }));
+        if !(at_call && run.run.event.question_answer().is_some()) {
             let images = super::message_images::current(run.run, image_input)?;
-            opening.push(Message::user_with_images(
-                format!("{}{finished}", scrub.text(message)),
-                images,
-            ));
+            let text = format!("{}{finished}", scrub.text(message));
+            opening.push(Message::user_with_images(text, images));
         } else if !finished.is_empty() {
             opening.push(Message::User(finished.trim_start().to_owned()));
         }
