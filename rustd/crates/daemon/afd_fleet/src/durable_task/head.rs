@@ -141,7 +141,7 @@ async fn commit_advance(
         .fetch_optional(&mut *tx)
         .await
         .map_err(query("lock ready task for head refresh"))?;
-    let changed = if held.is_some() {
+    let changed = if held.as_deref() == Some(DurableTaskState::Ready.as_str()) {
         advance_on(&mut tx, durable_task_id, expected_head, moved).await?
     } else {
         false

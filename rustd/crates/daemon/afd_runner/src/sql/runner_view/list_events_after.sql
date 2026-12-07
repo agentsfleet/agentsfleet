@@ -29,7 +29,13 @@ WITH owner AS MATERIALIZED (
 ), page AS (
     SELECT m.*
     FROM matched m
-    WHERE (m.created_at, m.id) < ($5::timestamptz, $6)
+    WHERE (
+        ($10::text IS NULL AND (m.created_at, m.id) < ($5::timestamptz, $6))
+        OR (
+            $10::text IS NOT NULL
+            AND (m.created_at, m.id, m.event_type) < ($5::timestamptz, $6, $10::text)
+        )
+    )
     ORDER BY m.created_at DESC, m.id DESC, m.event_type DESC
     LIMIT $7::bigint
 )

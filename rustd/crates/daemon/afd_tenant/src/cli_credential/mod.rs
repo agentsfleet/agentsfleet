@@ -102,6 +102,7 @@ impl CliCredentials {
         let mut connection = self.database.acquire().await?;
         let row: Option<UserRow> = sqlx::query_as(sql::SELECT_USER_IDENTITY_BY_SUBJECT)
             .bind(subject)
+            .bind(crate::workspace::access::ROLE_OWNER)
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_SUBJECT))?;
@@ -229,6 +230,7 @@ struct UserRow {
     email: String,
     display_name: Option<String>,
     tenant_name: String,
+    owns_home_tenant: bool,
 }
 
 impl UserRow {
@@ -240,6 +242,7 @@ impl UserRow {
             email: self.email,
             display_name: self.display_name,
             tenant_name: self.tenant_name,
+            owns_home_tenant: self.owns_home_tenant,
         }
     }
 }

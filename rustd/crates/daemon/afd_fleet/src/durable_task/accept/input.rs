@@ -100,6 +100,10 @@ pub(super) async fn accept(
         if !locked.can_resume {
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
+    } else if matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
+        && !has_queued_continuation(connection, id, locked.generation).await?
+    {
+        return Err(DurableTaskRefusal::StaleState.into());
     }
     let ordinal = row::sql_small_counter(ordinal, "ordinal")?;
     let (sequence, generation): (i64, i64) = sqlx::query_as(include_str!("sql/accept_steer.sql"))
@@ -125,4 +129,17 @@ pub(super) async fn accept(
     binding.input_sequence = Some(row::counter(sequence, "input sequence")?);
     binding.durable_task_generation = Some(row::counter(generation, "generation")?);
     Ok(queue)
+}
+
+async fn has_queued_continuation(
+    connection: &mut PgConnection,
+    durable_task_id: &Uuid7,
+    generation: i64,
+) -> Result<bool> {
+    sqlx::query_scalar(include_str!("sql/queued_continuation.sql"))
+        .bind(durable_task_id)
+        .bind(generation)
+        .fetch_one(connection)
+        .await
+        .map_err(query("check queued continuation before unwaking steer"))
 }

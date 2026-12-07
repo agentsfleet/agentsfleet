@@ -247,7 +247,7 @@ async fn insert_continuation(
         "INSERT INTO thread.turns \
          (id, thread_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
           status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
-         VALUES ($1, $2, $3, 'durable_task_continue', $4, repeat('c', 64), $5, 'chat', \
+         VALUES ($1, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', \
                  'queued', $6::jsonb, $7, 1, now(), now())",
     )
     .bind(turn_id)
@@ -257,6 +257,7 @@ async fn insert_continuation(
     .bind(format!("durable_task:{durable_task_id}"))
     .bind(&body)
     .bind(durable_task_id)
+    .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
     .execute(&mut *tx)
     .await
     .expect("seed continuation turn");

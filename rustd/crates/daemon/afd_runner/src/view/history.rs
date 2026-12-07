@@ -92,7 +92,8 @@ pub(super) fn statement<'a>(
             .bind(boundary.id())
             .bind(super::store::past_page(limit))
             .bind(sql::event_type::RUN_ACQUIRED)
-            .bind(sql::event_type::RUN_RELEASED),
+            .bind(sql::event_type::RUN_RELEASED)
+            .bind(boundary.event_type()),
     }
 }
 
@@ -106,9 +107,12 @@ pub(super) fn cursor(
     items
         .last()
         .map(|item| {
-            Uuid7::parse(&item.id)
-                .map(|id| KeysetCursor::new(item.occurred_at, id))
-                .map_err(crate::error::row_malformed("runner.history", "id"))
+            let id = Uuid7::parse(&item.id)
+                .map_err(crate::error::row_malformed("runner.history", "id"))?;
+            Ok(match to_spelling(&item.event_type) {
+                Some(event_type) => KeysetCursor::for_event(item.occurred_at, id, event_type),
+                None => KeysetCursor::new(item.occurred_at, id),
+            })
         })
         .transpose()
 }

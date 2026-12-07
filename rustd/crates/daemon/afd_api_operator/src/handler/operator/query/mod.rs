@@ -146,7 +146,7 @@ pub(super) fn events(
     let limit = requested_limit(params, ceiling, Bad::Events)?;
     let cursor = params
         .get(QUERY_STARTING_AFTER)
-        .map(|raw| cursor(raw).ok_or(Bad::Events))
+        .map(|raw| event_cursor(raw).ok_or(Bad::Events))
         .transpose()?;
     let event_types = params
         .get(QUERY_EVENT_TYPE)
@@ -164,9 +164,13 @@ pub(super) fn events(
 }
 
 pub(super) fn format(cursor: &KeysetCursor) -> String {
+    let id = cursor.event_type().map_or_else(
+        || cursor.id().as_str().to_owned(),
+        |event_type| format!("{}:{event_type}", cursor.id().as_str()),
+    );
     Cursor::Timestamp {
         at: cursor.created_at(),
-        id: cursor.id().as_str().to_owned(),
+        id,
     }
     .to_string()
 }
@@ -179,6 +183,21 @@ fn cursor(raw: &str) -> Option<KeysetCursor> {
     };
     let id = Uuid7::parse(&id).ok()?;
     Some(KeysetCursor::new(at, id))
+}
+
+/// A runner-history boundary carrying an optional `:event_type` tie-breaker
+/// after the version-7 id for same-millisecond acquire/release rows.
+fn event_cursor(raw: &str) -> Option<KeysetCursor> {
+    let Ok(Cursor::Timestamp { at, id }) = Cursor::parse(raw) else {
+        return None;
+    };
+    if let Some((raw_id, raw_type)) = id.split_once(':') {
+        let parsed_id = Uuid7::parse(raw_id).ok()?;
+        let _event_type: RunnerEventType = from_spelling(raw_type)?;
+        return Some(KeysetCursor::for_event(at, parsed_id, raw_type.to_owned()));
+    }
+    let parsed_id = Uuid7::parse(&id).ok()?;
+    Some(KeysetCursor::new(at, parsed_id))
 }
 
 /// The page size a list asked for, inside the list page, or that list's own

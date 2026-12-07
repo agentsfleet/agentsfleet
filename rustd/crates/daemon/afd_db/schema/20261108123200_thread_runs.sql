@@ -41,7 +41,7 @@ CREATE TABLE thread.runs (
     durable_task_started_at TIMESTAMPTZ(3),
     durable_task_runtime_accounted_at TIMESTAMPTZ(3),
     durable_task_execution_deadline_at TIMESTAMPTZ(3)
-);
+) WITH (fillfactor = 80);
 
 CREATE INDEX idx_runs_turn_id_fencing_token
     ON thread.runs (turn_id, fencing_token);

@@ -221,21 +221,50 @@ async fn assert_derived_run_history(held: &Held, owner: &afd_db::Db) {
         None,
     )
     .expect("valid runner history filter");
-    let page = held
+    // Pin settled_at to created_at so both synthetic rows share (created_at, id)
+    // and prove 1-per-page keyset pagination does not drop run_acquired.
+    let mut pin_conn = owner.acquire().await.expect("owner connection");
+    sqlx::query("UPDATE thread.runs SET settled_at = created_at WHERE id = $1")
+        .bind(&held.issued.run_id)
+        .execute(&mut *pin_conn)
+        .await
+        .expect("pin settled_at to created_at");
+    drop(pin_conn);
+    let first = held
         .fixtures
         .runners()
-        .runner_history(&held.runner, &filter, None, 10)
+        .runner_history(&held.runner, &filter, None, 1)
         .await
-        .expect("derived runner history reads");
-    let mut types: Vec<_> = page.items().iter().map(|item| item.event_type).collect();
-    types.sort_by_key(|event| format!("{event:?}"));
+        .expect("first derived history page reads");
+    assert_eq!(first.total(), 2);
     assert_eq!(
-        types,
-        vec![
-            afd_api_wire::admin::RunnerEventType::RunAcquired,
-            afd_api_wire::admin::RunnerEventType::RunReleased,
-        ],
-        "runner history view must derive both run_acquired and run_released from thread.runs"
+        first
+            .items()
+            .iter()
+            .map(|item| item.event_type)
+            .collect::<Vec<_>>(),
+        vec![afd_api_wire::admin::RunnerEventType::RunReleased]
+    );
+    let boundary = first
+        .next_cursor()
+        .expect("same-millisecond pair must produce a tie-breaking cursor");
+    assert_eq!(boundary.event_type(), Some("run_released"));
+    let second = held
+        .fixtures
+        .runners()
+        .runner_history(&held.runner, &filter, Some(boundary), 1)
+        .await
+        .expect("second derived history page reads");
+    assert_eq!(second.total(), 2);
+    assert!(second.next_cursor().is_none());
+    assert_eq!(
+        second
+            .items()
+            .iter()
+            .map(|item| item.event_type)
+            .collect::<Vec<_>>(),
+        vec![afd_api_wire::admin::RunnerEventType::RunAcquired],
+        "same-millisecond pagination must retain run_acquired after run_released"
     );
 }
 
@@ -248,6 +277,19 @@ async fn integration_run_renewals_are_hot_updates_and_runner_history_skips_runs(
     const RENEWAL_COUNT: i64 = 5;
     let held = held_in(Fixtures::create_isolated().await).await;
     let owner = held.fixtures.open(DbRole::Migrator).await;
+    let mut rel_conn = owner.acquire().await.expect("owner connection");
+    let reloptions: Option<Vec<String>> =
+        sqlx::query_scalar("SELECT reloptions FROM pg_class WHERE oid = 'thread.runs'::regclass")
+            .fetch_one(&mut *rel_conn)
+            .await
+            .expect("thread.runs reloptions read");
+    drop(rel_conn);
+    assert!(
+        reloptions
+            .as_deref()
+            .is_some_and(|opts| opts.iter().any(|opt| opt == "fillfactor=80")),
+        "thread.runs must be created WITH (fillfactor = 80), got {reloptions:?}"
+    );
     let renew_db = held.fixtures.open(DbRole::Api).await;
     let mut renew_plane = held.fixtures.plane();
     renew_plane.runs = afd_fleet::run::Runs::new(

@@ -29,6 +29,9 @@ pub struct UserIdentity {
     pub display_name: Option<String>,
     /// That tenant's name, which is what a person recognises.
     pub tenant_name: String,
+    /// Whether this user holds an `owner` row in `identity.memberships` for
+    /// their home tenant (`M265_002` S14).
+    pub owns_home_tenant: bool,
 }
 
 /// What minting one credential needs.

@@ -102,9 +102,27 @@ fn event_query_parses_sets_and_windows_and_refuses_partial_shapes() {
     assert_eq!(parsed.limit, 2);
     assert_eq!(parsed.cursor.as_ref().map(format).as_deref(), Some(cursor));
 
+    let typed_cursor = "2024-08-30T06:40:00Z:0195b4ba-8d3a-7f13-8abc-2b3e1e0bb010:run_released";
+    let typed_params = HashMap::from([(QUERY_STARTING_AFTER.to_owned(), typed_cursor.to_owned())]);
+    let typed = events(&typed_params).expect("event cursor with event_type tie-breaker is valid");
+    assert_eq!(
+        typed.cursor.as_ref().map(format).as_deref(),
+        Some(typed_cursor)
+    );
+    assert_eq!(
+        page(&typed_params).err(),
+        Some(Bad::Page),
+        "runner list rejects event-type tie-breaker suffixes"
+    );
+
     for (key, value, detail) in [
         (QUERY_LIMIT, "0", Bad::Events),
         (QUERY_STARTING_AFTER, "not-a-cursor", Bad::Events),
+        (
+            QUERY_STARTING_AFTER,
+            "2024-08-30T06:40:00Z:0195b4ba-8d3a-7f13-8abc-2b3e1e0bb010:not_an_event",
+            Bad::Events,
+        ),
         (QUERY_EVENT_TYPE, "", Bad::Events),
         (QUERY_EVENT_TYPE, "runner_online,", Bad::Events),
         (QUERY_EVENT_TYPE, "not_an_event", Bad::Events),

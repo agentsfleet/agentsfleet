@@ -27,7 +27,7 @@ use crate::services::{TenantPlane, TenantTeam as _, TerminalCredentials as _};
 use super::invite_email::email_new_invite;
 use super::invite_view::{invite_link, summary};
 use super::own::OwnTenant;
-use super::{DETAIL_MALFORMED_BODY, one_page};
+use super::{DETAIL_MALFORMED_BODY, DETAIL_TENANT_REQUIRED, one_page};
 
 // The scoped events each verb's failures are logged under. A write's failure
 // pairs by name with `afd_tenant`'s success record for the same verb, named
@@ -99,6 +99,9 @@ pub(crate) async fn create<D: TenantPlane>(
     let email =
         Email::parse(&request.email, afd_mail::deliverable).map_err(Refusal::at(EVENT_CREATE))?;
     let inviter = me(&*services, person).await?;
+    if !inviter.owns_home_tenant {
+        return Err(Refusal::forbidden(DETAIL_TENANT_REQUIRED));
+    }
     let new = NewInvite {
         tenant: &inviter.tenant,
         inviter: &inviter.id,

@@ -83,7 +83,8 @@ pub(super) async fn apply_from_run(
                     Err(fault) => return Err(fault),
                 }
             }
-            Err(_) => None,
+            Err(fault) if matches!(fault.kind(), crate::error::ErrorKind::RunNotFound) => None,
+            Err(fault) => return Err(fault),
         }
     } else {
         None
@@ -134,11 +135,13 @@ async fn commit(
             )
         }
     };
+    let expected_next_generation = continuation.as_ref().map(Continuation::generation);
     let (changed, previous, reply) = transition(
         &mut transaction,
         &scope,
         durable_task_id,
         versioned,
+        expected_next_generation,
         control,
     )
     .await?;
@@ -199,6 +202,7 @@ async fn transition(
     scope: &DurableTaskScope,
     durable_task_id: &Uuid7,
     versioned: Option<(&str, u64)>,
+    expected_next_generation: Option<u64>,
     control: DurableTaskControl,
 ) -> Result<(
     bool,
@@ -237,8 +241,16 @@ async fn transition(
         {
             return Err(conflict(previous));
         }
-        if control == DurableTaskControl::Resume && !locked.can_resume {
-            return Err(DurableTaskRefusal::LimitExhausted.into());
+        if control == DurableTaskControl::Resume {
+            if !locked.can_resume {
+                return Err(DurableTaskRefusal::LimitExhausted.into());
+            }
+            let next_generation = row::counter(locked.generation, "generation")?
+                .checked_add(1)
+                .ok_or(DurableTaskRefusal::LimitExhausted)?;
+            if expected_next_generation != Some(next_generation) {
+                return Err(DurableTaskRefusal::StaleState.into());
+            }
         }
         Some(
             update(
@@ -271,12 +283,15 @@ async fn queue(
             state: previous,
             source,
         })?;
-    sqlx::query(sql::BIND_TURN)
+    let bound = sqlx::query(sql::BIND_TURN)
         .bind(durable_task_id)
         .bind(&admitted.stored.id)
         .execute(&mut *connection)
         .await
         .map_err(query(CONTEXT))?;
+    if bound.rows_affected() != 1 {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
     Ok(())
 }
 

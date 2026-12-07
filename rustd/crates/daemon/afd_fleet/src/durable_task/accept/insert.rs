@@ -87,7 +87,7 @@ pub(super) async fn bind_turn(
     turn: &Uuid7,
     binding: &DurableTaskBinding,
 ) -> Result<()> {
-    sqlx::query(sql::BIND_TURN)
+    let bound = sqlx::query(sql::BIND_TURN)
         .bind(
             binding
                 .durable_task_id
@@ -98,5 +98,8 @@ pub(super) async fn bind_turn(
         .execute(connection)
         .await
         .map_err(query(CONTEXT))?;
+    if bound.rows_affected() != 1 {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
     Ok(())
 }

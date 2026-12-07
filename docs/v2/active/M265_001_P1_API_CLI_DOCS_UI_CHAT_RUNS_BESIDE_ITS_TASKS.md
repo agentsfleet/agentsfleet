@@ -302,11 +302,11 @@ When a task's publish is refused because the head moved (`preflight.rs:169`), or
 | `ck_threads_id_is_fleet` | `git grep -n -w "ck_threads_id_is_fleet" -- rustd docs/architecture` | no output |
 | `YIELDING` | `git grep -n -w "YIELDING" -- rustd` | no output |
 | the dead `assigned` write in `pending_inputs.sql` | `git grep -n "assigned AS" -- rustd/crates/daemon/afd_fleet/src/durable_task/sql/pending_inputs.sql` | no output |
-| the four task-count settings | `git grep -n -E "max_unfinished_per_fleet\|max_inputs_per_safe_boundary\|max_actions_per_message\|max_completion_questions" -- rustd deploy` | no output |
-| a fleet-wide join left on a row that is now per task | `git grep -n -E "s\.fleet_id = l\.fleet_id\|t\.id = r\.fleet_id" -- rustd/crates` | no output |
+| the four task-count settings | `git grep -n -e "max_unfinished_per_fleet" -e "max_inputs_per_safe_boundary" -e "max_actions_per_message" -e "max_completion_questions" -- rustd deploy` | no output |
+| a fleet-wide join left on a row that is now per task | `git grep -n -e "s\.fleet_id = l\.fleet_id" -e "t\.id = r\.fleet_id" -- rustd/crates` | no output |
 | `RECOVERED` | `git grep -n -w "RECOVERED" -- rustd/crates/runner` | no output |
 | `plan_digest` | `git grep -n -w "plan_digest" -- rustd` | no output |
-| `task_input`'s source span | `git grep -n -w -E "source_start\|source_end" -- rustd` | no output |
+| `task_input`'s source span | `git grep -n -w -e "source_start" -e "source_end" -- rustd` | no output |
 
 ## Out of Scope
 

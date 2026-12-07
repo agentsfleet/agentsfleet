@@ -125,6 +125,19 @@ async fn assert_without_membership(
         StatusCode::FORBIDDEN,
         "platform crossing without membership cannot read a workspace fleet"
     );
+    let invite_denied = send(
+        router,
+        Method::POST,
+        "/v1/tenants/me/invites",
+        Some(SESSION),
+        r#"{"email":"reenter@example.test"}"#,
+    )
+    .await;
+    assert_eq!(
+        invite_denied.status(),
+        StatusCode::FORBIDDEN,
+        "evicted user without owner membership cannot issue invites for home_tenant_id"
+    );
 }
 
 #[expect(
@@ -158,6 +171,19 @@ async fn assert_with_membership(
     assert_single_identity_statement(router, owner, &fleet_path, "fleet read").await;
     let models_path = format!("/v1/workspaces/{workspace}/models");
     assert_single_identity_statement(router, owner, &models_path, "models read").await;
+    let invite_denied = send(
+        router,
+        Method::POST,
+        "/v1/tenants/me/invites",
+        Some(SESSION),
+        r#"{"email":"downgraded@example.test"}"#,
+    )
+    .await;
+    assert_eq!(
+        invite_denied.status(),
+        StatusCode::FORBIDDEN,
+        "downgraded member cannot issue invites for home_tenant_id"
+    );
 }
 
 async fn assert_single_identity_statement(

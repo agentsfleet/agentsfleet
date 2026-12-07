@@ -32,8 +32,14 @@ pub(super) const POLL: Duration = Duration::from_millis(200);
 
 pub(super) async fn wait_for_entered(live: &AtomicUsize, entered: &Notify, expected: usize) {
     tokio::time::timeout(DEADLINE, async {
-        while live.load(Ordering::SeqCst) < expected {
-            entered.notified().await;
+        loop {
+            let notified = entered.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if live.load(Ordering::SeqCst) >= expected {
+                break;
+            }
+            notified.await;
         }
     })
     .await
