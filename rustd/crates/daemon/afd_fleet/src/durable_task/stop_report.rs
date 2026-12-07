@@ -132,37 +132,6 @@ impl StopReport {
         self.log_written();
     }
 
-    /// Admits and wakes this report turn in its own transaction (used after
-    /// metering exhaustion commits outside the fleet lock).
-    pub(crate) async fn admit(&self, turns: &Turns) {
-        let key = self.key();
-        let actor = self.actor();
-        let payload = self.payload();
-        let incoming = IncomingTurn {
-            producer: Producer::DurableTaskReport,
-            key: Key::Repeated(&key),
-            fleet: &self.scope.fleet_id,
-            workspace: &self.scope.workspace_id,
-            actor: &actor,
-            event_type: TurnKind::Chat,
-            request_json: &payload,
-            reply: self.reply(),
-        };
-        match turns.admit(incoming).await {
-            Ok(admitted) if !admitted.replayed => self.log_written(),
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(
-                    event = "dt_report_admit_failed",
-                    durable_task_id = self.durable_task_id.as_str(),
-                    generation = self.generation,
-                    state = self.state,
-                    error_code = %error.code()
-                );
-            }
-        }
-    }
-
     fn log_written(&self) {
         tracing::info!(
             event = "dt_report_turn_written",

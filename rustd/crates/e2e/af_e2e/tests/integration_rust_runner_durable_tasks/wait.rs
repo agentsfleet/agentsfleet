@@ -153,6 +153,34 @@ pub(super) async fn register_replacement_runner(scene: &Scenario) -> (Uuid7, Str
     (enrolled.runner_id, enrolled.token.expose().to_owned())
 }
 
+pub(super) async fn wait_for_replacement_active(
+    scene: &Scenario,
+    durable_task_id: &Uuid7,
+    replacement_id: &Uuid7,
+) {
+    let deadline = tokio::time::Instant::now() + DEADLINE;
+    let mut active = false;
+    while tokio::time::Instant::now() < deadline {
+        let mut conn = scene.booted.database.acquire().await.expect("connection");
+        let running: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM thread.runs \
+              WHERE durable_task_id = $1 AND runner_id = $2 AND status = $3)",
+        )
+        .bind(durable_task_id)
+        .bind(replacement_id)
+        .bind(RUN_STATUS_ACTIVE)
+        .fetch_one(&mut *conn)
+        .await
+        .expect("check active replacement run");
+        if running {
+            active = true;
+            break;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+    assert!(active, "replacement runner did not claim failed-over task");
+}
+
 pub(super) async fn wait_for_replacement_report(
     scene: &Scenario,
     durable_task_id: &Uuid7,

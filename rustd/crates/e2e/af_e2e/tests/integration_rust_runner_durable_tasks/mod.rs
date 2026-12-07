@@ -30,7 +30,10 @@ use harness::{
     spawn_supervisor,
 };
 #[cfg(target_os = "linux")]
-use wait::{POLL, register_replacement_runner, thread_fence, wait_for_replacement_report};
+use wait::{
+    POLL, register_replacement_runner, thread_fence, wait_for_replacement_active,
+    wait_for_replacement_report,
+};
 use wait::{
     send_status_steer, wait_for_active_task_runs, wait_for_entered, wait_for_reported_tasks,
     wait_for_turn_processed,
@@ -41,7 +44,10 @@ async fn drive_status_while_two_tasks_work(engine: Box<dyn Engine>, probe: HostP
     let provider = provider_granting("fleet:read fleet:write").await;
     let scene = scenario_with_provider(&mut supervisor, Some(&provider)).await;
     settle_initial_turn(&scene).await;
-    configure_runner(&scene, &scene.runner_id, 3).await;
+    let decision = afd_admin::test_util::DecisionModelFixture::create(&scene.booted.database)
+        .await
+        .expect("reviewed decision model fixture");
+    configure_runner(&scene, &scene.runner_id, 3, Some(&decision.model.id)).await;
     let t1 = seed_ready_task(&scene, "lint-fixer").await;
     let t2 = seed_ready_task(&scene, "test-fixer").await;
 
@@ -84,6 +90,11 @@ async fn drive_status_while_two_tasks_work(engine: Box<dyn Engine>, probe: HostP
         .await
         .expect("runner joins")
         .expect("runner exits cleanly");
+    configure_runner(&scene, &scene.runner_id, 1, None).await;
+    decision
+        .finish()
+        .await
+        .expect("decision model fixture cleans up");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }
@@ -112,7 +123,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     let mut supervisor = Supervisor::new();
     let scene = crate::e2e_clock::scenario(&mut supervisor).await;
     settle_initial_turn(&scene).await;
-    configure_runner(&scene, &scene.runner_id, 2).await;
+    configure_runner(&scene, &scene.runner_id, 2, None).await;
     let (replacement_id, replacement_token) = register_replacement_runner(&scene).await;
     let durable_task_id = seed_ready_task(&scene, "failover-task").await;
     let fleet_fence_before = thread_fence(&scene, &scene.fleet).await;
@@ -138,6 +149,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     wait_for_entered(&live_one, &entered_one, 1).await;
     wait_for_active_task_runs(&scene, 1).await;
     let task_fence_before = thread_fence(&scene, &durable_task_id).await;
+    assert_eq!(thread_fence(&scene, &scene.fleet).await, fleet_fence_before);
 
     runner_one.abort();
     let _aborted = runner_one.await;
@@ -155,19 +167,26 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
         lease: lease_two,
     } = crate::kvm_host::boot();
     let home_two = tempfile::tempdir().expect("runner 2 home");
+    let harness_two = TaskHarness::holding();
+    let entered_two = Arc::clone(&harness_two.task_entered);
+    let live_two = Arc::clone(&harness_two.tasks_live);
+    let release_two = harness_two.release_tasks.clone();
     let shutdown_two = CancellationToken::new();
     let runner_two = spawn_supervisor(
         &scene,
         &replacement_token,
         home_two.path(),
         Box::new(engine_two),
-        Box::new(TaskHarness::completing()),
+        Box::new(harness_two),
         probe_two,
         shutdown_two.clone(),
     );
-    wait_for_replacement_report(&scene, &durable_task_id, &replacement_id).await;
+    wait_for_entered(&live_two, &entered_two, 1).await;
+    wait_for_replacement_active(&scene, &durable_task_id, &replacement_id).await;
     assert!(thread_fence(&scene, &durable_task_id).await > task_fence_before);
     assert_eq!(thread_fence(&scene, &scene.fleet).await, fleet_fence_before);
+    release_two.cancel();
+    wait_for_replacement_report(&scene, &durable_task_id, &replacement_id).await;
 
     shutdown_two.cancel();
     runner_two

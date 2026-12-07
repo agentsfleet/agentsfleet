@@ -57,12 +57,6 @@ impl TaskHarness {
             seen_task_titles: Arc::new(Mutex::new(Vec::new())),
         }
     }
-
-    pub(super) fn completing() -> Self {
-        let harness = Self::holding();
-        harness.release_tasks.cancel();
-        harness
-    }
 }
 
 #[async_trait::async_trait]
@@ -149,10 +143,15 @@ pub(super) async fn settle_initial_turn(scene: &Scenario) {
     .expect("settle initial turn");
 }
 
-pub(super) async fn configure_runner(scene: &Scenario, runner_id: &Uuid7, workers: u32) {
+pub(super) async fn configure_runner(
+    scene: &Scenario,
+    runner_id: &Uuid7,
+    workers: u32,
+    decision_model_id: Option<&Uuid7>,
+) {
     let policy = AssignedPolicy {
         durable_tasks_enabled: true,
-        decision_model_id: None,
+        decision_model_id: decision_model_id.map(|id| Cow::Borrowed(id.as_str())),
         sandbox_tier: SandboxTier::Firecracker,
         network_policy: NetworkPolicy::AllowAll,
         registry_allowlist: Vec::new(),

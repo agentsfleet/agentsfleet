@@ -164,9 +164,14 @@ impl Extension<'_> {
             self.is_durable_task,
         )
         .await?;
+        let turns = outcome.exhausted.as_ref().map(|_| self.store.turns());
+        let stop_inserted = match (&outcome.exhausted, &turns) {
+            (Some(stop), Some(turns)) => stop.stage(turns, &mut transaction).await?,
+            _ => false,
+        };
         transaction.commit().await.map_err(query(CONTEXT))?;
-        if let Some(stop) = outcome.exhausted {
-            stop.admit(&self.store.turns()).await;
+        if let (Some(stop), Some(turns)) = (outcome.exhausted, turns) {
+            stop.confirm(&turns, stop_inserted).await;
         }
         Ok(outcome.allowed)
     }
