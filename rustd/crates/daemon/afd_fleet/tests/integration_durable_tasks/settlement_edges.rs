@@ -60,21 +60,20 @@ fn blocked_report(task: &Uuid7) -> DurableTaskReport {
     }
 }
 
-async fn race_report_mutation(case: &Case, task: &Uuid7, sql: &'static str) {
+async fn race_report_mutation(case: &Case, task: &Uuid7, sql: &'static str, at: jiff::Timestamp) {
     let mut holder = case.held.fixtures.database.acquire().await.expect("holder");
     let mut tx = holder.begin().await.expect("tx");
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 =
-        sqlx::query_scalar("SELECT id FROM fleet.durable_tasks WHERE id = $1 FOR UPDATE")
-            .bind(task)
-            .fetch_one(&mut *tx)
-            .await
-            .expect("lock");
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM thread.turns WHERE id = $1 FOR UPDATE")
+        .bind(&case.held.turn_id)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lock turn");
     let req = request(case, Some(blocked_report(task)));
-    let fut = commit(case, &req);
+    let fut = commit_at(case, &req, at);
     let mutate = async {
         wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
         sqlx::query(sql)
@@ -93,6 +92,7 @@ async fn settle_cumulative_limit(case: &Case) {
         case,
         &task,
         "UPDATE fleet.durable_tasks SET max_model_nanos = 1, used_model_nanos = 2 WHERE id = $1",
+        case.held.now,
     ))
     .await;
     assert_eq!(
@@ -147,10 +147,12 @@ async fn settle_blocked_waiting_question(case: &Case) {
 
 async fn settle_snapshot_mismatch(case: &Case) {
     let task = attach_task(case, "snap-mismatch").await;
+    let at = af_core::clock::after(case.held.now, crate::report_seed::SLICE);
     Box::pin(race_report_mutation(
         case,
         &task,
         "UPDATE fleet.durable_tasks SET goal_digest = repeat('f', 64) WHERE id = $1",
+        at,
     ))
     .await;
     assert_eq!(
@@ -170,13 +172,27 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
+    let mut conn = case.held.fixtures.database.acquire().await.expect("db");
+    sqlx::query("UPDATE fleet.durable_tasks SET max_model_nanos = 1 WHERE id = $1")
+        .bind(&task)
+        .execute(&mut *conn)
+        .await
+        .expect("cap budget");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET max_model_nanos = 1, status = 'paused' WHERE id = $1",
+        "UPDATE thread.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(&case.held.run_key)
+    .execute(&mut *conn)
+    .await
+    .expect("expire run");
+    sqlx::query(
+        "UPDATE thread.threads SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
     )
     .bind(&task)
-    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+    .execute(&mut *conn)
     .await
-    .expect("pause and cap budget");
+    .expect("expire task thread");
+    drop(conn);
     let at = af_core::clock::after(case.held.now, Duration::from_secs(5));
     let renew = RenewRequest {
         requests: RequestLines(vec![RequestUsage {
@@ -195,7 +211,7 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
         .plane()
         .renew(&case.held.runner, &case.held.run_key, renew, at)
         .await
-        .expect_err("paused task refuses lease extension");
+        .expect_err("expired task run refuses lease extension");
     assert_eq!(
         case.tasks
             .read(&case.scope, &task)
@@ -208,9 +224,13 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
 }
 
 async fn commit(case: &Case, req: &af_wire::report::ReportRequest<'_>) {
+    let at = af_core::clock::after(case.held.now, crate::report_seed::SLICE);
+    commit_at(case, req, at).await;
+}
+
+async fn commit_at(case: &Case, req: &af_wire::report::ReportRequest<'_>, at: jiff::Timestamp) {
     let mut plane = case.held.fixtures.plane();
     plane.durable_task_reports = Some(Arc::new(case.tasks.clone()));
-    let at = af_core::clock::after(case.held.now, crate::report_seed::SLICE);
     plane
         .report_with(
             &case.held.runner,

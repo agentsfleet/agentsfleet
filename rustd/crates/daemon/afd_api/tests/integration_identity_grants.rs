@@ -184,6 +184,26 @@ async fn assert_with_membership(
         StatusCode::FORBIDDEN,
         "downgraded member cannot issue invites for home_tenant_id"
     );
+    assert_member_can_delete_fleet(router, &fleet_path).await;
+}
+
+async fn assert_member_can_delete_fleet(router: &axum::Router, fleet_path: &str) {
+    let read = send(router, Method::GET, fleet_path, Some(SESSION), "").await;
+    let body = crate::harness::json_body(read).await;
+    let etag = body
+        .get("etag")
+        .and_then(serde_json::Value::as_str)
+        .expect("fleet etag");
+    let deleted = crate::harness::send_with_headers(
+        router,
+        Method::DELETE,
+        fleet_path,
+        Some(SESSION),
+        "",
+        &[(http::header::IF_MATCH, etag)],
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
 }
 
 async fn assert_single_identity_statement(

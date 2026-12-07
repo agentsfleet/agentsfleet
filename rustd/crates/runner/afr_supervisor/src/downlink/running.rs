@@ -310,4 +310,14 @@ mod tests {
         assert!(registration.stop.is_cancelled());
         assert!(!running.stopped(&run));
     }
+
+    #[test]
+    fn early_fold_waits_carried_into_assign_and_taken_once() {
+        let running = Arc::new(Running::default());
+        let run = Uuid7::parse(RUN_ID).unwrap();
+        running.mark_fold_waits(&run);
+        let _registration = running.assign(run.clone(), false).unwrap();
+        assert!(running.take_fold_waits(&run));
+        assert!(!running.take_fold_waits(&run));
+    }
 }

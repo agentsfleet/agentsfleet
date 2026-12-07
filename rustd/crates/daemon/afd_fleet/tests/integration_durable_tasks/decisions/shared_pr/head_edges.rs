@@ -56,7 +56,7 @@ async fn head_refresh_edges(case: &Case) {
     .expect("approved policy");
 
     assert_head_refresh_guards(case, &tasks, &task_id, &approved).await;
-    assert_head_refresh_race_and_outage(case, &tasks, &task_id, &approved, server).await;
+    assert_head_refresh_race_and_outage(case, &fixture, &tasks, &task_id, &approved, server).await;
     fixture.model.finish().await.expect("cleanup");
 }
 
@@ -91,6 +91,7 @@ async fn assert_head_refresh_guards(
 
 async fn assert_head_refresh_race_and_outage(
     case: &Case,
+    fixture: &Decisions<'_>,
     tasks: &afd_fleet::durable_task::DurableTasks,
     task_id: &Uuid7,
     approved: &Approved,
@@ -127,7 +128,6 @@ async fn assert_head_refresh_race_and_outage(
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
         .await
         .expect("ready");
-    // Closed pull request -> target.live_head returns StaleState -> Proceed.
     server.push(serde_json::json!({
         "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/pulls/101"},
         "response": {
@@ -143,10 +143,42 @@ async fn assert_head_refresh_race_and_outage(
             .expect("closed PR proceeds"),
         HeadRefresh::Proceed
     );
-    // Stop GitHub server so session token exchange fails -> Unavailable.
+    // Fresh broker with an empty cache + stopped server -> read_session_for_scope fails -> Unavailable.
     server.finish().await;
+    assert_cold_session_outage(case, fixture, task_id, approved).await;
+}
+
+async fn assert_cold_session_outage(
+    case: &Case,
+    fixture: &Decisions<'_>,
+    task_id: &Uuid7,
+    approved: &Approved,
+) {
+    let dead = Server::start(vec![]).await;
+    let dead_client = dead.client.clone();
+    dead.finish().await;
+    let mut plane = case.held.fixtures.plane();
+    let platform = afd_credential::credential::platform::Platform::load(
+        &fixture.vault,
+        &case.scope.workspace_id,
+    )
+    .await;
+    plane.broker = std::sync::Arc::new(afd_credential::credential::Broker::new(
+        std::sync::Arc::new(afd_credential::secrets::connector::Registry::default()),
+        std::sync::Arc::new(afd_credential::credential::Vendors::new(
+            platform,
+            dead_client.clone(),
+        )),
+    ));
+    let mut deps = fixture.dependencies.clone();
+    deps.github = Some(afd_fleet::durable_task::Github::new(plane, dead_client));
+    let cold_tasks = afd_fleet::durable_task::DurableTasks::new(
+        case.held.runs.clone(),
+        case.turns.clone(),
+        deps,
+    );
     assert_eq!(
-        tasks
+        cold_tasks
             .refresh_head(case.scope.clone(), task_id.clone(), approved)
             .await
             .expect("unreachable session returns Unavailable"),

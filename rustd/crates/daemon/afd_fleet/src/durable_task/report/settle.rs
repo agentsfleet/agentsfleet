@@ -218,8 +218,8 @@ fn report_for(
                 DurableTaskState::Blocked.as_str()
             }
         }
-        DurableTaskState::Exhausted => DurableTaskState::Exhausted.as_str(),
-        DurableTaskState::Waiting
+        DurableTaskState::Exhausted
+        | DurableTaskState::Waiting
         | DurableTaskState::Ready
         | DurableTaskState::Running
         | DurableTaskState::Paused

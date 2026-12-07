@@ -278,12 +278,11 @@ async fn race_report_with_mutation(
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 =
-        sqlx::query_scalar("SELECT id FROM fleet.durable_tasks WHERE id = $1 FOR UPDATE")
-            .bind(task_id)
-            .fetch_one(&mut *tx)
-            .await
-            .expect("lock task");
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM thread.turns WHERE id = $1 FOR UPDATE")
+        .bind(Uuid7::parse(&run.turn_id).expect("turn id"))
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lock turn");
     let req = report_req(
         run,
         Outcome::Processed,

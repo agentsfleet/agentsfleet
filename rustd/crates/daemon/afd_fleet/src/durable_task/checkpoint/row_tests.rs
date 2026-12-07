@@ -150,4 +150,15 @@ fn a_plan_whose_page_ids_disagree_with_its_page_count_is_incompatible() {
             "page_count {count}"
         );
     }
+
+    let mut unscoped = plan("incremental", 0, Vec::new());
+    unscoped.repository = None;
+    unscoped.scope_id = None;
+    let error = unscoped
+        .object_scope()
+        .expect_err("a plan with neither repository nor scope is incompatible");
+    assert_eq!(
+        refusal(&error),
+        Some(DurableTaskRefusal::CheckpointIncompatible)
+    );
 }

@@ -33,3 +33,28 @@ fn payload_without_summary_or_reason_formats_compact_stop_sentence() {
         Some(format!("Task \"lint-fixer\" ({}) stopped (done).", task_id.as_str()).as_str())
     );
 }
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn confirm_logs_warning_when_turn_confirmation_cannot_reach_datastore() {
+    let report = StopReport {
+        scope: DurableTaskScope {
+            workspace_id: id("000000000001"),
+            fleet_id: id("000000000002"),
+        },
+        durable_task_id: id("000000000003"),
+        title: "lint-fixer".to_owned(),
+        generation: 4,
+        state: "done",
+        reason: Some("completed".to_owned()),
+        summary: None,
+        reply_provider: None,
+        reply_address: None,
+    };
+    let turns = afd_turns::Turns::new(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+        af_crypto::entropy::Entropy::new(),
+    );
+    report.confirm(&turns, true).await;
+}
