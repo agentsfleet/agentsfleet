@@ -5,8 +5,8 @@ use crate::durable_task::DurableTaskRefusal;
 
 impl Error {
     /// The state that refused a task operation: the lifecycle state observed
-    /// under the lock that refused a control, or a repository base's while
-    /// another capture saves it.
+    /// under the lock that refused a control, or a repository base's when it
+    /// is still being saved or was retired unsaved.
     #[must_use]
     pub const fn durable_task_current_state(&self) -> Option<&'static str> {
         match &self.inner.kind {
@@ -15,6 +15,9 @@ impl Error {
             ErrorKind::DurableTaskRefused {
                 reason: DurableTaskRefusal::BasePending,
             } => Some(DurableTaskRefusal::BASE_SAVING),
+            ErrorKind::DurableTaskRefused {
+                reason: DurableTaskRefusal::BaseRetired,
+            } => Some(DurableTaskRefusal::BASE_RETIRED),
             ErrorKind::DurableTaskStorageSigning { .. }
             | ErrorKind::DurableTaskStorageSigningParameters { .. }
             | ErrorKind::DurableTaskStorageRequest { .. }

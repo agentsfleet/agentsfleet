@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+/// The one record a capture logs for a whole wait.
+const WAIT: &str = "checkpoint_base_pending_wait";
+
 /// A daemon that answers the first `pending` plans with the unfinished-base
 /// refusal, then plans from the archive.
 fn pending_then_ready(pending: usize) -> impl Fn(&Call, &mut Archive) -> Option<Answer> {
@@ -81,13 +84,9 @@ async fn a_base_another_task_is_saving_is_waited_for_and_then_reused() -> crate:
 
     let capture = af_core::test_util::trace::Capture::install();
     let saved = retain(&plane, &CancellationToken::new()).await?;
-    let events = capture.events();
+    let waited = capture.only(WAIT);
     drop(capture);
 
-    let waited = events
-        .iter()
-        .find(|seen| seen.field("event") == Some("checkpoint_base_pending_wait"))
-        .unwrap();
     assert_eq!(waited.field("polls"), Some("2"));
     assert_eq!(waited.field("outcome"), Some("planned"));
     assert_eq!(saved.base_id.as_deref(), Some(BASE_PAGE));
@@ -141,8 +140,12 @@ async fn a_stop_while_a_base_is_pending_ends_the_wait() -> crate::Result<()> {
         stopping.cancel();
     });
 
+    let capture = af_core::test_util::trace::Capture::install();
     let failure = retain(&plane, &stop).await.unwrap_err();
+    let waited = capture.only(WAIT);
+    drop(capture);
 
+    assert_eq!(waited.field("outcome"), Some("cancelled"));
     config_failure(&failure, "checkpoint capture was cancelled");
     assert!(
         started.elapsed() >= after,
@@ -158,11 +161,43 @@ async fn a_stop_while_a_base_is_pending_ends_the_wait() -> crate::Result<()> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_wait_another_refusal_ends_says_it_was_refused() -> crate::Result<()> {
+    let pending = pending_then_ready(1);
+    let (plane, _calls, _) = remote(ready_base(), move |call, archive| {
+        pending(call, archive).or_else(|| {
+            (call.verb == Verb::DurableTaskCheckpointPlan).then(|| {
+                Answer::Fail(crate::error::refused(
+                    call.verb,
+                    409,
+                    Some(error_code::DURABLE_TASK_STALE_STATE),
+                ))
+            })
+        })
+    });
+
+    let capture = af_core::test_util::trace::Capture::install();
+    let failure = retain(&plane, &CancellationToken::new()).await.unwrap_err();
+    let waited = capture.only(WAIT);
+    drop(capture);
+
+    assert_eq!(waited.field("polls"), Some("1"));
+    assert_eq!(waited.field("outcome"), Some("refused"));
+    assert_eq!(
+        failure.refusal_code(),
+        Some(error_code::DURABLE_TASK_STALE_STATE)
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_capture_waiting_for_a_base_gives_its_file_slot_back() -> crate::Result<()> {
     let resources = Arc::new(RecoveryResources::new()?);
     let stop = CancellationToken::new();
     let _other = resources.file(&stop).await?;
     let slot = FileSlot::take(&resources, &stop).await?;
+    // Other file work on the host, queued behind the full slots.
+    let (queue, queued) = (Arc::clone(&resources), stop.clone());
+    let other_work = tokio::spawn(async move { queue.file(&queued).await.map(drop) });
     let (watched, free) = (Arc::clone(&resources), Arc::new(Mutex::new(Vec::new())));
     let seen = Arc::clone(&free);
     let pending = pending_then_ready(2);
@@ -175,10 +210,15 @@ async fn a_capture_waiting_for_a_base_gives_its_file_slot_back() -> crate::Resul
 
     retain_under(&plane, &stop, Some(&slot)).await?;
 
+    assert!(
+        other_work.is_finished(),
+        "the host's other file work ran while the capture waited"
+    );
+    other_work.await.unwrap()?;
     assert_eq!(
         *free.lock().unwrap(),
-        [false, true, true],
-        "held for the first plan, free for the host while it waits"
+        [false, false, false],
+        "every plan is asked for with the slot held"
     );
     assert!(
         resources.try_file().is_none(),

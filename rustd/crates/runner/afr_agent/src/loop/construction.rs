@@ -162,6 +162,13 @@ impl Harness<'_, '_> {
     }
 }
 
+/// Whether `turn`'s last call asked for access, so its result carries the
+/// person's decision.
+fn ends_at_access_call(turn: &Turn<'_>) -> bool {
+    let asked = |call: &EarlierCall<'_>| call.tool == REQUEST_ACCESS.name();
+    turn.calls.last().is_some_and(asked)
+}
+
 /// The root's opening ahead of the event's message: the thread's saved
 /// summary when `saved` holds one, then each earlier turn it does not cover.
 /// A turn is what was asked, each call its run made and what came back, and
@@ -195,13 +202,7 @@ pub(super) fn opening(
         if saved.as_deref().is_some_and(|kept| kept.covers(turn)) {
             continue;
         }
-        let ends_at_call = answered
-            && calls
-            && Some(index) == asking
-            && turn
-                .calls
-                .last()
-                .is_some_and(|call| call.tool == REQUEST_ACCESS.name());
+        let ends_at_call = answered && calls && Some(index) == asking && ends_at_access_call(turn);
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
         let images = if image_input {

@@ -1,7 +1,10 @@
 //! A plan is refused when storage is absent, its mode and base disagree, or its
 //! target names no repository; a ready base for the same commit is reused.
 
-use af_core::{error_code, test_util::trace::Capture};
+use af_core::{
+    error_code,
+    test_util::trace::{Capture, CapturedEvent},
+};
 use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPlan, CheckpointPlanInput,
@@ -196,12 +199,23 @@ async fn unfinished_base(
         .base_id
         .clone()
         .expect("a base capture allocates its base");
+    let failures = || {
+        let logged = capture.events();
+        let failed = |seen: &&CapturedEvent| seen.field("event") == Some("dt_operation_failed");
+        logged.iter().filter(failed).count()
+    };
+    let before = failures();
     refused(
         tasks
             .plan_checkpoint(case.run(), &valid(base_request()))
             .await,
         error_code::DURABLE_TASK_BASE_PENDING,
         "a second capture of the commit waits for the unfinished base",
+    );
+    assert_eq!(
+        failures(),
+        before,
+        "a pending base is a wait, not a failure"
     );
     let pending = capture.only("dt_checkpoint_base_pending");
     assert_eq!(

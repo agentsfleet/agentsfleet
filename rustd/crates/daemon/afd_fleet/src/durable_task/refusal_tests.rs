@@ -67,6 +67,11 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
             "another capture is still saving this commit's repository base",
         ),
         (
+            DurableTaskRefusal::BaseRetired,
+            "UZ-DT-002",
+            "the repository base this checkpoint saves was retired",
+        ),
+        (
             DurableTaskRefusal::EffectUncertain,
             "UZ-DT-010",
             "the saved publication requires authoritative reconciliation",
@@ -110,14 +115,15 @@ async fn default_report_owner_refresh_head_proceeds() {
     ));
 }
 
-// Value: protects=a plan refused for a base another task is saving names
-// that state, so its 409 says what to wait for; fails_when=the conflict is
-// rendered with no state, or another refusal gains one; seam=the state the
-// checkpoint plan route renders its conflict with.
+// Value: protects=a plan refused for a base another task is saving, and a
+// save refused over a base retired unsaved, each name that state, so the 409
+// says what happened to the base; fails_when=either conflict is rendered with
+// no state, or a refusal that is no conflict gains one; seam=the state the
+// checkpoint routes render a conflict with.
 #[test]
-fn only_a_pending_base_names_its_current_state() {
-    let pending = crate::Error::from(DurableTaskRefusal::BasePending);
-    assert_eq!(pending.durable_task_current_state(), Some("saving"));
-    let stale = crate::Error::from(DurableTaskRefusal::StaleState);
-    assert_eq!(stale.durable_task_current_state(), None);
+fn a_base_conflict_names_its_current_state() {
+    let state = |reason| crate::Error::from(reason).durable_task_current_state();
+    assert_eq!(state(DurableTaskRefusal::BasePending), Some("saving"));
+    assert_eq!(state(DurableTaskRefusal::BaseRetired), Some("retired"));
+    assert_eq!(state(DurableTaskRefusal::NotFound), None);
 }

@@ -8,7 +8,7 @@
 use af_wire::run::{EarlierCall, RunPayload};
 use af_wire::tool_detail::ItemStatus;
 use af_wire::turn::TurnKind;
-use afr_tools::catalog::{SCREENSHOT, UPDATE_PLAN};
+use afr_tools::catalog::{REQUEST_ACCESS, SCREENSHOT, UPDATE_PLAN, WEB_FETCH};
 use guffbolt::{Message, Replay};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -98,7 +98,7 @@ async fn a_host_continuation_keeps_the_decision_after_its_refused_read() {
         .to_string()
         .into();
     run.history[0].calls = vec![EarlierCall {
-        tool: "web_fetch".into(),
+        tool: WEB_FETCH.name().into(),
         status: ItemStatus::Failed,
         ..earlier_call(1, REFUSED)
     }];
@@ -119,7 +119,7 @@ async fn a_host_continuation_keeps_the_decision_after_its_refused_read() {
 async fn an_access_continuation_after_a_dead_run_names_its_finished_calls() {
     let mut run = access_continuation("Fix PR 7 until its checks pass.", "mint credentials");
     run.history[0].calls = vec![EarlierCall {
-        tool: "request_access".into(),
+        tool: REQUEST_ACCESS.name().into(),
         ..earlier_call(1, "The access request was approved.")
     }];
     run.finished_calls = vec![earlier_call(2, "planned")];

@@ -37,6 +37,8 @@ pub enum DurableTaskRefusal {
     StorageUnavailable,
     /// Another capture still holds the repository base this plan reuses.
     BasePending,
+    /// The unsaved repository base this checkpoint saves was retired.
+    BaseRetired,
     /// Intent, multiplicity or association does not meet the reviewed threshold.
     InputAmbiguous,
 }
@@ -44,13 +46,15 @@ pub enum DurableTaskRefusal {
 impl DurableTaskRefusal {
     /// The `current_state` a [`Self::BasePending`] conflict names.
     pub const BASE_SAVING: &'static str = "saving";
+    /// The `current_state` a [`Self::BaseRetired`] conflict names.
+    pub const BASE_RETIRED: &'static str = "retired";
 
     /// The fixed public code for this lifecycle outcome.
     #[must_use]
     pub const fn code(self) -> ErrorCode {
         match self {
             Self::NotFound => error_code::DURABLE_TASK_NOT_FOUND,
-            Self::StaleState => error_code::DURABLE_TASK_STALE_STATE,
+            Self::StaleState | Self::BaseRetired => error_code::DURABLE_TASK_STALE_STATE,
             Self::ReplayConflict => error_code::DURABLE_TASK_REPLAY_CONFLICT,
             Self::InvalidTarget => error_code::DURABLE_TASK_INVALID_TARGET,
             Self::LimitExhausted | Self::DecisionOverage => {
@@ -81,6 +85,7 @@ impl DurableTaskRefusal {
                 "checkpoint storage cannot currently establish object custody"
             }
             Self::BasePending => "another capture is still saving this commit's repository base",
+            Self::BaseRetired => "the repository base this checkpoint saves was retired",
             Self::NotFound => "the task does not belong to this workspace and fleet",
             Self::StaleState => "the task generation or lifecycle state changed",
             Self::ReplayConflict => "the task operation conflicts with its saved interpretation",

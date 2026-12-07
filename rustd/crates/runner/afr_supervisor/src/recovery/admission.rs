@@ -54,6 +54,7 @@ impl RecoveryResources {
 #[derive(Debug)]
 pub(crate) struct FileSlot<'a> {
     resources: &'a RecoveryResources,
+    stop: &'a CancellationToken,
     held: Mutex<Option<FileRecoveryPermit>>,
 }
 
@@ -61,10 +62,14 @@ impl<'a> FileSlot<'a> {
     /// Queues for one of `resources`' slots until `stop`.
     pub(crate) async fn take(
         resources: &'a RecoveryResources,
-        stop: &CancellationToken,
+        stop: &'a CancellationToken,
     ) -> Result<Self> {
         let held = Mutex::new(Some(resources.file(stop).await?));
-        Ok(Self { resources, held })
+        Ok(Self {
+            resources,
+            stop,
+            held,
+        })
     }
 
     /// Gives the slot back to the host's other file work.
@@ -72,10 +77,11 @@ impl<'a> FileSlot<'a> {
         drop(self.held.lock().take());
     }
 
-    /// Holds a slot again, queueing behind the work that took it meanwhile.
-    pub(crate) async fn retake(&self, stop: &CancellationToken) -> Result<()> {
+    /// Holds a slot again, queueing behind the work that took it meanwhile,
+    /// until the stop the slot was first taken under.
+    pub(crate) async fn retake(&self) -> Result<()> {
         if self.held.lock().is_none() {
-            let permit = self.resources.file(stop).await?;
+            let permit = self.resources.file(self.stop).await?;
             *self.held.lock() = Some(permit);
         }
         Ok(())
@@ -115,8 +121,8 @@ mod tests {
         slot.release();
         slot.release();
         assert!(resources.try_file().is_some());
-        slot.retake(&stop).await?;
-        slot.retake(&stop).await?;
+        slot.retake().await?;
+        slot.retake().await?;
         assert!(resources.try_file().is_none());
         Ok(())
     }

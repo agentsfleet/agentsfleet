@@ -111,18 +111,33 @@ async fn integration_a_base_whose_saver_died_holds_no_other_task() {
 }
 
 async fn dead_saver(case: &Case) {
+    let lapse = "UPDATE thread.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1";
+    saver_gone(case, lapse).await;
+}
+
+/// A's run settled with the base unsaved: B's plan retires that base too.
+#[tokio::test]
+async fn integration_a_base_whose_saver_settled_holds_no_other_task() {
+    exercise(settled_saver).await;
+}
+
+async fn settled_saver(case: &Case) {
+    saver_gone(
+        case,
+        "UPDATE thread.runs SET status = 'reported' WHERE id = $1",
+    )
+    .await;
+}
+
+/// A allocates the base, `gone` ends A's run, and B then plans its own.
+async fn saver_gone(case: &Case, gone: &'static str) {
     let (fixture, server, [run_a, run_b]) = Box::pin(two_runs(case)).await;
     let tasks = storage(&fixture);
     let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
         .await
         .expect("A allocates the base");
     let base_a = id(planned_a.base_id.as_deref().expect("a base"));
-    set(
-        case,
-        "UPDATE thread.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
-        &run_a.run_id,
-    )
-    .await;
+    set(case, gone, &run_a.run_id).await;
 
     let planned_b = plan(&tasks, case, &run_b, base_request(case, &run_b))
         .await
