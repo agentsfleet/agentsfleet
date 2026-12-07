@@ -109,7 +109,7 @@ async fn integration_rust_runner_status_answered_while_two_tasks_work() {
         probe,
         lease,
     } = crate::kvm_host::boot();
-    drive_status_while_two_tasks_work(Box::new(engine), probe).await;
+    Box::pin(drive_status_while_two_tasks_work(Box::new(engine), probe)).await;
     assert_eq!(lease.left(), Vec::<std::path::PathBuf>::new());
     assert_eq!(lease.monitors(), Vec::<u32>::new());
     lease.close().expect("toolbox unmounts");

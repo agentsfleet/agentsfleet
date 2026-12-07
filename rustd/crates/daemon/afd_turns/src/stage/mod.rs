@@ -72,25 +72,51 @@ impl Turns {
     }
 
     /// Stages an internal turn on `connection` without sampling the deployment
-    /// backlog ceiling or borrowing a second pool connection.
+    /// backlog ceiling or locking `fleet.fleets` (`FOR NO KEY UPDATE`), avoiding
+    /// lock-order inversions for callers that already hold `thread.runs` or
+    /// `fleet.durable_tasks`.
+    ///
+    /// Returns `true` when a new turn was inserted, or `false` when the
+    /// `(producer, producer_key)` key already existed.
     ///
     /// # Errors
-    /// Preserves entropy, statement, and missing-fleet failures.
-    pub async fn stage_unbounded(
+    /// Preserves entropy and datastore failures.
+    pub async fn stage_without_fleet_lock(
         &self,
         connection: &mut PgConnection,
         turn: IncomingTurn<'_>,
-    ) -> Result<Admitted> {
+    ) -> Result<bool> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
-        self.stage(
-            connection,
-            PreparedTurn {
-                turn,
-                row_id,
-                estimate: 0,
-            },
-        )
-        .await
+        let key = match turn.key {
+            Key::Repeated(key) => Some(key),
+            Key::Unrepeatable => None,
+        };
+        let digest = turn.payload_digest();
+        let reply = crate::admit::ReplyBinds::from(turn.reply);
+        let inserted: Option<Uuid7> = sqlx::query_scalar(crate::sql::STAGE_WITHOUT_FLEET_LOCK)
+            .bind(&row_id)
+            .bind(turn.fleet)
+            .bind(turn.workspace)
+            .bind(turn.producer.as_str())
+            .bind(key)
+            .bind(&digest)
+            .bind(turn.actor)
+            .bind(turn.event_type.as_str())
+            .bind(af_core::turn::status::QUEUED)
+            .bind(turn.request_json)
+            .bind(reply.connector)
+            .bind(reply.address)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(crate::error::query(
+                "stage internal turn without fleet lock",
+            ))?;
+        if inserted.is_some() {
+            self.ceiling.admitted();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 }

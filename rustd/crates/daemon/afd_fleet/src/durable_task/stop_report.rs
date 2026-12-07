@@ -112,8 +112,7 @@ impl StopReport {
             request_json: &payload,
             reply: self.reply(),
         };
-        let admitted = turns.stage_unbounded(connection, incoming).await?;
-        Ok(!admitted.replayed)
+        Ok(turns.stage_without_fleet_lock(connection, incoming).await?)
     }
 
     /// Confirms a staged report turn after commit and emits `dt_report_turn_written`.
