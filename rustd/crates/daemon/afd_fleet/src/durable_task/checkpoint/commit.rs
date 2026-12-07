@@ -117,7 +117,9 @@ async fn retain_base(
         .map_err(query("retain independently owned verified repository base"))?;
     if base_ready.rows_affected() == 1 {
         plan.base_manifest_root = Some(input.manifest_root.clone());
-    } else if plan.base_manifest_root.is_none() {
+    }
+    // Neither made ready now nor ready before: the base was retired.
+    if plan.base_manifest_root.is_none() {
         return Err(DurableTaskRefusal::BaseRetired.into());
     }
     Ok(())

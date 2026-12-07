@@ -215,12 +215,15 @@ async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
     plane.durable_task_reports = Some(Arc::new(github_authority::tasks(&fixture, &server).await));
     settle_chat_run(&plane, case).await;
     script_head_check(&server, H0);
-    let run_a = assign_task(&plane, case).await.expect("task A assigned");
+    let first = assign_task(&plane, case).await.expect("a task assigned");
     script_head_check(&server, H0);
-    let run_b = assign_task(&plane, case).await.expect("task B assigned");
-    assert_eq!(run_a.task.durable_task_id, task_a.as_str());
-    assert_eq!(run_b.task.durable_task_id, task_b.as_str());
-    (fixture, server, [run_a, run_b])
+    let second = assign_task(&plane, case).await.expect("the other assigned");
+    // The two tasks are bound in one millisecond, so either is assigned first.
+    let mut runs = [first, second];
+    runs.sort_by_key(|run| run.task.durable_task_id != task_a.as_str());
+    assert_eq!(runs[0].task.durable_task_id, task_a.as_str());
+    assert_eq!(runs[1].task.durable_task_id, task_b.as_str());
+    (fixture, server, runs)
 }
 
 fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {

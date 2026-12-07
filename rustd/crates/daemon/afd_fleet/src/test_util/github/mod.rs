@@ -20,6 +20,8 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 mod exchange;
 mod listener;
 mod script;
+#[cfg(test)]
+mod tests;
 
 use listener::{Request, respond};
 pub use script::{script_head_check, script_head_moved, script_publish};
