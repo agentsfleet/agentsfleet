@@ -33,7 +33,7 @@ impl Creations {
             request.purpose,
             limit,
         ))?;
-        let page = catalogue::page_with_runtime_rate(
+        let page = catalogue::page(
             &mut connection,
             &person.owner,
             &binding,

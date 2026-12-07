@@ -131,3 +131,15 @@ fn the_default_runtime_policy_is_the_existing_runner_behavior() {
         super::RuntimePolicy::DEFAULT
     );
 }
+
+#[test]
+fn stream_config_applies_max_udp_payload_override() -> crate::Result<()> {
+    let env = MapEnv::from_pairs([(super::ENV_STREAM_URL, "https://runner.example.test:4443")]);
+    let config = super::stream::StreamConfig::from_env(&env)?.with_max_udp_payload(1280);
+    assert_eq!(
+        config.trust,
+        af_stream::tls::Trust::default().with_receive_limit(1280)
+    );
+    assert_ne!(config.trust, af_stream::tls::Trust::default());
+    Ok(())
+}

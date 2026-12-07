@@ -197,15 +197,24 @@ fn guest_provider_and_egress_extended_overrides_flow_through() -> Checked {
 }
 
 #[test]
+fn host_subnet_cidr_refuses_malformed_and_non_private_inputs() -> Checked {
+    for bad in [
+        "10.69.1.0/16",
+        "10.69.0.0/24",
+        "10.69.0.0",
+        "not-an-ip/16",
+        "127.0.0.0/16",
+    ] {
+        refused_naming(
+            &format!("[egress]\nhost_subnet_cidr = \"{bad}\"\n"),
+            "host_subnet_cidr",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn extended_validation_bounds_are_enforced() -> Checked {
-    refused_naming(
-        "[egress]\nhost_subnet_cidr = \"10.69.1.0/16\"\n",
-        "host_subnet_cidr",
-    )?;
-    refused_naming(
-        "[egress]\nhost_subnet_cidr = \"10.69.0.0/24\"\n",
-        "host_subnet_cidr",
-    )?;
     refused_naming(
         "[egress]\nrequest_timeout_seconds = 60\ncredential_refresh_margin_seconds = 30\n",
         "credential_refresh_margin_seconds",

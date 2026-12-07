@@ -249,13 +249,6 @@ impl Server {
         })
     }
 
-    /// Overrides the timeout applied to tool and resource requests on this server.
-    #[must_use]
-    pub const fn with_call_timeout(mut self, timeout: Duration) -> Self {
-        self.call_timeout = timeout;
-        self
-    }
-
     /// The name the run knows the server by.
     #[must_use]
     pub fn name(&self) -> &str {

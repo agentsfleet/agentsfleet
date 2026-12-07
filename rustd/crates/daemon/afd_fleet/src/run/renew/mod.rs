@@ -210,7 +210,7 @@ impl RunService {
             Err(run_cancelled())
         } else if run.status == sql::RUN_STATUS_ACTIVE {
             let estimate = match &cached {
-                Ok(pricing) => afd_billing::Accounts::estimate_from_with(
+                Ok(pricing) => afd_billing::Accounts::estimate_from(
                     pricing.book(),
                     posture,
                     now,

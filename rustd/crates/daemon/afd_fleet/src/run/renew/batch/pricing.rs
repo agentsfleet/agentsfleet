@@ -74,7 +74,7 @@ impl RunService {
                 Some(row.catalogue_version),
             )
             .await?;
-        afd_billing::Accounts::estimate_from_with(
+        afd_billing::Accounts::estimate_from(
             pricing.book(),
             posture,
             now,

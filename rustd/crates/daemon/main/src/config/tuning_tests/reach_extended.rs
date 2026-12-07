@@ -224,3 +224,23 @@ fn extended_bounds_and_cross_field_rules_refuse_startup() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn listener_and_checkpoint_tuning_defaults_match_settings() {
+    let listener = crate::config::tuning::ListenerTuning::default();
+    let checkpoint = crate::config::tuning::CheckpointTuning::default();
+    let defaults = crate::config::tuning::Tuning::default();
+    assert_eq!(listener.max_connections, defaults.listener.max_connections);
+    assert_eq!(
+        listener.quic_listen_backlog,
+        defaults.listener.quic_listen_backlog
+    );
+    assert_eq!(
+        checkpoint.signing_concurrency,
+        defaults.checkpoint.signing_concurrency
+    );
+    assert_eq!(
+        checkpoint.max_tree_entries,
+        defaults.checkpoint.max_tree_entries
+    );
+}

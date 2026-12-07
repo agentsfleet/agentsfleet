@@ -68,6 +68,8 @@ mod tests {
 
     #[test]
     fn parses_canonical_sixteen_subnets_and_refuses_others() {
+        assert_eq!(HostSubnet::default(), HostSubnet::DEFAULT);
+        assert_eq!(HostSubnet::DEFAULT.to_string(), HostSubnet::DEFAULT_CIDR);
         assert_eq!(
             HostSubnet::parse_cidr("10.69.0.0/16"),
             Ok(HostSubnet::DEFAULT)

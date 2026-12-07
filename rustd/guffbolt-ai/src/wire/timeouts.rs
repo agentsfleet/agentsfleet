@@ -88,3 +88,30 @@ impl Timeouts {
         self.stream_idle
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Timeouts;
+
+    #[test]
+    fn with_count_confirm_percent_clamps_to_valid_range() {
+        assert_eq!(
+            Timeouts::DEFAULT
+                .with_count_confirm_percent(0)
+                .count_confirm_percent(),
+            1
+        );
+        assert_eq!(
+            Timeouts::DEFAULT
+                .with_count_confirm_percent(150)
+                .count_confirm_percent(),
+            100
+        );
+        assert_eq!(
+            Timeouts::DEFAULT
+                .with_count_confirm_percent(75)
+                .count_confirm_percent(),
+            75
+        );
+    }
+}

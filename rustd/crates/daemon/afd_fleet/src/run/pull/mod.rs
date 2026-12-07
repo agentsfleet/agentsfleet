@@ -266,7 +266,7 @@ impl RunService {
                 Some(acquired.opened.catalogue_version),
             )
             .await?;
-        Accounts::estimate_from_with(
+        Accounts::estimate_from(
             pricing.book(),
             resolved.posture,
             now,

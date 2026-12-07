@@ -169,20 +169,12 @@ impl Accounts {
 }
 
 impl Accounts {
-    /// [`Self::estimate`] against a book the caller already holds, as the
-    /// run path's version-keyed cache does: no statement.
+    /// [`Self::estimate`] against a book the caller already holds, using the
+    /// configured billing rates and token floors: no statement.
     ///
     /// # Errors
     /// Preserves the rater's arithmetic failures.
-    pub fn estimate_from(book: &PriceBook, posture: Posture, now: Timestamp) -> Result<Estimate> {
-        Self::estimate_from_with(book, posture, now, BillingRates::default())
-    }
-
-    /// [`Self::estimate_from`] using the configured billing rates and token floors.
-    ///
-    /// # Errors
-    /// Preserves the rater's arithmetic failures.
-    pub fn estimate_from_with(
+    pub fn estimate_from(
         book: &PriceBook,
         posture: Posture,
         now: Timestamp,

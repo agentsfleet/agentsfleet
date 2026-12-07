@@ -25,34 +25,13 @@ use crate::provider::PLATFORM_MODEL_REF;
 const CONTEXT: &str = "list workspace owner's model choices";
 
 /// One page of `owner`'s model choices for `request`, at most `limit` rows
-/// scanned, continuing only a walk bound to `binding`.
+/// scanned, continuing only a walk bound to `binding`, reporting
+/// `run_nanos_per_sec` as each choice's runtime fee.
 ///
 /// # Errors
 /// A continuation bound to another walk (`UZ-MODELS-005`), and datastore
 /// failures.
 pub async fn page(
-    connection: &mut PgConnection,
-    owner: &Uuid7,
-    binding: &str,
-    request: &garde::Valid<ModelsQuery>,
-    limit: u32,
-) -> Result<Page<WorkspaceModel>> {
-    page_with_runtime_rate(
-        connection,
-        owner,
-        binding,
-        request,
-        limit,
-        afd_billing::RUN_NANOS_PER_SEC,
-    )
-    .await
-}
-
-/// [`page`], reporting `run_nanos_per_sec` as each choice's runtime fee.
-///
-/// # Errors
-/// As [`page`].
-pub async fn page_with_runtime_rate(
     connection: &mut PgConnection,
     owner: &Uuid7,
     binding: &str,
