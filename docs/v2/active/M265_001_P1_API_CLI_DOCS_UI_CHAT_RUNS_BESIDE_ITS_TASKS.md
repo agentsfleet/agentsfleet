@@ -103,6 +103,10 @@ Line counts and hit lists are at `3878295b4`.
 | `VERSION` and the files `make check-version` keeps in step | EDIT | the release that ships this |
 | `docs/reviews/m265-schema/**` | CREATE | the schema review M265_002 is written from, and the handoff (Discovery, Handoff) |
 | changelog entry in `~/Projects/docs` | EDIT | chat, steer and task behaviour; committed on that repository's own branch after merge |
+| `.github/workflows/acceptance-ten-fleets.yml` | EDIT | Indy-approved, outside M265: remove `+clerk_test` from the three standing fixture emails |
+| `cli/test/acceptance/fixtures/clerk-admin.ts` | EDIT | Indy-approved, outside M265: add `dropScopes` to revoke granted platform scopes |
+| `cli/test/acceptance/fixtures/clerk-admin.test.ts` | EDIT | Indy-approved, outside M265: cover `dropScopes` while keeping non-platform scopes |
+| `cli/test/acceptance/platform-operator-live.spec.ts` | EDIT | Indy-approved, outside M265: drop the four platform admin scopes in `afterAll` |
 
 ## Applicable Rules
 
@@ -363,6 +367,7 @@ When a task's publish is refused because the head moved (`preflight.rs:169`), or
   - Handoff (Indy, Dec 06, 2026 04:04 PM IST (Dec 06, 10:34 UTC)): "Can you update the branch with all the changes and the analysis and the problem that indy gave you so i can ask gemini neon to take over review and fix the same in your branch?" The handoff and what is left are in `docs/reviews/m265-schema/README.md`.
   - Sign-off (Indy, Dec 06, 2026 05:11 PM IST (Dec 06, 11:41 UTC)): "A". He also wrote: "IF a refactor of query and FK are needed to cut down the sql statements then please do so". He added: "Make sure the rust and the db sql that you fix are performant with them being EXPLAIN before and after."
   - That sign-off lifts the hold on §4 through §8. It approves the corrected M265_002 scope from `docs/reviews/m265-schema/second-review.md`. It also approves live defect fixes `D1` through `D6` and `R9` arm C.
+  - Standing fixtures (Indy, Dec 07, 2026 11:13 AM IST (05:43 UTC)): "yes remove +clerk_test", then "patch the above one commit". This approves commit `c7b16d708` outside M265 in PR #896.
 - **Open blockers** — none for coding. GitHub Pull Request (PR) edits, `~/Projects/docs`, release `VERSION`, and live fleet routing still wait for Indy.
 - **Deferrals and transfers** — R7 deferred to post-deploy per owner (Indy, Dec 06, 2026 10:42 PM IST (17:12 UTC)): "Move M265_002 to done/, keep M265_001 in active/ for post-deploy R7, and merge PR #896 once Continuous Integration (CI) and Greptile are green" — dev database teardown is running and runner is undeployed. Received from M258_002 and M262_001:
   > Owner (Indy, Dec 06, 2026 12:07 AM IST (Dec 05, 18:37 UTC)): "Yes add tests for realistic cases like you have and these can be take n a look in the brainstrom 1-7" — context: M258_002 Dimension 5.7's unbuilt end-to-end test, a live check wake and a second fix that keeps the first; here as Dimensions 3.1, 8.3 and 8.4 (R1, R5, R6).
