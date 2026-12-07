@@ -205,3 +205,24 @@ fn capacity_updates_and_assignments_preserve_an_unfinished_recovery_request() ->
     assert_eq!(state.recovery_pending, recovery);
     Ok(())
 }
+
+#[test]
+fn notify_fold_waits_caps_pending_runs_and_skips_superseded_connections() -> Result<()> {
+    let id = |n: u32| -> Result<af_core::id::Uuid7> {
+        af_core::id::Uuid7::parse(&format!("019f0000-0000-7000-8000-{n:012x}"))
+            .map_err(|_invalid| crate::error::ErrorKind::Protocol.into())
+    };
+    let connection = super::ConnectionHandle::fixture(id(1)?, id(2)?);
+    let cap = af_wire::protocol::RUNS_MAX;
+    let overflow: Vec<af_core::id::Uuid7> = (0..=cap + 2)
+        .map(|n| id(u32::try_from(n + 10).unwrap_or(u32::MAX)))
+        .collect::<Result<_>>()?;
+    connection.notify_fold_waits(overflow);
+    assert_eq!(connection.fold_waits.lock().len(), cap);
+    connection.fold_waits.lock().clear();
+
+    connection.supersede();
+    connection.notify_fold_waits([id(999)?]);
+    assert_eq!(connection.fold_waits.lock().len(), 0);
+    Ok(())
+}

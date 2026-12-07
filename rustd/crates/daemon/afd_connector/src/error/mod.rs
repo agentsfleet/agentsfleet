@@ -166,15 +166,15 @@ impl Error {
         )
     }
 
-    /// How many model entries still name the credential, when the vault
-    /// refused a Disconnect for that reason.
+    /// Whether the vault refused a Disconnect because a model entry still
+    /// references the credential.
     ///
     /// The refusal is a conflict the caller resolves, so the route answers it
     /// with a `current_state` where every other failure answers without one.
     #[must_use]
-    pub const fn referenced_by(&self) -> Option<u32> {
+    pub const fn is_still_referenced(&self) -> bool {
         match self.kind() {
-            ErrorKind::Vault { source } => source.referenced_by(),
+            ErrorKind::Vault { source } => source.is_still_referenced(),
             ErrorKind::Datastore { .. }
             | ErrorKind::Query { .. }
             | ErrorKind::Entropy { .. }
@@ -185,7 +185,7 @@ impl Error {
             | ErrorKind::InstallationListingRefused { .. }
             | ErrorKind::GrantUnreadable
             | ErrorKind::InstallationUnresolved { .. }
-            | ErrorKind::InstallationHeldElsewhere => None,
+            | ErrorKind::InstallationHeldElsewhere => false,
         }
     }
 
@@ -216,7 +216,7 @@ impl Error {
             // A Disconnect the vault refused because a model entry still names
             // the credential: the caller's to correct, so it answers the
             // vault's own conflict rather than an operation failure.
-            ErrorKind::Vault { .. } if self.referenced_by().is_some() => (
+            ErrorKind::Vault { .. } if self.is_still_referenced() => (
                 error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
                 detail::GRANT_STILL_REFERENCED,
             ),

@@ -102,9 +102,8 @@ async fn capture_memory(http: &reqwest::Client, scene: &Scenario, run_id: &str, 
     let captured = post(
         http,
         scene,
-        &format!("/v1/runners/me/memory/{}", scene.fleet),
+        &format!("/v1/runners/me/runs/{run_id}/memory"),
         &json!({
-            "run_id": run_id,
             "fencing_token": fence,
             "memory": [{
                 "key": MEMORY_KEY,
@@ -138,19 +137,14 @@ async fn settle_report(scene: &Scenario, run_id: &str, fence: u64) {
 
 /// The side-channel verbs operate on the same live run and identity.
 async fn prove_live_run_satellites(http: &reqwest::Client, scene: &Scenario, run_id: &str) {
-    assert_memory_loads(http, scene).await;
+    assert_memory_loads(http, scene, run_id).await;
     assert_run_renews(scene, run_id).await;
     assert_activity_degrades_gracefully(scene, run_id).await;
     refusals::assert_credential_and_duplicate_refusals(http, scene, run_id).await;
 }
 
-async fn assert_memory_loads(http: &reqwest::Client, scene: &Scenario) {
-    let loaded = get(
-        http,
-        scene,
-        &format!("/v1/runners/me/memory/{}", scene.fleet),
-    )
-    .await;
+async fn assert_memory_loads(http: &reqwest::Client, scene: &Scenario, run_id: &str) {
+    let loaded = get(http, scene, &format!("/v1/runners/me/runs/{run_id}/memory")).await;
     assert_eq!(loaded.status().as_u16(), 200);
     // A fleet with no grant reads the reply every runner parses: no `shared`,
     // no `publish`, so a runner built before them still loads.

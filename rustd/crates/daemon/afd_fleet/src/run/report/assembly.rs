@@ -18,8 +18,6 @@ use crate::run::{
 #[derive(Clone, Copy)]
 pub(super) struct Subject<'a> {
     pub(super) id: &'a Uuid7,
-    /// The checkpoint's validated event identifier.
-    pub(super) last_event: &'a Uuid7,
     pub(super) key: &'a Uuid7,
     pub(super) runner: &'a Uuid7,
     pub(super) row: &'a Reported,
@@ -57,8 +55,6 @@ pub(super) fn terminal<'a>(
             wall_ms: i64::try_from(request.telemetry.wall_ms).unwrap_or(i64::MAX),
             tool_calls,
         },
-        last_turn_id: run.last_event,
-        last_response: request.checkpoint.last_response.as_ref(),
         parked_until: request.parked_until,
         durable_task_settlement: None,
         folded_through_sequence: request.folded_through_sequence,
@@ -109,8 +105,12 @@ impl RunService {
         &self,
         runner_id: &Uuid7,
         run_id: &Uuid7,
+        durable_task: bool,
         request: &ReportRequest<'_>,
     ) -> crate::Result<Option<crate::durable_task::PreparedReport>> {
+        if !durable_task && request.durable_task.is_none() {
+            return Ok(None);
+        }
         match &self.durable_task_reports {
             Some(owner) => {
                 owner

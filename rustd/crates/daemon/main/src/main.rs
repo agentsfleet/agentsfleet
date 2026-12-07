@@ -19,6 +19,10 @@ use std::process::ExitCode;
 use af_core::env::ProcessEnv;
 use agentsfleetd::cli::{Cli, run};
 use clap::Parser as _;
+use mimalloc::MiMalloc;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 fn main() -> ExitCode {
     // `Cli::parse` exits the process itself on `--help`, `--version` and any

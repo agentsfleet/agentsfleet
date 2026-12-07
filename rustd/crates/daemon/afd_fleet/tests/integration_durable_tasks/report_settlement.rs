@@ -31,7 +31,6 @@ pub(super) fn request(case: &Case, task: Option<DurableTaskReport>) -> ReportReq
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed(case.held.turn_id.as_str()),
-            last_response: Cow::Borrowed("ordinary session cursor"),
         },
         tool_calls: None,
         parked_until: None,
@@ -160,16 +159,15 @@ async fn continuation_without_recovery_checkpoint_settles_but_never_wakes() {
                 .is_some()
         );
         settle(case, &report, &durable_task_id).await;
-        // The source turn and the continuation the binding staged; the
-        // report queues none.
-        assert_eq!(case.counts().await, (1, 1, 2));
+        // The source turn, the continuation the binding staged, and one blocked stop report.
+        assert_eq!(case.counts().await, (1, 1, 3));
     })
     .await;
 }
 
 async fn assert_accounted(case: &Case, durable_task_id: &Uuid7) {
     let stored: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM billing.usage_lines WHERE work_id=$2) FROM fleet.durable_tasks t WHERE t.id=$1",
+        "SELECT (SELECT count(*) FROM billing.usage_lines WHERE run_id=$2) FROM fleet.durable_tasks t WHERE t.id=$1",
     ).bind(durable_task_id).bind(&case.held.run_key)
         .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("financial observer"))
         .await.expect("task and measured charge committed together");

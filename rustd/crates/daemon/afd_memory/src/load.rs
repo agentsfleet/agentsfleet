@@ -51,16 +51,28 @@ impl Memories {
             workspace: &workspace,
             fleet,
         };
-        let records = self.store().window(owner, grants.read).await?;
-        let (own, others): (Vec<Record>, Vec<Record>) = records
-            .into_iter()
-            .partition(|record| record.written_by(fleet));
+        let entries = self.store().window_named(owner, grants.read).await?;
+        let mut own = Vec::new();
+        let mut shared = Vec::new();
+        for entry in entries {
+            if entry.record.written_by(fleet) {
+                own.push(entry.record);
+            } else {
+                shared.push(SharedMemory {
+                    writer_fleet_name: Cow::Owned(entry.writer_fleet_name),
+                    writer_fleet_id: Cow::Owned(entry.record.fleet.as_str().to_owned()),
+                    updated_at: entry.record.updated_at,
+                    key: Cow::Owned(entry.record.key),
+                    content: Cow::Owned(entry.record.content),
+                    category: Cow::Owned(entry.record.category),
+                });
+            }
+        }
         let held = own.len();
         let Window { kept, dropped } = window::select(
             own.into_iter().map(Record::into_delta).collect(),
             LOAD_WINDOW_BYTES,
         );
-        let mut shared = self.named(&workspace, others).await?;
         shared.truncate(window::prefix_within(
             shared.iter().map(SharedMemory::bytes),
             LOAD_SHARED_BYTES,

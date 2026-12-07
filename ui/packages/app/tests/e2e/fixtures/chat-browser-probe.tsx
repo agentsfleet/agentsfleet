@@ -7,6 +7,7 @@ import { SenderLabelProvider } from "@/components/domain/activity/messages/Fleet
 import { IntegrationActivityElement } from "@/components/domain/activity/messages/FleetActivityElements";
 import { ChatFailure } from "@/components/domain/shared/chat/ChatFailure";
 import { DurableTaskFixture } from "./task-browser-probe";
+import { TaskProgressFixture } from "./task-progress-probe";
 import { ChatScrollFixture } from "./chat-scroll-probe";
 import { ScheduleFixture } from "./schedule-browser-probe";
 import { RefreshVisualFixture } from "./refresh-visual-probe";
@@ -20,7 +21,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Chat fixture root is missing");
 const query = new URLSearchParams(location.search);
 const MESSAGE_CREATED_AT = new Date("2026-11-01T13:00:00Z");
-createRoot(root).render(<ThemeProvider attribute="data-theme" defaultTheme="dark" enableSystem={false}>{query.has("address") ? <ChatAddressFixture /> : query.has("fleetSteer") ? <FleetSteerRowFixture report={query.get("fleetSteer") === "report"} /> : query.has("fleetStop") ? <FleetStopFixture /> : query.has("usage") ? <UsageBrowserFixture /> : query.has("resourcePages") ? <ResourcePagesFixture /> : query.has("resources") ? <ResourceSettingsFixture /> : query.has("accountSettings") ? <AccountSettingsFixture /> : query.has("visual") ? <RefreshVisualFixture /> : (query.has("newFleet") || query.has("research")) ? <NewFleetFixture research={query.has("research")} /> : query.has("alignment") ? <ChatAlignmentFixture /> : query.has("scroll") ? <ChatScrollFixture /> : query.has("schedules") ? <ScheduleFixture /> : query.has("durable_tasks") ? <DurableTaskFixture /> : query.has("messages") ? <MessagesFixture /> : query.has("activity") ? <ActivityFixture /> : query.has("loading") ? <LoadingReplyFixture state={query.get("loading") ?? "running"} /> : <FleetSampleFixture />}</ThemeProvider>);
+createRoot(root).render(<ThemeProvider attribute="data-theme" defaultTheme="dark" enableSystem={false}>{query.has("address") ? <ChatAddressFixture /> : query.has("fleetSteer") ? <FleetSteerRowFixture report={query.get("fleetSteer") === "report"} /> : query.has("fleetStop") ? <FleetStopFixture /> : query.has("usage") ? <UsageBrowserFixture /> : query.has("resourcePages") ? <ResourcePagesFixture /> : query.has("resources") ? <ResourceSettingsFixture /> : query.has("accountSettings") ? <AccountSettingsFixture /> : query.has("visual") ? <RefreshVisualFixture /> : (query.has("newFleet") || query.has("research")) ? <NewFleetFixture research={query.has("research")} /> : query.has("alignment") ? <ChatAlignmentFixture /> : query.has("scroll") ? <ChatScrollFixture /> : query.has("schedules") ? <ScheduleFixture /> : query.has("taskProgress") ? <TaskProgressFixture /> : query.has("durable_tasks") ? <DurableTaskFixture /> : query.has("messages") ? <MessagesFixture /> : query.has("activity") ? <ActivityFixture /> : query.has("loading") ? <LoadingReplyFixture state={query.get("loading") ?? "running"} /> : <FleetSampleFixture />}</ThemeProvider>);
 
 /** An incoming message and a failed request, as the fleet chat shows them. */
 function MessagesFixture() {

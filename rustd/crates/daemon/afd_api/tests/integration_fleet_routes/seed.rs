@@ -94,17 +94,6 @@ pub(super) async fn model(f: &Fixture) {
         .insert(&mut *connection)
         .await
         .expect("seed isolated priced model");
-    sqlx::query(
-        "INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_ref,workspace_id,selected,created_at,updated_at) \
-        VALUES ($1,$2,$3,'fleet-model',$4,false,now(),now())",
-    )
-    .bind(&f.model)
-    .bind(&f.tenant)
-    .bind(&model)
-    .bind(&f.workspace)
-    .execute(&mut *connection)
-    .await
-    .expect("register owner's explicit model");
     drop(connection);
     let raw = serde_json::value::RawValue::from_string(
         r#"{"provider":"openai","api_key":"fixture-model-key"}"#.to_owned(),
@@ -120,6 +109,19 @@ pub(super) async fn model(f: &Fixture) {
         )
         .await
         .expect("seal real credential using the router's own vault");
+    let mut connection = f.db.acquire().await.expect("model connection");
+    sqlx::query(
+        "INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_id,workspace_id,selected,created_at,updated_at) \
+         SELECT $1,$2,$3,s.id,$4,false,now(),now() \
+           FROM vault.secrets s WHERE s.workspace_id=$4 AND s.key_name='fleet-model'",
+    )
+    .bind(&f.model)
+    .bind(&f.tenant)
+    .bind(&model)
+    .bind(&f.workspace)
+    .execute(&mut *connection)
+    .await
+    .expect("register owner's explicit model");
 }
 
 /// A second model of the owner's, routed through chat completions, registered
@@ -162,8 +164,9 @@ async fn extra_model(
         .await
         .expect("seed isolated extra model");
     sqlx::query(
-        "INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_ref,workspace_id,selected,created_at,updated_at) \
-        VALUES ($1,$2,$3,'fleet-model',$4,false,now(),now())",
+        "INSERT INTO model.tenant_models(id,tenant_id,model_name,secret_id,workspace_id,selected,created_at,updated_at) \
+         SELECT $1,$2,$3,s.id,$4,false,now(),now() \
+           FROM vault.secrets s WHERE s.workspace_id=$4 AND s.key_name='fleet-model'",
     )
     .bind(entry)
     .bind(&f.tenant)

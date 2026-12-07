@@ -368,7 +368,7 @@ memmap2 = { version = "0.9.12", default-features = false }
 # `default-features = false` throughout, features named explicitly, so a member
 # cannot silently acquire a feature a sibling enabled (M-CARGO-WORKSPACE).
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
-toml = { version = "1.2.2", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 # Rust source read as a syntax tree, for the layer rules that name a type in
 # source; a text search cannot tell a test module from the code beside it.
 syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
@@ -383,7 +383,7 @@ strum = { version = "0.28.0", default-features = false, features = ["derive"] }
 # detection and serde-typed deserialization are all its job rather than ours,
 # and every error it raises already carries the record and line it failed on.
 csv = "1.4.0"
-serde_json = { version = "1.0.154", default-features = false, features = ["std", "preserve_order", "raw_value"] }
+serde_json = { version = "1.0.156", default-features = false, features = ["std", "preserve_order", "raw_value"] }
 # A tool's parameters are the JSON Schema of the type its arguments parse into,
 # derived from that type so the two cannot drift. rig-core already builds it.
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
@@ -430,7 +430,7 @@ const_format = { version = "0.2.37", default-features = false }
 # generated help, rather than a second undocumented input path. `color` and
 # `wrap_help` are left off — the daemon's usage output is read out of a
 # container log, where escape sequences and terminal-width reflow are noise.
-clap = { version = "4.6.9", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
 
 # RustCrypto's AES-256-GCM, for the recovery bench alone: it measures the
 # pure-Rust implementation beside the AWS-LC one `af_crypto` seals with.
@@ -526,7 +526,7 @@ uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 # `/usr/share/zoneinfo` (gcr.io/distroless/static-debian13:nonroot, verified).
 # It lets a zone name be VALIDATED against the real database instead of
 # pattern-matched — see `afd_cron::validate::timezone`.
-jiff = { version = "1.0.1", default-features = false, features = [
+jiff = { version = "1.1.0", default-features = false, features = [
   "std",
   "tzdb-zoneinfo",
   # Every instant on the wire is a `jiff::Timestamp` serialized as RFC 3339 in
@@ -598,7 +598,7 @@ rustls-pki-types = { version = "1.16.0", default-features = false, features = ["
 
 # Product analytics: the official SDK's async client only. It still compiles
 # chrono, brotli and zstd, which nothing here calls.
-posthog = { version = "1.3.0", default-features = false, features = ["async-client"] }
+posthog = { version = "1.17.0", default-features = false, features = ["async-client"] }
 # The workspace's first-run naming. Declared here like every other dependency:
 # a version in a member manifest is the one place drift can start.
 petname = { version = "3.2.0", default-features = false, features = ["default-words"] }
@@ -649,13 +649,13 @@ gix = { version = "0.90.0", default-features = false, features = ["sha1"] }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 # The glob `find` and `grep` match a path against: ripgrep's matcher, not a
 # hand-written glob-to-regex translation.
-globset = { version = "0.4.20", default-features = false }
+globset = { version = "0.4.22", default-features = false }
 # `find` and `grep` walk where the files are, the guest agent's disk or the
 # host's: ripgrep's walker, which skips what `.gitignore` names, and its line
 # searcher over its regex matcher, rather than a hand-written walk and scan.
-ignore = { version = "0.4.34", default-features = false }
-grep-searcher = { version = "0.1.17", default-features = false }
-grep-regex = { version = "0.1.14", default-features = false }
+ignore = { version = "0.4.35", default-features = false }
+grep-searcher = { version = "0.1.18", default-features = false }
+grep-regex = { version = "0.1.15", default-features = false }
 # Overlapping private spellings need every accepting pattern, not one alternative.
 regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search"] }
 # `web_fetch` reads a page's text, never its markup: scripts, styles and tags
@@ -670,7 +670,7 @@ image = { version = "=0.25.10", default-features = false, features = ["gif", "jp
 # the official SDK. Client side only; a stdio server
 # runs through the harness's own `Env`, so the SDK's child-process transport is
 # left out, and a remote one speaks streamable HTTP over the `reqwest` above.
-rmcp = { version = "3.11.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 
 # The model providers' wire: Anthropic Messages, OpenAI Responses and every
 # OpenAI-compatible chat dialect, streamed, with tool calls assembled, usage
@@ -716,6 +716,12 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 # existing call sites (`hub.rs`, `jwks/cache.rs`) depend on a stated feature
 # rather than on unification holding.
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "macros"] }
+# Multi-threaded global allocator for `agentsfleetd` and `agentsfleet-runner`.
+# Both binaries ship statically linked against musl (`mallocng` has no per-thread
+# cache and serializes cross-thread frees under Tokio work-stealing). `mimalloc`
+# handles cross-thread frees via lock-free per-page lists, detects OS page size
+# at runtime across amd64/arm64, and builds cleanly via `cc` with low RSS.
+mimalloc = { version = "0.1.52", default-features = false }
 # The HTTP shell. axum is the router that matches paths and extracts
 # parameters for us — matching logic that is not ours to keep correct.
 #
@@ -770,7 +776,7 @@ axum = { version = "0.8.9", default-features = false, features = [
 # "jittered" sequence, which is the reconnect storm the jitter exists to
 # prevent, silently. `keys_and_config/mod.rs`'s spread assertion is what catches a
 # future edit that drops it again.
-backon = { version = "1.6.0", default-features = false, features = ["std", "tokio-sleep"] }
+backon = { version = "1.7.0", default-features = false, features = ["std", "tokio-sleep"] }
 # Tower is the middleware algebra axum composes; the in-flight ceiling is its
 # stock concurrency limit and load shedder, enabled where they are used.
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
@@ -782,17 +788,17 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 # `client` for the dev-only side of one suite: the protocol-negotiation test
 # drives the same listener with an HTTP/1.1 client and an HTTP/2 one, and there
 # is no other way to prove the auto builder serves both.
-h2 = { version = "0.4.20", default-features = false }
+h2 = { version = "0.4.21", default-features = false }
 # Both runner carriers use the same BoringSSL implementation and verified identity.
-boring = { version = "5.6.0", default-features = false }
-tokio-boring = { version = "5.6.0", default-features = false }
+boring = { version = "5.6.1", default-features = false }
+tokio-boring = { version = "5.6.1", default-features = false }
 tokio-quiche = { version = "=0.23.0", default-features = false }
 # Core NATS only: default features off keeps JetStream, KV and the object store
 # out of the build, so no signal can come to depend on broker-side state.
 async-nats = { version = "=0.53.0", default-features = false }
 http-body = { version = "1.1.0", default-features = false }
 http-body-util = { version = "0.1.5", default-features = false }
-hyper = { version = "1.12.0", default-features = false, features = ["server", "client", "http1", "http2"] }
+hyper = { version = "1.13.0", default-features = false, features = ["server", "client", "http1", "http2"] }
 # The tokio adapter for hyper's own I/O traits, and nothing else: `TokioIo` is
 # what lets a `tokio::net::TcpStream` be served by a hyper connection.
 hyper-util = { version = "0.1.21", default-features = false, features = [
@@ -810,18 +816,18 @@ hyper-util = { version = "0.1.21", default-features = false, features = [
 # leaf for the upstream hosts a fleet setup names, and rustls serves them through
 # tokio-rustls. All three on aws-lc-rs, the provider rustls already builds
 # with here, so no second crypto backend arrives.
-rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
+rcgen = { version = "0.14.11", default-features = false, features = ["aws_lc_rs", "pem"] }
 # `prefer-post-quantum` is a rustls default that `default-features = false`
 # drops: without it every client offers classical X25519 first and the hybrid
 # X25519MLKEM768 last. With it, every rustls connection (sqlx, reqwest,
 # async-nats, lettre, object_store) offers the hybrid first, as `af_stream`
 # does on BoringSSL, so no client of ours is the classical-only one.
-rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # The HTTP vocabulary types, shared with axum rather than re-exported through
 # it: `route_meta` names methods and statuses and has no business depending on
 # a web framework to do it.
-http = { version = "1.5.0", default-features = false, features = ["std"] }
+http = { version = "1.6.0", default-features = false, features = ["std"] }
 # The caller's address behind Fly's proxy: `Fly-Client-IP`, then the rightmost
 # `X-Forwarded-For` hop. No `serde`, and `connect-info` only for the socket
 # peer a direct-connected caller falls back to.
@@ -979,7 +985,7 @@ askama = { version = "0.16.1", default-features = false, features = ["derive", "
 # workspace links (see the crypto backend note above), and trust anchors come
 # from `rustls-platform-verifier`, as reqwest's do, which is why `Dockerfile`
 # installs `ca-certificates`. One message per invite needs no pool.
-lettre = { version = "0.11.24", default-features = false, features = [
+lettre = { version = "0.11.25", default-features = false, features = [
     "builder",
     "smtp-transport",
     "tokio1",

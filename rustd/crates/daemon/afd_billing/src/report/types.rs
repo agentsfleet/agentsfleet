@@ -17,8 +17,6 @@ pub struct Window {
 pub struct Filter {
     /// A runtime fleet.
     pub fleet: Option<Uuid7>,
-    /// A stored work type, chosen from `crate::sql::work`.
-    pub work_type: Option<&'static str>,
 }
 
 /// A report read, already parsed and bounded by its caller.

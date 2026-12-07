@@ -223,7 +223,7 @@ impl Connectors {
             now,
             ttl,
         );
-        nonce::remember(&self.database, &self.entropy, provider, &nonce, now, ttl).await?;
+        nonce::remember(&self.database, provider, &nonce, ttl).await?;
 
         // Both archetypes start the same way — a consent screen carrying a
         // signed state — and differ only in what the code is redeemed FOR. The

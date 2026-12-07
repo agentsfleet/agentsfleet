@@ -3,7 +3,7 @@ use super::{
     super::fixture::{Case, GOALS, exercise},
     fixture::Decisions,
 };
-use af_core::{error_code, etag::sha256_hex, id::Uuid7, paging::Cursor};
+use af_core::{error_code, id::Uuid7, paging::Cursor};
 use af_wire::durable_task::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskInputAction, DurableTaskInputMode,
     DurableTaskInputReceiptInput, DurableTaskInputsQuery,
@@ -175,21 +175,17 @@ async fn accepted_input_recovery_retains_exact_meaning_and_applied_cursor() {
     .await;
 }
 
-/// The binding `task_input` sends: the first word of `source` steers `task`.
+/// The binding `task_input` sends: fleet-written text steers `task`.
 fn steer(case: &Case, source: &Uuid7, task: &str) -> DurableTaskBindingsInput {
-    let mut input = DurableTaskBindingsInput {
+    DurableTaskBindingsInput {
         fencing_token: case.run().fencing_token,
         source_turn_id: source.to_string(),
-        plan_digest: "0".repeat(64),
+        operation_id: afd_db::test_util::mint_id().to_string(),
         items: vec![DurableTaskBindingItem::Steer {
-            source_start: 0,
-            source_end: 6,
             durable_task_id: task.to_owned(),
+            text: "Repair".to_owned(),
         }],
-    };
-    let digest = sha256_hex(&serde_json::to_vec(&input.interpretation()).expect("exact binding"));
-    input.plan_digest = digest;
-    input
+    }
 }
 
 fn assert_recovered(
@@ -202,11 +198,9 @@ fn assert_recovered(
     let input = page.accepted_inputs.first().expect("one retained input");
     assert_eq!(input.item_id, item);
     assert_eq!(input.source_turn_id, plan.source_turn_id);
-    assert_eq!(input.plan_digest, plan.plan_digest);
     assert_eq!(input.sequence, 1);
     assert_eq!(input.durable_task.generation, 1);
     assert_eq!(input.action, DurableTaskInputAction::Steer);
-    assert_eq!(input.original_message, GOALS.join("; "));
     assert_eq!(input.accepted_text, "Repair");
     assert_eq!(
         input.interpretation, "",
@@ -214,12 +208,11 @@ fn assert_recovered(
     );
     assert_eq!(input.applied, applied);
     assert!(input.response_text.is_none());
-    let source = page.inputs.first().expect("source still owes its answer");
-    let meaning = source
-        .accepted
-        .as_ref()
-        .expect("immutable source interpretation");
-    assert_eq!(meaning.plan_digest, plan.plan_digest);
+    // M265_002 NEW-3: task-bound runs skip dead human/recovery/candidate reads.
+    assert!(page.inputs.is_empty());
+    assert!(page.current_message.is_none());
+    assert!(page.current_interpretation.is_none());
+    assert_eq!(page.durable_tasks, []);
 }
 
 fn apply_receipt(
@@ -232,7 +225,6 @@ fn apply_receipt(
         fencing_token: case.run().fencing_token,
         operation_id: afd_db::test_util::mint_id().into(),
         source_turn_id: plan.source_turn_id.clone(),
-        plan_digest: plan.plan_digest.clone(),
         item_id: item.to_owned(),
         durable_task: Some(task),
         mode: DurableTaskInputMode::ApplyHere,

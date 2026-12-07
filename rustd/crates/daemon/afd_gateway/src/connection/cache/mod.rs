@@ -40,6 +40,7 @@ impl CachedRuns {
                 let loaded = loaded.get_mut();
                 loaded.expires_at = loaded.expires_at.max(record.expires_at);
                 loaded.cancelled |= record.cancelled;
+                loaded.durable_task |= record.durable_task;
                 loaded.target = record.target.or_else(|| loaded.target.take());
                 loaded.reported = record.reported.or_else(|| loaded.reported.take());
             }
@@ -150,6 +151,38 @@ impl RunCache {
     /// Cancellation is monotonic for this unique run identifier.
     pub(super) fn cancel(&self, run: &Uuid7) {
         self.update(run, |record| record.cancelled = true);
+    }
+
+    /// Uncancelled chat runs currently held for any fleet in `fleets`.
+    pub(crate) fn chat_runs_for(&self, fleets: &std::collections::HashSet<Uuid7>) -> Vec<Uuid7> {
+        if fleets.is_empty() {
+            return Vec::new();
+        }
+        self.0
+            .read()
+            .records
+            .values()
+            .filter(|record| {
+                !record.cancelled
+                    && !record.durable_task
+                    && record
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| fleets.contains(&target.fleet_id))
+            })
+            .map(|record| record.id.clone())
+            .collect()
+    }
+
+    /// Every uncancelled chat run currently held on this host.
+    pub(crate) fn live_chat_runs(&self) -> Vec<Uuid7> {
+        self.0
+            .read()
+            .records
+            .values()
+            .filter(|record| !record.cancelled && !record.durable_task)
+            .map(|record| record.id.clone())
+            .collect()
     }
 
     fn update(&self, run: &Uuid7, change: impl FnOnce(&mut RunRecord)) {

@@ -77,16 +77,16 @@ fn only_the_kinds_a_retry_could_fix_are_retryable() {
     }
 }
 
-/// A Disconnect the vault refused over a model entry names how many entries
-/// hold it and answers the vault's conflict; no other kind claims a count.
+/// A Disconnect the vault refused over a model entry answers the vault's
+/// conflict; no other kind reports a reference conflict.
 ///
-/// The count is what lets the route answer 409 with `current_state` rather
+/// That flag is what lets the route answer 409 with `current_state` rather
 /// than an operation failure a client would retry.
 #[test]
-fn only_a_referenced_refusal_carries_a_count_and_the_vault_conflict() {
+fn only_a_referenced_refusal_reports_the_vault_conflict() {
     for (label, error) in one_of_each_kind() {
         if label == "vault referenced" {
-            assert_eq!(error.referenced_by(), Some(2), "{error}");
+            assert!(error.is_still_referenced(), "{error}");
             assert_eq!(
                 error.code(),
                 af_core::error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
@@ -98,10 +98,9 @@ fn only_a_referenced_refusal_carries_a_count_and_the_vault_conflict() {
                 "the entry must go before a retry can pass"
             );
         } else {
-            assert_eq!(
-                error.referenced_by(),
-                None,
-                "{label} claims a count it has none of"
+            assert!(
+                !error.is_still_referenced(),
+                "{label} claims a reference conflict it does not have"
             );
         }
     }

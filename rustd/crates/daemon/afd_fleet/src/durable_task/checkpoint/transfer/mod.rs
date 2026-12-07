@@ -239,12 +239,14 @@ pub(super) async fn scoped(
     plan: &Plan,
     ids: &[Uuid7],
 ) -> Result<Vec<Object>> {
+    let (repository, scope_id) = plan.object_scope()?.columns();
     let objects: Vec<Object> = sqlx::query_as(include_str!("../sql/objects_scope.sql"))
         .bind(ids)
         .bind(&plan.workspace_id)
         .bind(&plan.id)
         .bind(&plan.base_id)
-        .bind(&plan.repository)
+        .bind(repository)
+        .bind(scope_id)
         .fetch_all(connection)
         .await
         .map_err(query("lock exact checkpoint/base object scope"))?;

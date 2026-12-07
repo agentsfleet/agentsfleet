@@ -144,6 +144,8 @@ mod integration_rust_runner;
 #[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_definitions.rs"]
 mod integration_rust_runner_definitions;
+#[path = "integration_rust_runner_durable_tasks/mod.rs"]
+mod integration_rust_runner_durable_tasks;
 #[cfg(target_os = "linux")]
 #[path = "integration_rust_runner_fleet_context.rs"]
 mod integration_rust_runner_fleet_context;

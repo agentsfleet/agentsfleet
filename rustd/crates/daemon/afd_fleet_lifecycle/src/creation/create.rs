@@ -178,7 +178,7 @@ impl Creations {
             create.access.workspace,
             &person,
             &name,
-            &model,
+            model.as_ref(),
         )
         .await?;
         if !inserted {
@@ -279,7 +279,7 @@ async fn insert(
     workspace: &Uuid7,
     person: &Person,
     name: &str,
-    model: &str,
+    model: Option<&Uuid7>,
 ) -> Result<bool> {
     let thread: Option<Uuid7> = sqlx::query_scalar(sql::INSERT)
         .bind(id)

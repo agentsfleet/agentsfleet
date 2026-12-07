@@ -77,11 +77,6 @@ pub struct RunRow<'a> {
     pub fencing_token: i64,
     /// The status the row opens in.
     pub status: &'a str,
-    /// Identifier of the audit row this write also lands.
-    pub event_row_id: &'a Uuid7,
-    /// Whether this run is a fresh pull or a reassignment, as its wire spelling.
-    /// It reaches the audit row's metadata, where an operator reads it.
-    pub kind: &'a str,
     /// The non-secret reviewed selection delivered by this exact run.
     pub decision_snapshot: Option<&'a DecisionAssignment>,
     /// The placement choice's revision the host lock read; the insert
@@ -90,6 +85,8 @@ pub struct RunRow<'a> {
     /// When the assignment lapses, as the assignment answered it: a pass that outlived
     /// it writes no run.
     pub held_until: Timestamp,
+    /// The durable task the head turn belongs to, bound onto the run from its insert.
+    pub durable_task_id: Option<&'a Uuid7>,
 }
 
 impl RunRow<'_> {
@@ -98,12 +95,6 @@ impl RunRow<'_> {
     /// # Errors
     /// Preserves the statement's failure; no additional timestamp read is issued.
     pub async fn insert(&self, connection: &mut sqlx::PgConnection) -> Result<Option<Timestamp>> {
-        let metadata = std::collections::BTreeMap::from([
-            (afd_runner::sql::meta::RUN_ID, self.run_id.as_str()),
-            (afd_runner::sql::meta::FLEET_ID, self.fleet_id.as_str()),
-            (afd_runner::sql::meta::TURN_ID, self.turn_id.as_str()),
-            (afd_runner::sql::meta::KIND, self.kind),
-        ]);
         let created_at = sqlx::query_scalar::<_, jiff_sqlx::Timestamp>(INSERT_RUN_WITH_TURN)
             .bind(self.run_id)
             .bind(self.runner_id)
@@ -116,13 +107,11 @@ impl RunRow<'_> {
             .bind(self.model)
             .bind(self.fencing_token)
             .bind(self.status)
-            .bind(self.event_row_id)
-            .bind(afd_runner::sql::event_type::RUN_ACQUIRED)
-            .bind(sqlx::types::Json(metadata))
             .bind(self.turn_created_at.to_sqlx())
             .bind(self.decision_snapshot.map(sqlx::types::Json))
             .bind(self.run_version)
             .bind(self.held_until.to_sqlx())
+            .bind(self.durable_task_id)
             .fetch_optional(connection)
             .await
             .map_err(query(

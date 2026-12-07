@@ -43,8 +43,29 @@ impl Schedules {
         change: Change<'_>,
         token: &Uuid7,
     ) -> Result<Option<Schedule>> {
-        let claimed = self.claim(fleet, schedule, change, token, None).await?;
+        let claimed = self
+            .claim_scoped(None, fleet, schedule, change, token, None)
+            .await?;
         // With no guard there is nothing to refuse.
+        Ok(claimed.unwrap_or(None))
+    }
+
+    /// [`Self::claim_change`], verifying `fleet` belongs to `workspace` on the
+    /// transaction's own fleet lock with no extra round trip.
+    ///
+    /// # Errors
+    /// As [`Self::list`].
+    pub async fn claim_change_in_workspace(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        schedule: &Uuid7,
+        change: Change<'_>,
+        token: &Uuid7,
+    ) -> Result<Option<Schedule>> {
+        let claimed = self
+            .claim_scoped(Some(workspace), fleet, schedule, change, token, None)
+            .await?;
         Ok(claimed.unwrap_or(None))
     }
 
@@ -52,6 +73,19 @@ impl Schedules {
     /// there is one, so a guard that no longer holds writes nothing.
     pub(super) async fn claim(
         &self,
+        fleet: &Uuid7,
+        schedule: &Uuid7,
+        change: Change<'_>,
+        token: &Uuid7,
+        guard: Option<&dyn Precondition>,
+    ) -> Result<core::result::Result<Option<Schedule>, Refused>> {
+        self.claim_scoped(None, fleet, schedule, change, token, guard)
+            .await
+    }
+
+    async fn claim_scoped(
+        &self,
+        expected_workspace: Option<&Uuid7>,
         fleet: &Uuid7,
         schedule: &Uuid7,
         change: Change<'_>,
@@ -71,6 +105,9 @@ impl Schedules {
         let Some(workspace) = scope.workspace.clone() else {
             return Ok(Ok(None));
         };
+        if expected_workspace.is_some_and(|expected| expected != &workspace) {
+            return Ok(Ok(None));
+        }
         let Some((claimed, announcement)) = self
             .claim_on(transaction, &workspace, fleet, schedule, change, token)
             .await?
@@ -140,6 +177,33 @@ impl Schedules {
         schedule: &Uuid7,
         token: &Uuid7,
     ) -> Result<Option<Schedule>> {
+        self.claim_current_scoped(None, fleet, schedule, token)
+            .await
+    }
+
+    /// [`Self::claim_current`], verifying `fleet` belongs to `workspace` in
+    /// the same statement with no extra round trip.
+    ///
+    /// # Errors
+    /// As [`Self::list`].
+    pub async fn claim_current_in_workspace(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        schedule: &Uuid7,
+        token: &Uuid7,
+    ) -> Result<Option<Schedule>> {
+        self.claim_current_scoped(Some(workspace), fleet, schedule, token)
+            .await
+    }
+
+    async fn claim_current_scoped(
+        &self,
+        workspace: Option<&Uuid7>,
+        fleet: &Uuid7,
+        schedule: &Uuid7,
+        token: &Uuid7,
+    ) -> Result<Option<Schedule>> {
         let mut connection = self.database.acquire().await?;
         sqlx::query_as::<_, Schedule>(sql::CLAIM_CURRENT)
             .bind(schedule)
@@ -147,6 +211,7 @@ impl Schedules {
             .bind(SyncStatus::Syncing.as_str())
             .bind(token)
             .bind(SYNC_RUN)
+            .bind(workspace)
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_CLAIM))

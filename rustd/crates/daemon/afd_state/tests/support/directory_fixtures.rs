@@ -172,13 +172,18 @@ impl Fixtures {
     pub(crate) async fn user(&self, id: &Uuid7, tenant: &Uuid7, subject: &str) -> Uuid7 {
         let mut connection = self.connection().await;
         sqlx::query(
-            "INSERT INTO identity.users \
-             (id, tenant_id, oidc_subject, email, created_at) \
-             VALUES ($1, $2, $3, $1 || '@example.test', now())",
+            "WITH person AS ( \
+               INSERT INTO identity.users \
+                 (id, home_tenant_id, oidc_subject, email, created_at) \
+               VALUES ($1, $2, $3, $1 || '@example.test', now()) \
+             ) \
+             INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($4, $2, $1, 'owner', now())",
         )
         .bind(id)
         .bind(tenant)
         .bind(subject)
+        .bind(identifier(minted_seed()))
         .execute(&mut *connection)
         .await
         .expect("the user row must insert");
@@ -217,7 +222,7 @@ impl Fixtures {
     pub(crate) async fn cli_credential(
         &self,
         user: &Uuid7,
-        tenant: &Uuid7,
+        _tenant: &Uuid7,
         digest: &Digest,
         revoked: bool,
     ) {
@@ -225,12 +230,11 @@ impl Fixtures {
         let mut connection = self.connection().await;
         sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO identity.cli_credentials \
-                 (id, user_id, tenant_id, machine_name, credential_hash, \
+                 (id, user_id, machine_name, credential_hash, \
                   revoked_at, created_at, updated_at) \
-                 VALUES ($4, $1, $2, 'fixture', $3, {revoked_at}, now(), now())"
+                 VALUES ($3, $1, 'fixture', $2, {revoked_at}, now(), now())"
         )))
         .bind(user)
-        .bind(tenant)
         .bind(digest.as_str())
         .bind(identifier(minted_seed()))
         .execute(&mut *connection)
@@ -250,10 +254,10 @@ impl Fixtures {
             "INSERT INTO runner.runners \
                  (id, host_id, token_hash, sandbox_tier, status, labels, network_policy, \
                   registry_allowlist, worker_count, degraded_reason, last_seen_at, \
-                  run_version, created_at, updated_at, platform_owned) \
+                  run_version, durable_tasks_enabled, created_at, updated_at, platform_owned) \
                  VALUES ($1, $5, $2, 'standard', $3, jsonb_build_array(), \
                          'deny_all_egress', jsonb_build_array(), 1, $4, clock_timestamp(), 0, \
-                         clock_timestamp(), clock_timestamp(), true)",
+                         true, clock_timestamp(), clock_timestamp(), true)",
         )
         .bind(id)
         .bind(digest.as_str())

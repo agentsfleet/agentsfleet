@@ -1,42 +1,25 @@
-//! Removing a credential, under the lock protocol that keeps the model
-//! registry from naming one that is gone.
+//! Removing a credential, guarded by `model.tenant_models`'s `fk_tenant_models_secret`
+//! foreign key.
 //!
-//! # The race this closes
-//!
-//! `model.tenant_models.secret_ref` names a `vault.secrets` row but
-//! cannot be a foreign key: `secret_ref` is TEXT and the vault's identity is
-//! `(workspace_id, key_name)`, while an entry is keyed by tenant. Both sides
-//! were once check-then-act with nothing held between the check and the act:
-//!
-//! ```text
-//! DELETE /workspaces/{ws}/secrets/{name}   POST /tenants/me/models
-//! ------------------------------------     -----------------------
-//! referenced count -> 0, proceed
-//!                                          secret exists? -> yes, proceed
-//! DELETE FROM vault.secrets
-//!                                          INSERT entry  <-- orphan
-//! ```
-//!
-//! The orphan survives every later read — the list degrades it to an opaque
-//! credential — so nothing reports it. It fails at the point of use, when a
-//! fleet tries to run and cannot resolve a key.
-//!
-//! # Why the transaction needs no `open` flag
-//!
-//! [`sqlx::Transaction`] rolls back when it is DROPPED, so every early return
-//! here rolls back by the language's rules rather than by a discipline each
-//! caller has to keep. There is no flag, no idempotent abort, and no path that
-//! can forget.
+//! `model.tenant_models (secret_id, workspace_id)` references `vault.secrets (id, workspace_id)`
+//! with `NO ACTION`. Deleting an unreferenced credential takes one statement (1 RT); deleting one
+//! still named by any model registry entry raises SQLSTATE `23503` on `fk_tenant_models_secret`
+//! in that same single statement, and Postgres enforces lock order without a manual multi-statement
+//! lock protocol.
 
 use af_core::id::Uuid7;
-use sqlx::{Acquire as _, Transaction};
+use afd_db::constraint::violates_foreign_key;
+use sqlx::{PgExecutor, Transaction};
 
-use crate::error::{ErrorKind, Result, query, still_referenced};
+use crate::error::{Result, query, still_referenced};
 use crate::secret::SecretName;
 use crate::{Directory, sql};
 
 /// The context a failed delete reports under.
 const CONTEXT_DELETE: &str = "delete a workspace secret";
+
+/// The composite foreign key on `model.tenant_models` that guards secret deletion.
+const FK_TENANT_MODELS_SECRET: &str = "fk_tenant_models_secret";
 
 /// What a delete found.
 ///
@@ -52,7 +35,8 @@ pub enum Deleted {
 }
 
 impl Directory {
-    /// Removes the credential at `(workspace, name)`, if the registry allows it.
+    /// Removes the credential at `(workspace, name)` in one statement if no model
+    /// registry entry references it.
     ///
     /// Idempotent: a name this workspace does not hold answers
     /// [`Deleted::AlreadyAbsent`] rather than failing, and so does one a
@@ -60,18 +44,11 @@ impl Directory {
     /// the credential is not there — and the route answers 204 for either.
     ///
     /// # Errors
-    /// Refuses a credential the tenant's model registry still names, reporting
-    /// how many entries did. Reports a datastore that would not answer, and a
-    /// workspace whose owning tenant does not resolve — which is a broken
-    /// invariant rather than a race, since `workspace_id` is a NOT NULL foreign
-    /// key, and must fail loudly rather than degrade to "no tenant, so no
-    /// references": that reasoning is exactly what once let a delete run blind
-    /// over live entries.
+    /// Refuses a credential that `model.tenant_models` still references (`23503` on
+    /// `fk_tenant_models_secret`), and reports a datastore that would not answer.
     pub async fn delete(&self, workspace: &Uuid7, name: &SecretName) -> Result<Deleted> {
         let mut connection = self.database.acquire().await?;
-        let mut transaction = connection.begin().await.map_err(query(CONTEXT_DELETE))?;
-        let deleted = self.delete_in(&mut transaction, workspace, name).await?;
-        transaction.commit().await.map_err(query(CONTEXT_DELETE))?;
+        let deleted = execute_delete(&mut *connection, workspace, name).await?;
         if deleted == Deleted::Removed {
             let workspace_id = workspace.as_str();
             let secret_name = name.as_str();
@@ -85,12 +62,6 @@ impl Directory {
 
     /// [`Self::delete`] inside the caller's transaction.
     ///
-    /// The secret's row lock is taken here, which orders writers of a row that
-    /// exists. A caller that must also order against a writer about to CREATE
-    /// the row takes its own lock first: a connector's Disconnect holds the
-    /// workspace row (`afd_connector::sql::LOCK_WORKSPACE`), so the handle and
-    /// the routing rows go together or not at all, even beside a first Connect.
-    ///
     /// # Errors
     /// As [`Self::delete`]. The transaction is the caller's to commit; dropping
     /// it rolls back, which is the property this seam is for.
@@ -100,82 +71,24 @@ impl Directory {
         workspace: &Uuid7,
         name: &SecretName,
     ) -> Result<Deleted> {
-        if !secret_is_held(transaction, workspace, name).await? {
-            return Ok(Deleted::AlreadyAbsent);
-        }
-
-        let tenant = owning_tenant(transaction, workspace).await?;
-        let references = reference_count(transaction, &tenant, workspace, name).await?;
-        if references > 0 {
-            return Err(still_referenced(entry_count(references)));
-        }
-
-        // The row lock `secret_is_held` took holds the row until this
-        // transaction ends, so the delete below always finds it: a racing
-        // delete blocks at that lock and answers absence there instead.
-        let unreadable = query(CONTEXT_DELETE);
-        sqlx::query(sql::LOCK_SELECTION)
-            .bind(&tenant)
-            .fetch_all(&mut **transaction)
-            .await
-            .map_err(&unreadable)?;
-        sqlx::query(sql::DELETE_SECRET)
-            .bind(workspace)
-            .bind(name.as_str())
-            .execute(&mut **transaction)
-            .await
-            .map_err(&unreadable)?;
-        Ok(Deleted::Removed)
+        execute_delete(&mut **transaction, workspace, name).await
     }
 }
 
-async fn secret_is_held(
-    transaction: &mut Transaction<'_, sqlx::Postgres>,
+async fn execute_delete<'e>(
+    executor: impl PgExecutor<'e>,
     workspace: &Uuid7,
     name: &SecretName,
-) -> Result<bool> {
-    Ok(sqlx::query(sql::LOCK_SECRET)
+) -> Result<Deleted> {
+    let outcome = sqlx::query(sql::DELETE_SECRET)
         .bind(workspace)
         .bind(name.as_str())
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(query(CONTEXT_DELETE))?
-        .is_some())
-}
-
-async fn owning_tenant(
-    transaction: &mut Transaction<'_, sqlx::Postgres>,
-    workspace: &Uuid7,
-) -> Result<Uuid7> {
-    sqlx::query_scalar(sql::OWNING_TENANT)
-        .bind(workspace)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(query(CONTEXT_DELETE))?
-        .ok_or_else(|| crate::Error::from(ErrorKind::WorkspaceUnknown))
-}
-
-async fn reference_count(
-    transaction: &mut Transaction<'_, sqlx::Postgres>,
-    tenant: &Uuid7,
-    workspace: &Uuid7,
-    name: &SecretName,
-) -> Result<usize> {
-    Ok(sqlx::query(sql::LOCK_ENTRIES)
-        .bind(tenant)
-        .bind(name.as_str())
-        .bind(workspace)
-        .fetch_all(&mut **transaction)
-        .await
-        .map_err(query(CONTEXT_DELETE))?
-        .len())
-}
-
-/// The reference count, bounded to what the refusal can report.
-///
-/// A tenant with more registry entries than a `u32` can count is not a
-/// condition this daemon can reach, and saturating is the honest answer to a
-/// number whose only use is a sentence an operator reads.
-fn entry_count(rows: usize) -> u32 {
-    u32::try_from(rows).unwrap_or(u32::MAX)
+        .execute(executor)
+        .await;
+    match outcome {
+        Ok(done) if done.rows_affected() > 0 => Ok(Deleted::Removed),
+        Ok(_) => Ok(Deleted::AlreadyAbsent),
+        Err(err) if violates_foreign_key(&err, FK_TENANT_MODELS_SECRET) => Err(still_referenced()),
+        Err(err) => Err(query(CONTEXT_DELETE)(err)),
+    }
 }

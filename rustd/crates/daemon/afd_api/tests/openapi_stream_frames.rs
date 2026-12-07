@@ -103,6 +103,8 @@ fn completion() -> TailFrame<'static> {
             created_at: jiff::Timestamp::UNIX_EPOCH,
             updated_at: jiff::Timestamp::UNIX_EPOCH,
             cost_nanos: None,
+            durable_task_id: None,
+            durable_task_title: None,
         }),
         final_reply: None,
         fleet_status: text(),

@@ -39,7 +39,6 @@ use crate::grant_sql;
 use crate::{Result, error};
 
 /// Statement names, for the context a query failure carries.
-const CONTEXT_SCOPE: &str = "grant.fleet.scope";
 const CONTEXT_LIST: &str = "grant.list";
 const CONTEXT_REVOKE: &str = "grant.revoke";
 
@@ -137,17 +136,20 @@ impl IntegrationGrants {
     /// Reports a datastore that would not answer.
     pub async fn page(&self, workspace: &Uuid7, fleet: &Uuid7) -> Result<Option<Vec<GrantRow>>> {
         let mut connection = self.database.acquire().await?;
-        if !holds(&mut connection, workspace, fleet).await? {
-            return Ok(None);
-        }
-
         let rows = sqlx::query_as::<_, StoredGrant>(grant_sql::SELECT_FLEET_GRANTS)
             .bind(fleet)
+            .bind(workspace)
             .fetch_all(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_LIST))?;
-
-        Ok(Some(rows.into_iter().map(GrantRow::from).collect()))
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            rows.into_iter()
+                .filter_map(StoredGrant::into_grant)
+                .collect(),
+        ))
     }
 
     /// Takes one grant back.
@@ -171,79 +173,56 @@ impl IntegrationGrants {
         grant: &Uuid7,
     ) -> Result<Revocation> {
         let mut connection = self.database.acquire().await?;
-        if !holds(&mut connection, workspace, fleet).await? {
-            return Ok(Revocation::FleetAbsent);
-        }
-
-        let revoked = sqlx::query(grant_sql::REVOKE_GRANT)
+        let (fleet_exists, revoked): (bool, bool) = sqlx::query_as(grant_sql::REVOKE_GRANT)
             .bind(status::REVOKED)
             .bind(grant)
             .bind(fleet)
             .bind(workspace)
-            .fetch_optional(&mut *connection)
+            .fetch_one(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_REVOKE))?;
 
-        Ok(revoked.map_or(Revocation::GrantAbsent, |_row| Revocation::Revoked))
+        Ok(match (fleet_exists, revoked) {
+            (false, _) => Revocation::FleetAbsent,
+            (true, true) => Revocation::Revoked,
+            (true, false) => Revocation::GrantAbsent,
+        })
     }
-}
-
-/// Whether `workspace` holds `fleet` at all.
-///
-/// Both verbs open with it, on the connection they already hold, because both
-/// must tell "no such fleet here" from their own absent row — and the two
-/// carry different registry codes at the edge. A free function rather than a
-/// method: it needs the connection and the two identifiers, and nothing else
-/// the store owns.
-///
-/// The predicate decides the authorization in the place that can enforce it,
-/// rather than reading `fleet.fleets.workspace_id` back and comparing it here,
-/// so no row comes back to be compared wrongly.
-async fn holds(
-    connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
-    fleet: &Uuid7,
-) -> Result<bool> {
-    sqlx::query(grant_sql::SELECT_FLEET_IN_WORKSPACE)
-        .bind(fleet)
-        .bind(workspace)
-        .fetch_optional(connection)
-        .await
-        .map(|row| row.is_some())
-        .map_err(error::query(CONTEXT_SCOPE))
 }
 
 /// One grant row as [`grant_sql::SELECT_FLEET_GRANTS`] returns it, by column
 /// name, so the projection and the decoder cannot drift by position.
+///
+/// The `LEFT JOIN` against `fleet.fleets` yields one row with NULL grant
+/// columns when the fleet exists in the workspace but holds no grants.
 #[derive(Debug, sqlx::FromRow)]
 struct StoredGrant {
-    id: Uuid7,
-    service: String,
-    grant_type: String,
-    status: String,
+    id: Option<Uuid7>,
+    service: Option<String>,
+    grant_type: Option<String>,
+    status: Option<String>,
     scope: Option<String>,
     requested_scope: Option<String>,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    created_at: Timestamp,
+    created_at: Option<jiff_sqlx::Timestamp>,
     approved_at: Option<jiff_sqlx::Timestamp>,
     revoked_at: Option<jiff_sqlx::Timestamp>,
-    reason: String,
+    reason: Option<String>,
 }
 
-impl From<StoredGrant> for GrantRow {
-    fn from(stored: StoredGrant) -> Self {
-        Self {
-            id: stored.id.into(),
-            service: stored.service,
-            grant_type: stored.grant_type,
-            status: stored.status,
-            scope: stored.scope,
-            requested_scope: stored.requested_scope,
-            created_at: stored.created_at,
-            approved_at: stored.approved_at.map(jiff_sqlx::Timestamp::to_jiff),
-            revoked_at: stored.revoked_at.map(jiff_sqlx::Timestamp::to_jiff),
-            reason: stored.reason,
-        }
+impl StoredGrant {
+    fn into_grant(self) -> Option<GrantRow> {
+        Some(GrantRow {
+            id: self.id?.into(),
+            service: self.service?,
+            grant_type: self.grant_type?,
+            status: self.status?,
+            scope: self.scope,
+            requested_scope: self.requested_scope,
+            created_at: self.created_at?.to_jiff(),
+            approved_at: self.approved_at.map(jiff_sqlx::Timestamp::to_jiff),
+            revoked_at: self.revoked_at.map(jiff_sqlx::Timestamp::to_jiff),
+            reason: self.reason?,
+        })
     }
 }
 

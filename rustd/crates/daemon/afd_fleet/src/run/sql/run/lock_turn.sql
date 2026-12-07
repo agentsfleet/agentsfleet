@@ -1,6 +1,6 @@
 WITH held_thread AS MATERIALIZED (
   SELECT s.fleet_id FROM thread.threads s
-  WHERE s.fleet_id = $1 AND s.fencing_token = $3
+  WHERE s.id = $4 AND s.fleet_id = $1 AND s.fencing_token = $3
   FOR NO KEY UPDATE OF s
 ), turn AS (
   SELECT a.id FROM thread.turns a JOIN held_thread s ON s.fleet_id = a.thread_id

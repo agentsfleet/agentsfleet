@@ -34,6 +34,8 @@ const RUN_SHAPE: &[&str] = &[
     "fencing_token",
     "run_expires_at",
     "status",
+    "settled_at",
+    "billed_at",
     "created_at",
     "updated_at",
 ];
@@ -47,12 +49,10 @@ const EVENT_SHAPE: &[&str] = &["id", "runner_id", "event_type", "metadata", "cre
 /// `platform_model_price_id` the catalogue row it was priced at — so their
 /// presence HERE, on a line the booted daemon wrote through the real report
 /// and settle path, proves both reach production rather than merely the
-/// statement text. `run_id` belongs to setup chat and stays
-/// empty on a fleet line.
+/// statement text.
 const LEDGER_SHAPE: &[&str] = &[
     "id",
-    "work_type",
-    "work_id",
+    "run_id",
     "kind",
     "seq",
     "tenant_id",
@@ -124,9 +124,8 @@ async fn complete_cycle(http: &reqwest::Client, scene: &Scenario) -> String {
     let captured = post(
         http,
         scene,
-        &format!("/v1/runners/me/memory/{}", scene.fleet),
+        &format!("/v1/runners/me/runs/{run_id}/memory"),
         &json!({
-            "run_id": run_id,
             "fencing_token": fence,
             "memory": [{
                 "key": MEMORY_KEY,

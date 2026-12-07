@@ -177,6 +177,12 @@ pub struct TurnSummary<'a> {
     #[serde(with = "crate::nanos::option")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<crate::nanos::Decimal>))]
     pub cost_nanos: Option<i64>,
+    /// Durable task this turn ran for, absent on ordinary chat turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub durable_task_id: Option<Cow<'a, str>>,
+    /// Title of the durable task this turn ran for, absent on ordinary chat turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub durable_task_title: Option<Cow<'a, str>>,
 }
 
 /// A page of turn history.
@@ -271,6 +277,12 @@ pub struct TurnDetail<'a> {
     #[serde(with = "crate::nanos::option")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<crate::nanos::Decimal>))]
     pub cost_nanos: Option<i64>,
+    /// Durable task this turn ran for, absent on ordinary chat turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub durable_task_id: Option<Cow<'a, str>>,
+    /// Title of the durable task this turn ran for, absent on ordinary chat turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub durable_task_title: Option<Cow<'a, str>>,
 }
 
 /// A page of one fleet's chat thread, bodies included.

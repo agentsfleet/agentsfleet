@@ -745,7 +745,7 @@
   },
   {
     "name": "task_start",
-    "description": "Call this tool only when the person's newest message asks for work that must keep going past this run, such as fixing something until a check passes. Do not call it for a question, a greeting or an approval; answer those in plain text. Starts a task from the span of their message that asks for it, judged done against the statements you write; its first run follows this one.",
+    "description": "Call this tool only when the newest message or task report asks for work that must keep going past this run, such as fixing something until a check passes. Do not call it for a question, a greeting or an approval; answer those in plain text. Starts a task with the objective you write, judged done against the statements you write; its first run follows this one.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -754,28 +754,16 @@
           "type": "string",
           "description": "A short name a person reads in the fleet's task list."
         },
+        "objective": {
+          "type": "string",
+          "description": "The task's written objective, self-contained for the task's runs."
+        },
         "source_turn_id": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The person's message the task comes from. Defaults to the newest message."
-        },
-        "source_start": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32",
-          "description": "Where the task's objective starts in that message, in UTF-8 bytes."
-        },
-        "source_end": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32",
-          "description": "Where it ends, exclusive, in UTF-8 bytes."
+          "description": "The admitted message or report turn the task comes from. Defaults to the newest turn."
         },
         "target": {
           "oneOf": [
@@ -858,6 +846,7 @@
       },
       "required": [
         "title",
+        "objective",
         "target",
         "statements"
       ],
@@ -866,7 +855,7 @@
   },
   {
     "name": "task_input",
-    "description": "Call this tool only when the person's newest message steers one of the fleet's unfinished tasks the prompt lists: it asks for work on that task's goal or answers why the task stopped. Do not call it for a question, a greeting or an approval; answer those in plain text. Hands the span of their message that steers it to that task, which wakes if it is waiting or blocked and does the work in its own workspace.",
+    "description": "Call this tool only when the newest message or task report steers one of the fleet's unfinished tasks the prompt lists: it asks for work on that task's goal or answers why the task stopped. Do not call it for a question, a greeting or an approval; answer those in plain text. Hands the `text` you write to that task, which wakes if it is waiting or blocked and reads only that text.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -875,34 +864,55 @@
           "type": "string",
           "description": "The unfinished task, as the prompt lists it."
         },
-        "source_turn_id": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "The person's message that steers it. Defaults to the newest message."
-        },
-        "source_start": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32",
-          "description": "Where the steering text starts in that message, in UTF-8 bytes."
-        },
-        "source_end": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32",
-          "description": "Where it ends, exclusive, in UTF-8 bytes."
+        "text": {
+          "type": "string",
+          "description": "The exact guidance written for that task to read on its next step."
         }
       },
       "required": [
-        "durable_task_id"
+        "durable_task_id",
+        "text"
       ],
       "description": "`task_input`'s arguments."
+    }
+  },
+  {
+    "name": "task_control",
+    "description": "Pause, resume, or cancel one of this fleet's durable tasks under the current run's authority. Use `pause` to halt a running or waiting task without discarding its progress, `resume` to continue a paused or blocked task, or `cancel` to stop it permanently.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "durable_task_id": {
+          "type": "string",
+          "description": "The task to pause, resume, or cancel, as listed in the prompt."
+        },
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "pause",
+              "description": "Pause admitted work without discarding progress."
+            },
+            {
+              "type": "string",
+              "const": "resume",
+              "description": "Resume paused or blocked work without resetting allowances."
+            },
+            {
+              "type": "string",
+              "const": "cancel",
+              "description": "Cancel the task and stop further execution."
+            }
+          ],
+          "description": "The lifecycle move: `pause`, `resume`, or `cancel`."
+        }
+      },
+      "required": [
+        "durable_task_id",
+        "action"
+      ],
+      "description": "`task_control`'s arguments."
     }
   },
   {

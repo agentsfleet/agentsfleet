@@ -9,8 +9,8 @@ use afd_fleet::run::{Committed, Reported, Runs};
 use jiff::Timestamp;
 
 use crate::report_commit::{
-    LEDGER_ROWS_AFTER_SETTLE, RESPONSE_ACCEPTED, RESPONSE_POSTGRES_REFUSES, RESUME_TURN_ID,
-    assert_nothing_landed, report,
+    LEDGER_ROWS_AFTER_SETTLE, RESPONSE_ACCEPTED, RESPONSE_POSTGRES_REFUSES, assert_nothing_landed,
+    report,
 };
 use crate::report_seed::{DEEP_POOL, Held, SLICE_NANOS, held, run_fee};
 use crate::rows::Row;
@@ -276,15 +276,6 @@ async fn assert_all_four_landed(held: &Held, slice: i64) {
             .await,
         Some(RESPONSE_ACCEPTED.to_owned()),
         "and it is the answer the accepted report carried"
-    );
-    let cursor = held
-        .fixtures
-        .text(Row::Thread(&held.fleet), "resume_context::text")
-        .await
-        .expect("the checkpoint rides the same commit");
-    assert!(
-        cursor.contains(RESUME_TURN_ID),
-        "the session resumes after the event this run executed, not before it: {cursor}"
     );
     assert!(
         held.fixtures.thread_is_free(&held.fleet).await,

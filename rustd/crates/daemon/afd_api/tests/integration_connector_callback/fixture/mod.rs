@@ -70,7 +70,8 @@ pub(crate) struct Fixture {
     user: Uuid7,
     key: Uuid7,
     pub(crate) token: String,
-    /// The bystander's own row and credential — see [`Self::bystander`].
+    /// The bystander's own home account, user row and credential — see [`Self::bystander`].
+    bystander_tenant: Uuid7,
     bystander_user: Uuid7,
     bystander_key: Uuid7,
     pub(crate) bystander_token: String,
@@ -95,6 +96,7 @@ impl Fixture {
             user: mint_id(),
             key: mint_id(),
             token: format!("agt_t{bits}"),
+            bystander_tenant: mint_id(),
             bystander_user: mint_id(),
             bystander_key: mint_id(),
             bystander_token: format!(

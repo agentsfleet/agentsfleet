@@ -41,7 +41,7 @@ async fn catalogue_cannot_select_a_reviewed_revision_owned_by_another_model() {
         .expect_err("cross-model revision cannot commit");
     assert!(afd_db::constraint::violates_foreign_key(
         &rejected,
-        "fk_platform_models_decision_revision_owner"
+        "fk_platform_models_decision_revision"
     ));
     assert_eq!(
         read(&first.models, &first.model.id).await,

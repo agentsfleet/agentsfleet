@@ -3,8 +3,8 @@
 
 use super::{
     Case, Decisions, DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskRequestedTarget,
-    checkpoint_server, error_code, exercise, github_authority, github_server, proposed, sha256_hex,
-    storage, valid,
+    checkpoint_server, error_code, exercise, github_authority, github_server, proposed, storage,
+    valid,
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 
@@ -20,9 +20,6 @@ fn retargeted(
             number,
         };
     }
-    let digest =
-        sha256_hex(&serde_json::to_vec(&input.interpretation()).expect("exact interpretation"));
-    input.plan_digest = digest;
     input
 }
 

@@ -140,7 +140,9 @@ pub(crate) async fn disconnect<D: TenantPlane>(
         // so it is a conflict naming its state, as the vault's own delete is.
         .map_err(Refusal::conflict_or_at(
             EVENT_WRITE,
-            |refused: &afd_connector::Error| refused.referenced_by().map(|_| STATE_REFERENCED),
+            |refused: &afd_connector::Error| {
+                refused.is_still_referenced().then_some(STATE_REFERENCED)
+            },
         ))?;
 
     // Both outcomes answer 204, and the value is still worth matching on: a

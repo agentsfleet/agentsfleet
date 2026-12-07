@@ -19,22 +19,6 @@ use af_core::id::Uuid7;
 use afd_api_wire::schedule::View;
 use jiff::Timestamp;
 
-/// The most schedules one fleet may hold.
-///
-/// A bound on the fan-out of one
-/// fleet's cron traffic, and the reason a create is refused rather than queued:
-/// an author who has hit it has a configuration problem a silent acceptance
-/// would hide until the invoice.
-pub const MAX_SCHEDULES_PER_FLEET: usize = 32;
-
-/// The most schedules a fleet may hold that it created itself.
-///
-/// Half of [`MAX_SCHEDULES_PER_FLEET`]. The fleet's own schedules count toward
-/// that ceiling too, so a fleet that loops, or is talked into scheduling by
-/// what it reads, can take at most this many of the fleet's slots and always
-/// leaves the other half to the schedules people make.
-pub const FLEET_SCHEDULES_MAX: usize = MAX_SCHEDULES_PER_FLEET.div_euclid(2);
-
 /// The timezone a schedule that named none is interpreted in.
 pub const DEFAULT_TIMEZONE: &str = "UTC";
 

@@ -29,13 +29,13 @@ mod raise;
 
 pub(crate) use self::raise::{query, still_referenced};
 
-/// A delete refused because `count` model registry entries still name the
-/// secret, built without a datastore so a crate wrapping this error can cover
-/// the arm it answers that refusal with.
+/// A delete refused because model registry entries still reference the secret,
+/// built without a datastore so a crate wrapping this error can cover the arm
+/// it answers that refusal with.
 #[cfg(feature = "test-util")]
 #[must_use]
-pub fn still_referenced_sample(count: u32) -> Error {
-    still_referenced(count)
+pub fn still_referenced_sample() -> Error {
+    still_referenced()
 }
 
 /// The result every fallible function in this crate returns.
@@ -95,14 +95,8 @@ pub(crate) enum ErrorKind {
     #[error("this workspace already holds a secret under that name")]
     NameTaken,
 
-    #[error("{count} model registry entries still name this secret")]
-    StillReferenced {
-        /// How many entries held a lock on this credential when the delete ran.
-        count: u32,
-    },
-
-    #[error("the workspace holding this secret has no row")]
-    WorkspaceUnknown,
+    #[error("model registry entries still reference this secret")]
+    StillReferenced,
 }
 
 impl Error {
@@ -124,7 +118,7 @@ impl Error {
             // not a race. The alternative reasoning ("no tenant, so no
             // references") is exactly what lets a delete run blind over live
             // entries.
-            ErrorKind::Query { .. } | ErrorKind::Mint { .. } | ErrorKind::WorkspaceUnknown => {
+            ErrorKind::Query { .. } | ErrorKind::Mint { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             ErrorKind::Crypto { .. } => (
@@ -136,7 +130,7 @@ impl Error {
             ErrorKind::DataTooLarge => (error_code::VAULT_DATA_TOO_LARGE, detail::DATA_TOO_LARGE),
             ErrorKind::NotFound => (error_code::SECRET_NOT_FOUND, detail::NOT_FOUND),
             ErrorKind::NameTaken => (error_code::SECRET_NAME_TAKEN, detail::NAME_TAKEN),
-            ErrorKind::StillReferenced { .. } => (
+            ErrorKind::StillReferenced => (
                 error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
                 detail::STILL_REFERENCED,
             ),
@@ -182,30 +176,11 @@ impl Error {
         )
     }
 
-    /// How many registry entries refused this delete, when that is why it failed.
-    ///
-    /// `Some` for exactly one kind. The 409's body names the count so an
-    /// operator learns how much work removing the credential is before they go
-    /// looking, and the count is trustworthy because it was read by the same
-    /// statement that locked the rows — see [`crate::delete`].
+    /// Whether this delete failed because model registry entries still reference
+    /// the secret (`fk_tenant_models_secret`, SQLSTATE `23503`).
     #[must_use]
-    pub const fn referenced_by(&self) -> Option<u32> {
-        // Matched through a REFERENCE. Binding the kind by value would move it
-        // into the arm, and a `const fn` may not run the destructor that move
-        // implies — the borrow has none to run.
-        match &self.inner.kind {
-            ErrorKind::StillReferenced { count } => Some(*count),
-            ErrorKind::Datastore { .. }
-            | ErrorKind::Query { .. }
-            | ErrorKind::Crypto { .. }
-            | ErrorKind::Mint { .. }
-            | ErrorKind::NameInvalid
-            | ErrorKind::DataInvalid
-            | ErrorKind::DataTooLarge
-            | ErrorKind::NotFound
-            | ErrorKind::NameTaken
-            | ErrorKind::WorkspaceUnknown => None,
-        }
+    pub const fn is_still_referenced(&self) -> bool {
+        matches!(self.inner.kind, ErrorKind::StillReferenced)
     }
 }
 

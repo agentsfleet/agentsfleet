@@ -211,7 +211,6 @@ impl<'a> Decisions<'a> {
                     "false":"A required check failed, is missing or pending, or covers older code."}}}
         ])).expect("independent complete accepted question fixture");
         let item = PreparedDurableTask::from_parts(
-            0..i32::try_from(goal.len()).expect("small source span"),
             (*goal).to_owned(),
             (*goal).to_owned(),
             questions,
@@ -261,7 +260,7 @@ impl<'a> Decisions<'a> {
     }
 
     pub(super) async fn counts(&self) -> (i64, i64, i64) {
-        sqlx::query_as("SELECT (SELECT count(*) FROM runner.decision_calls WHERE original_run_id=$1), (SELECT count(*) FROM runner.decision_payloads p JOIN runner.decision_calls c ON c.id=p.decision_call_id WHERE c.original_run_id=$1), (SELECT count(*) FROM billing.usage_lines WHERE work_id=$1 AND kind = $2)")
+        sqlx::query_as("SELECT (SELECT count(*) FROM runner.decision_calls WHERE original_run_id=$1), (SELECT count(*) FROM runner.decision_payloads p JOIN runner.decision_calls c ON c.id=p.decision_call_id WHERE c.original_run_id=$1), (SELECT count(*) FROM billing.usage_lines WHERE run_id=$1 AND kind = $2)")
             .bind(&self.case.held.run_key).bind(af_wire::usage::LineKind::Decision.as_str())
             .fetch_one(&mut *self.case.held.fixtures.database.acquire().await.expect("financial counts"))
             .await.expect("retained financial and private row counts")

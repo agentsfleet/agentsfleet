@@ -14,7 +14,7 @@ use af_wire::report::RenewRequest;
 use af_wire::runner::{AssignedPolicy, HeartbeatRequest, NetworkPolicy, SandboxTier};
 use bytes::Bytes;
 
-use super::{FLEET_ID, Healthy, RUN_ID};
+use super::{Healthy, RUN_ID};
 use crate::test_support::{drain, json, plane};
 
 /// A daemon assigning a deny-all posture, beating every half second.
@@ -39,10 +39,7 @@ fn healthy() -> Healthy {
 async fn test_each_route_answers_as_its_verb() {
     let answers = healthy();
     let (plane, mut calls) = plane(move |call| json(&answers.to(Some(call.verb))));
-    let (run, fleet) = (
-        Uuid7::parse(RUN_ID).unwrap(),
-        Uuid7::parse(FLEET_ID).unwrap(),
-    );
+    let run = Uuid7::parse(RUN_ID).unwrap();
     let beat = HeartbeatRequest {
         capability_report: None,
         selftest: None,
@@ -51,12 +48,10 @@ async fn test_each_route_answers_as_its_verb() {
         host: af_wire::runner::HostFacts::default(),
     };
     let push = MemoryPushRequest {
-        run_id: RUN_ID.into(),
         fencing_token: 1,
         memory: Vec::new(),
     };
     let recall = MemoryRecallRequest {
-        run_id: RUN_ID.into(),
         fencing_token: 1,
         query: Cow::Borrowed("q"),
         limit: 1,
@@ -64,9 +59,9 @@ async fn test_each_route_answers_as_its_verb() {
 
     plane.heartbeat(&beat).await.unwrap();
     plane.renew(&run, &RenewRequest::default()).await.unwrap();
-    plane.load(&fleet).await.unwrap();
-    plane.capture(&fleet, &push).await.unwrap();
-    plane.recall(&fleet, &recall).await.unwrap();
+    plane.load(&run).await.unwrap();
+    plane.capture(&run, &push).await.unwrap();
+    plane.recall(&run, &recall).await.unwrap();
     plane.me().await.unwrap();
     plane.tool_calls(&run, Bytes::new()).await.unwrap();
     plane
@@ -79,6 +74,7 @@ async fn test_each_route_answers_as_its_verb() {
 }
 
 /// The shared test issuer authenticates the same hybrid-only native transports as the runner.
+#[cfg(feature = "test-util")]
 #[tokio::test]
 async fn the_native_fixture_authenticates_both_transports()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

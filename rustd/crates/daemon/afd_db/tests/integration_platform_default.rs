@@ -63,8 +63,8 @@ impl Scene {
         sqlx::query(
             "INSERT INTO model.platform_models \
                (id, model_name, provider, display_name, context_cap_tokens, context_source_url, \
-                context_verified_at, advanced, created_at, updated_at) \
-             VALUES ($1, $2, $3, $2, $4, $5, now(), false, now(), now())",
+                context_verified_at, advanced, decision_enabled, created_at, updated_at) \
+             VALUES ($1, $2, $3, $2, $4, $5, now(), false, false, now(), now())",
         )
         .bind(&scene.model_row)
         .bind(MODEL)

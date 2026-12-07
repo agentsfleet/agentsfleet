@@ -31,6 +31,7 @@ struct HeadTurn {
     expired_runner_id: Option<Uuid7>,
     turn_id: Uuid7,
     workspace_id: Uuid7,
+    durable_task_id: Option<Uuid7>,
     actor: String,
     event_type: String,
     request_json: String,
@@ -82,6 +83,8 @@ struct OpenedRow {
 struct HeadRow {
     /// Whether the head turn belongs to a durable task.
     tasked: bool,
+    /// Whether the turn may resolve a turn checkpoint.
+    may_resume_checkpoint: bool,
     /// Whether the host may judge the run's tasks.
     judged: bool,
 }
@@ -89,6 +92,7 @@ struct HeadRow {
 #[derive(sqlx::FromRow)]
 struct Candidate {
     fleet_id: Uuid7,
+    durable_task_id: Option<Uuid7>,
     turn_id: Uuid7,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     turn_created_at: Timestamp,
@@ -126,14 +130,18 @@ impl Runs {
             .bind(after.map(|key| key.created.to_sqlx()))
             .bind(after.map(|key| &key.turn))
             .bind(self.checkpoint_resume_enabled())
-            .bind(afd_credential::provider::PLATFORM_MODEL_REF)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT))?;
         cost.candidates_scanned = u64::try_from(candidates.len()).unwrap_or(u64::MAX);
         for candidate in &candidates {
             if let Some(acquired) = self
-                .ledger_assign(&mut connection, &candidate.fleet_id, runner)
+                .ledger_assign(
+                    &mut connection,
+                    &candidate.fleet_id,
+                    candidate.durable_task_id.as_ref(),
+                    runner,
+                )
                 .await?
             {
                 if let Some(scan) = recovery {
@@ -155,6 +163,7 @@ impl Runs {
         &self,
         connection: &mut sqlx::PgConnection,
         fleet: &Uuid7,
+        durable_task_id: Option<&Uuid7>,
         runner: &Uuid7,
     ) -> Result<Option<Acquired>> {
         let mut transaction = connection.begin().await.map_err(query(CONTEXT))?;
@@ -172,7 +181,8 @@ impl Runs {
             .bind(sql::FLEET_STATUS_ACTIVE)
             .bind(af_core::turn::status::RECEIVED)
             .bind(self.checkpoint_resume_enabled())
-            .bind(afd_credential::provider::PLATFORM_MODEL_REF)
+            .bind(afd_turns::Producer::QuestionAnswer.as_str())
+            .bind(durable_task_id)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
@@ -184,6 +194,18 @@ impl Runs {
         let expired = row.expired_runner_id.clone();
         let acquired = row.acquired(fleet, runner);
         transaction.commit().await.map_err(query(CONTEXT))?;
+        let row_kind = if acquired.durable_task_id.is_some() {
+            "task"
+        } else {
+            "fleet"
+        };
+        let (event, fleet_id, durable_task_id, fencing_token) = (
+            "thread_fence_assigned",
+            fleet.as_str(),
+            acquired.durable_task_id.as_ref().map(Uuid7::as_str),
+            acquired.fence.as_i64(),
+        );
+        tracing::info!(event, fleet_id, row_kind, durable_task_id, fencing_token);
         if let Some(expired) = &expired {
             runner_runs::expired(expired);
         }
@@ -239,7 +261,12 @@ impl HeadTurn {
             platform_secret_id,
             platform_secret_digest,
             inputs_waiting,
-            head: HeadRow { tasked, judged },
+            head:
+                HeadRow {
+                    tasked,
+                    may_resume_checkpoint,
+                    judged,
+                },
             ..
         } = self.opened;
         let platform_key = platform_secret_id
@@ -269,12 +296,14 @@ impl HeadTurn {
             } else {
                 HeadKind::Plain
             },
+            may_resume_checkpoint,
             judged,
             setup: self.setup,
         };
         Acquired {
             predecessor_run_id: self.predecessor_run_id,
             fleet_id: fleet.clone(),
+            durable_task_id: self.durable_task_id,
             fence: Fence::from_i64(self.fencing_token),
             held_until: self.run_expires_at,
             kind,

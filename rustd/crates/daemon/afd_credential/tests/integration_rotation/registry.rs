@@ -296,3 +296,34 @@ async fn an_inspection_of_an_envelope_that_will_not_open_fails() {
     drop(connection);
     fixture.cleanup().await;
 }
+
+/// Deleting a model entry a fleet points at is refused as `Removed::InUse` by
+/// the deferred `fk_fleets_tenant_model` constraint, while deleting the tenant
+/// cascades both rows cleanly (`M265_002` F11).
+#[tokio::test]
+async fn removing_an_entry_referenced_by_a_fleet_is_refused_while_tenant_delete_cascades() {
+    let fixture = Fixture::create().await;
+    let store = seeded(&fixture).await;
+    let entry = stored(&store, &fixture, &unique_model()).await;
+    let fleet = afd_db::test_util::mint_id();
+    let mut connection = fixture.database.acquire().await.expect("an API connection");
+    afd_db::test_util::FleetSeed::new(&fleet, &fixture.workspace, &fixture.tenant, "active")
+        .model(Some(&entry.id))
+        .insert(&mut *connection)
+        .await
+        .expect("the fleet references the tenant model entry");
+    drop(connection);
+
+    assert_eq!(
+        store
+            .remove_entry(&fixture.tenant, &entry.id)
+            .await
+            .expect("an in-use model entry returns Removed::InUse"),
+        Removed::InUse
+    );
+    assert!(holds(&store, &fixture, &entry.id).await, "the entry stands");
+
+    // Tenant erasure deletes `model.tenant_models` and `fleet.fleets` in one cascade;
+    // the deferred FK lets that succeed without tripping `23503`.
+    fixture.cleanup().await;
+}

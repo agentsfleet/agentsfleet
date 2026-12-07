@@ -28,6 +28,9 @@ async fn unresolved_tenant_authority_refuses_the_report() {
         harness::text(&problem, "detail"),
         Some(afd_api_tenant::tenant::DETAIL_TENANT_REQUIRED)
     );
+    let workspaces =
+        harness::send(&router, Method::GET, "/v1/workspaces", Some(TENANT_KEY), "").await;
+    assert_eq!(workspaces.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

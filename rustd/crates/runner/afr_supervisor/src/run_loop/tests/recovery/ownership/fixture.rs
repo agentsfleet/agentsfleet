@@ -20,6 +20,7 @@ impl Fixture {
         run.event.workspace_id = ID.into();
         let task = DurableTaskContext {
             durable_task_id: ID.into(),
+            title: "lint-fixer".into(),
             originating_item_id: ID.into(),
             target: DurableTaskTarget::ApiOnly,
             generation: 7,
@@ -34,6 +35,7 @@ impl Fixture {
             confirmed_effect_watermark: 5,
             checkpoint_id: Some(ID.into()),
             checkpoint_generation: Some(1),
+            checkpoint_commit_oid: None,
             expires_at: af_core::clock::after(
                 af_core::clock::now(),
                 std::time::Duration::from_mins(10),

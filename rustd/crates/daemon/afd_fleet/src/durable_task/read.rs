@@ -17,7 +17,6 @@ pub(super) async fn read(
     fetch::rows(
         tasks.runs.pool(),
         statement(scope, durable_task_id),
-        None,
         "read durable task",
     )
     .await?

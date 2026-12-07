@@ -13,6 +13,62 @@ fn candidate_preserves_immutable_modes_and_refuses_unsupported_changes() -> std:
     Ok(())
 }
 
+/// Dimension 8.3: capturing a second edit against the first capture's
+/// `tested_tree` lists only the second change while the new tree holds both.
+#[test]
+fn a_second_capture_lists_only_the_second_change() -> std::io::Result<()> {
+    let outcome = std::process::Command::new("python3")
+        .args(["-I", "-S", "-c", SECOND_CAPTURE, super::CANDIDATE_SCRIPT])
+        .output()?;
+    assert!(
+        outcome.status.success(),
+        "second capture fixture failure: {}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    Ok(())
+}
+
+const SECOND_CAPTURE: &str = r#"
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+SOURCE = sys.argv.pop()
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "core.fsmonitor=false", *args],
+            cwd=root, env=env, stderr=subprocess.DEVNULL, text=True)
+    def capture(tree):
+        res = subprocess.run([sys.executable, "-I", "-S", "-c", SOURCE, tree],
+                             cwd=root, capture_output=True, text=True, check=False)
+        assert res.returncode == 0, res.stderr
+        return json.loads(res.stdout)
+
+    git("init", "--quiet")
+    (root / "first.txt").write_text("one\n")
+    (root / "second.txt").write_text("two\n")
+    git("add", "first.txt", "second.txt")
+    base = git("write-tree").strip()
+
+    (root / "first.txt").write_text("first change\n")
+    first = capture(base)
+    assert [c["path"] for c in first["changes"]] == ["first.txt"], first
+
+    (root / "second.txt").write_text("second change\n")
+    second = capture(first["tested_tree"])
+    assert [c["path"] for c in second["changes"]] == ["second.txt"], second
+    assert base64.b64decode(second["changes"][0]["contents"]).decode() == "second change\n"
+    assert git("show", f"{second['tested_tree']}:first.txt") == "first change\n"
+    assert git("show", f"{second['tested_tree']}:second.txt") == "second change\n"
+"#;
+
 // Fixtures execute the production capture program against real Git index states.
 const FIXTURES: &str = r##"
 """Exercise candidate capture against real Git indexes and hostile workspace paths."""

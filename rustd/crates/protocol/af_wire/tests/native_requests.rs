@@ -144,7 +144,7 @@ fn report(trace: &Value) -> Value {
         "run_id":RUN,"turn_id":RUN,"fencing_token":7,"outcome":"processed",
         "failure_reason":null,"failure_detail":"","response_text":"private answer",
         "tokens":0,"requests":[],"telemetry":{"time_to_first_token_ms":0,"wall_ms":1},
-        "checkpoint":{"last_turn_id":RUN,"last_response":""},"tool_calls":trace
+        "checkpoint":{"last_turn_id":RUN},"tool_calls":trace
     }})
 }
 

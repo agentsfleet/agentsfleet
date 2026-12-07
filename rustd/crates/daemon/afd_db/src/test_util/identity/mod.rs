@@ -210,10 +210,14 @@ pub struct UserSeed<'a> {
     email: &'a str,
     display_name: Option<&'a str>,
     created_at: Option<Timestamp>,
+    with_membership: bool,
 }
 
 impl<'a> UserSeed<'a> {
     /// A person `id` under `tenant_id`, signed in as `oidc_subject`.
+    ///
+    /// Also seeds the matching `owner` membership row in `identity.memberships`
+    /// unless [`Self::without_membership`] is called, matching signup (`M265_002` S14).
     pub const fn new(
         id: &'a Uuid7,
         tenant_id: &'a Uuid7,
@@ -227,7 +231,14 @@ impl<'a> UserSeed<'a> {
             email,
             display_name: None,
             created_at: None,
+            with_membership: true,
         }
+    }
+
+    /// Inserts only the `identity.users` row without an owner membership row.
+    pub const fn without_membership(mut self) -> Self {
+        self.with_membership = false;
+        self
     }
 
     /// Names the person, for a suite that asserts on the name.
@@ -255,6 +266,7 @@ impl<'a> UserSeed<'a> {
             .bind(self.email)
             .bind(self.display_name)
             .bind(self.created_at.map(Timestamp::to_sqlx))
+            .bind(self.with_membership)
             .execute(executor)
             .await
             .map_err(|source| error::query(CONTEXT_USER, source))?;

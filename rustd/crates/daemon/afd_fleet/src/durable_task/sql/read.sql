@@ -2,7 +2,7 @@ SELECT t.id, t.originating_durable_task_item_id AS originating_item_id, t.target
        t.title, t.objective,
        t.questions::text, t.goal_digest, t.status AS state, t.resource_version, t.generation,
        t.stop_generation, t.covered_input_sequence, t.input_sequence, t.checkpoint_id,
-       c.generation AS checkpoint_generation, t.effect_cursor,
+       c.generation AS checkpoint_generation, c.commit_oid AS checkpoint_commit_oid, t.effect_cursor,
        t.confirmed_effect_watermark, t.max_model_nanos, t.used_model_nanos,
        t.max_running_nanos, t.used_running_nanos,
        t.max_runs, t.used_runs, t.max_publications, t.used_publications,

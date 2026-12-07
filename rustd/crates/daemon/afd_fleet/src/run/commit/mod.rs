@@ -15,7 +15,7 @@ use afd_billing::Nanos;
 use afd_billing::biller::Settlement;
 use afd_turns::view::Closed;
 use jiff::Timestamp;
-use sqlx::{Acquire as _, PgConnection};
+use sqlx::PgConnection;
 
 use crate::error::{Result, query};
 use crate::run::delivery::Owing;
@@ -32,7 +32,7 @@ use crate::run::verdict::Terminal;
 mod question;
 mod steps;
 
-use self::steps::{Step, apply_notice, next_step, release, warn_unknown_reply};
+use self::steps::{Step, apply_notice, next_step, warn_unknown_reply};
 
 /// What a query failure names this transaction as.
 const CONTEXT_COMMIT: &str = "report commit";
@@ -55,10 +55,6 @@ pub struct TerminalReport<'a> {
     pub pricing: &'a Pricing,
     /// The run's ending, as the event row will carry it.
     pub outcome: Terminal<'a>,
-    /// The event the fleet's next run resumes after.
-    pub last_turn_id: &'a Uuid7,
-    /// The answer that run resumes from.
-    pub last_response: &'a str,
     /// When the sandbox the run left parked for the fleet's next event lapses;
     /// none when the runner parks nothing.
     pub parked_until: Option<Timestamp>,
@@ -115,32 +111,46 @@ impl Runs {
     /// datastore that would not answer, in which case nothing was written.
     pub async fn commit_report(&self, mut report: TerminalReport<'_>) -> Result<Committed> {
         let mut durable_task_settlement = report.durable_task_settlement.take();
+        // Plain chat reports with no task, question, or settled folds execute in
+        // a single autocommit statement (M265_002 T5, 3 -> 1 RT).
+        let autocommit = !report.run.durable_task
+            && durable_task_settlement.is_none()
+            && !report.outcome.verdict.waiting()
+            && (report.folded_through_sequence.is_none() || !report.outcome.verdict.succeeded());
         let mut repriced: Option<Pricing> = None;
         loop {
             let pricing = repriced.as_ref().unwrap_or(report.pricing);
-            let mut connection = self.pool().acquire().await?;
-            let mut transaction = connection.begin().await.map_err(query(CONTEXT_COMMIT))?;
+            let mut lease = if autocommit {
+                steps::Lease::Autocommit(self.pool().acquire().await?)
+            } else {
+                steps::Lease::Tx(
+                    sqlx::Transaction::begin(self.pool().acquire().await?, None)
+                        .await
+                        .map_err(query(CONTEXT_COMMIT))?,
+                )
+            };
             let answer = self
-                .run_report_statement(&mut transaction, &report, pricing)
+                .run_report_statement(lease.as_conn(), &report, pricing)
                 .await?;
             match next_step(answer, repriced.is_some()) {
                 Step::Settle(settled) => {
-                    return self
-                        .settled(
-                            transaction,
-                            &report,
-                            *settled,
-                            durable_task_settlement.take(),
-                        )
-                        .await;
+                    return match lease {
+                        steps::Lease::Tx(tx) => {
+                            Box::pin(self.settled(
+                                tx,
+                                &report,
+                                *settled,
+                                durable_task_settlement.take(),
+                            ))
+                            .await
+                        }
+                        steps::Lease::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
+                    };
                 }
                 Step::AlreadySettled => return Ok(Committed::AlreadySettled),
                 Step::Reprice(held) => {
                     let posture = Pricing::posture_of(&held.posture)?;
-                    release(transaction).await?;
-                    // Back to the pool before the book read takes one, so a
-                    // report never holds two of a small pool's connections.
-                    drop(connection);
+                    lease.release().await?;
                     repriced = Some(
                         Pricing::load(
                             self.pool(),
@@ -153,8 +163,7 @@ impl Runs {
                     );
                 }
                 Step::KnownRequestsOnly => {
-                    release(transaction).await?;
-                    drop(connection);
+                    lease.release().await?;
                     let settlement = self
                         .record_known_requests(
                             report.runner_id,
@@ -185,13 +194,11 @@ impl Runs {
             .iter()
             .map(|_line| self.entropy().uuid7(now))
             .collect::<core::result::Result<Vec<_>, _>>()?;
-        let [runtime_line_id, delivery_id, delivery_receipt, audit_id] =
-            [(); 4].map(|()| self.entropy().uuid7(now));
-        let (runtime_line_id, delivery_id, delivery_receipt, audit_id) =
-            (runtime_line_id?, delivery_id?, delivery_receipt?, audit_id?);
+        let [runtime_line_id, delivery_id, delivery_receipt] =
+            [(); 3].map(|()| self.entropy().uuid7(now));
+        let (runtime_line_id, delivery_id, delivery_receipt) =
+            (runtime_line_id?, delivery_id?, delivery_receipt?);
         let outcome = &report.outcome;
-        let checkpoint =
-            crate::run::finalize::checkpoint_document(report.last_turn_id, report.last_response);
         let run = report.run;
         let failure_reason = outcome.verdict.label();
         let notice = outcome
@@ -220,19 +227,12 @@ impl Runs {
             failure_reason,
             failure_detail: outcome.verdict.detail(),
             tool_calls: outcome.tool_calls,
-            checkpoint: &checkpoint,
             parked_until: report.parked_until,
             sandbox_idle_park: self.clock().sandbox_idle_park(),
             host_digest,
             host_connection,
             delivery_id: &delivery_id,
             delivery_receipt: &delivery_receipt,
-            audit_id: &audit_id,
-            audit_metadata: serde_json::json!({
-                afd_runner::sql::meta::RUN_ID: report.run_id.as_str(),
-                afd_runner::sql::meta::FLEET_ID: run.fleet_id.as_str(),
-                afd_runner::sql::meta::TURN_ID: run.turn_id.as_str(),
-            }),
             unanswered_notice: notice.as_deref(),
         }
         .run(connection)
@@ -249,20 +249,25 @@ impl Runs {
         durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
     ) -> Result<Committed> {
         let mut notice = None;
+        let mut stop_report = None;
         if settled.has_durable_task {
-            crate::durable_task::usage::record(
+            let usage = crate::durable_task::usage::record(
                 &mut transaction,
                 report.run_key,
                 settled.model_nanos,
             )
             .await?;
-            notice = crate::durable_task::settle_report(
+            let settled_task = crate::durable_task::settle_report(
                 &mut transaction,
                 report.run_key,
                 report.runner_id,
                 durable_task_settlement,
+                report.outcome.verdict.waiting(),
+                report.outcome.response_text,
             )
             .await?;
+            notice = settled_task.notice;
+            stop_report = usage.exhausted.or(settled_task.stop_report);
             if let Some(notice) = notice {
                 let owed = (
                     self.entropy().uuid7(report.now)?,
@@ -304,7 +309,15 @@ impl Runs {
                 answer,
             )
             .await?;
+        let turns = stop_report.as_ref().map(|_| self.turns());
+        let stop_inserted = match (&stop_report, &turns) {
+            (Some(stop), Some(turns)) => stop.stage(turns, &mut transaction).await?,
+            _ => false,
+        };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
+        if let (Some(stop), Some(turns)) = (stop_report, turns) {
+            stop.confirm(&turns, stop_inserted).await;
+        }
         runner_runs::reported(report.runner_id, succeeded);
         Ok(Committed::Settled {
             accepted_park: settled.accepted_park,

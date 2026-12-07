@@ -154,13 +154,12 @@ pub(crate) fn report<'a>(
         outcome,
         failure_reason,
         failure_detail,
-        response_text: response_text.clone(),
+        response_text,
         tokens,
         requests: meter.unrecorded(),
         telemetry: report_telemetry(first_chunk, wall),
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed(&run.event.turn_id),
-            last_response: response_text,
         },
         tool_calls: trace,
         // The wire still spells this instant as epoch milliseconds.

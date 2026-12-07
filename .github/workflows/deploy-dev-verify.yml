@@ -146,11 +146,16 @@ jobs:
       #
       # `typesafe` is the decision model's key; without it the setup edit check
       # is unavailable and a typed "Save" cannot finish.
+      #
+      # `parallel` and `exa` are the web search vendors' keys; without them
+      # every web search and read has no key.
       - name: Seed platform vault secrets
         run: |
           ENV=dev ./playbooks/lib/platform_secret_sync.sh approval-signing
           ENV=dev ./playbooks/lib/platform_secret_sync.sh qstash
           ENV=dev ./playbooks/lib/platform_secret_sync.sh typesafe
+          ENV=dev ./playbooks/lib/platform_secret_sync.sh parallel
+          ENV=dev ./playbooks/lib/platform_secret_sync.sh exa
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           VAULT: ${{ vars.VAULT_DEV }}

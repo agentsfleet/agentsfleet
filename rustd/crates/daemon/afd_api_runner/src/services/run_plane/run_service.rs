@@ -42,18 +42,18 @@ impl RunPlane for RunService {
     fn load(
         &self,
         runner_id: &Uuid7,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
     ) -> impl Future<Output = afd_fleet::Result<MemoryLoadResponse<'static>>> + Send {
-        Self::load(self, runner_id, fleet_id)
+        Self::load(self, runner_id, run_id)
     }
 
     fn recall(
         &self,
         runner_id: &Uuid7,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
         request: &MemoryRecallRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<MemoryRecallResponse<'static>>> + Send {
-        Self::recall(self, runner_id, fleet_id, request)
+        Self::recall(self, runner_id, run_id, request)
     }
 
     fn mint(
@@ -68,11 +68,11 @@ impl RunPlane for RunService {
     fn capture(
         &self,
         runner_id: &Uuid7,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
         request: &MemoryPushRequest<'_>,
         now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<Captured>> + Send {
-        Self::capture(self, runner_id, fleet_id, request, now)
+        Self::capture(self, runner_id, run_id, request, now)
     }
 
     fn record_tool_calls(

@@ -148,6 +148,18 @@ impl Memories {
         Ok(captured)
     }
 
+    /// Locks `fleet`'s grants for a capture transaction and returns its access,
+    /// or `None` when the fleet no longer exists.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn lock_capture_on(
+        connection: &mut sqlx::PgConnection,
+        fleet: &Uuid7,
+    ) -> Result<Option<Access>> {
+        Directory::lock_capture_optional(connection, fleet).await
+    }
+
     /// Writes on the caller's transaction, locking grants until its commit.
     ///
     /// The transaction starts under the API role and resumes that role after writing.
@@ -161,10 +173,27 @@ impl Memories {
         deltas: &[MemoryDelta<'_>],
         now: Timestamp,
     ) -> Result<Captured> {
-        let Access { workspace, grants } = Directory::lock_capture_on(connection, fleet).await?;
-        let admitted = admit(deltas, grants.publish);
+        let access = Directory::lock_capture_on(connection, fleet).await?;
+        self.capture_with_access_on(connection, fleet, &access, deltas, now)
+            .await
+    }
+
+    /// Writes on a transaction that already locked `fleet`'s grants via
+    /// [`Self::lock_capture_on`], avoiding a second fleet row lock.
+    ///
+    /// # Errors
+    /// Reports database failures. The caller must roll back on failure.
+    pub async fn capture_with_access_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        fleet: &Uuid7,
+        access: &Access,
+        deltas: &[MemoryDelta<'_>],
+        now: Timestamp,
+    ) -> Result<Captured> {
+        let admitted = admit(deltas, access.grants.publish);
         let owner = Owner {
-            workspace: &workspace,
+            workspace: &access.workspace,
             fleet,
         };
         let entries = admitted.entries.as_slice();

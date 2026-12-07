@@ -1,7 +1,7 @@
 WITH chosen AS MATERIALIZED (
     SELECT m.id
       FROM model.tenant_models m
-     WHERE m.tenant_id = $1 AND m.model_name = $3 AND m.secret_ref = $4
+     WHERE m.tenant_id = $1 AND m.model_name = $3 AND m.secret_id = $4
        AND m.workspace_id = $5
        AND EXISTS (SELECT 1 FROM model.platform_models
                     WHERE provider = $2 AND model_name = $3)

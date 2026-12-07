@@ -60,6 +60,10 @@ pub struct TurnRow {
     /// and never as a zero charge — an unbilled run and a free run are
     /// different facts. Cost is server truth.
     pub cost_nanos: Option<i64>,
+    /// Durable task this turn ran for, absent on ordinary chat turns.
+    pub durable_task_id: Option<Uuid7>,
+    /// Title of the durable task this turn ran for, absent on ordinary chat turns.
+    pub durable_task_title: Option<String>,
 }
 
 /// The row as the history reads spell a `thread.turns` event.
@@ -81,6 +85,8 @@ pub(crate) struct Stored {
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     updated_at: Timestamp,
     cost_nanos: Option<i64>,
+    durable_task_id: Option<Uuid7>,
+    durable_task_title: Option<String>,
 }
 
 impl From<Stored> for TurnRow {
@@ -100,6 +106,8 @@ impl From<Stored> for TurnRow {
             created_at: stored.created_at,
             updated_at: stored.updated_at,
             cost_nanos: stored.cost_nanos,
+            durable_task_id: stored.durable_task_id,
+            durable_task_title: stored.durable_task_title,
         }
     }
 }
@@ -143,6 +151,11 @@ impl TurnRow {
             created_at: self.created_at,
             updated_at: self.updated_at,
             cost_nanos: self.cost_nanos,
+            durable_task_id: self
+                .durable_task_id
+                .as_ref()
+                .map(|id| Cow::Borrowed(id.as_str())),
+            durable_task_title: self.durable_task_title.as_deref().map(Cow::Borrowed),
         }
     }
 }

@@ -50,17 +50,17 @@ const PROCESSED: &str = "processed";
 /// apart: each line joins its daily usage row as it is written, and one row
 /// holding both would overflow this insert before the report ever reads them.
 const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_lines \
-       (id, work_type, work_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, \
+       (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, \
         turn_id, provider, model, posture, requested_at, input_token_count, \
         cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \
         cache_write_1h_token_count, output_token_count, runtime_ms, unpriced_token_count, \
         charged_nanos, created_at) \
-     SELECT s.id, $1, l.id, s.seq, $7::text, l.tenant_id, l.workspace_id, l.fleet_id, f.name, $2, \
-            l.provider, l.model, l.posture, now(), $3::bigint, 0, 0, 0, 0, 0, 0, 0, 0, \
+     SELECT s.id, l.id, s.seq, $6::text, l.tenant_id, l.workspace_id, l.fleet_id, f.name, $1, \
+            l.provider, l.model, l.posture, now(), $2::bigint, 0, 0, 0, 0, 0, 0, 0, 0, \
             now() - s.seq * interval '1 day' \
        FROM thread.runs l JOIN fleet.fleets f ON f.id = l.fleet_id \
-            CROSS JOIN (VALUES (0, $5), (1, $6)) AS s(seq, id) \
-      WHERE l.id = $4";
+            CROSS JOIN (VALUES (0, $4), (1, $5)) AS s(seq, id) \
+      WHERE l.id = $3";
 
 /// The line a failed token read is logged under.
 const TOKENS_UNREAD: &str = "report_run_tokens_unread";
@@ -190,7 +190,6 @@ async fn test_a_failed_report_on_a_finished_event_settles_with_nothing_owed() {
         &held,
         OVERFLOWING_LINES,
         &[
-            Bind::Text(afd_billing::sql::work::FLEET_RUN),
             Bind::Id(&held.turn_id),
             Bind::Text(&i64::MAX.to_string()),
             Bind::Id(run_id),

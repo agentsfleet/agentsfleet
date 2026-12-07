@@ -15,16 +15,20 @@
 -- $1 workspace · $2 thread · $3 turn · $4 the status Stop writes · $5 the active run
 -- status · $6 the status a closed approval takes · $7 who it records as its resolver ·
 -- $8 the detail it records
-WITH thread AS MATERIALIZED (
+WITH target_row AS MATERIALIZED (
+  SELECT COALESCE(t.durable_task_id, t.thread_id) AS row_id
+  FROM thread.turns t
+  WHERE t.id = $3 AND t.thread_id = $2 AND t.workspace_id = $1
+), thread AS MATERIALIZED (
   SELECT s.id FROM thread.threads s
-  WHERE s.id = $2
+  JOIN target_row tr ON s.id = tr.row_id
   FOR NO KEY UPDATE OF s
 ), target AS MATERIALIZED (
   SELECT t.id, t.sequence, t.status, t.settled_at IS NOT NULL AS settled, t.run_fence,
          t.input_run_id, t.input_fence
   FROM thread.turns t
-  JOIN thread ON thread.id = t.thread_id
-  WHERE t.id = $3 AND t.workspace_id = $1
+  CROSS JOIN (SELECT count(*) FROM thread) held
+  WHERE t.id = $3 AND t.thread_id = $2 AND t.workspace_id = $1
   FOR UPDATE OF t
 ), run AS MATERIALIZED (
   -- The live run serving the target: the run that took it as its head under the fence it
@@ -58,8 +62,7 @@ WITH thread AS MATERIALIZED (
 ), closed AS (
   UPDATE fleet.approval_gates g
   SET status = $6, resolved_at = clock_timestamp(), resolved_by = $7, detail = $8,
-      -- A closed card lets go of its grant, or the grant could never raise another.
-      active_grant_id = NULL, updated_at = now()
+      updated_at = now()
   FROM cancelled c
   WHERE g.fleet_id = $2 AND g.turn_id = c.id AND g.resolved_at IS NULL
   RETURNING g.id

@@ -68,6 +68,29 @@ impl Registry {
         }
     }
 
+    /// Wakes every live chat run on a fleet in `fleets` so its next step folds waiting input.
+    pub(crate) fn notify_fold_waits(&self, fleets: &std::collections::HashSet<Uuid7>) {
+        if fleets.is_empty() {
+            return;
+        }
+        for connection in &self.connections {
+            let runs = connection.cache.chat_runs_for(fleets);
+            if !runs.is_empty() {
+                connection.notify_fold_waits(runs);
+            }
+        }
+    }
+
+    /// Wakes every live chat run across connected hosts after a broker gap or recovery pass.
+    pub(crate) fn notify_all_fold_waits(&self) {
+        for connection in &self.connections {
+            let runs = connection.cache.live_chat_runs();
+            if !runs.is_empty() {
+                connection.notify_fold_waits(runs);
+            }
+        }
+    }
+
     /// Every connected runner, for the probe that names the idle tenant ones.
     pub(crate) fn runners(&self) -> Vec<Uuid7> {
         self.connections

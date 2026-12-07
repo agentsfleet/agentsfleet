@@ -38,9 +38,9 @@ const QUESTION_NAMING_THE_SERVICE: &str = "\
 INSERT INTO fleet.approval_gates
   (id, fleet_id, workspace_id, action_id, tool_name, action_name,
    gate_type, proposed_action, evidence, blast_radius, expires_at,
-   status, detail, created_at, updated_at, turn_id)
+   status, detail, connection_consent, created_at, updated_at, turn_id)
 VALUES ($1, $2, $3, $4, $5, $5, $5, 'May I run the routine check?',
-        $6::jsonb, '', now() + $7::interval, $8, '', now(), now(), $9)";
+        $6::jsonb, '', now() + $7::interval, $8, '', false, now(), now(), $9)";
 
 /// Raises a question on a turn of its own whose evidence names `GITHUB`.
 async fn question_naming_the_service(lane: &Lane) -> Uuid7 {

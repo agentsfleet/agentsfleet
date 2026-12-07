@@ -34,6 +34,7 @@ pub(super) fn with_history(turns: &[(&str, &str)]) -> RunPayload<'static> {
             message: (*message).to_owned().into(),
             calls: Vec::new(),
             answer: (*answer).to_owned().into(),
+            task: None,
         })
         .collect();
     run
@@ -67,6 +68,32 @@ async fn test_history_leads_the_conversation() {
         ]
     );
     assert_eq!(with.instructions, without.instructions);
+}
+
+/// A task's earlier turn opens with the task's title and id, so the chat reads
+/// its answer as the task's; the chat's own turn reads as it was asked.
+#[tokio::test]
+async fn a_task_turn_reads_as_that_tasks() {
+    const TASK: &str = "0190d5c2-7e1a-7000-8000-00000000b0b2";
+    let mut run = with_history(&[(ASKED, ANSWERED), ("Continue the task.", "fixed 9 of 14")]);
+    let task_turn = &mut run.history[1];
+    task_turn.event_type = Some(TurnKind::Continuation);
+    task_turn.actor = format!("durable_task:{TASK}").into();
+    task_turn.task = Some(af_wire::run::TaskLabel {
+        durable_task_id: TASK.into(),
+        title: "lint-fixer".into(),
+    });
+
+    let sent = first_request(&run).await;
+
+    assert_eq!(sent.messages[0], Message::User(ASKED.to_owned()));
+    assert_eq!(
+        sent.messages[2],
+        Message::User(format!(
+            "[Task «lint-fixer» {TASK}] {} Continue the task.",
+            guffbolt::HARNESS_TAG
+        ))
+    );
 }
 
 /// A secret said in an earlier turn, asked or answered, is scrubbed as the

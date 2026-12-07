@@ -18,11 +18,11 @@ Every input to a fleet becomes one row in `thread.turns`, the turns ledger.
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `thread.turns` row, written by one of seven producers |
+| Where does every input go? | One `thread.turns` row, written by one of eight producers |
 | How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
-| How many runs can a fleet have at once? | One, enforced by a fencing token on the fleet's `thread.threads` row |
+| How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `thread.threads` row |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
-| What happens to a person's message sent while a run is live? | It folds into that run, which reads it at its next model call |
+| What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
 | How does an answer reach Slack? | The report writes a `thread.deliveries` row, and the outbound worker posts it |
 | Can the live view lose frames? | Yes; the client backfills from the turns list |
@@ -96,7 +96,7 @@ An archived fleet takes no new run, its pending cards are cancelled and its hist
 
 ### Intake
 
-Seven producers write turns. Each commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
+Eight producers write turns. Each commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
 
 | Producer | Route | Actor | Dedup key | Reply destination |
 |---|---|---|---|---|
@@ -106,7 +106,8 @@ Seven producers write turns. Each commits its row, then attempts a wake on `af.t
 | `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | None |
 | `schedule_fire` | `POST /v1/ingress/qstash/schedules` | `cron:<schedule_id>` | `{fleet}:{schedule}:{message_id}`; a `once` schedule uses a fixed word in place of the message ID | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
-| `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | Recorded, inherited or none |
+| `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
+| `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, question) | `durable_task:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
 | `slack_mention` | `POST /v1/connectors/slack/events` | `slack:<team_id>:<user>` | `<team_id>:<event_id>` | The Slack thread |
 
 The `event_id` of a webhook is the signed body's SHA-256, or the Svix delivery ID for `svix-v1`.
@@ -156,7 +157,7 @@ Every schedule write proves the run again, so a runner that lost its run writes 
 7. Build the run's policy from the fleet row and its approved grants, then insert the `thread.runs` row under the new fence.
 8. Push `Down::Run` on the runner's stream ([runner protocol](runner_protocol.md)).
 
-Only the assignment writes `fencing_token`, so at most one run is active per fleet.
+Only the assignment writes `fencing_token`, so at most one run holds each `thread.threads` row (chat or active task).
 A runner that disappears leaves the turn unsettled. Once its run expires, the next assignment runs the turn again under a higher fence, with the same turn and billing identities.
 
 The policy is read fresh on every run, so a model change, a toggle or a grant takes effect on the next run.
@@ -172,10 +173,10 @@ The runner reports when the run ends. One transaction, guarded by the host, thre
 A repeated report acknowledges the first result and charges nothing again.
 A report from a superseded run answers `UZ-RUN-005` and changes nothing. A failed report transaction leaves the turn unsettled.
 
-A message written while the run is live answers `folded`.
-At its next model call, the run claims later unsettled messages a person sent in the same conversation, the turns that share its reply destination.
+A message written while a chat run is live answers `folded`; while only task runs are live, it answers `started`.
+At its next model call, a chat run claims later unsettled person messages and task stop reports sharing its reply destination.
 
-The claim stops at the first task-bound turn or one no person sent, such as a webhook, a schedule fire or a card's answer. That turn runs on its own.
+The claim passes task-bound continuation turns and stops at the first non-person turn, such as a webhook, a schedule fire or a card's answer. That turn runs on its own.
 
 When the run succeeds, each folded message a model call read gets the run's answer on its own turn. A claimed message no call read stays unsettled and runs next.
 

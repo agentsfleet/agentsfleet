@@ -80,3 +80,185 @@ async fn a_slice_ending_on_a_stop_replies_with_its_cause_alone() -> crate::Resul
     }
     Ok(())
 }
+
+// Value: protects=no reply tells a person a recovery reconciled; fails_when=a
+// goal result with no answer replies with recovery's words; seam=the reply a
+// run ending on its goal check gives.
+#[test]
+fn no_reply_says_recovery_reconciled() {
+    for next in [
+        GoalNext::Complete,
+        GoalNext::Waiting,
+        GoalNext::Continue,
+        GoalNext::Stopped(GoalStop::Blocked),
+        GoalNext::Stopped(GoalStop::Uncertain),
+    ] {
+        let reply = super::super::super::durable_task::reply(next, "");
+        assert!(!reply.is_empty(), "{next:?}");
+        assert!(!reply.contains("Recovery reconciled"), "{next:?}: {reply}");
+    }
+}
+
+// Dimension 7.1 — a run at its time limit replies with its last answer and
+// "continuing" (never "remains in progress"), or "continuing" alone when empty.
+#[test]
+fn a_run_at_its_time_limit_replies_with_its_last_answer() {
+    let answer = "Fixed 9 of 14 lint errors; next src/api";
+    let with_answer = super::super::super::durable_task::reply(GoalNext::Continue, answer);
+    assert!(with_answer.contains(answer), "{with_answer}");
+    assert!(with_answer.contains("continuing"), "{with_answer}");
+    assert!(
+        !with_answer.contains("remains in progress"),
+        "{with_answer}"
+    );
+
+    let empty = super::super::super::durable_task::reply(GoalNext::Continue, "");
+    assert_eq!(empty, "continuing");
+}
+
+#[tokio::test]
+async fn resuming_after_moved_head_tells_the_model_and_records_restored_checkpoint()
+-> crate::Result<()> {
+    use super::recovery_fixture::{execute as run_recovery, receipts};
+
+    let first_script = Script::new([vec![say("Saved progress."), ended(false)]]);
+    let first = run_recovery(&first_script, &receipts(), None).await?;
+    let mut recovered = first
+        .recovery
+        .ok_or_else(crate::decision::unavailable)?
+        .with_moved_head("d".repeat(40));
+    recovered.task.checkpoint_id = Some(SOURCE.into());
+    recovered.task.checkpoint_generation = Some(2);
+
+    let script = Script::new([vec![say("Rebased on new head."), ended(false)]]);
+    let output = run_recovery(&script, &receipts(), Some(&recovered)).await?;
+    assert_eq!(output.result.content, "Rebased on new head.");
+    let sent = script.sent();
+    let first_req = sent.first().ok_or_else(crate::decision::unavailable)?;
+    assert!(
+        first_req.messages.iter().any(|message| matches!(
+            message,
+            guffbolt::Message::User(text)
+                if text.contains("The pull request head moved to commit")
+                    && text.contains(&"d".repeat(40))
+        )),
+        "resumed prompt should carry moved-head note: {:?}",
+        first_req.messages
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mid_run_head_move_without_new_effect_stops_before_calling_the_model() -> crate::Result<()>
+{
+    let script = Script::new([vec![say("Never sent."), ended(false)]]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 16_384);
+    let mut native = goals([]);
+    let mut prepared_inputs = native.inputs.clone();
+    if let Some(current) = prepared_inputs.current_durable_task.as_mut() {
+        current.target = DurableTaskTarget::ExistingPr {
+            repository: "acme/shop".to_owned(),
+            repository_id: 101,
+            number: 88,
+            url: "https://github.com/acme/shop/pull/88".to_owned(),
+            branch: "fix".to_owned(),
+            base: "main".to_owned(),
+            head: "a".repeat(40),
+            tree: "b".repeat(40),
+        };
+    }
+    if let Some(current) = native.inputs.current_durable_task.as_mut() {
+        current.target = DurableTaskTarget::ExistingPr {
+            repository: "acme/shop".to_owned(),
+            repository_id: 101,
+            number: 88,
+            url: "https://github.com/acme/shop/pull/88".to_owned(),
+            branch: "fix".to_owned(),
+            base: "main".to_owned(),
+            head: "c".repeat(40),
+            tree: "d".repeat(40),
+        };
+    }
+    let prepared = PreparedDurableTask {
+        execution_deadline: prepared_inputs.execution_deadline,
+        inputs: prepared_inputs,
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    assert!(output.task.is_none());
+    assert_eq!(script.sent().len(), 0);
+    Ok(())
+}
+
+#[derive(Debug)]
+struct YieldAfterFirstGoal {
+    inner: Goals,
+}
+
+#[async_trait::async_trait]
+impl RunVerbs for YieldAfterFirstGoal {
+    async fn schedules(&self, call: ScheduleCall<'_>) -> Result<String, Unanswered> {
+        self.inner.schedules(call).await
+    }
+    async fn message(&self, call_number: u64, text: &str) -> Result<bool, Unanswered> {
+        self.inner.message(call_number, text).await
+    }
+    async fn durable_task_inputs(
+        &self,
+        query: DurableTaskInputsQuery,
+    ) -> Result<DurableTaskInputsResponse<'static>, Unanswered> {
+        let mut response = self.inner.durable_task_inputs(query).await?;
+        let judged = self
+            .inner
+            .requests
+            .lock()
+            .expect("fixture mutex is unpoisoned")
+            .len();
+        if judged >= 1 {
+            response.execution_deadline = Some(af_core::clock::after(
+                af_core::clock::now(),
+                std::time::Duration::from_secs(10),
+            ));
+        }
+        Ok(response)
+    }
+    async fn durable_task_effects(
+        &self,
+        query: DurableTaskEffectsQuery,
+    ) -> Result<DurableTaskEffectsPage, Unanswered> {
+        self.inner.durable_task_effects(query).await
+    }
+    async fn durable_task_decision(
+        &self,
+        input: DecisionReservationInput,
+    ) -> Result<DecisionEvaluation, Unanswered> {
+        self.inner.durable_task_decision(input).await
+    }
+}
+
+#[tokio::test]
+async fn slice_yield_after_assistant_message_carries_the_last_assistant_answer() -> crate::Result<()>
+{
+    let script = Script::new([vec![
+        say("Fixed 9 of 14 lint errors; next src/api"),
+        ended(false),
+    ]]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 16_384);
+    let verbs = YieldAfterFirstGoal {
+        inner: goals([
+            evaluation("CONTINUE", Some(1.0), 0.0),
+            evaluation("CONTINUE", Some(1.0), 0.0),
+        ]),
+    };
+    let prepared = PreparedDurableTask {
+        execution_deadline: verbs.inner.inputs.execution_deadline,
+        inputs: verbs.inner.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &verbs, &prepared).await?;
+    assert_eq!(
+        output.result.content,
+        "Fixed 9 of 14 lint errors; next src/api\n\ncontinuing"
+    );
+    Ok(())
+}

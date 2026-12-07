@@ -1,4 +1,4 @@
-//! Write one plan through the already locked source and fleet thread.
+//! Write one binding call through the already locked source and fleet thread.
 //!
 //! A binding a tool made never attaches its task to the calling run: a new
 //! task is written `ready` with its continuation turn staged, and the
@@ -40,19 +40,21 @@ impl Writer<'_> {
             .zip(prepared)
             .enumerate()
         {
-            insert::item(connection, self.current, self.plan, item, binding, ordinal).await?;
             let should_queue = match item {
                 PreparedItem::New { task } => {
+                    insert::item(connection, self.current, self.plan, item, binding, ordinal)
+                        .await?;
                     self.new_durable_task(connection, task, binding).await?;
                     true
                 }
-                PreparedItem::Steer { .. } => {
+                PreparedItem::Steer { text, .. } => {
                     input::accept(
                         connection,
                         self.current,
-                        item,
+                        self.plan,
+                        ordinal,
+                        text,
                         binding,
-                        self.source,
                         continuations.get(ordinal).and_then(Option::as_ref),
                     )
                     .await?
@@ -85,17 +87,7 @@ impl Writer<'_> {
         task: &super::super::PreparedDurableTask,
         binding: &mut DurableTaskBinding,
     ) -> Result<()> {
-        insert::task(
-            connection,
-            self.current,
-            task,
-            binding,
-            insert::Acceptance {
-                source: self.source,
-                unfinished_max: self.tasks.dependencies.policy.unfinished(),
-            },
-        )
-        .await?;
+        insert::task(connection, self.current, task, binding, self.source).await?;
         binding.applies_here = false;
         binding.durable_task_generation = Some(1);
         Ok(())

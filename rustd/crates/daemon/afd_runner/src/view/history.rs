@@ -10,11 +10,11 @@ use crate::error::Result;
 use crate::sql;
 
 use super::KeysetCursor;
-use super::decode::TurnRow;
+use super::page_row::PageTurnRow;
 
 /// The statement an event page runs: its rows decode by name.
 type HistoryPage<'a> =
-    sqlx::query::QueryAs<'a, sqlx::Postgres, TurnRow, sqlx::postgres::PgArguments>;
+    sqlx::query::QueryAs<'a, sqlx::Postgres, PageTurnRow, sqlx::postgres::PgArguments>;
 
 /// Validated filters over one runner's append-only history.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -80,7 +80,9 @@ pub(super) fn statement<'a>(
             .bind(event_types)
             .bind(since)
             .bind(until)
-            .bind(super::store::past_page(limit)),
+            .bind(super::store::past_page(limit))
+            .bind(sql::event_type::RUN_ACQUIRED)
+            .bind(sql::event_type::RUN_RELEASED),
         Some(boundary) => sqlx::query_as(sql::runner_view::LIST_EVENTS_AFTER)
             .bind(runner)
             .bind(event_types)
@@ -88,7 +90,10 @@ pub(super) fn statement<'a>(
             .bind(until)
             .bind(boundary.created_at().to_sqlx())
             .bind(boundary.id())
-            .bind(super::store::past_page(limit)),
+            .bind(super::store::past_page(limit))
+            .bind(sql::event_type::RUN_ACQUIRED)
+            .bind(sql::event_type::RUN_RELEASED)
+            .bind(boundary.event_type()),
     }
 }
 
@@ -102,9 +107,12 @@ pub(super) fn cursor(
     items
         .last()
         .map(|item| {
-            Uuid7::parse(&item.id)
-                .map(|id| KeysetCursor::new(item.occurred_at, id))
-                .map_err(crate::error::row_malformed("runner.history", "id"))
+            let id = Uuid7::parse(&item.id)
+                .map_err(crate::error::row_malformed("runner.history", "id"))?;
+            Ok(match to_spelling(&item.event_type) {
+                Some(event_type) => KeysetCursor::for_event(item.occurred_at, id, event_type),
+                None => KeysetCursor::new(item.occurred_at, id),
+            })
         })
         .transpose()
 }

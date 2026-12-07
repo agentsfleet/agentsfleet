@@ -1,13 +1,20 @@
 -- Thread, run and event ownership are rechecked in the write, not a preflight.
 -- Cosmetic progress may be dropped under contention; never wait across ownership locks.
 -- The existing event row serializes progress updates. No new work queue.
-WITH held_thread AS MATERIALIZED (
-    SELECT s.fleet_id FROM thread.threads s
-    WHERE s.fleet_id = $1 AND s.last_runner_id = $5 AND s.fencing_token = $6
+WITH target AS MATERIALIZED (
+    SELECT COALESCE(l.durable_task_id, l.fleet_id) AS row_id
+    FROM thread.runs l
+    WHERE l.id = $4 AND l.fleet_id = $1 AND l.runner_id = $5
+      AND l.fencing_token = $6 AND l.status = $7
+), held_thread AS MATERIALIZED (
+    SELECT s.id, s.fleet_id FROM thread.threads s
+    JOIN target t ON s.id = t.row_id
+    WHERE s.last_runner_id = $5 AND s.fencing_token = $6
       AND s.run_expires_at > statement_timestamp()
     FOR NO KEY UPDATE OF s SKIP LOCKED
 ), run AS MATERIALIZED (
-    SELECT l.turn_id FROM thread.runs l JOIN held_thread s ON s.fleet_id = l.fleet_id
+    SELECT l.turn_id FROM thread.runs l
+    JOIN held_thread s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
     WHERE l.id = $4 AND l.runner_id = $5 AND l.fencing_token = $6
       AND l.status = $7 AND l.run_expires_at > statement_timestamp()
     FOR UPDATE OF l SKIP LOCKED

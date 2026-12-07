@@ -19,6 +19,10 @@ async fn workspace_context_requires_the_ownership_verdict() {
     let expected = Owned {
         workspace: id("2b3e1e0c1011"),
         tenant: id("2b3e1e0c1012"),
+        user: Some(id("2b3e1e0c1014")),
+        grant: afd_tenant::workspace::access::Grant::Membership(
+            afd_tenant::workspace::access::Role::Owner,
+        ),
     };
     let (mut parts, _body) = http::Request::new(()).into_parts();
     parts.extensions.insert(expected.clone());

@@ -5,7 +5,10 @@ SELECT thread_id AS fleet_id, id AS turn_id, workspace_id,
        (SELECT SUM(charge.charged_nanos)::bigint
           FROM billing.usage_lines charge
          WHERE charge.turn_id = thread.turns.id
-           AND charge.fleet_id = thread.turns.thread_id) AS cost_nanos
+           AND charge.fleet_id = thread.turns.thread_id) AS cost_nanos,
+       durable_task_id,
+       (SELECT dt.title FROM fleet.durable_tasks dt
+         WHERE dt.id = thread.turns.durable_task_id) AS durable_task_title
 FROM thread.turns
 WHERE workspace_id = $1 AND opened_at IS NOT NULL
   AND (created_at, id) < ($2::timestamptz, $3)

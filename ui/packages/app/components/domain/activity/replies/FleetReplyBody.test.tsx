@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 
+import type { DurableTaskDetail } from "@/lib/api/tasks";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
+import * as FleetTaskProvider from "../../tasks/FleetTaskProvider";
 import type { ReplyContext } from "./fleet-reply-content";
 import { renderReplyPart } from "./FleetReplyParts";
 import { SETTLED_REPLY_STATUS, SPOKEN_REPLY_MAX_CHARS, SettledReplyStatus, spokenSummary } from "./FleetReplyAnnouncements";
@@ -24,7 +26,7 @@ const COMPLETE = "complete";
 type PartInfo = Parameters<typeof renderReplyPart>[0];
 const REPLY_TEXT = "Opened the PR.";
 
-type ReplyFields = Pick<FleetTurn, "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity">;
+type ReplyFields = Pick<FleetTurn, "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity" | "durableTaskId" | "durableTaskTitle" | "durableTaskState">;
 
 // One fleet reply through the real renderer, with no transcript around it.
 function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce = false, attempt = "2", fields }: { status: FleetTurn["status"]; text?: string; restarted?: boolean; announce?: boolean; attempt?: string; fields?: Partial<ReplyFields> }) {
@@ -130,6 +132,51 @@ describe("a reply's settling", () => {
     expect(history.getAllByText("Assessment recorded · goal progress")).toHaveLength(1);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(history.queryByText("Reported cost")).toBeNull();
+  });
+
+  it("wraps task-attributed replies in TaskRunBlock using live, custom, or run-derived state", () => {
+    const taskId = "0190d5c2-7e1a-7000-8000-00000000c001";
+    const view = render(
+      <Transcriptless
+        status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+        fields={{ durableTaskId: taskId, durableTaskTitle: "lint-fixer", durableTaskState: "waiting" }}
+      />,
+    );
+    expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-title").textContent).toBe("lint-fixer");
+    expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-state").textContent).toBe("Waiting");
+
+    view.rerender(
+      <Transcriptless
+        status={AGENTSFLEET_TURN_STATUS.RECEIVED}
+        fields={{ durableTaskId: taskId, durableTaskTitle: "lint-fixer" }}
+      />,
+    );
+    expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-state").textContent).toBe("In progress");
+    view.unmount();
+
+    const spy = vi.spyOn(FleetTaskProvider, "useFleetDurableTaskDetails");
+    try {
+      spy.mockReturnValue(new Map([[taskId, { kind: "loading", previous: null }]]));
+      const liveView = render(
+        <Transcriptless
+          status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+          fields={{ durableTaskId: taskId, durableTaskTitle: "lint-fixer" }}
+        />,
+      );
+      expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-state").textContent).toBe("Done");
+
+      const detail = { context: { state: "paused" } } as unknown as DurableTaskDetail;
+      spy.mockReturnValue(new Map([[taskId, { kind: "ready", value: detail }]]));
+      liveView.rerender(
+        <Transcriptless
+          status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+          fields={{ durableTaskId: taskId, durableTaskTitle: "lint-fixer" }}
+        />,
+      );
+      expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-state").textContent).toBe("Paused");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

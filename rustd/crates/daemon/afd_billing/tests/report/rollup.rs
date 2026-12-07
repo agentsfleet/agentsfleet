@@ -9,43 +9,54 @@ use super::fixture::{balance, ledger};
 
 /// The rollup rows of one tenant, in key order.
 const SELECT_USAGE_DAILY: &str = "\
-SELECT day::text AS day, work_type, fleet_id, model, charged_nanos,
+SELECT day::text AS day, fleet_id, model, charged_nanos,
        input_token_count AS input_tokens, output_token_count AS output_tokens, runtime_ms,
-       line_count, unpriced_token_count AS unpriced_tokens
+       line_count, run_count, unpriced_token_count AS unpriced_tokens
   FROM billing.usage_daily WHERE tenant_id = $1
- ORDER BY day, work_type, fleet_id NULLS FIRST, model";
+ ORDER BY day, fleet_id NULLS FIRST, model";
 
 /// The same key and sums, computed from the ledger lines alone.
 const SELECT_LEDGER_DAILY: &str = "\
-SELECT (created_at AT TIME ZONE 'UTC')::date::text AS day, work_type, fleet_id, model,
-       SUM(charged_nanos)::bigint AS charged_nanos, SUM(input_token_count)::bigint AS input_tokens,
-       SUM(output_token_count)::bigint AS output_tokens, SUM(runtime_ms)::bigint AS runtime_ms,
-       COUNT(*)::bigint AS line_count, SUM(unpriced_token_count)::bigint AS unpriced_tokens
-  FROM billing.usage_lines WHERE tenant_id = $1
- GROUP BY 1, work_type, fleet_id, model
- ORDER BY 1, work_type, fleet_id NULLS FIRST, model";
+WITH opening AS (
+    SELECT DISTINCT ON (run_id) id
+      FROM billing.usage_lines WHERE tenant_id = $1 AND runtime_ms > 0
+     ORDER BY run_id, seq
+)
+SELECT (u.created_at AT TIME ZONE 'UTC')::date::text AS day, u.fleet_id, u.model,
+       SUM(u.charged_nanos)::bigint AS charged_nanos, SUM(u.input_token_count)::bigint AS input_tokens,
+       SUM(u.output_token_count)::bigint AS output_tokens, SUM(u.runtime_ms)::bigint AS runtime_ms,
+       COUNT(*)::bigint AS line_count, COUNT(o.id)::bigint AS run_count,
+       SUM(u.unpriced_token_count)::bigint AS unpriced_tokens
+  FROM billing.usage_lines u
+  LEFT JOIN opening o ON o.id = u.id
+ WHERE u.tenant_id = $1
+ GROUP BY 1, u.fleet_id, u.model
+ ORDER BY 1, u.fleet_id NULLS FIRST, u.model";
 
-/// The run counts of one tenant, in key order.
+/// The run counts of one tenant from `billing.usage_daily`, grouped by day and fleet.
 const SELECT_RUNS_DAILY: &str = "\
-SELECT day::text AS day, work_type, fleet_id, run_count AS runs FROM billing.runs_daily WHERE tenant_id = $1
- ORDER BY day, work_type, fleet_id NULLS FIRST";
+SELECT day::text AS day, fleet_id, SUM(run_count)::bigint AS runs
+  FROM billing.usage_daily
+ WHERE tenant_id = $1
+ GROUP BY day, fleet_id
+HAVING SUM(run_count) > 0
+ ORDER BY day, fleet_id NULLS FIRST";
 
 /// A run counted from the ledger: its smallest runtime line, on that line's
 /// UTC day.
 const SELECT_LEDGER_RUNS: &str = "\
-SELECT (first.created_at AT TIME ZONE 'UTC')::date::text AS day, first.work_type,
+SELECT (first.created_at AT TIME ZONE 'UTC')::date::text AS day,
        first.fleet_id, COUNT(*)::bigint AS runs
-  FROM (SELECT DISTINCT ON (work_type, work_id) work_type, fleet_id, created_at
+  FROM (SELECT DISTINCT ON (run_id) fleet_id, created_at
           FROM billing.usage_lines WHERE tenant_id = $1 AND kind = $2
-         ORDER BY work_type, work_id, seq) AS first
- GROUP BY 1, first.work_type, first.fleet_id
- ORDER BY 1, first.work_type, first.fleet_id NULLS FIRST";
+         ORDER BY run_id, seq) AS first
+ GROUP BY 1, first.fleet_id
+ ORDER BY 1, first.fleet_id NULLS FIRST";
 
 /// One `billing.usage_daily` key and its sums.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(super) struct DailyRow {
     pub(super) day: String,
-    pub(super) work_type: String,
     pub(super) fleet_id: Option<Uuid7>,
     pub(super) model: String,
     pub(super) charged_nanos: i64,
@@ -53,14 +64,14 @@ pub(super) struct DailyRow {
     pub(super) output_tokens: i64,
     pub(super) runtime_ms: i64,
     pub(super) line_count: i64,
+    pub(super) run_count: i64,
     pub(super) unpriced_tokens: i64,
 }
 
-/// One `billing.runs_daily` key and its count.
+/// One day+fleet run count.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(super) struct RunRow {
     pub(super) day: String,
-    pub(super) work_type: String,
     pub(super) fleet_id: Option<Uuid7>,
     pub(super) runs: i64,
 }

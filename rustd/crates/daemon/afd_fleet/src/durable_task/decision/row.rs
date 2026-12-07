@@ -8,7 +8,11 @@ use af_wire::{
 use serde::Deserialize;
 use sqlx::{PgConnection, Postgres, postgres::PgArguments, query::QueryAs, types::Json};
 
-use super::{context::AssessedContext, quote::FrozenQuote, sql};
+use super::{
+    context::{AssessedContext, AssessmentKey},
+    quote::FrozenQuote,
+    sql,
+};
 use crate::{
     Result,
     error::{Error, ErrorKind, query},
@@ -24,10 +28,12 @@ pub(super) struct Call {
     pub workspace_id: Uuid7,
     pub tenant_id: Uuid7,
     pub durable_task_id: Option<Uuid7>,
+    pub durable_task_generation: Option<i64>,
     pub fencing_token: i64,
     pub request_digest: String,
     pub assessment_id: Uuid7,
-    pub assessment_key: String,
+    pub action_group_id: Uuid7,
+    pub context_digest: String,
     #[sqlx(try_from = "i16")]
     pub attempt_number: u8,
     pub retry_of_decision_call_id: Option<Uuid7>,
@@ -68,7 +74,7 @@ pub(super) enum Lookup<'a> {
         operation: &'a Uuid7,
     },
     Assessment {
-        key: &'a str,
+        key: &'a AssessmentKey,
         attempt: i16,
     },
 }
@@ -102,7 +108,6 @@ pub(super) async fn peek(database: &afd_db::Db, lookup: Lookup<'_>) -> Result<Op
     Ok(crate::durable_task::fetch::rows(
         database,
         statement(sql::PEEK_CALL, lookup),
-        None,
         "read retained physical decision",
     )
     .await?
@@ -114,16 +119,37 @@ fn statement<'a>(
     sql: &'static str,
     lookup: Lookup<'a>,
 ) -> QueryAs<'a, Postgres, Call, PgArguments> {
-    let (id, run, operation, key, attempt) = match lookup {
-        Lookup::Id(id) => (Some(id), None, None, None, None),
-        Lookup::Operation { run, operation } => (None, Some(run), Some(operation), None, None),
-        Lookup::Assessment { key, attempt } => (None, None, None, Some(key), Some(attempt)),
+    let (id, run, operation, task, generation, action_group, digest, attempt) = match lookup {
+        Lookup::Id(id) => (Some(id), None, None, None, None, None, None, None),
+        Lookup::Operation { run, operation } => (
+            None,
+            Some(run),
+            Some(operation),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ),
+        Lookup::Assessment { key, attempt } => (
+            None,
+            None,
+            None,
+            Some(&key.durable_task_id),
+            Some(key.durable_task_generation),
+            Some(&key.action_group_id),
+            Some(key.context_digest.as_str()),
+            Some(attempt),
+        ),
     };
     sqlx::query_as(sql)
         .bind(id)
         .bind(run)
         .bind(operation)
-        .bind(key)
+        .bind(task)
+        .bind(generation)
+        .bind(action_group)
+        .bind(digest)
         .bind(attempt)
 }
 
@@ -142,7 +168,6 @@ pub(super) async fn saved_payload(database: &afd_db::Db, call: &Uuid7) -> Result
     Ok(crate::durable_task::fetch::rows(
         database,
         sqlx::query_as(sql::PAYLOAD).bind(call),
-        None,
         "read saved private decision data",
     )
     .await?
@@ -154,6 +179,13 @@ impl Call {
     pub(super) fn state(&self) -> Result<DecisionCallState> {
         DecisionCallState::deserialize(serde::de::value::StrDeserializer::new(self.status.as_str()))
             .map_err(|source| Error::from(ErrorKind::DurableTaskState { source }))
+    }
+
+    pub(super) fn matches_key(&self, key: &AssessmentKey) -> bool {
+        self.durable_task_id.as_ref() == Some(&key.durable_task_id)
+            && self.durable_task_generation == Some(key.durable_task_generation)
+            && self.action_group_id == key.action_group_id
+            && self.context_digest == key.context_digest
     }
 
     pub(super) fn owned_by(&self, run: crate::durable_task::DurableTaskRun<'_>) -> bool {

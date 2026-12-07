@@ -37,8 +37,12 @@ export async function listApprovalsAction(workspace: string, opts: ListApprovals
     try {return {ok: true, data: await listApprovals(workspace, FIXTURE_TOKEN, opts)} as const;}
     catch (error) {return {ok: false, status: error instanceof ApiError ? error.status : 503, error: "Approvals unavailable"} as const;}
   }
-  const items = query.get("state") === "completed" ? [{gate_id: "sample-release-approval", workspace_id: WORKSPACE, fleet_id: FLEET_ID, gate_type: "destructive_action",
-    status: "pending", proposed_action: "Publish runner image", tool_name: "registry", action_name: "publish", blast_radius: "Production registry · Release tag"}] : [];
+  const items = query.has("taskProgress")
+    ? [{gate_id: "task-question-1", workspace_id: WORKSPACE, fleet_id: FLEET_ID, gate_type: "question",
+        status: "pending", proposed_action: "Should lint-fixer upgrade eslint to v9 or pin v8?",
+        tool_name: "ask_user", action_name: "ask", blast_radius: ""}]
+    : query.get("state") === "completed" ? [{gate_id: "sample-release-approval", workspace_id: WORKSPACE, fleet_id: FLEET_ID, gate_type: "destructive_action",
+        status: "pending", proposed_action: "Publish runner image", tool_name: "registry", action_name: "publish", blast_radius: "Production registry · Release tag"}] : [];
   return {ok: true, data: {items, next_cursor: null}} as const;
 }
 async function refuse(): Promise<ActionResult<never>> {return {ok: false, status: 503, error: "Read-only component fixture. No changes were sent."};}

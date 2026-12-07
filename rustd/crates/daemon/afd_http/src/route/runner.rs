@@ -28,8 +28,10 @@ pub enum RunnerRoute {
     DurableTaskDecisions,
     /// Read complete pending human messages without consuming them.
     DurableTaskInputs,
-    /// Accept complete message interpretation and native objective associations.
+    /// Accept a per-call model-written durable task binding (`task_start` or `task_input`).
     DurableTaskBindings,
+    /// Apply a run-fenced lifecycle control (`pause`, `resume`, `cancel`) to a fleet task.
+    DurableTaskControl,
     /// Native exact-head publication and recovery pages.
     DurableTaskEffects,
     /// Read and reconcile one immutable publication.
@@ -98,6 +100,7 @@ impl RunnerRoute {
         Self::DurableTaskDecisions,
         Self::DurableTaskInputs,
         Self::DurableTaskBindings,
+        Self::DurableTaskControl,
         Self::DurableTaskEffects,
         Self::DurableTaskEffect,
         Self::DurableTaskInputReceipts,
@@ -163,6 +166,7 @@ impl RunnerRoute {
             | Self::Items
             | Self::DurableTaskDecisions
             | Self::DurableTaskBindings
+            | Self::DurableTaskControl
             | Self::DurableTaskInputReceipts
             | Self::DurableTaskCheckpoints
             | Self::DurableTaskCheckpointUploads
@@ -187,6 +191,7 @@ impl RunnerRoute {
             Self::DurableTaskDecisions => paths::RUN_DURABLE_TASK_DECISIONS,
             Self::DurableTaskInputs => paths::RUN_DURABLE_TASK_INPUTS,
             Self::DurableTaskBindings => paths::RUN_DURABLE_TASK_BINDINGS,
+            Self::DurableTaskControl => paths::RUN_DURABLE_TASK_CONTROL,
             Self::DurableTaskEffects => paths::RUN_DURABLE_TASK_EFFECTS,
             Self::DurableTaskEffect => paths::RUN_DURABLE_TASK_EFFECT,
             Self::DurableTaskInputReceipts => paths::RUN_DURABLE_TASK_INPUT_RECEIPTS,
@@ -201,8 +206,8 @@ impl RunnerRoute {
             Self::DurableTaskCheckpointPin => paths::RUN_DURABLE_TASK_CHECKPOINT_PIN,
             Self::DurableTaskDecision => paths::RUN_DURABLE_TASK_DECISION,
             Self::CredentialsMint => paths::RUNNER_CREDENTIALS_MINT,
-            Self::MemoryLoad | Self::MemoryCapture => paths::RUNNER_MEMORY_FLEET,
-            Self::MemoryRecall => paths::RUNNER_MEMORY_RECALL,
+            Self::MemoryLoad | Self::MemoryCapture => paths::RUN_MEMORY,
+            Self::MemoryRecall => paths::RUN_MEMORY_RECALL,
             Self::Items => paths::RUN_ITEMS,
             Self::Schedules => paths::RUN_SCHEDULES,
             Self::Schedule => paths::RUN_SCHEDULE,

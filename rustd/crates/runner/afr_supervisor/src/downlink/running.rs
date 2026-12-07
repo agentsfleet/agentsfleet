@@ -40,6 +40,10 @@ struct State {
     runs: HashMap<Uuid7, CancellationToken>,
     /// The registered runs the daemon stopped; each leaves with its registration.
     stopped: HashSet<Uuid7>,
+    /// Registered runs whose inbox received a `FoldWaits` wakeup since their last check.
+    fold_waits: HashSet<Uuid7>,
+    /// `FoldWaits` frames that arrived on Control ahead of `Down::Run` on Work.
+    early_fold_waits: HashSet<Uuid7>,
     capacity: usize,
     assignments_seen: u64,
     next_ready: NonZeroU64,
@@ -50,6 +54,8 @@ impl Default for State {
         Self {
             runs: HashMap::new(),
             stopped: HashSet::new(),
+            fold_waits: HashSet::new(),
+            early_fold_waits: HashSet::new(),
             capacity: 0,
             assignments_seen: 0,
             next_ready: NonZeroU64::MIN,
@@ -81,6 +87,9 @@ impl Running {
         let mut state = self.state.lock();
         state.assignments_seen = 0;
         state.next_ready = NonZeroU64::MIN;
+        state.early_fold_waits.clear();
+        let active: Vec<Uuid7> = state.runs.keys().cloned().collect();
+        state.fold_waits.extend(active);
     }
 
     pub(crate) fn ready(&self) -> Result<Up<'static>> {
@@ -112,6 +121,9 @@ impl Running {
             stop.cancel();
         }
         state.runs.insert(run.clone(), stop.clone());
+        if state.early_fold_waits.remove(&run) {
+            state.fold_waits.insert(run.clone());
+        }
         drop(state);
         self.changed.notify_one();
         Ok(RunRegistration {
@@ -138,6 +150,23 @@ impl Running {
     /// Whether the daemon stopped `run` while it was registered.
     pub(crate) fn stopped(&self, run: &Uuid7) -> bool {
         self.state.lock().stopped.contains(run)
+    }
+
+    /// Records that a foldable turn arrived for `run`. Frames that overtake
+    /// `Down::Run` on the control lane are retained up to `RUNS_MAX` until
+    /// `assign` registers the run.
+    pub(crate) fn mark_fold_waits(&self, run: &Uuid7) {
+        let mut state = self.state.lock();
+        if state.runs.contains_key(run) {
+            state.fold_waits.insert(run.clone());
+        } else if state.early_fold_waits.len() < RUNS_MAX {
+            state.early_fold_waits.insert(run.clone());
+        }
+    }
+
+    /// Consumes a pending `FoldWaits` wakeup for `run`.
+    pub(crate) fn take_fold_waits(&self, run: &Uuid7) -> bool {
+        self.state.lock().fold_waits.remove(run)
     }
 
     pub(crate) fn cancel_all(&self) {
@@ -184,6 +213,7 @@ impl Drop for RunRegistration {
         let mut state = self.running.state.lock();
         state.runs.remove(&self.run);
         state.stopped.remove(&self.run);
+        state.fold_waits.remove(&self.run);
         drop(state);
         self.running.changed.notify_one();
     }
@@ -279,5 +309,15 @@ mod tests {
         running.cancel_all();
         assert!(registration.stop.is_cancelled());
         assert!(!running.stopped(&run));
+    }
+
+    #[test]
+    fn early_fold_waits_carried_into_assign_and_taken_once() {
+        let running = Arc::new(Running::default());
+        let run = Uuid7::parse(RUN_ID).unwrap();
+        running.mark_fold_waits(&run);
+        let _registration = running.assign(run.clone(), false).unwrap();
+        assert!(running.take_fold_waits(&run));
+        assert!(!running.take_fold_waits(&run));
     }
 }

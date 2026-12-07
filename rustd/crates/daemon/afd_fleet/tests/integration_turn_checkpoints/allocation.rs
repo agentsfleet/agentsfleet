@@ -130,8 +130,17 @@ async fn a_questions_answer_resumes_after_the_model_changes() -> Checked {
     )
     .await?;
 
+    let other_model = mint_id();
+    sqlx::query(
+        "INSERT INTO model.tenant_models (id, tenant_id, workspace_id, model_name, secret_id, selected, created_at, updated_at) \
+         VALUES ($1, $2, NULL, 'fixture-other-model', NULL, false, now(), now())",
+    )
+    .bind(&other_model)
+    .bind(&case.acquired.opened.tenant_id)
+    .execute(&mut *case.fixtures.database.acquire().await?)
+    .await?;
     case.fixtures
-        .set_model(&case.acquired.fleet_id, "fixture-other-model")
+        .set_model(&case.acquired.fleet_id, Some(&other_model))
         .await;
 
     assert_eq!(

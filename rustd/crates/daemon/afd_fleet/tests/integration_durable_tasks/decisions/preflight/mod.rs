@@ -5,8 +5,8 @@ use super::{
     fixture::Decisions,
     github_authority, github_server,
 };
+use af_core::error_code;
 use af_core::id::Uuid7;
-use af_core::{error_code, etag::sha256_hex};
 use af_wire::{
     decision::NoulCriteria,
     durable_task::{
@@ -85,14 +85,13 @@ async fn proposed(fixture: &Decisions<'_>) -> DurableTaskBindingsInput {
 }
 
 fn binding(case: &Case, source: String) -> DurableTaskBindingsInput {
-    let mut input = DurableTaskBindingsInput {
+    DurableTaskBindingsInput {
         fencing_token: case.run().fencing_token,
         source_turn_id: source,
-        plan_digest: "0".repeat(64),
+        operation_id: afd_db::test_util::mint_id().to_string(),
         items: vec![DurableTaskBindingItem::NewWork {
-            source_start: 0,
-            source_end: i32::try_from(MESSAGE.len()).expect("bounded source"),
             title: "Repair assigned pull request".to_owned(),
+            objective: MESSAGE.to_owned(),
             target: DurableTaskRequestedTarget::ExistingPr {
                 repository: "example/linkwarden".to_owned(),
                 number: 101,
@@ -106,11 +105,7 @@ fn binding(case: &Case, source: String) -> DurableTaskBindingsInput {
                 },
             }],
         }],
-    };
-    let digest =
-        sha256_hex(&serde_json::to_vec(&input.interpretation()).expect("exact interpretation"));
-    input.plan_digest = digest;
-    input
+    }
 }
 
 fn valid(input: DurableTaskBindingsInput) -> garde::Valid<DurableTaskBindingsInput> {

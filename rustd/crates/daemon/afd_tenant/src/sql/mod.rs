@@ -27,7 +27,7 @@ LEFT JOIN LATERAL (
     JOIN identity.users u ON u.id = om.user_id
     WHERE om.tenant_id = t.id AND om.role = $";
 
-    /// Four statements name an account, and each spells the rule whole so a
+    /// Three statements name an account, and each spells the rule whole so a
     /// `PREPARE` can check it; this holds them to one spelling.
     #[test]
     fn every_statement_naming_an_account_resolves_it_the_same_way() {
@@ -35,7 +35,6 @@ LEFT JOIN LATERAL (
             super::invite::BEGIN_EMAIL_ATTEMPT,
             super::invite::SELECT_PENDING_FOR_EMAIL,
             super::workspace::SELECT_SUBJECT_ACCOUNTS,
-            super::workspace::SELECT_TENANT_ACCOUNT,
         ] {
             assert!(statement.contains(OWNER_NAME), "{statement}");
             assert!(statement.contains(OWNER_JOIN), "{statement}");

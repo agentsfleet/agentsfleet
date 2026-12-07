@@ -52,25 +52,16 @@ impl Accounts {
 }
 
 impl Workspaces {
-    /// The accounts `person` holds, with their role in each.
+    /// The accounts `person` holds, with their role in each, or `None` when
+    /// the subject names no user row.
     ///
     /// A person, not a principal: a runner holds no account, and taking the
-    /// type that cannot be one leaves no "none" answer to render.
+    /// type that cannot be one keeps callers honest.
     ///
     /// # Errors
     /// Reports a datastore that would not answer, and a stored value this
     /// build cannot read.
-    pub async fn accounts_of(&self, person: &Person) -> Result<Accounts> {
-        if let Some(accounts) = self.subject_accounts(person).await? {
-            return Ok(accounts);
-        }
-        // A subject with no user row — an API key whose creator is gone: the
-        // claim stands, the fallback `tenant_of` also takes.
-        self.claimed_account(person).await
-    }
-
-    /// Every account a person holds, or `None` with no user row.
-    async fn subject_accounts(&self, person: &Person) -> Result<Option<Accounts>> {
+    pub async fn accounts_of(&self, person: &Person) -> Result<Option<Accounts>> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<AccountRow> = sqlx::query_as(sql::SELECT_SUBJECT_ACCOUNTS)
             .bind(person.subject().as_str())
@@ -88,25 +79,6 @@ impl Workspaces {
             .collect::<Result<_>>()?;
         Ok(Some(Accounts { home, held }))
     }
-
-    /// The one account a claim names, held as its owner.
-    async fn claimed_account(&self, person: &Person) -> Result<Accounts> {
-        let mut connection = self.database.acquire().await?;
-        let rows: Vec<AccountRow> = sqlx::query_as(sql::SELECT_TENANT_ACCOUNT)
-            .bind(person.tenant())
-            .bind(ROLE_OWNER)
-            .fetch_all(connection.as_mut())
-            .await
-            .map_err(error::query(CONTEXT_ACCOUNTS))?;
-        let held = rows
-            .into_iter()
-            .map(AccountRow::parse)
-            .collect::<Result<_>>()?;
-        Ok(Accounts {
-            home: person.tenant().clone(),
-            held,
-        })
-    }
 }
 
 /// One held account's row: the access columns, the account's name, and the
@@ -122,7 +94,7 @@ struct AccountRow {
 impl AccountRow {
     /// The held account, held as the access check holds it.
     fn parse(self) -> Result<Account> {
-        let (tenant, role) = self.held.parse()?;
+        let (tenant, _user, role) = self.held.parse()?;
         Ok(Account {
             tenant,
             role,

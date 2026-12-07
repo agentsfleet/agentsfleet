@@ -71,15 +71,16 @@ impl Fixtures {
 }
 
 impl Fixtures {
-    /// Moves `fleet` onto `model_ref`, as a person's model patch does.
-    pub(crate) async fn set_model(&self, fleet: &Uuid7, model_ref: &str) {
+    /// Moves `fleet` onto `tenant_model_id` (`None` = platform default), as a
+    /// person's model patch does.
+    pub(crate) async fn set_model(&self, fleet: &Uuid7, tenant_model_id: Option<&Uuid7>) {
         let mut connection = self.database.acquire().await.expect("model connection");
         sqlx::query(
-            "UPDATE fleet.fleets SET model_ref = $2, resource_version = resource_version + 1, \
+            "UPDATE fleet.fleets SET tenant_model_id = $2, resource_version = resource_version + 1, \
              updated_at = now() WHERE id = $1",
         )
         .bind(fleet)
-        .bind(model_ref)
+        .bind(tenant_model_id)
         .execute(&mut *connection)
         .await
         .expect("the fleet's model updates");

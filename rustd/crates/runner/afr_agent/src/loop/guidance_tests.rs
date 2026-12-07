@@ -18,7 +18,7 @@ use super::{
 use crate::fixture::{Script, call, decision_assignment, payload, say, unbounded};
 use crate::prompt::Prompt;
 
-const GUIDANCE: [(&str, &str); 7] = [
+const GUIDANCE: [(&str, &str); 8] = [
     (
         "memory_store",
         "Use memory_store with category core for standing guidance",
@@ -31,11 +31,15 @@ const GUIDANCE: [(&str, &str); 7] = [
     ),
     (
         "task_start",
-        "Use task_start when the person's newest message asks",
+        "Use task_start when the newest message or task report asks",
     ),
     (
         "task_input",
-        "Use task_input when the person's newest message asks for work on, or answers",
+        "Use task_input when the newest message or task report asks for work on, or answers",
+    ),
+    (
+        "task_control",
+        "Use task_control to pause, resume, or cancel one of the fleet's tasks",
     ),
     (
         "request_access",

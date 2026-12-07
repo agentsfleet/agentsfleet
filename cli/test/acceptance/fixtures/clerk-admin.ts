@@ -283,19 +283,40 @@ export async function ensureFixtureTenantReady(
   return user;
 }
 
+function readScopes(user: ClerkUser): string[] {
+  const raw = user.public_metadata?.scopes;
+  return typeof raw === "string" ? raw.split(/\s+/).filter(Boolean)
+    : Array.isArray(raw) ? raw.filter((value): value is string => typeof value === "string") : [];
+}
+
+async function writeScopes(clerkSecret: string, userId: string, scopes: Iterable<string>): Promise<void> {
+  await clerkRequest(clerkSecret, "PATCH", `/users/${userId}/metadata`, {
+    public_metadata: {scopes: [...new Set(scopes)].join(" ")},
+  });
+}
+
 export async function attachJwt(clerkSecret: string, opts: AttachJwtOptions): Promise<AttachedJwt> {
   const user = await ensureFixtureTenantReady(clerkSecret, opts);
   if (opts.scopes) {
     const current = await getUser(clerkSecret, user.id);
-    const raw = current.public_metadata?.scopes;
-    const scopes = typeof raw === "string" ? raw.split(/\s+/).filter(Boolean)
-      : Array.isArray(raw) ? raw.filter((value): value is string => typeof value === "string") : [];
-    await clerkRequest(clerkSecret, "PATCH", `/users/${user.id}/metadata`, {
-      public_metadata: {scopes: [...new Set([...scopes, ...opts.scopes])].join(" ")},
-    });
+    await writeScopes(clerkSecret, user.id, [...readScopes(current), ...opts.scopes]);
   }
   const tokens = await mintTokens(clerkSecret, user.id, { ttlSeconds: opts.ttlSeconds });
   return { ...tokens, clerkUserId: user.id, email: opts.email };
+}
+
+/**
+ * Takes back the platform scopes a suite granted, so no standing fixture holds
+ * platform administration between runs; the next `attachJwt` grants them again.
+ * The identity's other scopes stay.
+ */
+export async function dropScopes(
+  clerkSecret: string,
+  clerkUserId: string,
+  scopes: ReadonlyArray<string>,
+): Promise<void> {
+  const current = await getUser(clerkSecret, clerkUserId);
+  await writeScopes(clerkSecret, clerkUserId, readScopes(current).filter((scope) => !scopes.includes(scope)));
 }
 
 async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {

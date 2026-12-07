@@ -26,6 +26,7 @@ pub(super) fn inputs() -> DurableTaskInputsResponse<'static> {
         execution_deadline: Some(deadline),
         current_durable_task: Some(DurableTaskContext {
             durable_task_id: CALL.into(),
+            title: "lint-fixer".into(),
             originating_item_id: CALL.into(),
             target: DurableTaskTarget::ApiOnly,
             generation: 1,
@@ -40,6 +41,7 @@ pub(super) fn inputs() -> DurableTaskInputsResponse<'static> {
             confirmed_effect_watermark: 0,
             checkpoint_id: None,
             checkpoint_generation: None,
+            checkpoint_commit_oid: None,
             expires_at: deadline,
             limits: DurableTaskLimits::default(),
             usage: DurableTaskUsage::default(),

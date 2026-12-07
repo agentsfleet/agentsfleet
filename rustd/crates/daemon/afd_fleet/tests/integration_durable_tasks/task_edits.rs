@@ -1,14 +1,10 @@
-//! A person edits a task's statements under the generation they read, and the
-//! fleet's unfinished-task cap holds at the start.
+//! A person edits a task's statements under the generation they read.
 
 use af_core::{error_code, id::Uuid7};
-use afd_fleet::durable_task::{
-    DurableTaskLifecycle as _, DurableTaskStatements, DurableTasks,
-    policy::{DurableTaskPolicy, DurableTaskSettings},
-};
+use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskStatements};
 
-use super::fixture::{Case, GOALS, exercise};
-use super::task_tools::{goal_span, started, statement, task_start, valid};
+use super::fixture::{Case, exercise};
+use super::task_tools::{started, statement};
 
 /// The task's stored `(generation, goal_digest)`.
 async fn goal(case: &Case, task: &Uuid7) -> (i64, String) {
@@ -100,45 +96,6 @@ async fn a_stale_question_edit_changes_nothing() {
             Some(error_code::DURABLE_TASK_PRECONDITION_FAILED)
         );
         assert_eq!(goal(case, &task).await, stored, "the task is unchanged");
-    })
-    .await;
-}
-
-// Value: protects=the fleet's unfinished-task cap refuses one more start and
-// writes nothing; fails_when=the cap is read after the insert, or not at all;
-// seam=`DurableTasks::interpret` under a cap of one over live Postgres.
-#[tokio::test]
-async fn a_task_start_past_the_unfinished_cap_is_refused() {
-    exercise(async |case| {
-        let settings = DurableTaskSettings {
-            max_unfinished_per_fleet: 1,
-            ..DurableTaskSettings::default()
-        };
-        let mut dependencies =
-            afd_fleet::durable_task::DurableTaskDependencies::from(&case.held.fixtures.plane());
-        dependencies.policy = DurableTaskPolicy::new(
-            &garde::Unvalidated::new(settings)
-                .validate()
-                .expect("bounded settings"),
-        );
-        let capped = DurableTasks::new(case.held.runs.clone(), case.turns.clone(), dependencies);
-        started(case).await;
-        let source = case.assigned_source().await;
-        let input = task_start(
-            case,
-            &source,
-            goal_span(1),
-            GOALS[1],
-            vec![statement("second")],
-        );
-
-        let refused = capped.interpret(case.run(), &valid(input)).await;
-
-        assert_eq!(
-            refused.err().map(|refusal| refusal.code()),
-            Some(error_code::DURABLE_TASK_LIMIT_EXHAUSTED)
-        );
-        assert_eq!(case.counts().await.0, 1, "no second task");
     })
     .await;
 }

@@ -118,7 +118,7 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         (
             "vault referenced",
             ErrorKind::Vault {
-                source: afd_vault::error::still_referenced_sample(2),
+                source: afd_vault::error::still_referenced_sample(),
             }
             .into(),
         ),

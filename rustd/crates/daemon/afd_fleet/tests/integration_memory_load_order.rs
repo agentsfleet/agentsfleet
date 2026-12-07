@@ -39,36 +39,44 @@ RETURNING fencing_token";
 #[tokio::test]
 async fn test_load_trusts_the_higher_token_over_the_clock() {
     let run = held().await;
-    let fleet_id = run.fleet.clone();
     let plane = run.fixtures.plane();
 
-    // Positive control: the lone held run loads.
+    // Positive control: the lone held run loads by its own run id.
     plane
-        .load(&run.runner, &fleet_id)
+        .load(&run.runner, &run.issued.run_id)
         .await
         .expect("the held run is the live one");
 
-    issue_earlier_successor(&run).await;
+    let successor = issue_earlier_successor(&run).await;
     plane
-        .load(&run.runner, &fleet_id)
+        .load(&run.runner, &successor)
         .await
         .expect("the successor's token is the live sequence, whatever its clock says");
+    let superseded = plane
+        .load(&run.runner, &run.issued.run_id)
+        .await
+        .expect_err("the superseded run is refused");
+    assert_eq!(
+        superseded.code(),
+        af_core::error_code::RUN_STALE_FENCING_TOKEN
+    );
 
     run.fixtures.cleanup().await;
 }
 
 /// Inserts the successor and raises the fleet's live sequence to its token,
 /// as a won assignment does.
-async fn issue_earlier_successor(run: &report_seed::Held) {
+async fn issue_earlier_successor(run: &report_seed::Held) -> af_core::id::Uuid7 {
     let mut connection = run
         .fixtures
         .database
         .acquire()
         .await
         .expect("a pooled connection");
+    let successor = mint_id();
     let token: i64 = sqlx::query_scalar(INSERT_EARLIER_SUCCESSOR)
         .bind(&run.issued.run_id)
-        .bind(mint_id())
+        .bind(&successor)
         .bind(CLOCK_SKEW)
         .fetch_one(&mut *connection)
         .await
@@ -77,10 +85,11 @@ async fn issue_earlier_successor(run: &report_seed::Held) {
         token > run.fence.as_i64(),
         "the successor must outrank the held run, or this test proves nothing"
     );
-    sqlx::query("UPDATE thread.threads SET fencing_token = $2 WHERE fleet_id = $1")
+    sqlx::query("UPDATE thread.threads SET fencing_token = $2 WHERE id = $1")
         .bind(&run.fleet)
         .bind(token)
         .execute(&mut *connection)
         .await
         .expect("the live sequence moves to the successor");
+    successor
 }

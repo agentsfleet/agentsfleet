@@ -67,7 +67,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 53] = [
+const GRANTS: [(&str, &str, &[Verb]); 52] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -119,7 +119,6 @@ const GRANTS: [(&str, &str, &[Verb]); 53] = [
     ("billing.wallets", "api_runtime", READ_WRITE),
     ("billing.usage_lines", "api_runtime", APPEND_ONLY),
     ("billing.usage_daily", "api_runtime", KEPT),
-    ("billing.runs_daily", "api_runtime", KEPT),
     ("memory.entries", "memory_runtime", READ_WRITE),
 ];
 

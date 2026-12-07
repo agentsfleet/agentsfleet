@@ -75,6 +75,7 @@ impl Operator {
         afd_fleet_lifecycle::Access {
             workspace: &scene.workspace,
             subject: self.user.as_str(),
+            verified: None,
         }
     }
 

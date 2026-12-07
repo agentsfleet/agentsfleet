@@ -84,7 +84,6 @@ fn request() -> ReportRequest<'static> {
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed("event-fixture"),
-            last_response: Cow::Borrowed("done"),
         },
         tool_calls: None,
         parked_until: None,

@@ -1,12 +1,10 @@
 //! The workspace owner's model choices, as a current member lists them.
 
 use afd_credential::catalogue::{self, ModelsQuery, Page, WorkspaceModel};
-use sqlx::Connection as _;
 
 use super::Creations;
-use crate::{Access, Result, error::query, person, replay};
+use crate::{Access, Result, person, replay};
 
-const CONTEXT: &str = "list workspace owner's model choices";
 /// What a model walk's continuation is bound to, beside its person and query.
 const RESOURCE: &str = "workspace-owner-models-reference-asc";
 
@@ -26,8 +24,7 @@ impl Creations {
         let request = garde::Unvalidated::new(request).validate_with(&ceiling)?;
         let limit = request.limit.unwrap_or_else(|| ceiling.default_rows());
         let mut connection = self.database.acquire().await?;
-        let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
-        let person = person::current(&mut tx, access).await?;
+        let person = person::unlocked(&mut connection, access).await?;
         let binding = replay::digest(&(
             RESOURCE,
             access.workspace,
@@ -36,8 +33,8 @@ impl Creations {
             request.purpose,
             limit,
         ))?;
-        let page = catalogue::page(&mut tx, &person.owner, &binding, &request, limit).await?;
-        tx.commit().await.map_err(query(CONTEXT))?;
+        let page =
+            catalogue::page(&mut connection, &person.owner, &binding, &request, limit).await?;
         Ok(page)
     }
 }

@@ -225,7 +225,10 @@ async fn a_credential_delete_and_a_registered_read_both_finish() {
     let name = SecretName::parse(CREDENTIAL).expect("the fixture name is valid");
     let (mut gate_session, gate_pid) = session(&fixture).await;
     let mut gate = gate_session.begin().await.expect("the gate opens");
-    sqlx::query(SHARE_ENTRY)
+    // `fk_tenant_models_secret` takes `FOR KEY SHARE` on `model.tenant_models`,
+    // which does not conflict with `FOR SHARE`; hold `FOR UPDATE` as the gate
+    // so the FK check still queues behind it after locking `vault.secrets`.
+    sqlx::query("SELECT 1 FROM model.tenant_models WHERE id = $1 FOR UPDATE")
         .bind(&seeded.entry.id)
         .fetch_one(&mut *gate)
         .await

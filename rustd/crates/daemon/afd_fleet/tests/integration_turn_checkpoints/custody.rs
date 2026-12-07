@@ -211,12 +211,12 @@ async fn a_committed_capture_cannot_be_abandoned() -> Checked {
 }
 
 // Value: protects=a lost Read acknowledgement returns the same reader pin, and
-// one generation never holds more than 64 reader operations; fails_when=a
-// replayed Read mints a second pin, or the reader bound is dropped;
-// why_new=reader replay and the reader bound had no case; seam=the production
+// a generation keeps serving restores past 64 released reader operations;
+// fails_when=a replayed Read mints a second pin, or a 65th restore is refused;
+// why_new=reader replay and unbounded restores past 64 pins; seam=the production
 // Read and PinRelease over live Postgres.
 #[tokio::test]
-async fn a_read_replays_its_pin_and_a_generation_admits_sixty_four_readers() -> Checked {
+async fn a_read_replays_its_pin_and_a_generation_admits_restores_past_sixty_four() -> Checked {
     let files = Files::new().await?;
     let (_, saved) = committed(&files, TurnWorkspace::ApiOnly, None).await?;
     let read = valid(command(
@@ -253,10 +253,8 @@ async fn a_read_replays_its_pin_and_a_generation_admits_sixty_four_readers() -> 
         let next = reader(&files, &saved).await?;
         release(&files, next).await?;
     }
-    assert_eq!(
-        code(reader(&files, &saved).await),
-        Some(error_code::RUN_CHECKPOINT_LIMIT)
-    );
+    let sixty_fifth = reader(&files, &saved).await?;
+    release(&files, sixty_fifth).await?;
     files.finish().await;
     Ok(())
 }

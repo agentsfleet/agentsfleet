@@ -121,14 +121,14 @@ async fn seed(case: &Case, object: &Uuid7, workspace: &Uuid7, bucket: &str) {
     .expect("a due purge");
 }
 
-/// Whether `object`'s purge completed, and whether it is still due now.
+/// Whether `object`'s purge completed (row deleted), and whether it is still due now.
 async fn completed(case: &Case, object: &Uuid7) -> (bool, bool) {
-    let (done, due): (bool, bool) = sqlx::query_as(
-        "SELECT completed_at IS NOT NULL, next_attempt_at <= now() FROM runner.checkpoint_purges WHERE checkpoint_object_id = $1",
+    let due: Option<bool> = sqlx::query_scalar(
+        "SELECT next_attempt_at <= now() FROM runner.checkpoint_purges WHERE checkpoint_object_id = $1",
     )
     .bind(object)
-    .fetch_one(&mut *connection(case).await)
+    .fetch_optional(&mut *connection(case).await)
     .await
     .expect("the purge row");
-    (done, done || due)
+    due.map_or((true, true), |still_due| (false, still_due))
 }

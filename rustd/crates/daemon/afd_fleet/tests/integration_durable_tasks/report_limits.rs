@@ -106,7 +106,11 @@ async fn a_durable_task_over_its_model_budget_is_not_assigned() {
             .await
             .expect("exhausted owner");
         assert_eq!(saved.context.state, DurableTaskState::Exhausted);
-        assert_eq!(case.counts().await, counts, "no continuation is assigned");
+        assert_eq!(
+            case.counts().await,
+            (counts.0, counts.1, counts.2 + 1),
+            "exhaustion writes one stop report turn and no continuation"
+        );
     })
     .await;
 }
@@ -172,8 +176,8 @@ async fn settle(case: &Case, task: DecisionDurableTaskVersion, reason: Option<&s
     }
     let saved = exhausted(case, &task.durable_task_id, reason).await;
     let retained = evidence(case, &id(&task.durable_task_id)).await;
-    // The source turn and the binding's continuation; exhaustion queues none.
-    assert_eq!(case.counts().await, (1, 1, 2));
+    // The source turn, the binding's continuation, and one exhaustion stop report (`M265_001` §5).
+    assert_eq!(case.counts().await, (1, 1, 3));
     plane
         .report_with(
             &case.held.runner,
@@ -192,7 +196,8 @@ async fn settle(case: &Case, task: DecisionDurableTaskVersion, reason: Option<&s
         saved
     );
     assert_eq!(evidence(case, &id(&task.durable_task_id)).await, retained);
-    assert_eq!(case.counts().await, (1, 1, 2));
+    // Replayed report writes no second stop report turn.
+    assert_eq!(case.counts().await, (1, 1, 3));
 }
 
 async fn evidence(case: &Case, task: &Uuid7) -> Value {
@@ -203,10 +208,10 @@ async fn evidence(case: &Case, task: &Uuid7) -> Value {
         .acquire()
         .await
         .expect("accounting observer");
-    let row: (bool, i64, bool) = sqlx::query_as("SELECT t.terminal_at IS NOT NULL,(SELECT count(*) FROM billing.usage_lines WHERE work_id=$2),(SELECT settled_at IS NOT NULL FROM thread.turns WHERE id=$3) FROM fleet.durable_tasks t WHERE t.id=$1")
+    let row: (bool, i64, bool) = sqlx::query_as("SELECT t.terminal_at IS NOT NULL,(SELECT count(*) FROM billing.usage_lines WHERE run_id=$2),(SELECT settled_at IS NOT NULL FROM thread.turns WHERE id=$3) FROM fleet.durable_tasks t WHERE t.id=$1")
         .bind(task).bind(&case.held.run_key).bind(&case.held.turn_id).fetch_one(&mut *connection).await.expect("committed task and original accounting");
     assert_eq!(row, (true, 1, true));
-    sqlx::query_scalar("SELECT jsonb_build_object('event',(SELECT to_jsonb(e) FROM thread.turns e WHERE e.thread_id=$1 AND e.id=$2 AND e.opened_at IS NOT NULL),'charges',(SELECT jsonb_agg(to_jsonb(u) ORDER BY u.seq) FROM billing.usage_lines u WHERE u.work_id=$3),'run',(SELECT to_jsonb(l) FROM thread.runs l WHERE l.id=$3))")
+    sqlx::query_scalar("SELECT jsonb_build_object('event',(SELECT to_jsonb(e) FROM thread.turns e WHERE e.thread_id=$1 AND e.id=$2 AND e.opened_at IS NOT NULL),'charges',(SELECT jsonb_agg(to_jsonb(u) ORDER BY u.seq) FROM billing.usage_lines u WHERE u.run_id=$3),'run',(SELECT to_jsonb(l) FROM thread.runs l WHERE l.id=$3))")
         .bind(&case.scope.fleet_id).bind(&case.held.turn_id).bind(&case.held.run_key)
         .fetch_one(&mut *connection).await.expect("original event charge and run snapshot")
 }

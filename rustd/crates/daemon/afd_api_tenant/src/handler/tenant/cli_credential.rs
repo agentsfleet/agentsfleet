@@ -91,7 +91,6 @@ pub(crate) async fn mint<D: TenantPlane>(
     // fact, and a client-asserted host would let them disagree.
     let mint = MintRequest {
         user: &user.id,
-        tenant: &user.tenant,
         machine,
         deployment: services.deployment(),
     };

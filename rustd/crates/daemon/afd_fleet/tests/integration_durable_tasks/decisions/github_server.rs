@@ -163,7 +163,7 @@ fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>) -> Value {
             );
         }
         if expected.get("publication").is_some() {
-            publication_request(request);
+            publication_request(request, expected);
         }
         reply
             .pointer("/response")
@@ -175,7 +175,7 @@ fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>) -> Value {
     }
 }
 
-fn publication_request(request: &Request) {
+fn publication_request(request: &Request, expected: &Value) {
     let body: Value = serde_json::from_slice(&request.body).expect("mutation body");
     assert!(
         body.pointer("/query")
@@ -185,19 +185,26 @@ fn publication_request(request: &Request) {
             .starts_with("mutation(")
     );
     let input = body.pointer("/variables/input").expect("fixture input");
+    let expected_head = expected
+        .get("expected_head")
+        .and_then(Value::as_str)
+        .map_or_else(|| "0".repeat(40), str::to_owned);
     assert_eq!(
         (*input
             .pointer("/expectedHeadOid")
             .expect("fixture expectedHeadOid")),
-        "0".repeat(40)
+        expected_head
     );
     assert_eq!(
         (*input.pointer("/branch").expect("fixture branch")),
         json!({"repositoryNameWithOwner":"example/linkwarden","branchName":"repair"})
     );
+    let expected_changes = expected.get("file_changes").cloned().unwrap_or_else(
+        || json!({"additions":[{"path":"README.md","contents":"Zml4"}],"deletions":[]}),
+    );
     assert_eq!(
         (*input.pointer("/fileChanges").expect("fixture fileChanges")),
-        json!({"additions":[{"path":"README.md","contents":"Zml4"}],"deletions":[]})
+        expected_changes
     );
     let identity = input
         .pointer("/clientMutationId")

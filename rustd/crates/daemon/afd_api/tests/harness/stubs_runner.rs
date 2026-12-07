@@ -124,7 +124,7 @@ impl RunPlane for NoWork {
     fn load(
         &self,
         _runner_id: &Uuid7,
-        _fleet_id: &Uuid7,
+        _run_id: &Uuid7,
     ) -> impl Future<Output = afd_fleet::Result<af_wire::memory::MemoryLoadResponse<'static>>> + Send
     {
         std::future::ready(
@@ -141,7 +141,7 @@ impl RunPlane for NoWork {
     fn capture(
         &self,
         _runner_id: &Uuid7,
-        _fleet_id: &Uuid7,
+        _run_id: &Uuid7,
         _request: &af_wire::memory::MemoryPushRequest<'_>,
         _now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<afd_memory::Captured>> + Send {
@@ -152,7 +152,7 @@ impl RunPlane for NoWork {
     fn recall(
         &self,
         _runner_id: &Uuid7,
-        _fleet_id: &Uuid7,
+        _run_id: &Uuid7,
         _request: &af_wire::memory::MemoryRecallRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<af_wire::memory::MemoryRecallResponse<'static>>> + Send
     {

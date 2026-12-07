@@ -23,7 +23,7 @@ use af_wire::context::ContextLoadResponse;
 use af_wire::fold::FoldResponse;
 use af_wire::memory::{MemoryCaptureResponse, MemoryLoadResponse, MemoryRecallResponse};
 use af_wire::paths::{
-    RUN_ITEMS_SUFFIX, RUNNER_MEMORY, RUNNER_MEMORY_RECALL_SUFFIX, RUNNER_RUNS, RUNNER_SELF,
+    RUN_ITEMS_SUFFIX, RUN_MEMORY_SUFFIX, RUNNER_MEMORY_RECALL_SUFFIX, RUNNER_RUNS, RUNNER_SELF,
 };
 use af_wire::report::{RenewResponse, ReportResponse};
 use af_wire::runner::{AssignedPolicy, HeartbeatResponse, HeartbeatStatus, SelfResponse};
@@ -81,6 +81,7 @@ impl Healthy {
             Some(
                 Verb::DurableTaskInputs
                 | Verb::DurableTaskBindings
+                | Verb::DurableTaskControl
                 | Verb::DurableTaskInputReceipt
                 | Verb::DurableTaskDecisionReserve
                 | Verb::DurableTaskDecisionRecord
@@ -205,15 +206,19 @@ fn routed(method: &str, path: &str) -> Option<Verb> {
         .and_then(|rest| rest.strip_prefix('/'))
         .and_then(|rest| rest.split_once('/'))
         .map(|(_run, suffix)| suffix);
-    let memory = path.starts_with(RUNNER_MEMORY);
+    let memory_recall = concatcp_memory_recall();
     match (path, held) {
         (RUNNER_SELF, _) => Some(Verb::Me),
         (_, Some(RUN_ITEMS_SUFFIX)) => Some(Verb::Items),
-        _ if memory && path.ends_with(RUNNER_MEMORY_RECALL_SUFFIX) => Some(Verb::Recall),
-        _ if memory && method == GET => Some(Verb::Load),
-        _ if memory => Some(Verb::Capture),
+        (_, Some(suffix)) if suffix == memory_recall => Some(Verb::Recall),
+        (_, Some(RUN_MEMORY_SUFFIX)) if method == GET => Some(Verb::Load),
+        (_, Some(RUN_MEMORY_SUFFIX)) => Some(Verb::Capture),
         _ => None,
     }
+}
+
+fn concatcp_memory_recall() -> String {
+    format!("{RUN_MEMORY_SUFFIX}/{RUNNER_MEMORY_RECALL_SUFFIX}")
 }
 
 /// `reply` as the JSON a daemon sends.

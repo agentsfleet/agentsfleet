@@ -23,7 +23,7 @@ Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`,
 ## Why it exists
 
 One fleet has one conversation, and every part of it needs one home.
-The thread row is where two assignments of one fleet meet, so only one run holds the fleet at a time.
+Each `thread.threads` row (one for chat, one per active task) serializes its queue, holding at most one active run at once.
 The turn rows are the work queue, so accepted work survives any process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
@@ -32,11 +32,12 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 
 ### thread.threads
 
-One row per fleet, written in the transaction that creates the fleet (`20261108123650_thread_threads.sql`).
-Its `id` equals the fleet's id (`ck_threads_id_is_fleet`), and `fleet_id` cascades, so a thread goes with its fleet.
+One chat row per fleet is written when the fleet is created (`20261108123650_thread_threads.sql`).
+Its `id` equals `fleet_id`, and each durable task that runs gets its own row with `id` equal to the task's id.
+Deleting the fleet cascades to every row through `fleet_id`.
 
-The row carries the fence, the live run's lease and the sticky runner with its sandbox park.
-The report sets its `resume_context` for the next run.
+Each row carries its fence, live run lease, and sticky runner.
+Only the fleet's chat row (`id = fleet_id`) holds a sandbox park (`park_expires_at`).
 
 `fencing_token` rises once per assignment, and every write from a run must match it ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
 A new thread starts with its lease already lapsed, and `last_runner_id` is `ON DELETE SET NULL`.
@@ -63,7 +64,6 @@ The columns that carry a design rule:
 - **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
 - **Run stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the run that folded it in.
 - **Answer.** `tool_calls` is a summary, and `thread.items` holds the detail.
-- **Plan.** A durable task's accepted `plan` is written once, and `trg_turns_refuse_plan_change` refuses a second write.
 
 Foreign keys go to `thread.threads` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
 `fk_turns_durable_task_id_scope` points at `fleet.durable_tasks` by `(id, fleet_id, workspace_id)`.

@@ -56,7 +56,7 @@ pub(super) async fn run(
     connection: &mut PgConnection,
     presented: DurableTaskRun<'_>,
 ) -> Result<RunRow> {
-    locked_run(connection, presented, sql::LOCK_THREAD, sql::RUN).await
+    locked_run(connection, presented, sql::RUN).await
 }
 
 /// Receipt reads exclude writers without serializing other receipt readers.
@@ -65,40 +65,17 @@ pub(super) async fn replay_run(
     connection: &mut PgConnection,
     presented: DurableTaskRun<'_>,
 ) -> Result<RunRow> {
-    locked_run(
-        connection,
-        presented,
-        sql::LOCK_REPLAY_THREAD,
-        sql::REPLAY_RUN,
-    )
-    .await
+    locked_run(connection, presented, sql::REPLAY_RUN).await
 }
 
 async fn locked_run(
     connection: &mut PgConnection,
     presented: DurableTaskRun<'_>,
-    thread_lock: &'static str,
     run_lock: &'static str,
 ) -> Result<RunRow> {
-    // A short ownership read precedes the lock so fleet deletion cannot wait
-    // on our thread while we wait on its parent row's foreign-key lock.
-    let scope: Option<(Uuid7, Uuid7)> = sqlx::query_as(sql::RUN_SCOPE)
-        .bind(presented.run_id)
-        .bind(presented.runner_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query(CONTEXT))?;
-    let (fleet, workspace) = scope.ok_or_else(run_not_found)?;
-    lock_scope(connection, &fleet, &workspace).await?;
-    sqlx::query_scalar::<_, Uuid7>(thread_lock)
-        .bind(presented.run_id)
-        .bind(presented.runner_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query(CONTEXT))?
-        .ok_or_else(run_not_found)?;
-    // Thread and parent locks are already held when the existing deadline/fence
-    // is checked. A row-lock wait cannot leave a pre-wait deadline accepted.
+    // Parent-first lock chain (workspace -> fleet -> thread -> run -> clock)
+    // runs in one chained statement so fleet deletion cannot deadlock on us
+    // and lock-wait expiry is judged after every lock is held.
     let row: RunRow = sqlx::query_as(run_lock)
         .bind(presented.run_id)
         .bind(presented.runner_id)
@@ -120,12 +97,13 @@ async fn locked_run(
 }
 
 pub(super) async fn scope(connection: &mut PgConnection, scope: &DurableTaskScope) -> Result<()> {
-    lock_scope(connection, &scope.fleet_id, &scope.workspace_id).await?;
-    let _thread = sqlx::query_scalar::<_, Uuid7>(sql::LOCK_SCOPE_THREAD)
+    sqlx::query_scalar::<_, Uuid7>(sql::LOCK_SCOPE_WITH_THREADS)
         .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
         .fetch_optional(connection)
         .await
-        .map_err(query(CONTEXT))?;
+        .map_err(query(CONTEXT))?
+        .ok_or(DurableTaskRefusal::NotFound)?;
     Ok(())
 }
 
@@ -143,21 +121,6 @@ pub(super) async fn context(
     Ok(Some(
         super::read::on(connection, &scope, task).await?.context,
     ))
-}
-
-pub(super) async fn lock_scope(
-    connection: &mut PgConnection,
-    fleet: &Uuid7,
-    workspace: &Uuid7,
-) -> Result<()> {
-    sqlx::query_scalar::<_, Uuid7>(sql::LOCK_SCOPE)
-        .bind(fleet)
-        .bind(workspace)
-        .fetch_optional(connection)
-        .await
-        .map_err(query(CONTEXT))?
-        .ok_or(DurableTaskRefusal::NotFound)?;
-    Ok(())
 }
 
 /// An identifier the runner sent as text: one that is not a `UUIDv7` names no

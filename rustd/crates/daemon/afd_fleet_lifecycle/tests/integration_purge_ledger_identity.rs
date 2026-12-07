@@ -33,12 +33,6 @@ use crate::support::{Lane, mint};
 /// value read back cannot have come from either by accident.
 const CHARGED_AS: &str = "deploy-bot";
 
-/// A work type and a posture the ledger accepts.
-///
-/// Spelled here rather than borrowed from `afd_billing`: this crate does not
-/// depend on it, and a literal in a fixture that only has to be well formed is
-/// cheaper than a crate edge drawn to share two words.
-const WORK_TYPE: &str = "fleet_run";
 /// The posture column's platform spelling.
 const POSTURE: &str = "platform";
 /// Any model name; nothing here prices it.
@@ -63,22 +57,21 @@ async fn charge(lane: &Lane, fleet: &Uuid7) -> Uuid7 {
     let row = mint();
     sqlx::query(
         "INSERT INTO billing.usage_lines
-           (id, work_type, work_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name,
-            turn_id, run_id, provider, model, posture, requested_at,
+           (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name,
+            turn_id, provider, model, posture, requested_at,
             input_token_count, cached_input_token_count, cache_write_token_count,
             cache_write_5m_token_count, cache_write_1h_token_count, output_token_count,
             runtime_ms, platform_model_price_id, unpriced_token_count, charged_nanos,
             created_at)
-         VALUES ($1, $5, $1, 0, 'model', $2, $3, $4,
+         VALUES ($1, $1, 0, 'model', $2, $3, $4,
                  (SELECT f.name FROM fleet.fleets f WHERE f.id = $4),
-                 $1, NULL, 'anthropic', $7, $6, now(), 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0,
+                 $1, 'anthropic', $6, $5, now(), 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0,
                  now())",
     )
     .bind(&row)
     .bind(&lane.tenant)
     .bind(&lane.workspace)
     .bind(fleet)
-    .bind(WORK_TYPE)
     .bind(POSTURE)
     .bind(MODEL)
     .execute(&mut *lane.connection().await)
@@ -172,10 +165,9 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
     .expect("seeding an integration grant");
 
     sqlx::query(
-        "INSERT INTO thread.threads (id, fleet_id, fencing_token, run_expires_at, resume_context, created_at, updated_at)
-         VALUES ($1, $1, 0, now(), '{}'::jsonb, now(), now())
-         ON CONFLICT (id) DO UPDATE SET fencing_token = 0, run_expires_at = now(),
-             resume_context = EXCLUDED.resume_context, updated_at = now()",
+        "INSERT INTO thread.threads (id, fleet_id, fencing_token, run_expires_at, created_at, updated_at)
+         VALUES ($1, $1, 0, now(), now(), now())
+         ON CONFLICT (id) DO UPDATE SET fencing_token = 0, run_expires_at = now(), updated_at = now()",
     )
     .bind(fleet)
     .execute(&mut *connection)
@@ -193,10 +185,10 @@ async fn seed_approval_gates(connection: &mut sqlx::PgConnection, lane: &Lane, f
             "INSERT INTO fleet.approval_gates
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
                 gate_type, proposed_action, evidence, blast_radius, expires_at,
-                status, detail, created_at, updated_at)
+                status, detail, connection_consent, created_at, updated_at)
              VALUES ($1, $2, $3, $4, 'shell', $5,
                      'confirm', $5, '{}'::jsonb, 'workspace', now() + interval '1 hour',
-                     'pending', '', now(), now())",
+                     'pending', '', false, now(), now())",
         )
         .bind(mint())
         .bind(fleet)

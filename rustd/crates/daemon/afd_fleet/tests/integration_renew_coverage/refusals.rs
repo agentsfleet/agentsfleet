@@ -63,7 +63,7 @@ async fn renew(held: &Held, run: &Uuid7) -> afd_fleet::Result<(Timestamp, afd_bi
 async fn model_tokens(held: &Held, run: &Uuid7) -> Vec<i64> {
     sqlx::query_scalar(
         "SELECT input_token_count FROM billing.usage_lines \
-         WHERE work_id = $1 AND kind = $2 ORDER BY seq",
+         WHERE run_id = $1 AND kind = $2 ORDER BY seq",
     )
     .bind(run)
     .bind(LineKind::Model.as_str())
@@ -267,7 +267,7 @@ async fn a_known_request_is_billed_once_under_a_concurrent_tool_post() {
     assert_eq!(codes, [error_code::RUN_CANCELLED; RENEWALS]);
     assert_eq!(model_tokens(&held, run).await, [i64::from(INPUT_TOKENS)]);
     let charged: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(charged_nanos), 0)::bigint FROM billing.usage_lines WHERE work_id = $1",
+        "SELECT COALESCE(sum(charged_nanos), 0)::bigint FROM billing.usage_lines WHERE run_id = $1",
     )
     .bind(run)
     .fetch_one(&mut *observer)

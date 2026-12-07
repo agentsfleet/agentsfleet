@@ -5,6 +5,7 @@ use crate::{
     durable_task::{
         DurableTaskRefusal, execution,
         row::{counter, small_counter, sql_counter},
+        storage::registration::ObjectScope,
     },
     error::query,
 };
@@ -13,6 +14,7 @@ use af_wire::durable_task::{
     CheckpointLink, CheckpointMode, CheckpointPin, CheckpointPlan, CheckpointTransferPurpose,
 };
 use sqlx::PgConnection;
+use std::borrow::Cow;
 
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct Plan {
@@ -23,7 +25,8 @@ pub(super) struct Plan {
     pub durable_task_generation: i64,
     pub stop_generation: i64,
     pub mode: String,
-    pub repository: String,
+    pub repository: Option<String>,
+    pub scope_id: Option<Uuid7>,
     #[sqlx(rename = "checkpoint_base_id")]
     pub base_id: Option<Uuid7>,
     /// The generation this plan's pages are a delta against; none for a full manifest.
@@ -116,6 +119,22 @@ impl Plan {
         Ok(())
     }
 
+    pub(super) fn object_scope(&self) -> Result<ObjectScope<'_>> {
+        match (self.repository.as_deref(), self.scope_id.as_ref()) {
+            (Some(repository), None) => Ok(ObjectScope::Repository(repository)),
+            (None, Some(scope_id)) => Ok(ObjectScope::Scope(scope_id)),
+            _ => Err(DurableTaskRefusal::CheckpointIncompatible.into()),
+        }
+    }
+
+    /// The wire AAD namespace: the external repository spelling, or `"api:<fleet_id>"`.
+    pub(super) fn namespace(&self) -> Result<Cow<'_, str>> {
+        Ok(match self.object_scope()? {
+            ObjectScope::Repository(repository) => Cow::Borrowed(repository),
+            ObjectScope::Scope(fleet_id) => Cow::Owned(format!("api:{fleet_id}")),
+        })
+    }
+
     pub(super) fn wire(&self, pin: &Pin, replayed: bool) -> Result<CheckpointPlan> {
         if usize::try_from(self.page_count).ok() != Some(self.page_ids.len()) {
             return Err(DurableTaskRefusal::CheckpointIncompatible.into());
@@ -127,7 +146,7 @@ impl Plan {
             chain: self.chain.clone(),
             base_id: self.base_id.clone().map(String::from),
             mode: self.mode()?,
-            repository: self.repository.clone(),
+            repository: self.namespace()?.into_owned(),
             format_version: small_counter(self.format_version, "checkpoint format_version")?,
             toolbox_digest: self.toolbox_digest.clone(),
             sandbox: super::sandbox::recorded(
@@ -173,6 +192,8 @@ pub(super) struct Pin {
     #[sqlx(rename = "operation_expires_at")]
     pub operation_deadline: jiff::Timestamp,
     pub released: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    pub checked_at: jiff::Timestamp,
 }
 
 impl Pin {

@@ -9,27 +9,27 @@
 -- `pending` check narrowed to that tenant, and stops at its first match.
 --
 -- $1 the probed runners · $2 whether a checkpointed turn may be reassigned
--- Live threads are read once. An anti-join per waiting turn rescans them, which is
--- quadratic in concurrent runs; `id` is the fleet (`ck_threads_id_is_fleet`) and never NULL.
--- Only threads with an unsettled turn are read: a fleet's thread row outlives its work, so
--- reading every one would cost a pass more with each fleet ever made.
+-- Live rows are read once. An anti-join per waiting turn rescans them, which is
+-- quadratic in concurrent runs; each queue maps to `COALESCE(durable_task_id, thread_id)`.
+-- Only rows with an unsettled turn are read: a row outlives its work, so
+-- reading every one would cost a pass more with each fleet or task ever made.
 WITH live AS MATERIALIZED (
     SELECT s.id FROM thread.threads s
-    WHERE s.id IN (SELECT u.thread_id FROM thread.turns u WHERE u.settled_at IS NULL)
+    WHERE s.id IN (SELECT COALESCE(u.durable_task_id, u.thread_id) FROM thread.turns u WHERE u.settled_at IS NULL)
       AND s.run_expires_at > statement_timestamp()
 ), probe AS MATERIALIZED (
     SELECT EXISTS (
-        -- An admitted fleet turn with no live run on its thread.
+        -- An admitted turn with no live run on its queue row.
         SELECT 1 FROM thread.turns a
         WHERE a.settled_at IS NULL AND a.producer IS NOT NULL
-          AND ($2::boolean OR NOT EXISTS (
+          AND ($2::boolean OR a.durable_task_id IS NOT NULL OR NOT EXISTS (
               SELECT 1 FROM thread.turns saved
               WHERE saved.thread_id = a.thread_id AND saved.sequence <= a.sequence
                 AND saved.settled_at IS NULL AND saved.durable_task_id IS NULL
                 AND saved.durable_task_generation IS NULL
                 AND saved.head_checkpoint_id IS NOT NULL
           ))
-          AND a.thread_id NOT IN (SELECT id FROM live)
+          AND COALESCE(a.durable_task_id, a.thread_id) NOT IN (SELECT id FROM live)
     ) AS pending
 )
 SELECT
@@ -41,14 +41,14 @@ SELECT
               SELECT 1 FROM fleet.fleets f
               JOIN thread.turns a ON a.thread_id = f.id
               WHERE f.tenant_id = r.tenant_id AND a.settled_at IS NULL
-              AND ($2::boolean OR NOT EXISTS (
+              AND ($2::boolean OR a.durable_task_id IS NOT NULL OR NOT EXISTS (
                   SELECT 1 FROM thread.turns saved
                   WHERE saved.thread_id = a.thread_id AND saved.sequence <= a.sequence
                     AND saved.settled_at IS NULL AND saved.durable_task_id IS NULL
                     AND saved.durable_task_generation IS NULL
                     AND saved.head_checkpoint_id IS NOT NULL
               ))
-                AND a.thread_id NOT IN (SELECT id FROM live)
+                AND COALESCE(a.durable_task_id, a.thread_id) NOT IN (SELECT id FROM live)
           )
         ORDER BY r.id
     ) ELSE ARRAY[]::uuid[] END AS idle

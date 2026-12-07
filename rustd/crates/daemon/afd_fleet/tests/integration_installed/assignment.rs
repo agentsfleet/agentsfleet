@@ -2,7 +2,6 @@
 
 use af_fleet_runtime::config::HttpEgress;
 use afd_db::test_util::FIXTURE_MODEL_REF;
-use afd_fleet::run::FRESH_CONTEXT;
 
 use crate::{seed::seeded, support::Fixtures};
 
@@ -30,7 +29,6 @@ async fn the_fleet_rows_name_model_and_network_are_installed() {
     assert_eq!(installed.model_ref, FIXTURE_MODEL_REF);
     assert_eq!(installed.http_egress, HttpEgress::Public);
     assert!(installed.package_domains);
-    assert_eq!(installed.context_json, FRESH_CONTEXT);
 }
 
 #[tokio::test]

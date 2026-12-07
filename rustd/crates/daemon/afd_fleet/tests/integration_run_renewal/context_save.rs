@@ -207,8 +207,7 @@ async fn a_store_opened_to_read_refuses_every_save_and_prints_no_notes() {
         .acquire()
         .await
         .expect("a connection");
-    let id = afd_db::test_util::mint_id();
-    let mut reading = Repository::new(&mut connection, running.fleet.clone(), id.clone());
+    let mut reading = Repository::new(&mut connection, running.fleet.clone());
     assert_eq!(
         format!("{reading:?}"),
         format!(
@@ -230,7 +229,7 @@ async fn a_store_opened_to_read_refuses_every_save_and_prints_no_notes() {
         fence,
         active: afd_state::sql::RUN_STATUS_ACTIVE,
     };
-    let fenced = Repository::fenced(&mut connection, running.fleet.clone(), id, holder);
+    let fenced = Repository::fenced(&mut connection, running.fleet.clone(), holder);
     let printed = format!("{fenced:?}");
     assert!(
         printed.starts_with(&format!(

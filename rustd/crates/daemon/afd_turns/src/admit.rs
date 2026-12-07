@@ -11,7 +11,7 @@ use sqlx::Connection as _;
 
 use crate::error::{Error, Result, query};
 use crate::stage::insert::Gates;
-use crate::{Admitted, ImageModelLookup, IncomingTurn, Key, Repeated, Reply, Turns};
+use crate::{Admitted, ImageModelLookup, IncomingTurn, Repeated, Reply, Turns};
 
 /// What a failed guarded intake records against.
 const CONTEXT_GUARDED: &str = "admit one message behind a guard";
@@ -96,15 +96,10 @@ impl Turns {
     ) -> Result<Admitted> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
-        // An unrepeatable producer is keyed on the row it is about to write,
-        // so its unique index still holds and this call is still the only
-        // one that can own it. Minted HERE and not by the caller: the
-        // entropy is the ledger's, so a deployment cannot end up with two
-        // sources that could disagree.
-        let key = match turn.key {
-            Key::Repeated(key) => key,
-            Key::Unrepeatable => row_id.as_str(),
-        };
+        // An unrepeatable producer carries NULL `producer_key` (`M265_002` TS6.4):
+        // Postgres treats NULLs as distinct under `UNIQUE (producer, producer_key)`, so
+        // concurrent unkeyed sends never collide and skip the dedupe lookup cleanly.
+        let key = turn.key.as_option();
         let digest = turn.payload_digest();
         let gates = Gates {
             estimate: self.deployment_estimate(now).await,
@@ -136,10 +131,7 @@ impl Turns {
     ) -> Result<core::result::Result<Admitted, Unheld>> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
-        let key = match turn.key {
-            Key::Repeated(key) => key,
-            Key::Unrepeatable => row_id.as_str(),
-        };
+        let key = turn.key.as_option();
         let digest = turn.payload_digest();
         let estimate = self.deployment_estimate(now).await;
         let mut transaction = sqlx::Transaction::begin(self.database.acquire().await?, None)
@@ -209,7 +201,7 @@ impl Turns {
         &self,
         row_id: &Uuid7,
         turn: &IncomingTurn<'_>,
-        key: &str,
+        key: Option<&str>,
         digest: &str,
         gates: Gates,
         model: Option<&dyn ImageModelLookup>,

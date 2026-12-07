@@ -1,11 +1,11 @@
 //! Where an accepted steer went, decided from what the ledger saw.
 //!
-//! A live run is assigned, at its next model call, the messages a person sends in
-//! its conversation: a durable task through `pending_inputs.sql`, any other
-//! run through `assign_inputs.sql`, which also stops at the first message of
-//! that conversation it must not fold. Such a send is `folded`. A send with
-//! nothing waiting and no live run starts a run of its own. Anything else
-//! waits its turn.
+//! A live run that is not a durable task is assigned, at its next model call,
+//! the messages a person sends in its conversation through `assign_inputs.sql`,
+//! which stops at the first message of that conversation it must not fold.
+//! Such a send is `folded`. A durable task's run claims no message, so a send
+//! while one is live waits its turn. A send with nothing waiting and no live
+//! run starts a run of its own. Anything else waits its turn.
 
 use crate::RunFacts;
 pub(crate) use af_wire::turn::SteerDisposition;
@@ -23,9 +23,9 @@ pub struct Placed {
 
 /// Names where a steer from `actor` went, given the run the ledger saw.
 ///
-/// Every live run folds a person's steer in its conversation, never the
-/// machine's; a run that is not a durable task only when no message it must
-/// not pass waits ahead of it.
+/// A live run that is not a durable task folds a person's steer in its
+/// conversation, never the machine's, when no message it must not pass waits
+/// ahead of it.
 ///
 /// `message_id` is the turn this answer is for. A retry of the send that
 /// started the live run meets that run as its head, and a message cannot fold
@@ -38,7 +38,7 @@ pub fn of(run: &RunFacts, actor: &str, message_id: &str) -> Placed {
             return without_run(SteerDisposition::Started);
         }
         let person = is_steer_actor(actor) && actor != ACTOR_MACHINE;
-        let folds = person && live.same_conversation && (live.durable_task || !run.earlier_waiting);
+        let folds = person && live.same_conversation && !live.durable_task && !run.earlier_waiting;
         if folds {
             return Placed {
                 disposition: SteerDisposition::Folded,
@@ -91,29 +91,39 @@ mod tests {
         facts
     }
 
+    /// A task run claims no message, so a person's send beside it waits,
+    /// whatever waits ahead; a chat run in the same place takes it.
+    #[test]
+    fn a_send_during_a_task_run_is_never_folded() {
+        let person = steer_actor("user_2folder");
+        for earlier_waiting in [true, false] {
+            let task = RunFacts {
+                earlier_waiting,
+                ..live_durable_task()
+            };
+            let placed = of(&task, &person, LATER);
+            assert_eq!(
+                placed.disposition,
+                SteerDisposition::Queued,
+                "{earlier_waiting}"
+            );
+            assert_eq!(placed.folded_into_turn_id, None, "{earlier_waiting}");
+        }
+        let chat = RunFacts {
+            earlier_waiting: false,
+            ..with_run(|live| live.durable_task = false)
+        };
+        let folded = of(&chat, &person, LATER);
+        assert_eq!(folded.disposition, SteerDisposition::Folded);
+        assert_eq!(folded.folded_into_turn_id.as_deref(), Some(RUN_EVENT));
+    }
+
     #[test]
     fn disposition_follows_the_run_state() {
         let person = steer_actor("user_2folder");
-        let folded = of(&live_durable_task(), &person, LATER);
-        assert_eq!(folded.disposition, SteerDisposition::Folded);
-        assert_eq!(folded.folded_into_turn_id.as_deref(), Some(RUN_EVENT));
-
         assert_eq!(
             of(&RunFacts::default(), &person, LATER).disposition,
             SteerDisposition::Started
-        );
-
-        let other_thread = with_run(|live| live.same_conversation = false);
-        assert_eq!(
-            of(&other_thread, &person, LATER).disposition,
-            SteerDisposition::Queued,
-            "a durable task reads only its own conversation"
-        );
-
-        assert_eq!(
-            of(&live_durable_task(), ACTOR_MACHINE, LATER).disposition,
-            SteerDisposition::Queued,
-            "a durable task is never assigned a machine's send"
         );
 
         let plain = with_run(|live| live.durable_task = false);
@@ -167,21 +177,17 @@ mod tests {
     /// person: no run folds its message, even in the run's own conversation.
     #[test]
     fn no_run_folds_a_message_whose_actor_is_no_steer() {
-        for actor in ["webhook:github", "cron:nightly", ""] {
-            assert_eq!(
-                of(&live_durable_task(), actor, LATER).disposition,
-                SteerDisposition::Queued,
-                "{actor:?} is not a person"
-            );
-        }
         let plain_clear = RunFacts {
             earlier_waiting: false,
             ..with_run(|live| live.durable_task = false)
         };
-        assert_eq!(
-            of(&plain_clear, "webhook:github", LATER).disposition,
-            SteerDisposition::Queued
-        );
+        for actor in ["webhook:github", "cron:nightly", ""] {
+            assert_eq!(
+                of(&plain_clear, actor, LATER).disposition,
+                SteerDisposition::Queued,
+                "{actor:?} is not a person"
+            );
+        }
     }
 
     /// A retry of the send that started the live run meets that run as its own

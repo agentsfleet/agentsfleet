@@ -1,35 +1,67 @@
-WITH RECURSIVE held AS MATERIALIZED (
-    SELECT l.id, l.runner_id, l.fleet_id, l.workspace_id, l.turn_id,
-           l.fencing_token AS fence,
-           l.run_expires_at, l.model, l.provider,
-           s.fencing_token AS thread_fence, s.run_expires_at AS thread_expires_at,
-           f.status AS fleet_status
+-- Single-statement parent-first ownership guard for ordinary turn checkpoints (`M265_002` S4):
+-- workspace -> fleet -> host -> thread -> run -> turn -> post-lock clock.
+WITH scope AS MATERIALIZED (
+    SELECT l.fleet_id, l.workspace_id
     FROM thread.runs l
-    JOIN thread.threads s
-      ON s.fleet_id = l.fleet_id AND s.last_runner_id = l.runner_id
-    JOIN fleet.fleets f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    WHERE l.id = $1 AND l.runner_id = $2
+), workspace AS MATERIALIZED (
+    SELECT w.id
+    FROM scope sc, LATERAL identity.lock_workspace(sc.workspace_id) w
+), fleet AS MATERIALIZED (
+    SELECT f.id, f.workspace_id, f.status
+    FROM fleet.fleets f
+    JOIN scope sc ON f.id = sc.fleet_id
+    JOIN workspace w ON w.id = f.workspace_id
+    FOR KEY SHARE OF f
+), host AS MATERIALIZED (
+    SELECT r.id,
+           (NOT $7::boolean OR (r.token_hash = $5 AND r.connection_id IS NOT DISTINCT FROM $6))
+             AND r.degraded_reason IS NULL
+             AND r.status = ANY($8::text[]) AS host_ok
+    FROM runner.runners r
+    CROSS JOIN fleet
+    WHERE r.id = $2
+    FOR KEY SHARE OF r
+), thread AS MATERIALIZED (
+    SELECT s.id, s.fencing_token, s.run_expires_at, s.last_runner_id
+    FROM thread.threads s
+    JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+    JOIN host h ON h.id = l.runner_id
+    WHERE l.id = $1 AND l.runner_id = $2
+    FOR NO KEY UPDATE OF s
+), held AS MATERIALIZED (
+    SELECT l.id, l.runner_id, l.fleet_id, l.workspace_id, l.turn_id,
+           l.fencing_token AS fence, l.run_expires_at, l.model, l.provider,
+           t.fencing_token AS thread_fence, t.run_expires_at AS thread_expires_at,
+           f.status AS fleet_status, h.host_ok
+    FROM thread.runs l
+    JOIN thread t ON t.id = COALESCE(l.durable_task_id, l.fleet_id) AND t.last_runner_id = l.runner_id
+    JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    JOIN host h ON h.id = l.runner_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND l.durable_task_id IS NULL AND l.durable_task_generation IS NULL
     FOR UPDATE OF l
-),
--- An answer's run ($4 is the answer's producer) saves and restores the checkpoint of the turn
--- that first asked. A question an answer's run asks names that answer, so its own answer
--- resumes it: the walk follows each answer to the turn it resumed until one is no answer. The
--- walk steps only onto a turn of the run's own thread, and `CYCLE` ends it on a turn it has
--- already visited, so a bad pointer can neither leave the thread nor loop.
-asked AS (
-    SELECT h.turn_id AS id, 0 AS depth FROM held h
-    UNION ALL
-    SELECT a.resumes_turn_id, s.depth + 1
-    FROM asked s
-    JOIN held h ON true
-    JOIN thread.turns a ON a.id = s.id AND a.thread_id = h.fleet_id AND a.producer = $4
-    JOIN thread.turns n ON n.id = a.resumes_turn_id AND n.thread_id = h.fleet_id
-) CYCLE id SET is_cycle USING path
--- `turn_id` is the asking turn's, and `run_turn_id` the run's own.
+), turn AS MATERIALIZED (
+    SELECT e.id AS held_turn_id, e.run_fence, e.durable_task_id,
+           e.durable_task_generation, e.settled_at IS NOT NULL AS settled
+    FROM thread.turns e
+    JOIN held h
+      ON e.id = h.turn_id AND e.thread_id = h.fleet_id AND e.workspace_id = h.workspace_id
+    WHERE e.producer IS NOT NULL
+    FOR UPDATE OF e
+), instant AS MATERIALIZED (
+    SELECT clock_timestamp() AS checked_at
+    FROM held
+    LEFT JOIN LATERAL (SELECT count(*) FROM turn) _locked ON true
+)
 SELECT h.id, h.fleet_id, h.workspace_id,
-       (SELECT s.id FROM asked s WHERE NOT s.is_cycle ORDER BY s.depth DESC LIMIT 1) AS turn_id,
+       thread.root_asking_turn(h.fleet_id, h.turn_id, $4) AS turn_id,
        h.turn_id AS run_turn_id,
-       h.fence, h.run_expires_at, h.thread_fence, h.thread_expires_at, h.fleet_status,
-       h.model, h.provider
+       h.fence, h.run_expires_at, h.thread_fence, h.thread_expires_at,
+       h.fleet_status, h.model, h.provider, h.host_ok,
+       t.held_turn_id, t.run_fence, t.durable_task_id, t.durable_task_generation,
+       COALESCE(t.settled, false) AS settled,
+       i.checked_at
 FROM held h
+CROSS JOIN instant i
+LEFT JOIN turn t ON true

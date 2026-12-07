@@ -37,12 +37,29 @@ pub struct Turn<'a> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<crate::turn::MessageImage>,
     /// Every tool call the turn's run made, in the order it made them, as
-    /// `thread.items` keeps them; empty for a turn that called none.
+    /// `thread.items` keeps them; empty for a turn that called none. A task's
+    /// turn carries none, since its calls are the task's own work.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<EarlierCall<'a>>,
     /// The fleet's answer, or the fixed text a reply-less or failed run reads as.
     #[serde(borrow)]
     pub answer: Cow<'a, str>,
+    /// The task whose run this turn was; absent for the fleet's own turns.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskLabel<'a>>,
+}
+
+/// The task a turn of the fleet's thread was run for, so the chat reads that
+/// turn's answer as the task's and not its own.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLabel<'a> {
+    /// The task's id.
+    #[serde(borrow)]
+    pub durable_task_id: Cow<'a, str>,
+    /// The task's title.
+    #[serde(borrow)]
+    pub title: Cow<'a, str>,
 }
 
 /// One tool call an earlier turn's run made: what it called, with what, and
@@ -125,12 +142,16 @@ pub struct RunPayload<'a> {
     /// run that is offered no task tools.
     #[serde(default)]
     pub unfinished_tasks: Vec<crate::durable_task::DurableTaskInputCandidate>,
-    /// The fleet's memory window, as `GET /v1/runners/me/memory/{fleet_id}`
+    /// The fleet's memory window, as `GET /v1/runners/me/runs/{run_id}/memory`
     /// returns it. A daemon that reads a report's `memory` sends it on every
     /// run, an empty window included. It is absent when the read failed; the
     /// runner then reads memory itself.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::memory::MemoryLoadResponse<'a>>,
+    /// Saved chat compaction summary, sent inline on chat runs so the runner skips
+    /// `ContextLoad`. Absent on task runs or read failures, where the runner falls back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<crate::context::ContextLoadResponse>,
     /// Whether a later message waited in the run's conversation when the
     /// daemon assigned it. False lets the run skip its first fold ask; a
     /// message that lands after the assignment folds on the ask after the answer.

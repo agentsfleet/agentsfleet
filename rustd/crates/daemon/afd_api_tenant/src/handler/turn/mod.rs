@@ -292,5 +292,10 @@ pub(crate) fn expanded(event: &TurnDetailRow) -> TurnDetail<'_> {
         created_at: row.created_at,
         updated_at: row.updated_at,
         cost_nanos: row.cost_nanos,
+        durable_task_id: row
+            .durable_task_id
+            .as_ref()
+            .map(|id| Cow::Borrowed(id.as_str())),
+        durable_task_title: row.durable_task_title.as_deref().map(Cow::Borrowed),
     }
 }

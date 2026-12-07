@@ -1,29 +1,9 @@
 //! Canonical entity identifiers: one spelling, checked at the boundary.
 //!
-//! The rule this type enforces: an identifier is 36 characters of LOWERCASE
-//! dashed hex, with
-//! version nibble `7` and an RFC 4122 variant. Uppercase is REJECTED, never
-//! normalized — Postgres folds `::uuid` to lowercase, so an uppercase spelling
-//! would be the same row there but a different key everywhere an identifier is
-//! handled as text: dedupe keys, bus subjects, every `==` on a string.
-//! One entity with two valid spellings is the bug the rejection prevents.
-//!
-//! # Why not the `uuid` crate
-//!
-//! `uuid::Uuid::parse_str` is case-insensitive and hands back a normalized
-//! value, which is precisely the behaviour above forbids. A crate that cannot
-//! express the invariant is not a shortcut to it, so identity is a newtype over
-//! the validated text and this crate keeps one less dependency.
-//!
-//! # Why the text, not sixteen bytes
-//!
-//! A wire payload and a cache key want the canonical text. Storing the parsed
-//! bytes would mean re-rendering it at each use and re-deriving the one
-//! spelling this module exists to fix.
-//!
-//! Postgres is the exception: with the `sqlx` feature an identifier binds as,
-//! and is read from, a native `uuid` (and `uuid[]`), so no statement casts an
-//! identifier to or from text (owner's rule, Nov 08, 2026).
+//! Enforces 36 characters of lowercase dashed hex with version nibble `7` and
+//! an RFC 4122 variant. Uppercase is rejected, never normalized, so Postgres
+//! `uuid` values and text keys never disagree. With the `sqlx` feature, `Uuid7`
+//! encodes and decodes native Postgres `uuid` and `uuid[]` without text casts.
 
 use std::fmt::{self, Display, Formatter};
 
@@ -56,13 +36,15 @@ const VERSION_OFFSET: usize = 14;
 /// Offset of the variant nibble; RFC 4122 spells it `8`, `9`, `a` or `b`.
 const VARIANT_OFFSET: usize = 19;
 
+/// Byte offsets of each high hex nibble for the 16 raw UUID bytes in canonical text.
+const HEX_OFFSETS: [usize; BYTE_LEN] = [0, 2, 4, 6, 9, 11, 14, 16, 19, 21, 24, 26, 28, 30, 32, 34];
+
 /// A validated version-7 UUID in its one canonical spelling.
 ///
-/// Owned rather than borrowed: 36 bytes is a bounded allocation, and an
-/// identity value outlives the buffer it was parsed from often enough that a
-/// lifetime here would be infectious for no measured gain. The wire types in
-/// `af_wire` deliberately keep identifiers as borrowed strings and validate at
-/// the service boundary rather than at parse.
+/// Kept as `Box<str>` (16 bytes inline) rather than `[u8; 36]` so async future
+/// state machines holding multiple identifiers across `.await` boundaries stay
+/// compact (`M265_002` NEW-5), while `Decode`, `Deserialize`, and `to_bytes`
+/// avoid intermediate heap allocations and `uuid::Uuid::parse_str`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct Uuid7(Box<str>);
@@ -90,68 +72,28 @@ impl Uuid7 {
 
     /// The sixteen raw bytes behind the canonical text.
     ///
-    /// Wanted by anything that renders an identifier in a form other than the
-    /// canonical text — a compact reference in a branch name, a binary column
-    /// — without going through a second parser with its own opinion about
-    /// what canonical means.
-    ///
-    /// Decoded by the `uuid` crate, for the reason [`Uuid7::encode`] builds
-    /// through it: hex decoding is a solved, tested thing, and hand-writing it
-    /// here would re-derive one.
-    ///
-    /// The error arm is unreachable. [`first_violation`] admits only the
-    /// canonical lowercase spelling, which is a strict subset of what
-    /// `parse_str` accepts, so nothing that exists as a [`Uuid7`] can fail
-    /// here. It answers the nil identifier rather than panicking because this
-    /// runs on the request path, where an unreachable panic buys nothing and
-    /// costs availability.
+    /// Decodes directly from the validated lowercase ASCII hex bytes with zero allocation.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; BYTE_LEN] {
-        uuid::Uuid::parse_str(&self.0)
-            .unwrap_or_default()
-            .into_bytes()
+        let bytes = self.0.as_bytes();
+        let mut out = [0u8; BYTE_LEN];
+        for (slot, &offset) in out.iter_mut().zip(&HEX_OFFSETS) {
+            let hi = bytes.get(offset).copied().map_or(0, hex_nibble);
+            let lo = bytes.get(offset + 1).copied().map_or(0, hex_nibble);
+            *slot = (hi << 4) | lo;
+        }
+        out
     }
 
     /// Mints one identifier from an explicit instant and caller-supplied entropy.
     ///
-    /// Pure — it reads neither the clock nor an entropy source — so a test can
-    /// assert the exact byte layout rather than only the shape. A caller draws
-    /// `entropy` from `af_crypto::entropy::Entropy` and passes the instant it
-    /// already has, which is also why this crate needs no dependency to mint.
-    ///
-    /// # One minter, not one per table
-    ///
-    /// A `mint_workspace_id`, `mint_fleet_id`, `mint_runner_id` family whose
-    /// bodies all call this function would differ in name and nothing else:
-    /// each would return the same type, so any one is accepted wherever another
-    /// is expected and the compiler checks none of it. That is a naming
-    /// convention wearing type safety's clothes. Where an identifier's ENTITY
-    /// genuinely needs to be checked, the check belongs on the struct that
-    /// carries it — named fields whose types a caller cannot transpose — not
-    /// on a family of aliases for one function.
-    ///
-    /// # Why the bit layout is `uuid`'s and the spelling is ours
-    ///
-    /// `uuid::Builder::from_unix_timestamp_millis` takes exactly what this
-    /// function takes — the 48-bit millisecond field and ten entropy bytes —
-    /// and sets the version and variant nibbles. Hand-writing that shifting is
-    /// re-deriving a solved, tested thing, so it is not written here.
-    ///
-    /// The canonical SPELLING is a different question, and it does stay here:
-    /// `Uuid::parse_str` is case-insensitive and normalises, while this product
-    /// REJECTS uppercase so that one entity cannot have two valid spellings.
-    /// So the minted value is rendered and handed to [`Uuid7::parse`], which
-    /// makes an encoded identifier canonical BY CONSTRUCTION — one definition
-    /// of canonical, and no way for this function to emit a value the parser
-    /// would refuse. Writing the text with one set of offsets and validating it
-    /// with another would define "canonical" twice, and the two could drift.
+    /// Pure: reads neither the clock nor an entropy source. Delegates the RFC 9562
+    /// bit layout to `uuid::Builder::from_unix_timestamp_millis` and validates the
+    /// rendered text through [`Uuid7::parse`] so minted values are canonical by
+    /// construction with zero heap allocation.
     ///
     /// # Errors
-    /// Returns `UZ-UUIDV7-009` when `at` precedes the Unix epoch: a negative
-    /// instant would wrap into a far-future timestamp, so it fails loudly
-    /// instead of minting an identifier that sorts wrongly forever. The 48-bit
-    /// field runs to the year 10889, past the last instant a `Timestamp` holds,
-    /// so the top end needs no check.
+    /// Returns `UZ-UUIDV7-009` when `at` precedes the Unix epoch.
     pub fn encode(at: Timestamp, entropy: [u8; ENTROPY_LEN]) -> Result<Self> {
         let Ok(millis) = u64::try_from(at.as_millisecond()) else {
             return Err(Error::from(ErrorKind::IdShape {
@@ -186,6 +128,12 @@ impl From<Uuid7> for String {
 impl PartialEq<str> for Uuid7 {
     fn eq(&self, other: &str) -> bool {
         self.as_str() == other
+    }
+}
+
+impl std::borrow::Borrow<str> for Uuid7 {
+    fn borrow(&self) -> &str {
+        self.as_str()
     }
 }
 
@@ -239,12 +187,29 @@ impl From<Uuid7> for std::borrow::Cow<'_, str> {
 
 impl<'de> Deserialize<'de> for Uuid7 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Through `String` rather than `&str`: a JSON encoder is free to escape
-        // any character, and an escaped-but-canonical identifier must be
-        // accepted. Borrowing would reject it, which would be a rejection
-        // dressed up as an optimization.
-        let text = String::deserialize(deserializer)?;
-        Self::parse(&text).map_err(serde::de::Error::custom)
+        struct Uuid7Visitor;
+        impl serde::de::Visitor<'_> for Uuid7Visitor {
+            type Value = Uuid7;
+
+            fn expecting(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a canonical lowercase UUIDv7 string")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Uuid7::parse(v).map_err(E::custom)
+            }
+        }
+        // `deserialize_str` hands unescaped slices directly to `visit_str` without allocation,
+        // and JSON deserializers unescape escaped strings into their scratch buffer first.
+        deserializer.deserialize_str(Uuid7Visitor)
+    }
+}
+
+const fn hex_nibble(byte: u8) -> u8 {
+    match byte {
+        b'0'..=b'9' => byte - b'0',
+        b'a'..=b'f' => byte - b'a' + 10,
+        _ => 0,
     }
 }
 
@@ -321,13 +286,20 @@ mod database {
 
     impl sqlx::Decode<'_, Postgres> for Uuid7 {
         fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
-            let text = match value.format() {
-                PgValueFormat::Binary => uuid::Uuid::from_slice(value.as_bytes()?)?
-                    .hyphenated()
-                    .to_string(),
-                PgValueFormat::Text => value.as_str()?.to_owned(),
-            };
-            Ok(Self::parse(&text)?)
+            match value.format() {
+                PgValueFormat::Binary => {
+                    let mut buf = [0u8; super::TEXT_LEN];
+                    let text = uuid::Uuid::from_slice(value.as_bytes()?)?
+                        .hyphenated()
+                        .encode_lower(&mut buf);
+                    Ok(Self::parse(text)?)
+                }
+                PgValueFormat::Text => Ok(Self::parse(value.as_str()?)?),
+            }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "id_tests.rs"]
+mod tests;

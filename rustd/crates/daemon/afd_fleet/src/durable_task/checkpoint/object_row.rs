@@ -102,9 +102,10 @@ impl Object {
         plan: &Plan,
         key: &WorkspaceKey,
     ) -> Result<CheckpointObject> {
+        let namespace = plan.namespace()?;
         self.wire_scoped(
             storage,
-            &plan.repository,
+            &namespace,
             (&plan.id, &plan.owner_run_id, plan.owner_fence),
             key,
         )

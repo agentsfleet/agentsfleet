@@ -195,7 +195,7 @@ impl Runners {
         // beat its reconciliation.
         let reported = persist_selftest(connection, runner, beat.selftest.as_ref()).await;
         let valid = authority.is_some() && cordon::healthy(beat, incoming, verdict);
-        if self
+        let liveness = self
             .bump_liveness(
                 connection,
                 runner,
@@ -207,19 +207,24 @@ impl Runners {
                     host,
                 },
             )
-            .await
-            == Some(false)
-        {
+            .await;
+        if liveness.is_some_and(|result| !result.accepted) {
             return Ok(Decision::Refused(Refusal::Superseded));
         }
-        let release_parked = parked::reconcile(
-            connection,
-            runner,
-            parked,
-            beat.closing,
-            self.heartbeat_interval(),
-        )
-        .await;
+        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
+            && parked.is_none_or(|list| parked::fleets(list).is_empty());
+        let release_parked = if skip_parks {
+            Vec::new()
+        } else {
+            parked::reconcile(
+                connection,
+                runner,
+                parked,
+                beat.closing,
+                self.heartbeat_interval(),
+            )
+            .await
+        };
         // The gauge's only input. Liveness is a Postgres row a collection
         // callback cannot read — it is a network round trip, and the SDK
         // collects on a thread that must not make one — so the beat that
@@ -323,16 +328,13 @@ fn bounded_report<'b, 'a>(beat: &'b HeartbeatRequest<'a>) -> Option<&'b Capabili
 
 /// Reports a best-effort step that could not even be attempted.
 fn report(event: &'static str, runner: &Uuid7, error: &Error) {
-    let code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    let id = runner.as_str();
+    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
+    let runner_id = runner.as_str();
     let Logged {
         error_code: cause_error_code,
         reason,
     } = error.logged();
-    {
-        let (error_code, runner_id) = (&code, &id);
-        tracing::warn!(error_code, cause_error_code, runner_id, reason, event);
-    };
+    tracing::warn!(error_code, cause_error_code, runner_id, reason, event);
 }
 
 mod cordon;

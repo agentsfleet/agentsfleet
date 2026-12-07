@@ -7,7 +7,11 @@ CREATE TABLE fleet.approval_gates (
     fleet_id          UUID   NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
     workspace_id      UUID   NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
     turn_id           UUID,
-    active_grant_id   UUID REFERENCES connector.integration_grants(id),
+    grant_id          UUID REFERENCES connector.integration_grants(id) ON DELETE CASCADE,
+    -- Typed call provenance for access requests raised during a run (`M265_002` F12).
+    -- No FK on `call_run_id`: gates outlive runs if settled runs are purged.
+    call_run_id       UUID,
+    call_number       BIGINT,
     action_id         UUID   NOT NULL,
     tool_name         TEXT   NOT NULL,
     action_name       TEXT   NOT NULL,
@@ -21,18 +25,20 @@ CREATE TABLE fleet.approval_gates (
     resolved_by       TEXT,
     resolved_by_name  TEXT,
     detail            TEXT   NOT NULL,
-    connection_consent BOOLEAN NOT NULL DEFAULT false,
+    connection_consent BOOLEAN NOT NULL,
     created_at        TIMESTAMPTZ(3) NOT NULL,
     updated_at        TIMESTAMPTZ(3) NOT NULL,
-    -- Only an open card holds its grant: one closed with the link in place would be found
-    -- as the grant's open card for ever, and the grant could never raise another.
-    CONSTRAINT ck_approval_gates_active_grant_unanswered
-        CHECK (active_grant_id IS NULL OR resolved_at IS NULL)
+    CONSTRAINT ck_approval_gates_call CHECK ((call_run_id IS NULL) = (call_number IS NULL))
 );
 
--- Full, not partial: under `WHERE active_grant_id IS NOT NULL` the grant request's open-card
--- join merge-walks every open card in the table instead of probing one.
-CREATE UNIQUE INDEX uq_approval_gates_active_grant_id ON fleet.approval_gates (active_grant_id);
+-- At most one open approval card per grant; `grant_id` stays populated after resolution so
+-- history and audit queries join by id instead of JSON text (`M265_002` S11).
+CREATE UNIQUE INDEX uq_approval_gates_open_grant_id
+    ON fleet.approval_gates (grant_id) WHERE grant_id IS NOT NULL AND resolved_at IS NULL;
+
+-- Backs `ON DELETE CASCADE` from `connector.integration_grants` and resolved-card lookups by grant.
+CREATE INDEX idx_approval_gates_grant_id
+    ON fleet.approval_gates (grant_id) WHERE grant_id IS NOT NULL;
 
 CREATE INDEX idx_approval_gates_action_id ON fleet.approval_gates (action_id);
 

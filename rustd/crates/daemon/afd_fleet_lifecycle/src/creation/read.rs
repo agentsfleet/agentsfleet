@@ -4,9 +4,9 @@ use af_core::id::Uuid7;
 use af_fleet_runtime::config::HttpEgress;
 use jiff::Timestamp;
 use jiff_sqlx::Timestamp as StoredInstant;
-use sqlx::{Connection as _, PgConnection};
+use sqlx::PgConnection;
 
-use super::{CONTEXT, Creations, etag, sql};
+use super::{CONTEXT, Creations, etag, model, sql};
 use crate::{
     Access, Result,
     error::{
@@ -22,7 +22,7 @@ pub(super) struct Stored {
     pub(super) id: Uuid7,
     pub(super) name: String,
     pub(super) status: String,
-    pub(super) model_ref: String,
+    pub(super) tenant_model_id: Option<Uuid7>,
     pub(super) http_egress: String,
     pub(super) package_domains: bool,
     pub(super) resource_version: i64,
@@ -55,11 +55,9 @@ impl Creations {
     pub async fn read(&self, access: Access<'_>, fleet: &Uuid7) -> Result<SavedFleet> {
         let (row, triggers) = {
             let mut connection = self.database.acquire().await?;
-            let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
-            person::unlocked(&mut tx, access).await?;
-            let row = stored(&mut tx, access.workspace, fleet).await?;
-            let triggers = afd_ingress::trigger::list(&mut tx, fleet).await?;
-            tx.commit().await.map_err(query(CONTEXT))?;
+            person::unlocked(&mut connection, access).await?;
+            let row = stored(&mut connection, access.workspace, fleet).await?;
+            let triggers = afd_ingress::trigger::list(&mut connection, fleet).await?;
             (row, triggers)
         };
         // Read after the fleet's connection went back: the grant store takes
@@ -119,7 +117,7 @@ pub(super) fn project(
         id: row.id,
         name: row.name,
         status: row.status,
-        model_ref: row.model_ref,
+        model_ref: model::display_ref(row.tenant_model_id.as_ref()),
         http_egress,
         package_domains: row.package_domains,
         triggers,

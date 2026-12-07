@@ -17,7 +17,7 @@ mod streams;
 mod supervisor;
 mod unframed;
 
-use std::{num::NonZeroU64, sync::Arc};
+use std::{collections::HashSet, num::NonZeroU64, sync::Arc};
 
 use af_core::id::Uuid7;
 use af_wire::protocol::Down;
@@ -118,6 +118,9 @@ pub(crate) struct ConnectionHandle {
     pub(crate) recovery_scan: Mutex<afd_fleet::run::RecoveryScan>,
     pub(crate) rechecks: Notify,
     pub(crate) commands: mpsc::Sender<afd_bus::Command>,
+    pub(crate) cache: Arc<cache::RunCache>,
+    pub(crate) fold_waits: Mutex<HashSet<Uuid7>>,
+    pub(crate) fold_wake: Notify,
 }
 
 impl ConnectionHandle {
@@ -146,6 +149,25 @@ impl ConnectionHandle {
 
     pub(crate) fn request_assignment(&self) {
         self.assignments.notify_one();
+    }
+
+    /// Coalesces push fold-wait wakeups for live chat runs on this connection.
+    pub(crate) fn notify_fold_waits(&self, runs: impl IntoIterator<Item = Uuid7>) {
+        if self.stop.is_cancelled() || self.drain.is_cancelled() || self.superseded.is_cancelled() {
+            return;
+        }
+        let mut pending = self.fold_waits.lock();
+        let mut added = false;
+        for run in runs {
+            if pending.len() >= af_wire::protocol::RUNS_MAX {
+                break;
+            }
+            added |= pending.insert(run);
+        }
+        drop(pending);
+        if added {
+            self.fold_wake.notify_one();
+        }
     }
 
     pub(crate) fn supersede(&self) {
@@ -184,7 +206,7 @@ struct ConfirmedConnection {
     runner: Runner,
     hello: Hello,
     authority: Authority,
-    cache: cache::RunCache,
+    cache: Arc<cache::RunCache>,
     attachments: mpsc::Receiver<StreamAttachment>,
     io: StreamIo,
     permit: StreamPermit,
@@ -197,7 +219,7 @@ pub(crate) struct ConnectionServices {
     pub(crate) handle: Arc<ConnectionHandle>,
     authority: Authority,
     runs: afd_fleet::run::RunService,
-    cache: cache::RunCache,
+    cache: Arc<cache::RunCache>,
     output: StreamWriters,
     /// Renewal frames this connection has answered, for
     /// [`afd_fleet::run::renew::funds_due`]'s cadence.
@@ -263,6 +285,9 @@ impl ConnectionHandle {
             recovery_scan: Mutex::default(),
             rechecks: Notify::new(),
             commands,
+            cache: Arc::new(cache::RunCache::default()),
+            fold_waits: Mutex::new(HashSet::new()),
+            fold_wake: Notify::new(),
         });
         (connection, requests, received)
     }

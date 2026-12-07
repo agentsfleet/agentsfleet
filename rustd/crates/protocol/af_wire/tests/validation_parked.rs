@@ -20,7 +20,7 @@ const FLEET: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
 const REPORT: &str = r#"{"run_id":"run","turn_id":"1-0","fencing_token":7,
     "outcome":"processed","failure_reason":null,"failure_detail":"",
     "response_text":"done","tokens":3,"requests":[],"telemetry":{"time_to_first_token_ms":4,"wall_ms":5},
-    "checkpoint":{"last_turn_id":"1-0","last_response":""}}"#;
+    "checkpoint":{"last_turn_id":"1-0"}}"#;
 /// The instant a parking runner's report names, as it writes it.
 const PARKED_UNTIL: &str = "2026-10-18T06:10:00.250Z";
 /// A heartbeat answer releasing nothing.
@@ -152,6 +152,7 @@ fn a_heartbeat_names_its_parked_fleets_and_refuses_an_unknown_field() {
 
 /// The bounds garde enforces on a runner's parked list, as a schema publishes them:
 /// at most [`PARKED_MAX`] entries, each exactly an identifier's length.
+#[cfg(feature = "openapi")]
 fn assert_parked_bounded(body: &str, schema: &serde_json::Value) {
     let bound = |pointer: &str| schema.pointer(pointer).and_then(serde_json::Value::as_u64);
     let entry = u64::try_from(FLEET_ID_TEXT_BYTES).ok();

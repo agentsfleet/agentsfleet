@@ -5,6 +5,6 @@ WITH spent AS (
     DELETE FROM connector.oauth_nonces
     WHERE provider = $1
       AND nonce_digest = $2
-    RETURNING id, expires_at
+    RETURNING expires_at
 )
-SELECT id FROM spent WHERE expires_at > clock_timestamp()
+SELECT 1 FROM spent WHERE expires_at > clock_timestamp()

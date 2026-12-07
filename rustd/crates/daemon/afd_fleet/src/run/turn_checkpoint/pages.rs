@@ -226,8 +226,7 @@ pub(super) async fn validate(
         }
     }
     let ids: Vec<_> = ids.into_iter().collect();
-    let namespace = format!("turn:{}", owner.current.turn_id);
-    let objects = objects::scoped_held(owner, plan, &namespace, &ids).await?;
+    let objects = objects::scoped_held(owner, plan, &ids).await?;
     let kept = |object: &StoredObject| match stored {
         Stored::Verified => object.verified,
         Stored::Uploaded => {

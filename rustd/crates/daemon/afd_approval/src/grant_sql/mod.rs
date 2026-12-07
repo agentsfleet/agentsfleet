@@ -7,25 +7,6 @@
 //! authorities, two statement sets, so a reader looking for the grant half does
 //! not read past the gate half to find it.
 
-/// Whether `$1` is a fleet that `$2` holds.
-///
-/// A yes-or-no the predicate answers itself, so no workspace row comes back
-/// for a caller to compare.
-///
-/// The two TENANT-FACING verbs run it FIRST, because both must tell "no such
-/// fleet here" from their own absent row, and the two carry different codes. A
-/// fleet in another workspace answers no rows — never a 403 — so the endpoint
-/// cannot be an oracle for which fleet identifiers are real.
-///
-/// [`REQUEST_GRANT`] deliberately does NOT run it, and the reason is the caller
-/// rather than the statement: its caller derives the workspace and the fleet
-/// from ONE trusted row — the fenced run it is serving — so there is no
-/// untrusted pair to reject. No endpoint takes a caller-supplied `(workspace,
-/// fleet)` pair into that statement; the precondition on
-/// `IntegrationGrants::request` is what keeps that true, and another caller
-/// that cannot honour it must run this check itself before asking.
-pub(crate) const SELECT_FLEET_IN_WORKSPACE: &str = include_str!("select_fleet_in_workspace.sql");
-
 /// Every grant a fleet holds, newest first, its scopes as JSON text.
 ///
 /// Includes every grant kind and status. A name can appear under more than one
@@ -37,10 +18,9 @@ pub(crate) const SELECT_FLEET_GRANTS: &str = include_str!("select_fleet_grants.s
 /// Revokes one grant, scoped to the workspace that holds its fleet, stamped on
 /// the database clock.
 ///
-/// The join to `fleet.fleets` repeats what [`SELECT_FLEET_IN_WORKSPACE`] has
-/// already decided, and that redundancy is load-bearing: if the fleet-scope
-/// read is ever dropped from this crate, the statement still refuses a
-/// cross-workspace revoke.
+/// Answers `(fleet_exists, revoked)` in one statement so a caller can tell
+/// "no such fleet in this workspace" from "grant absent or already revoked"
+/// without a separate scope round trip.
 ///
 /// `g.status != $1` is what makes a second revoke report nothing rather than
 /// re-stamping `revoked_at`, so the caller can tell "I revoked it" from

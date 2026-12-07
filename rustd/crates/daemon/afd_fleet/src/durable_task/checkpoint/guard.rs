@@ -6,7 +6,7 @@ use crate::{
     durable_task::{DurableTaskRefusal, DurableTaskRun, DurableTasks, execution, row::sql_counter},
     error::query,
 };
-use af_core::{clock, id::Uuid7};
+use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointTransferPurpose, DecisionDurableTaskVersion};
 use sqlx::PgConnection;
 
@@ -50,9 +50,20 @@ pub(super) async fn with_execution(
             .ok_or(DurableTaskRefusal::NotFound)?,
     )
     .await?;
+    with_execution_plan(connection, run, owned, plan, pin, purpose).await
+}
+
+pub(super) async fn with_execution_plan(
+    connection: &mut PgConnection,
+    run: DurableTaskRun<'_>,
+    owned: execution::Owned,
+    plan: Plan,
+    pin: &Uuid7,
+    purpose: CheckpointTransferPurpose,
+) -> Result<(execution::Owned, Plan, Pin)> {
     let pin: Pin = sqlx::query_as(include_str!("sql/pin.sql"))
         .bind(pin)
-        .bind(checkpoint)
+        .bind(&plan.id)
         .fetch_optional(&mut *connection)
         .await
         .map_err(query("lock checkpoint pin"))?
@@ -63,8 +74,8 @@ pub(super) async fn with_execution(
             != sql_counter(owned.snapshot.context.generation, "task generation")?
         || pin.stop_generation
             != sql_counter(owned.snapshot.context.stop_generation, "stop generation")?
-        || pin.expires_at <= clock::now()
-        || pin.operation_deadline <= clock::now()
+        || pin.expires_at <= pin.checked_at
+        || pin.operation_deadline <= pin.checked_at
         || pin.released
         || pin.kind != purpose_name(purpose)
     {
@@ -74,7 +85,7 @@ pub(super) async fn with_execution(
     if purpose == CheckpointTransferPurpose::Upload
         && (plan.owner_run_id != run.run_id.as_str()
             || plan.owner_fence != owned.current.fence
-            || plan.expires_at <= clock::now())
+            || plan.expires_at <= pin.checked_at)
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }

@@ -1,26 +1,23 @@
-//! A steer joins a span of a person's message to an unfinished task without
-//! granting the calling run the task's execution: a waiting or blocked task's
-//! wait is cancelled and its continuation queued.
+//! A steer hands fleet-written text to an unfinished task without granting
+//! the calling run the task's execution: a waiting or blocked task's wait is
+//! cancelled and its continuation queued, all in one SQL statement (`S9(a)`).
 
 use super::super::{
-    DurableTaskBinding, DurableTaskRefusal, DurableTaskScope, DurableTasks, PreparedItem,
+    DurableTaskBinding, DurableTaskRefusal, DurableTaskScope, DurableTasks, PreparedPlan,
     continuation::Continuation, fetch, guard, row,
 };
-use super::{NO_INTERPRETATION, prepare::Wake, source::Source};
+use super::{NO_INTERPRETATION, prepare::Wake};
 use crate::{Result, error::query};
 use af_core::id::Uuid7;
-use af_wire::durable_task::DurableTaskState;
+use af_wire::durable_task::{DurableTaskInputAction, DurableTaskState};
 use sqlx::PgConnection;
 
 #[derive(sqlx::FromRow)]
 struct Origin {
-    source: Uuid7,
     objective: String,
     generation: i64,
     state: String,
     queued: bool,
-    reply_provider: Option<String>,
-    reply_address: Option<String>,
 }
 #[derive(sqlx::FromRow)]
 struct Locked {
@@ -40,7 +37,6 @@ pub(super) async fn wake(
             .bind(id)
             .bind(&scope.fleet_id)
             .bind(&scope.workspace_id),
-        None,
         "prepare human-input continuation",
     )
     .await?
@@ -64,22 +60,18 @@ pub(super) async fn wake(
             generation
                 .checked_add(1)
                 .ok_or(DurableTaskRefusal::LimitExhausted)?,
-            &origin.source,
             &origin.objective,
-        )
-        .with_reply(
-            origin.reply_provider.as_deref(),
-            origin.reply_address.as_deref(),
-        )?,
+        ),
     }))
 }
 
 pub(super) async fn accept(
     connection: &mut PgConnection,
     current: &guard::RunRow,
-    item: &PreparedItem,
+    plan: &PreparedPlan,
+    ordinal: usize,
+    text: &str,
     binding: &mut DurableTaskBinding,
-    source: &Source,
     wake: Option<&Wake>,
 ) -> Result<bool> {
     let Some(id) = &binding.durable_task_id else {
@@ -108,41 +100,46 @@ pub(super) async fn accept(
         if !locked.can_resume {
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
+    } else if matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
+        && !has_queued_continuation(connection, id, locked.generation).await?
+    {
+        return Err(DurableTaskRefusal::StaleState.into());
     }
-    if queue {
-        super::super::waits::cancel(connection, id).await?;
-    }
-    let (sequence, generation): (i64, i64) = sqlx::query_as(include_str!("sql/input_cursor.sql"))
-        .bind(id)
-        .bind(queue)
-        .bind(DurableTaskState::Ready.as_str())
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(query("allocate accepted input sequence"))?;
-    if queue {
-        super::super::continuation::retire(connection, id).await?;
-    }
-    let message = source.message()?;
-    let span = usize::try_from(item.span().start.unsigned_abs()).unwrap_or(usize::MAX)
-        ..usize::try_from(item.span().end.unsigned_abs()).unwrap_or(usize::MAX);
-    sqlx::query(include_str!("sql/input.sql"))
-        .bind(&binding.item_id)
+    let ordinal = row::sql_small_counter(ordinal, "ordinal")?;
+    let (sequence, generation): (i64, i64) = sqlx::query_as(include_str!("sql/accept_steer.sql"))
         .bind(id)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
-        .bind(sequence)
-        .bind(
-            message
-                .get(span)
-                .ok_or(DurableTaskRefusal::InputAmbiguous)?,
-        )
+        .bind(&binding.item_id)
+        .bind(&plan.source_turn_id)
+        .bind(&plan.binding_key)
+        .bind(ordinal)
+        .bind(&plan.digest)
+        .bind(DurableTaskInputAction::Steer.as_str())
+        .bind(queue)
+        .bind(DurableTaskState::Ready.as_str())
+        .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+        .bind(text)
         .bind(NO_INTERPRETATION)
-        .execute(connection)
+        .fetch_one(&mut *connection)
         .await
-        .map_err(query("retain accepted text and input interpretation"))?;
+        .map_err(query("accept steered input and write binding receipt"))?;
     binding.applies_here =
         current.durable_task_id.as_ref() == Some(id) && state == DurableTaskState::Running;
     binding.input_sequence = Some(row::counter(sequence, "input sequence")?);
     binding.durable_task_generation = Some(row::counter(generation, "generation")?);
     Ok(queue)
+}
+
+async fn has_queued_continuation(
+    connection: &mut PgConnection,
+    durable_task_id: &Uuid7,
+    generation: i64,
+) -> Result<bool> {
+    sqlx::query_scalar(include_str!("sql/queued_continuation.sql"))
+        .bind(durable_task_id)
+        .bind(generation)
+        .fetch_one(connection)
+        .await
+        .map_err(query("check queued continuation before unwaking steer"))
 }

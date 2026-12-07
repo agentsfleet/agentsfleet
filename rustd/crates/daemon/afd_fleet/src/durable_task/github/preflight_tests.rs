@@ -132,3 +132,31 @@ async fn a_branch_protected_or_moved_since_binding_is_stale() {
         );
     }
 }
+
+#[tokio::test]
+async fn unchanged_branch_verifies_and_mismatched_live_commit_is_invalid() {
+    let current = Origin::start(vec![
+        Reply::json(&pull(HEAD)),
+        Reply::json(&json!({"protected": false, "commit": {"sha": HEAD}})),
+    ])
+    .await;
+    target()
+        .verify(&current.session(false))
+        .await
+        .expect("unchanged branch verifies");
+
+    let moved = "4444444444444444444444444444444444444444";
+    let mismatch = Origin::start(vec![
+        Reply::json(&pull(moved)),
+        Reply::json(&json!({"protected": false, "commit": {"sha": moved}})),
+        Reply::json(&json!({
+            "sha": HEAD,
+            "tree": {"sha": "5555555555555555555555555555555555555555"}
+        })),
+    ])
+    .await;
+    assert_eq!(
+        refusal(target().live_head(&mismatch.session(false)).await),
+        Some(DurableTaskRefusal::InvalidTarget)
+    );
+}

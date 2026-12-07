@@ -239,7 +239,7 @@ impl Fixture {
         let mut connection = self.database.acquire().await.expect("an API connection");
         for statement in [
             "DELETE FROM identity.api_keys WHERE tenant_id = $1",
-            "DELETE FROM identity.users WHERE tenant_id = $1",
+            "DELETE FROM identity.users WHERE home_tenant_id = $1",
             "DELETE FROM identity.workspaces WHERE tenant_id = $1",
             "DELETE FROM identity.tenants WHERE id = $1",
         ] {

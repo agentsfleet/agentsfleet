@@ -95,6 +95,7 @@ async fn ordinary_notifications<F: Future<Output = Result<Probe>>>(
         if budget == 0 {
             continue;
         }
+        registry.notify_fold_waits(&wake.take_fold_fleets());
         let idle = match pending(registry.runners()).await {
             Ok(Probe::Waiting(runners)) => runners,
             Ok(Probe::Nothing) => continue,

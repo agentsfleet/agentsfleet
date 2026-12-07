@@ -87,6 +87,9 @@ impl IntegrationGrants {
             .await
             .map_err(error::query(CONTEXT_REQUEST))?;
         let (proposal, radius) = wanted.kind.card(wanted.name);
+        let call = wanted
+            .call
+            .and_then(|(run, number)| i64::try_from(number).ok().map(|number| (run, number)));
         let asked = sqlx::query_as::<_, RequestRow>(grant_sql::REQUEST_GRANT)
             .bind(fleet)
             .bind(wanted.name)
@@ -106,6 +109,8 @@ impl IntegrationGrants {
             .bind(afd_api_wire::approval::status::PENDING)
             .bind(wanted.connection_consent)
             .bind(afd_api_wire::approval::status::APPROVED)
+            .bind(call.map(|(run, _)| run))
+            .bind(call.map(|(_, number)| number))
             .fetch_one(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_REQUEST))?;

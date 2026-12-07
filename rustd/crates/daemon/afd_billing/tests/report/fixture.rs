@@ -4,7 +4,7 @@
 use af_core::id::Uuid7;
 use af_wire::usage::LineKind;
 use afd_billing::report::{Aggregate, Filter, Report, Request, Window, dimension};
-use afd_billing::sql::{posture, work};
+use afd_billing::sql::posture;
 use afd_billing::tenant::Billing;
 use afd_db::test_util::{TenantSeed, TestDatabase, WalletSeed, mint_id};
 use afd_db::{Db, DbRole};
@@ -33,23 +33,23 @@ pub(super) const BALANCE: i64 = 1_000_000_000;
 /// carries run time, as in production.
 const INSERT_LINES: &str = "\
 INSERT INTO billing.usage_lines (
-    id, work_type, work_id, seq, kind, tenant_id, workspace_id,
+    id, run_id, seq, kind, tenant_id, workspace_id,
     fleet_id, fleet_name, turn_id, provider, model, posture,
     requested_at, input_token_count, cached_input_token_count,
     cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count,
     output_token_count, runtime_ms, unpriced_token_count, charged_nanos,
     created_at
 )
-SELECT id, work_kind, work_id, seq, kind, tenant, tenant,
-       fleet, name, turn, model, model, posture, at::timestamptz, $15, 0, 0, 0, 0, $16,
-       CASE WHEN kind = $18 THEN $17 ELSE 0 END,
+SELECT id, run_id, seq, kind, tenant, tenant,
+       fleet, name, turn, model, model, posture, at::timestamptz, $14, 0, 0, 0, 0, $15,
+       CASE WHEN kind = $17 THEN $16 ELSE 0 END,
        unpriced, money, at::timestamptz
-  FROM unnest($1, $2::text[], $3, $4::bigint[], $5::text[],
-              $6, $7, $8::text[], $9::text[], $10::text[],
-              $11::text[], $12::bigint[], $13::bigint[], $14)
-    AS source(id, work_kind, work_id, seq, kind, tenant, fleet, name, model, posture, at, money,
+  FROM unnest($1, $2, $3::bigint[], $4::text[],
+              $5, $6, $7::text[], $8::text[], $9::text[],
+              $10::text[], $11::bigint[], $12::bigint[], $13)
+    AS source(id, run_id, seq, kind, tenant, fleet, name, model, posture, at, money,
               unpriced, turn)
-ON CONFLICT (work_type, work_id, kind, seq) DO NOTHING
+ON CONFLICT (run_id, kind, seq) DO NOTHING
 ";
 
 pub(super) struct Fixture {
@@ -106,8 +106,7 @@ pub(super) async fn fund(db: &Db, tenant: &Uuid7) {
 #[derive(Debug, Clone)]
 pub(super) struct Line {
     pub(super) id: Uuid7,
-    pub(super) work_type: &'static str,
-    pub(super) work_id: Uuid7,
+    pub(super) run_id: Uuid7,
     pub(super) kind: LineKind,
     pub(super) sequence: i64,
     pub(super) tenant: Uuid7,
@@ -127,12 +126,11 @@ impl Line {
     /// The first runtime slice of a new fleet run, which stands in for its
     /// own turn.
     pub(super) fn runtime(tenant: &Uuid7, fleet: &Uuid7, money: i64) -> Self {
-        let work_id = mint_id();
+        let run_id = mint_id();
         Self {
             id: mint_id(),
-            work_type: work::FLEET_RUN,
-            turn: work_id.clone(),
-            work_id,
+            turn: run_id.clone(),
+            run_id,
             kind: LineKind::Runtime,
             sequence: 0,
             tenant: tenant.clone(),
@@ -214,11 +212,10 @@ pub(super) async fn seed(db: &Db, lines: &[Line]) {
     let column = |field: fn(&Line) -> String| lines.iter().map(field).collect::<Vec<_>>();
     sqlx::query(INSERT_LINES)
         .bind(lines.iter().map(|line| line.id.clone()).collect::<Vec<_>>())
-        .bind(column(|line| line.work_type.to_owned()))
         .bind(
             lines
                 .iter()
-                .map(|line| line.work_id.clone())
+                .map(|line| line.run_id.clone())
                 .collect::<Vec<_>>(),
         )
         .bind(lines.iter().map(|line| line.sequence).collect::<Vec<_>>())

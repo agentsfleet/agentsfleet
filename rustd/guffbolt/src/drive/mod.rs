@@ -20,7 +20,7 @@ use crate::window::{Fitted, Window};
 use guffbolt_ai::Model as _;
 use guffbolt_ai::{Message, Request};
 
-use self::mark::take_input;
+use self::mark::{take_final_input, take_input};
 
 /// What joins two answering steps' text in one [`Ending::Answered`].
 pub const ANSWER_JOIN: &str = "\n\n";
@@ -314,7 +314,7 @@ where
     if !said.trim().is_empty() {
         state.answers.push(said);
     }
-    if take_input(conversation, state).await {
+    if take_final_input(conversation, state).await {
         taken(number, true);
         return Next::Again;
     }

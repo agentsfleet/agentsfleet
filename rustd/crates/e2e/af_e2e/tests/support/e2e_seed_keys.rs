@@ -46,16 +46,25 @@ pub(crate) async fn seed_tenant_key(booted: &Booted, tenant: &Uuid7, token: &str
         .acquire()
         .await
         .expect("a pooled connection");
+    let user_id = afd_db::test_util::mint_id();
+    let subject = format!("e2e:{user_id}");
+    let email = format!("e2e-{user_id}@fixture.test");
+    afd_db::test_util::UserSeed::new(&user_id, tenant, &subject, &email)
+        .at(now)
+        .insert(&mut *connection)
+        .await
+        .expect("the tenant credential owner must seed");
     sqlx::query(
         "INSERT INTO identity.api_keys
            (id, tenant_id, name, key_hash, created_by_subject,
             revoked_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'e2e', NULL, $5, $5)",
+         VALUES ($1, $2, $3, $4, $5, NULL, $6, $6)",
     )
     .bind(afd_db::test_util::mint_id())
     .bind(tenant)
     .bind(TENANT_KEY_NAME)
     .bind(digest.as_str())
+    .bind(&subject)
     .bind(now.to_sqlx())
     .execute(&mut *connection)
     .await

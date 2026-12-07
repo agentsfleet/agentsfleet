@@ -50,9 +50,12 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             post(handler::runner::durable_task_input_receipts::handle::<D>)
         }
         RunnerRoute::DurableTaskInputs => get(handler::runner::durable_task_inputs::read::<D>),
+        // Task binding text is bounded by the run frame alone, past axum's 2 MiB default.
         RunnerRoute::DurableTaskBindings => {
             post(handler::runner::durable_task_bindings::accept::<D>)
+                .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX))
         }
+        RunnerRoute::DurableTaskControl => post(handler::runner::durable_task_control::handle::<D>),
         RunnerRoute::DurableTaskEffects => get(handler::runner::durable_task_effects::list::<D>)
             .post(handler::runner::durable_task_effects::publish::<D>),
         RunnerRoute::DurableTaskEffect => get(handler::runner::durable_task_effects::read::<D>),

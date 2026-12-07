@@ -173,31 +173,31 @@ impl ControlPlane {
         self.send(Verb::Items, path, Some(body)).await.map(drop)
     }
 
-    /// Reads a fleet's memory.
-    pub(crate) async fn load(&self, fleet_id: &Uuid7) -> Result<Body> {
-        self.send(Verb::Load, memory_path(fleet_id), None).await
+    /// Reads a run's fleet memory.
+    pub(crate) async fn load(&self, run_id: &Uuid7) -> Result<Body> {
+        self.send(Verb::Load, memory_path(run_id), None).await
     }
 
-    /// Writes a fleet's memory back, fenced by the run's token.
+    /// Writes a run's fleet memory back, fenced by the run's token.
     pub(crate) async fn capture(
         &self,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
         request: &MemoryPushRequest<'_>,
     ) -> Result<()> {
-        self.send_json(Verb::Capture, memory_path(fleet_id), request)
+        self.send_json(Verb::Capture, memory_path(run_id), request)
             .await
             .map(drop)
     }
 
-    /// Searches a fleet's memory past the window, fenced by the run's token.
+    /// Searches a run's fleet memory past the window, fenced by the run's token.
     pub(crate) async fn recall(
         &self,
-        fleet_id: &Uuid7,
+        run_id: &Uuid7,
         request: &MemoryRecallRequest<'_>,
     ) -> Result<Body> {
         let path = Cow::Owned(format!(
             "{}/{}",
-            memory_path(fleet_id),
+            memory_path(run_id),
             paths::RUNNER_MEMORY_RECALL_SUFFIX
         ));
         self.send_json(Verb::Recall, path, request).await
@@ -258,9 +258,9 @@ fn run_path(run_id: &Uuid7, suffix: &str) -> Cow<'static, str> {
     Cow::Owned(format!("{}/{run_id}/{suffix}", paths::RUNNER_RUNS))
 }
 
-/// One fleet's memory.
-fn memory_path(fleet_id: &Uuid7) -> Cow<'static, str> {
-    Cow::Owned(format!("{}/{fleet_id}", paths::RUNNER_MEMORY))
+/// A held run's fleet memory.
+fn memory_path(run_id: &Uuid7) -> Cow<'static, str> {
+    run_path(run_id, paths::RUN_MEMORY_SUFFIX)
 }
 
 /// Default retry settings for isolated transport tests.

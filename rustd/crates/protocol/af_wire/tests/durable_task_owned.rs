@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 fn context() -> Value {
     json!({
-        "durable_task_id":"task", "originating_item_id":"item", "target":{"kind":"api_only"},
+        "durable_task_id":"task", "title":"lint-fixer", "originating_item_id":"item",
+        "target":{"kind":"api_only"},
         "generation":7, "stop_generation":2,
         "objective":"Retain the accepted goal", "goal_digest":"digest", "questions":[],
         "state":"running", "covered_input_sequence":3, "input_sequence":5,
@@ -56,12 +57,12 @@ fn inputs(current: &Value) -> Value {
     json!({"source_turn_id":"source",
         "current_message":"original message", "inputs":[{"source_turn_id":"next",
             "sequence":4,"message":"next message","accepted":null}],
-        "accepted_inputs":[{"source_turn_id":"source","plan_digest":"plan",
+        "accepted_inputs":[{"source_turn_id":"source",
             "item_id":"item","durable_task":{"durable_task_id":"task","generation":7},"sequence":5,
-            "action":"steer","original_message":"original message","accepted_text":"message",
+            "action":"steer","accepted_text":"message",
             "interpretation":"accepted meaning","applied":true,"response_text":"confirmed reply"}],
         "current_durable_task":current,"execution_deadline":"2026-10-31T00:00:00Z",
-        "current_interpretation":{"source_turn_id":"source","plan_digest":"plan",
+        "current_interpretation":{"source_turn_id":"source",
             "message":"original message","items":[]},
         "durable_tasks":[{"durable_task_id":"task","title":"Repair","state":"running","generation":7}],
         "next_cursor":"opaque-next"})

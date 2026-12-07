@@ -89,11 +89,14 @@ pub(crate) async fn list<D: TenantPlane>(
     let after = parse_cursor(decoded(&query, QUERY_STARTING_AFTER)?)?;
     let filter = parse_name(decoded(&query, QUERY_NAME)?)?;
 
-    let accounts = services
+    let Some(accounts) = services
         .workspace_directory()
         .accounts_of(person)
         .await
-        .map_err(Refusal::at(EVENT_TENANT))?;
+        .map_err(Refusal::at(EVENT_TENANT))?
+    else {
+        return Err(Refusal::forbidden(super::DETAIL_TENANT_REQUIRED));
+    };
 
     let page = services
         .workspace_directory()

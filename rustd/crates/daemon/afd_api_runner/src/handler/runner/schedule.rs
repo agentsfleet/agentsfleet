@@ -75,16 +75,14 @@ pub(super) const DETAIL_FENCE: &str = "fencing_token must be the run's fencing t
 #[cfg(feature = "openapi")]
 pub(super) const RECONCILED: &str = "The schedule as reconciled with the scheduler";
 
-/// What [`create`] documents, its cap spelled from the constant.
+/// What [`create`] documents on the `OpenAPI` surface.
 #[cfg(feature = "openapi")]
 const CREATE_DESCRIPTION: &str = const_format::concatcp!(
     "Creates a schedule for the assigned fleet and registers it with QStash. Source ",
-    "is `fleet`; secret values are masked in its message. A fleet may create ",
-    afd_cron::FLEET_SCHEDULES_MAX,
-    " schedules; excess returns `UZ-SCHED-009`. `once` retires the schedule after its ",
-    "first delivery. Registration failures still return 201 with `sync` state. Each ",
-    "call creates one schedule: a request repeating its `item_id` and `call_number` ",
-    "returns the first request's schedule and creates nothing.",
+    "is `fleet`; secret values are masked in its message. `once` retires the schedule ",
+    "after its first delivery. Registration failures still return 201 with `sync` ",
+    "state. Each call creates one schedule: a request repeating its `item_id` and ",
+    "`call_number` returns the first request's schedule and creates nothing.",
 );
 
 /// Creates a schedule for the fleet the run runs.

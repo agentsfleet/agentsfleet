@@ -5,7 +5,7 @@
 //! refuses a body unlike that checksum, so a PUT the bucket accepted stored
 //! exactly the frozen ciphertext. The commit records that as `verified_at`.
 
-use crate::{Result, error::query};
+use crate::{Result, durable_task::storage::registration::ObjectScope, error::query};
 use af_core::id::Uuid7;
 use sqlx::PgConnection;
 
@@ -44,13 +44,15 @@ pub(crate) async fn accept(
 /// registration that follows makes a new object in its place.
 pub(crate) async fn supersede(
     connection: &mut PgConnection,
-    (workspace, repository): (&Uuid7, &str),
+    (workspace, scope): (&Uuid7, ObjectScope<'_>),
     content: &[String],
     owner: Owner<'_>,
 ) -> Result<()> {
+    let (repository, scope_id) = scope.columns();
     sqlx::query(include_str!("sql/objects_supersede.sql"))
         .bind(workspace)
         .bind(repository)
+        .bind(scope_id)
         .bind(content)
         .bind(owner.0)
         .bind(owner.1)

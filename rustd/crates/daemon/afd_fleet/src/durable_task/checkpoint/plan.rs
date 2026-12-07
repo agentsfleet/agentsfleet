@@ -8,7 +8,7 @@ use crate::{
     Result,
     durable_task::{
         DurableTaskRefusal, DurableTaskRun, DurableTasks, execution,
-        github::BoundPr,
+        github::StoredTarget,
         guard as durable_task_guard,
         row::{sql_counter, sql_small_counter},
         transaction,
@@ -72,7 +72,7 @@ pub(in crate::durable_task) async fn create(
         return Ok(response);
     }
     let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
-    let (repository, commit) = target(
+    let scope_target = target(
         &mut tx,
         &task,
         &owned.current.fleet_id,
@@ -91,12 +91,14 @@ pub(in crate::durable_task) async fn create(
         .execute(&mut *tx)
         .await
         .map_err(query("abandon only stale checkpoint capture ownership"))?;
-    sqlx::query(include_str!("sql/retire_unfinished_base.sql"))
-        .bind(&owned.current.workspace_id)
-        .bind(&repository)
-        .execute(&mut *tx)
-        .await
-        .map_err(query("retire abandoned unfinished repository bases"))?;
+    if let Target::Repository { repository, .. } = &scope_target {
+        sqlx::query(include_str!("sql/retire_unfinished_base.sql"))
+            .bind(&owned.current.workspace_id)
+            .bind(repository)
+            .execute(&mut *tx)
+            .await
+            .map_err(query("retire abandoned unfinished repository bases"))?;
+    }
     let id = allocate(
         tasks,
         &mut tx,
@@ -104,7 +106,7 @@ pub(in crate::durable_task) async fn create(
         input,
         &owned,
         (&digest, &scope),
-        (repository, commit),
+        scope_target,
     )
     .await?;
     let plan = Plan::load(&mut tx, &id, &task).await?;
@@ -173,6 +175,11 @@ fn request_digest(input: &CheckpointPlanInput) -> Result<String> {
     ))
 }
 
+enum Target {
+    Repository { repository: String, commit: String },
+    ApiOnly { fleet: Uuid7 },
+}
+
 async fn allocate(
     tasks: &DurableTasks,
     connection: &mut PgConnection,
@@ -180,9 +187,12 @@ async fn allocate(
     input: &CheckpointPlanInput,
     owned: &execution::Owned,
     (digest, scope): (&str, &str),
-    repository_target: (String, Option<String>),
+    target: Target,
 ) -> Result<Uuid7> {
-    let (repository, commit) = repository_target;
+    let (repository, scope_id, commit) = match target {
+        Target::Repository { repository, commit } => (Some(repository), None, Some(commit)),
+        Target::ApiOnly { fleet } => (None, Some(fleet), None),
+    };
     let task = owned
         .current
         .durable_task_id
@@ -198,7 +208,7 @@ async fn allocate(
         connection,
         input,
         &owned.current.workspace_id,
-        &repository,
+        repository.as_deref(),
         commit.as_deref(),
         &mut pages,
     )
@@ -224,9 +234,9 @@ async fn allocate(
         .bind(durable_task_guard::wire(&input.operation_id)?)
         .bind(digest)
         .bind(input.mode.as_str())
-        .bind(repository)
+        .bind(repository.as_deref())
         .bind(base.as_ref().map(|base| &base.id))
-        .bind(commit)
+        .bind(commit.as_deref())
         .bind(sql_small_counter(
             input.format_version,
             "checkpoint format_version",
@@ -257,6 +267,7 @@ async fn allocate(
         )
         .bind(engine)
         .bind(guest_agent)
+        .bind(scope_id.as_ref())
         .execute(&mut *connection)
         .await
         .map_err(query("persist native checkpoint plan"))?;
@@ -276,26 +287,29 @@ async fn target(
     task: &Uuid7,
     fleet: &Uuid7,
     commit: Option<&str>,
-) -> Result<(String, Option<String>)> {
-    let Json(target): Json<serde_json::Value> =
+) -> Result<Target> {
+    let Json(target): Json<StoredTarget> =
         sqlx::query_scalar(include_str!("sql/durable_task_target.sql"))
             .bind(task)
             .fetch_one(connection)
             .await
             .map_err(query("read native recovery repository authority"))?;
-    if target.get("kind").and_then(serde_json::Value::as_str) == Some("api_only") {
-        if commit.is_some() {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
+    let target = match target {
+        StoredTarget::ApiOnly => {
+            if commit.is_some() {
+                return Err(DurableTaskRefusal::InvalidTarget.into());
+            }
+            return Ok(Target::ApiOnly {
+                fleet: fleet.clone(),
+            });
         }
-        return Ok((format!("api:{fleet}"), None));
-    }
-    let target: BoundPr =
-        serde_json::from_value(target).map_err(af_core::json::Unreadable::from)?;
-    if commit != Some(target.head.as_str()) {
+        StoredTarget::ExistingPr(target) => target,
+    };
+    let Some(commit) = commit.filter(|commit| *commit == target.head.as_str()) else {
         return Err(DurableTaskRefusal::InvalidTarget.into());
-    }
-    Ok((
-        format!("github:{}", target.repository_id),
-        commit.map(str::to_owned),
-    ))
+    };
+    Ok(Target::Repository {
+        repository: format!("github:{}", target.repository_id),
+        commit: commit.to_owned(),
+    })
 }

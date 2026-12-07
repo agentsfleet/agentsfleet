@@ -1,6 +1,6 @@
 //! Every method uses the daemon's canonical resource path.
 use super::Verb;
-use crate::test_support::{Answer, FLEET_ID, RUN_ID, drain, json, plane};
+use crate::test_support::{Answer, RUN_ID, drain, json, plane};
 use af_core::id::Uuid7;
 use af_wire::{
     activity::ActivityRequest,
@@ -32,7 +32,7 @@ async fn every_verb_goes_to_its_own_path() {
         .map(|call| (call.verb, call.path.into_owned(), call.body.is_some()))
         .collect();
     let run_root = format!("/v1/runners/me/runs/{RUN_ID}");
-    let memory = format!("/v1/runners/me/memory/{FLEET_ID}");
+    let memory = format!("{run_root}/memory");
     let mut expected = vec![
         (Verb::Heartbeat, "/v1/runners/me/stream".to_owned(), true),
         (Verb::Renew, "/v1/runners/me/stream".to_owned(), true),
@@ -58,7 +58,6 @@ const EMPTY_BODY: &[u8] = b"{}";
 /// Sends each verb once, in the order the routes assertion lists them.
 async fn send_every_verb(plane: &super::super::ControlPlane) {
     let run = Uuid7::parse(RUN_ID).unwrap();
-    let fleet = Uuid7::parse(FLEET_ID).unwrap();
     let heartbeat = HeartbeatRequest {
         capability_report: None,
         selftest: None,
@@ -67,7 +66,6 @@ async fn send_every_verb(plane: &super::super::ControlPlane) {
         host: af_wire::runner::HostFacts::default(),
     };
     let push = MemoryPushRequest {
-        run_id: RUN_ID.into(),
         fencing_token: 1,
         memory: Vec::new(),
     };
@@ -89,8 +87,8 @@ async fn send_every_verb(plane: &super::super::ControlPlane) {
         .report(&crate::test_support::report_body())
         .await
         .unwrap();
-    plane.load(&fleet).await.unwrap();
-    plane.capture(&fleet, &push).await.unwrap();
+    plane.load(&run).await.unwrap();
+    plane.capture(&run, &push).await.unwrap();
     let mint = MintCredentialRequest {
         run_id: RUN_ID.into(),
         integration: "github".into(),
@@ -117,7 +115,7 @@ async fn a_reply_decodes_borrowing_or_refuses_as_malformed() {
         .renew(&Uuid7::parse(RUN_ID).unwrap(), &RenewRequest::default())
         .await
         .unwrap();
-    let bad = plane.load(&Uuid7::parse(FLEET_ID).unwrap()).await.unwrap();
+    let bad = plane.load(&Uuid7::parse(RUN_ID).unwrap()).await.unwrap();
 
     assert_eq!(good.run_expires_at, RENEWED_UNTIL);
     let refused = bad.decode::<RenewResponse>().unwrap_err();

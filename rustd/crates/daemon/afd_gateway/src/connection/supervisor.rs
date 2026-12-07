@@ -155,6 +155,26 @@ impl ConnectionSupervisor {
         );
     }
 
+    fn fold_waits(&mut self, runs: Vec<af_core::id::Uuid7>) {
+        if runs.is_empty() {
+            return;
+        }
+        let services = Arc::clone(&self.services);
+        self.jobs.spawn(
+            async move {
+                for run in runs {
+                    services
+                        .send(&Message::FoldWaits {
+                            run_id: run.as_str().into(),
+                        })
+                        .await?;
+                }
+                Ok(OperationCompletion::Request)
+            }
+            .instrument(self.span.clone()),
+        );
+    }
+
     fn completed(&mut self, completion: OperationCompletion) {
         match completion {
             OperationCompletion::Request => {}
@@ -227,6 +247,7 @@ impl EventHandler for ConnectionSupervisor {
             ConnectionEvent::Frame(frame) => self.request(frame)?,
             ConnectionEvent::Completed(completion) => self.completed(completion),
             ConnectionEvent::Command(command) => self.command(command),
+            ConnectionEvent::FoldWaits(runs) => self.fold_waits(runs),
             ConnectionEvent::AssignRequested(trigger) => self.assign(trigger),
             ConnectionEvent::DrainRequested => {
                 return Ok(ControlFlow::Break(ShutdownReason::Drain));

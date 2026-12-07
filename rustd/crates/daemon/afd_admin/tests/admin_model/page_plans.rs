@@ -50,10 +50,10 @@ async fn seed_scale(lane: &Lane, original: &Uuid7) {
     sqlx::query(
         "INSERT INTO model.platform_models
          (id, provider, model_name, display_name, context_cap_tokens, context_source_url,
-          context_verified_at, advanced, created_at, updated_at)
+          context_verified_at, advanced, decision_enabled, created_at, updated_at)
          SELECT seeds.id, 'scale-provider', 'scale-' || lpad(seeds.ordinality::text, 5, '0'),
                 m.display_name, m.context_cap_tokens, m.context_source_url,
-                m.context_verified_at, m.advanced, now(), now()
+                m.context_verified_at, m.advanced, false, now(), now()
          FROM unnest($1) WITH ORDINALITY AS seeds(id, ordinality)
          CROSS JOIN model.platform_models m WHERE m.id = $2",
     )

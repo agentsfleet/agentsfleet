@@ -54,7 +54,7 @@ impl ConnectionOpening {
             runner: self.runner,
             hello: self.hello,
             authority,
-            cache,
+            cache: std::sync::Arc::new(cache),
             attachments: receiver,
             io: self.io,
             permit: self.permit,

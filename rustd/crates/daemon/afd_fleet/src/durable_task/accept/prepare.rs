@@ -26,8 +26,7 @@ pub(super) async fn identities(
             PreparedItem::New { task: prepared } => {
                 let objective = &prepared.objective;
                 let task = tasks.runs.entropy().uuid7(now)?;
-                let continuation =
-                    Continuation::new(scope, &task, 1, &plan.source_turn_id, objective);
+                let continuation = Continuation::new(scope, &task, 1, objective);
                 (
                     Some(task),
                     Some(Wake {

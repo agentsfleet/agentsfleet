@@ -150,7 +150,6 @@ pub(super) fn receipts() -> Receipts {
 pub(super) fn accepted(item_id: &str, sequence: u64) -> DurableTaskAcceptedInput {
     DurableTaskAcceptedInput {
         source_turn_id: PENDING.to_owned(),
-        plan_digest: "f".repeat(64),
         item_id: item_id.to_owned(),
         durable_task: DecisionDurableTaskVersion {
             durable_task_id: SOURCE.to_owned(),
@@ -158,7 +157,6 @@ pub(super) fn accepted(item_id: &str, sequence: u64) -> DurableTaskAcceptedInput
         },
         sequence,
         action: DurableTaskInputAction::Steer,
-        original_message: "Preserve the existing tests".to_owned(),
         accepted_text: "Preserve the existing tests".to_owned(),
         interpretation: "Do not remove tests when repairing".to_owned(),
         applied: false,

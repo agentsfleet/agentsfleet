@@ -10,6 +10,7 @@ use guffbolt::{Call, Message, Replay};
 pub(crate) fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: "019f0000-0000-7000-8000-000000000001".into(),
+        title: "lint-fixer".into(),
         originating_item_id: "019f0000-0000-7000-8000-000000000002".into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 1,
@@ -24,6 +25,7 @@ pub(crate) fn task() -> DurableTaskContext<'static> {
         confirmed_effect_watermark: 0,
         checkpoint_id: None,
         checkpoint_generation: None,
+        checkpoint_commit_oid: None,
         expires_at: jiff::Timestamp::UNIX_EPOCH,
         limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),

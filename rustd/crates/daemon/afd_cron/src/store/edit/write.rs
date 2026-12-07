@@ -38,6 +38,7 @@ impl Schedules {
         let edited = sqlx::query_as::<_, Schedule>(crate::sql::SELECT_ONE)
             .bind(request.schedule)
             .bind(request.fleet)
+            .bind(None::<&Uuid7>)
             .fetch_one(&mut *tx)
             .await
             .map_err(error::query(CONTEXT))?;

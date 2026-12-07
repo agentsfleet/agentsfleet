@@ -84,7 +84,7 @@ async fn hold_thread(scene: &Scenario, run: &str) -> (Transaction<'static, Postg
         .expect("owned blocker identity");
     let run = af_core::id::Uuid7::parse(run).expect("the assignment names a run");
     let _held: af_core::id::Uuid7 = sqlx::query_scalar(
-        "SELECT s.fleet_id FROM thread.threads s JOIN thread.runs l ON l.fleet_id = s.fleet_id \
+        "SELECT s.id FROM thread.threads s JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id) \
          WHERE l.id = $1 FOR UPDATE OF s",
     )
     .bind(&run)

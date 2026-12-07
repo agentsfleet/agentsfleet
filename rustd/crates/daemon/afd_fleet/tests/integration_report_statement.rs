@@ -20,7 +20,7 @@ use crate::support::Fixtures;
 
 /// The run's runtime lines: their number, milliseconds, charge and tier.
 const RUNTIME_LINES: &str = "SELECT seq, runtime_ms, charged_nanos, platform_model_price_id \
-    FROM billing.usage_lines WHERE work_id = $1 AND kind = $2 ORDER BY seq";
+    FROM billing.usage_lines WHERE run_id = $1 AND kind = $2 ORDER BY seq";
 
 /// What [`RUNTIME_LINES`] answers.
 pub(crate) type RuntimeLine = (i64, i64, i64, Option<Uuid7>);
@@ -125,15 +125,8 @@ async fn one_statement_report_commits_every_write() {
         af_core::turn::status::PROCESSED
     );
     assert!(owed.is_some(), "the answer is owed to its thread");
-    let checkpoint: String =
-        sqlx::query_scalar("SELECT resume_context::text FROM thread.threads WHERE id = $1")
-            .bind(&held.fleet)
-            .fetch_one(&mut *held.fixtures.database.acquire().await.expect("observer"))
-            .await
-            .expect("the session is checkpointed");
-    assert!(checkpoint.contains(crate::report_commit::RESUME_RESPONSE));
     let released: bool =
-        sqlx::query_scalar("SELECT run_expires_at < now() FROM thread.threads WHERE fleet_id = $1")
+        sqlx::query_scalar("SELECT run_expires_at < now() FROM thread.threads WHERE id = $1")
             .bind(&held.fleet)
             .fetch_one(&mut *held.fixtures.database.acquire().await.expect("observer"))
             .await
@@ -141,7 +134,7 @@ async fn one_statement_report_commits_every_write() {
     assert!(released, "the thread is released");
     let lines: i64 = scalar(
         &held,
-        "SELECT count(*) FROM billing.usage_lines WHERE work_id = $1",
+        "SELECT count(*) FROM billing.usage_lines WHERE run_id = $1",
         &held.run_key,
     )
     .await;
@@ -152,7 +145,18 @@ async fn one_statement_report_commits_every_write() {
         &held.runner,
     )
     .await;
-    assert_eq!(audits, 1, "the released audit row");
+    assert_eq!(
+        audits, 0,
+        "run_released lives on thread.runs, not runner.history"
+    );
+    let stamped: bool = sqlx::query_scalar(
+        "SELECT settled_at IS NOT NULL AND billed_at IS NOT NULL FROM thread.runs WHERE id = $1",
+    )
+    .bind(&held.issued.run_id)
+    .fetch_one(&mut *held.fixtures.database.acquire().await.expect("observer"))
+    .await
+    .expect("the settled run reads");
+    assert!(stamped, "the settled run stamps settled_at and billed_at");
     owner.close().await;
     held.fixtures.cleanup().await;
 }

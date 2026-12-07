@@ -16,7 +16,6 @@
 
 use std::borrow::Cow;
 
-use af_core::etag::sha256_hex;
 use af_crypto::entropy::Entropy;
 use af_wire::access_verb::AccessRequest;
 use af_wire::decision::NoulCriteria;
@@ -254,17 +253,15 @@ pub(super) async fn bind_task_from_resumed_run(
     Uuid7::parse(task).expect("a task UUIDv7")
 }
 
-/// One new-work binding over all of Priya's message from `source_turn`, under
-/// the plan digest its interpretation hashes to.
+/// One new-work binding over Priya's message from `source_turn`.
 fn priya_binding(fence: u64, source_turn: &Uuid7) -> garde::Valid<DurableTaskBindingsInput> {
-    let mut input = DurableTaskBindingsInput {
+    let input = DurableTaskBindingsInput {
         fencing_token: fence,
         source_turn_id: source_turn.to_string(),
-        plan_digest: "0".repeat(64),
+        operation_id: afd_db::test_util::mint_id().to_string(),
         items: vec![DurableTaskBindingItem::NewWork {
-            source_start: 0,
-            source_end: i32::try_from(PRIYA_MESSAGE.len()).expect("short message"),
             title: "Fix PR #11".to_owned(),
+            objective: PRIYA_MESSAGE.to_owned(),
             target: DurableTaskRequestedTarget::ApiOnly,
             statements: vec![DurableTaskStatement {
                 id: "s1".to_owned(),
@@ -276,8 +273,6 @@ fn priya_binding(fence: u64, source_turn: &Uuid7) -> garde::Valid<DurableTaskBin
             }],
         }],
     };
-    let digest = sha256_hex(&serde_json::to_vec(&input.interpretation()).expect("binding json"));
-    input.plan_digest = digest;
     garde::Unvalidated::new(input)
         .validate()
         .expect("valid binding input")

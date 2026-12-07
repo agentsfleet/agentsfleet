@@ -5,3 +5,7 @@ SELECT
        fire_at
   FROM fleet.schedules
  WHERE id = $1 AND fleet_id = $2
+   AND ($3::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM fleet.fleets f
+          WHERE f.id = fleet.schedules.fleet_id AND f.workspace_id = $3::uuid
+       ))

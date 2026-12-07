@@ -28,6 +28,34 @@ impl Run<'_> {
         scope: &Uuid7,
         taken: &Taken,
     ) -> Result<State> {
+        if let Some(moved_head) = task.moved_head()
+            && let DurableTaskTarget::ExistingPr {
+                repository, head, ..
+            } = &task.target
+        {
+            let staged = self.lessee.staging.stage(sandbox.id())?;
+            let disk_bytes = sandbox.granted().limits().disk_bytes;
+            staged.export(sandbox.agent(), disk_bytes).await?;
+            verify_fresh_checkout(staged.path(), repository, head).await?;
+            drop(staged);
+            let mut state = self.native_base(task, sandbox, scope, taken).await?;
+            let restored = Restore {
+                plane: &self.lessee.plane,
+                transfers: &self.lessee.recovery.transfers,
+                run: &self.ids.run,
+                workspace: scope,
+                fence: self.payload.fencing_token,
+                task,
+                stop: &self.interrupt,
+            }
+            .run_history_only()
+            .await?;
+            state.history = Some(
+                recovered_history(task, &restored.plan, &restored.history)
+                    .with_moved_head(moved_head.to_owned()),
+            );
+            return Ok(state);
+        }
         if task.checkpoint_id.is_some() {
             let landing = Landing {
                 sandbox,

@@ -111,14 +111,22 @@ fn a_fresh_seed_runs_the_fixture_model_on_a_restricted_network() -> af_core::err
     let (id, workspace, tenant) = ids()?;
     let fresh = FleetSeed::new(&id, &workspace, &tenant, STATUS);
     assert_eq!(
-        (fresh.model_ref, fresh.http_egress, fresh.package_domains),
-        (super::FIXTURE_MODEL_REF, super::FIXTURE_HTTP_EGRESS, false)
+        (
+            fresh.tenant_model_id,
+            fresh.http_egress,
+            fresh.package_domains
+        ),
+        (None, super::FIXTURE_HTTP_EGRESS, false)
     );
 
-    let opened = fresh.model("tenant:kimi").network("public", true);
+    let opened = fresh.model(Some(&id)).network("public", true);
     assert_eq!(
-        (opened.model_ref, opened.http_egress, opened.package_domains),
-        ("tenant:kimi", "public", true)
+        (
+            opened.tenant_model_id,
+            opened.http_egress,
+            opened.package_domains
+        ),
+        (Some(&id), "public", true)
     );
     Ok(())
 }

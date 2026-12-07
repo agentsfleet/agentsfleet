@@ -19,15 +19,6 @@ use crate::handler::Refusal;
 
 use super::{DETAIL_BODY_REQUIRED, DETAIL_MALFORMED_JSON, EVENT_DELETE, STATE_REFERENCED};
 
-/// The sentence a still-referenced delete is refused with.
-///
-/// The plural is spelled out because a dashboard shows this string to the
-/// operator who has to go and remove those entries.
-pub(super) fn referenced_detail(entries: u32) -> String {
-    let plural = if entries == 1 { "y" } else { "ies" };
-    format!("Secret is referenced by {entries} model registry entr{plural}")
-}
-
 /// One stored projection, as the list emits it.
 ///
 /// Access is answered only for a custom secret. A provider key or endpoint
@@ -113,25 +104,17 @@ pub(super) fn may_disconnect(principal: &Principal) -> Result<(), Refusal> {
 }
 
 /// The refusal a delete answers with, on either path.
-///
-/// The one refusal whose sentence the call site knows better than the error's
-/// own table does: `detail()` is a `&'static str` and the count is not, so the
-/// counted form is rendered here, the same split `Refusal::preconditioned`
-/// makes for a stale `ETag`.
-pub(super) fn delete_refusal<E: Refusable>(referenced: Option<u32>, refused: E) -> Refusal {
-    match referenced {
-        Some(entries) => {
-            Refusal::conflict_detailed(EVENT_DELETE, referenced_detail(entries), STATE_REFERENCED)(
-                refused,
-            )
-        }
-        None => Refusal::at(EVENT_DELETE)(refused),
+pub(super) fn delete_refusal<E: Refusable>(referenced: bool, refused: E) -> Refusal {
+    if referenced {
+        Refusal::conflict_at(EVENT_DELETE, STATE_REFERENCED)(refused)
+    } else {
+        Refusal::at(EVENT_DELETE)(refused)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{referenced_detail, writable};
+    use super::writable;
     use afd_vault::SecretName;
     use axum::response::IntoResponse as _;
 
@@ -147,27 +130,5 @@ mod tests {
             let passed = SecretName::parse(free).map(|name| writable(&name).is_ok());
             assert!(matches!(passed, Ok(true)), "{free}");
         }
-    }
-
-    /// The refusal sentence agrees with itself about how many entries there are.
-    ///
-    /// An operator reads this string in a dashboard and then goes and removes
-    /// those entries, so "1 entries" is not a cosmetic problem — it is the one
-    /// number in the sentence, spelled wrong. Both arms are held because the
-    /// singular is the one a plural-by-default `format!` gets wrong.
-    #[test]
-    fn the_referenced_refusal_agrees_with_its_own_count() {
-        assert_eq!(
-            referenced_detail(1),
-            "Secret is referenced by 1 model registry entry"
-        );
-        assert_eq!(
-            referenced_detail(2),
-            "Secret is referenced by 2 model registry entries"
-        );
-        assert_eq!(
-            referenced_detail(0),
-            "Secret is referenced by 0 model registry entries"
-        );
     }
 }

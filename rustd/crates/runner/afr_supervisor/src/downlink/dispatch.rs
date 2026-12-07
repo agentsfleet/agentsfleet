@@ -49,7 +49,12 @@ impl Dispatch<'_> {
             Down::Run { ref run } => {
                 let TaggedRun::Fleet(run) = run;
                 let id = Uuid7::parse(&run.run_id)?;
-                self.assign(frame, id)?;
+                let pending_folds = run.inputs_waiting || run.turn_resume.is_some();
+                self.assign(frame, id, pending_folds)?;
+            }
+            Down::FoldWaits { run_id } => {
+                let id = Uuid7::parse(&run_id)?;
+                self.running.mark_fold_waits(&id);
             }
             Down::Cancel { run_id, error_code } => {
                 let id = Uuid7::parse(&run_id)?;
@@ -118,9 +123,12 @@ impl Dispatch<'_> {
         }
     }
 
-    fn assign(&mut self, mut frame: OwnedFrame, id: Uuid7) -> Result<()> {
+    fn assign(&mut self, mut frame: OwnedFrame, id: Uuid7, pending_folds: bool) -> Result<()> {
         let cancelled = self.early_cancel.remove(&id);
         let registration = self.running.assign(id, cancelled)?;
+        if pending_folds {
+            self.running.mark_fold_waits(&registration.run);
+        }
         // The fixed run-count bound admits at most one maximum-sized frame per registration.
         frame.try_rebudget(self.assignment_budget, StreamKind::Work)?;
         let assignment = Assigned {

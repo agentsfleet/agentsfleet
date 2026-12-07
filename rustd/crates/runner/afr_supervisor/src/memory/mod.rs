@@ -16,12 +16,12 @@ use zeroize::Zeroize;
 use crate::client::{Body, ControlPlane};
 use crate::error::Result;
 
-/// Reads the fleet's memory, retrying a blip.
+/// Reads the run's fleet memory, retrying a blip.
 ///
 /// # Errors
 /// A refusal, or a retryable failure that outlasted its attempts.
-pub(crate) async fn load(plane: &ControlPlane, fleet_id: &Uuid7) -> Result<Body> {
-    plane.retrying(|| plane.load(fleet_id)).await
+pub(crate) async fn load(plane: &ControlPlane, run_id: &Uuid7) -> Result<Body> {
+    plane.retrying(|| plane.load(run_id)).await
 }
 
 /// Counts a memory push that did not land, by why.
@@ -35,7 +35,6 @@ fn push_request<'a>(
     memory: Vec<MemoryDelta<'a>>,
 ) -> MemoryPushRequest<'a> {
     MemoryPushRequest {
-        run_id: Cow::Borrowed(&run.run_id),
         fencing_token: run.fencing_token,
         memory,
     }
@@ -107,22 +106,18 @@ impl Drop for CapturedMemory {
 #[derive(Debug)]
 pub(crate) struct RunCheckpoint<'a> {
     plane: &'a ControlPlane,
-    fleet_id: &'a Uuid7,
+    run_id: &'a Uuid7,
     run: &'a RunPayload<'a>,
 }
 
 impl<'a> RunCheckpoint<'a> {
-    /// The checkpoint of `run`, for `fleet_id`, pushing through `plane`.
+    /// The checkpoint of `run`, addressed by `run_id`, pushing through `plane`.
     pub(crate) const fn new(
         plane: &'a ControlPlane,
-        fleet_id: &'a Uuid7,
+        run_id: &'a Uuid7,
         run: &'a RunPayload<'a>,
     ) -> Self {
-        Self {
-            plane,
-            fleet_id,
-            run,
-        }
+        Self { plane, run_id, run }
     }
 }
 
@@ -132,7 +127,7 @@ impl Checkpoint for RunCheckpoint<'_> {
     /// every entry again.
     async fn push(&self, memory: Vec<MemoryDelta<'static>>) -> afr_agent::Result<()> {
         let request = push_request(self.run, memory);
-        (self.plane.capture(self.fleet_id, &request).await)
+        (self.plane.capture(self.run_id, &request).await)
             .inspect_err(counted)
             .map_err(afr_agent::Error::checkpoint)
     }
@@ -144,22 +139,18 @@ impl Checkpoint for RunCheckpoint<'_> {
 #[derive(Debug)]
 pub(crate) struct Recaller<'a> {
     plane: &'a ControlPlane,
-    fleet_id: &'a Uuid7,
+    run_id: &'a Uuid7,
     run: &'a RunPayload<'a>,
 }
 
 impl<'a> Recaller<'a> {
-    /// Recalls for `fleet_id` under `run`.
+    /// Recalls for `run_id` under `run`.
     pub(crate) const fn new(
         plane: &'a ControlPlane,
-        fleet_id: &'a Uuid7,
+        run_id: &'a Uuid7,
         run: &'a RunPayload<'a>,
     ) -> Self {
-        Self {
-            plane,
-            fleet_id,
-            run,
-        }
+        Self { plane, run_id, run }
     }
 }
 
@@ -171,7 +162,6 @@ impl afr_memory::Recall for Recaller<'_> {
         limit: usize,
     ) -> afr_memory::Result<MemoryRecallResponse<'static>> {
         let request = MemoryRecallRequest {
-            run_id: Cow::Borrowed(&self.run.run_id),
             fencing_token: self.run.fencing_token,
             query: Cow::Borrowed(query),
             limit,
@@ -180,7 +170,7 @@ impl afr_memory::Recall for Recaller<'_> {
             |failure: crate::error::Error| afr_memory::Error::unanswered(failure.code());
         let body = self
             .plane
-            .recall(self.fleet_id, &request)
+            .recall(self.run_id, &request)
             .await
             .map_err(unanswered)?;
         let found = body

@@ -38,7 +38,9 @@ pub(super) async fn guarded<D: TenantPlane>(
     principal: Principal,
     owned: Owned,
 ) -> BoxStream<'static, Frame> {
-    let Owned { workspace, tenant } = owned;
+    let Owned {
+        workspace, tenant, ..
+    } = owned;
     let link = services
         .live()
         .link(afd_bus::Subject::Members(tenant))

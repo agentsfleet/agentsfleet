@@ -24,7 +24,7 @@ pub(super) use self::saved::Saved;
 
 /// What versions the fleet model's identity, so notes written for another
 /// model, window or estimate are not read back.
-const ESTIMATOR: &str = "wire-estimator-v1";
+const ESTIMATOR: &str = af_wire::context::CHAT_ESTIMATOR;
 
 pub(super) struct State {
     pub(super) pinned: usize,

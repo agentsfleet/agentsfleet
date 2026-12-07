@@ -6,6 +6,7 @@
 
 mod decode;
 mod history;
+mod page_row;
 mod store;
 
 use af_core::id::Uuid7;
@@ -22,13 +23,29 @@ pub use self::history::RunnerHistoryFilter;
 pub struct KeysetCursor {
     created_at: Timestamp,
     id: Uuid7,
+    event_type: Option<String>,
 }
 
 impl KeysetCursor {
     /// A cursor from a row the service already decoded.
     #[must_use]
     pub const fn new(created_at: Timestamp, id: Uuid7) -> Self {
-        Self { created_at, id }
+        Self {
+            created_at,
+            id,
+            event_type: None,
+        }
+    }
+
+    /// A history cursor carrying the event-type tie-breaker for same-millisecond
+    /// run acquisition and release rows that share one `(created_at, id)`.
+    #[must_use]
+    pub const fn for_event(created_at: Timestamp, id: Uuid7, event_type: String) -> Self {
+        Self {
+            created_at,
+            id,
+            event_type: Some(event_type),
+        }
     }
 
     /// The instant half of the database boundary.
@@ -41,6 +58,12 @@ impl KeysetCursor {
     #[must_use]
     pub const fn id(&self) -> &Uuid7 {
         &self.id
+    }
+
+    /// The event-type tie-breaker, present on history page cursors.
+    #[must_use]
+    pub fn event_type(&self) -> Option<&str> {
+        self.event_type.as_deref()
     }
 }
 

@@ -23,7 +23,6 @@ where
         .bind(request.window.from.to_sqlx())
         .bind(request.window.through.to_sqlx())
         .bind(request.filter.fleet.as_ref())
-        .bind(request.filter.work_type)
         .bind(dimension::SUMMARY)
         .bind(dimension::FLEET)
         .bind(dimension::MODEL)

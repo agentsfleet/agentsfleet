@@ -36,8 +36,8 @@ pub(super) const ASKED_LATER: Duration = Duration::from_secs(60);
 /// resolve against, held for the case's life.
 pub(super) struct Chat {
     pub(super) fixtures: Fixtures,
-    fleet: Uuid7,
-    workspace: Uuid7,
+    pub(super) fleet: Uuid7,
+    pub(super) workspace: Uuid7,
     pub(super) runner: Uuid7,
     pub(super) spare: Uuid7,
     _default: PlatformDefault,
@@ -52,6 +52,11 @@ pub(super) struct Issued {
     /// The memory window's entries, key and content, or `None` when the run
     /// carried no window.
     pub(super) memory: Option<Vec<(String, String)>>,
+    pub(super) compaction: Option<af_wire::context::ContextLoadResponse>,
+    pub(super) context_model: String,
+    pub(super) inference: Option<af_wire::inference::ModelInference>,
+    pub(super) model_context_tokens: u32,
+    pub(super) fleet_name: String,
 }
 
 impl Chat {
@@ -167,6 +172,11 @@ impl Chat {
                     .map(|entry| (entry.key.into_owned(), entry.content.into_owned()))
                     .collect()
             }),
+            compaction: run.compaction,
+            context_model: run.policy.context.model.into_owned(),
+            inference: run.policy.inference,
+            model_context_tokens: run.policy.model_context_tokens,
+            fleet_name: run.name.into_owned(),
         }
     }
 
@@ -204,7 +214,6 @@ impl Chat {
             },
             checkpoint: ReportCheckpoint {
                 last_turn_id: Cow::Borrowed(run.turn_id.as_str()),
-                last_response: Cow::Borrowed(answer),
             },
             tool_calls: None,
             parked_until: None,

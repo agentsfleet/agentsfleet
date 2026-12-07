@@ -13,7 +13,7 @@ use afd_fleet::run::waiting::waiting;
 async fn the_probe_names_only_the_tenant_runners_with_nothing_waiting() {
     let fixtures = Fixtures::create().await;
     let busy = Owner::new();
-    busy.fleet(&fixtures, TENANT_MODEL).await;
+    busy.fleet(&fixtures, FleetModel::Tenant).await;
     let quiet = fixtures.seed_tenant().await;
     let busy_runner = tenant_runner(&fixtures, &busy.tenant, &busy.tag).await;
     let quiet_runner = tenant_runner(&fixtures, &quiet, &busy.tag).await;
@@ -40,7 +40,7 @@ async fn the_probe_names_only_the_tenant_runners_with_nothing_waiting() {
 #[tokio::test]
 async fn the_probe_without_runners_names_none_idle() {
     let fixtures = Fixtures::create().await;
-    Owner::new().fleet(&fixtures, TENANT_MODEL).await;
+    Owner::new().fleet(&fixtures, FleetModel::Tenant).await;
     let mut connection = fixtures.database.acquire().await.expect("a connection");
     let found = waiting(&mut connection, &[], true)
         .await

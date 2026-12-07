@@ -22,13 +22,14 @@ WITH instant AS MATERIALIZED (
       < r.worker_count
 ), held AS (
   UPDATE thread.threads
-  SET park_expires_at = NULL, updated_at = now()
-  WHERE fleet_id = $3 AND fencing_token = $10
+  SET park_expires_at = CASE WHEN id = fleet_id THEN NULL ELSE park_expires_at END,
+      updated_at = now()
+  WHERE id = COALESCE($16::uuid, $3) AND fleet_id = $3 AND fencing_token = $10
     AND run_expires_at > (SELECT checked_at FROM instant)
     -- The deadline the assignment answered, which a pass that outlived it misses.
-    AND $18 > (SELECT checked_at FROM instant)
+    AND $15 > (SELECT checked_at FROM instant)
     AND EXISTS (SELECT 1 FROM host)
-  RETURNING fleet_id, run_expires_at
+  RETURNING id, fleet_id, run_expires_at
 ), after_lock AS MATERIALIZED (
   -- Read once `held` has the thread lock, so a wait on that lock cannot make a
   -- lapsed thread or an assignment whose deadline passed look live.
@@ -52,11 +53,11 @@ WITH instant AS MATERIALIZED (
   -- thread lock: stamping the earlier instant would bill the lock wait as runtime.
   INSERT INTO thread.runs
   (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
-   posture, provider, model, last_metered_at,
+   durable_task_id, posture, provider, model, last_metered_at,
    fencing_token, run_expires_at, status, decision_snapshot, created_at, updated_at)
-  SELECT $1, $2, $3, $4, $5, e.id, $15,
-         $7, $8, $9, a.checked_at,
-         $10, h.run_expires_at, $11, $16, a.checked_at, a.checked_at
+  SELECT $1, $2, $3, $4, $5, e.id, $12,
+         $16, $7, $8, $9, a.checked_at,
+         $10, h.run_expires_at, $11, $13, a.checked_at, a.checked_at
   FROM held h
   CROSS JOIN after_lock a
   CROSS JOIN head e
@@ -66,19 +67,13 @@ WITH instant AS MATERIALIZED (
   -- Recheck after held acquired the thread lock: the thread's own deadline, and the
   -- one the assignment answered, which a pass that outlived it misses.
   WHERE h.run_expires_at > a.checked_at
-    AND $18 > a.checked_at
+    AND $15 > a.checked_at
   RETURNING id, runner_id, fleet_id, turn_id, created_at
 ), chosen AS (
   -- The placement choice the host lock read: an assignment that read an older one writes nothing.
   UPDATE runner.runners
   SET run_version = run_version + 1, updated_at = now()
-  WHERE id = $2 AND run_version = $17::bigint AND EXISTS (SELECT 1 FROM inserted)
-  RETURNING id
-), audit AS (
-  INSERT INTO runner.history (id, runner_id, event_type, metadata, last_seen_at, created_at)
-  SELECT $12, i.runner_id, $13, $14,
-         NULL, now()
-  FROM inserted i
+  WHERE id = $2 AND run_version = $14::bigint AND EXISTS (SELECT 1 FROM inserted)
   RETURNING id
 )
 -- Use the value stored by TIMESTAMPTZ(3), not a separately normalized cache timestamp.

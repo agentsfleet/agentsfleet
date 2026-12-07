@@ -143,12 +143,13 @@ impl Run<'_> {
     /// the sandbox the build made and cannot hand over.
     async fn built(&self, build: &Build<'_>) -> Result<Box<dyn Sandbox>, Unbuilt> {
         if build.stop.is_cancelled() {
-            // Stopped before it took the fleet's park: the run settles with
-            // no park, so the daemon tells the fleet's next run not to
-            // resume it. Released now, it does not wait out its idle window.
-            self.lessee
-                .parks
-                .release(self.ids.fleet.clone(), Release::Superseded);
+            // Stopped before it took the fleet's park: only a fleet chat run owns
+            // that park; a task run leaves the fleet's park untouched.
+            if self.payload.durable_task.is_none() && build.prepared_durable_task.is_none() {
+                self.lessee
+                    .parks
+                    .release(self.ids.fleet.clone(), Release::Superseded);
+            }
             return Err(Ended::Stopped.into());
         }
         let (sandbox, parked) = self.acquire(build).await?;
@@ -160,7 +161,9 @@ impl Run<'_> {
                     && build
                         .prepared_durable_task
                         .and_then(|prepared| prepared.inputs.current_durable_task.as_ref())
-                        .is_none_or(|task| task.checkpoint_id.is_none()) =>
+                        .is_none_or(|task| {
+                            task.checkpoint_id.is_none() || task.moved_head().is_some()
+                        }) =>
             {
                 let _checking_out = self.timeline.start(Segment::Checkout);
                 self.check_out(sandbox.as_ref(), plan, build.stop).await
@@ -194,8 +197,12 @@ impl Run<'_> {
     /// watch records when it drops, so a refused build is timed too.
     async fn acquire(&self, build: &Build<'_>) -> Result<(Box<dyn Sandbox>, bool), Ended> {
         let _preparing = self.timeline.start(Segment::Prepare);
-        let parked = if build.prepared_durable_task.is_some() || self.payload.turn_resume.is_some()
+        let parked = if self.payload.durable_task.is_some() || build.prepared_durable_task.is_some()
         {
+            // A task run keeps the fleet's parked sandbox untouched and always
+            // starts or restores its own workspace.
+            None
+        } else if self.payload.turn_resume.is_some() {
             // Durable state has one restore owner; an unrelated warm workspace
             // cannot silently replace the native checkpoint generation.
             self.lessee

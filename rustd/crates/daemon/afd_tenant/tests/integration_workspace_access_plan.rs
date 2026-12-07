@@ -20,8 +20,10 @@ use af_crypto::entropy::Entropy;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::TestDatabase;
-use afd_tenant::sql::invite::{LOCK_INVITE, SELECT_PENDING_FOR_EMAIL, SELECT_TENANT_PENDING};
-use afd_tenant::sql::member::SELECT_MEMBERS;
+use afd_tenant::sql::invite::{
+    ACCEPT_INVITE, REPLAY_ACCEPT, SELECT_PENDING_FOR_EMAIL, SELECT_TENANT_PENDING,
+};
+use afd_tenant::sql::member::{DELETE_MEMBERSHIP, SELECT_MEMBERS};
 use afd_tenant::sql::workspace::{AUTHORIZE_WORKSPACE, SELECT_SUBJECT_ACCOUNTS};
 use afd_tenant::workspace::access::{ROLE_MEMBER, ROLE_OWNER};
 use sqlx::{AssertSqlSafe, FromRow as _};
@@ -52,7 +54,7 @@ async fn seed(database: &Db, prefix: &str) {
            SELECT (stem || '000000000001')::uuid, 'plan-' || $1, now() FROM n \
          ), people AS ( \
            INSERT INTO identity.users \
-             (id, tenant_id, oidc_subject, email, display_name, created_at) \
+             (id, home_tenant_id, oidc_subject, email, display_name, created_at) \
            SELECT (stem || '000000000002')::uuid, (stem || '000000000001')::uuid, \
                   'user_plan_' || $1 || '_' || g, 'plan@example.test', NULL, now() FROM n \
          ), memberships AS ( \
@@ -216,8 +218,8 @@ async fn test_access_check_plans_as_index_probes() {
     let seeded = Seeded::open().await;
     let probe = Probe {
         statement: AUTHORIZE_WORKSPACE,
-        types: "uuid, text, uuid",
-        arguments: format!("{}, 'user_plan_{}_1', NULL", seeded.row(4), seeded.prefix),
+        types: "uuid, text",
+        arguments: format!("{}, 'user_plan_{}_1'", seeded.row(4), seeded.prefix),
     };
     seeded
         .assert_probes("the access check", &probe, &READ)
@@ -261,11 +263,34 @@ async fn test_team_reads_plan_as_index_probes() {
             &["users", "memberships", "tenants"][..],
         ),
         (
-            "the accept lock",
-            LOCK_INVITE,
-            "uuid",
-            seeded.row(5),
-            &["invites"][..],
+            "the accept statement",
+            ACCEPT_INVITE,
+            "uuid, uuid, uuid, text, text, text",
+            format!(
+                "{}, {}, {}, {address}, {owner}, '{ROLE_MEMBER}'",
+                seeded.row(5),
+                seeded.row(3),
+                seeded.row(2),
+            ),
+            &["invites", "workspaces"][..],
+        ),
+        (
+            "the accept replay",
+            REPLAY_ACCEPT,
+            "uuid, uuid",
+            format!("{}, {}", seeded.row(1), seeded.row(2)),
+            &["memberships", "workspaces"][..],
+        ),
+        (
+            "member removal",
+            DELETE_MEMBERSHIP,
+            "uuid, uuid, text, text",
+            format!(
+                "{}, {}, {owner}, '{ROLE_MEMBER}'",
+                seeded.row(1),
+                seeded.row(2),
+            ),
+            &["memberships"][..],
         ),
     ];
     for (label, statement, types, arguments, tables) in reads {

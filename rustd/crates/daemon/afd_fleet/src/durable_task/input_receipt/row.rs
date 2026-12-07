@@ -19,6 +19,7 @@ pub(super) struct Item {
     pub sequence: Option<i64>,
     pub covered_input_sequence: Option<i64>,
     pub state: Option<String>,
+    pub resource_version: Option<i64>,
 }
 
 pub(super) async fn item(
@@ -31,7 +32,6 @@ pub(super) async fn item(
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
         .bind(crate::durable_task::guard::wire(&input.source_turn_id)?)
-        .bind(&input.plan_digest)
         .bind(afd_turns::Producer::SlackMention.as_str())
         .bind(afd_connector::Provider::Slack.id())
         .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)

@@ -144,6 +144,7 @@ impl Threads {
             fleet,
             &cursor,
             true,
+            None,
         )
         .await
         .into_iter()

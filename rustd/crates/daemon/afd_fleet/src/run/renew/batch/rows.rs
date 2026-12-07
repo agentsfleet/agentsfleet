@@ -43,6 +43,8 @@ impl Found {
             provider: self.provider.clone(),
             model: self.model.clone(),
             status: self.status.clone(),
+            is_durable_task: self.durable_task_id.is_some(),
+            catalogue_version: Some(self.catalogue_version),
         }
     }
 }

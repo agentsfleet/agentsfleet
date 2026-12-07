@@ -38,9 +38,16 @@ pub(super) async fn publish(
             return Err(error);
         }
     };
-    if let Err(error) = session.prepare_tree(effect.target()?, input).await {
-        record::refuse(tasks, &effect).await?;
-        return Err(error);
+    match session.prepare_tree(effect.target()?, input).await {
+        Ok(None) => {}
+        Ok(Some(moved)) => {
+            record::refuse_moved(tasks, &effect, &moved).await?;
+            return Err(DurableTaskRefusal::StaleState.into());
+        }
+        Err(error) => {
+            record::refuse(tasks, &effect).await?;
+            return Err(error);
+        }
     }
     // This transaction is the committed stop cutoff. No ref request exists
     // before it; a stop after issuance retains an explicit in-flight effect.

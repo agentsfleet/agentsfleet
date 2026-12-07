@@ -39,12 +39,10 @@ pub const RUNNER_STREAM: &str = concatcp!(RUNNER_SELF, "/stream");
 /// Collection prefix for fenced per-run operations; the collection accepts no POST.
 pub const RUNNER_RUNS: &str = concatcp!(RUNNER_SELF, "/runs");
 
-/// `GET`/`POST /v1/runners/me/memory/{fleet_id}` — durable fleet memory.
-///
-/// Collection prefix; the caller appends the `{fleet_id}` segment.
-pub const RUNNER_MEMORY: &str = concatcp!(RUNNER_SELF, "/memory");
+/// Trailing segment of `GET`/`POST /v1/runners/me/runs/{run_id}/memory` — durable fleet memory.
+pub const RUN_MEMORY_SUFFIX: &str = "memory";
 
-/// Trailing segment of `POST /v1/runners/me/memory/{fleet_id}/recall` — a
+/// Trailing segment of `POST /v1/runners/me/runs/{run_id}/memory/recall` — a
 /// search past the load window. Bare for the reason
 /// [`RUN_ITEMS_SUFFIX`] gives.
 pub const RUNNER_MEMORY_RECALL_SUFFIX: &str = "recall";
@@ -99,12 +97,11 @@ pub const FLEET_TURNS_SUFFIX: &str = "turns";
 /// matches `{run_id}`; the runner puts the run's id in its place.
 const RUN: &str = concatcp!(RUNNER_RUNS, "/{run_id}/");
 
-/// One fleet's memory: `GET` loads it, `POST` captures into it.
-pub const RUNNER_MEMORY_FLEET: &str = concatcp!(RUNNER_MEMORY, "/{fleet_id}");
+/// A held run's fleet memory: `GET` loads it, `POST` captures into it.
+pub const RUN_MEMORY: &str = concatcp!(RUN, RUN_MEMORY_SUFFIX);
 
-/// `POST` — a search of one fleet's memory past the load window.
-pub const RUNNER_MEMORY_RECALL: &str =
-    concatcp!(RUNNER_MEMORY_FLEET, "/", RUNNER_MEMORY_RECALL_SUFFIX);
+/// `POST` — a search of the held run's fleet memory past the load window.
+pub const RUN_MEMORY_RECALL: &str = concatcp!(RUN_MEMORY, "/", RUNNER_MEMORY_RECALL_SUFFIX);
 
 /// `POST` — finished calls' full records for a held run.
 pub const RUN_ITEMS: &str = concatcp!(RUN, RUN_ITEMS_SUFFIX);
@@ -151,8 +148,11 @@ pub const RUN_DURABLE_TASK_DECISION: &str = concatcp!(RUN_DURABLE_TASK_DECISIONS
 
 /// Complete pending human messages under the current run.
 pub const RUN_DURABLE_TASK_INPUTS: &str = concatcp!(RUN, "durable_tasks/inputs");
-/// One span of a person's message bound to a new or unfinished task.
+/// One model-written durable task binding (`task_start` or `task_input`).
 pub const RUN_DURABLE_TASK_BINDINGS: &str = concatcp!(RUN, "durable_tasks/bindings");
+/// Fenced lifecycle control (`pause`, `resume`, `cancel`) over one fleet task.
+pub const RUN_DURABLE_TASK_CONTROL: &str =
+    concatcp!(RUN, "durable_tasks/{durable_task_id}/control");
 /// Immutable native publication collection and recovery watermark reads.
 pub const RUN_DURABLE_TASK_EFFECTS: &str = concatcp!(RUN, "durable_tasks/effects");
 /// One native publication and its attributable remote receipt.

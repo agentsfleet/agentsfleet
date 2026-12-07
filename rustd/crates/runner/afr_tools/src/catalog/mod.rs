@@ -23,8 +23,8 @@ use crate::runtime::{CatalogTool, Runtime};
 use crate::selection::Offered;
 use crate::selection::Selection;
 use crate::verbs::{
-    FleetActivity, FleetSteer, RequestAccess, TaskInput, TaskStart, TriggerAdd, TriggerList,
-    TriggerRemove,
+    FleetActivity, FleetSteer, RequestAccess, TaskControl, TaskInput, TaskStart, TriggerAdd,
+    TriggerList, TriggerRemove,
 };
 
 /// One published tool: its name and the runtime it executes in.
@@ -101,10 +101,12 @@ pub const TRIGGER_REMOVE: Entry = Entry::new("trigger_remove", Runtime::Supervis
 /// Asks a person to approve one secret or integration; the run ends waiting
 /// on the card unless an approved grant already covers it.
 pub const REQUEST_ACCESS: Entry = Entry::new("request_access", Runtime::Supervisor);
-/// Starts a durable task from a span of a person's message.
+/// Starts a durable task with an objective written by the fleet.
 pub const TASK_START: Entry = Entry::new("task_start", Runtime::Supervisor);
-/// Joins a span of a person's message to an unfinished task.
+/// Sends fleet-written input text to an unfinished task.
 pub const TASK_INPUT: Entry = Entry::new("task_input", Runtime::Supervisor);
+/// Pauses, resumes, or cancels one of the fleet's tasks.
+pub const TASK_CONTROL: Entry = Entry::new("task_control", Runtime::Supervisor);
 /// Runs a cron schedule now.
 pub const CRON_RUN: Entry = Entry::new("cron_run", Runtime::Supervisor);
 /// Lists a cron schedule's runs.
@@ -141,7 +143,7 @@ pub fn is_browser_tool(name: &str) -> bool {
 }
 
 /// Every published tool.
-pub const PUBLISHED: [&Entry; 38] = [
+pub const PUBLISHED: [&Entry; 39] = [
     &HTTP_REQUEST,
     &WEB_FETCH,
     &NOTIFY,
@@ -168,6 +170,7 @@ pub const PUBLISHED: [&Entry; 38] = [
     &REQUEST_ACCESS,
     &TASK_START,
     &TASK_INPUT,
+    &TASK_CONTROL,
     &SHELL,
     &EXEC_COMMAND,
     &WRITE_STDIN,
@@ -182,10 +185,10 @@ pub const PUBLISHED: [&Entry; 38] = [
     &SCREENSHOT,
 ];
 
-/// The tools that bind a person's message to durable work: offered only to a
+/// The tools that start, steer, and control durable tasks: offered only to a
 /// run whose payload carries a decision profile, the judge a task's runs are
 /// assessed by.
-pub const TASK_TOOLS: [&Entry; 2] = [&TASK_START, &TASK_INPUT];
+pub const TASK_TOOLS: [&Entry; 3] = [&TASK_START, &TASK_INPUT, &TASK_CONTROL];
 
 /// Whether `name` is one of [`TASK_TOOLS`].
 #[must_use]
@@ -288,6 +291,7 @@ impl Catalog {
             Typed::boxed(RequestAccess),
             Typed::boxed(TaskStart),
             Typed::boxed(TaskInput),
+            Typed::boxed(TaskControl),
         ]);
         hosted.transport = Some(transport);
         hosted

@@ -175,11 +175,11 @@ impl Lane {
             "INSERT INTO fleet.approval_gates
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
                 gate_type, proposed_action, evidence, blast_radius, expires_at,
-                status, detail, created_at, updated_at, turn_id)
+                status, detail, connection_consent, created_at, updated_at, turn_id)
              VALUES ($1, $2, $3, $4, 'fixture', 'fixture',
                      $5, 'use the workspace secret fixture', '{}'::jsonb, '',
                      CASE WHEN $6 THEN now() - $7::interval ELSE now() + $7::interval END,
-                     $8, '', $9, $9, $10)",
+                     $8, '', false, $9, $9, $10)",
         )
         .bind(mint())
         .bind(&self.fleet)

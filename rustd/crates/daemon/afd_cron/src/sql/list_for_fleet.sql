@@ -5,4 +5,8 @@ SELECT
        fire_at
   FROM fleet.schedules
  WHERE fleet_id = $1
+   AND ($2::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM fleet.fleets f
+          WHERE f.id = fleet.schedules.fleet_id AND f.workspace_id = $2::uuid
+       ))
  ORDER BY created_at, id

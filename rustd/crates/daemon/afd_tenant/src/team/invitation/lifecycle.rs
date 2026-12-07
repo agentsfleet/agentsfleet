@@ -14,11 +14,11 @@ use af_core::id::Uuid7;
 use afd_db::constraint::violates_unique;
 use jiff::Timestamp;
 
-use super::{Acceptance, EmailStatus, INVITE_TTL, Invitation, InvitationRow, LockedRow};
+use super::{AcceptRow, Acceptance, EmailStatus, INVITE_TTL, Invitation, InvitationRow};
 use crate::error::InviteConflict;
 use crate::sql::invite as sql;
 use crate::team::{Accepted, Invitee, NewInvite, Team, Waiting, email};
-use crate::workspace::access::{ROLE_OWNER, Role};
+use crate::workspace::access::{ROLE_MEMBER, ROLE_OWNER, Role};
 use crate::{Result, error};
 
 /// The context each statement failure here reports under.
@@ -217,32 +217,48 @@ impl Team {
         now: Timestamp,
     ) -> Result<Accepted> {
         let raise = error::query(CONTEXT_ACCEPT);
+        let membership = self.entropy.uuid7(now)?;
         let mut connection = self.database.acquire().await?;
+        // Kept inside a transaction so a row-decode failure (e.g. a non-UUIDv7
+        // workspace id) rolls back the membership and invite stamp before commit.
         let mut transaction = sqlx::Acquire::begin(&mut *connection)
             .await
             .map_err(&raise)?;
-
-        let row: LockedRow = sqlx::query_as(sql::LOCK_INVITE)
+        let row: AcceptRow = sqlx::query_as(sql::ACCEPT_INVITE)
             .bind(invitation)
+            .bind(&membership)
+            .bind(invitee.user)
+            .bind(email::fold(invitee.email))
+            .bind(ROLE_OWNER)
+            .bind(ROLE_MEMBER)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(&raise)?
             .ok_or_else(error::invite_not_found)?;
-        let (locked, locked_at) = row.parse()?;
-        let tenant = &locked.tenant;
-        self.settle(&mut transaction, &locked, invitee, locked_at, now)
-            .await?;
-        let workspaces: Vec<Uuid7> = sqlx::query_scalar(sql::SELECT_TENANT_WORKSPACE_IDS)
-            .bind(tenant)
-            .fetch_all(&mut *transaction)
-            .await
-            .map_err(&raise)?;
+        let (locked, locked_at, joined_now, workspaces) = row.parse()?;
+        let workspaces = if joined_now {
+            workspaces
+        } else {
+            match locked.acceptance_for(invitee, locked_at) {
+                Acceptance::Closed | Acceptance::Join => return Err(error::invite_not_found()),
+                Acceptance::WrongAddress => return Err(error::invite_email_mismatch()),
+                Acceptance::AlreadyJoined => {
+                    let replay: Option<ReplayRow> = sqlx::query_as(sql::REPLAY_ACCEPT)
+                        .bind(&locked.tenant)
+                        .bind(invitee.user)
+                        .fetch_optional(&mut *transaction)
+                        .await
+                        .map_err(&raise)?;
+                    replay.ok_or_else(error::invite_not_found)?.workspaces
+                }
+            }
+        };
         transaction.commit().await.map_err(&raise)?;
 
         let invite_id = invitation.as_str();
         let user_id = invitee.user.as_str();
         {
-            let (tenant_id, event) = (&tenant, &"workspace_invite_accepted");
+            let (tenant_id, event) = (&locked.tenant, &"workspace_invite_accepted");
             tracing::info!(%tenant_id, invite_id, user_id, event);
         };
         Ok(Accepted {
@@ -250,54 +266,17 @@ impl Team {
             workspaces,
         })
     }
+}
 
-    /// Writes what accepting `invitation` means for `invitee`, inside the
-    /// accept's transaction: a new membership and the invitation's stamp, or
-    /// a check that a replay's membership still stands. Expiry is decided at
-    /// `locked_at`, the database clock read under the lock; the membership's
-    /// identifier is drawn at `now`, and only when one is written.
-    async fn settle(
-        &self,
-        transaction: &mut sqlx::PgConnection,
-        invitation: &Invitation,
-        invitee: &Invitee<'_>,
-        locked_at: Timestamp,
-        now: Timestamp,
-    ) -> Result<()> {
-        let raise = error::query(CONTEXT_ACCEPT);
-        let tenant = &invitation.tenant;
-        match invitation.acceptance_for(invitee, locked_at) {
-            Acceptance::Closed => Err(error::invite_not_found()),
-            Acceptance::WrongAddress => Err(error::invite_email_mismatch()),
-            Acceptance::AlreadyJoined => {
-                let held: Option<i32> = sqlx::query_scalar(sql::SELECT_MEMBERSHIP_EXISTS)
-                    .bind(tenant)
-                    .bind(invitee.user)
-                    .fetch_optional(&mut *transaction)
-                    .await
-                    .map_err(&raise)?;
-                held.map(|_| ()).ok_or_else(error::invite_not_found)
-            }
-            Acceptance::Join => {
-                let membership = self.entropy.uuid7(now)?;
-                sqlx::query(sql::INSERT_MEMBERSHIP)
-                    .bind(&membership)
-                    .bind(tenant)
-                    .bind(invitee.user)
-                    .bind(invitation.role.wire())
-                    .execute(&mut *transaction)
-                    .await
-                    .map_err(&raise)?;
-                sqlx::query(sql::MARK_ACCEPTED)
-                    .bind(&invitation.id)
-                    .bind(invitee.user)
-                    .execute(&mut *transaction)
-                    .await
-                    .map_err(&raise)?;
-                Ok(())
-            }
-        }
-    }
+/// What [`sql::REPLAY_ACCEPT`] answers when a replay's membership still stands.
+#[derive(Debug, sqlx::FromRow)]
+struct ReplayRow {
+    #[expect(
+        dead_code,
+        reason = "proves membership row existence before workspaces"
+    )]
+    membership_id: Uuid7,
+    workspaces: Vec<Uuid7>,
 }
 
 /// Tells a second pending invitation apart from a broken statement.

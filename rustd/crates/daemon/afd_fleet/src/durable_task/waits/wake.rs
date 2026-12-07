@@ -1,5 +1,6 @@
 //! A finished check on the exact head a task waits on wakes it, the way an
 //! accepted input does: the wait is cancelled and the next attempt queued.
+//! A task that published hears its head's checks while it is blocked, too.
 
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskState;
@@ -12,6 +13,12 @@ use super::super::{
 use crate::error::{Result, query};
 
 const CONTEXT: &str = "wake durable task on check result";
+
+/// The states whose armed wait a check wakes.
+const HEARING: [&str; 2] = [
+    DurableTaskState::Waiting.as_str(),
+    DurableTaskState::Blocked.as_str(),
+];
 
 /// A finished check result, as a verified provider delivery reports it.
 #[derive(Debug, Clone, Copy)]
@@ -57,10 +64,9 @@ pub(in crate::durable_task) async fn on_check(
         sqlx::query_as(include_str!("sql/waiting_on_head.sql"))
             .bind(check.workspace_id)
             .bind(check.head)
-            .bind(DurableTaskState::Waiting.as_str())
+            .bind(HEARING.as_slice())
             .bind(i64::try_from(check.repository_id).unwrap_or(i64::MAX))
             .bind(i64::try_from(check.installation_id).unwrap_or(i64::MAX)),
-        None,
         CONTEXT,
     )
     .await?;
@@ -98,8 +104,8 @@ pub(in crate::durable_task) async fn on_recheck(
     wake(tasks, scope, id, &check).await
 }
 
-/// Wakes one task, or answers `false` when its wait moved, it left waiting,
-/// its allowance is spent, or this delivery already woke it.
+/// Wakes one task, or answers `false` when its wait moved, it left the states
+/// that hear it, its allowance is spent, or this delivery already woke it.
 async fn wake(
     tasks: &DurableTasks,
     scope: &DurableTaskScope,
@@ -165,7 +171,7 @@ async fn transition(
         return Ok(None);
     };
     let current = row::counter(locked.generation, "generation")?;
-    if row::state(&locked.state)? != DurableTaskState::Waiting
+    if !HEARING.contains(&row::state(&locked.state)?.as_str())
         || current.checked_add(1) != Some(continuation.generation())
     {
         return Ok(None);
@@ -179,7 +185,7 @@ async fn transition(
         .bind(id)
         .bind(check.head)
         .bind(DurableTaskState::Ready.as_str())
-        .bind(DurableTaskState::Waiting.as_str())
+        .bind(HEARING.as_slice())
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))

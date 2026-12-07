@@ -33,6 +33,16 @@ pub(crate) struct Restored {
     pub(crate) base_paths: Vec<String>,
 }
 
+/// How a checkpoint restore lands its saved state.
+enum Mode<'a> {
+    /// Restore both workspace files and conversation history into the sandbox.
+    Workspace(Landing<'a>),
+    /// API-only task: verify the checkpoint has no files and restore history only.
+    ApiOnly,
+    /// Moved pull-request head: skip saved workspace files and restore history only.
+    HistoryOnly,
+}
+
 impl Restore<'_> {
     /// Inspect the authenticated retained manifest, including on cross-task reuse.
     pub(crate) async fn base_paths(&self, base: &CheckpointPlan) -> Result<Vec<String>> {
@@ -106,6 +116,17 @@ impl Restore<'_> {
     /// holds no file, and only then reports the restore done: a restore whose
     /// landing fails is reported failed.
     pub(crate) async fn run(&self, landing: Option<Landing<'_>>) -> Result<Restored> {
+        self.run_mode(landing.map_or(Mode::ApiOnly, Mode::Workspace))
+            .await
+    }
+
+    /// Restores only the authenticated conversation history from the task's
+    /// checkpoint, skipping saved workspace files after the pull-request head moved.
+    pub(crate) async fn run_history_only(&self) -> Result<Restored> {
+        self.run_mode(Mode::HistoryOnly).await
+    }
+
+    async fn run_mode(&self, mode: Mode<'_>) -> Result<Restored> {
         let activity = af_crypto::entropy::Entropy::new()
             .uuid7(af_core::clock::now())?
             .to_string();
@@ -120,7 +141,7 @@ impl Restore<'_> {
         )
         .await;
         let mut progress = super::progress::Progress::default();
-        let restored = self.restore(&activity, &mut progress, landing).await;
+        let restored = self.restore(&activity, &mut progress, mode).await;
         let phase = if restored.is_ok() {
             Phase::Restored
         } else {
@@ -172,7 +193,7 @@ impl Restore<'_> {
         &self,
         activity: &str,
         progress: &mut super::progress::Progress,
-        landing: Option<Landing<'_>>,
+        mode: Mode<'_>,
     ) -> Result<Restored> {
         let started = tokio::time::Instant::now();
         let checkpoint = Uuid7::parse(
@@ -210,21 +231,30 @@ impl Restore<'_> {
         session
             .progress(Operation::Restore, Phase::Verifying, None)
             .await;
-        let mut reading = TaskReading::new(&mut session);
-        let (reading, fetch_elapsed) = if let Some(landing) = landing {
-            land_measured(reading, (checkpoint, generation), taken?, landing).await?
-        } else {
-            if !reading.tree().await?.entries().is_empty() {
-                return Err(error::config("checkpoint files require a workspace"));
+        let (history_ids, base_paths, fetch_elapsed) = match mode {
+            Mode::Workspace(landing) => {
+                let reading = TaskReading::new(&mut session);
+                let (reading, fetch_elapsed) =
+                    land_measured(reading, (checkpoint, generation), taken?, landing).await?;
+                (reading.history, reading.base_paths, fetch_elapsed)
             }
-            (reading, std::time::Duration::ZERO)
+            Mode::ApiOnly => {
+                let mut reading = TaskReading::new(&mut session);
+                if !reading.tree().await?.entries().is_empty() {
+                    return Err(error::config("checkpoint files require a workspace"));
+                }
+                (
+                    reading.history,
+                    reading.base_paths,
+                    std::time::Duration::ZERO,
+                )
+            }
+            Mode::HistoryOnly => {
+                let history_ids = session.history_objects().await?;
+                (history_ids, Vec::new(), std::time::Duration::ZERO)
+            }
         };
         let landed = started.elapsed();
-        let TaskReading {
-            history: history_ids,
-            base_paths,
-            ..
-        } = reading;
         let history = session.history(history_ids).await?;
         log_measured(session.progress, started, authorized, landed, fetch_elapsed);
         Ok(Restored {

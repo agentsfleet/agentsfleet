@@ -26,7 +26,7 @@ pub(crate) use self::api_key::{delete, list, mint, revoke};
 pub(crate) use self::billing::{charges as billing_charges, snapshot as billing_snapshot};
 // The refusal sentences, for the router suite to assert by identity.
 pub use self::billing::DETAIL_LIMIT_NOT_NUMERIC;
-pub use self::billing_report::{DETAIL_CHARGES_REMOVED, DETAIL_MODEL};
+pub use self::billing_report::{DETAIL_ACTIVITY_TYPE, DETAIL_CHARGES_REMOVED, DETAIL_MODEL};
 pub(crate) use self::identity::current as current_user;
 pub(crate) use self::model_entry::list as list_model_entries;
 pub(crate) use self::model_entry::write::{
@@ -34,9 +34,9 @@ pub(crate) use self::model_entry::write::{
 };
 pub use self::model_entry::{
     DETAIL_CURSOR_MISMATCH as DETAIL_ENTRY_CURSOR_MISMATCH, DETAIL_DELETE_ACTIVE,
-    DETAIL_DUPLICATE_ENTRY, DETAIL_ENTRY_ID, DETAIL_ENTRY_NOT_FOUND, DETAIL_MODEL_ID_REQUIRED,
-    DETAIL_MODEL_ID_TOO_LONG, DETAIL_SECRET_REF_REQUIRED as DETAIL_ENTRY_SECRET_REF_REQUIRED,
-    DETAIL_SECRET_REF_UNKNOWN,
+    DETAIL_DELETE_IN_USE, DETAIL_DUPLICATE_ENTRY, DETAIL_ENTRY_ID, DETAIL_ENTRY_NOT_FOUND,
+    DETAIL_MODEL_ID_REQUIRED, DETAIL_MODEL_ID_TOO_LONG,
+    DETAIL_SECRET_REF_REQUIRED as DETAIL_ENTRY_SECRET_REF_REQUIRED, DETAIL_SECRET_REF_UNKNOWN,
 };
 pub(crate) use self::models::catalogue;
 pub use self::models::{

@@ -100,19 +100,27 @@ impl InvitationRow {
 }
 
 /// An invitation row held for an accept, with the database clock read once the
-/// lock was granted: the instant the accept decides expiry against.
+/// lock was granted and any fresh join's workspaces.
 #[derive(Debug, sqlx::FromRow)]
-pub(super) struct LockedRow {
+pub(super) struct AcceptRow {
     #[sqlx(flatten)]
     invitation: InvitationRow,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     locked_at: Timestamp,
+    joined_now: bool,
+    workspaces: Vec<Uuid7>,
 }
 
-impl LockedRow {
-    /// The locked invitation, and when the lock was granted.
-    fn parse(self) -> Result<(Invitation, Timestamp)> {
-        Ok((self.invitation.parse()?, self.locked_at))
+impl AcceptRow {
+    /// The locked invitation, when the lock was granted, whether this call
+    /// wrote the join, and the account's workspaces when it did.
+    fn parse(self) -> Result<(Invitation, Timestamp, bool, Vec<Uuid7>)> {
+        Ok((
+            self.invitation.parse()?,
+            self.locked_at,
+            self.joined_now,
+            self.workspaces,
+        ))
     }
 }
 

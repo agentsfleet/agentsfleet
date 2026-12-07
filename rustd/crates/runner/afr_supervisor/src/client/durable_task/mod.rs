@@ -6,10 +6,10 @@ use af_core::id::Uuid7;
 use af_wire::{
     durable_task::{
         DecisionReceiptInput, DecisionReceiptResult, DecisionReservationInput,
-        DurableTaskBindingsInput, DurableTaskBindingsResponse, DurableTaskEffect,
-        DurableTaskEffectInput, DurableTaskEffectsPage, DurableTaskEffectsQuery,
-        DurableTaskInputReceiptInput, DurableTaskInputReceiptResult, DurableTaskInputsQuery,
-        DurableTaskInputsResponse,
+        DurableTaskBindingsInput, DurableTaskBindingsResponse, DurableTaskControlInput,
+        DurableTaskControlResponse, DurableTaskEffect, DurableTaskEffectInput,
+        DurableTaskEffectsPage, DurableTaskEffectsQuery, DurableTaskInputReceiptInput,
+        DurableTaskInputReceiptResult, DurableTaskInputsQuery, DurableTaskInputsResponse,
     },
     paths,
 };
@@ -45,7 +45,7 @@ impl ControlPlane {
             .into_owned())
     }
 
-    /// One complete interpretation, replayed only by its native receipt identity.
+    /// One per-call model-written task binding, replayed by its operation id.
     pub(crate) async fn durable_task_bindings(
         &self,
         run: &Uuid7,
@@ -60,6 +60,24 @@ impl ControlPlane {
             .await?
             .decode::<DurableTaskBindingsResponse<'_>>()?
             .into_owned())
+    }
+
+    /// Run-fenced pause, resume, or cancel over one task of this fleet.
+    pub(crate) async fn durable_task_control(
+        &self,
+        run: &Uuid7,
+        task: &Uuid7,
+        input: &DurableTaskControlInput,
+    ) -> Result<DurableTaskControlResponse> {
+        let path = member(
+            paths::RUN_DURABLE_TASK_CONTROL,
+            run,
+            "{durable_task_id}",
+            task,
+        );
+        self.send_json(Verb::DurableTaskControl, path, input)
+            .await?
+            .decode()
     }
 
     /// The native recorder distinguishes application, queueing and answered text.

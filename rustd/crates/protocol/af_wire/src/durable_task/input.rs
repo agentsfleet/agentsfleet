@@ -43,8 +43,20 @@ pub struct DurableTaskHumanInput {
     pub accepted: Option<DurableTaskAcceptedInterpretation>,
 }
 
-/// A fleet's unfinished task, compact enough for a model to name the one a
-/// person's message steers without loading its private evidence.
+/// Pull request target summary carried on an unfinished task record.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DurableTaskCandidatePullRequest {
+    /// Repository slug (`owner/name`).
+    pub repository: String,
+    /// Pull request number.
+    pub number: u32,
+    /// Public pull request URL.
+    pub url: String,
+}
+
+/// A fleet's unfinished task record: what a chat run reads to route messages
+/// and answer status questions without touching any task.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableTaskInputCandidate {
@@ -56,6 +68,18 @@ pub struct DurableTaskInputCandidate {
     pub state: super::DurableTaskState,
     /// Current native generation, required for an accepted steer.
     pub generation: u64,
+    /// Linked pull request, when the task targets an existing pull request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<DurableTaskCandidatePullRequest>,
+    /// Latest confirmed published commit, when the task has published.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_commit: Option<String>,
+    /// Latest recorded check runs on the task's waited head.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<super::DurableTaskCheck>,
+    /// Answer recorded by the task's most recent finished run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_answer: Option<String>,
 }
 
 /// Complete bounded messages and eligible current work from the same run scope.
@@ -115,11 +139,9 @@ impl DurableTaskInputsResponse<'_> {
 pub struct DurableTaskAcceptedInterpretation {
     /// Original admitted source.
     pub source_turn_id: String,
-    /// Complete accepted plan digest.
-    pub plan_digest: String,
     /// Complete original human text.
     pub message: String,
-    /// Native item identities in the accepted original order.
+    /// Native item identities in creation order.
     pub items: Vec<DurableTaskRecoveredItem>,
 }
 
@@ -143,8 +165,6 @@ pub struct DurableTaskRecoveredItem {
 pub struct DurableTaskAcceptedInput {
     /// Original native turn, retained even after queue settlement.
     pub source_turn_id: String,
-    /// Immutable complete interpretation digest.
-    pub plan_digest: String,
     /// Immutable interpreted item.
     pub item_id: String,
     /// Current task and generation that may apply this input.
@@ -153,9 +173,7 @@ pub struct DurableTaskAcceptedInput {
     pub sequence: u64,
     /// Accepted native action.
     pub action: super::DurableTaskInputAction,
-    /// Complete original human message, preserving mixed-request context.
-    pub original_message: String,
-    /// Exact accepted source slice.
+    /// Exact text the fleet wrote for this task.
     pub accepted_text: String,
     /// Accepted interpretation, never recomputed after recovery.
     pub interpretation: String,

@@ -1,8 +1,6 @@
 //! Statements owned by the task lifecycle, with the run owner reused.
 
-pub(crate) const LOCK_THREAD: &str = include_str!("sql/lock_thread.sql");
 pub(super) const RUN: &str = include_str!("sql/run.sql");
-pub(super) const LOCK_REPLAY_THREAD: &str = include_str!("sql/lock_replay_thread.sql");
 pub(super) const REPLAY_RUN: &str = include_str!("sql/replay_run.sql");
 pub(super) const LOCK_SOURCE: &str = include_str!("sql/lock_source.sql");
 pub(super) const REPLAY: &str = include_str!("sql/replay.sql");
@@ -18,6 +16,7 @@ pub(super) const LOCK_ISSUE_SCOPE: &str = include_str!("sql/lock_issue_scope.sql
 pub(super) const LOCK_WORKSPACE: &str = include_str!("checkpoint/sql/lock_workspace.sql");
 pub(crate) const PAGES_ALLOCATE: &str = include_str!("checkpoint/sql/pages_allocate.sql");
 pub(super) const LOCK_SCOPE_THREAD: &str = include_str!("sql/lock_scope_thread.sql");
+pub(super) const LOCK_SCOPE_WITH_THREADS: &str = include_str!("sql/lock_scope_with_threads.sql");
 
 pub(super) const BIND_TURN: &str = include_str!("sql/bind_turn.sql");
 

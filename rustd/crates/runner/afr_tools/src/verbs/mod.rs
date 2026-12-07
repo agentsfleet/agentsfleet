@@ -61,7 +61,7 @@ pub use self::calls::{AccessAnswer, FleetsCall, NewTrigger, ScheduleCall, Trigge
 pub use self::fenced::Fenced;
 pub(crate) use self::fleet_steer::FleetSteer;
 pub(crate) use self::fleets::FleetActivity;
-pub(crate) use self::tasks::{TaskInput, TaskStart};
+pub(crate) use self::tasks::{TaskControl, TaskInput, TaskStart};
 pub(crate) use self::triggers::{TriggerAdd, TriggerList, TriggerRemove};
 
 /// What the model reads when `agentsfleetd` could not be reached.
@@ -231,12 +231,20 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
         Err(Unanswered::Refused(None))
     }
 
-    /// Binds one span of a person's message to a new or unfinished task,
-    /// fenced by the run whatever fence `input` names.
+    /// Binds one model-written task start or input under the run's fence.
     async fn durable_task_bindings(
         &self,
         _input: af_wire::durable_task::DurableTaskBindingsInput,
     ) -> Result<af_wire::durable_task::DurableTaskBindingsResponse<'static>, Unanswered> {
+        Err(Unanswered::Refused(None))
+    }
+
+    /// Applies pause, resume, or cancel to one task of this fleet under the run's fence.
+    async fn durable_task_control(
+        &self,
+        _durable_task_id: &str,
+        _action: af_wire::durable_task::DurableTaskControlAction,
+    ) -> Result<af_wire::durable_task::DurableTaskControlResponse, Unanswered> {
         Err(Unanswered::Refused(None))
     }
 

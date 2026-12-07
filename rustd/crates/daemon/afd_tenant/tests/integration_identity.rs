@@ -35,6 +35,7 @@ const EMAIL: &str = "ada@identity.test";
 const EMAIL_ANONYMOUS: &str = "unnamed@identity.test";
 const DISPLAY_NAME: &str = "Ada Lovelace";
 const TENANT_NAME: &str = "Ada's Workshop";
+const ANONYMOUS_TENANT_NAME: &str = "Unnamed Workshop";
 
 #[tokio::test]
 async fn profile_answers_the_joined_person_and_refuses_an_unknown_subject() {
@@ -77,8 +78,8 @@ async fn profile_answers_the_joined_person_and_refuses_an_unknown_subject() {
     assert_eq!(unnamed.display_name, None);
     assert_eq!(unnamed.email, EMAIL_ANONYMOUS);
     assert_eq!(
-        unnamed.tenant_name, TENANT_NAME,
-        "both fixture people share one tenant, so both read its name"
+        unnamed.tenant_name, ANONYMOUS_TENANT_NAME,
+        "each person reads their own home tenant's name"
     );
 
     // Refused rather than provisioned, and the refusal is the shared one the
@@ -109,11 +110,12 @@ async fn profile_answers_the_joined_person_and_refuses_an_unknown_subject() {
     fixture.cleanup().await;
 }
 
-/// One tenant and its people over the lane's database, shared with the race.
+/// Two tenants and their people over the lane's database, shared with the race.
 pub(crate) struct Fixture {
     lane: TestDatabase,
     pub(crate) database: afd_db::Db,
     pub(crate) tenant: Uuid7,
+    anonymous_tenant: Uuid7,
     pub(crate) user: Uuid7,
     anonymous_user: Uuid7,
 }
@@ -124,6 +126,7 @@ impl Fixture {
         Self {
             database: lane.open(DbRole::Api, &[]).await,
             tenant: mint_id(),
+            anonymous_tenant: mint_id(),
             user: mint_id(),
             anonymous_user: mint_id(),
             lane,
@@ -133,14 +136,17 @@ impl Fixture {
     async fn seed(&self) {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
-            "WITH tenant AS ( \
+            "WITH tenants AS ( \
                INSERT INTO identity.tenants (id, name, created_at) \
-               VALUES ($1, $2, now()) \
+               VALUES ($1, $2, now()), ($10, $11, now()) \
+             ), people AS ( \
+               INSERT INTO identity.users \
+                 (id, home_tenant_id, oidc_subject, email, display_name, created_at) \
+               VALUES ($3, $1, $4, $5, $6, now()), \
+                      ($7, $10, $8, $9, NULL, now()) \
              ) \
-             INSERT INTO identity.users \
-               (id, tenant_id, oidc_subject, email, display_name, created_at) \
-             VALUES ($3, $1, $4, $5, $6, now()), \
-                    ($7, $1, $8, $9, NULL, now())",
+             INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($12, $1, $3, 'owner', now()), ($13, $10, $7, 'owner', now())",
         )
         .bind(&self.tenant)
         .bind(TENANT_NAME)
@@ -151,21 +157,26 @@ impl Fixture {
         .bind(&self.anonymous_user)
         .bind(SUBJECT_ANONYMOUS)
         .bind(EMAIL_ANONYMOUS)
+        .bind(&self.anonymous_tenant)
+        .bind(ANONYMOUS_TENANT_NAME)
+        .bind(mint_id())
+        .bind(mint_id())
         .execute(&mut *connection)
         .await
         .expect("the identity fixture seeds atomically");
     }
 
-    /// How many people this fixture's own tenant holds.
+    /// How many people this fixture's own tenants hold.
     ///
-    /// Scoped to the fixture's tenant, never a table-wide count: this crate's
+    /// Scoped to the fixture's tenants, never a table-wide count: this crate's
     /// suites share one database and run in parallel, so a global count is the
     /// assertion that broke a sibling crate.
     async fn users_in_tenant(&self) -> i64 {
         let mut connection = self.database.acquire().await.expect("an API connection");
         let (count,): (i64,) =
-            sqlx::query_as("SELECT count(*) FROM identity.users WHERE tenant_id = $1")
+            sqlx::query_as("SELECT count(*) FROM identity.users WHERE home_tenant_id IN ($1, $2)")
                 .bind(&self.tenant)
+                .bind(&self.anonymous_tenant)
                 .fetch_one(&mut *connection)
                 .await
                 .expect("the fixture's own row count reads");
@@ -174,8 +185,9 @@ impl Fixture {
 
     pub(crate) async fn cleanup(self) {
         let mut connection = self.database.acquire().await.expect("an API connection");
-        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
+        sqlx::query("DELETE FROM identity.tenants WHERE id IN ($1, $2)")
             .bind(&self.tenant)
+            .bind(&self.anonymous_tenant)
             .execute(&mut *connection)
             .await
             .expect("the identity fixture cleans up");

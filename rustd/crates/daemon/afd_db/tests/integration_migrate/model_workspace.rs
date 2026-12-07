@@ -20,8 +20,8 @@ async fn deleting_a_credential_workspace_retains_the_model_and_selection() {
         .execute(&mut *connection)
         .await
         .expect("workspace deletion retains model history");
-    let retained: (Option<Uuid7>, Uuid7) = sqlx::query_as(
-        "SELECT m.workspace_id, m.id FROM model.tenant_models m
+    let retained: (Option<Uuid7>, Option<Uuid7>, Uuid7) = sqlx::query_as(
+        "SELECT m.workspace_id, m.secret_id, m.id FROM model.tenant_models m
          WHERE m.id=$1 AND m.selected",
     )
     .bind(&entry)
@@ -30,8 +30,8 @@ async fn deleting_a_credential_workspace_retains_the_model_and_selection() {
     .expect("the original model and selection remain readable");
     assert_eq!(
         retained,
-        (None, entry),
-        "a removed credential source never retargets to another workspace"
+        (None, None, entry),
+        "a removed credential source clears both workspace_id and secret_id and never retargets"
     );
     drop(connection);
     db.close().await;
@@ -39,7 +39,7 @@ async fn deleting_a_credential_workspace_retains_the_model_and_selection() {
 }
 
 async fn selected_model(connection: &mut PgConnection) -> (Uuid7, Uuid7, Uuid7) {
-    let (tenant, workspace, entry) = (mint_id(), mint_id(), mint_id());
+    let (tenant, workspace, secret, entry) = (mint_id(), mint_id(), mint_id(), mint_id());
     TenantSeed::new(&tenant)
         .insert(&mut *connection)
         .await
@@ -49,15 +49,27 @@ async fn selected_model(connection: &mut PgConnection) -> (Uuid7, Uuid7, Uuid7) 
         .await
         .expect("the credential workspace seeds");
     sqlx::query(
+        "INSERT INTO vault.secrets
+         (id, workspace_id, key_name, kek_version, dek_ciphertext, dek_nonce, dek_tag,
+          secret_nonce, secret_ciphertext, secret_tag, created_at, updated_at)
+         VALUES ($1, $2, 'key', 1, '\\x00'::bytea, '\\x00'::bytea, '\\x00'::bytea,
+                 '\\x00'::bytea, '\\x00'::bytea, '\\x00'::bytea, now(), now())",
+    )
+    .bind(&secret)
+    .bind(&workspace)
+    .execute(&mut *connection)
+    .await
+    .expect("the credential secret seeds");
+    sqlx::query(
         "INSERT INTO model.tenant_models
-         (id, tenant_id, workspace_id, model_name, secret_ref, selected, created_at, updated_at)
+         (id, tenant_id, workspace_id, model_name, secret_id, selected, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, true, now(), now())",
     )
     .bind(&entry)
     .bind(&tenant)
     .bind(&workspace)
     .bind("model")
-    .bind("key")
+    .bind(&secret)
     .execute(&mut *connection)
     .await
     .expect("the account stores and selects a model with its credential workspace");

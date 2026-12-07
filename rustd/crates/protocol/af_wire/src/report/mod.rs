@@ -151,7 +151,7 @@ pub struct RunSegments {
     pub settle_ms: Option<u64>,
 }
 
-/// Session resume cursor written to the fleet's stored session context.
+/// Session cursor echoed on a terminal report.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -159,9 +159,6 @@ pub struct ReportCheckpoint<'a> {
     /// The last event this session processed.
     #[serde(borrow)]
     pub last_turn_id: Cow<'a, str>,
-    /// The last response it produced.
-    #[serde(borrow)]
-    pub last_response: Cow<'a, str>,
 }
 
 /// Native runner report — one batched write keyed by event id.

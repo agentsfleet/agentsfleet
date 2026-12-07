@@ -42,7 +42,7 @@ const BLOCKED_BY: &str = "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blo
 
 /// The run's runtime lines, by number, with the run time each billed.
 const RUNTIME_LINES: &str = "SELECT seq, runtime_ms FROM billing.usage_lines \
-     WHERE work_id = $1 AND kind = $2 ORDER BY seq";
+     WHERE run_id = $1 AND kind = $2 ORDER BY seq";
 
 /// How long a wait may take before the test calls it a hang.
 const WAIT_LIMIT: Duration = Duration::from_secs(10);

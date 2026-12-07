@@ -1,17 +1,18 @@
--- `tenant_id` is the personal account created at signup; other tenants come via memberships.
+-- `home_tenant_id` names the personal account created at signup — descriptive only, never
+-- an access grant. `identity.memberships` is the single access grant (`M265_002` S14).
 -- Rows never change after creation, so UPDATE is refused.
 CREATE TABLE identity.users (
-    id            UUID PRIMARY KEY,
-    tenant_id     UUID NOT NULL REFERENCES identity.tenants(id) ON DELETE CASCADE,
-    oidc_subject  TEXT NOT NULL,
-    email         TEXT NOT NULL,
-    display_name  TEXT,
-    created_at    TIMESTAMPTZ(3) NOT NULL
+    id              UUID PRIMARY KEY,
+    home_tenant_id  UUID NOT NULL REFERENCES identity.tenants(id) ON DELETE CASCADE,
+    oidc_subject    TEXT NOT NULL,
+    email           TEXT NOT NULL,
+    display_name    TEXT,
+    created_at      TIMESTAMPTZ(3) NOT NULL
 );
 
 CREATE UNIQUE INDEX uq_users_oidc_subject ON identity.users (oidc_subject);
 
-CREATE INDEX idx_users_tenant_id ON identity.users (tenant_id);
+CREATE UNIQUE INDEX uq_users_home_tenant_id ON identity.users (home_tenant_id);
 
 CREATE FUNCTION identity.users_refuse_update() RETURNS trigger AS $$
 BEGIN

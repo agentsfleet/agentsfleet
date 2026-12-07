@@ -1,6 +1,7 @@
 //! Task state joins the existing report transaction before its thread is released.
 
 mod checkpoint;
+mod evidence;
 mod prepare;
 mod settle;
 
@@ -8,11 +9,15 @@ pub use checkpoint::CheckpointGuard;
 
 use super::{
     DurableTaskFuture, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot, DurableTasks,
+    HeadRefresh,
     continuation::Continuation,
-    github::{BoundPr, Reader, status::Snapshot},
+    github::{BoundPr, LiveHead, Reader, status::Snapshot},
 };
 use af_core::id::Uuid7;
-use af_wire::{durable_task::DurableTaskReport, report::ReportRequest};
+use af_wire::{
+    durable_task::{DurableTaskDisposition, DurableTaskReport, DurableTaskState},
+    report::ReportRequest,
+};
 
 /// Native report preparation; HTTP cannot construct a semantic permit.
 pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
@@ -22,6 +27,17 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
         run: DurableTaskRun<'a>,
         input: &'a ReportRequest<'a>,
     ) -> DurableTaskFuture<'a, Option<PreparedReport>>;
+
+    /// Check a ready pull-request task's live head before issuing its next run.
+    fn refresh_head<'a>(
+        &'a self,
+        scope: DurableTaskScope,
+        durable_task_id: Uuid7,
+        approved: &'a afd_gate::policy::approved::Approved,
+    ) -> DurableTaskFuture<'a, HeadRefresh> {
+        let _ = (scope, durable_task_id, approved);
+        Box::pin(async { Ok(HeadRefresh::Proceed) })
+    }
 }
 
 /// Immutable native preparation with no credential or model-selected authority.
@@ -33,7 +49,7 @@ pub struct PreparedReport {
     durable_task_id: Uuid7,
     scope: DurableTaskScope,
     snapshot: DurableTaskSnapshot,
-    input: DurableTaskReport,
+    input: Option<DurableTaskReport>,
     target: Option<BoundPr>,
     dependency: Option<Snapshot>,
     /// The credential that read `dependency`, for the read after a wait is armed.
@@ -41,6 +57,10 @@ pub struct PreparedReport {
     wake: Option<Continuation>,
     /// Why the goal check stopped the task, for a `Blocked` naming its call.
     stop: Option<af_wire::decision::GoalStop>,
+    /// When the pull request moved during a failed or stopped run, restarts ready on the new head.
+    restart_on_moved_head: bool,
+    /// Pending target update discovered at report preparation (`(expected_head, live_head)`).
+    moved_head: Option<(String, LiveHead)>,
 }
 
 impl DurableTaskReportOwner for DurableTasks {
@@ -49,12 +69,13 @@ impl DurableTaskReportOwner for DurableTasks {
         run: DurableTaskRun<'a>,
         input: &'a ReportRequest<'a>,
     ) -> DurableTaskFuture<'a, Option<PreparedReport>> {
-        let Some(task) = &input.durable_task else {
-            return Box::pin(async { Ok(None) });
+        let future: DurableTaskFuture<'a, Option<PreparedReport>> = match &input.durable_task {
+            Some(task) => Box::pin(prepare::prepare(self, run, task)),
+            None => Box::pin(prepare::prepare_moved_head(self, run, input)),
         };
         Box::pin(super::observe::measure(
             af_observability::metrics::label::durable_task::DurableTaskOperation::ReportPrepare,
-            prepare::prepare(self, run, task),
+            future,
             |prepared| {
                 if prepared.is_some() {
                     af_observability::metrics::label::durable_task::DurableTaskOutcome::Accepted
@@ -63,6 +84,17 @@ impl DurableTaskReportOwner for DurableTasks {
                 }
             },
         ))
+    }
+
+    fn refresh_head<'a>(
+        &'a self,
+        scope: DurableTaskScope,
+        durable_task_id: Uuid7,
+        approved: &'a afd_gate::policy::approved::Approved,
+    ) -> DurableTaskFuture<'a, HeadRefresh> {
+        Box::pin(
+            async move { super::head::refresh(self, &scope, &durable_task_id, approved).await },
+        )
     }
 }
 
@@ -93,7 +125,7 @@ impl PreparedReport {
     pub(crate) async fn announce(&self) {
         let id = &self.durable_task_id;
         if let Ok(snapshot) = super::read::read(&self.tasks, &self.scope, id).await {
-            if snapshot.context.state == af_wire::durable_task::DurableTaskState::Ready
+            if snapshot.context.state == DurableTaskState::Ready
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
                 && let Some(wake) = &self.wake
@@ -103,7 +135,20 @@ impl PreparedReport {
             self.tasks
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
-            if snapshot.context.state == af_wire::durable_task::DurableTaskState::Waiting
+            // A WAIT, and a stop that read its published head, armed a wait.
+            let armed = snapshot.dependency.as_ref().is_some_and(|wait| wait.active)
+                && matches!(
+                    (
+                        snapshot.context.state,
+                        self.input.as_ref().map(|input| input.disposition)
+                    ),
+                    (DurableTaskState::Waiting, Some(_))
+                        | (
+                            DurableTaskState::Blocked,
+                            Some(DurableTaskDisposition::Blocked)
+                        )
+                );
+            if armed
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
             {
@@ -112,16 +157,24 @@ impl PreparedReport {
         }
     }
 
+    /// The checks read on the bound pull request, while it is open at the
+    /// head the task holds; none when either was not read or they differ.
+    fn open_at_head(&self) -> Option<(&Snapshot, &BoundPr)> {
+        self.dependency
+            .as_ref()
+            .zip(self.target.as_ref())
+            .filter(|(status, target)| status.open && status.head == target.head)
+    }
+
     /// Reads the head once more after this report armed its wait. A check
     /// that finished between the report's first read and the arming commit
     /// was delivered while no wait was armed, so this read stands in for that
     /// delivery and wakes the task.
     async fn recheck(&self, generation: u64) {
-        let (Some(github), Some(reader), Some(target), Some(saved)) = (
+        let (Some(github), Some(reader), Some((saved, target))) = (
             self.tasks.dependencies.github.as_ref(),
             self.reader.clone(),
-            self.target.as_ref(),
-            self.dependency.as_ref(),
+            self.open_at_head(),
         ) else {
             return;
         };
@@ -140,4 +193,4 @@ impl PreparedReport {
     }
 }
 
-pub(crate) use settle::apply;
+pub(crate) use settle::{SettledTask, apply};

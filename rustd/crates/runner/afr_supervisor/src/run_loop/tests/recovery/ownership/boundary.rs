@@ -22,6 +22,7 @@ pub(super) fn snapshot(fixture: &Fixture) -> Result<RecoverySnapshot> {
                 .clone()
                 .ok_or_else(|| error::config("fixture task missing"))?,
             history: Zeroizing::new(Vec::new()),
+            moved_head: None,
         }),
     })
 }

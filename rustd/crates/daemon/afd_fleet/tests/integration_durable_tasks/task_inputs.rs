@@ -1,5 +1,5 @@
-//! A run's `task_input` joins a person's later words to an unfinished task,
-//! waking it when it waits, and nothing else may.
+//! A run's `task_input` hands fleet-written text to an unfinished task, waking
+//! it when it waits, and supports multiple bindings per source turn.
 
 use af_core::{error_code, id::Uuid7};
 use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskBindingsInput};
@@ -7,20 +7,19 @@ use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use afd_turns::Producer;
 
 use super::fixture::{Case, exercise};
-use super::task_tools::{continuations, sealed, started, valid};
+use super::task_tools::{continuations, started, statement, task_start, valid};
 
-/// The `task_input` a run sends: the first word of `source` steers `task`.
-fn task_input(case: &Case, source: &Uuid7, task: &str) -> DurableTaskBindingsInput {
-    sealed(DurableTaskBindingsInput {
+/// The `task_input` a run sends: `text` steers `task` with a fresh per-call operation id.
+fn task_input(case: &Case, source: &Uuid7, task: &str, text: &str) -> DurableTaskBindingsInput {
+    DurableTaskBindingsInput {
         fencing_token: case.run().fencing_token,
         source_turn_id: source.to_string(),
-        plan_digest: "0".repeat(64),
+        operation_id: afd_db::test_util::mint_id().to_string(),
         items: vec![DurableTaskBindingItem::Steer {
-            source_start: 0,
-            source_end: 6,
             durable_task_id: task.to_owned(),
+            text: text.to_owned(),
         }],
-    })
+    }
 }
 
 /// Runs one statement about `task`.
@@ -88,7 +87,10 @@ async fn woken(case: &Case, status: &'static str) {
     let source = later_message(case, Producer::Steer, &person).await;
 
     case.tasks
-        .interpret(case.run(), &valid(task_input(case, &source, task.as_str())))
+        .interpret(
+            case.run(),
+            &valid(task_input(case, &source, task.as_str(), "Repair it")),
+        )
         .await
         .expect("a person's words join the task");
 
@@ -100,9 +102,6 @@ async fn woken(case: &Case, status: &'static str) {
     );
 }
 
-// Value: protects=a person's later words wake a waiting task; fails_when=the
-// steer leaves the task waiting or stages no continuation;
-// seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
 async fn a_task_input_wakes_a_waiting_task() {
     exercise(async |case| {
@@ -115,10 +114,6 @@ async fn a_task_input_wakes_a_waiting_task() {
     .await;
 }
 
-// Value: protects=a person's reply wakes a task the goal check stopped, as the
-// reply that stop gives asks them to; fails_when=a blocked task ignores the
-// steer or stages no continuation; seam=`DurableTasks::interpret` over live
-// Postgres.
 #[tokio::test]
 async fn a_task_input_wakes_a_blocked_task() {
     exercise(async |case| {
@@ -131,9 +126,6 @@ async fn a_task_input_wakes_a_blocked_task() {
     .await;
 }
 
-// Value: protects=only a person's words reach a task, and only a live task of
-// the fleet; fails_when=a webhook's turn steers a task, or a finished or
-// foreign task takes an input; seam=`DurableTasks::interpret` over live Postgres.
 #[tokio::test]
 async fn a_task_input_under_a_machine_turn_is_refused() {
     exercise(async |case| {
@@ -143,25 +135,122 @@ async fn a_task_input_under_a_machine_turn_is_refused() {
         let hook = later_message(case, Producer::Webhook, &person).await;
         let machine = case
             .tasks
-            .interpret(case.run(), &valid(task_input(case, &hook, task.as_str())))
+            .interpret(
+                case.run(),
+                &valid(task_input(case, &hook, task.as_str(), "Repair")),
+            )
             .await;
         let spoken = later_message(case, Producer::Steer, &person).await;
         let foreign = afd_db::test_util::mint_id();
         let absent = case
             .tasks
-            .interpret(case.run(), &valid(task_input(case, &spoken, foreign.as_str())))
+            .interpret(
+                case.run(),
+                &valid(task_input(case, &spoken, foreign.as_str(), "Repair")),
+            )
             .await;
         alter(case, "UPDATE fleet.durable_tasks SET status = 'done', terminal_at = clock_timestamp() WHERE id = $1", &task).await;
         let finished = case
             .tasks
-            .interpret(case.run(), &valid(task_input(case, &spoken, task.as_str())))
+            .interpret(
+                case.run(),
+                &valid(task_input(case, &spoken, task.as_str(), "Repair")),
+            )
             .await;
 
         let code = |answer: afd_fleet::Result<_>| answer.err().map(|refusal: afd_fleet::Error| refusal.code());
-        assert_eq!(code(machine), Some(error_code::DURABLE_TASK_INVALID_TARGET));
+        assert_eq!(code(machine), Some(error_code::DURABLE_TASK_INPUT_AMBIGUOUS));
         assert_eq!(code(absent), Some(error_code::DURABLE_TASK_NOT_FOUND));
         assert_eq!(code(finished), Some(error_code::DURABLE_TASK_NOT_FOUND));
         assert_eq!(state(case, &task).await.0, items, "no input row");
+    })
+    .await;
+}
+
+// Dimension 6.2 — one message reaches two tasks without UZ-DT-003.
+#[tokio::test]
+async fn integration_one_message_reaches_two_tasks() {
+    exercise(async |case| {
+        let task_a = started(case).await;
+        let task_b_bound = case
+            .tasks
+            .interpret(
+                case.run(),
+                &valid(task_start(
+                    case,
+                    &case.held.turn_id,
+                    &afd_db::test_util::mint_id(),
+                    "test-fixer",
+                    "Repair failing integration tests",
+                    vec![statement("tests_pass")],
+                )),
+            )
+            .await
+            .expect("second task starts from the same turn");
+        let task_b = Uuid7::parse(
+            task_b_bound
+                .items
+                .first()
+                .and_then(|item| item.durable_task_id.as_deref())
+                .expect("task b id"),
+        )
+        .expect("uuid7");
+
+        let person = afd_turns::view::steer_actor("native_durable_task_owner");
+        let shared_turn = later_message(case, Producer::Steer, &person).await;
+
+        let first = case
+            .tasks
+            .interpret(
+                case.run(),
+                &valid(task_input(
+                    case,
+                    &shared_turn,
+                    task_a.as_str(),
+                    "use pnpm, not npm",
+                )),
+            )
+            .await
+            .expect("first task input from shared turn");
+        let second = case
+            .tasks
+            .interpret(
+                case.run(),
+                &valid(task_input(
+                    case,
+                    &shared_turn,
+                    task_b.as_str(),
+                    "rerun only the checkout suite",
+                )),
+            )
+            .await
+            .expect("second task input from same turn succeeds with no UZ-DT-003");
+
+        assert!(!first.replayed);
+        assert!(!second.replayed);
+        let texts: Vec<(Uuid7, String)> = sqlx::query_as(
+            "SELECT durable_task_id, accepted_text FROM fleet.durable_task_inputs \
+             WHERE fleet_id = $1 ORDER BY created_at, id",
+        )
+        .bind(&case.scope.fleet_id)
+        .fetch_all(
+            &mut *case
+                .held
+                .fixtures
+                .database
+                .acquire()
+                .await
+                .expect("inputs observer"),
+        )
+        .await
+        .expect("accepted input rows");
+        assert_eq!(
+            texts,
+            vec![
+                (task_a, "use pnpm, not npm".to_owned()),
+                (task_b, "rerun only the checkout suite".to_owned()),
+            ]
+        );
     })
     .await;
 }

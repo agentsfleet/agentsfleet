@@ -19,7 +19,8 @@
 --
 -- $1 run · $2 runner · $3 fence · $4 active run status · $5 read after sequence ·
 -- $6 steer producer · $7 machine actor · $8 person actor pattern · $9 Slack mention producer ·
--- $10 Slack provider · $11 Slack person actor pattern · $12 Slack person actor separator
+-- $10 Slack provider · $11 Slack person actor pattern · $12 Slack person actor separator ·
+-- $13 durable task report producer
 -- Locks, one step each and in this order: the fleet, its thread, the run. The fleet first,
 -- as Stop and a gate answer take it: fleet delete holds it FOR UPDATE and then deletes the
 -- runs and the thread, so this waits there holding nothing. The thread before any fold, as
@@ -33,9 +34,9 @@ WITH fleet AS MATERIALIZED (
     WHERE f.id = (SELECT l.fleet_id FROM thread.runs l WHERE l.id = $1 AND l.runner_id = $2)
     FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-    SELECT s.fleet_id, s.last_runner_id, s.fencing_token, s.run_expires_at
+    SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.run_expires_at
     FROM thread.threads s
-    JOIN fleet ON fleet.id = s.fleet_id
+    JOIN fleet ON fleet.id = s.id
     FOR NO KEY UPDATE OF s
 ), run AS MATERIALIZED (
     SELECT l.fleet_id, head.sequence AS head_sequence,
@@ -43,7 +44,7 @@ WITH fleet AS MATERIALIZED (
            l.run_expires_at, s.run_expires_at AS thread_expires_at
     FROM thread.runs l
     JOIN thread s
-      ON s.fleet_id = l.fleet_id AND s.last_runner_id = l.runner_id
+      ON s.id = COALESCE(l.durable_task_id, l.fleet_id) AND s.last_runner_id = l.runner_id
      AND s.fencing_token = l.fencing_token
     -- An admitted turn: a run on a history-only receipt has no conversation.
     JOIN thread.turns head
@@ -66,6 +67,7 @@ WITH fleet AS MATERIALIZED (
                 a.request_json ? 'images' AS has_images
          FROM thread.turns a
          WHERE run.reply_provider IS NOT NULL AND a.thread_id = run.fleet_id
+           AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider = run.reply_provider AND a.reply_address = run.reply_address
            AND a.settled_at IS NULL AND a.sequence > GREATEST(run.head_sequence, $5)
          ORDER BY a.sequence)
@@ -74,6 +76,7 @@ WITH fleet AS MATERIALIZED (
                 a.request_json ? 'images' AS has_images
          FROM thread.turns a
          WHERE run.reply_provider IS NULL AND a.thread_id = run.fleet_id
+           AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider IS NULL AND a.reply_address IS NULL
            AND a.settled_at IS NULL AND a.sequence > GREATEST(run.head_sequence, $5)
          ORDER BY a.sequence)
@@ -89,6 +92,7 @@ WITH fleet AS MATERIALIZED (
                    WHEN producer = $6 THEN actor <> $7 AND actor LIKE $8 AND NOT has_images
                    WHEN producer = $9 THEN COALESCE(
                        connector.slack_person_allowed(workspace_id, actor, $10, $11, $12), false)
+                   WHEN producer = $13 THEN true
                    ELSE false
                END AS foldable
         FROM ahead

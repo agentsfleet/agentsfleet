@@ -49,7 +49,7 @@ const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $
 /// and assessment, as a sibling reservation of the run would insert it.
 const NEXT_USAGE_NUMBER: &str = "INSERT INTO runner.decision_calls \
     SELECT (jsonb_populate_record(NULL::runner.decision_calls, to_jsonb(c) || jsonb_build_object( \
-        'id', $2::uuid, 'operation_id', $3::uuid, 'assessment_key', $4::text, \
+        'id', $2::uuid, 'operation_id', $3::uuid, 'context_digest', $4::text, \
         'usage_sequence', c.usage_sequence + 1))).* \
     FROM runner.decision_calls c WHERE c.id = $1";
 

@@ -83,6 +83,7 @@ async fn a_repeated_create_answers_the_same_fleet() {
             let access = afd_fleet_lifecycle::Access {
                 workspace: &workspace,
                 subject: &subject,
+                verified: None,
             };
             creations
                 .create(access, &request, super::fixture::now())
@@ -164,6 +165,7 @@ async fn a_create_that_loses_the_receipt_race_answers_the_winners_fleet() {
             let access = afd_fleet_lifecycle::Access {
                 workspace: &workspace,
                 subject: &subject,
+                verified: None,
             };
             creations
                 .create(access, &request, super::fixture::now())
@@ -387,6 +389,7 @@ async fn a_person_outside_the_workspaces_account_is_refused_every_verb() {
     let outsider = afd_fleet_lifecycle::Access {
         workspace: &f.workspace,
         subject: stranger.as_str(),
+        verified: None,
     };
     let owned = f
         .creations

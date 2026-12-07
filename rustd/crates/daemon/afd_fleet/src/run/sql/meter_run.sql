@@ -2,8 +2,8 @@
 -- with the durable task's limits and the turn's fence checked in the same statement. A change
 -- to this bookkeeping belongs in `renew_batch.sql` too.
 WITH locked_thread AS MATERIALIZED (
-    SELECT s.fleet_id, s.fencing_token, s.run_expires_at
-    FROM thread.threads s JOIN thread.runs l ON l.fleet_id = s.fleet_id
+    SELECT s.id, s.fleet_id, s.fencing_token, s.run_expires_at
+    FROM thread.threads s JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
     FOR NO KEY UPDATE OF s
 ), probe AS (
@@ -13,7 +13,7 @@ WITH locked_thread AS MATERIALIZED (
            l.durable_task_id, l.durable_task_generation, l.durable_task_stop_generation, l.durable_task_execution_deadline_at,
            l.durable_task_runtime_accounted_at
     FROM thread.runs l
-    JOIN locked_thread a ON a.fleet_id = l.fleet_id
+    JOIN locked_thread a ON a.id = COALESCE(l.durable_task_id, l.fleet_id)
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
     FOR NO KEY UPDATE OF l
 ), held_durable_task AS MATERIALIZED (
@@ -66,8 +66,8 @@ WITH locked_thread AS MATERIALIZED (
     UPDATE thread.threads a
     SET run_expires_at = g.capped,
         updated_at = now()
-    FROM guard g WHERE a.fleet_id = g.fleet_id
-    RETURNING a.fleet_id
+    FROM guard g WHERE a.id = COALESCE(g.durable_task_id, g.fleet_id)
+    RETURNING a.id
 )
 SELECT
     (SELECT count(*) FROM moved)::bigint          AS moved_runs,

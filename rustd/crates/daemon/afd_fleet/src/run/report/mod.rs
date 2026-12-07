@@ -102,7 +102,7 @@ impl RunService {
 
         let run_key = run_id.clone();
         let durable_task_plan = self
-            .prepare_durable_task_report(runner_id, &run_key, request)
+            .prepare_durable_task_report(runner_id, &run_key, run.durable_task, request)
             .await?;
         let durable_task_settlement = match &durable_task_plan {
             Some(plan) => Some(plan.settlement().await?),
@@ -138,11 +138,10 @@ impl RunService {
                 .await,
             ),
         };
-        let last_event = Uuid7::parse(request.checkpoint.last_turn_id.as_ref())?;
+        let _last_event = Uuid7::parse(request.checkpoint.last_turn_id.as_ref())?;
         let mut report = terminal(
             Subject {
                 id: run_id,
-                last_event: &last_event,
                 key: &run_key,
                 runner: runner_id,
                 row: &run,

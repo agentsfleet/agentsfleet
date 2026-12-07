@@ -204,6 +204,7 @@ impl WorkspaceOwnership for OneWorkspace {
         let grant = Held::grant(self.held.load(Ordering::Acquire));
         Ok(principal.tenant().filter(|_| owned).map(|tenant| Access {
             tenant: tenant.clone(),
+            user: None,
             grant,
         }))
     }

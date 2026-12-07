@@ -1,13 +1,13 @@
-//! The statements behind the tool-call record verb. Split from [`super`] at
-//! the length cap: that file decides what is kept, this one writes it.
+//! The single statement behind the tool-call record verb (`M265_002` T3). Split
+//! from [`super`] at the length cap: that file decides what is admissible, this
+//! one proves the run and writes it in one autocommit round trip.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use af_core::id::Uuid7;
 use af_wire::tool_trace::FileChange;
 use jiff::Timestamp;
-use serde_json::{Map, Value};
-use sqlx::{Acquire as _, PgConnection};
+use serde_json::Value;
 
 use super::{Admissible, Kept, named_turns, serving};
 use crate::error::{Result, query};
@@ -19,13 +19,39 @@ use crate::run::store::Runs;
 /// Statement name, for the context a query failure carries.
 const CONTEXT_KEEP: &str = "tool detail keep";
 
+/// One row from [`statement::UPSERT_RECORDS`].
+#[derive(sqlx::FromRow)]
+struct KeptRow {
+    fleet_id: Uuid7,
+    workspace_id: Uuid7,
+    turn_id: Uuid7,
+    fence: i64,
+    live_seq: i64,
+    actor: String,
+    authorized: bool,
+    served_turns: Vec<Uuid7>,
+}
+
+impl KeptRow {
+    fn into_live_run(self) -> (LiveRun, bool, Vec<Uuid7>) {
+        (
+            LiveRun {
+                fleet_id: self.fleet_id,
+                workspace_id: self.workspace_id,
+                turn_id: self.turn_id,
+                fence: self.fence,
+                live_seq: self.live_seq,
+                actor: self.actor,
+            },
+            self.authorized,
+            self.served_turns,
+        )
+    }
+}
+
 impl Runs {
-    /// One post, in one transaction: lock the run, check its fence, and
-    /// write the records that name a turn the run serves. Dead runs' records
-    /// stay until settlement, so a later takeover still reads them.
-    ///
-    /// The run row stays locked until the commit, so nothing can supersede
-    /// the run between the fence check and the write (`SELECT_LIVE_RUN`).
+    /// One post, in one autocommit statement: lock the run, judge its deadline
+    /// and fence, take a locking read on served turns, and upsert kept records.
     pub(super) async fn keep_records(
         &self,
         run_id: &Uuid7,
@@ -34,69 +60,40 @@ impl Runs {
         candidates: BTreeMap<u64, Admissible<'_>>,
         now: Timestamp,
     ) -> Result<Kept> {
-        let mut connection = self.pool().acquire().await?;
-        let mut transaction = connection.begin().await.map_err(query(CONTEXT_KEEP))?;
-        let Some(target) = locked_target(&mut transaction, run_id, runner_id).await? else {
-            return Ok(Kept::NoRun);
-        };
-        if !target.holds(presented) {
-            return Ok(Kept::Fenced(target));
-        }
         let named = named_turns(&candidates);
-        let served = served_turns(&mut transaction, &target, run_id, &named).await?;
-        let (kept, unserved) = serving(candidates, &served);
-        let stored = kept.len();
-        if stored > 0 {
-            self.upsert(&mut transaction, &target, run_id, kept, now)
-                .await?;
-        }
-        transaction.commit().await.map_err(query(CONTEXT_KEEP))?;
-        Ok(Kept::Stored {
-            target,
-            stored,
-            unserved,
-        })
-    }
-
-    /// One statement writing every kept record of `run_id`, its columns as
-    /// arrays.
-    async fn upsert(
-        &self,
-        connection: &mut PgConnection,
-        target: &LiveRun,
-        run_id: &Uuid7,
-        kept: BTreeMap<u64, Admissible<'_>>,
-        now: Timestamp,
-    ) -> Result<()> {
         let mut columns = Columns::default();
-        for Admissible { record, .. } in kept.into_values() {
+        for Admissible { record, .. } in candidates.values() {
             columns.ids.push(self.entropy().uuid7(now)?);
             columns
                 .numbers
                 .push(i64::try_from(record.call_number).unwrap_or(i64::MAX));
-            columns
-                .arguments
-                .push(Value::Object(record.arguments).to_string());
+            columns.arguments.push(
+                serde_json::to_string(&record.arguments)
+                    .unwrap_or_else(|_| Value::Object(record.arguments.clone()).to_string()),
+            );
             columns.truncated_arguments.push(record.truncated_arguments);
-            columns.outputs.push(record.output.into_owned());
+            columns.outputs.push(record.output.as_ref().to_owned());
             columns
                 .line_counts
                 .push(i64::try_from(record.output_line_count).unwrap_or(i64::MAX));
             columns.truncated.push(record.truncated);
             columns.turns.push(Uuid7::parse(&record.turn_id)?);
             columns.kinds.push(record.kind.as_str());
-            columns.tools.push(record.tool.into_owned());
+            columns.tools.push(record.tool.as_ref().to_owned());
             columns.statuses.push(record.status.as_str());
             columns.sources.push(
-                (!record.sources.is_empty()).then(|| serde_json::json!(record.sources).to_string()),
+                (!record.sources.is_empty())
+                    .then(|| serde_json::to_string(&record.sources).ok())
+                    .flatten(),
             );
             columns.changes.push(changes_text(&record.changes));
         }
-        sqlx::query(statement::UPSERT_RECORDS)
-            .bind(&target.workspace_id)
-            .bind(&target.fleet_id)
-            .bind(&target.turn_id)
-            .bind(target.fence)
+        let mut connection = self.pool().acquire().await?;
+        let row: Option<KeptRow> = sqlx::query_as(statement::UPSERT_RECORDS)
+            .bind(run_id)
+            .bind(runner_id)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(i64::try_from(presented).ok())
             .bind(columns.ids)
             .bind(columns.numbers)
             .bind(columns.arguments)
@@ -104,69 +101,39 @@ impl Runs {
             .bind(columns.outputs)
             .bind(columns.line_counts)
             .bind(columns.truncated)
-            .bind(run_id)
             .bind(columns.turns)
             .bind(columns.kinds)
             .bind(columns.tools)
             .bind(columns.statuses)
             .bind(columns.changes)
             .bind(columns.sources)
-            .execute(&mut *connection)
+            .bind(&named)
+            .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_KEEP))?;
-        Ok(())
+        let Some(row) = row else {
+            return Ok(Kept::NoRun);
+        };
+        let (target, authorized, served_turns) = row.into_live_run();
+        if !authorized {
+            return Ok(Kept::Fenced(target));
+        }
+        let served: BTreeSet<Uuid7> = served_turns.into_iter().collect();
+        let (kept, unserved) = serving(candidates, &served);
+        Ok(Kept::Stored {
+            target,
+            stored: kept.len(),
+            unserved,
+        })
     }
-}
-
-/// The run `run_id` names, if `runner_id` holds it live, locked.
-async fn locked_target(
-    connection: &mut PgConnection,
-    run_id: &Uuid7,
-    runner_id: &Uuid7,
-) -> Result<Option<LiveRun>> {
-    sqlx::query_as(statement::SELECT_LIVE_RUN)
-        .bind(run_id)
-        .bind(runner_id)
-        .bind(sql::RUN_STATUS_ACTIVE)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query(CONTEXT_KEEP))
-}
-
-/// Which of `named` the run `run_id`, holding `target`, serves, as their
-/// canonical text.
-async fn served_turns(
-    connection: &mut PgConnection,
-    target: &LiveRun,
-    run_id: &Uuid7,
-    named: &[Uuid7],
-) -> Result<BTreeSet<String>> {
-    let served: Vec<Uuid7> = sqlx::query_scalar(statement::SELECT_SERVED_TURNS)
-        .bind(&target.fleet_id)
-        .bind(run_id)
-        .bind(target.fence)
-        .bind(named)
-        .bind(&target.turn_id)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(query(CONTEXT_KEEP))?;
-    Ok(served.iter().map(|turn| turn.as_str().to_owned()).collect())
 }
 
 /// An edit's changes as the `changes` column holds them, the wire's own
 /// spelling; none for a record that changed nothing.
 fn changes_text(changes: &[FileChange<'_>]) -> Option<String> {
-    if changes.is_empty() {
-        return None;
-    }
-    let rows = changes.iter().map(|change| {
-        let mut row = Map::new();
-        row.insert("path".to_owned(), Value::from(change.path.as_ref()));
-        row.insert("added".to_owned(), Value::from(change.added));
-        row.insert("removed".to_owned(), Value::from(change.removed));
-        Value::Object(row)
-    });
-    Some(Value::Array(rows.collect()).to_string())
+    (!changes.is_empty())
+        .then(|| serde_json::to_string(changes).ok())
+        .flatten()
 }
 
 /// The upsert's arrays, one per column, filled in step.

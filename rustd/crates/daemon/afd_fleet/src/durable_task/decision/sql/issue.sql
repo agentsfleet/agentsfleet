@@ -12,7 +12,7 @@
 --
 -- $1 call · $2 runner · $3 run · $4 source turn · $5 fleet · $6 workspace · $7 tenant ·
 -- $8 the goal's task (the call's budget owner) · $9 its generation · $10 fence ·
--- $11 operation · $12 request digest · $13 assessment · $14 assessment key · $15 attempt ·
+-- $11 operation · $12 request digest · $13 assessment · $14 action group id · $15 attempt ·
 -- $16 retried call · $17 its logical deadline · $18 logical seconds · $19 purpose ·
 -- $20 issued status · $21 provider · $22 fleet name · $23 profile snapshot ·
 -- $24 price snapshot · $25 context snapshot · $26 reserved nanos · $27 platform model ·
@@ -22,7 +22,7 @@
 -- $37 Slack mention producer · $38 Slack provider · $39 Slack person actor pattern ·
 -- $40 its separator · $41 the frozen decision assignment the request was compiled from ·
 -- $42 the state a retried call must still be in · $43 question-answer producer ·
--- $44 waiting turn status
+-- $44 waiting turn status · $45 context digest
 WITH RECURSIVE workspace AS MATERIALIZED (
   SELECT id FROM identity.lock_workspace($6)
 ), fleet AS MATERIALIZED (
@@ -32,15 +32,15 @@ WITH RECURSIVE workspace AS MATERIALIZED (
   WHERE f.id = $5 AND f.tenant_id = $7 AND f.status = $31
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-  SELECT s.fleet_id, s.run_expires_at
+  SELECT s.id, s.fleet_id, s.run_expires_at
   FROM thread.threads s
   JOIN fleet ON fleet.id = s.fleet_id
-  WHERE s.fleet_id = $5 AND s.last_runner_id = $2 AND s.fencing_token = $10
+  WHERE s.id = COALESCE($34::uuid, $5) AND s.last_runner_id = $2 AND s.fencing_token = $10
   FOR SHARE OF s
 ), run AS MATERIALIZED (
   SELECT l.id, l.turn_id, l.run_expires_at, l.durable_task_stop_generation
   FROM thread.runs l
-  JOIN thread ON thread.fleet_id = l.fleet_id
+  JOIN thread ON thread.id = COALESCE(l.durable_task_id, l.fleet_id)
   WHERE l.id = $3 AND l.runner_id = $2 AND l.status = $30 AND l.fencing_token = $10
     AND l.decision_snapshot = $41::jsonb
     AND l.durable_task_id IS NOT DISTINCT FROM $34::uuid
@@ -106,12 +106,12 @@ task AS MATERIALIZED (
   INSERT INTO runner.decision_calls AS c (
       id, original_runner_id, original_run_id, source_turn_id,
       fleet_id, workspace_id, tenant_id, durable_task_id, durable_task_generation,
-      fencing_token, operation_id, request_digest, assessment_id, assessment_key,
+      fencing_token, operation_id, request_digest, assessment_id, action_group_id, context_digest,
       attempt_number, retry_of_decision_call_id, logical_expires_at, purpose, status, provider,
       fleet_name, profile_snapshot, price_snapshot, context_snapshot, usage_sequence,
       reserved_nanos, issued_at, created_at, updated_at, platform_model_id, decision_revision_id)
   SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9,
-         $10, $11, $12, $13, $14,
+         $10, $11, $12, $13, $14, $45,
          $15, $16, COALESCE($17::timestamptz, p.at + make_interval(secs => $18)), $19, $20, $21,
          $22, $23, $24, $25,
          -- The run's next decision line, from 0: a concurrent statement of the same run that

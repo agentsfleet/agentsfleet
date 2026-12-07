@@ -18,7 +18,6 @@ fn queued(
         fencing_token: case.run().fencing_token,
         operation_id: operation.to_string(),
         source_turn_id: case.held.turn_id.clone().into(),
-        plan_digest: "a".repeat(64),
         item_id: item.item_id.to_string(),
         durable_task: Some(DecisionDurableTaskVersion {
             durable_task_id: item

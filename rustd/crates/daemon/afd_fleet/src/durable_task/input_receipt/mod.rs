@@ -18,7 +18,6 @@ pub(super) async fn accept(
     let digest = af_core::etag::sha256_hex(
         &serde_json::to_vec(&(
             &input.source_turn_id,
-            &input.plan_digest,
             &input.item_id,
             &input.durable_task,
             input.mode,
@@ -29,7 +28,7 @@ pub(super) async fn accept(
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let current = guard::run(&mut tx, run).await?;
-    let item = row::item(&mut tx, &current, input).await?;
+    let mut item = row::item(&mut tx, &current, input).await?;
     if let Some(saved) = row::replay(&mut tx, &current, input).await? {
         if saved != digest {
             return Err(DurableTaskRefusal::ReplayConflict.into());
@@ -42,7 +41,7 @@ pub(super) async fn accept(
         return Ok(result);
     }
     row::current(&item, input)?;
-    let response = response(&mut tx, &current, input, &item).await?;
+    let response = response(&mut tx, &current, input, &mut item).await?;
     if response.is_some() && row::has_answer(&mut tx, input).await? {
         return Err(DurableTaskRefusal::ReplayConflict.into());
     }
@@ -73,7 +72,6 @@ pub(super) async fn accept(
     } else {
         None
     };
-    let item = row::item(&mut tx, &current, input).await?;
     let result = row::result(input, &item, false)?;
     tx.commit()
         .await
@@ -82,17 +80,14 @@ pub(super) async fn accept(
     if let Some(completion) = completion {
         completion.announce(tasks).await;
     }
-    if let Some(task) = item.durable_task_id {
+    if let Some(task) = item.durable_task_id
+        && let Some(version) = item.resource_version.and_then(|v| u64::try_from(v).ok())
+    {
         let scope = super::DurableTaskScope {
             fleet_id: current.fleet_id.clone(),
             workspace_id: current.workspace_id.clone(),
         };
-        let id = task.clone();
-        if let Ok(snapshot) = super::read::read(tasks, &scope, &id).await {
-            tasks
-                .publish_changed(&scope, &id, snapshot.resource_version)
-                .await;
-        }
+        tasks.publish_changed(&scope, &task, version).await;
     }
     Ok(result)
 }
@@ -101,7 +96,7 @@ async fn response(
     connection: &mut sqlx::PgConnection,
     current: &guard::RunRow,
     input: &DurableTaskInputReceiptInput,
-    item: &row::Item,
+    item: &mut row::Item,
 ) -> Result<Option<String>> {
     let response = match input.mode {
         DurableTaskInputMode::ApplyHere => {
@@ -115,15 +110,17 @@ async fn response(
             // The run is already proved and locked by this transaction: reuse it.
             execution::on_current(connection, current.clone(), version).await?;
             let sequence = item.sequence.ok_or(DurableTaskRefusal::InvalidTarget)?;
-            let applied = sqlx::query(include_str!("sql/apply.sql"))
+            let applied: Option<(i64, i64)> = sqlx::query_as(include_str!("sql/apply.sql"))
                 .bind(guard::wire(&version.durable_task_id)?)
                 .bind(sequence)
-                .execute(&mut *connection)
+                .fetch_optional(&mut *connection)
                 .await
                 .map_err(query("advance exactly one accepted input boundary"))?;
-            if applied.rows_affected() != 1 {
+            let Some((covered, resource_version)) = applied else {
                 return Err(DurableTaskRefusal::StaleState.into());
-            }
+            };
+            item.covered_input_sequence = Some(covered);
+            item.resource_version = Some(resource_version);
             None
         }
         DurableTaskInputMode::Queued => {

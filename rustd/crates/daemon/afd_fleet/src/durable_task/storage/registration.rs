@@ -5,13 +5,31 @@ use crate::{
     durable_task::{DurableTaskRefusal, storage::CheckpointKeys},
     run::Runs,
 };
-use af_core::clock;
+use af_core::{clock, id::Uuid7};
 use af_wire::durable_task::{CheckpointCipher, CheckpointPlaintext};
 use serde::Serialize;
 
+/// Typed storage scope for a checkpoint object (`M265_002` KS5): either an
+/// external repository (`github:<id>`) or an internal `UUIDv7` scope (`fleet_id`
+/// for API-only tasks, `turn_id` for turns).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ObjectScope<'a> {
+    Repository(&'a str),
+    Scope(&'a Uuid7),
+}
+
+impl<'a> ObjectScope<'a> {
+    pub(crate) const fn columns(self) -> (Option<&'a str>, Option<&'a Uuid7>) {
+        match self {
+            Self::Repository(repository) => (Some(repository), None),
+            Self::Scope(scope_id) => (None, Some(scope_id)),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Registration<'a> {
-    pub(crate) namespace: &'a str,
+    pub(crate) scope: ObjectScope<'a>,
     pub(crate) format: i32,
     /// The cipher the owning plan recorded: its objects are sealed under it.
     pub(crate) cipher: CheckpointCipher,
@@ -19,8 +37,9 @@ pub(crate) struct Registration<'a> {
 
 #[derive(Serialize)]
 pub(crate) struct NewObject {
-    id: af_core::id::Uuid7,
-    repository: String,
+    id: Uuid7,
+    repository: Option<String>,
+    scope_id: Option<Uuid7>,
     content_identity: String,
     plaintext_digest: String,
     plaintext_size: i64,
@@ -36,21 +55,26 @@ pub(crate) struct NewObject {
 pub(crate) fn prepare(
     runs: &Runs,
     keys: &CheckpointKeys,
-    scope: Registration<'_>,
+    registration: Registration<'_>,
     descriptor: &CheckpointPlaintext,
     content: &str,
 ) -> Result<NewObject> {
     let nonce = keys.nonce()?;
-    let (plaintext_size, accounted_bytes) = sizes(descriptor.size, scope.cipher)?;
+    let (plaintext_size, accounted_bytes) = sizes(descriptor.size, registration.cipher)?;
+    let (repository, scope_id) = match registration.scope {
+        ObjectScope::Repository(repository) => (Some(repository.to_owned()), None),
+        ObjectScope::Scope(scope_id) => (None, Some(scope_id.clone())),
+    };
     Ok(NewObject {
         id: runs.entropy().uuid7(clock::now())?,
-        repository: scope.namespace.to_owned(),
+        repository,
+        scope_id,
         content_identity: content.to_owned(),
         plaintext_digest: descriptor.sha256.clone(),
         plaintext_size,
         kind: descriptor.kind.clone(),
-        format_version: scope.format,
-        cipher: scope.cipher.into(),
+        format_version: registration.format,
+        cipher: registration.cipher.into(),
         accounted_bytes,
         object_nonce: format!("\\x{}", hex::encode(nonce)),
     })

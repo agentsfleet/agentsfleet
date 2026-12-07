@@ -277,7 +277,8 @@ pub(super) async fn queued(fixture: &DurableTasks<'_>) -> i64 {
         .await
         .expect("continuation read");
     sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE thread_id=$1 AND producer IS NOT NULL",
+        "SELECT count(*) FROM thread.turns \
+         WHERE thread_id=$1 AND durable_task_id IS NOT NULL AND producer IS NOT NULL",
     )
     .bind(&fixture.base.fleet)
     .fetch_one(&mut *connection)

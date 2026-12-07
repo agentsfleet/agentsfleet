@@ -9,8 +9,8 @@ use std::sync::Arc;
 use af_egress::testing::RecordingTransport;
 use afr_guest_client::{AgentSlot, Unavailable};
 use afr_tools::catalog::{
-    BROWSER, BROWSER_OPEN, IMAGE, MEMORY_RECALL, PUBLISHED, SCREENSHOT, TASK_INPUT, TASK_START,
-    UPDATE_PLAN, WEB_SEARCH,
+    BROWSER, BROWSER_OPEN, IMAGE, MEMORY_RECALL, PUBLISHED, SCREENSHOT, TASK_CONTROL, TASK_INPUT,
+    TASK_START, UPDATE_PLAN, WEB_SEARCH,
 };
 use afr_tools::{Backends, Catalog, Run};
 use guffbolt::ToolSpec;
@@ -239,7 +239,12 @@ fn agentsfleet_defines_no_subagent_tool() {
 /// one is offered both, after the policy's other tools.
 #[tokio::test]
 async fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
-    let policy = [UPDATE_PLAN.name(), TASK_START.name(), TASK_INPUT.name()];
+    let policy = [
+        UPDATE_PLAN.name(),
+        TASK_START.name(),
+        TASK_INPUT.name(),
+        TASK_CONTROL.name(),
+    ];
     for (judged, offered) in [(false, &policy[..1]), (true, &policy[..])] {
         let script = Script::new([vec![say("done")]]);
         let engine = engine(
@@ -247,6 +252,7 @@ async fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
                 Canned::boxed(&UPDATE_PLAN, "ok"),
                 Canned::boxed(&TASK_START, "ok"),
                 Canned::boxed(&TASK_INPUT, "ok"),
+                Canned::boxed(&TASK_CONTROL, "ok"),
             ],
             &script,
         );

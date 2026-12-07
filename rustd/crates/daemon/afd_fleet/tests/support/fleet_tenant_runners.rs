@@ -23,9 +23,9 @@ use crate::support::Fixtures;
 /// `$9` is a host of its own, because each owner registers a host once.
 const INSERT_RUNNER: &str = "INSERT INTO runner.runners \
     (id, host_id, token_hash, sandbox_tier, status, labels, network_policy, \
-     registry_allowlist, worker_count, last_seen_at, run_version, created_at, \
-     updated_at, tenant_id, platform_owned) \
-    VALUES ($1, $9, $2, $4, $5, '[]'::jsonb, $6, '[]'::jsonb, 1, $7, 0, \
+     registry_allowlist, worker_count, last_seen_at, run_version, durable_tasks_enabled, \
+     created_at, updated_at, tenant_id, platform_owned) \
+    VALUES ($1, $9, $2, $4, $5, '[]'::jsonb, $6, '[]'::jsonb, 1, $7, 0, true, \
             now(), now(), $3, $8)";
 
 impl Fixtures {

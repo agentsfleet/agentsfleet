@@ -17,8 +17,6 @@ pub const BILLING_PERIOD_MONTH: &str = "month";
 pub const BILLING_PERIOD_TODAY: &str = "today";
 /// Seven UTC calendar days ending at the reporting cutoff.
 pub const BILLING_PERIOD_WEEK: &str = "week";
-/// A billed fleet run, as the reporting API names it.
-pub const BILLING_ACTIVITY_RUNTIME: &str = "runtime";
 
 use af_core::id::Uuid7;
 use afd_db::Db;

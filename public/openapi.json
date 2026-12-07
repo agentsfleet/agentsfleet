@@ -3915,398 +3915,6 @@
         ]
       }
     },
-    "/v1/runners/me/memory/{fleet_id}": {
-      "get": {
-        "tags": [
-          "Memory"
-        ],
-        "summary": "Load what a fleet remembers",
-        "description": "Loads a fleet's saved memory at the start of a run. Requires its current work assignment. Replaced assignments return 409 `UZ-RUN-005` with `superseded`.",
-        "operationId": "runner_load_memory",
-        "parameters": [
-          {
-            "name": "fleet_id",
-            "in": "path",
-            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryLoadResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "RunnerBearerAuth": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "Memory"
-        ],
-        "summary": "Capture what a fleet learned",
-        "description": "Saves memory learned during this run and reports stored and skipped entries. A replaced assignment or incorrect assignment token returns 409 `UZ-RUN-005` with `superseded`.",
-        "operationId": "runner_capture_memory",
-        "parameters": [
-          {
-            "name": "fleet_id",
-            "in": "path",
-            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemoryPushRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryCaptureResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "RunnerBearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/runners/me/memory/{fleet_id}/recall": {
-      "post": {
-        "tags": [
-          "Memory"
-        ],
-        "summary": "Search what a fleet remembers",
-        "description": "Searches memory keys and content without case sensitivity, with key matches first. Shared entries are included when permitted and identify the fleet that wrote them. Replaced assignments return 409 `UZ-RUN-005` with `superseded`.",
-        "operationId": "runner_recall_memory",
-        "parameters": [
-          {
-            "name": "fleet_id",
-            "in": "path",
-            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemoryRecallRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryRecallResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "RunnerBearerAuth": []
-          }
-        ]
-      }
-    },
     "/v1/runners/me/runs/{run_id}/access": {
       "post": {
         "tags": [
@@ -7059,6 +6667,153 @@
         ]
       }
     },
+    "/v1/runners/me/runs/{run_id}/durable_tasks/{durable_task_id}/control": {
+      "post": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Pause, resume, or cancel a durable task from a fleet run",
+        "description": "Applies pause, resume, or cancel to a durable task owned by the calling run's fleet under the run's current fence.",
+        "operationId": "runner_control_durable_task",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Current run UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "durable_task_id",
+            "in": "path",
+            "description": "Durable task UUIDv7 in this fleet.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DurableTaskControlInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Task state updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DurableTaskControlResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/runners/me/runs/{run_id}/extracts": {
       "post": {
         "tags": [
@@ -7652,6 +7407,398 @@
         ]
       }
     },
+    "/v1/runners/me/runs/{run_id}/memory": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Load what a fleet remembers",
+        "description": "Loads the held run's fleet memory at the start of a run. Requires the calling run's live assignment. Replaced assignments return 409 `UZ-RUN-005` with `superseded`.",
+        "operationId": "runner_load_memory",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryLoadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Capture what a fleet learned",
+        "description": "Saves memory learned during this run and reports stored and skipped entries. A replaced assignment or incorrect assignment token returns 409 `UZ-RUN-005` with `superseded`.",
+        "operationId": "runner_capture_memory",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCaptureResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/memory/recall": {
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Search what a fleet remembers",
+        "description": "Searches memory keys and content without case sensitivity, with key matches first. Shared entries are included when permitted and identify the fleet that wrote them. Replaced assignments return 409 `UZ-RUN-005` with `superseded`.",
+        "operationId": "runner_recall_memory",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryRecallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/runners/me/runs/{run_id}/messages": {
       "post": {
         "tags": [
@@ -7923,7 +8070,7 @@
           "Schedules"
         ],
         "summary": "Create a schedule for the running fleet",
-        "description": "Creates a schedule for the assigned fleet and registers it with QStash. Source is `fleet`; secret values are masked in its message. A fleet may create 16 schedules; excess returns `UZ-SCHED-009`. `once` retires the schedule after its first delivery. Registration failures still return 201 with `sync` state. Each call creates one schedule: a request repeating its `item_id` and `call_number` returns the first request's schedule and creates nothing.",
+        "description": "Creates a schedule for the assigned fleet and registers it with QStash. Source is `fleet`; secret values are masked in its message. `once` retires the schedule after its first delivery. Registration failures still return 201 with `sync` state. Each call creates one schedule: a request repeating its `item_id` and `call_number` returns the first request's schedule and creates nothing.",
         "operationId": "runner_create_schedule",
         "parameters": [
           {
@@ -9341,7 +9488,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v9"
+            "example": "agentsfleet.runner.v10"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -9791,15 +9938,6 @@
             "schema": {
               "type": "string",
               "format": "date-time"
-            }
-          },
-          {
-            "name": "activity_type",
-            "in": "query",
-            "description": "`runtime`, a fleet run's usage; absent selects every line.",
-            "required": false,
-            "schema": {
-              "type": "string"
             }
           }
         ],
@@ -18108,7 +18246,7 @@
           "Secrets"
         ],
         "summary": "Delete a secret from the workspace vault",
-        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`, with the number of references. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
+        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
         "operationId": "delete_workspace_secret",
         "parameters": [
           {
@@ -20964,6 +21102,34 @@
           }
         }
       },
+      "ContextLoadResponse": {
+        "type": "object",
+        "description": "The fleet's compacted context, as a run starts from it.",
+        "required": [
+          "scope",
+          "resource_version"
+        ],
+        "properties": {
+          "checkpoint": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The stored `af_context` checkpoint document; absent before the\nthread's first save."
+          },
+          "resource_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The generation the stored context holds; zero before the thread's\nfirst save. The run's first save expects it.",
+            "minimum": 0
+          },
+          "scope": {
+            "type": "string",
+            "description": "The scope every checkpoint of this thread names. The daemon assigns\nit, so the run saves under the scope the daemon checks."
+          }
+        },
+        "additionalProperties": false
+      },
       "CordonReason": {
         "type": "string",
         "description": "Why the daemon has stopped assigning new work to an operator-active host.",
@@ -22394,12 +22560,10 @@
         "description": "Recovery receipt for an acknowledged interpretation whose worker was lost.",
         "required": [
           "source_turn_id",
-          "plan_digest",
           "item_id",
           "durable_task",
           "sequence",
           "action",
-          "original_message",
           "accepted_text",
           "interpretation",
           "applied"
@@ -22407,7 +22571,7 @@
         "properties": {
           "accepted_text": {
             "type": "string",
-            "description": "Exact accepted source slice."
+            "description": "Exact text the fleet wrote for this task."
           },
           "action": {
             "$ref": "#/components/schemas/DurableTaskInputAction",
@@ -22428,14 +22592,6 @@
           "item_id": {
             "type": "string",
             "description": "Immutable interpreted item."
-          },
-          "original_message": {
-            "type": "string",
-            "description": "Complete original human message, preserving mixed-request context."
-          },
-          "plan_digest": {
-            "type": "string",
-            "description": "Immutable complete interpretation digest."
           },
           "response_text": {
             "type": [
@@ -22461,7 +22617,6 @@
         "description": "Complete immutable source interpretation, retained independently of a worker.",
         "required": [
           "source_turn_id",
-          "plan_digest",
           "message",
           "items"
         ],
@@ -22471,15 +22626,11 @@
             "items": {
               "$ref": "#/components/schemas/DurableTaskRecoveredItem"
             },
-            "description": "Native item identities in the accepted original order."
+            "description": "Native item identities in creation order."
           },
           "message": {
             "type": "string",
             "description": "Complete original human text."
-          },
-          "plan_digest": {
-            "type": "string",
-            "description": "Complete accepted plan digest."
           },
           "source_turn_id": {
             "type": "string",
@@ -22686,11 +22837,10 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "Start a task whose objective is the span.",
+            "description": "Start a task whose objective is written by the fleet's model.",
             "required": [
-              "source_start",
-              "source_end",
               "title",
+              "objective",
               "target",
               "statements",
               "action"
@@ -22702,15 +22852,9 @@
                   "new_work"
                 ]
               },
-              "source_end": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Exclusive byte offset."
-              },
-              "source_start": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Inclusive byte offset in the complete original human message."
+              "objective": {
+                "type": "string",
+                "description": "Objective the task works toward, bounded by the run frame."
               },
               "statements": {
                 "type": "array",
@@ -22725,17 +22869,16 @@
               },
               "title": {
                 "type": "string",
-                "description": "Compact label; the accepted objective remains the source text."
+                "description": "Compact label shown in the fleet's task list and conversation blocks."
               }
             }
           },
           {
             "type": "object",
-            "description": "Join the span to an unfinished task of the same fleet.",
+            "description": "Hand fleet-written text to an unfinished task of the same fleet.",
             "required": [
-              "source_start",
-              "source_end",
               "durable_task_id",
+              "text",
               "action"
             ],
             "properties": {
@@ -22747,30 +22890,24 @@
               },
               "durable_task_id": {
                 "type": "string",
-                "description": "The unfinished task the span steers."
+                "description": "The unfinished task receiving the input."
               },
-              "source_end": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Exclusive byte offset."
-              },
-              "source_start": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Inclusive byte offset in the complete original human message."
+              "text": {
+                "type": "string",
+                "description": "Text the task reads on its next step, bounded by the run frame."
               }
             }
           }
         ],
-        "description": "One span of a person's message bound to durable work. It is a new task with\nthe statements it is judged done against, or a steer of an unfinished task.\n\nSpans are byte offsets into the complete source message; the daemon checks\ntheir UTF-8 boundaries and takes the text it accepts from them."
+        "description": "One model-written durable task binding: a new task with its completion\nstatements, or steering text for an unfinished task."
       },
       "DurableTaskBindingsInput": {
         "type": "object",
-        "description": "Bind one span of the run's source message to durable work.",
+        "description": "Bind one tool call's item under the run's source turn.",
         "required": [
           "fencing_token",
           "source_turn_id",
-          "plan_digest",
+          "operation_id",
           "items"
         ],
         "properties": {
@@ -22785,15 +22922,15 @@
             "items": {
               "$ref": "#/components/schemas/DurableTaskBindingItem"
             },
-            "description": "The one item a tool call binds; a source turn takes one plan."
+            "description": "The one item this tool call binds."
           },
-          "plan_digest": {
+          "operation_id": {
             "type": "string",
-            "description": "SHA-256 of `interpretation()`, computed independently by the daemon."
+            "description": "Stable per-call idempotency key; one source turn may carry several calls."
           },
           "source_turn_id": {
             "type": "string",
-            "description": "The person's message: the run's head turn or one folded into it."
+            "description": "The admitted source turn: a person's message or a task stop report."
           }
         },
         "additionalProperties": false
@@ -22835,6 +22972,31 @@
           "replayed": {
             "type": "boolean",
             "description": "True when no new item, task, input or continuation was allocated."
+          }
+        }
+      },
+      "DurableTaskCandidatePullRequest": {
+        "type": "object",
+        "description": "Pull request target summary carried on an unfinished task record.",
+        "required": [
+          "repository",
+          "number",
+          "url"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pull request number.",
+            "minimum": 0
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository slug (`owner/name`)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Public pull request URL."
           }
         }
       },
@@ -22880,6 +23042,7 @@
         "description": "Context for a task-bound run; ordinary runs omit this owner.",
         "required": [
           "durable_task_id",
+          "title",
           "originating_item_id",
           "target",
           "generation",
@@ -22897,6 +23060,13 @@
           "usage"
         ],
         "properties": {
+          "checkpoint_commit_oid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Commit the saved checkpoint was captured at; absent for API-only or unsaved tasks."
+          },
           "checkpoint_generation": {
             "type": [
               "integer",
@@ -22989,9 +23159,68 @@
             "$ref": "#/components/schemas/DurableTaskTarget",
             "description": "Exact target selected by the native turn, never changed by recovered notes."
           },
+          "title": {
+            "type": "string",
+            "description": "The name the fleet gave the task, which its run's instructions open with."
+          },
           "usage": {
             "$ref": "#/components/schemas/DurableTaskUsage",
             "description": "Already consumed and reserved work."
+          }
+        }
+      },
+      "DurableTaskControlAction": {
+        "type": "string",
+        "description": "Lifecycle move a run's `task_control` tool may request.",
+        "enum": [
+          "pause",
+          "resume",
+          "cancel"
+        ]
+      },
+      "DurableTaskControlInput": {
+        "type": "object",
+        "description": "Request body for `POST /v1/runners/me/runs/{run_id}/durable_tasks/{durable_task_id}/control`.",
+        "required": [
+          "fencing_token",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DurableTaskControlAction",
+            "description": "Requested lifecycle move; the daemon checks whether the current state allows it."
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current run fence proving this run still holds its thread.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "DurableTaskControlResponse": {
+        "type": "object",
+        "description": "Confirmed task state after a run-fenced lifecycle control.",
+        "required": [
+          "durable_task_id",
+          "state",
+          "generation"
+        ],
+        "properties": {
+          "durable_task_id": {
+            "type": "string",
+            "description": "Controlled task identity."
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current generation after the transition.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/DurableTaskState",
+            "description": "Resulting durable lifecycle state."
           }
         }
       },
@@ -23240,7 +23469,7 @@
       },
       "DurableTaskInputCandidate": {
         "type": "object",
-        "description": "A fleet's unfinished task, compact enough for a model to name the one a\nperson's message steers without loading its private evidence.",
+        "description": "A fleet's unfinished task record: what a chat run reads to route messages\nand answer status questions without touching any task.",
         "required": [
           "durable_task_id",
           "title",
@@ -23248,6 +23477,13 @@
           "generation"
         ],
         "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DurableTaskCheck"
+            },
+            "description": "Latest recorded check runs on the task's waited head."
+          },
           "durable_task_id": {
             "type": "string",
             "description": "Native task identity."
@@ -23257,6 +23493,31 @@
             "format": "int64",
             "description": "Current native generation, required for an accepted steer.",
             "minimum": 0
+          },
+          "last_answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Answer recorded by the task's most recent finished run."
+          },
+          "last_commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest confirmed published commit, when the task has published."
+          },
+          "pull_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DurableTaskCandidatePullRequest",
+                "description": "Linked pull request, when the task targets an existing pull request."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/DurableTaskState",
@@ -23284,7 +23545,6 @@
           "fencing_token",
           "operation_id",
           "source_turn_id",
-          "plan_digest",
           "item_id",
           "mode"
         ],
@@ -23308,7 +23568,7 @@
           },
           "item_id": {
             "type": "string",
-            "description": "One native action within the complete accepted plan."
+            "description": "One native item bound under the source turn."
           },
           "mode": {
             "$ref": "#/components/schemas/DurableTaskInputMode",
@@ -23317,10 +23577,6 @@
           "operation_id": {
             "type": "string",
             "description": "Stable acknowledgement identity."
-          },
-          "plan_digest": {
-            "type": "string",
-            "description": "Complete immutable interpretation identity."
           },
           "response_text": {
             "type": [
@@ -25330,7 +25586,7 @@
       },
       "MemoryCaptureResponse": {
         "type": "object",
-        "description": "`POST /v1/runners/me/memory/{fleet_id}` reply — what the write did.",
+        "description": "`POST /v1/runners/me/runs/{run_id}/memory` reply — what the write did.",
         "required": [
           "stored",
           "skipped"
@@ -25443,9 +25699,8 @@
       },
       "MemoryPushRequest": {
         "type": "object",
-        "description": "`POST /v1/runners/me/memory/{fleet_id}` request.",
+        "description": "`POST /v1/runners/me/runs/{run_id}/memory` request.",
         "required": [
-          "run_id",
           "fencing_token",
           "memory"
         ],
@@ -25462,19 +25717,14 @@
               "$ref": "#/components/schemas/MemoryDelta"
             },
             "description": "The items to remember."
-          },
-          "run_id": {
-            "type": "string",
-            "description": "The run authorizing this write."
           }
         },
         "additionalProperties": false
       },
       "MemoryRecallRequest": {
         "type": "object",
-        "description": "`POST /v1/runners/me/memory/{fleet_id}/recall` request.",
+        "description": "`POST /v1/runners/me/runs/{run_id}/memory/recall` request.",
         "required": [
-          "run_id",
           "fencing_token",
           "query",
           "limit"
@@ -25494,17 +25744,13 @@
           "query": {
             "type": "string",
             "description": "Text to find in a key or content, ignoring case; empty matches all."
-          },
-          "run_id": {
-            "type": "string",
-            "description": "The run authorizing this read."
           }
         },
         "additionalProperties": false
       },
       "MemoryRecallResponse": {
         "type": "object",
-        "description": "`POST /v1/runners/me/memory/{fleet_id}/recall` reply: the fleet's own\nmatches and, for a granted reader, the workspace's shared ones.",
+        "description": "`POST /v1/runners/me/runs/{run_id}/memory/recall` reply: the fleet's own\nmatches and, for a granted reader, the workspace's shared ones.",
         "required": [
           "memory"
         ],
@@ -27230,6 +27476,17 @@
           "owner"
         ],
         "properties": {
+          "compaction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContextLoadResponse",
+                "description": "Saved chat compaction summary, sent inline on chat runs so the runner skips\n`ContextLoad`. Absent on task runs or read failures, where the runner falls back."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision": {
             "oneOf": [
               {
@@ -27284,7 +27541,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/MemoryLoadResponse",
-                "description": "The fleet's memory window, as `GET /v1/runners/me/memory/{fleet_id}`\nreturns it. A daemon that reads a report's `memory` sends it on every\nrun, an empty window included. It is absent when the read failed; the\nrunner then reads memory itself."
+                "description": "The fleet's memory window, as `GET /v1/runners/me/runs/{run_id}/memory`\nreturns it. A daemon that reads a report's `memory` sends it on every\nrun, an empty window included. It is absent when the read failed; the\nrunner then reads memory itself."
               },
               {
                 "type": "null"
@@ -28731,6 +28988,24 @@
         },
         "additionalProperties": false
       },
+      "TaskLabel": {
+        "type": "object",
+        "description": "The task a turn of the fleet's thread was run for, so the chat reads that\nturn's answer as the task's and not its own.",
+        "required": [
+          "durable_task_id",
+          "title"
+        ],
+        "properties": {
+          "durable_task_id": {
+            "type": "string",
+            "description": "The task's id."
+          },
+          "title": {
+            "type": "string",
+            "description": "The task's title."
+          }
+        }
+      },
       "TaskSource": {
         "type": "object",
         "description": "The latest human message and its original byte length, retained for task tools on restore.",
@@ -29409,7 +29684,7 @@
             "items": {
               "$ref": "#/components/schemas/EarlierCall"
             },
-            "description": "Every tool call the turn's run made, in the order it made them, as\n`thread.items` keeps them; empty for a turn that called none."
+            "description": "Every tool call the turn's run made, in the order it made them, as\n`thread.items` keeps them; empty for a turn that called none. A task's\nturn carries none, since its calls are the task's own work."
           },
           "event_type": {
             "oneOf": [
@@ -29438,6 +29713,17 @@
             "format": "int64",
             "description": "The turn's place in its thread (`thread.turns.sequence`). A saved\nsummary's watermark counts in it, and a run skips the turns a loaded\nsummary covers.",
             "minimum": 0
+          },
+          "task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskLabel",
+                "description": "The task whose run this turn was; absent for the fleet's own turns."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -29479,6 +29765,20 @@
           "durable_task_activity": {
             "$ref": "#/components/schemas/DurableTaskActivityHistory",
             "description": "Retained public task progress, separate from private conversation state."
+          },
+          "durable_task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "durable_task_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
           },
           "event_type": {
             "type": "string",
@@ -29749,6 +30049,20 @@
             "type": "string",
             "format": "date-time",
             "description": "When the row was created."
+          },
+          "durable_task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "durable_task_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
           },
           "event_type": {
             "type": "string",

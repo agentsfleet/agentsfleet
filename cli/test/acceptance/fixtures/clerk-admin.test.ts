@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { provisionUser } from "./clerk-admin.ts";
+import { dropScopes, provisionUser } from "./clerk-admin.ts";
 import { IS_TEST_FIXTURE_METADATA_KEY } from "./constants.ts";
 
-// The two harness checks that guard something outside the harness: a real
-// dev-tenant user the suite does not own, and the generated password in CI
-// logs. The fixture's other behaviour shows up as live-lane failures.
+// The harness checks that guard something outside the harness: a real
+// dev-tenant user the suite does not own, another fixture's platform
+// permissions, the generated password in CI logs, and platform scopes left on
+// a standing identity. The fixture's other behaviour shows up as live-lane
+// failures.
 const CLERK_SECRET = "fixture-clerk-secret";
 const FIXTURE_EMAIL = "cli-fixture@example.test";
 const EXISTING_USER_ID = "user_existing";
 const REDACTED_VALUE = "[REDACTED]";
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
+const HTTP_UNAVAILABLE = 503;
 
 interface CapturedRequest {
   readonly url: string;
@@ -102,5 +105,27 @@ describe("CLI fixture Clerk identity safety", () => {
     expect(caught).toBeInstanceOf(Error);
     expect((caught as Error).message).toContain(REDACTED_VALUE);
     expect((caught as Error).message).not.toContain(generatedPassword);
+  });
+
+  it("takes back only the suite's platform scopes and keeps the identity's others", async () => {
+    installFetch((_, index) => index === 0
+      ? jsonResponse({id: EXISTING_USER_ID, public_metadata: {scopes: "runner:read runner:write model:admin"}})
+      : jsonResponse({id: EXISTING_USER_ID}));
+
+    await dropScopes(CLERK_SECRET, EXISTING_USER_ID, ["runner:write", "model:admin"]);
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.init?.method).toBe("PATCH");
+    expect(requests[1]?.url).toEndWith(`/users/${EXISTING_USER_ID}/metadata`);
+    expect(requestBody(requests[1] as CapturedRequest)).toEqual({public_metadata: {scopes: "runner:read"}});
+  });
+
+  it("fails loudly when Clerk refuses to take the platform scopes back", async () => {
+    installFetch((_, index) => index === 0
+      ? jsonResponse({id: EXISTING_USER_ID, public_metadata: {scopes: ["runner:write"]}})
+      : new Response("unavailable", {status: HTTP_UNAVAILABLE}));
+
+    await expect(dropScopes(CLERK_SECRET, EXISTING_USER_ID, ["runner:write"]))
+      .rejects.toThrow(`Clerk PATCH /users/${EXISTING_USER_ID}/metadata → ${HTTP_UNAVAILABLE}`);
   });
 });

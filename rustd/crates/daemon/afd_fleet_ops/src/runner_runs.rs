@@ -90,7 +90,6 @@ impl RunnerRunHistory {
             .bind(i64::from(limit) + 1)
             .bind(boundary.map(|(created_at, _)| created_at))
             .bind(boundary.map(|(_, id)| id))
-            .bind(afd_billing::sql::work::FLEET_RUN)
             .bind(fleet_id)
             .fetch_all(&mut *connection)
             .await

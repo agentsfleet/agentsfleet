@@ -24,7 +24,6 @@ use std::time::Duration;
 
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
-use jiff::Timestamp;
 
 use crate::error::{Result, query};
 use crate::provider::Provider;
@@ -60,17 +59,9 @@ fn digest(nonce: &str) -> Vec<u8> {
 /// Reports a store that would not answer. A connect whose nonce was not
 /// remembered must not proceed: its state would verify and then fail to
 /// consume, which reads to the person as a forged callback.
-pub async fn remember(
-    database: &Db,
-    entropy: &Entropy,
-    provider: Provider,
-    nonce: &str,
-    now: Timestamp,
-    ttl: Duration,
-) -> Result<()> {
+pub async fn remember(database: &Db, provider: Provider, nonce: &str, ttl: Duration) -> Result<()> {
     let mut connection = database.acquire().await?;
     sqlx::query(sql::INSERT_OAUTH_NONCE)
-        .bind(entropy.uuid7(now)?)
         .bind(provider.id())
         .bind(digest(nonce))
         .bind(ttl)

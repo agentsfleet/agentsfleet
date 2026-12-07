@@ -12,6 +12,15 @@ use sqlx::PgConnection;
 
 const CONTEXT: &str = "check current workspace membership";
 
+/// Membership already proven by the workspace ownership layer for the current request.
+#[derive(Debug, Clone, Copy)]
+pub struct VerifiedMember<'a> {
+    /// The caller's `identity.users.id`.
+    pub user: &'a Uuid7,
+    /// The workspace's owning tenant (`identity.workspaces.tenant_id`).
+    pub tenant: &'a Uuid7,
+}
+
 /// Request identity supplied by the already-authenticated HTTP adapter.
 #[derive(Debug, Clone, Copy)]
 pub struct Access<'a> {
@@ -19,6 +28,10 @@ pub struct Access<'a> {
     pub workspace: &'a Uuid7,
     /// Authenticated person; never accepted from a JSON body.
     pub subject: &'a str,
+    /// Membership proven by the workspace ownership layer for this request, when
+    /// it resolved a local `identity.users` row via `identity.memberships`.
+    /// Read paths skip re-querying `identity.memberships` when this is `Some`.
+    pub verified: Option<VerifiedMember<'a>>,
 }
 
 pub(crate) struct Person {
@@ -31,7 +44,6 @@ pub(crate) struct Person {
 struct PersonRow {
     user_id: Uuid7,
     owner_id: Uuid7,
-    personal_owner: bool,
 }
 
 /// The authenticated person, still a member, with their row key-shared until
@@ -40,9 +52,16 @@ pub(crate) async fn current(connection: &mut PgConnection, access: Access<'_>) -
     person(connection, access, sql::PERSON).await
 }
 
-/// [`current`] for a read or an assignment, which holds nothing: the same
-/// membership test, with no lock on the person.
+/// [`current`] for a read or an assignment, which holds nothing: reuses the
+/// ownership layer's verified membership when present, or runs the unlocked
+/// membership check when absent.
 pub(crate) async fn unlocked(connection: &mut PgConnection, access: Access<'_>) -> Result<Person> {
+    if let Some(verified) = access.verified {
+        return Ok(Person {
+            id: verified.user.clone(),
+            owner: verified.tenant.clone(),
+        });
+    }
     person(connection, access, sql::PERSON_READ).await
 }
 
@@ -58,19 +77,8 @@ async fn person(
         .await
         .map_err(query(CONTEXT))?
         .ok_or(ErrorKind::Hidden)?;
-    if !row.personal_owner {
-        let membership: Option<Uuid7> = sqlx::query_scalar(sql::MEMBER)
-            .bind(&row.owner_id)
-            .bind(&row.user_id)
-            .fetch_optional(connection)
-            .await
-            .map_err(query(CONTEXT))?;
-        if membership.is_none() {
-            return Err(ErrorKind::Hidden.into());
-        }
-    }
     Ok(Person {
-        id: row.user_id.clone(),
-        owner: row.owner_id.clone(),
+        id: row.user_id,
+        owner: row.owner_id,
     })
 }

@@ -15,15 +15,21 @@ impl Harness<'_, '_> {
     /// assignment, assigned to this run, each marked with its turn; a stopped
     /// loop is assigned none, and neither is an ask the run's assignment
     /// already answered.
-    async fn assign_folded(&mut self) -> Vec<Input> {
-        if std::mem::take(&mut self.assignment_answered) {
+    async fn assign_folded(&mut self, final_check: bool) -> Vec<Input> {
+        if !final_check && std::mem::take(&mut self.assignment_answered) {
             return Vec::new();
         }
         let shared = self.shared;
         let mut assigned = tokio::select! {
             biased;
             () = self.stop.cancelled() => return Vec::new(),
-            assigned = shared.inbox.assign(self.folded_through) => assigned,
+            assigned = async {
+                if final_check {
+                    shared.inbox.assign_final(self.folded_through).await
+                } else {
+                    shared.inbox.assign(self.folded_through).await
+                }
+            } => assigned,
         };
         // An inbox that replays a message must not join it twice.
         assigned.retain(|folded| folded.sequence > self.folded_through);
@@ -43,6 +49,21 @@ impl Harness<'_, '_> {
                     sequence: folded.sequence,
                 });
                 Input::marked(folded.text, mark)
+            })
+            .collect()
+    }
+
+    async fn take_folded(&mut self, final_check: bool) -> Vec<Input> {
+        let sent = if self.depth == 0 {
+            self.assign_folded(final_check).await
+        } else {
+            Vec::new()
+        };
+        let scrub = self.shared.scrub;
+        sent.into_iter()
+            .map(|Input { text, mark }| Input {
+                text: scrub.clean(text).into_inner(),
+                mark,
             })
             .collect()
     }
@@ -95,18 +116,11 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     /// and what its parent sent it, which `guffbolt` hands it itself, so a
     /// child takes none of the root's.
     async fn take_input(&mut self) -> Vec<Input> {
-        let sent = if self.depth == 0 {
-            self.assign_folded().await
-        } else {
-            Vec::new()
-        };
-        let scrub = self.shared.scrub;
-        sent.into_iter()
-            .map(|Input { text, mark }| Input {
-                text: scrub.clean(text).into_inner(),
-                mark,
-            })
-            .collect()
+        self.take_folded(false).await
+    }
+
+    async fn take_final_input(&mut self) -> Vec<Input> {
+        self.take_folded(true).await
     }
 
     /// The window `context` fits for the next call: the last compaction's

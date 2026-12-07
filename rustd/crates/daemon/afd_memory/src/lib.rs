@@ -30,6 +30,7 @@ mod record;
 mod sql;
 pub mod window;
 
+pub use self::access::Access;
 pub use self::error::{Error, Result};
 pub use self::memories::{Captured, Memories};
 pub use self::postgres::PgStore;

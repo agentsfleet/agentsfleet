@@ -120,7 +120,6 @@ fn test_the_published_recall_limit_is_the_proved_range() {
 #[test]
 fn test_a_recall_query_holding_nul_is_malformed() {
     let clean = MemoryRecallRequest {
-        run_id: Cow::Borrowed("run-1"),
         fencing_token: 1,
         query: Cow::Borrowed("deploy"),
         limit: 1,

@@ -24,8 +24,8 @@ SELECT src.relname::text, src_col.attname::text, dst.relname::text, dst_col.attn
 
 /// Pointers whose role name is not their table's name, each stated in its slot.
 const ROLE_NAMED: [(&str, &str); 1] = [
-    // An approval that activated a grant: the gate names the grant it made live.
-    ("active_grant_id", "integration_grants"),
+    // An approval tied to a grant: the gate names the grant it answers.
+    ("grant_id", "integration_grants"),
 ];
 
 /// The singular a pointer column is named for: `deliveries` → `delivery`.
@@ -90,9 +90,13 @@ fn key_names_match(
     arity: i32,
 ) -> bool {
     if target_column == "id" {
-        column.ends_with("_id")
+        (column.ends_with("_id")
             && (column.ends_with(&format!("{}_id", singular(target)))
-                || ROLE_NAMED.contains(&(column, target)))
+                || ROLE_NAMED.contains(&(column, target))))
+            // Shared primary key: each durable task input is keyed by its item's `id` (F15).
+            || (table == "durable_task_inputs"
+                && column == "id"
+                && target == "durable_task_items")
     } else {
         arity > 1
             && (column == target_column
@@ -106,6 +110,11 @@ fn key_names_match(
                         && column == "id"
                         && target == "checkpoints"
                         && target_column == "turn_id")
+                    // A model's decision revision pointer proves the revision is the model's own.
+                    || (table == "platform_models"
+                        && column == "id"
+                        && target == "decision_revisions"
+                        && target_column == "platform_model_id")
                     // A fleet's thread is keyed by the fleet's id, so a turn
                     // scopes its task by `thread_id`.
                     || (table == "turns" && column == "thread_id" && target_column == "fleet_id"))
@@ -162,6 +171,13 @@ fn composite_scope_columns_preserve_target_identity() {
         "checkpoints",
         "other_durable_task_id",
         4
+    ));
+    assert!(key_names_match(
+        "platform_models",
+        "id",
+        "decision_revisions",
+        "platform_model_id",
+        2
     ));
     assert!(key_names_match(
         "turns",

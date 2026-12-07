@@ -11,6 +11,7 @@ use super::{
     ReservedDecision,
     attempt::Attempt,
     budget,
+    context::AssessmentKey,
     dispatch::Issuance,
     fund::{self, Coverage},
     prepare::{self, Prepared},
@@ -29,7 +30,7 @@ pub(super) struct Ready {
     pub prepared: Prepared,
     pub quote: FrozenQuote,
     pub attempt: Attempt,
-    pub key: String,
+    pub key: AssessmentKey,
     pub coverage: Coverage,
 }
 
@@ -196,7 +197,7 @@ impl Reservation<'_> {
     async fn twin_or(
         &self,
         connection: &mut PgConnection,
-        key: &str,
+        key: &AssessmentKey,
         attempt: i16,
         refusal: crate::Error,
     ) -> Result<Call> {

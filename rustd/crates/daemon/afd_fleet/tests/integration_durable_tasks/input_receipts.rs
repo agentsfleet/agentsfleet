@@ -18,7 +18,6 @@ fn receipt(
         fencing_token: case.run().fencing_token,
         operation_id: afd_db::test_util::mint_id().into(),
         source_turn_id: case.held.turn_id.clone().into(),
-        plan_digest: "a".repeat(64),
         item_id: item.item_id.to_string(),
         durable_task: Some(DecisionDurableTaskVersion {
             durable_task_id: item
@@ -104,7 +103,7 @@ async fn input_receipts_refuse_changed_identity_generation_and_mode_without_writ
             assert_eq!(error.code(), code);
         }
         let count: i64 = sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM fleet.durable_task_items WHERE id=$1 AND mode IS NOT NULL) + (SELECT count(*) FROM fleet.durable_task_inputs WHERE durable_task_item_id=$1 AND operation_id IS NOT NULL)",
+            "SELECT (SELECT count(*) FROM fleet.durable_task_items WHERE id=$1 AND mode IS NOT NULL) + (SELECT count(*) FROM fleet.durable_task_inputs WHERE id=$1 AND operation_id IS NOT NULL)",
         )
         .bind(id(&original.item_id))
         .fetch_one(
@@ -141,8 +140,8 @@ async fn conflicting_answer(case: &Case, input: &DurableTaskInputReceiptInput) {
 fn invalid_inputs(
     original: &DurableTaskInputReceiptInput,
 ) -> Vec<(DurableTaskInputReceiptInput, error_code::ErrorCode)> {
-    let mut wrong_plan = original.clone();
-    wrong_plan.plan_digest = "b".repeat(64);
+    let mut wrong_source = original.clone();
+    wrong_source.source_turn_id = afd_db::test_util::mint_id().into();
     let mut wrong_durable_task = original.clone();
     wrong_durable_task.durable_task = None;
     let mut stale = original.clone();
@@ -157,7 +156,7 @@ fn invalid_inputs(
     let mut apply_text = queued_text.clone();
     apply_text.mode = DurableTaskInputMode::ApplyHere;
     vec![
-        (wrong_plan, error_code::DURABLE_TASK_NOT_FOUND),
+        (wrong_source, error_code::DURABLE_TASK_NOT_FOUND),
         (wrong_durable_task, error_code::DURABLE_TASK_INVALID_TARGET),
         (stale, error_code::DURABLE_TASK_STALE_STATE),
         (queued_text, error_code::DURABLE_TASK_INVALID_TARGET),

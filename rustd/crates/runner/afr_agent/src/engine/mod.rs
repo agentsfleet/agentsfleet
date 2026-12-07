@@ -80,7 +80,16 @@ pub struct Folded {
 #[async_trait::async_trait]
 pub trait Inbox: Send + Sync + fmt::Debug {
     /// The messages sent after `after_sequence`, oldest first.
+    /// An implementation driven by push wakeups may skip the daemon round trip
+    /// when no wakeup arrived since the previous check.
     async fn assign(&self, after_sequence: i64) -> Vec<Folded>;
+
+    /// The authoritative post-answer check before the loop completes.
+    /// Implementations that elide intermediate checks must still query the
+    /// daemon here so no message admitted while the answer streamed is missed.
+    async fn assign_final(&self, after_sequence: i64) -> Vec<Folded> {
+        self.assign(after_sequence).await
+    }
 }
 
 /// Writes a run's memory back while it runs, fenced like the push before the

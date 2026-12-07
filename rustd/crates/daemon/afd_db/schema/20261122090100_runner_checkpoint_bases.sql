@@ -19,7 +19,8 @@ CREATE TABLE runner.checkpoint_bases (
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_checkpoint_bases_scope UNIQUE (id, workspace_id, repository),
-    CONSTRAINT uq_checkpoint_bases_id_workspace_id UNIQUE (id, workspace_id),
+    -- Workspace first so workspace cascade deletes walk this index (`M265_002` KS6).
+    CONSTRAINT uq_checkpoint_bases_workspace_id_id UNIQUE (workspace_id, id),
     CONSTRAINT ck_checkpoint_bases_ready_root CHECK ((ready_at IS NULL) OR (manifest_root IS NOT NULL))
 );
 

@@ -10,6 +10,7 @@ const TurnRowSchema = z.object({
   event_type: z.string(), status: z.string(),
   tokens: Count, wall_ms: Count, cost_nanos: nanosSchema.nullable().default(null),
   failure_label: Text, failure_detail: Text, resumes_turn_id: Text,
+  durable_task_id: z.string().nullish(), durable_task_title: z.string().nullish(),
   created_at: Instant, updated_at: Instant,
 });
 

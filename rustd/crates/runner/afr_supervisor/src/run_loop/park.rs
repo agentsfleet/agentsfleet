@@ -192,8 +192,9 @@ impl Run<'_> {
         };
         self.capture_final(sandbox.as_ref(), recovery.as_ref(), ending)
             .await;
-        // Durable tasks restore a fresh workspace under their native checkpoint.
-        if durable || !ending.processed() {
+        // Durable tasks restore a fresh workspace under their native checkpoint
+        // and never overwrite the fleet chat's parked sandbox.
+        if durable || self.payload.durable_task.is_some() || !ending.processed() {
             return self.kill(sandbox).await;
         }
         let Some(&mode) = self.lessee.engine.capabilities().parks.first() else {

@@ -2,12 +2,12 @@
 use super::*;
 
 fn binding() -> Value {
-    json!({"fencing_token":FENCE,"source_turn_id":ID,"plan_digest":"a".repeat(64),
-        "items":[{"action":"steer","source_start":0,"source_end":5,"durable_task_id":ID}]})
+    json!({"fencing_token":FENCE,"source_turn_id":ID,"operation_id":EFFECT,
+        "items":[{"action":"steer","durable_task_id":ID,"text":"use pnpm"}]})
 }
 fn receipt() -> Value {
     json!({"fencing_token":FENCE,"operation_id":EFFECT,"source_turn_id":ID,
-        "plan_digest":"a".repeat(64),"item_id":ID,"durable_task":{"durable_task_id":ID,"generation":7},
+        "item_id":ID,"durable_task":{"durable_task_id":ID,"generation":7},
         "mode":"answered","response_text":"Private source answer"})
 }
 fn publication() -> Value {

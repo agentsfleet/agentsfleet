@@ -16,12 +16,10 @@ use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use afd_billing::biller::{Account, Ask, Funds, WorkKey};
 use afd_billing::rates::Estimate;
-use jiff::Timestamp;
 
 use crate::error::{Result, renewal_no_credits};
 use crate::run::pull::RunService;
 use crate::run::renew::Renewing;
-use crate::run::usage::Pricing;
 
 /// The tenant's pool cannot fund another slice.
 const EVENT_NO_CREDITS: &str = "renew_no_credits";
@@ -30,51 +28,9 @@ const EVENT_NO_CREDITS: &str = "renew_no_credits";
 const EVENT_GATE_UNREADABLE: &str = "renew_gate_unreadable_admitted";
 
 impl RunService {
-    /// The money gate a renewal must pass.
-    ///
-    /// # Errors
-    /// Refuses with [`renewal_no_credits`](crate::error) when the payer's
-    /// balance is spent or the payer has no wallet row.
-    pub(super) async fn gate_renewal(
-        &self,
-        run: &Renewing,
-        run_key: &Uuid7,
-        run_id: &str,
-        now: Timestamp,
-    ) -> Result<()> {
-        self.funds_cover(run, run_key, run_id, now).await
-    }
-
-    /// Whether the payer can fund one more slice.
-    ///
-    /// The balance, every line the payer has logged already debited, must cover the same floor the issue gate admits against,
-    /// so issue and renewal share one credit policy. Nothing is set aside: a
-    /// payer whose parallel runs spent past the balance since their last
-    /// renewals carries that as a debt, and this check stops each run at its
-    /// next renewal.
-    ///
-    /// A tenant with no wallet row is refused, as the issue gate refuses one.
-    /// An outage the biller's outage policy admitted answers
-    /// [`Funds::Unconfirmed`] and renews.
-    pub(crate) async fn funds_cover(
-        &self,
-        run: &Renewing,
-        run_key: &Uuid7,
-        run_id: &str,
-        now: Timestamp,
-    ) -> Result<()> {
-        let posture = Pricing::posture_of(&run.posture)?;
-        let estimate = self
-            .accounts
-            .estimate(posture, &run.provider, &run.model, now)
-            .await
-            .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault)));
-        self.funds_cover_at(run, run_key, run_id, estimate).await
-    }
-
-    /// [`Self::funds_cover`] against a floor the caller already priced, as the
-    /// host batch does from its cached book. A floor that could not
-    /// be priced fails open, as an unreadable balance does.
+    /// Whether the payer can fund one more slice against a floor the caller
+    /// already priced from the cached book. A floor that could not be priced
+    /// fails open, as an unreadable balance does.
     pub(crate) async fn funds_cover_at(
         &self,
         run: &Renewing,
@@ -152,6 +108,7 @@ fn admit_unreadable(gate: &'static str, run: &Renewing, run_id: &str, fault: &cr
 #[cfg(test)]
 mod tests {
     use af_core::id::{ENTROPY_LEN, Uuid7};
+    #[cfg(test)]
     use jiff::Timestamp;
 
     use super::admit_unreadable;
@@ -176,6 +133,8 @@ mod tests {
             provider: "anthropic".to_owned(),
             model: "claude-opus-5".to_owned(),
             status: "active".to_owned(),
+            is_durable_task: false,
+            catalogue_version: None,
         })
     }
 

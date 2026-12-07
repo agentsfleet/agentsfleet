@@ -60,7 +60,6 @@ fn a_completed_run_reports_its_answer_tokens_and_timings() {
     assert_eq!(report.failure_reason, None);
     assert_eq!(report.fencing_token, FENCING);
     assert_eq!(report.response_text, "done");
-    assert_eq!(report.checkpoint.last_response, "done");
     assert_eq!(report.checkpoint.last_turn_id, run.event.turn_id);
     assert_eq!(report.tokens, 8, "the result's total, for the history");
     assert_eq!(
@@ -290,7 +289,6 @@ fn a_stopped_run_reports_stopped_with_its_tokens_and_no_answer() {
     assert_eq!(report.failure_reason, None);
     assert_eq!(report.failure_detail, "");
     assert_eq!(report.response_text, "", "a stopped turn gets no answer");
-    assert_eq!(report.checkpoint.last_response, "");
     assert_eq!(report.tokens, answer().result.token_count);
     assert_eq!(report.durable_task, None);
     assert_eq!(report.folded_through_sequence, None);

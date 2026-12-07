@@ -106,14 +106,11 @@ async fn a_paused_durable_task_is_journalled_as_human_control() {
     .await;
 }
 
-// Value: protects=an input accepted while a run worked blocks that run's
-// report from settling the task as current, and the charge still lands;
-// fails_when=the report settles a task whose accepted input it never covered, or
-// the evidence check stops blocking it; why_new=the changed-evidence arm of
-// settlement had no live case; seam=the production report over live Postgres,
-// the task carrying one accepted input the report does not cover.
+// Dimension 6.5 — an input accepted after the run's last read transitions the
+// task to `ready` with a queued continuation instead of blocking it, and the
+// charge still lands.
 #[tokio::test]
-async fn a_report_that_missed_an_accepted_input_blocks_on_changed_evidence() {
+async fn integration_a_task_with_an_unread_input_at_settle_becomes_ready() {
     exercise(async |case| {
         let (task, _) = admitted(case).await;
         let durable_task_id = id(&task.durable_task_id);
@@ -165,15 +162,31 @@ async fn a_report_that_missed_an_accepted_input_blocks_on_changed_evidence() {
             .read(&case.scope, &durable_task_id)
             .await
             .expect("settled task");
-        assert_eq!(saved.context.state, DurableTaskState::Blocked);
+        assert_eq!(saved.context.state, DurableTaskState::Ready);
         assert_eq!(saved.context.generation, 2);
         assert!(
             saved.context.usage.running_nanos > 0,
             "the run's time is charged"
         );
-        assert_eq!(event.field("state"), Some("blocked"));
-        assert_eq!(event.field("reason"), Some("goal_evidence_changed"));
+        assert_eq!(event.field("state"), Some("ready"));
+        assert_eq!(event.field("reason"), Some("unread_input"));
         assert!(case.held.fixtures.turn_settled(&case.held.turn_id).await);
+        let continuations: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM thread.turns WHERE durable_task_id = $1 AND durable_task_generation = 2 AND settled_at IS NULL",
+        )
+        .bind(&durable_task_id)
+        .fetch_one(
+            &mut *case
+                .held
+                .fixtures
+                .database
+                .acquire()
+                .await
+                .expect("continuation observer"),
+        )
+        .await
+        .expect("continuation count");
+        assert_eq!(continuations, 1, "one continuation queued for generation 2");
     })
     .await;
 }

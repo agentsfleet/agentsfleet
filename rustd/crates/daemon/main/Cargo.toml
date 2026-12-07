@@ -153,6 +153,8 @@ af_crypto.workspace = true
 afd_db.workspace = true
 afd_runner.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+# Replaces musl `mallocng` in the multi-threaded Tokio daemon binary.
+mimalloc.workspace = true
 # The cancellation token every supervised task stops on.
 tokio-util.workspace = true
 # The accept loop drives hyper directly: `axum::serve` cannot bound the header

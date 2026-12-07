@@ -117,13 +117,18 @@ impl Fixture {
             .await
             .expect("the workspace seeds");
         sqlx::query(
-            "INSERT INTO identity.users \
-               (id, tenant_id, oidc_subject, email, created_at) \
-             VALUES ($1, $2, $3, 'slack-poster@example.test', now())",
+            "WITH person AS ( \
+               INSERT INTO identity.users \
+                 (id, home_tenant_id, oidc_subject, email, created_at) \
+               VALUES ($1, $2, $3, 'slack-poster@example.test', now()) \
+             ) \
+             INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($4, $2, $1, 'owner', now())",
         )
         .bind(&self.user)
         .bind(&self.tenant)
         .bind(&self.subject)
+        .bind(mint_id())
         .execute(&mut *connection)
         .await
         .expect("the person seeds");

@@ -166,18 +166,19 @@ async fn block_profile_switch(
         .decision_snapshot
         .as_ref()
         .ok_or(DurableTaskRefusal::DecisionUnavailable)?;
-    let subject = super::context::subject(
+    let subject = super::context::subject_id(
         &input.assessment,
         current
             .durable_task_id
             .as_ref()
-            .map(Uuid7::as_str)
             .zip(input.durable_task.as_ref().map(|task| task.generation)),
     )?;
     let blocked: bool = sqlx::query_scalar(sql::BLOCK_PROFILE_SWITCH)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
-        .bind(format!("{subject}/%"))
+        .bind(&subject.durable_task_id)
+        .bind(subject.durable_task_generation)
+        .bind(&subject.action_group_id)
         .bind(guard::wire(&assignment.0.revision_id)?)
         .fetch_one(connection)
         .await

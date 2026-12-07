@@ -5,7 +5,7 @@ WITH current_row AS (
          -- Two probes, not one OR: each is answered by its own index, where the OR read every run.
          (EXISTS (SELECT 1 FROM thread.runs l WHERE l.runner_id = r.id AND l.status = $3::text)
           OR EXISTS (SELECT 1 FROM thread.runs l
-                     WHERE l.runner_id = r.id AND l.last_metered_at < l.run_expires_at)) AS held
+                     WHERE l.runner_id = r.id AND l.billed_at IS NULL)) AS held
   FROM runner.runners r
   WHERE r.id = $1 AND ($5::boolean OR r.tenant_id = $4::uuid)
 ), deleted AS (

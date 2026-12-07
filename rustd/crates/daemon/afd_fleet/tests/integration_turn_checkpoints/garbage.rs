@@ -185,10 +185,14 @@ async fn waiting(connection: &mut sqlx::PgConnection, blocker: i32) -> Checked<i
 
 async fn assert_storage(files: &Files, object: &Uuid7, live: bool) -> Checked {
     let mut connection = files.case.fixtures.database.acquire().await?;
-    let (exists, pending): (bool, bool) = sqlx::query_as("SELECT
+    let (exists, pending): (bool, bool) = sqlx::query_as(
+        "SELECT
         EXISTS (SELECT 1 FROM runner.checkpoint_objects WHERE id=$1),
-        EXISTS (SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id=$1 AND completed_at IS NULL)")
-        .bind(object).fetch_one(&mut *connection).await?;
+        EXISTS (SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id=$1)",
+    )
+    .bind(object)
+    .fetch_one(&mut *connection)
+    .await?;
     assert_eq!(exists, live);
     assert!(!pending);
     Ok(())

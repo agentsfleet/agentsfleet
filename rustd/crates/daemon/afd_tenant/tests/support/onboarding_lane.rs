@@ -80,8 +80,8 @@ impl Lane {
     pub(crate) async fn seed_tenant_model(&self, model: &str) {
         sqlx::query(
             "INSERT INTO model.tenant_models
-               (id, tenant_id, model_name, secret_ref, selected, created_at, updated_at)
-             VALUES ($2, $1, $3, 'fixture', true, now(), now())",
+               (id, tenant_id, model_name, workspace_id, secret_id, selected, created_at, updated_at)
+             VALUES ($2, $1, $3, NULL, NULL, true, now(), now())",
         )
         .bind(&self.tenant)
         .bind(mint())

@@ -96,4 +96,5 @@ mod login;
 mod model_workspace;
 mod names;
 mod roles;
+mod scope_fks;
 mod shape;

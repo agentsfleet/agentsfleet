@@ -4,9 +4,10 @@
 
 use super::fixture::{self, Fixture, Line};
 use af_wire::usage::LineKind;
-use afd_billing::report::dimension;
+use afd_billing::report::{self, dimension};
 use afd_db::DbRole;
-use afd_db::test_util::TestDatabase;
+use afd_db::test_util::{FleetSeed, TestDatabase, WorkspaceSeed, mint_id};
+use sqlx::Connection as _;
 use std::sync::Arc;
 use tokio::sync::Barrier;
 use tokio::task::JoinSet;
@@ -141,8 +142,9 @@ async fn an_erased_payer_joins_the_rollup() {
     f.close().await;
 }
 
-/// The wallet is the last row a write locks: Postgres fires a statement's
-/// triggers in name order, and the debit's name must sort after the rollups'.
+/// One statement trigger settles every derived billing table in fixed lock order
+/// (daily rollup -> fleet counters -> wallet lock & debit), and no row-level
+/// AFTER INSERT trigger remains on `billing.usage_lines`.
 #[tokio::test]
 async fn the_wallet_debit_fires_after_the_rollups() {
     let f = Fixture::shared().await;
@@ -150,15 +152,141 @@ async fn the_wallet_debit_fires_after_the_rollups() {
         .fetch_all(&mut *f.admin.acquire().await.unwrap())
         .await
         .unwrap();
+    assert_eq!(fired, ["trg_usage_lines_settle"]);
+    let row_after_insert: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_trigger \
+         WHERE tgrelid = 'billing.usage_lines'::regclass AND NOT tgisinternal \
+           AND (tgtype & 1) <> 0 AND (tgtype & 4) <> 0 AND (tgtype & 2) = 0",
+    )
+    .fetch_one(&mut *f.admin.acquire().await.unwrap())
+    .await
+    .unwrap();
     assert_eq!(
-        fired,
-        [
-            "trg_usage_lines_add_daily",
-            "trg_usage_lines_count_runs",
-            "trg_usage_lines_debit_wallets"
-        ]
+        row_after_insert, 0,
+        "no row-level AFTER INSERT trigger remains"
     );
     f.close().await;
+}
+
+/// `M265_002` Dimension 4.1: inserting 20 usage lines in one statement updates
+/// `fleet.activity_counters` once (verified via `pg_stat_get_xact_tuples_updated`),
+/// a subsequent NULL `fleet_name` preserves the existing name in `billing.usage_daily`,
+/// and `EXPLAIN` scans only `billing.usage_daily` (no `billing.runs_daily`).
+#[tokio::test]
+async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
+    let f = Fixture::shared().await;
+    let workspace = mint_id();
+    let fleet = mint_id();
+    let mut admin = f.admin.acquire().await.unwrap();
+    WorkspaceSeed::new(&workspace, &f.tenant)
+        .insert(&mut *admin)
+        .await
+        .unwrap();
+    FleetSeed::new(&fleet, &workspace, &f.tenant, "active")
+        .name(fixture::FLEET_NAME)
+        .insert(&mut *admin)
+        .await
+        .unwrap();
+    drop(admin);
+
+    // Seed the counter row first so the 20-line batch exercises the ON CONFLICT UPDATE path.
+    fixture::seed(&f.api, &[Line::runtime(&f.tenant, &fleet, 5)]).await;
+
+    let mut conn = f.api.acquire().await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let run_id = mint_id();
+    let ids: Vec<_> = (0..20).map(|_| mint_id()).collect();
+    sqlx::query(
+        "INSERT INTO billing.usage_lines \
+            (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
+             provider, model, posture, requested_at, input_token_count, cached_input_token_count, \
+             cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, \
+             output_token_count, runtime_ms, unpriced_token_count, charged_nanos, created_at) \
+         SELECT id, $2, seq, 'model', $3, $4, $5, $6, $5, $7, $7, 'platform', \
+                $8::timestamptz, 10, 0, 0, 0, 0, 5, 0, 0, 10, $8::timestamptz \
+           FROM unnest($1::uuid[], $9::bigint[]) AS src(id, seq)",
+    )
+    .bind(ids)
+    .bind(&run_id)
+    .bind(&f.tenant)
+    .bind(&workspace)
+    .bind(&fleet)
+    .bind(fixture::FLEET_NAME)
+    .bind(fixture::MODEL_A)
+    .bind(fixture::AT)
+    .bind((0_i64..20).collect::<Vec<_>>())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let updated: i64 = sqlx::query_scalar(
+        "SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass)",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        updated, 1,
+        "20 usage lines must update fleet.activity_counters once, not 20 times"
+    );
+
+    assert_null_fleet_name_preserved(&mut conn, &f.tenant, &workspace, &fleet).await;
+    drop(conn);
+    f.close().await;
+}
+
+async fn assert_null_fleet_name_preserved(
+    conn: &mut sqlx::PgConnection,
+    tenant: &af_core::id::Uuid7,
+    workspace: &af_core::id::Uuid7,
+    fleet: &af_core::id::Uuid7,
+) {
+    // A later line with NULL fleet_name must preserve the stored fleet_name (NEW-8).
+    sqlx::query(
+        "INSERT INTO billing.usage_lines \
+            (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
+             provider, model, posture, requested_at, input_token_count, cached_input_token_count, \
+             cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, \
+             output_token_count, runtime_ms, unpriced_token_count, charged_nanos, created_at) \
+         VALUES ($1, $2, 99, 'model', $3, $4, $5, NULL, $5, $6, $6, 'platform', \
+                 $7::timestamptz, 1, 0, 0, 0, 0, 1, 0, 0, 3, $7::timestamptz)",
+    )
+    .bind(mint_id())
+    .bind(mint_id())
+    .bind(tenant)
+    .bind(workspace)
+    .bind(fleet)
+    .bind(fixture::MODEL_A)
+    .bind(fixture::AT)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let kept_name: Option<String> = sqlx::query_scalar(
+        "SELECT fleet_name FROM billing.usage_daily \
+          WHERE tenant_id = $1 AND fleet_id = $2 AND model = $3",
+    )
+    .bind(tenant)
+    .bind(fleet)
+    .bind(fixture::MODEL_A)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(kept_name.as_deref(), Some(fixture::FLEET_NAME));
+
+    let (plan,): (serde_json::Value,) =
+        report::aggregates_query(super::plans::explain, tenant, &fixture::request())
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    let text = plan.to_string();
+    assert!(
+        text.contains("usage_daily"),
+        "EXPLAIN must read billing.usage_daily: {text}"
+    );
+    assert!(
+        !text.contains("runs_daily"),
+        "billing.runs_daily must be gone: {text}"
+    );
 }
 
 /// Every run has a slice on each of two days, on one fleet and model, so every

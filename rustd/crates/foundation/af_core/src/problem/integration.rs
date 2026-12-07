@@ -169,6 +169,15 @@ pub(super) const INTEGRATION: &[Problem] = &[
         user_message: Some("Reload this list to continue."),
     },
     Problem {
+        code: error_code::MODELS_DELETE_IN_USE,
+        status: 409,
+        title: "Model entry is in use by a fleet",
+        hint: "One or more fleets still use this model entry. Switch those fleets to another model first, then delete this entry.",
+        user_message: Some(
+            "One or more fleets still use this model — switch those fleets to another model first, then remove this entry.",
+        ),
+    },
+    Problem {
         code: error_code::GH_RECONNECT_REQUIRED,
         status: 409,
         title: "GitHub App reconnect required",

@@ -100,6 +100,14 @@ case "$secret_name" in
       "secret_access_key|cloudflare-r2/secret-access-key"
     )
     ;;
+  parallel | exa)
+    # The web search vendors' keys. The daemon reads each from the admin
+    # workspace row named after its vendor, field `api_key`
+    # (`afd_fleet::run::web::credential`); without them web search has no key.
+    field_refs=(
+      "api_key|$secret_name/credential"
+    )
+    ;;
   qstash)
     field_refs=(
       "token|qstash/token"

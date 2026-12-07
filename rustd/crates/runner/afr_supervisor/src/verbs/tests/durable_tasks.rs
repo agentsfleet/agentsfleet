@@ -34,21 +34,28 @@ async fn input_reads_use_the_supervisor_fence_without_retrying_failures() {
 #[tokio::test]
 async fn bindings_use_the_supervisor_fence_without_retrying_failures() {
     one_attempt(Verb::DurableTaskBindings, async |verbs| {
-        let mut bindings = DurableTaskBindingsInput {
+        let bindings = DurableTaskBindingsInput {
             fencing_token: 0,
             source_turn_id: ID.to_owned(),
-            plan_digest: "a".repeat(64),
+            operation_id: ID.to_owned(),
             items: vec![DurableTaskBindingItem::Steer {
-                source_start: 0,
-                source_end: 6,
                 durable_task_id: ID.to_owned(),
+                text: "use pnpm".to_owned(),
             }],
         };
-        let digest =
-            af_core::etag::sha256_hex(&serde_json::to_vec(&bindings.interpretation()).unwrap());
-        bindings.plan_digest = digest;
         bindings.validate().unwrap();
         verbs.durable_task_bindings(bindings).await.map(drop)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn control_uses_the_supervisor_fence_without_retrying_failures() {
+    one_attempt(Verb::DurableTaskControl, async |verbs| {
+        verbs
+            .durable_task_control(ID, af_wire::durable_task::DurableTaskControlAction::Pause)
+            .await
+            .map(drop)
     })
     .await;
 }
@@ -60,7 +67,6 @@ async fn input_receipts_use_the_supervisor_fence_without_retrying_failures() {
             fencing_token: 0,
             operation_id: ID.to_owned(),
             source_turn_id: ID.to_owned(),
-            plan_digest: "a".repeat(64),
             item_id: ID.to_owned(),
             durable_task: Some(DecisionDurableTaskVersion {
                 durable_task_id: ID.to_owned(),
@@ -194,6 +200,18 @@ async fn an_effect_identifier_that_is_not_a_uuid_is_refused_without_a_call() {
     );
     assert_eq!(
         verbs.durable_task_effect("not-an-effect").await.err(),
+        Some(Unanswered::Refused(Some(
+            error_code::INTERNAL_OPERATION_FAILED
+        )))
+    );
+    assert_eq!(
+        verbs
+            .durable_task_control(
+                "not-a-task",
+                af_wire::durable_task::DurableTaskControlAction::Pause
+            )
+            .await
+            .err(),
         Some(Unanswered::Refused(Some(
             error_code::INTERNAL_OPERATION_FAILED
         )))

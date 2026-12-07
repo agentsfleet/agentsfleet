@@ -274,7 +274,7 @@ pub(super) async fn held(case: &Case, workspace: &Uuid7) -> Checked<(i64, i64, i
         (SELECT count(*) FROM vault.secrets WHERE workspace_id=$1 AND key_name=$2),
         (SELECT count(*) FROM runner.checkpoints WHERE workspace_id=$1),
         (SELECT count(*) FROM runner.checkpoint_objects WHERE workspace_id=$1),
-        (SELECT count(*) FROM runner.checkpoint_purges WHERE workspace_id=$1 AND completed_at IS NULL)",
+        (SELECT count(*) FROM runner.checkpoint_purges WHERE workspace_id=$1)",
     )
     .bind(workspace)
     .bind(CHECKPOINT_KEY_NAME)

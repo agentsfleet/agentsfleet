@@ -5,8 +5,8 @@
 WITH RECURSIVE gate AS MATERIALIZED (
     SELECT g.workspace_id, g.fleet_id, g.turn_id, g.proposed_action,
            g.evidence->>'service' AS service,
-           (g.evidence->>'run_id')::uuid AS call_run_id,
-           (g.evidence->>'call_number')::bigint AS call_number,
+           g.call_run_id,
+           g.call_number,
            COALESCE(g.evidence->>'kind' = $6, false) AS host,
            (g.connection_consent AND g.status = $7) AS permits_silent_call
       FROM fleet.approval_gates g

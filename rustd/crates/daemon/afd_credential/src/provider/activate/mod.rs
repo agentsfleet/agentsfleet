@@ -74,6 +74,7 @@ const CONTEXT_ACTIVATE: &str = "tenant provider activation";
 /// One [`sql::LOCK_CREDENTIAL_FOR_ACTIVATION`] row, by its column names.
 #[derive(Debug, sqlx::FromRow)]
 struct LockedCredential {
+    secret_id: Uuid7,
     meta_provider: Option<String>,
     meta_has_key: Option<bool>,
     workspace_id: Uuid7,
@@ -192,6 +193,7 @@ impl Providers {
             transaction,
             tenant_id,
             credential,
+            &locked.secret_id,
             &vetted.provider,
             effective,
             now,
@@ -235,11 +237,16 @@ impl Providers {
 
     /// The tenant lock, the registry entry and the gated selection, then
     /// commit.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "in-transaction writer taking the already-locked secret identity beside the request"
+    )]
     async fn write_activation(
         &self,
         mut transaction: Transaction<'_, sqlx::Postgres>,
         tenant_id: &Uuid7,
         credential: KeyRef<'_>,
+        secret_id: &Uuid7,
         provider: &str,
         model: &str,
         now: Timestamp,
@@ -253,7 +260,7 @@ impl Providers {
             .bind(self.mint_entry_id(now)?)
             .bind(tenant_id)
             .bind(model)
-            .bind(credential.name)
+            .bind(secret_id)
             .bind(credential.workspace_id)
             .execute(&mut *transaction)
             .await
@@ -263,7 +270,7 @@ impl Providers {
             .bind(tenant_id)
             .bind(provider)
             .bind(model)
-            .bind(credential.name)
+            .bind(secret_id)
             .bind(credential.workspace_id)
             .fetch_optional(&mut *transaction)
             .await

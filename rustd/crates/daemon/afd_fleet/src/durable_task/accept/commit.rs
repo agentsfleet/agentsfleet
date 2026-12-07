@@ -1,11 +1,11 @@
-//! Ownership, the complete binding and its immutable receipt share one transaction.
+//! Ownership, the per-call binding and its immutable receipt share one transaction.
 
 use super::super::{
     DurableTaskBinding, DurableTaskBindings, DurableTaskRun, DurableTaskScope, DurableTasks,
     PreparedPlan, guard, transaction,
 };
 use super::{
-    CONTEXT, plan as source_plan,
+    CONTEXT,
     prepare::Wake,
     replay, source,
     write::{Writer, Written},
@@ -39,8 +39,16 @@ pub(super) async fn commit(
             queued: Vec::new(),
         });
     }
-    source::check(&source, plan)?;
-    source_plan::write(&mut tx, &current, plan, &identities).await?;
+    source::check(&source)?;
+    if !source.interpreted {
+        sqlx::query(include_str!("sql/mark_interpreted.sql"))
+            .bind(&plan.source_turn_id)
+            .bind(&current.fleet_id)
+            .bind(&current.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query("mark source turn interpreted"))?;
+    }
     let Written { bound, queued } = Writer {
         tasks,
         current: &current,

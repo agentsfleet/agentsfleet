@@ -2,6 +2,8 @@
 
 /// Locks the fleet, answers a repeat or admits, in one statement.
 pub(crate) const ADMIT_ONE: &str = include_str!("admit_one.sql");
+/// Stages an internal turn without locking `fleet.fleets`.
+pub(crate) const STAGE_WITHOUT_FLEET_LOCK: &str = include_str!("stage_without_fleet_lock.sql");
 /// What a steer's disposition is named from, read after its turn.
 pub(crate) const RUN_FACTS: &str = include_str!("run_facts.sql");
 pub(crate) const SELECT_BACKLOG: &str = include_str!("select_backlog.sql");

@@ -46,6 +46,7 @@ fn payload() -> Result<Reported, &'static str> {
         fence: Fence::from_i64(1),
         run_created_at: after(40),
         turn_created_at: created(),
+        durable_task: false,
         catalogue_version: None,
     })
 }

@@ -76,11 +76,10 @@ async fn registered(
     pin: &Pin,
     input: &CheckpointObjectsInput,
 ) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
-    let (key, content) = match allocate(tasks, storage, connection, plan, input).await? {
+    let (key, content, objects) = match allocate(tasks, storage, connection, plan, input).await? {
         Ok(allocated) => allocated,
         Err(oversize) => return Ok(Err(oversize)),
     };
-    let objects = matching(connection, plan, &content).await?;
     let eligible: Vec<_> = objects
         .iter()
         .filter(|object| object.verified || object.own(plan))
@@ -133,6 +132,8 @@ async fn abandon(connection: &mut PgConnection, plan: &Plan, pin: &Pin) -> Resul
         .map_err(query("abandon a capture refused for its size"))?;
     sqlx::query(include_str!("sql/pin_release.sql"))
         .bind(&pin.id)
+        .bind(&plan.owner_run_id)
+        .bind(plan.owner_fence)
         .execute(connection)
         .await
         .map_err(query("release the writer pin of a refused capture"))?;
@@ -153,7 +154,7 @@ async fn allocate(
     connection: &mut Transaction<'_, Postgres>,
     plan: &Plan,
     input: &CheckpointObjectsInput,
-) -> Result<std::result::Result<(WorkspaceKey, Vec<String>), Oversize>> {
+) -> Result<std::result::Result<(WorkspaceKey, Vec<String>, Vec<Object>), Oversize>> {
     lock_storage(connection, &plan.workspace_id).await?;
     let key = storage
         .keys()
@@ -167,19 +168,22 @@ async fn allocate(
     if content.iter().collect::<BTreeSet<_>>().len() != content.len() {
         return Err(DurableTaskRefusal::ReplayConflict.into());
     }
+    let scope = plan.object_scope()?;
     super::supersede(
         connection,
-        (&plan.workspace_id, &plan.repository),
+        (&plan.workspace_id, scope),
         &content,
         (&plan.id, &plan.owner_run_id, plan.owner_fence),
     )
     .await?;
-    let existing = matching(connection, plan, &content).await?;
+    let mut existing = matching(connection, plan, &content).await?;
     let new = missing(tasks, storage, plan, (&input.objects, &content), &existing)?;
-    if let Some(oversize) = reserve(tasks, storage, connection, plan, &new).await? {
-        return Ok(Err(oversize));
-    }
-    Ok(Ok((key, content)))
+    let inserted = match reserve(tasks, storage, connection, plan, &new).await? {
+        Ok(inserted) => inserted,
+        Err(oversize) => return Ok(Err(oversize)),
+    };
+    existing.extend(inserted);
+    Ok(Ok((key, content, existing)))
 }
 
 /// The registrations of the descriptors no stored object already holds.
@@ -190,6 +194,7 @@ fn missing(
     (descriptors, content): (&[CheckpointPlaintext], &[String]),
     existing: &[Object],
 ) -> Result<Vec<NewObject>> {
+    let scope = plan.object_scope()?;
     let found: BTreeSet<_> = existing
         .iter()
         .map(|object| object.content_identity.as_str())
@@ -203,7 +208,7 @@ fn missing(
                 &tasks.runs,
                 storage.keys(),
                 Registration {
-                    namespace: &plan.repository,
+                    scope,
                     format: plan.format_version,
                     cipher: recorded(&plan.cipher)?,
                 },
@@ -219,9 +224,11 @@ async fn matching(
     plan: &Plan,
     content: &[String],
 ) -> Result<Vec<Object>> {
+    let (repository, scope_id) = plan.object_scope()?.columns();
     sqlx::query_as(include_str!("sql/objects_content.sql"))
         .bind(&plan.workspace_id)
-        .bind(&plan.repository)
+        .bind(repository)
+        .bind(scope_id)
         .bind(content)
         .fetch_all(connection)
         .await
@@ -234,7 +241,7 @@ async fn reserve(
     connection: &mut PgConnection,
     plan: &Plan,
     new: &[NewObject],
-) -> Result<Option<Oversize>> {
+) -> Result<std::result::Result<Vec<Object>, Oversize>> {
     let ceiling = tasks.runs.limits().save_ceilings.of(scope(plan)?);
     // Only the chunks the daemon must presign are charged; one the workspace
     // already stores costs this save nothing, however large.
@@ -243,7 +250,7 @@ async fn reserve(
         .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
         .unwrap_or(i64::MAX);
     if let Some(oversize) = save_ceilings::past(plan.uploaded_bytes, new_bytes, ceiling) {
-        return Ok(Some(oversize));
+        return Ok(Err(oversize));
     }
     if plan
         .uploaded_bytes
@@ -252,26 +259,27 @@ async fn reserve(
     {
         return Err(DurableTaskRefusal::LimitExhausted.into());
     }
-    if !new.is_empty() {
-        sqlx::query(super::OBJECTS_INSERT)
-            .bind(Json(new))
-            .bind(&plan.workspace_id)
-            .bind(&plan.id)
-            .bind(&plan.owner_run_id)
-            .bind(plan.owner_fence)
-            .bind(storage.bucket_reference())
-            .bind(tasks.times().orphan_seconds())
-            .execute(&mut *connection)
-            .await
-            .map_err(query("allocate one nonce per missing object"))?;
-        sqlx::query(super::PLAN_BYTES)
-            .bind(&plan.id)
-            .bind(new_bytes)
-            .execute(&mut *connection)
-            .await
-            .map_err(query("account checkpoint's unique upload allowance"))?;
+    if new.is_empty() {
+        return Ok(Ok(Vec::new()));
     }
-    Ok(None)
+    let inserted: Vec<Object> = sqlx::query_as(super::OBJECTS_INSERT)
+        .bind(Json(new))
+        .bind(&plan.workspace_id)
+        .bind(&plan.id)
+        .bind(&plan.owner_run_id)
+        .bind(plan.owner_fence)
+        .bind(storage.bucket_reference())
+        .bind(tasks.times().orphan_seconds())
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(query("allocate one nonce per missing object"))?;
+    sqlx::query(super::PLAN_BYTES)
+        .bind(&plan.id)
+        .bind(new_bytes)
+        .execute(&mut *connection)
+        .await
+        .map_err(query("account checkpoint's unique upload allowance"))?;
+    Ok(Ok(inserted))
 }
 
 pub(super) async fn attach(

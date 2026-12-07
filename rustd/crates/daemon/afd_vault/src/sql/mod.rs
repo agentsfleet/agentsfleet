@@ -103,66 +103,9 @@ pub(crate) const SELECT_SCOPED_SECRET_DESCRIPTORS: &str =
 /// still lists public projections alone.
 pub(crate) const SELECT_SECRET_ENVELOPE: &str = include_str!("select_secret_envelope.sql");
 
-// ── The reference lock ──────────────────────────────────────────────────────
-//
-// `model.tenant_models.secret_ref` names a `vault.secrets` row but cannot
-// be a foreign key: `secret_ref` is TEXT and the vault's identity is
-// `(workspace_id, key_name)`, while an entry is keyed by tenant. So the database
-// cannot refuse an entry pointing at a credential that no longer exists — only
-// a lock protocol can, and only if every participant takes the same locks in
-// the same order.
-//
-//   1. `vault.secrets (workspace_id, key_name)`          FOR UPDATE
-//   2. `model.tenant_models` for that ref, by id         FOR UPDATE
-//   3. `model.tenant_models` the tenant selected         FOR UPDATE
-//
-// Order is the deadlock-freedom argument, and it is why these live together
-// rather than being spelled at each call site: a protocol every caller
-// re-implements is one that a caller eventually re-implements backwards.
-
-/// Step 1. The credential itself, locked.
-///
-/// `$1` workspace · `$2` name.
-///
-/// `SELECT 1 … FOR UPDATE` rather than a plain read: the row lock is the entire
-/// point, and zero rows means the credential is already gone.
-pub(crate) const LOCK_SECRET: &str = include_str!("lock_secret.sql");
-
-/// Step 0, issued after step 1 because that is the cheaper rejection.
-///
-/// `$1` workspace.
-///
-/// Whose entries are at stake is DERIVED from the workspace, never taken from
-/// the caller. The credential lives in a workspace, `identity.workspaces.tenant_id`
-/// is `NOT NULL`, and that tenant's entries are the only ones that can name it.
-/// A caller-supplied tenant answers a different question — who is asking — and
-/// the two diverge exactly where it does the most damage: an operator with
-/// cross-workspace authority once passed its OWN tenant here, matched no
-/// entries, and deleted a credential the victim's registry still named.
-pub(crate) const OWNING_TENANT: &str = include_str!("owning_tenant.sql");
-
-/// Step 2. Every entry naming this credential, locked in id order.
-///
-/// `$1` tenant · `$2` name.
-///
-/// Returns them, so a caller needing the reference count gets it from the same
-/// statement that took the locks and no second read can observe a different
-/// set. `ORDER BY id` is load-bearing: two writers locking one set of rows in
-/// opposite orders deadlock each other.
-pub(crate) const LOCK_ENTRIES: &str = include_str!("lock_entries.sql");
-
-/// Step 3. The tenant's selected `model.tenant_models` row, locked.
-///
-/// `$1` tenant.
-///
-/// Locked even when the caller does not intend to write it: activation and
-/// deletion both read it to decide, and a decision made against an unlocked row
-/// is a decision made against a row that can change before the commit. Zero
-/// rows is normal — a tenant on the platform default — and the lock is then a
-/// no-op.
-pub(crate) const LOCK_SELECTION: &str = include_str!("lock_selection.sql");
-
-/// Removes the credential, inside the transaction that locked it.
+/// Removes the credential in one statement; Postgres's `fk_tenant_models_secret`
+/// refuses the delete with SQLSTATE `23503` if any model registry entry still
+/// references the secret.
 ///
 /// `$1` workspace · `$2` name.
 pub(crate) const DELETE_SECRET: &str = include_str!("delete_secret.sql");

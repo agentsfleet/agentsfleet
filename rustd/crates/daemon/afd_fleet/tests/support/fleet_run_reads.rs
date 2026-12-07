@@ -52,7 +52,7 @@ impl Fixtures {
     /// sweep leaves a run once it has billed the tail.
     pub(crate) async fn bill_run_tail(&self, run: &Uuid7) {
         let mut connection = self.database.acquire().await.expect("a pooled connection");
-        sqlx::query("UPDATE thread.runs SET last_metered_at = run_expires_at WHERE id = $1")
+        sqlx::query("UPDATE thread.runs SET last_metered_at = run_expires_at, billed_at = now() WHERE id = $1")
             .bind(run)
             .execute(&mut *connection)
             .await
@@ -92,24 +92,18 @@ impl Fixtures {
         tenant: &Uuid7,
         tag: &str,
     ) {
-        self.seed_fleet_on(
-            fleet,
-            workspace,
-            tenant,
-            tag,
-            afd_credential::provider::PLATFORM_MODEL_REF,
-        )
-        .await;
+        self.seed_fleet_on(fleet, workspace, tenant, tag, None)
+            .await;
     }
 
-    /// [`Self::seed_fleet`], running on `model_ref`.
+    /// [`Self::seed_fleet`], running on `tenant_model_id` (`None` = platform default).
     pub(crate) async fn seed_fleet_on(
         &self,
         fleet: &Uuid7,
         workspace: &Uuid7,
         tenant: &Uuid7,
         tag: &str,
-        model_ref: &str,
+        tenant_model_id: Option<&Uuid7>,
     ) {
         let mut connection = self.database.acquire().await.expect("a pooled connection");
         let owned: bool = sqlx::query_scalar(WORKSPACE_EXISTS)
@@ -138,7 +132,7 @@ impl Fixtures {
             afd_state::sql::FLEET_STATUS_ACTIVE,
         )
         .tags(&[tag])
-        .model(model_ref)
+        .model(tenant_model_id)
         .insert(&mut *connection)
         .await
         .expect("the fleet row must insert");

@@ -18,14 +18,14 @@ CREATE INDEX idx_history_runner_id_created_at_id
 CREATE INDEX idx_history_runner_id_event_type_created_at_id
     ON runner.history (runner_id, event_type, created_at DESC, id DESC);
 
-CREATE FUNCTION runner.events_refuse_update() RETURNS trigger AS $$
+CREATE FUNCTION runner.history_refuse_update() RETURNS trigger AS $$
 BEGIN
-    RAISE EXCEPTION 'events is append-only';
+    RAISE EXCEPTION 'history is append-only';
 END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_history_refuse_update
     BEFORE UPDATE ON runner.history
-    FOR EACH ROW EXECUTE FUNCTION runner.events_refuse_update();
+    FOR EACH ROW EXECUTE FUNCTION runner.history_refuse_update();
 
 GRANT SELECT, INSERT ON runner.history TO api_runtime;

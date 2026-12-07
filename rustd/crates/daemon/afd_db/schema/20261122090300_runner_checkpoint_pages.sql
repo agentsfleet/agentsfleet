@@ -34,3 +34,23 @@ CREATE TRIGGER trg_checkpoint_pages_freeze BEFORE UPDATE ON runner.checkpoint_pa
     FOR EACH ROW EXECUTE FUNCTION runner.checkpoint_pages_freeze();
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoint_pages TO api_runtime;
+
+-- Walk a checkpoint's delta chain from head (depth 0) through its full-manifest ancestor.
+-- Callers that want strict ancestors filter `WHERE depth > 0`.
+CREATE FUNCTION runner.checkpoint_chain(p_head_id UUID)
+RETURNS TABLE (id UUID, depth INTEGER)
+LANGUAGE SQL STABLE PARALLEL SAFE
+SET search_path = pg_catalog, runner
+AS $$
+    WITH RECURSIVE chain (id, depth) AS (
+        SELECT p_head_id, 0 WHERE p_head_id IS NOT NULL
+        UNION ALL
+        SELECT c.parent_checkpoint_id, chain.depth + 1
+        FROM runner.checkpoints c
+        JOIN chain ON c.id = chain.id
+        WHERE c.parent_checkpoint_id IS NOT NULL
+    ) CYCLE id SET is_cycle USING path
+    SELECT c.id, c.depth FROM chain c WHERE NOT c.is_cycle;
+$$;
+
+GRANT EXECUTE ON FUNCTION runner.checkpoint_chain(UUID) TO api_runtime;

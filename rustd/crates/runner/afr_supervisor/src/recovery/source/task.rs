@@ -60,6 +60,24 @@ impl Custody for TaskReading<'_, '_> {
 }
 
 impl Session<'_> {
+    /// Reads only this plan's own pages, checked against `manifest_root`, to
+    /// recover the authenticated history object list when saved files are skipped.
+    pub(in crate::recovery) async fn history_objects(&mut self) -> Result<Vec<String>> {
+        let ids = self.plan.page_ids.clone();
+        let expected = self
+            .plan
+            .manifest_root
+            .clone()
+            .ok_or_else(|| error::config("checkpoint manifest is incomplete"))?;
+        let mut entries = Resolved::default();
+        let mut bytes = 0_usize;
+        let history = self
+            .pages(&ids, &expected, &mut entries, &mut bytes)
+            .await?;
+        self.renew().await?;
+        Ok(history)
+    }
+
     /// The tree the plan resolves to: its retained base, then every link of
     /// its chain, then its own pages, each checked against its root first;
     /// with the plan's own history objects and the base's paths.

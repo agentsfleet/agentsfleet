@@ -30,6 +30,8 @@ pub enum Producer {
     QuestionAnswer,
     /// Native task continuation, keyed by its task/generation/wake identity.
     DurableTaskContinuation,
+    /// Native task stop report queued for the fleet's chat, keyed `<task id>:<generation>`.
+    DurableTaskReport,
     /// A chat mention of the bot, keyed by the provider's own event id, which
     /// the provider signs and repeats on every retry.
     SlackMention,
@@ -46,6 +48,7 @@ impl Producer {
             Self::ScheduleFire => "schedule_fire",
             Self::QuestionAnswer => "question_answer",
             Self::DurableTaskContinuation => "durable_task_continuation",
+            Self::DurableTaskReport => "durable_task_report",
             Self::SlackMention => "slack_mention",
         }
     }
@@ -83,6 +86,15 @@ pub enum Key<'a> {
     /// to deduplicate against and pretending otherwise would silently drop
     /// the second.
     Unrepeatable,
+}
+
+impl<'a> Key<'a> {
+    pub(crate) const fn as_option(self) -> Option<&'a str> {
+        match self {
+            Self::Repeated(key) => Some(key),
+            Self::Unrepeatable => None,
+        }
+    }
 }
 
 /// Where the answer to a unit of work goes, as its producer states it.

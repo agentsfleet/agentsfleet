@@ -31,7 +31,8 @@ fn plan(mode: &str, page_count: i32, page_ids: Vec<Uuid7>) -> Plan {
         durable_task_generation: 1,
         stop_generation: 0,
         mode: mode.to_owned(),
-        repository: "github:101".to_owned(),
+        repository: Some("github:101".to_owned()),
+        scope_id: None,
         base_id: None,
         parent_id: None,
         chain: Vec::new(),
@@ -73,6 +74,7 @@ fn pin() -> Pin {
         expires_at: instant(),
         operation_deadline: instant(),
         released: false,
+        checked_at: instant(),
     }
 }
 
@@ -148,4 +150,15 @@ fn a_plan_whose_page_ids_disagree_with_its_page_count_is_incompatible() {
             "page_count {count}"
         );
     }
+
+    let mut unscoped = plan("incremental", 0, Vec::new());
+    unscoped.repository = None;
+    unscoped.scope_id = None;
+    let error = unscoped
+        .object_scope()
+        .expect_err("a plan with neither repository nor scope is incompatible");
+    assert_eq!(
+        refusal(&error),
+        Some(DurableTaskRefusal::CheckpointIncompatible)
+    );
 }

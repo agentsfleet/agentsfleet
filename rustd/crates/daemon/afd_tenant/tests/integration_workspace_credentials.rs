@@ -67,11 +67,13 @@ async fn reach(workspaces: &Workspaces, fixture: &Fixture, principal: &Principal
         )
         .await
         .expect("the account read answers");
-    let held = accounts
-        .held
-        .iter()
-        .map(|account| (account.tenant.clone(), account.role))
-        .collect();
+    let held = accounts.map_or_default(|accounts| {
+        accounts
+            .held
+            .iter()
+            .map(|account| (account.tenant.clone(), account.role))
+            .collect()
+    });
     (opened, held)
 }
 
@@ -91,8 +93,8 @@ async fn every_person_credential_reaches_the_same_workspaces() {
     assert_eq!(
         opened,
         &vec![
-            Some(held(&fixture.bob.tenant, Role::Owner)),
-            Some(held(&fixture.john.tenant, Role::Member)),
+            Some(held(&fixture.bob.tenant, &fixture.bob.user, Role::Owner)),
+            Some(held(&fixture.john.tenant, &fixture.bob.user, Role::Member)),
             None,
         ],
         "own account as owner, John's as member, Carol's refused"
@@ -119,10 +121,10 @@ async fn every_person_credential_reaches_the_same_workspaces() {
 }
 
 #[tokio::test]
-async fn an_api_key_whose_creator_is_gone_reaches_only_its_own_account() {
+async fn an_api_key_whose_creator_is_gone_is_refused() {
     let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
-    // A key outlives its creator: its subject names no user row any more.
+    // A subject with no user row is refused everywhere (arm C closed).
     let orphan = person(
         PersonCredential::TenantApiKey,
         &fixture.bob.tenant,
@@ -133,12 +135,20 @@ async fn an_api_key_whose_creator_is_gone_reaches_only_its_own_account() {
     let (opened, held_accounts) = reach(&workspaces, &fixture, &orphan).await;
     assert_eq!(
         opened,
-        vec![Some(held(&fixture.bob.tenant, Role::Owner)), None, None],
-        "the claim's own account, and nothing a vanished person joined"
+        vec![None, None, None],
+        "no workspace opens without a local user row"
+    );
+    assert!(
+        held_accounts.is_empty(),
+        "no accounts list without a local user row: {held_accounts:?}"
     );
     assert_eq!(
-        held_accounts,
-        vec![(fixture.bob.tenant.clone(), Role::Owner)]
+        workspaces
+            .tenant_of(&orphan)
+            .await
+            .expect("the tenant check answers"),
+        None,
+        "tenant_of refuses a subject with no local user row"
     );
     fixture.cleanup().await;
 }
@@ -179,7 +189,7 @@ async fn a_platform_operator_who_is_a_member_is_held_as_a_member() {
             .expect("the access check answers");
         assert_eq!(
             member,
-            Some(held(&fixture.john.tenant, Role::Member)),
+            Some(held(&fixture.john.tenant, &fixture.bob.user, Role::Member)),
             "{credential:?}: membership is read before the platform override"
         );
         let crossing = workspaces
@@ -190,6 +200,7 @@ async fn a_platform_operator_who_is_a_member_is_held_as_a_member() {
             crossing,
             Some(Access {
                 tenant: fixture.carol.tenant.clone(),
+                user: None,
                 grant: Grant::Platform,
             }),
             "{credential:?}: where no membership exists the override still reaches"
@@ -208,7 +219,10 @@ async fn a_session_ceiling_wins_over_membership() {
         .authorize(&ceiling, &fixture.bob.workspace)
         .await
         .expect("the access check answers");
-    assert_eq!(inside, Some(held(&fixture.bob.tenant, Role::Owner)));
+    assert_eq!(
+        inside,
+        Some(held(&fixture.bob.tenant, &fixture.bob.user, Role::Owner))
+    );
     let joined = workspaces
         .authorize(&ceiling, &fixture.john.workspace)
         .await

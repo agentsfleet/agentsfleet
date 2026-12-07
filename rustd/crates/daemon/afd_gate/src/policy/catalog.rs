@@ -60,10 +60,10 @@ pub const SUB_AGENTS: [&str; 7] = [
     "interrupt_agent",
 ];
 
-/// The tools that start a durable task and join a message to one: offered
-/// only to a run that can be judged, because a task's runs end with the
-/// decision model deciding whether it is done.
-pub const TASK_TOOLS: [&str; 2] = ["task_start", "task_input"];
+/// The tools that start, steer, and control durable tasks: offered only to a
+/// run that can be judged, because a task's runs end with the decision model
+/// deciding whether it is done.
+pub const TASK_TOOLS: [&str; 3] = ["task_start", "task_input", "task_control"];
 
 /// The tools a run is offered: every published tool and every sub-agent tool,
 /// and the task tools when `judged`.
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn a_judged_run_is_offered_every_tool_and_the_task_tools() {
         let tools = offered(true);
-        assert_eq!(tools.len(), 45);
+        assert_eq!(tools.len(), 46);
         for name in PUBLISHED.iter().chain(&SUB_AGENTS).chain(&TASK_TOOLS) {
             assert!(tools.iter().any(|tool| tool == name), "{name} is offered");
         }

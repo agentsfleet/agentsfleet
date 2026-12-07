@@ -1,18 +1,10 @@
 //! A binding's deployment bounds, checked before any target read or write.
 
 use af_fleet_runtime::config::decision::{CompletionStatement, Question};
-use af_wire::durable_task::DurableTaskBindingItem;
 use garde::Validate;
 
 use super::{DurableTaskPolicy, DurableTaskSettings};
 use crate::{Result, durable_task::DurableTaskRefusal};
-
-#[derive(Validate)]
-#[garde(context(DurableTaskSettings as settings))]
-struct Items<'a> {
-    #[garde(length(min = 1, max = settings.max_actions_per_message))]
-    items: &'a [DurableTaskBindingItem],
-}
 
 #[derive(Validate)]
 #[garde(context(DurableTaskSettings as settings))]
@@ -21,7 +13,7 @@ struct NewWork<'a> {
     title: &'a str,
     #[garde(length(bytes, min = 1, max = settings.max_objective_bytes))]
     objective: &'a str,
-    #[garde(length(min = 1, max = settings.max_completion_questions))]
+    #[garde(length(min = 1))]
     statements: &'a [CompletionStatement],
 }
 
@@ -35,15 +27,8 @@ struct AuthoredQuestion<'a> {
 }
 
 impl DurableTaskPolicy {
-    /// Refuses a plan with more items than one message may carry.
-    pub(in crate::durable_task) fn items(&self, items: &[DurableTaskBindingItem]) -> Result<()> {
-        Items { items }
-            .validate_with(&self.settings)
-            .map_err(|_report| DurableTaskRefusal::LimitExhausted.into())
-    }
-
     /// Refuses new work whose title, objective or statements pass the
-    /// deployment's bounds.
+    /// deployment's byte bounds.
     pub(in crate::durable_task) fn new_work(
         &self,
         title: &str,
@@ -60,13 +45,13 @@ impl DurableTaskPolicy {
         self.statements(statements)
     }
 
-    /// Refuses statements past the deployment's count or text bounds: a new
+    /// Refuses statements past the deployment's text byte bounds: a new
     /// task's and a person's edit alike.
     pub(in crate::durable_task) fn statements(
         &self,
         statements: &[CompletionStatement],
     ) -> Result<()> {
-        if statements.len() > self.settings.max_completion_questions {
+        if statements.is_empty() {
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
         for statement in statements {
@@ -123,24 +108,22 @@ mod tests {
     fn new_work_inside_the_bounds_is_accepted() {
         let policy = DurableTaskPolicy::default();
 
-        let accepted = policy.new_work("Fix the cart", "fix the cart", &statements(2));
+        let accepted = policy.new_work("Fix the cart", "fix the cart", &statements(8));
 
         assert_eq!(accepted.err().map(|refused| refused.code()), None);
     }
 
     #[test]
-    fn a_title_objective_or_statement_list_past_its_bound_is_refused() {
+    fn a_title_objective_or_question_past_its_byte_bound_is_refused() {
         let policy = policy(DurableTaskSettings {
             max_title_bytes: 4,
             max_objective_bytes: 4,
-            max_completion_questions: 1,
             max_question_text_bytes: 8,
             ..DurableTaskSettings::default()
         });
         for (title, objective, count) in [
             ("Fix the cart", "fix", 1),
             ("Fix", "fix the cart", 1),
-            ("Fix", "fix", 2),
             ("Fix", "", 1),
             ("Fix", "fix", 1),
         ] {
@@ -156,34 +139,14 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_with_no_item_is_refused() {
-        let refused = DurableTaskPolicy::default()
-            .items(&[])
-            .expect_err("a plan names at least one item");
-
-        assert_eq!(refused.code(), error_code::DURABLE_TASK_LIMIT_EXHAUSTED);
-    }
-
-    #[test]
-    fn an_edit_past_the_statement_count_or_authored_size_is_refused() {
-        let counted = policy(DurableTaskSettings {
-            max_completion_questions: 1,
-            ..DurableTaskSettings::default()
-        });
+    fn an_edit_past_the_authored_size_is_refused() {
         let sized = policy(DurableTaskSettings {
             max_authored_question_bytes: 16,
             ..DurableTaskSettings::default()
         });
-
-        for (bounded, count, bound) in [(counted, 2, "count"), (sized, 1, "authored size")] {
-            let refused = bounded
-                .statements(&statements(count))
-                .expect_err("one bound is broken");
-            assert_eq!(
-                refused.code(),
-                error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
-                "{bound}"
-            );
-        }
+        let refused = sized
+            .statements(&statements(1))
+            .expect_err("authored size bound is broken");
+        assert_eq!(refused.code(), error_code::DURABLE_TASK_LIMIT_EXHAUSTED);
     }
 }

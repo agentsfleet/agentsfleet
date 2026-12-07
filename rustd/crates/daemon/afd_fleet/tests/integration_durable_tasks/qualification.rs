@@ -1,13 +1,11 @@
-//! Invalid interpretations leave no partial task, receipt or continuation.
-
-use std::ops::Range;
+//! Invalid bindings leave no partial task, receipt or continuation.
 
 use af_core::error_code::{self, ErrorCode};
 use af_wire::durable_task::DurableTaskLimits;
-use afd_fleet::durable_task::{DurableTaskLifecycle as _, PreparedDurableTask, PreparedPlan};
+use afd_fleet::durable_task::{DurableTaskLifecycle as _, PreparedPlan};
 use afd_turns::Producer;
 
-use super::fixture::{Case, GOALS, exercise, questions};
+use super::fixture::{Case, GOALS, exercise};
 
 #[tokio::test]
 async fn only_current_assigned_human_intent_can_allocate_work() {
@@ -40,7 +38,7 @@ async fn source_authority(case: &Case) {
         let source = case.source(producer, actor).await;
         case.assign(&source).await;
         let plan = Case::source_plan(source, "not-human-intent", 2, DurableTaskLimits::default());
-        refused(case, &plan, error_code::DURABLE_TASK_INVALID_TARGET).await;
+        refused(case, &plan, error_code::DURABLE_TASK_INPUT_AMBIGUOUS).await;
     }
     case.assign(&source).await;
     let bound = tasks
@@ -57,52 +55,6 @@ async fn source_authority(case: &Case) {
         .expect("stable source replay");
     assert_eq!(replay.items, bound.items);
     assert!(replay.replayed);
-}
-
-#[tokio::test]
-async fn malformed_spans_cannot_leave_a_partial_plan() {
-    exercise(interpretation_bounds).await;
-}
-
-async fn interpretation_bounds(case: &Case) {
-    let tasks = &case.tasks;
-    for (span, expected) in [
-        (Range { start: -1, end: 4 }, error_code::INTERNAL_DB_QUERY),
-        (Range { start: 0, end: -1 }, error_code::INTERNAL_DB_QUERY),
-        (0..i32::MAX, error_code::DURABLE_TASK_REPLAY_CONFLICT),
-        (
-            Range { start: 8, end: 2 },
-            error_code::DURABLE_TASK_REPLAY_CONFLICT,
-        ),
-    ] {
-        let plan = span_plan(case, span);
-        refused(case, &plan, expected).await;
-    }
-    let accepted = tasks
-        .bind(case.run(), &case.plan("corrected-interpretation", 3))
-        .await
-        .expect("valid retry");
-    assert_eq!(
-        (accepted.items.len(), accepted.replayed, case.counts().await),
-        (3, false, (3, 3, 4))
-    );
-}
-
-fn span_plan(case: &Case, span: Range<i32>) -> PreparedPlan {
-    let item = PreparedDurableTask::from_parts(
-        span,
-        GOALS[0].to_owned(),
-        GOALS[0].to_owned(),
-        questions(),
-        "reviewed-goal".to_owned(),
-        serde_json::json!({"kind":"api_only"}).to_string(),
-        DurableTaskLimits::default(),
-    );
-    PreparedPlan::from_parts(
-        case.held.turn_id.clone(),
-        "invalid-span".to_owned(),
-        vec![item],
-    )
 }
 
 async fn refused(case: &Case, plan: &PreparedPlan, expected: ErrorCode) {

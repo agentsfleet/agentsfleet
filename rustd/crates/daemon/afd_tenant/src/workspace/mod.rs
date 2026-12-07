@@ -94,27 +94,24 @@ impl Workspaces {
         self.cross_tenant_override(principal, workspace).await
     }
 
-    /// The caller's grant from inside the owning account, when they hold one.
-    ///
-    /// A row with no stored role is the caller's own account, admitted by the
-    /// tenant match, and is held as owner.
+    /// The caller's grant from inside the owning account, when they hold a
+    /// membership row (`M265_002` S14).
     async fn membership(&self, person: &Person, workspace: &Uuid7) -> Result<Option<Access>> {
         let mut connection = self.database.acquire().await?;
-        // `$2` the subject, which outranks `$3` the claim: every credential
-        // binds its person's subject, so how they signed in never decides
-        // which accounts they reach. A runner never gets here; it is not a
-        // `Person`.
+        // Every person credential requires a local `identity.users` row bound
+        // by subject and a matching `identity.memberships` row for the
+        // workspace's tenant. A runner never gets here because it is not a `Person`.
         let row: Option<HeldRow> = sqlx::query_as(sql::AUTHORIZE_WORKSPACE)
             .bind(workspace)
             .bind(person.subject().as_str())
-            .bind(person.tenant())
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_AUTHORIZE))?;
         row.map(|row| {
-            let (tenant, role) = row.parse()?;
+            let (tenant, user, role) = row.parse()?;
             Ok(Access {
                 tenant,
+                user: Some(user),
                 grant: Grant::Membership(role),
             })
         })
@@ -147,18 +144,20 @@ impl Workspaces {
             .map(|tenant| {
                 Ok(Access {
                     tenant,
+                    user: None,
                     grant: Grant::Platform,
                 })
             })
             .transpose()
     }
 
-    /// The tenant a subject belongs to, with no workspace to check against.
+    /// The tenant a subject owns, with no workspace to check against.
     ///
     /// The cold path — creating a workspace, and the tenant-scoped lists that
     /// carry no workspace identifier. Every person credential reads the user
-    /// row its subject names, so a session, a CLI credential and an API key
-    /// answer the same tenant for the same person.
+    /// row its subject names joined to an `owner` membership row on
+    /// `home_tenant_id`, so `home_tenant_id` never grants access without a
+    /// membership (`M265_002` S14).
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
@@ -169,28 +168,26 @@ impl Workspaces {
         let mut connection = self.database.acquire().await?;
         let tenant: Option<Uuid7> = sqlx::query_scalar(sql::SELECT_USER_TENANT_BY_SUBJECT)
             .bind(person.subject().as_str())
+            .bind(Role::Owner.wire())
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query("resolve subject tenant"))?;
-        // The claim stands when no user row exists — an API key whose creator
-        // is gone — which is the same fallback the `COALESCE` encodes.
-        Ok(Some(tenant.unwrap_or_else(|| person.tenant().clone())))
+        Ok(tenant)
     }
 }
 
-/// The tenant an access row names and the role it is held with.
+/// The tenant, person id, and role an access row names.
 #[derive(Debug, sqlx::FromRow)]
 struct HeldRow {
     tenant_id: Uuid7,
-    role: Option<String>,
+    user_id: Uuid7,
+    role: String,
 }
 
 impl HeldRow {
-    /// The tenant and the role it is held with.
-    ///
-    /// A row with no stored role is the caller's own account admitted without
-    /// a membership row, and it is held as its owner.
-    fn parse(self) -> Result<(Uuid7, Role)> {
-        Ok((self.tenant_id.clone(), Role::held(self.role.as_deref())?))
+    /// The tenant, person id, and stored membership role.
+    fn parse(self) -> Result<(Uuid7, Uuid7, Role)> {
+        let role = Role::parse(&self.role)?;
+        Ok((self.tenant_id, self.user_id, role))
     }
 }

@@ -7,4 +7,4 @@ SET status = $4, resource_version = resource_version + 1,
     updated_at = now()
 WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3
   AND resource_version = $7
-RETURNING id
+RETURNING id, reply_provider, reply_address

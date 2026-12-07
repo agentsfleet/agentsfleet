@@ -38,6 +38,7 @@ afd_http::plane_collector! {
         crate::handler::runner::durable_task_input_receipts::handle,
         crate::handler::runner::durable_task_inputs::read,
         crate::handler::runner::durable_task_bindings::accept,
+        crate::handler::runner::durable_task_control::handle,
         crate::handler::runner::durable_task_effects::publish,
         crate::handler::runner::durable_task_effects::read,
         crate::handler::runner::durable_task_effects::list,

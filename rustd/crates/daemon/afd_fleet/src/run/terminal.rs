@@ -15,6 +15,7 @@ impl Runs {
         &self,
         connection: &mut sqlx::PgConnection,
         fleet: &Uuid7,
+        thread_row: &Uuid7,
         event: &Uuid7,
         fence: Fence,
     ) -> Result<bool> {
@@ -22,6 +23,7 @@ impl Runs {
             .bind(fleet)
             .bind(event)
             .bind(fence.as_i64())
+            .bind(thread_row)
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT))
@@ -35,6 +37,7 @@ impl Runs {
             .lock_turn_on(
                 &mut transaction,
                 &acquired.fleet_id,
+                acquired.thread_row_id(),
                 &acquired.turn_id,
                 acquired.fence,
             )

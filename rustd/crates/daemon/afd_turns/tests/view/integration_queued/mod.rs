@@ -55,10 +55,10 @@ WITH workspace AS (
     RETURNING id
 ), fleets AS (
     INSERT INTO fleet.fleets
-      (id, workspace_id, tenant_id, name, status, model_ref, http_egress, package_domains,
+      (id, workspace_id, tenant_id, name, status, tenant_model_id, http_egress, package_domains,
        required_tags, memory_reads_workspace, memory_publishes_workspace, resource_version,
        created_at, updated_at)
-    SELECT uuidv7(), workspace.id, $1, 'queued-plan-' || f, 'active', $5, $6, false,
+    SELECT uuidv7(), workspace.id, $1, 'queued-plan-' || f, 'active', NULL, $5, false,
            '{}'::text[], false, false, 1, $2::timestamptz, $2::timestamptz
       FROM workspace, generate_series(1, $3) f
     RETURNING id, workspace_id

@@ -38,4 +38,9 @@ WITH locked AS MATERIALIZED (
   SELECT $12, id, $13, jsonb_build_object($14::text, $15::text), NULL, checked_at FROM bumped WHERE lift
   RETURNING id
 )
-SELECT EXISTS(SELECT 1 FROM bumped) AS accepted, EXISTS(SELECT 1 FROM lifted) AS lifted
+SELECT EXISTS(SELECT 1 FROM bumped) AS accepted,
+       EXISTS(SELECT 1 FROM lifted) AS lifted,
+       EXISTS(
+         SELECT 1 FROM thread.threads t
+         WHERE t.last_runner_id = $1 AND t.park_expires_at IS NOT NULL
+       ) AS has_parked

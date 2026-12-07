@@ -6,7 +6,7 @@ WITH configured AS (
            s.meta_has_key AS has_key,
            e.selected
       FROM model.tenant_models e
-      JOIN vault.secrets s ON s.workspace_id = e.workspace_id AND s.key_name = e.secret_ref
+      JOIN vault.secrets s ON s.id = e.secret_id
      WHERE e.tenant_id = $1
     UNION ALL
     (SELECT $2::text, p.provider, m.model_name, s.meta_base_url, s.meta_has_key, NULL::boolean

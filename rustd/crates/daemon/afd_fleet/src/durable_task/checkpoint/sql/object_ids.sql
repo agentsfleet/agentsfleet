@@ -2,17 +2,10 @@
 -- or its retained base $2 names.
 -- Each owner is paged on its own, so the cursor and the limit bound every index walk: the
 -- first $5 of a union lie within the first $5 of each of its branches.
-WITH RECURSIVE chain (id) AS (
-    SELECT $1::uuid
-    UNION ALL
-    SELECT c.parent_checkpoint_id
-    FROM runner.checkpoints c JOIN chain ON c.id = chain.id
-    WHERE c.parent_checkpoint_id IS NOT NULL
-)
 SELECT refs.checkpoint_object_id
 FROM (
     SELECT page.checkpoint_object_id
-    FROM chain
+    FROM runner.checkpoint_chain($1) chain
     CROSS JOIN LATERAL (
         SELECT r.checkpoint_object_id FROM runner.checkpoint_object_refs r
         WHERE r.checkpoint_id = chain.id AND r.workspace_id = $3

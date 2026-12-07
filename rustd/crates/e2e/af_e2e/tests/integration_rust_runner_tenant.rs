@@ -24,7 +24,7 @@ use crate::integration_tenant_registry::{mint_tenant_token, provider_granting};
 const TENANT_SECRET: &str = "tenant-runner-model";
 
 const TENANT_MODEL_ENTRY: &str = "INSERT INTO model.tenant_models \
-    (id, tenant_id, model_name, secret_ref, workspace_id, selected, created_at, updated_at) \
+    (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
     VALUES ($1, $2, $3, $4, $5, false, now(), now())";
 
 const TENANT_SECRET_ROW: &str = "INSERT INTO vault.secrets \
@@ -47,9 +47,10 @@ async fn seat_tenant_model(scene: &Scenario) {
             body.as_bytes(),
         )
         .expect("the tenant key seals");
+    let secret_id = mint_id();
     let mut connection = scene.booted.database.acquire().await.expect("a connection");
     sqlx::query(TENANT_SECRET_ROW)
-        .bind(mint_id())
+        .bind(&secret_id)
         .bind(&scene.workspace)
         .bind(TENANT_SECRET)
         .bind(sealed.wrapped_dek())
@@ -67,12 +68,12 @@ async fn seat_tenant_model(scene: &Scenario) {
         .bind(&entry)
         .bind(&scene.tenant)
         .bind(MODEL)
-        .bind(TENANT_SECRET)
+        .bind(&secret_id)
         .bind(&scene.workspace)
         .execute(&mut *connection)
         .await
         .expect("the tenant's model is registered");
-    crate::e2e_native::select_model(&mut connection, &scene.fleet, entry.as_str()).await;
+    crate::e2e_native::select_model(&mut connection, &scene.fleet, Some(&entry)).await;
 }
 
 /// A runner the scenario's tenant registers for its fleet through

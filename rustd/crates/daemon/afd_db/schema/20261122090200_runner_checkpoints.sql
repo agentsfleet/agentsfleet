@@ -5,9 +5,12 @@ CREATE TABLE runner.checkpoints (
     id UUID PRIMARY KEY,
     turn_id UUID REFERENCES thread.turns (id) ON DELETE CASCADE,
     durable_task_id UUID,
-    fleet_id UUID NOT NULL REFERENCES fleet.fleets (id) ON DELETE CASCADE,
+    -- No standalone FK to `fleet.fleets`: turn rows cascade through `turn_id` and task rows
+    -- cascade through `fk_checkpoints_durable_task` (`M265_002` KS6).
+    fleet_id UUID NOT NULL,
     workspace_id UUID NOT NULL REFERENCES identity.workspaces (id) ON DELETE CASCADE,
     generation BIGINT NOT NULL CHECK (generation > 0),
+    -- No FK on `owner_run_id`: checkpoints outlive settled runs (`M265_002` KS6).
     owner_run_id UUID NOT NULL,
     owner_fence BIGINT NOT NULL CHECK (owner_fence > 0),
     format_version INTEGER NOT NULL CHECK (format_version > 0),
@@ -34,11 +37,13 @@ CREATE TABLE runner.checkpoints (
     covered_fold_sequences BIGINT[],
     root_nonce BYTEA,
     root_sealed BYTEA,
-    -- Task only, all or none: its planned generations, mode, repository and covered cursors; optional base and commit.
+    -- Task only, all or none: its planned generations, mode, external repository or internal scope_id,
+    -- and covered cursors; optional base and commit (`M265_002` KS5).
     durable_task_generation BIGINT CHECK (durable_task_generation > 0),
     stop_generation BIGINT CHECK (stop_generation >= 0),
     mode TEXT,
     repository TEXT,
+    scope_id UUID,
     checkpoint_base_id UUID,
     commit_oid TEXT,
     covered_input_sequence BIGINT CHECK (covered_input_sequence >= 0),
@@ -59,8 +64,15 @@ CREATE TABLE runner.checkpoints (
     -- Workspace first: scope reads walk it, and `(id, workspace_id)` foreign keys resolve through it.
     CONSTRAINT uq_checkpoints_workspace_id_id UNIQUE (workspace_id, id),
     CONSTRAINT ck_checkpoints_one_owner CHECK (num_nonnulls(turn_id, durable_task_id) = 1),
-    CONSTRAINT ck_checkpoints_durable_task_columns CHECK (num_nulls(durable_task_id, durable_task_generation,
-        stop_generation, mode, repository, covered_input_sequence, effect_watermark) IN (0, 7)),
+    CONSTRAINT ck_checkpoints_durable_task_columns CHECK (
+        num_nulls(durable_task_id, durable_task_generation,
+            stop_generation, mode, covered_input_sequence, effect_watermark) IN (0, 6)
+        AND (
+            (durable_task_id IS NULL AND repository IS NULL AND scope_id IS NULL)
+            OR (durable_task_id IS NOT NULL AND num_nonnulls(repository, scope_id) = 1)
+        )
+    ),
+    CONSTRAINT ck_checkpoints_base_repository CHECK (checkpoint_base_id IS NULL OR repository IS NOT NULL),
     CONSTRAINT ck_checkpoints_durable_task_files CHECK (durable_task_id IS NULL OR (
         toolbox_digest IS NOT NULL AND cardinality(page_ids) > 0)),
     CONSTRAINT ck_checkpoints_api_only CHECK (toolbox_digest IS NOT NULL OR (
@@ -85,7 +97,6 @@ CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_i
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND turn_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id)
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND durable_task_id IS NOT NULL;
-CREATE INDEX idx_checkpoints_fleet_id ON runner.checkpoints (fleet_id);
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
 

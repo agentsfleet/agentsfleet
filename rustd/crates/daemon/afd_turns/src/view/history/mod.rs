@@ -291,6 +291,8 @@ mod tests {
             created_at,
             updated_at: created_at,
             cost_nanos: None,
+            durable_task_id: None,
+            durable_task_title: None,
         }
     }
 

@@ -152,16 +152,7 @@ pub(super) async fn reader(
         }
         return Ok(pin);
     }
-    let count: i64 = sqlx::query_scalar(include_str!("sql/reader_capacity.sql"))
-        .bind(checkpoint)
-        .bind(super::READER)
-        .fetch_one(&mut *owner.tx)
-        .await
-        .map_err(query("bound original turn reader operations"))?;
-    if count >= 64 {
-        return Err(TurnCheckpointRefusal::Limit.into());
-    }
-    let id = runs.entropy().uuid7(owner.fresh().await?)?;
+    let id = runs.entropy().uuid7(now)?;
     let duration = owner.limits.transfer_window;
     let deadline = af_core::clock::after(now, duration);
     insert_on(owner, &id, checkpoint, deadline, super::READER, operation).await

@@ -1,6 +1,6 @@
 //! One atomic expected-head commit, with history-based lost-ack reconciliation.
 
-use super::{BoundPr, http::Session, tree};
+use super::{BoundPr, http::Session, preflight::LiveHead, tree};
 use crate::{Result, durable_task::DurableTaskRefusal};
 use af_wire::durable_task::DurableTaskEffectInput;
 use serde_json::{Value, json};
@@ -26,12 +26,15 @@ impl Session<'_> {
         &self,
         target: &BoundPr,
         input: &garde::Valid<DurableTaskEffectInput>,
-    ) -> Result<()> {
+    ) -> Result<Option<LiveHead>> {
         if input.expected_head != target.head {
             return Err(DurableTaskRefusal::StaleState.into());
         }
-        target.verify(self).await?;
-        tree::reproduce(self, target, input).await
+        if let Some(moved) = target.live_head(self).await? {
+            return Ok(Some(moved));
+        }
+        tree::reproduce(self, target, input).await?;
+        Ok(None)
     }
 
     pub(in crate::durable_task) async fn publish(

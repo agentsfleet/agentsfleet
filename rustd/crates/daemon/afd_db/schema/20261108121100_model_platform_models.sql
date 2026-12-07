@@ -17,7 +17,7 @@ CREATE TABLE model.platform_models (
     CONSTRAINT ck_platform_models_context_positive CHECK (context_cap_tokens > 0),
     -- `decision_enabled` revokes decision dispatch without touching immutable revisions.
     decision_revision_id UUID,
-    decision_enabled BOOLEAN NOT NULL DEFAULT false,
+    decision_enabled BOOLEAN NOT NULL,
     CONSTRAINT ck_platform_models_decision_activation CHECK (decision_revision_id IS NOT NULL OR NOT decision_enabled)
 );
 

@@ -181,18 +181,6 @@ impl Runs {
         })
     }
 
-    /// Continue current work under a shared proof of the exact session.
-    pub(crate) async fn share_host(
-        &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        runner: &af_core::id::Uuid7,
-    ) -> crate::Result<Option<afd_runner::capacity::Held>> {
-        Ok(match &self.authority {
-            Some(authority) => afd_runner::capacity::share_host(tx, (runner, authority)).await?,
-            None => afd_runner::capacity::share_host(tx, runner).await?,
-        })
-    }
-
     pub(super) const fn with_ticket(
         mut self,
         ticket: Option<afd_runner::capacity::choice::Ticket>,
@@ -249,6 +237,15 @@ impl Runs {
     /// `pub(crate)` for the same reason [`Runs::pool`] is.
     pub(crate) const fn entropy(&self) -> &Entropy {
         &self.entropy
+    }
+
+    /// A turn ledger bound to this store's pool, bus, and entropy.
+    pub(crate) fn turns(&self) -> afd_turns::Turns {
+        afd_turns::Turns::new(
+            self.database.clone(),
+            self.bus.clone(),
+            self.entropy.clone(),
+        )
     }
 
     /// Recent-work reminders supplement the authoritative candidate read.

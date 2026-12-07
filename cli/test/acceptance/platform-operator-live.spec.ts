@@ -9,7 +9,7 @@ import { v7 as uuidv7 } from "uuid";
 import { CLI_CREDENTIAL_PATTERN } from "../../src/constants/cli-credential.ts";
 import { RunnerDetailSchema } from "../../src/commands/platform/runner-schema.ts";
 import { composeEnv, runFleetctl } from "./fixtures/cli.js";
-import { attachJwt } from "./fixtures/clerk-admin.ts";
+import { attachJwt, dropScopes } from "./fixtures/clerk-admin.ts";
 import { hydrateWorkspacesForToken } from "./fixtures/workspace-hydration.ts";
 import { resolveAcceptanceEnv, resolveClerkSecret, resolveFixtureEmail } from "./global-setup.ts";
 
@@ -28,6 +28,7 @@ else describe("Platform operator commands", () => {
   let state = "";
   let ordinaryState = "";
   let runnerId: string | undefined;
+  let operatorId: string | undefined;
 
   async function command(args: ReadonlyArray<string>): Promise<unknown> {
     const result = await runFleetctl(["--json", "platform", ...args], {env});
@@ -41,7 +42,8 @@ else describe("Platform operator commands", () => {
     const email = resolveFixtureEmail("regular");
     // This identity owns its resources; the release-preflight operator stays read-only.
     const operator = await attachJwt(resolveClerkSecret(), {email: email.replace("@", "+cli-platform@"), role: "cli-platform", scopes: SCOPES});
-    state = await mkdtemp(join(tmpdir(), "agentsfleet-platform-live-"));
+    operatorId = operator.clerkUserId;
+    state =await mkdtemp(join(tmpdir(), "agentsfleet-platform-live-"));
     env = composeEnv({AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_STATE_DIR: state, NO_COLOR: "1"});
     await hydrateWorkspacesForToken({apiUrl, token: operator.sessionJwt, stateDir: state});
     const ctx = await readAuthContext(env);
@@ -63,6 +65,8 @@ else describe("Platform operator commands", () => {
     } finally {
       if (state) await rm(state, {recursive: true, force: true});
       if (ordinaryState) await rm(ordinaryState, {recursive: true, force: true});
+      // The operator holds platform administration only while this suite runs.
+      if (operatorId) await dropScopes(resolveClerkSecret(), operatorId, SCOPES);
     }
   });
 

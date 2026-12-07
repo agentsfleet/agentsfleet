@@ -62,12 +62,10 @@ pub(super) async fn apply_notice(
     notice: &str,
     (delivery_id, receipt): &(Uuid7, Uuid7),
 ) -> Result<()> {
-    let checkpoint = crate::run::finalize::checkpoint_document(report.last_turn_id, notice);
     let _events: i64 = sqlx::query_scalar(crate::run::sql::report_statement::APPLY_REPORT_NOTICE)
         .bind(&report.run.fleet_id)
         .bind(&report.run.turn_id)
         .bind(notice)
-        .bind(&checkpoint)
         .bind(delivery_id)
         .bind(receipt)
         .bind(
@@ -80,6 +78,54 @@ pub(super) async fn apply_notice(
         .await
         .map_err(query(CONTEXT_COMMIT))?;
     Ok(())
+}
+
+/// Connection mode for a report attempt: autocommit for plain chat reports,
+/// explicit transaction when follow-up statements share the commit.
+pub(super) enum Lease {
+    Autocommit(sqlx::pool::PoolConnection<sqlx::Postgres>),
+    Tx(sqlx::Transaction<'static, sqlx::Postgres>),
+}
+
+impl Lease {
+    pub(super) fn as_conn(&mut self) -> &mut PgConnection {
+        match self {
+            Self::Autocommit(conn) => conn,
+            Self::Tx(tx) => tx,
+        }
+    }
+
+    /// Returns the connection to the pool before a follow-up pool acquire.
+    pub(super) async fn release(self) -> Result<()> {
+        match self {
+            Self::Autocommit(conn) => {
+                drop(conn);
+                Ok(())
+            }
+            Self::Tx(tx) => release(tx).await,
+        }
+    }
+}
+
+/// Completes a plain chat report committed via autocommit (no task, question,
+/// or folds).
+pub(super) fn finish_plain(
+    report: &TerminalReport<'_>,
+    settled: SettledReport,
+) -> super::Committed {
+    if settled.owed.is_none() {
+        warn_unknown_reply(report.run, settled.reply_provider.as_deref());
+    }
+    crate::run::runner_runs::reported(report.runner_id, report.outcome.verdict.succeeded());
+    super::Committed::Settled {
+        accepted_park: settled.accepted_park,
+        charged: settled.charged,
+        tokens: settled.tokens,
+        closed: settled.closed.map(Box::new),
+        owed: settled.owed.map(|delivery| super::Owing { delivery }),
+        notice: None,
+        folds: super::Folds::default(),
+    }
 }
 
 /// Logs a stored reply connector no connector of this build names: the

@@ -35,7 +35,7 @@ use crate::services::{TenantModelEntries as _, TenantPlane};
 use super::input::{bound_refusal, parse_entry_id};
 use super::render::stored;
 use super::{
-    DETAIL_DELETE_ACTIVE, DETAIL_DUPLICATE_ENTRY, DETAIL_ENTRY_NOT_FOUND,
+    DETAIL_DELETE_ACTIVE, DETAIL_DELETE_IN_USE, DETAIL_DUPLICATE_ENTRY, DETAIL_ENTRY_NOT_FOUND,
     DETAIL_SECRET_REF_UNKNOWN, EVENT_CREATE, EVENT_DELETE, EVENT_TENANT, EVENT_UPDATE,
 };
 
@@ -220,6 +220,10 @@ pub(crate) async fn remove<D: TenantPlane>(
         Removed::Active => Err(Refusal::coded(
             error_code::MODELS_DELETE_ACTIVE,
             DETAIL_DELETE_ACTIVE,
+        )),
+        Removed::InUse => Err(Refusal::coded(
+            error_code::MODELS_DELETE_IN_USE,
+            DETAIL_DELETE_IN_USE,
         )),
     }
 }

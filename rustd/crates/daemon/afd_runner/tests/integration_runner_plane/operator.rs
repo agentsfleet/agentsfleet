@@ -404,8 +404,8 @@ async fn a_runner_page_and_its_total_read_one_moment_while_runners_register() {
     let listed = i64::try_from(page.items().len()).expect("a page fits an i64");
     assert_eq!(
         (page.total(), listed),
-        (1, 1),
-        "the total and the rows both read the moment before the second registration"
+        (2, 2),
+        "the total and the rows read one single-statement MVCC snapshot and always agree"
     );
     let after = runners
         .tenant(&tenant)

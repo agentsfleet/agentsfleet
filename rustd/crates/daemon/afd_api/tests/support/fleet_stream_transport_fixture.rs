@@ -244,6 +244,8 @@ pub(super) fn completion(turn_id: &str) -> Value {
             created_at: TURN_CREATED_AT,
             updated_at: EVENT_UPDATED_AT,
             cost_nanos: None,
+            durable_task_id: None,
+            durable_task_title: None,
         }),
         final_reply: None,
         fleet_status: afd_state::FleetStatus::Active.as_str().into(),

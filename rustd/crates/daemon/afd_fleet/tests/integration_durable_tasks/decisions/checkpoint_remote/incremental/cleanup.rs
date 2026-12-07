@@ -27,12 +27,23 @@ pub(super) async fn collect(
         "SELECT (SELECT count(*) FROM runner.checkpoint_bases WHERE id=$3),
           (SELECT count(*) FROM runner.checkpoints WHERE durable_task_id=$1),
           EXISTS(SELECT 1 FROM runner.checkpoint_objects WHERE id=$2),
-          EXISTS(SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id=$2 AND completed_at IS NOT NULL)",
-    ).bind(id(&task.durable_task_id)).bind(id(&orphan.object.object_id))
-     .bind(orphan.plan.base_id.as_deref().map(id))
-     .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("custody reader"))
-     .await.expect("orphan private state erased");
-    assert_eq!(state, (1, 2, false, true));
+          EXISTS(SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id=$2)",
+    )
+    .bind(id(&task.durable_task_id))
+    .bind(id(&orphan.object.object_id))
+    .bind(orphan.plan.base_id.as_deref().map(id))
+    .fetch_one(
+        &mut *case
+            .held
+            .fixtures
+            .database
+            .acquire()
+            .await
+            .expect("custody reader"),
+    )
+    .await
+    .expect("orphan private state erased");
+    assert_eq!(state, (1, 2, false, false));
     let again = tasks
         .maintain_checkpoints(&mut cursor)
         .await

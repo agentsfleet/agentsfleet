@@ -83,6 +83,7 @@ fn inputs() -> DurableTaskInputsResponse<'static> {
 fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: SOURCE.into(),
+        title: "lint-fixer".into(),
         originating_item_id: ITEM.into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 1,
@@ -97,6 +98,7 @@ fn task() -> DurableTaskContext<'static> {
         confirmed_effect_watermark: 0,
         checkpoint_id: None,
         checkpoint_generation: None,
+        checkpoint_commit_oid: None,
         expires_at: af_core::clock::after(
             af_core::clock::now(),
             std::time::Duration::from_hours(1),
@@ -116,7 +118,6 @@ fn pending_inputs() -> DurableTaskInputsResponse<'static> {
         message: "hello".to_owned(),
         accepted: Some(DurableTaskAcceptedInterpretation {
             source_turn_id: PENDING.to_owned(),
-            plan_digest: "b".repeat(64),
             message: "hello".to_owned(),
             items: vec![DurableTaskRecoveredItem {
                 binding: DurableTaskItemBinding {
@@ -242,6 +243,10 @@ async fn a_run_bound_to_no_task_prepares_nothing() -> crate::Result<()> {
         title: "Investigate the failure".to_owned(),
         state: DurableTaskState::Waiting,
         generation: 1,
+        pull_request: None,
+        last_commit: None,
+        checks: Vec::new(),
+        last_answer: None,
     }];
     let native = Reads::answering(Ok(pending_inputs()));
 

@@ -9,4 +9,4 @@ SELECT worker_count, status, cordon_reason, degraded_reason IS NOT NULL AS degra
        (NOT $5::boolean OR (token_hash = $2 AND connection_id IS NOT DISTINCT FROM $3)) AS authorized
 FROM runner.runners
 WHERE id = $1
-FOR SHARE
+FOR KEY SHARE

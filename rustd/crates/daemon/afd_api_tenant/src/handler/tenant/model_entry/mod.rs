@@ -110,6 +110,10 @@ pub const DETAIL_ENTRY_NOT_FOUND: &str = "Model entry not found";
 pub const DETAIL_DELETE_ACTIVE: &str =
     "This entry is the tenant's active selection; switch to another entry first";
 
+/// The refusal removing an entry still referenced by a fleet earns.
+pub const DETAIL_DELETE_IN_USE: &str =
+    "This entry is used by one or more fleets; switch those fleets to another model first";
+
 /// This page's cursor payload, in a fixed key order.
 ///
 /// `tenant_uuid` and `limit` ride beside the sort key because a cursor is bound

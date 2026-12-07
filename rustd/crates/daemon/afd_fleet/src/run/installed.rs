@@ -15,13 +15,6 @@ use crate::run::store::Runs;
 /// Statement name, for the context a query failure carries.
 const CONTEXT_INSTALLED: &str = "fleet assignment read";
 
-/// The session context a fleet with no checkpoint starts from.
-///
-/// An empty JSON OBJECT rather than `null` or an empty string: the runner
-/// reads this as a context document, and a fleet on its first run has an empty
-/// one rather than a missing one.
-pub const FRESH_CONTEXT: &str = "{}";
-
 /// A fleet as one run runs it.
 #[derive(Debug, Clone)]
 pub struct Installed {
@@ -35,8 +28,6 @@ pub struct Installed {
     pub http_egress: HttpEgress,
     /// Whether its HTTP tools may also reach the package registries.
     pub package_domains: bool,
-    /// The session context this run continues, or [`FRESH_CONTEXT`].
-    pub context_json: String,
 }
 
 impl Runs {
@@ -87,10 +78,9 @@ pub(crate) struct FleetWithSession {
     pub(crate) workspace_id: Uuid7,
     pub(crate) status: String,
     pub(crate) name: String,
-    pub(crate) model_ref: String,
+    pub(crate) tenant_model_id: Option<Uuid7>,
     pub(crate) http_egress: String,
     pub(crate) package_domains: bool,
-    pub(crate) context_json: Option<String>,
 }
 
 impl FleetWithSession {
@@ -101,31 +91,31 @@ impl FleetWithSession {
         }
         let http_egress =
             HttpEgress::parse(&self.http_egress).ok_or(ErrorKind::FleetRowUnreadable)?;
+        let model_ref = self.tenant_model_id.map_or_else(
+            || afd_credential::provider::PLATFORM_MODEL_REF.to_owned(),
+            String::from,
+        );
         Ok(Some(Installed {
             workspace_id: self.workspace_id,
             name: self.name,
-            model_ref: self.model_ref,
+            model_ref,
             http_egress,
             package_domains: self.package_domains,
-            context_json: self
-                .context_json
-                .unwrap_or_else(|| FRESH_CONTEXT.to_owned()),
         }))
     }
 }
 
 #[cfg(test)]
 impl FleetWithSession {
-    /// An active, private fleet on the fixture model.
+    /// An active, private fleet on the platform default model.
     pub(crate) fn active(workspace_id: Uuid7) -> Self {
         Self {
             workspace_id,
             status: sql::FLEET_STATUS_ACTIVE.to_owned(),
             name: "Support triage".to_owned(),
-            model_ref: "fixture-model".to_owned(),
+            tenant_model_id: None,
             http_egress: HttpEgress::Restricted.as_str().to_owned(),
             package_domains: false,
-            context_json: None,
         }
     }
 }
@@ -136,7 +126,7 @@ impl FleetWithSession {
     reason = "a refused fixture fails the proof loudly"
 )]
 mod tests {
-    use super::{FRESH_CONTEXT, FleetWithSession};
+    use super::FleetWithSession;
 
     fn workspace() -> af_core::id::Uuid7 {
         af_core::id::Uuid7::parse("019a0000-0000-7000-8000-000000000001")
@@ -157,13 +147,15 @@ mod tests {
             .expect("an active row installs");
 
         assert_eq!(installed.name, "Support triage");
-        assert_eq!(installed.model_ref, "fixture-model");
+        assert_eq!(
+            installed.model_ref,
+            afd_credential::provider::PLATFORM_MODEL_REF
+        );
         assert_eq!(
             installed.http_egress,
             af_fleet_runtime::config::HttpEgress::Public
         );
         assert!(installed.package_domains);
-        assert_eq!(installed.context_json, FRESH_CONTEXT);
     }
 
     #[test]

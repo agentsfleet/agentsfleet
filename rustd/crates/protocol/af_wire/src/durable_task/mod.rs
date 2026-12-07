@@ -7,6 +7,7 @@ mod assessment;
 mod binding;
 mod checkpoint;
 mod context;
+mod control;
 mod decision;
 mod effect;
 mod input;
@@ -29,9 +30,9 @@ pub use effect::{
     DurableTaskEffectsPage, DurableTaskEffectsQuery, DurableTaskFileChange,
 };
 pub use input::{
-    DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation, DurableTaskHumanInput,
-    DurableTaskInputCandidate, DurableTaskInputsQuery, DurableTaskInputsResponse,
-    DurableTaskRecoveredItem,
+    DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation, DurableTaskCandidatePullRequest,
+    DurableTaskHumanInput, DurableTaskInputCandidate, DurableTaskInputsQuery,
+    DurableTaskInputsResponse, DurableTaskRecoveredItem,
 };
 pub use target::DurableTaskTarget;
 mod dependency;
@@ -40,6 +41,7 @@ pub use binding::{
     DurableTaskInputAction, DurableTaskItemBinding, DurableTaskRequestedTarget,
 };
 pub use checkpoint::*;
+pub use control::{DurableTaskControlAction, DurableTaskControlInput, DurableTaskControlResponse};
 pub use dependency::{DurableTaskCheck, DurableTaskDependency};
 pub use input_receipt::{
     DurableTaskInputMode, DurableTaskInputReceiptInput, DurableTaskInputReceiptResult,

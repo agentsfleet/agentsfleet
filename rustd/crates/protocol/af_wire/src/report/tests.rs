@@ -33,7 +33,7 @@ fn report_with(tool_calls: &str) -> String {
                 "cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,
                 "cache_write_1h_tokens":0,"output_tokens":2}}],
             "telemetry":{{"time_to_first_token_ms":4,"wall_ms":5}},
-            "checkpoint":{{"last_turn_id":"1-0","last_response":""}}{tool_calls}}}"#
+            "checkpoint":{{"last_turn_id":"1-0"}}{tool_calls}}}"#
     )
 }
 

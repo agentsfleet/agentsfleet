@@ -125,15 +125,21 @@ async fn the_durable_task_verbs_a_seam_leaves_out_refuse_without_a_code() {
     let bindings = DurableTaskBindingsInput {
         fencing_token: 1,
         source_turn_id: ID.to_owned(),
-        plan_digest: "0".repeat(64),
+        operation_id: ID.to_owned(),
         items: Vec::new(),
     };
     assert_eq!(CLOSED.durable_task_bindings(bindings).await.err(), refused);
+    assert_eq!(
+        CLOSED
+            .durable_task_control(ID, af_wire::durable_task::DurableTaskControlAction::Pause)
+            .await
+            .err(),
+        refused
+    );
     let receipt = DurableTaskInputReceiptInput {
         fencing_token: 1,
         operation_id: ID.to_owned(),
         source_turn_id: ID.to_owned(),
-        plan_digest: "0".repeat(64),
         item_id: ID.to_owned(),
         durable_task: None,
         mode: DurableTaskInputMode::Queued,

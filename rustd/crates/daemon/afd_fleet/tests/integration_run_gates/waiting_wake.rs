@@ -105,7 +105,6 @@ fn waiting<'a>(run: &'a Uuid7, turn: &'a Uuid7, fence: u64) -> ReportRequest<'a>
         },
         checkpoint: ReportCheckpoint {
             last_turn_id: Cow::Borrowed(turn.as_str()),
-            last_response: Cow::Borrowed(""),
         },
         tool_calls: None,
         parked_until: None,

@@ -1,10 +1,9 @@
--- One new task, `ready`, while the fleet holds fewer unfinished tasks than its cap: no row past
--- the cap, which the caller refuses.
+-- One new task, `ready`; no per-fleet unfinished cap applies.
 --
 -- $1 id · $2 fleet · $3 workspace · $4 tenant · $5 originating item · $6 title · $7 objective ·
 -- $8 questions · $9 goal digest · $10 target · $11 status · $12 model nanos · $13 running nanos ·
 -- $14 runs · $15 publications · $16 decision calls · $17 reply provider · $18 reply address ·
--- $19 wall seconds · $20 the unfinished cap
+-- $19 wall seconds
 WITH instant AS MATERIALIZED (
     SELECT date_trunc('milliseconds', clock_timestamp()) AS admitted_at
 )
@@ -23,6 +22,4 @@ SELECT $1, $2, $3, $4, $5,
        instant.admitted_at + make_interval(secs => $19),
        instant.admitted_at, instant.admitted_at
 FROM instant
-WHERE (SELECT count(*) FROM fleet.durable_tasks
-       WHERE fleet_id = $2 AND terminal_at IS NULL) < $20
 RETURNING id

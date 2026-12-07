@@ -1,4 +1,5 @@
 import { readDurableTaskActivityHistory, type DurableTaskActivityHistory } from "../task-activity";
+import type { DurableTaskStatus } from "@/lib/api/tasks";
 import type { TurnDetail, TurnRow } from "@/lib/api/turns";
 import type { ContextProgress } from "../context-progress";
 import { readNanos } from "@/lib/api/nanos";
@@ -129,6 +130,9 @@ export type FleetTurn = {
   restartAttempt?: string;
   contextProgress?: ContextProgress;
   durableTaskActivity?: DurableTaskActivityHistory;
+  durableTaskId?: string | null;
+  durableTaskTitle?: string | null;
+  durableTaskState?: DurableTaskStatus | null;
   contextProgressHidden?: true;
   /**
    * What the reply bubble says when `reply` is empty — the honest floor that
@@ -219,6 +223,8 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
     costNanos: readNanos(row.cost_nanos),
     custom: { requestJson: request_json },
     durableTaskActivity: readDurableTaskActivityHistory(bodies.durable_task_activity),
+    ...(row.durable_task_id ? { durableTaskId: row.durable_task_id } : {}),
+    ...(row.durable_task_title ? { durableTaskTitle: row.durable_task_title } : {}),
     ...(trace === null ? {} : { tools: trace.calls, omittedCallCount: trace.omitted }),
   };
 }

@@ -36,6 +36,7 @@ pub(in crate::run_loop) fn assignment() -> DecisionAssignment {
 pub(super) fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: ID.into(),
+        title: "lint-fixer".into(),
         originating_item_id: ID.into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 7,
@@ -50,6 +51,7 @@ pub(super) fn task() -> DurableTaskContext<'static> {
         confirmed_effect_watermark: 0,
         checkpoint_id: None,
         checkpoint_generation: None,
+        checkpoint_commit_oid: None,
         expires_at: deadline(),
         limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),

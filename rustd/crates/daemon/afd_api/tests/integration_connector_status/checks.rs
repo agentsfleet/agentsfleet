@@ -233,7 +233,7 @@ pub(super) async fn deleting_the_secret_by_name_disconnects_it(
     assert_eq!(status, StatusCode::CONFLICT, "{document}");
     assert_eq!(
         document.get("detail").and_then(Value::as_str),
-        Some("Secret is referenced by 1 model registry entry"),
+        Some(afd_connector::error::detail::GRANT_STILL_REFERENCED),
         "{document}"
     );
     assert_eq!(

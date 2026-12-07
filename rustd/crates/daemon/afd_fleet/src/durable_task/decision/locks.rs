@@ -14,9 +14,9 @@ pub(super) async fn parents(connection: &mut PgConnection, call: &Call) -> Resul
         .fetch_optional(&mut *connection)
         .await
         .map_err(query("protect any remaining decision parent"))?;
-    sqlx::query_scalar::<_, Uuid7>(crate::durable_task::sql::LOCK_SCOPE_THREAD)
+    sqlx::query(crate::durable_task::sql::LOCK_SCOPE_THREAD)
         .bind(&call.fleet_id)
-        .fetch_optional(&mut *connection)
+        .execute(&mut *connection)
         .await
         .map_err(query(
             "serialize decision accounting with physical issuance",

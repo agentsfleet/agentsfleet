@@ -48,7 +48,9 @@ pub struct Inputs<'a> {
     /// carries a decision profile, so it may start and join durable tasks.
     pub judged: bool,
     /// Whether this run serves a durable task, which stays read-only on the
-    /// runner so only the daemon's publisher advances the pull request branch.
+    /// runner so only the daemon's publisher advances the pull request branch,
+    /// and is offered no task tool: a task works its objective and never
+    /// starts or steers a task.
     pub durable_task: bool,
 }
 
@@ -72,7 +74,7 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
             binding.is_some(),
             inputs.approved.hosts(),
         ),
-        tools: catalog::offered(inputs.judged),
+        tools: catalog::offered(inputs.judged && !inputs.durable_task),
         // The tool bridge needs null when no static credential was approved.
         secrets_map: Some(statics)
             .filter(|statics| !statics.is_empty())

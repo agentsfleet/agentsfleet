@@ -1,4 +1,4 @@
-//! A run's task tools bind one span of a person's message to durable work.
+//! A run's task tools bind model-written work or input text to durable tasks, keyed per call.
 
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DurableTaskInputAction {
-    /// Apply a person's guidance to an existing task.
+    /// Apply fleet-written guidance to an existing task.
     Steer,
     /// Start a new task.
     NewWork,
@@ -46,29 +46,26 @@ pub enum DurableTaskRequestedTarget {
     },
 }
 
-/// One span of a person's message bound to durable work. It is a new task with
-/// the statements it is judged done against, or a steer of an unfinished task.
-///
-/// Spans are byte offsets into the complete source message; the daemon checks
-/// their UTF-8 boundaries and takes the text it accepts from them.
+/// One model-written durable task binding: a new task with its completion
+/// statements, or steering text for an unfinished task.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DurableTaskBindingItem {
-    /// Start a task whose objective is the span.
+    /// Start a task whose objective is written by the fleet's model.
     NewWork {
-        /// Inclusive byte offset in the complete original human message.
-        #[garde(range(min = 0))]
-        source_start: i32,
-        /// Exclusive byte offset.
-        #[garde(range(min = 1))]
-        source_end: i32,
-        /// Compact label; the accepted objective remains the source text.
+        /// Compact label shown in the fleet's task list and conversation blocks.
         #[garde(
             length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS),
             custom(af_validate::nul_free)
         )]
         title: String,
+        /// Objective the task works toward, bounded by the run frame.
+        #[garde(
+            length(bytes, min = 1, max = crate::protocol::MESSAGE_BYTES_MAX),
+            custom(af_validate::nul_free)
+        )]
+        objective: String,
         /// What the task works on; the daemon resolves its authority.
         #[garde(dive)]
         target: DurableTaskRequestedTarget,
@@ -76,17 +73,17 @@ pub enum DurableTaskBindingItem {
         #[garde(length(min = 1), dive, custom(super::unique_statement_ids))]
         statements: Vec<super::DurableTaskStatement>,
     },
-    /// Join the span to an unfinished task of the same fleet.
+    /// Hand fleet-written text to an unfinished task of the same fleet.
     Steer {
-        /// Inclusive byte offset in the complete original human message.
-        #[garde(range(min = 0))]
-        source_start: i32,
-        /// Exclusive byte offset.
-        #[garde(range(min = 1))]
-        source_end: i32,
-        /// The unfinished task the span steers.
+        /// The unfinished task receiving the input.
         #[garde(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))]
         durable_task_id: String,
+        /// Text the task reads on its next step, bounded by the run frame.
+        #[garde(
+            length(bytes, min = 1, max = crate::protocol::MESSAGE_BYTES_MAX),
+            custom(af_validate::nul_free)
+        )]
+        text: String,
     },
 }
 
@@ -100,25 +97,17 @@ impl DurableTaskBindingItem {
         }
     }
 
-    /// The item's byte span of the source message, start inclusive.
+    /// The text written for the task (`objective` for new work, `text` for steer).
     #[must_use]
-    pub const fn span(&self) -> (i32, i32) {
+    pub fn text(&self) -> &str {
         match self {
-            Self::NewWork {
-                source_start,
-                source_end,
-                ..
-            }
-            | Self::Steer {
-                source_start,
-                source_end,
-                ..
-            } => (*source_start, *source_end),
+            Self::NewWork { objective, .. } => objective,
+            Self::Steer { text, .. } => text,
         }
     }
 }
 
-/// Bind one span of the run's source message to durable work.
+/// Bind one tool call's item under the run's source turn.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -126,13 +115,13 @@ pub struct DurableTaskBindingsInput {
     /// Current thread fence.
     #[garde(skip)]
     pub fencing_token: u64,
-    /// The person's message: the run's head turn or one folded into it.
+    /// The admitted source turn: a person's message or a task stop report.
     #[garde(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))]
     pub source_turn_id: String,
-    /// SHA-256 of `interpretation()`, computed independently by the daemon.
-    #[garde(length(bytes, min = 64, max = 64), pattern(r"^[0-9a-f]{64}$"))]
-    pub plan_digest: String,
-    /// The one item a tool call binds; a source turn takes one plan.
+    /// Stable per-call idempotency key; one source turn may carry several calls.
+    #[garde(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))]
+    pub operation_id: String,
+    /// The one item this tool call binds.
     #[garde(length(min = 1, max = 1), dive)]
     pub items: Vec<DurableTaskBindingItem>,
 }
@@ -141,7 +130,7 @@ impl DurableTaskBindingsInput {
     /// Stable meaning excludes the run fence, which grants no replay authority.
     #[must_use]
     pub fn interpretation(&self) -> impl Serialize + '_ {
-        (&self.source_turn_id, &self.items)
+        (&self.source_turn_id, &self.operation_id, &self.items)
     }
 }
 

@@ -76,7 +76,7 @@ async fn a_durable_task_whose_runs_lapsed_past_the_plain_cap_is_assigned_again()
                 .expect("issued ordinary run"));
             case.held
                 .fixtures
-                .lapse_holder(&lapsed, &case.held.fleet)
+                .lapse_holder(&lapsed, &durable_task_id)
                 .await;
         }
 

@@ -47,7 +47,6 @@ impl Harness<'_, '_> {
                         fencing_token: self.shared.fencing_token,
                         operation_id: crate::decision::identity()?,
                         source_turn_id: accepted.source_turn_id.clone(),
-                        plan_digest: accepted.plan_digest.clone(),
                         item_id: binding.item_id.clone(),
                         durable_task: task,
                         mode,

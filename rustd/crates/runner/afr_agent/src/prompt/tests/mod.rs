@@ -19,6 +19,11 @@ mod pinned;
 mod tasks;
 
 #[test]
+fn harness_tag_matches_wire_constant() {
+    assert_eq!(guffbolt::HARNESS_TAG, af_wire::context::HARNESS_TAG);
+}
+
+#[test]
 fn browser_availability_adds_an_environment_section_to_custom_instructions() {
     assert_eq!(
         with_browser_line("Review the release.", false),

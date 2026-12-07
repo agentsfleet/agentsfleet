@@ -15,17 +15,23 @@ pub(super) struct RunRecord {
     pub(super) expires_at: Timestamp,
     pub(super) target: Option<Target>,
     pub(super) cancelled: bool,
+    pub(super) durable_task: bool,
     /// What the run's report reads, kept from the assignment.
     pub(super) reported: Option<Reported>,
 }
 
 impl From<AssignedRun> for RunRecord {
     fn from(assigned: AssignedRun) -> Self {
+        let durable_task = assigned
+            .reported
+            .as_ref()
+            .is_some_and(|reported| reported.durable_task);
         Self {
             id: assigned.run_id,
             expires_at: assigned.expires_at,
             target: assigned.target,
             cancelled: false,
+            durable_task,
             reported: assigned.reported,
         }
     }
@@ -41,6 +47,7 @@ struct LiveRunRow {
     turn_created_at: Option<jiff_sqlx::Timestamp>,
     fencing_token: i64,
     cancelled: bool,
+    durable_task: bool,
 }
 
 impl TryFrom<&LiveRunRow> for RunRecord {
@@ -63,6 +70,7 @@ impl TryFrom<&LiveRunRow> for RunRecord {
             expires_at: row.expires_at.to_jiff(),
             target,
             cancelled: row.cancelled,
+            durable_task: row.durable_task,
             reported: None,
         })
     }
@@ -158,6 +166,7 @@ mod tests {
             turn_created_at: None,
             fencing_token: 7,
             cancelled: false,
+            durable_task: false,
         }
     }
 

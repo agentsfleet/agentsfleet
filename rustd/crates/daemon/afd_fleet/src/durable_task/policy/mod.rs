@@ -14,24 +14,12 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub struct DurableTaskSettings {
-    /// Concurrent unfinished objectives accepted per fleet.
-    #[garde(range(min = 1))]
-    pub max_unfinished_per_fleet: u32,
-    /// Accepted inputs recovered beyond the saved incorporation cursor per read.
-    #[garde(range(min = 1))]
-    pub max_inputs_per_safe_boundary: usize,
-    /// Binding items accepted from one human message.
-    #[garde(range(min = 1))]
-    pub max_actions_per_message: usize,
     /// Original source bytes retained as one new objective.
     #[garde(range(min = 1))]
     pub max_objective_bytes: usize,
     /// UTF-8 bytes in a new task's compact label.
     #[garde(range(min = 1))]
     pub max_title_bytes: usize,
-    /// Completion statements a task is judged against.
-    #[garde(range(min = 1))]
-    pub max_completion_questions: usize,
     /// UTF-8 bytes in each completion statement's question text.
     #[garde(range(min = 1))]
     pub max_question_text_bytes: usize,
@@ -46,12 +34,8 @@ pub struct DurableTaskSettings {
 impl Default for DurableTaskSettings {
     fn default() -> Self {
         Self {
-            max_unfinished_per_fleet: u32::MAX,
-            max_inputs_per_safe_boundary: usize::MAX,
-            max_actions_per_message: usize::MAX,
             max_objective_bytes: usize::MAX,
             max_title_bytes: usize::MAX,
-            max_completion_questions: usize::MAX,
             max_question_text_bytes: usize::MAX,
             max_authored_question_bytes: usize::MAX,
             defaults: DurableTaskDefaults::default(),
@@ -72,14 +56,6 @@ impl DurableTaskPolicy {
         Self {
             settings: **settings,
         }
-    }
-
-    pub(super) const fn unfinished(self) -> u32 {
-        self.settings.max_unfinished_per_fleet
-    }
-
-    pub(super) const fn input_batch(self) -> usize {
-        self.settings.max_inputs_per_safe_boundary
     }
 
     pub(super) const fn limits(self) -> DurableTaskLimits {

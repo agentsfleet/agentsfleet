@@ -18,7 +18,7 @@ use crate::{
         checkpoint::{self, StoredObject, lock_storage},
         storage::{
             WorkspaceKey, recorded,
-            registration::{self, NewObject, Registration},
+            registration::{self, NewObject, ObjectScope, Registration},
         },
     },
     error::query,
@@ -93,9 +93,11 @@ async fn register_content(
     {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
+    let turn_id = custody.owner.current.turn_id.clone();
+    let object_scope = ObjectScope::Scope(&turn_id);
     checkpoint::supersede(
         &mut custody.owner.tx,
-        (&workspace, &custody.namespace),
+        (&workspace, object_scope),
         &content,
         (
             &custody.plan.id,
@@ -104,18 +106,19 @@ async fn register_content(
         ),
     )
     .await?;
-    let existing = matching(custody, &content).await?;
+    let mut registered = matching(custody, &content).await?;
     let scope = Registration {
-        namespace: &custody.namespace,
+        scope: object_scope,
         format,
         cipher: recorded(&custody.plan.cipher)?,
     };
-    let new = missing(runs, storage, scope, (objects, &content), &existing)?;
+    let new = missing(runs, storage, scope, (objects, &content), &registered)?;
     let ceiling = runs.limits().save_ceilings.of(SaveScope::Turn);
-    if let Some(oversize) = reserve(custody, &new, (storage.bucket_reference(), ceiling)).await? {
-        return Ok(Err(oversize));
-    }
-    let registered = matching(custody, &content).await?;
+    let inserted = match reserve(custody, &new, (storage.bucket_reference(), ceiling)).await? {
+        Ok(inserted) => inserted,
+        Err(oversize) => return Ok(Err(oversize)),
+    };
+    registered.extend(inserted);
     protect_registered(custody, &registered).await?;
     ordered(custody, storage, registered, &content, &key).map(Ok)
 }
@@ -178,7 +181,8 @@ async fn matching(custody: &mut FileOwner<'_>, content: &[String]) -> Result<Vec
         "../../durable_task/checkpoint/sql/objects_content.sql"
     ))
     .bind(&custody.owner.current.workspace_id)
-    .bind(&custody.namespace)
+    .bind(None::<&str>)
+    .bind(&custody.owner.current.turn_id)
     .bind(content)
     .fetch_all(&mut *custody.owner.tx)
     .await
@@ -189,7 +193,7 @@ async fn reserve(
     custody: &mut FileOwner<'_>,
     new: &[NewObject],
     (bucket, ceiling): (&str, u64),
-) -> Result<Option<Oversize>> {
+) -> Result<std::result::Result<Vec<StoredObject>, Oversize>> {
     // Only the chunks the daemon must presign are charged; one the workspace
     // already stores costs this save nothing, however large.
     let bytes = new
@@ -197,7 +201,7 @@ async fn reserve(
         .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
         .unwrap_or(i64::MAX);
     if let Some(oversize) = save_ceilings::past(custody.plan.uploaded_bytes, bytes, ceiling) {
-        return Ok(Some(oversize));
+        return Ok(Err(oversize));
     }
     if custody
         .plan
@@ -207,26 +211,27 @@ async fn reserve(
     {
         return Err(TurnCheckpointRefusal::Limit.into());
     }
-    if !new.is_empty() {
-        sqlx::query(checkpoint::OBJECTS_INSERT)
-            .bind(Json(new))
-            .bind(&custody.owner.current.workspace_id)
-            .bind(&custody.plan.id)
-            .bind(&custody.owner.current.id)
-            .bind(custody.owner.current.fence)
-            .bind(bucket)
-            .bind(custody.owner.limits.orphan_seconds())
-            .execute(&mut *custody.owner.tx)
-            .await
-            .map_err(query("allocate encrypted turn chunks"))?;
-        sqlx::query(checkpoint::PLAN_BYTES)
-            .bind(&custody.plan.id)
-            .bind(bytes)
-            .execute(&mut *custody.owner.tx)
-            .await
-            .map_err(query("account turn upload budget"))?;
+    if new.is_empty() {
+        return Ok(Ok(Vec::new()));
     }
-    Ok(None)
+    let inserted: Vec<StoredObject> = sqlx::query_as(checkpoint::OBJECTS_INSERT)
+        .bind(Json(new))
+        .bind(&custody.owner.current.workspace_id)
+        .bind(&custody.plan.id)
+        .bind(&custody.owner.current.id)
+        .bind(custody.owner.current.fence)
+        .bind(bucket)
+        .bind(custody.owner.limits.orphan_seconds())
+        .fetch_all(&mut *custody.owner.tx)
+        .await
+        .map_err(query("allocate encrypted turn chunks"))?;
+    sqlx::query(checkpoint::PLAN_BYTES)
+        .bind(&custody.plan.id)
+        .bind(bytes)
+        .execute(&mut *custody.owner.tx)
+        .await
+        .map_err(query("account turn upload budget"))?;
+    Ok(Ok(inserted))
 }
 
 pub(super) async fn attach(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<()> {
@@ -244,20 +249,19 @@ pub(super) async fn scoped(
     custody: &mut FileOwner<'_>,
     ids: &[Uuid7],
 ) -> Result<Vec<StoredObject>> {
-    scoped_held(&mut custody.owner, &custody.plan, &custody.namespace, ids).await
+    scoped_held(&mut custody.owner, &custody.plan, ids).await
 }
 
 pub(super) async fn scoped_held(
     owner: &mut guard::TurnRunGuard<'_>,
     plan: &super::row::Plan,
-    namespace: &str,
     ids: &[Uuid7],
 ) -> Result<Vec<StoredObject>> {
     let objects: Vec<StoredObject> = sqlx::query_as(include_str!("sql/objects_scope.sql"))
         .bind(ids)
         .bind(&owner.current.workspace_id)
         .bind(&plan.id)
-        .bind(namespace)
+        .bind(&owner.current.turn_id)
         .fetch_all(&mut *owner.tx)
         .await
         .map_err(query("hold exact event-owned object scope"))?;

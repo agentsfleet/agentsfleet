@@ -16,13 +16,8 @@ type Answer = guffbolt::Answer<af_providers::Error>;
 
 /// What the model is told when its goal assessment says to go on.
 const CONTINUE: &str = "The accepted task goal remains incomplete. Continue the next bounded action group using the current evidence.";
-/// What an assessment of a recovered run's first turn is told.
-const RECOVERED: &str = "Recovery reconciled; no new action has run.";
 /// What the assessment that ends an execution slice is told.
 const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for continuation.";
-/// What a person reads when a slice ends and the task goes on in the next.
-const YIELDING: &str =
-    "The task remains in progress. Its state will be saved before the next execution slice.";
 /// What a person reads when the goal check picked `BLOCKED`, or `DONE` while a
 /// statement is unmet. The policy holds no `BLOCKED` threshold, so this names
 /// what the check judged, not a verdict.
@@ -58,7 +53,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     async fn before_model(
         &mut self,
         root: &mut Harness<'s, 'run>,
-        number: u64,
+        _: u64,
         state: &guffbolt::DriveState,
     ) -> Option<Ending> {
         if root.incorporate_durable_task_inputs().await.is_err()
@@ -67,17 +62,12 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         {
             return Some(Ending::Stopped);
         }
-        if number == 1
-            && root.shared.recovered_durable_task.is_some()
-            && let Some(ending) = root.assess_durable_task(RECOVERED, RECOVERED).await
-        {
-            return Some(ending);
-        }
         if root.durable_task_yield_due() {
+            let last_answer = last_assistant_answer(&root.transcript);
             return Some(
                 // The slice's prompt is the check's evidence, never the
                 // person's reply.
-                root.assess_durable_task(SLICE_ENDING, "")
+                root.assess_durable_task(SLICE_ENDING, &last_answer)
                     .await
                     .unwrap_or(Ending::Stopped),
             );
@@ -169,7 +159,7 @@ impl Harness<'_, '_> {
         // A saved conversation can precede several native application receipts.
         // Read every immutable page before permitting another action; never jump
         // the local cursor to the latest native cursor without incorporation.
-        for page in 0..64 {
+        loop {
             for input in &inputs.accepted_inputs {
                 if input.sequence != self.incorporated_input_sequence.saturating_add(1) {
                     return Err(crate::decision::unavailable());
@@ -206,7 +196,7 @@ impl Harness<'_, '_> {
             if complete {
                 break;
             }
-            if inputs.accepted_inputs.is_empty() || page == 63 {
+            if inputs.accepted_inputs.is_empty() {
                 return Err(crate::decision::unavailable());
             }
             inputs = read_inputs(
@@ -216,8 +206,19 @@ impl Harness<'_, '_> {
             )
             .await?;
         }
+        let moved_away = target_head(prepared.inputs.current_durable_task.as_ref())
+            .zip(target_head(inputs.current_durable_task.as_ref()))
+            .is_some_and(|(before, after)| {
+                before != after
+                    && inputs.current_durable_task.as_ref().is_some_and(|task| {
+                        task.confirmed_effect_watermark == self.confirmed_effect_watermark
+                    })
+            });
         prepared.execution_deadline = inputs.execution_deadline;
         prepared.inputs = inputs;
+        if moved_away {
+            return Err(crate::decision::unavailable());
+        }
         if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
             if self.incorporated_input_sequence < task.input_sequence {
                 return Err(crate::decision::unavailable());
@@ -229,12 +230,27 @@ impl Harness<'_, '_> {
     }
 }
 
+fn target_head<'a>(
+    task: Option<&'a af_wire::durable_task::DurableTaskContext<'_>>,
+) -> Option<&'a str> {
+    match &task?.target {
+        af_wire::durable_task::DurableTaskTarget::ExistingPr { head, .. } => Some(head.as_str()),
+        af_wire::durable_task::DurableTaskTarget::ApiOnly => None,
+    }
+}
+
 /// The reply a run that ends on the check's `next` gives: the model's own
 /// final answer when it gave one, and for a stop, its cause after it.
-fn reply(next: GoalNext, said: &str) -> String {
+pub(super) fn reply(next: GoalNext, said: &str) -> String {
     let said = said.trim();
     let stop = match next {
-        GoalNext::Continue => return YIELDING.to_owned(),
+        GoalNext::Continue => {
+            return if said.is_empty() {
+                "continuing".to_owned()
+            } else {
+                format!("{said}\n\ncontinuing")
+            };
+        }
         GoalNext::Complete | GoalNext::Waiting if !said.is_empty() => return said.to_owned(),
         GoalNext::Complete => return COMPLETED.to_owned(),
         GoalNext::Waiting => return WAITING.to_owned(),
@@ -251,6 +267,20 @@ fn reply(next: GoalNext, said: &str) -> String {
     }
 }
 
+fn last_assistant_answer(transcript: &guffbolt::Transcript) -> String {
+    transcript
+        .messages()
+        .iter()
+        .rev()
+        .find_map(|message| match message {
+            guffbolt::Message::Assistant { text, .. } if !text.trim().is_empty() => {
+                Some(text.trim().to_owned())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 async fn record_input(
     verbs: &dyn afr_tools::RunVerbs,
     fencing_token: u64,
@@ -263,7 +293,6 @@ async fn record_input(
             fencing_token,
             operation_id: crate::decision::identity()?,
             source_turn_id: input.source_turn_id.clone(),
-            plan_digest: input.plan_digest.clone(),
             item_id: input.item_id.clone(),
             durable_task: Some(input.durable_task.clone()),
             mode,

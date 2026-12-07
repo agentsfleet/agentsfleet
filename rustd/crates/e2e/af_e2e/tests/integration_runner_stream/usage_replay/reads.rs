@@ -9,7 +9,7 @@ use af_core::{
 };
 use afd_runner::timing::HEARTBEAT_INTERVAL;
 
-const LINES: &str = "SELECT work_id, seq, input_token_count, output_token_count, charged_nanos, kind FROM billing.usage_lines WHERE work_id = ANY($1) ORDER BY work_id, kind, seq";
+const LINES: &str = "SELECT run_id, seq, input_token_count, output_token_count, charged_nanos, kind FROM billing.usage_lines WHERE run_id = ANY($1) ORDER BY run_id, kind, seq";
 type Line = (Uuid7, i64, i64, i64, i64, String);
 
 /// Whether `row` is one of the runner's model calls, by its stored kind.

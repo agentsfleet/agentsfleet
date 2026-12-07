@@ -15,7 +15,7 @@
 -- a mention's channel identifier.
 CREATE TABLE fleet.triggers (
     id                  UUID PRIMARY KEY,
-    fleet_id            UUID    NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
+    fleet_id            UUID    NOT NULL,
     workspace_id        UUID    NOT NULL,
     trigger_type        TEXT    NOT NULL,
     source              TEXT    NOT NULL,
@@ -26,6 +26,9 @@ CREATE TABLE fleet.triggers (
     secret_name         TEXT,
     channel             TEXT,
     created_at          TIMESTAMPTZ(3)  NOT NULL,
+    CONSTRAINT fk_triggers_fleet_workspace
+        FOREIGN KEY (fleet_id, workspace_id)
+        REFERENCES fleet.fleets (id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT uq_triggers_fleet_id_trigger_type_source UNIQUE (fleet_id, trigger_type, source)
 );
 

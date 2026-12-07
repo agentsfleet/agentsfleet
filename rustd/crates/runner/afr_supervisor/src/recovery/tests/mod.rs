@@ -47,6 +47,7 @@ fn taken() -> crate::recovery::Taken {
 fn task() -> DurableTaskContext<'static> {
     DurableTaskContext {
         durable_task_id: ID.into(),
+        title: "lint-fixer".into(),
         originating_item_id: ID.into(),
         target: DurableTaskTarget::ApiOnly,
         generation: 7,
@@ -61,6 +62,7 @@ fn task() -> DurableTaskContext<'static> {
         confirmed_effect_watermark: 2,
         checkpoint_id: Some(ID.into()),
         checkpoint_generation: Some(1),
+        checkpoint_commit_oid: None,
         expires_at: clock::after(clock::now(), Duration::from_hours(1)),
         limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),

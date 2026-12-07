@@ -104,6 +104,36 @@ impl RunService {
         .await
     }
 
+    pub(crate) async fn mint_durable_task_reader_for_scope(
+        &self,
+        scope: &crate::durable_task::DurableTaskScope,
+        approved: &afd_gate::policy::approved::Approved,
+        repository: &str,
+        now: Timestamp,
+    ) -> Result<Minted> {
+        let integrations = approved
+            .names()
+            .into_iter()
+            .filter(|name| approved.holds(name, afd_api_wire::grant::grant_type::INTEGRATION))
+            .map(str::to_owned)
+            .collect();
+        let binding = approved
+            .repository_binding()
+            .ok()
+            .flatten()
+            .and_then(|binding| binding.read_repository(repository))
+            .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?;
+        let mint_scope = crate::run::scope::MintScope {
+            workspace_id: scope.workspace_id.clone(),
+            fleet_id: scope.fleet_id.clone(),
+            turn_id: Box::from(""),
+            tasked: true,
+            binding: Some(binding),
+            integrations,
+        };
+        self.mint_scoped(&mint_scope, "github", now).await
+    }
+
     async fn mint_for(
         &self,
         runner_id: &Uuid7,

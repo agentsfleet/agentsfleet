@@ -46,18 +46,18 @@ pub(in crate::durable_task) async fn publish(
         transaction::recycle(connection);
         return Ok(response);
     }
-    // The run is already proved and locked by this transaction: reuse it.
+    // The run and plan are already proved and locked by this transaction: reuse both.
     let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
-    let (owned, plan, pin) = guard::with_execution(
+    let (owned, plan, pin) = guard::with_execution_plan(
         &mut tx,
         run,
         owned,
-        checkpoint,
+        previous,
         &durable_task_guard::id(&input.pin_id, "pin_id")?,
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let plan = mark_ready(&mut tx, &owned, &plan, &pin, &task, input).await?;
+    let plan = mark_ready(&mut tx, &owned, plan, &pin, input).await?;
     let response = plan.wire(&pin, false)?;
     let told = resumed(&mut tx, &owned, &plan).await?;
     tx.commit()
@@ -105,30 +105,41 @@ async fn replayed(
 async fn mark_ready(
     connection: &mut PgConnection,
     owned: &execution::Owned,
-    plan: &Plan,
+    mut plan: Plan,
     pin: &Pin,
-    task: &Uuid7,
     input: &CheckpointCommitInput,
 ) -> Result<Plan> {
-    fresh(owned, plan, input)?;
-    accept(connection, plan, pin, &input.uploaded).await?;
-    verify_manifest(connection, plan, input).await?;
-    sqlx::query(include_str!("sql/plan_ready.sql"))
+    fresh(owned, &plan, input)?;
+    accept(connection, &plan, pin, &input.uploaded).await?;
+    verify_manifest(connection, &plan, input).await?;
+    let covered_input_sequence = sql_counter(input.covered_input_sequence, "input cursor")?;
+    let effect_watermark = sql_counter(input.effect_watermark, "effect cursor")?;
+    let ready = sqlx::query(include_str!("sql/plan_ready.sql"))
         .bind(&plan.id)
         .bind(&input.manifest_root)
         .bind(&input.history_digest)
-        .bind(sql_counter(input.covered_input_sequence, "input cursor")?)
-        .bind(sql_counter(input.effect_watermark, "effect cursor")?)
+        .bind(covered_input_sequence)
+        .bind(effect_watermark)
         .execute(&mut *connection)
         .await
         .map_err(query("publish complete verified checkpoint manifest"))?;
+    if ready.rows_affected() == 1 {
+        plan.manifest_root = Some(input.manifest_root.clone());
+        plan.history_digest = Some(input.history_digest.clone());
+        plan.covered_input_sequence = covered_input_sequence;
+        plan.effect_watermark = effect_watermark;
+        plan.ready = true;
+    }
     if plan.mode()? == CheckpointMode::RetainBase {
-        sqlx::query(include_str!("sql/base_ready.sql"))
+        let base_ready = sqlx::query(include_str!("sql/base_ready.sql"))
             .bind(&plan.base_id)
             .bind(&input.manifest_root)
             .execute(&mut *connection)
             .await
             .map_err(query("retain independently owned verified repository base"))?;
+        if base_ready.rows_affected() == 1 {
+            plan.base_manifest_root = Some(input.manifest_root.clone());
+        }
     } else {
         sqlx::query(include_str!("sql/durable_task_checkpoint.sql"))
             .bind(&plan.durable_task_id)
@@ -139,12 +150,14 @@ async fn mark_ready(
     }
     sqlx::query(include_str!("sql/pin_release.sql"))
         .bind(&pin.id)
+        .bind(&plan.owner_run_id)
+        .bind(plan.owner_fence)
         .execute(&mut *connection)
         .await
         .map_err(query(
             "convert live writer pin to durable manifest references",
         ))?;
-    Plan::load(connection, &plan.id, task).await
+    Ok(plan)
 }
 
 /// A delta publishes only over the generation it was planned against, and a
