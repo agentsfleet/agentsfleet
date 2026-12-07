@@ -51,4 +51,37 @@ describe("TaskRunBlock", () => {
     const chat = getByText("Both background tasks are moving.");
     expect(chat.closest('[data-testid="task-run-block"]')).toBeNull();
   });
+
+  it("merges consecutive rows for the same task, preserves equal-timestamp order, and defaults missing state to In progress", () => {
+    const sharedInstant = new Date("2026-12-06T12:05:00Z");
+    const rows: SampleRow[] = [
+      {
+        id: "t-lint-1",
+        durableTaskId: "0190d5c2-7e1a-7000-8000-00000000b001",
+        durableTaskTitle: "lint-fixer",
+        durableTaskState: null,
+        createdAt: sharedInstant,
+        text: "Started lint pass.",
+      },
+      {
+        id: "t-lint-2",
+        durableTaskId: "0190d5c2-7e1a-7000-8000-00000000b001",
+        durableTaskTitle: "lint-fixer",
+        durableTaskState: "done",
+        createdAt: sharedInstant,
+        text: "Finished lint pass.",
+      },
+    ];
+
+    const { container } = render(
+      <TaskRunList rows={rows} renderRow={(row) => <p>{row.text}</p>} />,
+    );
+
+    const blocks = container.querySelectorAll('[data-testid="task-run-block"]');
+    expect(blocks).toHaveLength(1);
+    const [block] = Array.from(blocks) as [HTMLElement];
+    expect(within(block).getByTestId("task-run-state").textContent).toBe("Done");
+    const items = Array.from(block.querySelectorAll("p")).map((el) => el.textContent);
+    expect(items).toEqual(["Started lint pass.", "Finished lint pass."]);
+  });
 });

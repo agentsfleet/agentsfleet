@@ -57,4 +57,15 @@ describe("a running row's trigger body", () => {
     expect(mergeBackfill(opened, [row({ ...served, request_json: "{}" })])).toBe(opened);
     expect(mergeBackfill(opened, [{ ...served, turn_id: "another-turn" }])[1]).toBe(opened[0]);
   });
+
+  it("carries durable_task_id and durable_task_title from task-attributed turn rows", () => {
+    const taskId = "0190d5c2-7e1a-7000-8000-00000000b009";
+    const turn = rowToTurn({
+      ...served,
+      durable_task_id: taskId,
+      durable_task_title: "lint-fixer",
+    });
+    expect(turn.durableTaskId).toBe(taskId);
+    expect(turn.durableTaskTitle).toBe("lint-fixer");
+  });
 });

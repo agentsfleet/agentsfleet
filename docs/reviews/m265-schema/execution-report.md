@@ -138,6 +138,7 @@ Per repository rules, this table lists every timeout, setting, or limit added, c
 | Item | Change | Location |
 |---|---|---|
 | Runner wire protocol version | Bumped from `9` to `10` for per-task threads and task controls | `rustd/crates/protocol/af_wire/src/runner/mod.rs` |
+| Runner tool duration census ceiling | Raised `agentsfleet_runner_tool_call_duration_seconds` from `fixed:138` to `fixed:141` (47 tools x 3 outcomes after `task_control`) | `rustd/crates/runner/afr_telemetry/src/families/census.tsv:28` |
 | Global allocator | Switched `agentsfleetd` and `agentsfleet-runner` to `mimalloc 0.1.52` | `rustd/crates/daemon/main/src/main.rs:24`, `rustd/crates/runner/main/src/main.rs:19` |
 | `thread.runs` table `fillfactor` | Set `fillfactor = 80` to keep Heap-Only Tuple headroom for lease renewals | `rustd/crates/daemon/afd_db/schema/20261108121400_thread_runs.sql` |
 | `MODEL_CONTEXT_LIST_LIMIT` and `TENANT_LIST_CAP` | Removed invented limits (`M265_002 §2`) | `afd_fleet_lifecycle`, `afd_tenant` |
