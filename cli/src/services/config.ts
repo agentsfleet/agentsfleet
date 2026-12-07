@@ -28,6 +28,9 @@ import {
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 export const DEFAULT_POSTHOG_KEY = "phc_XmuRIXBSTRfxka7IgfkU0VPMD3LDRR3IqILXNg3bXzv"; // gitleaks:allow — public phc_ key (write-only capture scope), see header comment
 
+// Node timers clamp signed 32-bit delays past 2^31 - 1 ms to 1 ms.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 export interface CliConfigShape {
   readonly apiUrl: string;
   readonly dashboardUrl: string;
@@ -61,9 +64,6 @@ const trimmed = (v: string | undefined): string | undefined => {
   const t = v.trim();
   return t.length > 0 ? t : undefined;
 };
-
-// Node timers clamp signed 32-bit delays past 2^31 - 1 ms to 1 ms.
-const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const positiveInt = (raw: string | undefined, fallback: number): number => {
   if (raw === undefined || !/^\d+$/.test(raw)) return fallback;
