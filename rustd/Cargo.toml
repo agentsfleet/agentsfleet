@@ -371,7 +371,7 @@ serde = { version = "1.0.229", default-features = false, features = ["derive", "
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 # Rust source read as a syntax tree, for the layer rules that name a type in
 # source; a text search cannot tell a test module from the code beside it.
-syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit"] }
 serde_path_to_error = { version = "0.1.20", default-features = false }
 # Tagged answer enums retain numeric JSON map keys through Serde's buffered data.
 serde_with = { version = "3.25.0", default-features = false, features = ["std"] }
@@ -383,7 +383,7 @@ strum = { version = "0.28.0", default-features = false, features = ["derive"] }
 # detection and serde-typed deserialization are all its job rather than ours,
 # and every error it raises already carries the record and line it failed on.
 csv = "1.4.0"
-serde_json = { version = "1.0.156", default-features = false, features = ["std", "preserve_order", "raw_value"] }
+serde_json = { version = "1.0.157", default-features = false, features = ["std", "preserve_order", "raw_value"] }
 # A tool's parameters are the JSON Schema of the type its arguments parse into,
 # derived from that type so the two cannot drift. rig-core already builds it.
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
@@ -598,7 +598,7 @@ rustls-pki-types = { version = "1.16.0", default-features = false, features = ["
 
 # Product analytics: the official SDK's async client only. It still compiles
 # chrono, brotli and zstd, which nothing here calls.
-posthog = { version = "1.17.0", default-features = false, features = ["async-client"] }
+posthog = { version = "1.18.0", default-features = false, features = ["async-client"] }
 # The workspace's first-run naming. Declared here like every other dependency:
 # a version in a member manifest is the one place drift can start.
 petname = { version = "3.2.0", default-features = false, features = ["default-words"] }
@@ -798,7 +798,7 @@ tokio-quiche = { version = "=0.23.0", default-features = false }
 async-nats = { version = "=0.53.0", default-features = false }
 http-body = { version = "1.1.0", default-features = false }
 http-body-util = { version = "0.1.5", default-features = false }
-hyper = { version = "1.13.0", default-features = false, features = ["server", "client", "http1", "http2"] }
+hyper = { version = "1.13.1", default-features = false, features = ["server", "client", "http1", "http2"] }
 # The tokio adapter for hyper's own I/O traits, and nothing else: `TokioIo` is
 # what lets a `tokio::net::TcpStream` be served by a hyper connection.
 hyper-util = { version = "0.1.21", default-features = false, features = [
@@ -816,7 +816,7 @@ hyper-util = { version = "0.1.21", default-features = false, features = [
 # leaf for the upstream hosts a fleet setup names, and rustls serves them through
 # tokio-rustls. All three on aws-lc-rs, the provider rustls already builds
 # with here, so no second crypto backend arrives.
-rcgen = { version = "0.14.11", default-features = false, features = ["aws_lc_rs", "pem"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 # `prefer-post-quantum` is a rustls default that `default-features = false`
 # drops: without it every client offers classical X25519 first and the hybrid
 # X25519MLKEM768 last. With it, every rustls connection (sqlx, reqwest,
