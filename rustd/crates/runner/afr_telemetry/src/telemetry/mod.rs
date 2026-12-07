@@ -19,6 +19,8 @@ use crate::families::{self, Families};
 use crate::record;
 
 #[cfg(test)]
+mod close_tests;
+#[cfg(test)]
 mod tests;
 
 /// What `run` logs when it exports.
