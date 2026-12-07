@@ -247,7 +247,13 @@ impl<S: Deliver + 'static> Inner<S> {
             crate::abandon::delivery(&self.database, job, AbandonReason::Unaddressable).await;
             return;
         }
-        let attempts = match crate::delivery::count_attempt(&self.database, job).await {
+        let attempts = match crate::delivery::count_attempt_with_ttl(
+            &self.database,
+            job,
+            self.claim_ttl,
+        )
+        .await
+        {
             Ok(Some(counted)) => Some(counted),
             // Another holder took the row: posting it now would send the
             // answer twice, or beside a later answer to the same workspace.

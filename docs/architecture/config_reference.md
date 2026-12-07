@@ -442,7 +442,7 @@ Without `endpoint`, `bucket`, and `credential_name` under `[checkpoint.storage]`
 | `inference.stream_idle_timeout_seconds` | 300 | Long replies fail after a silence mid-stream |
 | `provider.decision_connect_timeout_seconds` | 3 | Decision calls fail to connect |
 | `provider.decision_call_timeout_seconds` | 12 | Decision calls time out on a slow model |
-| `provider.decision_max_attempts` | 2 | Durable-task decision calls need more retries (1 to 10) |
+| `provider.decision_max_attempts` | 2 | Disable decision retries on `429`/`529` (`1` disables retry; Postgres schema caps attempts at `2`) |
 | `provider.decision_retry_backoff_ms` | 250 | Fallback retry pause after a decision `429`/`529` without `Retry-After` (1 to 30,000) |
 | `provider.evidence_summary_max_tokens` | 2,048 | Output token cap for semantic evidence summary calls (1 to 65,536) |
 | `provider.evidence_summary_timeout_seconds` | 30 | Timeout for semantic evidence summary calls (1 to 600) |

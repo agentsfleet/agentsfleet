@@ -47,7 +47,7 @@ pub struct Telemetry {
     exports: Exports,
     /// The encoding on the wire, in the knob's spelling.
     protocol: &'static str,
-    /// How long [`Telemetry::close`] waits: one export's allowance.
+    /// How long [`Telemetry::close`] waits to flush buffered telemetry before exiting.
     close_within: Duration,
     /// Whether this pipeline's families are the process recorder.
     recording: bool,
@@ -102,7 +102,7 @@ impl Telemetry {
         Ok(Self {
             exports,
             protocol: config.encoding().as_str(),
-            close_within: config.timeout(),
+            close_within: Duration::from_secs(config.pipeline().shutdown_flush_timeout_seconds),
             recording,
         })
     }
@@ -161,7 +161,7 @@ impl Telemetry {
     }
 
     /// Delivers what the pipelines hold and stops them, for a runner that is
-    /// exiting, waiting no longer than one export's allowance.
+    /// exiting, waiting no longer than `shutdown_flush_timeout_seconds`.
     ///
     /// One round of exports on the way out: the shutdown delivers, and the
     /// providers' own `Drop` then finds nothing to do.

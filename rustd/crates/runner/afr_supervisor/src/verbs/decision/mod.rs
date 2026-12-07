@@ -21,7 +21,11 @@ impl FencedVerbs<'_> {
         mut input: DecisionReservationInput,
     ) -> Result<DecisionEvaluation> {
         input.fencing_token = self.fencing_token;
-        let max_attempts = self.plane.tuning.decision_max_attempts.max(1);
+        let max_attempts = self
+            .plane
+            .tuning
+            .decision_max_attempts
+            .clamp(1, crate::config::DECISION_MAX_ATTEMPTS);
         let may_retry = input.retry_of.is_none();
         for attempt in 0..max_attempts {
             let body = self
@@ -107,7 +111,11 @@ impl FencedVerbs<'_> {
         let expires_at = dispatch.expires_at;
         let attempt = dispatch.attempt;
         let receipt = physical(dispatch, self.plane.tuning.decision, self.stop).await;
-        let max_attempts = self.plane.tuning.decision_max_attempts.max(1);
+        let max_attempts = self
+            .plane
+            .tuning
+            .decision_max_attempts
+            .clamp(1, crate::config::DECISION_MAX_ATTEMPTS);
         let retry = retry_delay(&receipt, self.plane.tuning.decision_retry_backoff)
             .filter(|_| usize::from(attempt) + 1 < max_attempts)
             .map(|delay| (delay, expires_at));

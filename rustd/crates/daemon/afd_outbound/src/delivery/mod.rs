@@ -27,7 +27,9 @@ use crate::error::Result;
 mod outcome;
 pub(crate) mod sql;
 
-pub use self::outcome::{AbandonReason, abandon, count_attempt, stamp_delivered};
+pub use self::outcome::{
+    AbandonReason, abandon, count_attempt, count_attempt_with_ttl, stamp_delivered,
+};
 
 /// How long a claim holds without renewal.
 ///

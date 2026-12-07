@@ -11,7 +11,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use af_core::limits::MAX_WORKERS;
 use af_core::test_util::trace::Capture;
 use af_wire::runner::SandboxEngine;
 use afr_engine::{
@@ -144,10 +143,11 @@ async fn a_boot_that_fails_releases_what_it_took_and_frees_the_identifier() {
     let engine = engine(root.path(), FORMATS_NOTHING);
     fs::write(root.path().join("guest.cpio"), b"an initial file system").unwrap();
     let id = Uuid7::parse(ID).unwrap();
-    let held: Vec<_> = (0..MAX_WORKERS)
+    let count = engine.config().tuning.jail_count();
+    let held: Vec<_> = (0..count)
         .map(|_| engine.shared.jails.claim().unwrap())
         .collect();
-    let sentence = "every one of the 64 jail users of this host is held by a microVM";
+    let sentence = format!("every one of the {count} jail users of this host is held by a microVM");
 
     let first = engine
         .prepare(SandboxSpec::granted_by(&engine, &id, SMALL).unwrap())

@@ -5,6 +5,8 @@
 //! the holder's side, once per cycle, and each write matches the holder's
 //! token, so a holder whose claim lapsed changes nothing.
 
+use std::time::Duration;
+
 use afd_db::Db;
 
 use super::{Claimed, sql};
@@ -62,11 +64,24 @@ impl AbandonReason {
 /// Reports a database that would not answer. A caller must log that and DELIVER
 /// ANYWAY: the answer is owed to a person and bookkeeping is not.
 pub async fn count_attempt(database: &Db, job: &Claimed) -> Result<Option<i64>> {
+    count_attempt_with_ttl(database, job, super::CLAIM_TTL).await
+}
+
+/// [`count_attempt`], holding the claim for a fresh `claim_ttl` from now.
+///
+/// # Errors
+/// Reports a database that would not answer. A caller must log that and DELIVER
+/// ANYWAY: the answer is owed to a person and bookkeeping is not.
+pub async fn count_attempt_with_ttl(
+    database: &Db,
+    job: &Claimed,
+    claim_ttl: Duration,
+) -> Result<Option<i64>> {
     let mut connection = database.acquire().await?;
     sqlx::query_scalar(sql::COUNT_ATTEMPT)
         .bind(&job.id)
         .bind(&job.token)
-        .bind(super::CLAIM_TTL)
+        .bind(claim_ttl)
         .fetch_optional(&mut *connection)
         .await
         .map_err(crate::error::query(CONTEXT_COUNT))

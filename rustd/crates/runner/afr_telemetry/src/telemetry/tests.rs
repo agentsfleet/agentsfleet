@@ -276,6 +276,48 @@ fn closing_against_a_silent_collector_stops_at_its_budget() {
     );
 }
 
+/// `Telemetry::close()` honours `shutdown_flush_timeout_seconds` from the
+/// pipeline settings, separately from `export_timeout_seconds`.
+#[test]
+fn closing_uses_configured_shutdown_flush_timeout_not_export_timeout() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port to never answer on");
+    let address = silent.local_addr().expect("the port it took");
+    let endpoint_url = format!("http://{address}");
+    let pipeline = garde::Unvalidated::new(af_otlp::PipelineSettings {
+        export_timeout_seconds: Some(60),
+        shutdown_flush_timeout_seconds: 1,
+        ..af_otlp::PipelineSettings::default()
+    })
+    .validate()
+    .expect("valid pipeline settings");
+    let endpoint = Endpoint::from_env(&MapEnv::from_pairs([(
+        OTEL_ENDPOINT_KNOB,
+        endpoint_url.as_str(),
+    )]))
+    .expect("every knob reads")
+    .expect("an endpoint is configured")
+    .with_pipeline(&pipeline);
+    let telemetry = Telemetry::install(&endpoint).expect("the pipeline builds");
+    assert_eq!(telemetry.close_within, Duration::from_secs(1));
+    let subscriber = tracing_subscriber::registry().with(telemetry.layer());
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info_span!(target: RUNNER_SCOPE_NAME, RUN).in_scope(|| {});
+    });
+
+    let capture = trace::Capture::install();
+    let started = Instant::now();
+    telemetry.close();
+
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "close stopped at shutdown_flush_timeout_seconds (1s), not export_timeout_seconds (60s)"
+    );
+    assert_eq!(
+        capture.only(EVENT_CLOSE_TIMED_OUT).field("budget_ms"),
+        Some("1000")
+    );
+}
+
 /// Closing against a collector that refuses at once finishes inside the
 /// budget, with nothing to report.
 #[test]

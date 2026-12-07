@@ -18,8 +18,9 @@ pub(in crate::config) struct ProviderTuning {
     /// How long one decision call may take, its whole reply included.
     #[garde(range(min = 1))]
     pub decision_call_timeout_seconds: u64,
-    /// Maximum attempts for a durable-task decision call (1 initial + retries).
-    #[garde(range(min = 1, max = 10))]
+    /// Maximum attempts for a durable-task decision call (1 initial, plus at most
+    /// 1 retry enforced by Postgres `runner.decision_calls.attempt_number <= 1`).
+    #[garde(range(min = 1, max = afr_supervisor::config::DECISION_MAX_ATTEMPTS))]
     pub decision_max_attempts: usize,
     /// Default fallback backoff in milliseconds after a decision 429/529.
     #[garde(range(min = 1, max = 30_000))]

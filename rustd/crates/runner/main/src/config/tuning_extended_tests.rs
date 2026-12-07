@@ -162,7 +162,7 @@ fn tools_and_publication_extended_overrides_flow_through() -> Checked {
 fn guest_provider_and_egress_extended_overrides_flow_through() -> Checked {
     let selected = settings(
         "[guest]\ncall_timeout_seconds = 45\n\
-         [provider]\ndecision_max_attempts = 4\ndecision_retry_backoff_ms = 500\n\
+         [provider]\ndecision_max_attempts = 1\ndecision_retry_backoff_ms = 500\n\
          evidence_summary_max_tokens = 1_024\nevidence_summary_timeout_seconds = 45\n\
          token_count_confirm_percent = 70\n\
          [egress]\nmax_response_mib = 4\ncredential_refresh_margin_seconds = 45\n\
@@ -172,7 +172,7 @@ fn guest_provider_and_egress_extended_overrides_flow_through() -> Checked {
         selected.firecracker.guest_call_timeout,
         Duration::from_secs(45)
     );
-    assert_eq!(selected.tuning.decision_max_attempts, 4);
+    assert_eq!(selected.tuning.decision_max_attempts, 1);
     assert_eq!(
         selected.tuning.decision_retry_backoff,
         Duration::from_millis(500)
@@ -224,6 +224,10 @@ fn extended_validation_bounds_are_enforced() -> Checked {
     refused_naming(
         "[context]\nsummary_max_bytes = 32_769\n",
         "summary_max_bytes",
+    )?;
+    refused_naming(
+        "[provider]\ndecision_max_attempts = 3\n",
+        "decision_max_attempts",
     )?;
     refused_naming(
         "[provider]\ntoken_count_confirm_percent = 0\n",
