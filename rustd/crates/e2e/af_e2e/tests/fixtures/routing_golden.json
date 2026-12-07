@@ -1,0 +1,25 @@
+{
+  "pull_request": "agentsfleet/linkwarden#32",
+  "tasks": {
+    "fix": "Fix the code so the failing title check passes",
+    "cause": "Write a short CAUSE.md saying what was broken and why the fix is right"
+  },
+  "cases": [
+    { "message": "Keep the title fix small, just the function that decodes titles.", "meant_for": "fix" },
+    { "message": "Don't parse the title as HTML; decode the few entities directly.", "meant_for": "fix" },
+    { "message": "A title like Tom &amp; Jerry should come out as Tom & Jerry.", "meant_for": "fix" },
+    { "message": "If a title has a <b> tag in it, show it as plain text, don't turn it into bold.", "meant_for": "fix" },
+    { "message": "How is the code fix going? Is the title check green yet?", "meant_for": "fix" },
+    { "message": "Once the title check passes, leave that code alone.", "meant_for": "fix" },
+    { "message": "Keep CAUSE.md short, under ten lines.", "meant_for": "cause" },
+    { "message": "The write-up should say why parsing titles as HTML was risky.", "meant_for": "cause" },
+    { "message": "Say in the write-up which check caught the problem.", "meant_for": "cause" },
+    { "message": "Put CAUSE.md in the top folder of the repo.", "meant_for": "cause" },
+    { "message": "Write the cause note so someone new to the code can follow it.", "meant_for": "cause" },
+    { "message": "Is the write-up done yet?", "meant_for": "cause" },
+    { "message": "When the fix is in, add one line to CAUSE.md saying what changed.", "meant_for": "cause" },
+    { "message": "Keep your commits small and easy to review.", "meant_for": "either" },
+    { "message": "Use the same commit message style the repo already uses.", "meant_for": "either" },
+    { "message": "report status", "meant_for": "status" }
+  ]
+}

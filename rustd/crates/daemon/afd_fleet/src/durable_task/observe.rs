@@ -39,7 +39,10 @@ pub(super) async fn measure<T>(
         Err(error) => failure(error),
     };
     producers::durable_task::operation_completed(operation, outcome, started.elapsed());
-    if let Err(error) = &result {
+    // A pending base is a wait its own record names, not a failed operation.
+    if let Err(error) = &result
+        && error.code() != error_code::DURABLE_TASK_BASE_PENDING
+    {
         let outcome_label = outcome.as_str();
         let error_code = error.code();
         let reason = error
@@ -75,7 +78,8 @@ fn failure(error: &Error) -> DurableTaskOutcome {
         | error_code::PAYLOAD_TOO_LARGE => DurableTaskOutcome::Invalid,
         error_code::DURABLE_TASK_LIMIT_EXHAUSTED => DurableTaskOutcome::Limit,
         error_code::DURABLE_TASK_DECISION_UNAVAILABLE
-        | error_code::DURABLE_TASK_STORAGE_UNAVAILABLE => DurableTaskOutcome::Unavailable,
+        | error_code::DURABLE_TASK_STORAGE_UNAVAILABLE
+        | error_code::DURABLE_TASK_BASE_PENDING => DurableTaskOutcome::Unavailable,
         error_code::DURABLE_TASK_EFFECT_UNCERTAIN if error.remote_cooldown().is_some() => {
             DurableTaskOutcome::Unavailable
         }
@@ -122,7 +126,7 @@ pub(super) fn trace<'a, T: 'a>(
 )]
 mod tests {
     use super::failure;
-    use crate::{Error, error::ErrorKind};
+    use crate::{Error, durable_task::DurableTaskRefusal, error::ErrorKind};
 
     // Value: protects=a GitHub cooldown is measured as an unavailable dependency,
     // and an effect left uncertain without one as a conflict; fails_when=the
@@ -140,5 +144,18 @@ mod tests {
             af_core::error_code::DURABLE_TASK_EFFECT_UNCERTAIN
         );
         assert_eq!(failure(&uncertain).as_str(), "conflict");
+    }
+
+    // Value: protects=a plan refused while another task saves its base is
+    // measured as a dependency to wait for; fails_when=the arm is dropped
+    // and each wait reads as a failed operation; seam=the same classifier.
+    #[test]
+    fn a_pending_base_is_unavailable() {
+        let pending = Error::from(DurableTaskRefusal::BasePending);
+        assert_eq!(
+            pending.code(),
+            af_core::error_code::DURABLE_TASK_BASE_PENDING
+        );
+        assert_eq!(failure(&pending).as_str(), "unavailable");
     }
 }

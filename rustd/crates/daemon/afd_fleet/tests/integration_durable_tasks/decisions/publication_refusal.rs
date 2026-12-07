@@ -3,7 +3,6 @@ use super::{
     super::fixture::{Case, exercise, id},
     fixture::Decisions,
     github_authority,
-    github_server::Server,
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
@@ -12,6 +11,7 @@ use af_wire::durable_task::{
 };
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRefusal, DurableTasks};
+use afd_fleet::test_util::github::Server;
 use serde_json::json;
 
 #[tokio::test]

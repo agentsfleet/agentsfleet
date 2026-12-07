@@ -10,6 +10,10 @@ use af_wire::memory::MemoryDelta;
 
 use crate::engine::Checkpoint;
 
+/// What a run answers when the goal check judged its task blocked.
+#[cfg(feature = "test-util")]
+pub const GOAL_BLOCKED: &str = crate::harness::durable_task::GOAL_BLOCKED;
+
 /// A checkpoint that writes nothing anywhere.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Discard;

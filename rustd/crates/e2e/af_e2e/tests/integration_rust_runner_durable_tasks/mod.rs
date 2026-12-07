@@ -1,5 +1,5 @@
-//! End-to-end KVM proofs for durable task concurrency and task-row failover
-//! (`M265_001` §4 Dimensions 4.8 and 4.9).
+//! End-to-end KVM proofs for durable task concurrency, task-row failover and a
+//! task that fixes its pull request on another host.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(
@@ -12,7 +12,12 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+mod another_host;
+mod failing_check;
+mod failing_pr;
 mod harness;
+mod pr_waits;
+mod unjudged;
 mod wait;
 
 use std::sync::Arc;
@@ -65,6 +70,7 @@ async fn drive_status_while_two_tasks_work(engine: Box<dyn Engine>, probe: HostP
         engine,
         Box::new(agent),
         probe,
+        None,
         shutdown.clone(),
     );
 
@@ -144,6 +150,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
         Box::new(engine_one),
         Box::new(harness_one),
         probe_one,
+        None,
         CancellationToken::new(),
     );
     wait_for_entered(&live_one, &entered_one, 1).await;
@@ -179,6 +186,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
         Box::new(engine_two),
         Box::new(harness_two),
         probe_two,
+        None,
         shutdown_two.clone(),
     );
     wait_for_entered(&live_two, &entered_two, 1).await;
@@ -198,4 +206,30 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     lease_two.close().expect("runner 2 host lease closes");
     supervisor.shutdown().await;
     scene.cleanup().await;
+}
+
+/// Run 1 publishes on the first host and blocks waiting on its
+/// check; the check fails and wakes the task; run 2 lands on another host,
+/// restores run 1's checkpoint and publishes its fix on top of run 1's commit.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_rust_runner_task_resumes_on_another_host_to_fix_its_failing_pull_request() {
+    use afr_engine_firecracker::test_util::KvmHost;
+
+    Box::pin(another_host::drive_fix_on_another_host(
+        || -> another_host::Host {
+            let KvmHost {
+                engine,
+                probe,
+                lease,
+            } = crate::kvm_host::boot();
+            let release = move || {
+                assert_eq!(lease.left(), Vec::<std::path::PathBuf>::new());
+                assert_eq!(lease.monitors(), Vec::<u32>::new());
+                lease.close().expect("the host lease closes");
+            };
+            (Box::new(engine), probe, Box::new(release))
+        },
+    ))
+    .await;
 }

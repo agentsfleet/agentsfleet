@@ -3,10 +3,10 @@
 
 use super::{
     Case, Decisions, DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskRequestedTarget,
-    checkpoint_server, error_code, exercise, github_authority, github_server, proposed, storage,
-    valid,
+    checkpoint_server, error_code, exercise, github_authority, proposed, storage, valid,
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
+use afd_fleet::test_util::github;
 
 fn retargeted(
     input: &DurableTaskBindingsInput,
@@ -34,7 +34,7 @@ async fn a_pull_request_in_a_repository_the_fleet_does_not_bind_is_refused() {
         let mut fixture = Decisions::create(case).await;
         let objects = checkpoint_server::Server::start().await;
         storage::configure(&mut fixture, &objects).await;
-        let remote = github_server::Server::start(vec![]).await;
+        let remote = github::Server::start(vec![]).await;
         let tasks = github_authority::publisher(&fixture, &remote).await;
         let input = proposed(&fixture).await;
         let before = case.counts().await;

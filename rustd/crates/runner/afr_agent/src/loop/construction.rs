@@ -5,6 +5,7 @@ use crate::{context::Checkpoints, events::Live, offer, prompt::earlier_message, 
 use af_wire::durable_task::DurableTaskTarget;
 use af_wire::run::{EarlierCall, Turn};
 use af_wire::tool_trace::CALL_ID_SEPARATOR;
+use afr_tools::catalog::REQUEST_ACCESS;
 use guffbolt::agents::Seat;
 use guffbolt::{Call, Message, Replay, Transcript};
 
@@ -161,6 +162,13 @@ impl Harness<'_, '_> {
     }
 }
 
+/// Whether `turn`'s last call asked for access, so its result carries the
+/// person's decision.
+fn ends_at_access_call(turn: &Turn<'_>) -> bool {
+    let asked = |call: &EarlierCall<'_>| call.tool == REQUEST_ACCESS.name();
+    turn.calls.last().is_some_and(asked)
+}
+
 /// The root's opening ahead of the event's message: the thread's saved
 /// summary when `saved` holds one, then each earlier turn it does not cover.
 /// A turn is what was asked, each call its run made and what came back, and
@@ -170,6 +178,11 @@ impl Harness<'_, '_> {
 /// earlier turn is still a secret.
 /// `saved` learns where each turn sits.
 ///
+/// When the run `answered` the last turn's access call, that turn ends at the
+/// call's result, which carries the decision, as a restored run's transcript
+/// does: no answer text follows it. A refused read's result carries none, so
+/// its turn keeps its answer and the person's decision follows as a message.
+///
 /// # Errors
 /// The saved summary cannot be quoted.
 pub(super) fn opening(
@@ -178,15 +191,18 @@ pub(super) fn opening(
     history: &[Turn<'_>],
     calls: bool,
     image_input: Option<&guffbolt::tools::Limits>,
+    answered: bool,
 ) -> crate::error::Result<Vec<Message>> {
     let mut messages = Vec::new();
     if let Some(summary) = saved.as_deref().and_then(context::Saved::summary) {
         messages.push(Message::User(summary.context()?));
     }
-    for turn in history {
+    let asking = history.len().checked_sub(1);
+    for (index, turn) in history.iter().enumerate() {
         if saved.as_deref().is_some_and(|kept| kept.covers(turn)) {
             continue;
         }
+        let ends_at_call = answered && calls && Some(index) == asking && ends_at_access_call(turn);
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
         let images = match image_input {
@@ -203,12 +219,14 @@ pub(super) fn opening(
                 answer.push_str("\n\n");
             }
         }
-        answer.push_str(&scrub.clean(turn.answer.to_string()).into_inner());
-        messages.push(Message::Assistant {
-            text: answer,
-            calls: Vec::new(),
-            replay: Replay::default(),
-        });
+        if !ends_at_call {
+            answer.push_str(&scrub.clean(turn.answer.to_string()).into_inner());
+            messages.push(Message::Assistant {
+                text: answer,
+                calls: Vec::new(),
+                replay: Replay::default(),
+            });
+        }
         if let Some(kept) = saved.as_deref_mut() {
             kept.placed(turn.sequence, start..messages.len());
         }

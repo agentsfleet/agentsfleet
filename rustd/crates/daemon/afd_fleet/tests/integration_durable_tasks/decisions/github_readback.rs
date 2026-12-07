@@ -4,11 +4,11 @@ use super::{
     effect_readback::seed,
     fixture::Decisions,
     github_authority,
-    github_server::Server,
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskEffectState;
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRefusal};
+use afd_fleet::test_util::github::Server;
 use serde_json::{Value, json};
 
 #[tokio::test]

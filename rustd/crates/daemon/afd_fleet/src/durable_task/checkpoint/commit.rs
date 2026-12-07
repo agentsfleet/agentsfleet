@@ -99,6 +99,32 @@ async fn replayed(
     previous.wire(&pin, true)
 }
 
+/// Makes the plan's repository base ready under the manifest it saved.
+///
+/// # Errors
+/// Another plan retired this unsaved base, judging its saver gone: a
+/// checkpoint over it could never be restored.
+async fn retain_base(
+    connection: &mut PgConnection,
+    plan: &mut Plan,
+    input: &CheckpointCommitInput,
+) -> Result<()> {
+    let base_ready = sqlx::query(include_str!("sql/base_ready.sql"))
+        .bind(&plan.base_id)
+        .bind(&input.manifest_root)
+        .execute(connection)
+        .await
+        .map_err(query("retain independently owned verified repository base"))?;
+    if base_ready.rows_affected() == 1 {
+        plan.base_manifest_root = Some(input.manifest_root.clone());
+    }
+    // Neither made ready now nor ready before: the base was retired.
+    if plan.base_manifest_root.is_none() {
+        return Err(DurableTaskRefusal::BaseRetired.into());
+    }
+    Ok(())
+}
+
 /// Proves the plan's upload complete, makes it ready, moves the base or the
 /// task's recovery pointer to it, and turns the writer pin into durable
 /// references; then reads the plan back as it now stands.
@@ -140,15 +166,7 @@ async fn mark_ready(
         plan.ready = true;
     }
     if plan.mode()? == CheckpointMode::RetainBase {
-        let base_ready = sqlx::query(include_str!("sql/base_ready.sql"))
-            .bind(&plan.base_id)
-            .bind(&input.manifest_root)
-            .execute(&mut *connection)
-            .await
-            .map_err(query("retain independently owned verified repository base"))?;
-        if base_ready.rows_affected() == 1 {
-            plan.base_manifest_root = Some(input.manifest_root.clone());
-        }
+        retain_base(connection, &mut plan, input).await?;
     } else {
         sqlx::query(include_str!("sql/durable_task_checkpoint.sql"))
             .bind(&plan.durable_task_id)

@@ -19,14 +19,14 @@ use sqlx::Connection as _;
 
 use super::{
     super::super::fixture::{Case, exercise},
-    super::{fixture::Decisions, github_authority, github_server::Server},
+    super::{fixture::Decisions, github_authority},
     fixture::{
         H0, H1, IssuedTaskRun, T1, T2, assign_task, bind_shared_pr_tasks, effect_input,
-        enable_task_runner, script_head_check, script_head_moved, settle_chat_run,
-        target_head_tree,
+        enable_task_runner, settle_chat_run, target_head_tree,
     },
     head_edges::wait_for_blocked_waiter,
 };
+use afd_fleet::test_util::github::{Server, script_head_check, script_head_moved};
 
 #[tokio::test]
 async fn integration_startup_posture_and_commit_evidence_edges() {

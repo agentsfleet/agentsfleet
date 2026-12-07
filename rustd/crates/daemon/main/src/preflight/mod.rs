@@ -262,6 +262,8 @@ impl Readings {
                 connector_endpoint: None,
                 #[cfg(feature = "test-util")]
                 web_clients: None,
+                #[cfg(feature = "test-util")]
+                github_client: None,
             }),
             // Anything else: a knob that is missing or unusable, the identity
             // provider included. Every one of them has already pushed its own

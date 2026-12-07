@@ -3,7 +3,7 @@ use super::{
     super::fixture::{Case, exercise, id},
     checkpoint_server,
     fixture::Decisions,
-    github_authority, github_server,
+    github_authority,
 };
 use af_core::error_code;
 use af_core::id::Uuid7;
@@ -15,6 +15,7 @@ use af_wire::{
     },
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
+use afd_fleet::test_util::github;
 use serde_json::Value;
 mod refusals;
 mod remote;
@@ -35,7 +36,7 @@ async fn scenario(case: &Case, protected: bool) {
     let mut fixture = Decisions::create(case).await;
     let objects = checkpoint_server::Server::start().await;
     storage::configure(&mut fixture, &objects).await;
-    let remote = github_server::Server::start(remote::responses(protected)).await;
+    let remote = github::Server::start(remote::responses(protected)).await;
     let tasks = github_authority::publisher(&fixture, &remote).await;
     let input = proposed(&fixture).await;
     let before = case.counts().await;

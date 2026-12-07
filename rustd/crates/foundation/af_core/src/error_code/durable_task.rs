@@ -22,6 +22,9 @@ pub const DURABLE_TASK_CHECKPOINT_INCOMPATIBLE: ErrorCode = ErrorCode::declare("
 pub const DURABLE_TASK_STORAGE_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-DT-009");
 /// Publication may have happened; reconcile its immutable intent before continuing.
 pub const DURABLE_TASK_EFFECT_UNCERTAIN: ErrorCode = ErrorCode::declare("UZ-DT-010");
+/// Another capture still holds the repository base this plan reuses; plan again
+/// once it is saved or its holder's transfer window ends.
+pub const DURABLE_TASK_BASE_PENDING: ErrorCode = ErrorCode::declare("UZ-DT-011");
 
 /// A conditional task mutation named an old resource version.
 pub const DURABLE_TASK_PRECONDITION_FAILED: ErrorCode = ErrorCode::declare("UZ-DT-013");

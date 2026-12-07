@@ -3,6 +3,7 @@
 mod fixture;
 mod head_edges;
 mod report_edges;
+mod shared_base;
 
 use std::sync::Arc;
 
@@ -12,15 +13,14 @@ use serde_json::json;
 
 use self::fixture::{
     BLOB1, BLOB2, H0, H1, H2, T0, T1, T2, assign_task, bind_shared_pr_tasks, effect_input,
-    enable_task_runner, report_stopped, script_head_check, script_head_moved, script_publish,
-    seed_checkpoint, settle_chat_run, target_head_tree,
+    enable_task_runner, report_stopped, seed_checkpoint, settle_chat_run, target_head_tree,
 };
 use super::{
     super::fixture::{Case, exercise},
     fixture::Decisions,
     github_authority,
-    github_server::Server,
 };
+use afd_fleet::test_util::github::{Server, script_head_check, script_head_moved, script_publish};
 
 /// Dimension 8.1: tasks A and B share one pull request; A publishes; B's publish
 /// is refused because the head moved, B's next run starts on A's head, and B's

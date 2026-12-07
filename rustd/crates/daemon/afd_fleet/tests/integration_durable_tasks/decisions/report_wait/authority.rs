@@ -8,13 +8,12 @@ use super::{
     super::{
         super::fixture::{Case, exercise, id},
         fixture::Decisions,
-        github_authority,
-        github_server::Server,
-        publication_refusal,
+        github_authority, publication_refusal,
     },
     capture, completed,
     support::{Observation, counts, decision, observe},
 };
+use afd_fleet::test_util::github::Server;
 
 /// How many records of `event` the capture holds.
 fn said(capture: &Capture, event: &str) -> usize {

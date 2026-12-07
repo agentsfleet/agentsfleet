@@ -114,13 +114,16 @@ pub(crate) struct TaskStart;
 
 #[async_trait::async_trait]
 impl Handler for TaskStart {
-    const GUIDANCE: &'static str = "Use task_start when the newest message or task report asks for work that must continue beyond this run.";
+    // A chat run never pushes to an existing pull request's branch: only the
+    // daemon's publisher advances it, for a task (`afd_gate` policy::egress).
+    const GUIDANCE: &'static str = "Use task_start when the newest message or task report asks for work that must continue beyond this run, such as any change to an existing pull request, which only a task can publish.";
     const ENTRY: &'static Entry = &TASK_START;
     const DESCRIPTION: &'static str = "Call this tool only when the newest message or task report \
         asks for work that must keep going past this run, such as fixing something until a \
-        check passes. Do not call it for a question, a greeting or an approval; answer those in \
-        plain text. Starts a task with the objective you write, judged done against the \
-        statements you write; its first run follows this one.";
+        check passes. A change to an existing pull request is always such work: only a task \
+        publishes to its branch, and this run cannot push there. Do not call it for a question, \
+        a greeting or an approval; answer those in plain text. Starts a task with the objective \
+        you write, judged done against the statements you write; its first run follows this one.";
     type Arguments = NewTask;
 
     async fn run(&self, arguments: NewTask, context: ToolContext<'_, '_>) -> ToolOutput {

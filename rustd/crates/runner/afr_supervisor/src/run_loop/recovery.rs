@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Result, error,
-    recovery::{Capture, Lineage, Restore, Taken},
+    recovery::{Capture, FileSlot, Lineage, Restore, Taken},
     report::Ending,
 };
 
@@ -66,18 +66,21 @@ impl Run<'_> {
             .ok_or_else(|| error::config("sandbox has no verified recovery toolbox"))?;
         let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
         // Held until the workspace is ready: it bounds the restores and
-        // checkouts the host runs at once.
-        let _permit = if task.checkpoint_id.is_some()
+        // checkouts the host runs at once. A base capture gives it back while
+        // it only waits for another task to save that base.
+        let slot = if task.checkpoint_id.is_some()
             || matches!(task.target, DurableTaskTarget::ExistingPr { .. })
         {
-            Some(self.lessee.recovery.file(build.stop).await?)
+            Some(FileSlot::take(&self.lessee.recovery, build.stop).await?)
         } else {
             None
         };
         // A failure is a failed build; teardown owns the entire sandbox, so
         // no partially restored guest agent enters the slot.
         prove_quiescent(sandbox).await?;
-        let state: State = self.native_workspace(task, sandbox, &scope, &taken).await?;
+        let state: State = self
+            .native_workspace(task, sandbox, &scope, &taken, slot.as_ref())
+            .await?;
         if build.recovery.set(state).is_err() {
             return Err(error::config("sandbox recovery was prepared twice"));
         }
@@ -159,6 +162,7 @@ impl Run<'_> {
                 base: state.base.as_ref(),
                 stop: &self.interrupt,
                 lineage,
+                slot: None,
             }
             .run(
                 Some(&QuiesceSource(&*quiesced)),
@@ -210,6 +214,7 @@ impl Run<'_> {
                 base: None,
                 stop: &self.interrupt,
                 lineage: None,
+                slot: None,
             }
             .run(None, recovery.history.clone(), Vec::new())
             .await?;

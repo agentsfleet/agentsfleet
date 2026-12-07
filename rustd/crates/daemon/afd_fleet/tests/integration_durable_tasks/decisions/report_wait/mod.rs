@@ -6,14 +6,13 @@ use super::{
     },
     checkpoint,
     fixture::Decisions,
-    github_authority,
-    github_server::Server,
-    publication_refusal,
+    github_authority, publication_refusal,
 };
 use af_wire::durable_task::{
     CheckpointMode, DecisionDurableTaskVersion, DurableTaskReport, DurableTaskState,
 };
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
+use afd_fleet::test_util::github::Server;
 use serde_json::Value;
 use std::sync::Arc;
 

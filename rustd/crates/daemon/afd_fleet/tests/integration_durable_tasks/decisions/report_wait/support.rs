@@ -2,7 +2,6 @@
 use super::super::super::fixture::Case;
 use super::super::{
     fixture::{Decisions, request},
-    github_server::Server,
     reply::known_result,
     steps::choose,
 };
@@ -15,6 +14,7 @@ use af_wire::{
     },
 };
 use afd_fleet::durable_task::DurableTaskSnapshot;
+use afd_fleet::test_util::github::Server;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]

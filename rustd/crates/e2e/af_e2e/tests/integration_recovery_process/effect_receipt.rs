@@ -2,7 +2,7 @@
 //! keyed by the turn and the call, so the replacement asking the call the
 //! dead runner landed reads its answer, and the schedule exists once.
 
-use super::{Checked, custody::Custody, model::Model, seed, worker::Worker};
+use super::{Checked, Custody, model::Model, seed, worker::Worker};
 use crate::definition_install::seal;
 use crate::schedules::{KOLKATA, WEEKLY, schedules_held};
 use crate::verbs::{FakeQStash, QSTASH_TOKEN};

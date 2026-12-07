@@ -11,6 +11,9 @@ use std::time::Duration;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 /// The longest one storage request may take, end to end, by default.
+///
+/// Kept: `afd_identity::direct` builds no client without one, and it is the
+/// only bound on a storage or GitHub peer that stops answering.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Builds the storage client with the configured end-to-end timeout.

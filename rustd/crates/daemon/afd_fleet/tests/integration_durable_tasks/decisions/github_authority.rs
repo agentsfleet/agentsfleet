@@ -1,11 +1,12 @@
 //! Real broker, encrypted App/installation credentials and local external GitHub exchange.
-use super::{fixture::Decisions, github_server::Server};
+use super::fixture::Decisions;
 use af_core::clock;
 use afd_credential::credential::platform::Platform;
 use afd_credential::credential::{Broker, Vendors};
 use afd_credential::secrets::connector::Registry;
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTasks, Github};
+use afd_fleet::test_util::github::Server;
 use afd_vault::{SecretBody, SecretName};
 use serde_json::{json, value::RawValue};
 use std::sync::Arc;

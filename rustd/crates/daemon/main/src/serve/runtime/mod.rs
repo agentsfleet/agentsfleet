@@ -51,6 +51,13 @@ pub(super) async fn open_runtime(
         &config.runtime.operations.tuning,
         config.runtime.operations.scheduler_retries.call_budget(),
     )?;
+    // A test boot's GitHub stand-in takes the client GitHub and checkpoint
+    // storage share, as it would reach them in production.
+    #[cfg(feature = "test-util")]
+    let clients = Clients {
+        storage: config.github_client.clone().unwrap_or(clients.storage),
+        ..clients
+    };
     let database = open_database(config).await?;
     let (capabilities, sessions, signup_writeback) = crate::identity::resolve(
         config.identity(),

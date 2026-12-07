@@ -48,17 +48,31 @@ const FIXTURE_IDENTITY: [(&str, &str); 4] = [
     ("GIT_COMMITTER_EMAIL", "fixture@example.com"),
 ];
 
-/// Runs `git` in `dir` with no configuration from this host.
-fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .current_dir(dir)
+/// `git` in `dir`, with no configuration from this host.
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut git = Command::new("git");
+    git.current_dir(dir)
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .envs(FIXTURE_IDENTITY)
-        .status()
-        .expect("git runs");
+        .envs(FIXTURE_IDENTITY);
+    git
+}
+
+/// Runs `git` in `dir` with no configuration from this host.
+pub(crate) fn git(dir: &Path, args: &[&str]) {
+    let status = command(dir, args).status().expect("git runs");
     assert!(status.success(), "git {args:?} failed");
+}
+
+/// What `git` in `dir` prints, trimmed: an object name, for one that names one.
+pub(crate) fn git_output(dir: &Path, args: &[&str]) -> String {
+    let output = command(dir, args).output().expect("git runs");
+    assert!(output.status.success(), "git {args:?} failed");
+    String::from_utf8(output.stdout)
+        .expect("git prints UTF-8")
+        .trim()
+        .to_owned()
 }
 
 /// A bare [`REPOSITORY`] under `origins` with one commit holding the script
