@@ -47,9 +47,12 @@ jobs:
         env:
           BASE_URL: https://app-dev.agentsfleet.net
           NEXT_PUBLIC_API_URL: https://api-dev.agentsfleet.net
-          AUTH_E2E_REGULAR_EMAIL: regular-ten-fleets+clerk_test@e2e.agentsfleet.net
-          AUTH_E2E_ADMIN_EMAIL: admin-ten-fleets+clerk_test@e2e.agentsfleet.net
-          AUTH_E2E_OPERATOR_EMAIL: operator-ten-fleets+clerk_test@e2e.agentsfleet.net
+          # Standing identities carry no `+clerk_test`: the harness mints their
+          # sessions with the secret key, and Clerk Test mode signs a `+clerk_test`
+          # address in with a fixed code anyone can type.
+          AUTH_E2E_REGULAR_EMAIL: regular-ten-fleets@e2e.agentsfleet.net
+          AUTH_E2E_ADMIN_EMAIL: admin-ten-fleets@e2e.agentsfleet.net
+          AUTH_E2E_OPERATOR_EMAIL: operator-ten-fleets@e2e.agentsfleet.net
           CLERK_SECRET_KEY: ${{ env.CLERK_SECRET_KEY }}
           CLERK_PUBLISHABLE_KEY: ${{ env.CLERK_PUBLISHABLE_KEY }}
           CLERK_WEBHOOK_SECRET: ${{ env.CLERK_WEBHOOK_SECRET }}
