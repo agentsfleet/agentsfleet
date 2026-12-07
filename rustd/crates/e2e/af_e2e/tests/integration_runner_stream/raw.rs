@@ -134,11 +134,11 @@ impl Native {
                 self.cancelled.push(value);
                 continue;
             }
-            assert_eq!(
-                (*crate::wire::pointer(&value, "/type")),
-                "policy",
-                "unexpected native frame"
-            );
+            let frame_type = crate::wire::pointer(&value, "/type");
+            if kind == StreamKind::Control && frame_type == "fold_waits" {
+                continue;
+            }
+            assert_eq!((*frame_type), "policy", "unexpected native frame");
         }
         panic!("native reply was hidden behind too many assignments")
     }
