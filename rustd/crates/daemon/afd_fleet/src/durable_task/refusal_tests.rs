@@ -62,6 +62,11 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
             "checkpoint storage cannot currently establish object custody",
         ),
         (
+            DurableTaskRefusal::BasePending,
+            "UZ-DT-011",
+            "another capture is still saving this commit's repository base",
+        ),
+        (
             DurableTaskRefusal::EffectUncertain,
             "UZ-DT-010",
             "the saved publication requires authoritative reconciliation",

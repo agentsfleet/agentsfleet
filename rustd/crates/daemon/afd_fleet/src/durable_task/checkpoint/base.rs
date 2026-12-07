@@ -92,7 +92,13 @@ pub(super) async fn select(
         .map_err(query("read reusable exact repository base"))?;
     if let Some(base) = existing {
         if !base.ready {
-            return Err(DurableTaskRefusal::StorageUnavailable.into());
+            // Another task's live plan is still saving this base: the caller
+            // plans again, and shares the base once that plan commits.
+            let event = "dt_checkpoint_base_pending";
+            let checkpoint_base_id = base.id.as_str();
+            let workspace_id = workspace.as_str();
+            tracing::info!(event, checkpoint_base_id, workspace_id);
+            return Err(DurableTaskRefusal::BasePending.into());
         }
         // Checkout metadata may differ despite an identical Git commit. Reuse
         // the immutable base dimensions; the next overlay describes this tree.

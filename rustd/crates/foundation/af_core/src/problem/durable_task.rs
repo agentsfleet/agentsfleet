@@ -91,4 +91,11 @@ pub(super) const DURABLE_TASK: &[Problem] = &[
         hint: "Read the saved effect. Never repeat an uncertain publication as a new operation.",
         user_message: Some("The publication result is being checked before work continues."),
     },
+    Problem {
+        code: error_code::DURABLE_TASK_BASE_PENDING,
+        status: 409,
+        title: "Repository base is still being saved",
+        hint: "Another capture of this commit is saving its base. Plan again with the same operation; the base is shared once it is saved.",
+        user_message: Some("Saved work is waiting for another task to finish saving this commit."),
+    },
 ];

@@ -75,7 +75,8 @@ fn failure(error: &Error) -> DurableTaskOutcome {
         | error_code::PAYLOAD_TOO_LARGE => DurableTaskOutcome::Invalid,
         error_code::DURABLE_TASK_LIMIT_EXHAUSTED => DurableTaskOutcome::Limit,
         error_code::DURABLE_TASK_DECISION_UNAVAILABLE
-        | error_code::DURABLE_TASK_STORAGE_UNAVAILABLE => DurableTaskOutcome::Unavailable,
+        | error_code::DURABLE_TASK_STORAGE_UNAVAILABLE
+        | error_code::DURABLE_TASK_BASE_PENDING => DurableTaskOutcome::Unavailable,
         error_code::DURABLE_TASK_EFFECT_UNCERTAIN if error.remote_cooldown().is_some() => {
             DurableTaskOutcome::Unavailable
         }

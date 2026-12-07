@@ -1,10 +1,11 @@
 //! A plan is refused when storage is absent, its mode and base disagree, or its
 //! target names no repository; a ready base for the same commit is reused.
 
-use af_core::error_code;
+use af_core::{error_code, test_util::trace::Capture};
 use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
-    CheckpointCommitInput, CheckpointMode, CheckpointPlan, DecisionDurableTaskVersion,
+    CheckpointCommitInput, CheckpointMode, CheckpointPlan, CheckpointPlanInput,
+    DecisionDurableTaskVersion,
 };
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
@@ -24,17 +25,20 @@ fn head() -> String {
 }
 
 // Value: protects=a capture is planned only where storage is configured, its mode agrees
-// with its base, an unfinished base is never shared, and an overlay never publishes over
-// a base altered at rest; fails_when=any of the storage, mode-and-base or unready-base
-// refusals is dropped from `plan_checkpoint`, a ready base stops being reused, or the
-// commit stops re-proving the base root; why_new=these plan arms had no case; seam=the production task
-// verbs over live Postgres, the fixture task's real pull-request target.
+// with its base, an unfinished base is never shared but answered pending and logged, and
+// an overlay never publishes over a base altered at rest; fails_when=any of the storage,
+// mode-and-base or pending-base refusals is dropped from `plan_checkpoint`, the pending
+// base answers the storage outage code or logs nothing, a ready base stops being reused,
+// or the commit stops re-proving the base root; why_new=these plan arms had no case;
+// seam=the production task verbs over live Postgres, the fixture task's real
+// pull-request target.
 #[tokio::test]
 async fn a_plan_whose_storage_mode_or_base_cannot_hold_is_refused_and_a_ready_base_is_reused() {
-    exercise(repository).await;
+    let capture = Capture::install();
+    exercise(async |case| Box::pin(repository(case, &capture)).await).await;
 }
 
-async fn repository(case: &Case) {
+async fn repository(case: &Case, capture: &Capture) {
     let fixture = Decisions::create(case).await;
     let task = fixture.bind_goal().await;
     let base_request = || input(&task, case, CheckpointMode::RetainBase, None, &head());
@@ -73,34 +77,7 @@ async fn repository(case: &Case) {
         "an overlay of a repository commit needs the base it overlays",
     );
 
-    let first = planned(&tasks, case, base_request()).await;
-    let first_base = first
-        .base_id
-        .clone()
-        .expect("a base capture allocates its base");
-    refused(
-        tasks
-            .plan_checkpoint(case.run(), &valid(base_request()))
-            .await,
-        error_code::DURABLE_TASK_STORAGE_UNAVAILABLE,
-        "a second capture of the commit waits for the unfinished base",
-    );
-    refused(
-        tasks
-            .plan_checkpoint(
-                case.run(),
-                &valid(input(
-                    &task,
-                    case,
-                    CheckpointMode::Incremental,
-                    Some(first_base.clone()),
-                    &head(),
-                )),
-            )
-            .await,
-        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
-        "an overlay never builds on an unfinished base",
-    );
+    let (first, first_base) = unfinished_base(&tasks, case, capture, &task, &base_request).await;
 
     let ready = complete(&tasks, case, &task, &first).await;
     let reused = planned(&tasks, case, base_request()).await;
@@ -203,6 +180,55 @@ async fn api(case: &Case) {
             .expect("read planned API-only checkpoint");
     assert_eq!(stored, (None, Some(case.held.fleet.clone())));
     fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// Plans the commit's base and leaves it unsaved: a second base capture is answered
+/// pending and logged, and an overlay on it is refused.
+async fn unfinished_base(
+    tasks: &DurableTasks,
+    case: &Case,
+    capture: &Capture,
+    task: &DecisionDurableTaskVersion,
+    base_request: &(impl Fn() -> CheckpointPlanInput + Sync),
+) -> (CheckpointPlan, String) {
+    let first = planned(tasks, case, base_request()).await;
+    let first_base = first
+        .base_id
+        .clone()
+        .expect("a base capture allocates its base");
+    refused(
+        tasks
+            .plan_checkpoint(case.run(), &valid(base_request()))
+            .await,
+        error_code::DURABLE_TASK_BASE_PENDING,
+        "a second capture of the commit waits for the unfinished base",
+    );
+    let pending = capture.only("dt_checkpoint_base_pending");
+    assert_eq!(
+        pending.field("checkpoint_base_id"),
+        Some(first_base.as_str())
+    );
+    assert_eq!(
+        pending.field("workspace_id"),
+        Some(case.scope.workspace_id.as_str())
+    );
+    refused(
+        tasks
+            .plan_checkpoint(
+                case.run(),
+                &valid(input(
+                    task,
+                    case,
+                    CheckpointMode::Incremental,
+                    Some(first_base.clone()),
+                    &head(),
+                )),
+            )
+            .await,
+        error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
+        "an overlay never builds on an unfinished base",
+    );
+    (first, first_base)
 }
 
 /// An overlay on the ready base, refused at commit once the base's frozen page is

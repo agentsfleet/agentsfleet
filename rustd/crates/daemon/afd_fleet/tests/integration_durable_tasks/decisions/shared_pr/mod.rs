@@ -3,6 +3,7 @@
 mod fixture;
 mod head_edges;
 mod report_edges;
+mod shared_base;
 
 use std::sync::Arc;
 

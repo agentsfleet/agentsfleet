@@ -2,6 +2,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures must fail loudly")]
 
 mod capture;
+mod capture_base;
 mod capture_busy;
 mod inventory;
 mod layout;

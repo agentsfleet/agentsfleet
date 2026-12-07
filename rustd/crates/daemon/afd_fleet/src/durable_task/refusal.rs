@@ -35,6 +35,8 @@ pub enum DurableTaskRefusal {
     CheckpointIncompatible,
     /// Object custody cannot currently be established.
     StorageUnavailable,
+    /// Another capture still holds the repository base this plan reuses.
+    BasePending,
     /// Intent, multiplicity or association does not meet the reviewed threshold.
     InputAmbiguous,
 }
@@ -59,6 +61,7 @@ impl DurableTaskRefusal {
             Self::EffectUncertain => error_code::DURABLE_TASK_EFFECT_UNCERTAIN,
             Self::CheckpointIncompatible => error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
             Self::StorageUnavailable => error_code::DURABLE_TASK_STORAGE_UNAVAILABLE,
+            Self::BasePending => error_code::DURABLE_TASK_BASE_PENDING,
         }
     }
 
@@ -74,6 +77,7 @@ impl DurableTaskRefusal {
             Self::StorageUnavailable => {
                 "checkpoint storage cannot currently establish object custody"
             }
+            Self::BasePending => "another capture is still saving this commit's repository base",
             Self::NotFound => "the task does not belong to this workspace and fleet",
             Self::StaleState => "the task generation or lifecycle state changed",
             Self::ReplayConflict => "the task operation conflicts with its saved interpretation",

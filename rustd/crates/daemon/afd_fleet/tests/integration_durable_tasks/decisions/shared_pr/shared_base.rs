@@ -1,0 +1,220 @@
+//! Two tasks starting on one pull-request head share the repository base the
+//! first one saves, and a base whose saver's window ended holds nobody.
+
+use std::sync::Arc;
+
+use af_core::{error_code, etag::sha256_hex, id::Uuid7};
+use af_crypto::checkpoint_digest;
+use af_wire::durable_task::{
+    CheckpointCommitInput, CheckpointMode, CheckpointPage, CheckpointPageInput, CheckpointPlan,
+    CheckpointPlanInput, DecisionDurableTaskVersion,
+};
+use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
+use afd_fleet::test_util::github::{Server, script_head_check};
+
+use super::{
+    super::{
+        super::fixture::{Case, exercise, id},
+        checkpoint::{input, storage, valid},
+        fixture::Decisions,
+        github_authority,
+    },
+    fixture::{
+        H0, IssuedTaskRun, assign_task, bind_shared_pr_tasks, enable_task_runner, settle_chat_run,
+    },
+};
+
+/// Tasks A and B of one fleet start on head `H0`: A plans the base, B is told
+/// it is pending, A saves it, and B's same plan then reuses A's base.
+#[tokio::test]
+async fn integration_two_tasks_starting_on_one_head_share_its_base() {
+    exercise(share).await;
+}
+
+async fn share(case: &Case) {
+    let (fixture, server, [run_a, run_b]) = Box::pin(two_runs(case)).await;
+    let tasks = storage(&fixture);
+
+    let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
+        .await
+        .expect("A allocates the base");
+    let base_a = planned_a
+        .base_id
+        .clone()
+        .expect("a base capture has a base");
+    let request_b = base_request(case, &run_b);
+    let pending = plan(&tasks, case, &run_b, request_b.clone())
+        .await
+        .expect_err("B's base is still being saved");
+    assert_eq!(pending.code(), error_code::DURABLE_TASK_BASE_PENDING);
+
+    let saved_a = save(&tasks, case, &run_a, &planned_a)
+        .await
+        .expect("A saves the base");
+    let reused = plan(&tasks, case, &run_b, request_b)
+        .await
+        .expect("B plans the same operation again");
+    assert_eq!(reused.base_id.as_deref(), Some(base_a.as_str()));
+    assert_eq!(reused.manifest_root, saved_a.manifest_root);
+    assert_eq!(
+        reused.page_ids, planned_a.page_ids,
+        "A's pages, not new ones"
+    );
+    assert_eq!(live_bases(case).await, 1, "one base serves both tasks");
+
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// A's base plan outlives its transfer window unsaved: B's plan retires that
+/// base and allocates its own, and A can no longer save over the retired one.
+#[tokio::test]
+async fn integration_a_base_whose_saver_ran_out_of_time_holds_no_other_task() {
+    exercise(lapsed_saver).await;
+}
+
+async fn lapsed_saver(case: &Case) {
+    let (fixture, server, [run_a, run_b]) = Box::pin(two_runs(case)).await;
+    let tasks = storage(&fixture);
+    let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
+        .await
+        .expect("A allocates the base");
+    let base_a = id(planned_a.base_id.as_deref().expect("a base"));
+    let lapsed = sqlx::query(
+        "UPDATE runner.checkpoints SET expires_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(id(&planned_a.checkpoint_id))
+    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+    .await
+    .expect("A's transfer window ends");
+    assert_eq!(lapsed.rows_affected(), 1);
+
+    let planned_b = plan(&tasks, case, &run_b, base_request(case, &run_b))
+        .await
+        .expect("B is not held by an expired plan");
+    let base_b = planned_b.base_id.clone().expect("B's own base");
+    assert_ne!(base_b, base_a.to_string(), "B allocates a fresh base");
+    assert!(retired(case, &base_a).await, "A's unsaved base is retired");
+    assert_eq!(live_bases(case).await, 1, "only B's base is live");
+    let late = save(&tasks, case, &run_a, &planned_a)
+        .await
+        .expect_err("an expired plan cannot publish");
+    assert_eq!(late.code(), error_code::DURABLE_TASK_STALE_STATE);
+
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// Two `pull-request` tasks of the fixture fleet, both assigned on `H0`.
+async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
+    let fixture = Decisions::create(case).await;
+    let _default = crate::integration_run_gates::seed::seed_provider_resolution(
+        &case.held.fixtures,
+        &case.held.fleet,
+    )
+    .await;
+    enable_task_runner(case, 4).await;
+    let [task_a, task_b] = bind_shared_pr_tasks(&fixture, &["base-a", "base-b"])
+        .await
+        .try_into()
+        .expect("two shared-PR tasks");
+    let server = Server::start(vec![]).await;
+    let mut plane = case.held.fixtures.plane();
+    plane.durable_task_reports = Some(Arc::new(github_authority::tasks(&fixture, &server).await));
+    settle_chat_run(&plane, case).await;
+    script_head_check(&server, H0);
+    let run_a = assign_task(&plane, case).await.expect("task A assigned");
+    script_head_check(&server, H0);
+    let run_b = assign_task(&plane, case).await.expect("task B assigned");
+    assert_eq!(run_a.task.durable_task_id, task_a.as_str());
+    assert_eq!(run_b.task.durable_task_id, task_b.as_str());
+    (fixture, server, [run_a, run_b])
+}
+
+fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
+    DecisionDurableTaskVersion {
+        durable_task_id: run.task.durable_task_id.to_string(),
+        generation: run.task.generation,
+    }
+}
+
+/// A base capture of `H0` by `run`, as a runner starting the task sends it.
+fn base_request(case: &Case, run: &IssuedTaskRun) -> CheckpointPlanInput {
+    let mut request = input(&version(run), case, CheckpointMode::RetainBase, None, H0);
+    request.fencing_token = run.fence;
+    request
+}
+
+async fn plan(
+    tasks: &DurableTasks,
+    case: &Case,
+    run: &IssuedTaskRun,
+    request: CheckpointPlanInput,
+) -> afd_fleet::Result<CheckpointPlan> {
+    tasks
+        .plan_checkpoint(run.durable_run(&case.held.runner), &valid(request))
+        .await
+}
+
+/// Freezes `plan`'s one empty page and commits it under `run`.
+async fn save(
+    tasks: &DurableTasks,
+    case: &Case,
+    run: &IssuedTaskRun,
+    plan: &CheckpointPlan,
+) -> afd_fleet::Result<CheckpointPlan> {
+    let contents = CheckpointPage {
+        page_number: 0,
+        entries: vec![],
+        history_objects: vec![],
+    };
+    let digest = sha256_hex(&serde_json::to_vec(&contents).expect("page JSON"));
+    let page = plan.page_ids.first().expect("one allocated page");
+    let checkpoint = id(&plan.checkpoint_id);
+    let owner = run.durable_run(&case.held.runner);
+    tasks
+        .write_checkpoint_page(
+            owner,
+            &checkpoint,
+            &id(page),
+            &valid(CheckpointPageInput {
+                fencing_token: run.fence,
+                durable_task: version(run),
+                pin_id: plan.pin.id.clone(),
+                digest: digest.clone(),
+                contents,
+            }),
+        )
+        .await?;
+    let commit = CheckpointCommitInput {
+        fencing_token: run.fence,
+        durable_task: version(run),
+        pin_id: plan.pin.id.clone(),
+        manifest_root: checkpoint_digest::manifest_root([(page.as_str(), digest.as_str())]),
+        history_digest: checkpoint_digest::history_root([]),
+        covered_input_sequence: 0,
+        effect_watermark: 0,
+        uploaded: Vec::new(),
+    };
+    tasks
+        .commit_checkpoint(owner, &checkpoint, &valid(commit))
+        .await
+}
+
+async fn live_bases(case: &Case) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM runner.checkpoint_bases WHERE workspace_id = $1 AND retired_at IS NULL",
+    )
+    .bind(&case.scope.workspace_id)
+    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+    .await
+    .expect("count live bases")
+}
+
+async fn retired(case: &Case, base: &Uuid7) -> bool {
+    sqlx::query_scalar("SELECT retired_at IS NOT NULL FROM runner.checkpoint_bases WHERE id = $1")
+        .bind(base)
+        .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("read A's base")
+}
