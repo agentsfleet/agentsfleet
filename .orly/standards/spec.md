@@ -2,7 +2,7 @@
 
 This standard covers how a milestone spec is named, filled, grounded and proven, and how its rubric is graded, deferred and transferred. An authoring agent reads it while filling [the spec template](spec-template.md); an implementing agent reads it before marking work done.
 
-Here `review` means the EGM (Elephant-Goldfish Model) review at authoring and the standards reviewer at ship. orly's gate checks one thing in a spec: a template slot left on a changed line (SPEC-FILL).
+Here `review` means the EGM (Elephant-Goldfish Model) review at authoring and the standards reviewer at ship. `orly gate spec` checks structural spec rules (`SPEC-FILL`, `SPEC-SIZE`, `SPEC-READ`, `SPEC-FILES`, `SPEC-ORDER`, `SPEC-DIM`, `SPEC-FAIL`, `SPEC-GOLDEN`), and `spec.scope` enforces `Files Changed` at `work` and `pr`.
 
 ## Files and fields
 
@@ -28,23 +28,24 @@ Legacy-form files already under `docs/v1/` or `docs/v2/done/` keep their names.
 - **Applies to:** choosing `M<N>_<WS>` for a new spec, and the next migration or schema slot
 - **Checked by:** review
 - **Bad:** `ls docs/v*` in a worktree last fetched a week ago
-- **Good:** `git fetch origin`, then `git ls-tree -r --name-only origin/main docs/`
-- **Why:** a local listing misses numbers that other branches already merged, so two specs or migrations collide.
+- **Good:** `git fetch origin`, then check `git ls-tree -r --name-only origin/main docs/` and `git log origin/main --name-only --pretty=format: -- 'docs/v*/'`
+- **Why:** a local or tree-only listing misses merged or archived numbers, so two specs or migrations collide.
 
-A number already used under `done/` is never reused.
+A number already used under `done/` or closed into Notion is never reused.
 
 ### SPEC-STATUS — `**Status:**` is PENDING, IN_PROGRESS, DONE or DEFERRED, and the spec's directory agrees with it.
 - **Applies to:** the Status header and the spec's location
 - **Checked by:** review
 - **Bad:** `**Status:** DONE` on a spec in `active/`; `**Status:** WIP`
-- **Good:** PENDING in `pending/`, IN_PROGRESS in `active/` from implementation start, DONE in `done/`
+- **Good:** PENDING in `pending/`, IN_PROGRESS in `active/` from implementation start, DONE in `done/` (or closed into Notion when `workflow.memory` is active)
 - **Why:** readers and tools find work by directory, so a mismatch hides it.
 
 A DEFERRED spec moves to `done/` as a record, and Discovery holds the reason and the conditions for reopening it.
+When `workflow.memory` is active, completed or deferred specs record closure in Notion (`MEM-BOUNDARY`) and delete the `active/` file instead of moving to `done/`.
 
 ### SPEC-SIZE — A spec holds 3 to 9 Sections in at most 500 lines, and a milestone holds at most four Workstreams.
 - **Applies to:** spec scope and milestone decomposition
-- **Checked by:** review
+- **Checked by:** gate: spec.structure (500-line cap), and review
 - **Bad:** a 700-line spec; a milestone with six Workstreams
 - **Good:** two specs split at a Section boundary, each with its own rubric
 - **Why:** a spec that passes 500 lines before its rubric holds two specs.
@@ -72,7 +73,7 @@ P0 blocks, P1 faces customers or operators, P2 is tooling and P3 can wait.
 
 ### SPEC-FILL — A filled spec keeps no `{{fill:` slot and no `tpl:` comment.
 - **Applies to:** a committed spec in any stage directory
-- **Checked by:** `docs.language` (DOCFILL) on changed spec lines, and review
+- **Checked by:** gate: spec.structure and `docs.language` (DOCFILL)
 - **Bad:** `**Goal (testable):** {{fill:one sentence}}` left in place
 - **Good:** every slot replaced with instance content, and the authoring-rules banner as the only comment left
 - **Why:** leftover guidance reads as instruction to the implementing agent.
@@ -106,7 +107,7 @@ A refactor that trades run-to-run determinism away is wrong by default. "File a 
 
 ### SPEC-GOLDEN — The golden path names every lookup, data source and secret store, and an open `[?]` keeps the spec in `pending/`.
 - **Applies to:** the design flow and Sections of a spec leaving `pending/`
-- **Checked by:** review
+- **Checked by:** gate: spec.structure (`[?]` check), and review
 - **Bad:** "the runner fetches the token [?] and calls the provider"
 - **Good:** "the runner loads the provider key from the vault by key name, then calls the provider"
 - **Why:** an unnamed source becomes a guess during implementation.
@@ -154,7 +155,7 @@ Small pure-UI items may share one Pull Request.
 
 ### SPEC-READ — Each read-first item starts with an existing repository path or an `https://` URL, and files the spec creates belong in Files Changed.
 - **Applies to:** the read-first list
-- **Checked by:** review
+- **Checked by:** gate: spec.structure (path existence), and review
 - **Bad:** "1. `src/new_module.rs` — mirror this" for a file that does not exist yet
 - **Good:** "1. `crates/api/tests/project_grants.rs` — the route test to mirror"
 - **Why:** a pointer that does not resolve sends the implementer to guess.
@@ -179,12 +180,12 @@ Command-line work states which of six practices it follows:
 
 ### SPEC-FILES — Files Changed lists every file the work creates, edits or deletes, by role, never by line number or function name.
 - **Applies to:** the Files Changed table
-- **Checked by:** review
+- **Checked by:** gate: spec.structure, gate: spec.scope, and review
 - **Bad:** "`api.rs` lines 40–80"; a fixture the change edits but the table omits
 - **Good:** "`tests/support/project.rs` | EDIT | seeds the new column"
 - **Why:** the table scopes review and orphan sweeps, and line numbers drift.
 
-The table includes the spec itself, its move to `done/`, the changelog entry and any architecture page. It also names real writers and readers, schema registration, grants, fixtures, deployment and secret references, and protocol docs. Edits outside it need the owner's approval.
+The table includes the spec itself, its closure (move to `done/`, or removal into Notion under `workflow.memory`), the changelog entry and any architecture page. It also names real writers and readers, schema registration, grants, fixtures, deployment and secret references, and protocol docs. Edits outside it need the owner's approval.
 
 ### SPEC-BLAST — A teardown, rename or flip spec lists every word-boundary hit of its token across the repository, with production and test files apart.
 - **Applies to:** specs that delete, rename or flip a name, flag or path
@@ -230,7 +231,7 @@ Interface examples, evidence commands and referenced diagnostics are allowed.
 
 ### SPEC-ORDER — Section prerequisites form an acyclic order, and release or migration order is pinned when correctness depends on it.
 - **Applies to:** Section dependencies and the Depends on header
-- **Checked by:** review
+- **Checked by:** gate: spec.structure (section numbering), and review
 - **Bad:** §2 needs §4's table while §4 needs §2's API
 - **Good:** "§1 migration, then §2 API, then §3 CLI; the migration deploys before the API"
 - **Why:** a cycle has no first slice to build.
@@ -262,7 +263,7 @@ An operator procedure is a prerequisite, not a runtime guard. Each invariant nam
 
 ### SPEC-DIM — Every Dimension names one test, its tier and the concrete input and expected output that test asserts.
 - **Applies to:** Dimension lines
-- **Checked by:** review
+- **Checked by:** gate: spec.structure (named test), and review
 - **Bad:** `- **Dimension 2.1** — handles errors` with no test named
 - **Good:** `` - **Dimension 2.1** — expired tokens are refused → Test `should_reject_expired_token` (unit): an hour-old token returns 401 ``
 - **Why:** a Dimension without a test is not implemented.
@@ -294,7 +295,7 @@ Formatting and lint never mark a Dimension `DONE`. A Dimension of tier `manual` 
 
 ### SPEC-FAIL — Every Failure Mode and error row has a negative test, and at least half the Dimensions prove failure paths.
 - **Applies to:** Failure Modes, error tables and Dimensions
-- **Checked by:** review
+- **Checked by:** gate: spec.structure (Failure Modes test column), and review
 - **Bad:** a "dependency unavailable" Failure Mode with an empty Test cell
 - **Good:** `should_503_when_cache_down` in both the Failure Mode row and a Dimension
 - **Why:** a failure path without a test is a promise nobody checks.

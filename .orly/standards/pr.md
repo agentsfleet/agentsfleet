@@ -66,12 +66,12 @@ Fetch the target base immediately before checking it; a cached tracking ref does
 - **Good:** `HEAD` equal to `@{upstream}` when the PR opens or updates
 - **Why:** review and Continuous Integration (CI) judge the pushed revision, so a local-only commit ships unreviewed.
 
-### PR-SPEC — A finished spec sits in `docs/v*/done/` with every Dimension `DONE`; a parked spec follows SPEC-STATUS as a `DEFERRED` record in `done/`.
+### PR-SPEC — A finished spec leaves `docs/v*/active/` with every Dimension `DONE`; a parked spec follows SPEC-STATUS as a `DEFERRED` record.
 - **Applies to:** PRs on a branch that carries a spec
 - **Checked by:** review
 - **Bad:** `Status: DONE` on a spec still under `docs/v2/active/`
-- **Good:** finished work has `Status: DONE`; a parked record has `Status: DEFERRED`, the owner's quoted decision and reopening conditions in Discovery
-- **Why:** the spec's folder tells the next agent whether the work is finished.
+- **Good:** finished work moves to `docs/v*/done/` with `Status: DONE`, or closes into Notion under `workflow.memory`. A parked record keeps `Status: DEFERRED`, the owner's quoted decision and reopening conditions in Discovery.
+- **Why:** clearing `active/` tells the next agent whether the work is finished.
 
 Commit completed scope's closure with the delivery. Pending CI does not add
 implementation scope or reopen a completed spec. Failed verification stays
@@ -194,7 +194,7 @@ authorize merge.
 Classify a failure as unrelated only with equivalent baseline evidence;
 otherwise report its cause as unverified. An unchanged file alone is insufficient.
 
-The final handoff records the committed spec path and status, clean tree and equal local/upstream/PR revisions.
+The final handoff records spec closure (`done/` or Notion under `workflow.memory`), clean tree and equal local, upstream and PR revisions.
 It also records live review state, required companion links and current verification outcomes.
 A successful push or closed spec cannot substitute for the forge's readiness state.
 

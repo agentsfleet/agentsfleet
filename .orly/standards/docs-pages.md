@@ -10,7 +10,6 @@ Every published page carries these fields.
 type: tutorial | how-to | reference | explanation | troubleshooting
 audience: user | operator | contributor
 verified: YYYY-MM-DD
-product_version: x.y.z
 executable: true | false
 ```
 
@@ -21,7 +20,7 @@ executable: true | false
 - **Good:** `type: how-to`
 - **Why:** Fixed values let tools sort pages and tell readers what each page holds.
 
-### DOC-F2 — `verified` records the last check against source, not the last prose edit, and `product_version` matches the repository's configured docs version.
+### DOC-F2 — `verified` records the last check against source, not the last prose edit.
 - **Applies to:** front matter of published pages
 - **Checked by:** review
 - **Bad:** `verified` moved forward for a typo fix, with no source check
@@ -35,11 +34,11 @@ executable: true | false
 - **Good:** `executable: false` on that page, with each command's expected output shown
 - **Why:** A flag the checker cannot honor gives false confidence.
 
-### DOC-31 — `verified` and `product_version` are mandatory, and a page two releases stale is rejected until it is rechecked.
+### DOC-31 — `verified` is mandatory, and a release that changes what a page describes rechecks that page.
 - **Applies to:** published pages
 - **Checked by:** review
-- **Bad:** `product_version: 0.24.0` on a page never rechecked since, with 0.26.0 released
-- **Good:** `product_version: 0.26.0`, with `verified` set on the recheck date
+- **Bad:** a release changes the approval flow, and its page keeps `verified: 2026-10-01`
+- **Good:** `verified: 2026-12-03` after rereading the changed code path
 - **Why:** A stale page describes behavior that may no longer ship.
 
 ### DOC-32 — Each release runs the fenced commands on every `executable: true` page, and a failing example blocks that release.
