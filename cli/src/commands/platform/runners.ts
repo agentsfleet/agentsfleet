@@ -59,7 +59,7 @@ export const runnerShow = Effect.fn("runners.show")(function* (kind: RunnerKind,
     "Self-test": selftestStatus(runner),
     "Auto cordon": runner.cordon?.reason ?? "None",
     ...(runner.cordon ? {"Cordoned at": runner.cordon.cordoned_at,
-      "Return rule": "30 seconds of continuous healthy heartbeats"} : {}),
+      "Return rule": `${runner.healthy_before_uncordon_seconds} ${runner.healthy_before_uncordon_seconds === 1 ? "second" : "seconds"} of continuous healthy heartbeats`} : {}),
   }, {State: STATUS_TONES, Connection: STATUS_TONES, Health: STATUS_TONES});
   if (runner.selftest) {
     const output = yield* Output;

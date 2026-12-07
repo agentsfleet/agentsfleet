@@ -52,8 +52,10 @@ mod vsock;
 pub use self::admission::{Admission, Reservation};
 pub use self::capabilities::{CAPABILITIES as FIRECRACKER_CAPABILITIES, MAX_CPU_MILLIS, grant};
 pub use self::config::{
-    Binaries, DISK_OVERCOMMIT, FIRECRACKER_PATH, FIRST_JAIL_ID, FirecrackerTuning, INITRD_PATH,
-    JAILER_PATH, KERNEL_PATH, MEMORY_OVERCOMMIT, MONITOR_OVERHEAD_BYTES, WRITE_CACHE_BYTES,
+    Binaries, DISK_OVERCOMMIT, FIRECRACKER_PATH, FIRST_JAIL_ID, FirecrackerTuning,
+    GUEST_CALL_TIMEOUT, HOST_SUBNET_CIDR, HOST_SUBNET_OCTETS, INITRD_PATH, JAILER_PATH,
+    KERNEL_PATH, MEMORY_OVERCOMMIT, MKE2FS_PATH, MONITOR_OVERHEAD_BYTES, TOOLBOX_KEEP_RELEASES,
+    WARM_POOL, WRITE_CACHE_BYTES, parse_host_subnet_cidr,
 };
 #[cfg(target_os = "linux")]
 pub use self::engine::{FirecrackerBackend, FirecrackerConfig, FirecrackerEngine};

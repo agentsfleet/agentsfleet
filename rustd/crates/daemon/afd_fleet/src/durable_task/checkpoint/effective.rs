@@ -5,6 +5,7 @@ use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_LINKS: usize = 40;
+pub(in crate::durable_task) const DEFAULT_MAX_ENTRIES: usize = 400_000;
 
 struct Node {
     directory: bool,
@@ -18,12 +19,24 @@ struct Resolved {
     substitutions: usize,
 }
 
-#[derive(Default)]
 pub(super) struct Tree {
     nodes: BTreeMap<String, Node>,
+    max_entries: usize,
+}
+
+impl Default for Tree {
+    fn default() -> Self {
+        Self::with_max_entries(DEFAULT_MAX_ENTRIES)
+    }
 }
 
 impl Tree {
+    pub(super) const fn with_max_entries(max_entries: usize) -> Self {
+        Self {
+            nodes: BTreeMap::new(),
+            max_entries,
+        }
+    }
     pub(super) fn apply(&mut self, entry: CheckpointEntry) -> Result<()> {
         let (path, node) = match entry {
             CheckpointEntry::File(file) => (
@@ -67,7 +80,7 @@ impl Tree {
         };
         self.nodes.insert(path, node);
         // Bound expansion even before later pages can remove or replace entries.
-        if self.nodes.len() > 400_000 {
+        if self.nodes.len() > self.max_entries {
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
         Ok(())

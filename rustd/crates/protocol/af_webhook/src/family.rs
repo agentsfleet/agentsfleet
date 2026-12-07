@@ -68,12 +68,23 @@ impl Family {
 
     /// Checks raw bytes under this recipe. Headers cannot select the recipe.
     pub fn verify_at(self, secret: &SecretBytes, proof: Proof<'_>, now: i64) -> Verdict {
+        self.verify_with_drift(secret, proof, now, crate::MAX_DRIFT_SECONDS)
+    }
+
+    /// [`Self::verify_at`], with a configured replay-window ceiling in seconds.
+    pub fn verify_with_drift(
+        self,
+        secret: &SecretBytes,
+        proof: Proof<'_>,
+        now: i64,
+        max_drift_seconds: i64,
+    ) -> Verdict {
         match self {
-            Self::BodyHexSha256 => proof.verify(Scheme::BodyHex, secret, now),
-            Self::BodyHex => proof.verify(Scheme::BodyHexBare, secret, now),
-            Self::SlackV0 => proof.verify(Scheme::SlackV0, secret, now),
+            Self::BodyHexSha256 => proof.verify(Scheme::BodyHex, secret, now, max_drift_seconds),
+            Self::BodyHex => proof.verify(Scheme::BodyHexBare, secret, now, max_drift_seconds),
+            Self::SlackV0 => proof.verify(Scheme::SlackV0, secret, now, max_drift_seconds),
             Self::BodyBase64Sha256 => verify_base64(secret, proof),
-            Self::SvixV1 => verify_svix(secret, proof, now),
+            Self::SvixV1 => verify_svix(secret, proof, now, max_drift_seconds),
         }
     }
 }
@@ -92,8 +103,21 @@ pub struct Proof<'a> {
 }
 
 impl Proof<'_> {
-    fn verify(self, scheme: Scheme, secret: &SecretBytes, now: i64) -> Verdict {
-        scheme.verify_at(secret, self.signature, self.timestamp, self.body, now)
+    fn verify(
+        self,
+        scheme: Scheme,
+        secret: &SecretBytes,
+        now: i64,
+        max_drift_seconds: i64,
+    ) -> Verdict {
+        scheme.verify_with_drift(
+            secret,
+            self.signature,
+            self.timestamp,
+            self.body,
+            now,
+            max_drift_seconds,
+        )
     }
 }
 
@@ -112,14 +136,19 @@ fn verify_base64(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
     }
 }
 
-fn verify_svix(secret: &SecretBytes, proof: Proof<'_>, now: i64) -> Verdict {
+fn verify_svix(
+    secret: &SecretBytes,
+    proof: Proof<'_>,
+    now: i64,
+    max_drift_seconds: i64,
+) -> Verdict {
     let Some(secret) = std::str::from_utf8(secret.expose())
         .ok()
         .and_then(SvixSecret::parse)
     else {
         return Verdict::Refused(Refusal::Unconfigured);
     };
-    svix::verify_at(
+    svix::verify_with_drift(
         &secret,
         SvixHeaders {
             id: proof.id.unwrap_or_default(),
@@ -128,5 +157,6 @@ fn verify_svix(secret: &SecretBytes, proof: Proof<'_>, now: i64) -> Verdict {
         },
         proof.body,
         now,
+        max_drift_seconds,
     )
 }

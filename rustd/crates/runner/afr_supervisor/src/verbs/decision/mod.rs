@@ -21,9 +21,9 @@ impl FencedVerbs<'_> {
         mut input: DecisionReservationInput,
     ) -> Result<DecisionEvaluation> {
         input.fencing_token = self.fencing_token;
-        // Native code permits only one 429/529 retry and retains the original
-        // quote, evidence and 30-second logical deadline across both attempts.
-        for attempt in 0..2 {
+        let max_attempts = self.plane.tuning.decision_max_attempts.max(1);
+        let may_retry = input.retry_of.is_none();
+        for attempt in 0..max_attempts {
             let body = self
                 .plane
                 .durable_task_decision_reserve(self.run_id, &input)
@@ -45,7 +45,7 @@ impl FencedVerbs<'_> {
                 }
             };
             let Some((delay, expires_at)) =
-                retry.filter(|_| attempt == 0 && input.retry_of.is_none())
+                retry.filter(|_| attempt + 1 < max_attempts && may_retry)
             else {
                 return Ok(evaluated);
             };
@@ -107,8 +107,9 @@ impl FencedVerbs<'_> {
         let expires_at = dispatch.expires_at;
         let attempt = dispatch.attempt;
         let receipt = physical(dispatch, self.plane.tuning.decision, self.stop).await;
-        let retry = retry_delay(&receipt)
-            .filter(|_| attempt == 0)
+        let max_attempts = self.plane.tuning.decision_max_attempts.max(1);
+        let retry = retry_delay(&receipt, self.plane.tuning.decision_retry_backoff)
+            .filter(|_| usize::from(attempt) + 1 < max_attempts)
             .map(|delay| (delay, expires_at));
         let recorded = match &receipt {
             DecisionReceipt::Provider { result } => Some(result.clone()),
@@ -267,7 +268,10 @@ fn unavailable(failure: &af_providers::Error) -> DecisionUnavailableCause {
         })
 }
 
-fn retry_delay(receipt: &DecisionReceipt) -> Option<std::time::Duration> {
+fn retry_delay(
+    receipt: &DecisionReceipt,
+    fallback_backoff: std::time::Duration,
+) -> Option<std::time::Duration> {
     let DecisionReceipt::Unknown {
         cause:
             DecisionUnavailableCause::ProviderStatus {
@@ -279,7 +283,7 @@ fn retry_delay(receipt: &DecisionReceipt) -> Option<std::time::Duration> {
         return None;
     };
     match retry_delay {
-        DecisionRetryDelay::Unspecified => Some(std::time::Duration::from_millis(250)),
+        DecisionRetryDelay::Unspecified => Some(fallback_backoff),
         DecisionRetryDelay::WithinBudget { milliseconds } => {
             Some(std::time::Duration::from_millis(u64::from(*milliseconds)))
         }

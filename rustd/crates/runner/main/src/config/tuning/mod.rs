@@ -6,12 +6,14 @@
 //! refuses past that bound.
 
 mod links;
+mod recovery;
 mod sandbox;
 mod tools;
 
 use std::time::Duration;
 
 pub(super) use links::{DaemonTuning, EgressTuning, ProviderTuning, TelemetryTuning};
+pub(super) use recovery::{ContextSection, RecoverySection};
 pub(super) use sandbox::SandboxTuning;
 pub(super) use tools::{GuestTuning, ToolsTuning, carries_a_read, sizes};
 
@@ -28,10 +30,6 @@ const MIB_USIZE: usize = KIB * KIB;
 /// a sleep than `2^31 - 1` milliseconds. The run's lease does not bound it,
 /// because the supervisor renews the lease while a tool call runs.
 const SHELL_TIMEOUT_SECONDS_MAX: u64 = guffbolt::tools::process::oneshot::TIMEOUT_MAX.as_secs();
-
-/// Room is never made from the most recently used shell processes, so a cap
-/// at or below their count would not hold.
-const SHELL_PROCESSES_MIN: usize = guffbolt::tools::process::sessions::SESSIONS_PROTECTED + 1;
 
 /// A restore checks a checkpoint's children against this depth.
 const SUBAGENT_DEPTH_MAX: u8 = afr_agent::RunLimits::DEFAULT.caps.depth;
@@ -51,19 +49,37 @@ const CPU_MILLICORES_MAX: u32 = afr_engine_firecracker::MAX_CPU_MILLIS;
 /// (`include/linux/threads.h`), past which the write answers `EINVAL`.
 const PIDS_MAX_MAX: u32 = 4 * 1024 * 1024;
 
-/// The supervisor's bounds: its daemon link, its decision calls and what
-/// every sandbox enforces.
+/// The supervisor's bounds: its daemon link, decision calls, recovery
+/// transfers, browser limits, and what every sandbox enforces.
 pub(super) fn supervisor(
     sandbox: &SandboxTuning,
     provider: &ProviderTuning,
     daemon: &DaemonTuning,
+    tools: &ToolsTuning,
+    egress: &EgressTuning,
+    recovery: &RecoverySection,
 ) -> afr_supervisor::config::Tuning {
     afr_supervisor::config::Tuning {
         call_timeout: Duration::from_secs(daemon.call_timeout_seconds),
         activity_batches_held: daemon.max_activity_batches_held,
         activity_batch_bytes: daemon.max_activity_batch_kib.saturating_mul(KIB),
+        activity_flush_interval: Duration::from_millis(daemon.activity_flush_interval_ms),
+        activity_drain_timeout: Duration::from_secs(daemon.activity_drain_timeout_seconds),
+        http3_skip: Duration::from_secs(daemon.http3_skip_seconds),
+        frame_memory: daemon.frame_memory(),
+        max_udp_payload_bytes: daemon.max_udp_payload_bytes,
         decision: provider.decision(),
+        decision_max_attempts: provider.decision_max_attempts,
+        decision_retry_backoff: Duration::from_millis(provider.decision_retry_backoff_ms),
         limits: sandbox.limits(),
         park_resume_timeout: sandbox.park_resume_timeout(),
+        build_after_answer_timeout: Duration::from_secs(sandbox.build_after_answer_timeout_seconds),
+        park_free_worker_reserve: sandbox.park_free_worker_reserve,
+        browser_timeout: Duration::from_secs(tools.browser_timeout_seconds),
+        browser_snapshot_max_bytes: tools.browser_snapshot_max_bytes,
+        egress_credential_refresh_margin: Duration::from_secs(
+            egress.credential_refresh_margin_seconds,
+        ),
+        recovery: recovery.tuning(),
     }
 }

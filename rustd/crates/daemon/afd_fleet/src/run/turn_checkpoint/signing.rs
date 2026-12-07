@@ -23,6 +23,8 @@ pub(super) struct Batch {
     pub fence: i64,
     pub format: u32,
     pub deadline: jiff::Timestamp,
+    pub link_ttl: Duration,
+    pub signing_concurrency: usize,
     pub objects: Vec<StoredObject>,
 }
 
@@ -38,6 +40,7 @@ pub(super) async fn issue(
     };
     let session = storage.session().await?;
     let objects = std::mem::take(&mut batch.objects);
+    let concurrency = batch.signing_concurrency.max(1);
     let signing = Signing {
         storage,
         session: &session,
@@ -46,7 +49,7 @@ pub(super) async fn issue(
         purpose,
     };
     stream::iter(objects.into_iter().map(|object| signing.object(object)))
-        .buffered(4)
+        .buffered(concurrency)
         .collect::<Vec<Result<CheckpointObject>>>()
         .await
         .into_iter()
@@ -101,7 +104,7 @@ async fn transfer(
     wire: &CheckpointObject,
     purpose: CheckpointTransferPurpose,
 ) -> Result<Option<CheckpointTransfer>> {
-    let lifetime = clock::elapsed(clock::now(), batch.deadline).min(Duration::from_mins(5));
+    let lifetime = clock::elapsed(clock::now(), batch.deadline).min(batch.link_ttl);
     if lifetime.is_zero() {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }

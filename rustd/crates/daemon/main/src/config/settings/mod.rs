@@ -58,12 +58,55 @@ pub(super) struct ConfigToml {
     pub credentials: super::tuning::CredentialsTuning,
 }
 
-#[derive(Default, Deserialize, Validate)]
+#[derive(Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Outbound {
     /// Validated once, where `policies::read` turns it into the retry policy.
     #[garde(skip)]
     pub retries: afd_outbound::retry::RetrySettings,
+    /// Maximum vendor calls in flight across all destination lanes.
+    #[garde(range(min = 1))]
+    pub max_in_flight_deliveries: usize,
+    /// Maximum queued jobs per destination lane.
+    #[garde(range(min = 1))]
+    pub lane_depth: usize,
+    /// Claim lease lifetime and renewal cadence.
+    #[garde(dive)]
+    pub claims: OutboundClaims,
+}
+
+impl Default for Outbound {
+    fn default() -> Self {
+        let limits = afd_outbound::OutboundLimits::default();
+        Self {
+            retries: afd_outbound::retry::RetrySettings::default(),
+            max_in_flight_deliveries: limits.max_in_flight_deliveries,
+            lane_depth: limits.lane_depth,
+            claims: OutboundClaims::default(),
+        }
+    }
+}
+
+/// `[outbound.claims]`: delivery claim lease TTL and renewal cadence.
+#[derive(Debug, Clone, Copy, Deserialize, Validate)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct OutboundClaims {
+    /// Duration a delivery claim holds without renewal, in seconds.
+    #[garde(range(min = 3))]
+    pub ttl_seconds: u32,
+    /// Renewal cadence while delivering; at most one third of `ttl_seconds`.
+    #[garde(range(min = 1, max = self.ttl_seconds / 3))]
+    pub renew_interval_seconds: u32,
+}
+
+impl Default for OutboundClaims {
+    fn default() -> Self {
+        let limits = afd_outbound::OutboundLimits::default();
+        Self {
+            ttl_seconds: seconds(limits.claim_ttl),
+            renew_interval_seconds: seconds(limits.claim_renew),
+        }
+    }
 }
 
 #[derive(Default, Deserialize, Validate)]

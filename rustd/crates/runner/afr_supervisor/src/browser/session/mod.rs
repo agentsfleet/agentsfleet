@@ -7,6 +7,7 @@ mod tests;
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::Ipv4Addr;
+use std::time::Duration;
 
 use af_egress::{Egress, Resolve};
 use afr_guest_client::GuestAgent;
@@ -27,6 +28,8 @@ pub(super) struct Session<'run> {
     pub(super) document: u64,
     pub(super) document_refusal: Option<Refusal>,
     pub(super) refs: HashMap<String, dom::BackendNodeId>,
+    pub(super) timeout: Duration,
+    pub(super) snapshot_max_bytes: usize,
     egress: Egress<'run>,
     resolver: &'run dyn Resolve,
     hosts: BTreeMap<String, Vec<Ipv4Addr>>,
@@ -38,6 +41,8 @@ impl<'run> Session<'run> {
         egress: Egress<'run>,
         resolver: &'run dyn Resolve,
         agent: &dyn GuestAgent,
+        timeout: Duration,
+        snapshot_max_bytes: usize,
     ) -> Result<Self, Refusal> {
         let mut session = Self {
             peer,
@@ -50,6 +55,8 @@ impl<'run> Session<'run> {
             document: 0,
             document_refusal: None,
             refs: HashMap::new(),
+            timeout,
+            snapshot_max_bytes,
             hosts: BTreeMap::new(),
         };
         session.execute(agent, None, targets::auto_attach()).await?;

@@ -1,6 +1,6 @@
 //! Real connection request queues expose pass order and bounds without a database.
 
-use super::{Probe, notifications, pass};
+use super::{EXTRA_PAGES_PER_HOST, Probe, notifications, pass};
 use crate::{
     connection::{AssignOutcome, ConnectionHandle, PassRequest},
     registry::{Registration, Registry},
@@ -59,7 +59,17 @@ async fn rings_coalesce_into_one_assignment_pass() -> TestResult {
         let registry = Arc::clone(&registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move { notifications(&registry, &wake, 8, stop, async |_| Ok(everyone())).await }
+        async move {
+            notifications(
+                &registry,
+                &wake,
+                8,
+                EXTRA_PAGES_PER_HOST,
+                stop,
+                async |_| Ok(everyone()),
+            )
+            .await;
+        }
     });
     tokio::task::yield_now().await;
     wake.ring(connection.handle.runner.clone());

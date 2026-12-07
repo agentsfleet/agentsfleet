@@ -318,16 +318,23 @@ fn fitted(
     })
 }
 
-/// Decode and, if necessary, resize a message attachment for the model.
+/// Decode and, if necessary, resize a message attachment for the model under `limits`.
 ///
 /// # Errors
 /// The declared kind differs from the bytes, decoding or resizing failed, or
-/// the image exceeds the provider's byte limit before or after resizing.
-pub fn message_image(kind: ImageKind, data: Bytes) -> Result<Image, ToolOutput> {
-    let within_limit = |bytes: &Bytes| {
-        u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= Limits::DEFAULT.max_image_bytes
+/// the image exceeds `limits.max_image_bytes` before or after resizing.
+pub fn message_image(kind: ImageKind, data: Bytes, limits: &Limits) -> Result<Image, ToolOutput> {
+    let within_limit =
+        |bytes: &Bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= limits.max_image_bytes;
+    let too_large = || {
+        ToolOutput::failed(
+            code::FILE_TOO_LARGE,
+            &format!(
+                "An attached image exceeds {}",
+                format_bytes(limits.max_image_bytes)
+            ),
+        )
     };
-    let too_large = || ToolOutput::failed(code::FILE_TOO_LARGE, "An attached image exceeds 5 MiB");
     if !within_limit(&data) {
         return Err(too_large());
     }
@@ -337,17 +344,20 @@ pub fn message_image(kind: ImageKind, data: Bytes) -> Result<Image, ToolOutput> 
             "The attached image does not match its declared media type",
         ));
     }
-    let image = fitted(
-        "The attached image",
-        kind,
-        data,
-        Limits::DEFAULT.max_image_dimension,
-    )?
-    .image;
+    let image = fitted("The attached image", kind, data, limits.max_image_dimension)?.image;
     if !within_limit(&image.data) {
         return Err(too_large());
     }
     Ok(image)
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
+        format!("{} MiB", bytes / MIB)
+    } else {
+        format!("{bytes} bytes")
+    }
 }
 
 /// The bytes `written`, the picture at `path` scaled by `scaled` and written

@@ -52,7 +52,8 @@ impl<'a, 'native> TurnSession<'a, 'native> {
         if self.stop.is_cancelled() || self.pin.operation_deadline <= clock::now() {
             return Err(error::config("turn checkpoint custody ended"));
         }
-        if clock::elapsed(clock::now(), self.pin.expires_at) > std::time::Duration::from_secs(90) {
+        if clock::elapsed(clock::now(), self.pin.expires_at) > self.transfers.tuning.pin_renew_lead
+        {
             return Ok(());
         }
         let pin = self
@@ -143,8 +144,11 @@ impl<'a, 'native> TurnSession<'a, 'native> {
     ) -> Result<Vec<String>> {
         self.renew().await?;
         let workspace = self.workspace.clone();
-        let mut batch =
-            tokio::task::spawn_blocking(move || UploadBatch::seal(&workspace, pending)).await??;
+        let max_batch_bytes = self.transfers.tuning.upload_batch_bytes;
+        let mut batch = tokio::task::spawn_blocking(move || {
+            UploadBatch::seal_within(&workspace, pending, max_batch_bytes)
+        })
+        .await??;
         self.renew().await?;
         let objects = self
             .native
@@ -169,5 +173,9 @@ impl uploads::Publisher for TurnSession<'_, '_> {
         pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
     ) -> Result<Vec<String>> {
         self.upload_sealed(pending).await
+    }
+
+    fn upload_tuning(&self) -> crate::config::RecoveryTuning {
+        self.transfers.tuning
     }
 }

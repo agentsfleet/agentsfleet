@@ -9,7 +9,8 @@ use crate::{
 
 /// A bounded source read is independent of the lifetime conversation length.
 pub const HISTORY_PAGE_SIZE: usize = 64;
-const RETAIN_RECENT_GROUPS: usize = 2;
+/// Default trailing groups retained verbatim during compaction.
+pub const RETAIN_RECENT_GROUPS: usize = 2;
 
 /// One complete authored exchange or assistant/tool-result group.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,7 +164,9 @@ fn compact<E: TokenEstimator + ?Sized>(
     exhausted: bool,
 ) -> Result<Plan> {
     let keep = if exhausted {
-        RETAIN_RECENT_GROUPS.min(groups.len().saturating_sub(1))
+        window
+            .retain_recent_groups()
+            .min(groups.len().saturating_sub(1))
     } else {
         0
     };
@@ -176,7 +179,7 @@ fn compact<E: TokenEstimator + ?Sized>(
             .map_or_else(String::new, |value| value.source_digest.clone()),
         prior_summary: checkpoint.map(|value| value.summary),
         groups,
-        output_tokens: crate::SUMMARY_OUTPUT_TOKENS.min(window.output_tokens()),
+        output_tokens: window.summary_output_tokens().min(window.output_tokens()),
     };
     while !task.groups.is_empty() {
         let input = estimator.compaction(&task)?;

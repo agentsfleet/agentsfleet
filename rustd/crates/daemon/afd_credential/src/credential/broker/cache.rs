@@ -19,7 +19,7 @@ use crate::credential::outcome::{Minted, Outcome, Retry};
 /// A token handed to a tool call has to outlive the call, and the daemon cannot
 /// know how long that is. Erring early is the only safe direction: too much
 /// slack costs a re-mint, too little costs a 401 mid-run.
-const EXPIRY_SKEW: Duration = Duration::from_mins(1);
+pub const EXPIRY_SKEW: Duration = Duration::from_mins(1);
 
 /// A token this process is holding on to.
 #[derive(Clone)]
@@ -48,12 +48,12 @@ impl std::fmt::Debug for Cached {
 
 impl Cached {
     /// The cache entry for a freshly minted credential.
-    pub(super) fn new(minted: Minted, now: Timestamp) -> Self {
+    pub(super) fn new(minted: Minted, now: Timestamp, skew: Duration) -> Self {
         // Clamped at zero by the conversion: a provider that returned a token
         // expiring inside the skew is cached for no time at all rather than for
         // a negative one. The CALLER still receives it — what it does not get
         // is a second caller a minute later.
-        let live_for = Duration::try_from(now.duration_until(stale_at(minted.expires_at)))
+        let live_for = Duration::try_from(now.duration_until(stale_at(minted.expires_at, skew)))
             .unwrap_or(Duration::ZERO);
         Self {
             token: minted.token,
@@ -69,8 +69,8 @@ impl Cached {
     /// expiry alone, which is what keeps the decision provable without waiting
     /// for wall-clock time to pass. The two agree; this one is the earlier of
     /// them and the one a test can drive.
-    pub(super) fn is_live(&self, now: Timestamp) -> bool {
-        now < stale_at(self.expires_at)
+    pub(super) fn is_live(&self, now: Timestamp, skew: Duration) -> bool {
+        now < stale_at(self.expires_at, skew)
     }
 
     /// This entry with the rotation dropped.
@@ -89,8 +89,8 @@ impl Cached {
 }
 
 /// The instant a token expiring at `expires_at` stops being handed over.
-fn stale_at(expires_at: Timestamp) -> Timestamp {
-    before(expires_at, EXPIRY_SKEW)
+fn stale_at(expires_at: Timestamp, skew: Duration) -> Timestamp {
+    before(expires_at, skew)
 }
 
 /// Expires each entry by its OWN remaining life.
@@ -162,6 +162,7 @@ mod tests {
                 rotated_refresh_token: Some(Zeroizing::new(TOKEN.to_owned())),
             },
             Timestamp::UNIX_EPOCH,
+            super::EXPIRY_SKEW,
         );
         let rendered = format!("{cached:?}");
         assert!(!rendered.contains(TOKEN), "{rendered}");

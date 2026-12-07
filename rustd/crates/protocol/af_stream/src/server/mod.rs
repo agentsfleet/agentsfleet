@@ -31,6 +31,11 @@ pub struct ConnectionInfo {
     pub native_stats: Option<tokio::sync::watch::Receiver<crate::NetworkStats>>,
 }
 
+/// Default concurrent connections accepted per transport listener (H2 and H3 each).
+pub const DEFAULT_MAX_CONNECTIONS: usize = 512;
+/// Default pending QUIC handshake backlog on the UDP listener.
+pub const DEFAULT_QUIC_LISTEN_BACKLOG: usize = 128;
+
 /// TCP and UDP bound to one address, with a verified server identity.
 pub struct Listener {
     tcp: TcpListener,
@@ -38,6 +43,10 @@ pub struct Listener {
     identity: Identity,
     /// The UDP payload size HTTP/3 sends.
     datagram: usize,
+    /// Concurrent runner connections accepted per transport listener.
+    max_connections: usize,
+    /// Pending QUIC handshakes held by the UDP listener.
+    quic_listen_backlog: usize,
 }
 
 impl fmt::Debug for Listener {
@@ -60,6 +69,8 @@ impl Listener {
             udp,
             identity,
             datagram: crate::mtu::MAX_DATAGRAM_BYTES,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
+            quic_listen_backlog: DEFAULT_QUIC_LISTEN_BACKLOG,
         })
     }
 
@@ -67,6 +78,20 @@ impl Listener {
     #[must_use]
     pub const fn with_max_udp_payload(mut self, limit: crate::DatagramLimit) -> Self {
         self.datagram = limit.bytes();
+        self
+    }
+
+    /// Configure the concurrent connection ceiling per transport listener.
+    #[must_use]
+    pub const fn with_max_connections(mut self, max_connections: usize) -> Self {
+        self.max_connections = max_connections;
+        self
+    }
+
+    /// Configure the QUIC pending handshake queue depth.
+    #[must_use]
+    pub const fn with_quic_listen_backlog(mut self, backlog: usize) -> Self {
+        self.quic_listen_backlog = backlog;
         self
     }
 
@@ -101,6 +126,7 @@ impl Listener {
         let h2 = crate::h2::serve(
             self.tcp,
             self.identity.clone(),
+            self.max_connections,
             make.clone(),
             accepting.clone(),
             abort.clone(),
@@ -108,7 +134,11 @@ impl Listener {
         let h3 = crate::h3::serve(
             self.udp,
             self.identity,
-            self.datagram,
+            crate::h3::Limits {
+                datagram: self.datagram,
+                max_connections: self.max_connections,
+                quic_listen_backlog: self.quic_listen_backlog,
+            },
             make,
             accepting,
             abort.clone(),

@@ -23,8 +23,8 @@ use guffbolt::agents::{Agents, Children};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 
-pub use self::shared::RunLimits;
 use self::shared::Shared;
+pub use self::shared::{ContextLimits, EvidenceLimits, PublicationLimits, RunLimits};
 use crate::context::Checkpoints;
 use crate::engine::{AgentEngine, AgentRun, Needs, RunOutput};
 use crate::error::Result;
@@ -121,23 +121,42 @@ impl AgentEngine for Loop {
         // A fresh fleet chat opens on the thread's saved summary and saves the
         // next one as its compactions cover earlier turns.
         let mut saved = summary::saved_summary(&run, &prompt.fixed).await?;
+        let tool_limits = &self.limits.tools;
         let opening = construction::opening(
             &scrub,
             saved.as_mut(),
             &run.run.history,
             !names.is_empty(),
-            image_input,
+            image_input.then_some(tool_limits),
         )?;
         let recovery_boundary::RootSetup {
             opening,
             memory,
             state,
-        } = recovery_boundary::prepare_root(&run, &scrub, opening, &prompt.message, image_input)?;
+        } = recovery_boundary::prepare_root(
+            &run,
+            &scrub,
+            opening,
+            &prompt.message,
+            (image_input, tool_limits),
+        )?;
         // The run's state outlives its tools: the tools a run builds over its
         // memory, verbs, guard, sandbox and children borrow it, and every loop
         // borrows them. A recovered root brings its children back from its
         // saved state.
-        let mut tools_run = shared::run_state(&run, memory, provider.as_ref(), self.limits);
+        let refresh_margin = self
+            .catalog
+            .transport()
+            .map_or(af_egress::CREDENTIAL_REFRESH_MARGIN, |transport| {
+                transport.limits().credential_refresh_margin
+            });
+        let mut tools_run = shared::run_state(
+            &run,
+            memory,
+            provider.as_ref(),
+            &self.limits,
+            refresh_margin,
+        );
         *tools_run.task_source.get_mut() = match state.as_ref() {
             Some(saved) if saved.task_source.is_some() || !saved.folds.is_empty() => {
                 saved.task_source.clone()
@@ -159,7 +178,7 @@ impl AgentEngine for Loop {
             &scrub,
             registry.clone(),
             prompt,
-            &tools_run,
+            (&tools_run, &self.limits),
         );
         let driven = async {
             let mut children = Children::new(requests);
@@ -278,72 +297,50 @@ mod summary;
 mod task_source;
 
 #[cfg(test)]
-pub(crate) mod tests;
-
-#[cfg(test)]
-mod durable_task_tests;
-
-#[cfg(test)]
-mod image_tests;
-
+mod answer_tests;
 #[cfg(test)]
 mod budget_tests;
-
 #[cfg(test)]
-mod history_tests;
-
+mod checkout_tests;
 #[cfg(test)]
-mod task_source_tests;
-
+mod compaction_tests;
 #[cfg(test)]
-mod guidance_tests;
-
-#[cfg(test)]
-mod provider_failure_tests;
-
-#[cfg(test)]
-mod turn_tests;
-
-#[cfg(test)]
-mod secret_tests;
-
+mod durable_task_tests;
 #[cfg(test)]
 mod end_tests;
-
+#[cfg(test)]
+mod finished_tests;
+#[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
+mod guidance_tests;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod image_tests;
 #[cfg(test)]
 mod memory_round_trip_tests;
 #[cfg(test)]
 mod memory_tests;
-
 #[cfg(test)]
-mod session_tests;
-
-#[cfg(test)]
-mod checkout_tests;
-
-#[cfg(test)]
-mod compaction_tests;
-
-#[cfg(test)]
-mod fold_tests;
-
-#[cfg(test)]
-mod quiet_tests;
-
-#[cfg(test)]
-mod saved_tests;
-
-#[cfg(test)]
-mod recovery_boundary_tests;
-
+mod provider_failure_tests;
 #[cfg(test)]
 mod publication_wait_tests;
-
+#[cfg(test)]
+mod quiet_tests;
+#[cfg(test)]
+mod recovery_boundary_tests;
 #[cfg(test)]
 mod save_policy_tests;
-
 #[cfg(test)]
-mod finished_tests;
-
+mod saved_tests;
 #[cfg(test)]
-mod answer_tests;
+mod secret_tests;
+#[cfg(test)]
+mod session_tests;
+#[cfg(test)]
+mod task_source_tests;
+#[cfg(test)]
+pub(crate) mod tests;
+#[cfg(test)]
+mod turn_tests;

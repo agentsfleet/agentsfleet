@@ -140,7 +140,11 @@ fn a_chosen_run_cap_sheds_a_run_past_it() {
         .expect("every knob reads")
         .expect("an endpoint is configured");
     let cap = 8;
-    let telemetry = Telemetry::install_capped(&endpoint, cap).expect("the pipeline builds");
+    let limits = Limits {
+        per_run: cap,
+        ..Limits::default()
+    };
+    let telemetry = Telemetry::install_capped(&endpoint, limits).expect("the pipeline builds");
     let subscriber = tracing_subscriber::registry().with(telemetry.layer());
 
     tracing::subscriber::with_default(subscriber, || {

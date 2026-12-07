@@ -19,7 +19,7 @@ use afd_db::Precondition;
 use afd_turns::view::activity::Announcement;
 
 use super::history::{Fact, Receipt};
-use super::{Change, Refused, SYNC_RUN, Schedules, fire_at};
+use super::{Change, Refused, Schedules, fire_at};
 use crate::error::{self, Result};
 use crate::model::{DesiredStatus, Schedule, SyncStatus};
 use crate::sql;
@@ -141,7 +141,7 @@ impl Schedules {
             .bind(change.desired_status.map(DesiredStatus::as_str))
             .bind(SyncStatus::Syncing.as_str())
             .bind(token)
-            .bind(SYNC_RUN)
+            .bind(self.sync_fence)
             .fetch_optional(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_CLAIM))?;
@@ -210,7 +210,7 @@ impl Schedules {
             .bind(fleet)
             .bind(SyncStatus::Syncing.as_str())
             .bind(token)
-            .bind(SYNC_RUN)
+            .bind(self.sync_fence)
             .bind(workspace)
             .fetch_optional(connection.as_mut())
             .await

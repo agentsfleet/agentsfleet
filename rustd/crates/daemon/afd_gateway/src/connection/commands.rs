@@ -18,17 +18,32 @@ pub(super) async fn announce(gateway: &Gateway, runner: &af_core::id::Uuid7) -> 
     Ok(())
 }
 
-/// Resubscribe waits: 100 ms, doubling to the stream's answer timeout, for as
-/// long as the connection lives.
-const RESUBSCRIBE: ExponentialBuilder = ExponentialBuilder::new()
-    .with_factor(2.0)
-    .with_min_delay(std::time::Duration::from_millis(100))
-    .with_max_delay(STREAM_ANSWER_TIMEOUT)
-    .without_max_times();
+/// Initial backoff when re-opening a runner's command subscription.
+pub(crate) const COMMAND_RESUBSCRIBE_MIN: std::time::Duration =
+    std::time::Duration::from_millis(100);
+/// Longest backoff when re-opening a runner's command subscription.
+pub(crate) const COMMAND_RESUBSCRIBE_MAX: std::time::Duration = STREAM_ANSWER_TIMEOUT;
+
+/// Resubscribe waits starting at `floor` and doubling to `ceiling`.
+const fn resubscribe_schedule(
+    floor: std::time::Duration,
+    ceiling: std::time::Duration,
+) -> ExponentialBuilder {
+    ExponentialBuilder::new()
+        .with_factor(2.0)
+        .with_min_delay(floor)
+        .with_max_delay(ceiling)
+        .without_max_times()
+}
 
 /// Reconnect only the subscription. The database backstop does not depend on broker availability.
 pub(super) async fn listen(services: Arc<ConnectionServices>) -> Result<()> {
-    let mut pauses = RESUBSCRIBE.build();
+    let recovery = &services.gateway.inner.dependencies.recovery;
+    let schedule = resubscribe_schedule(
+        recovery.command_resubscribe_min_backoff,
+        recovery.command_resubscribe_max_backoff,
+    );
+    let mut pauses = schedule.build();
     let mut lost = false;
     loop {
         if services.handle.stop.is_cancelled() {
@@ -48,7 +63,7 @@ pub(super) async fn listen(services: Arc<ConnectionServices>) -> Result<()> {
         if let Ok(mut subscription) = subscription {
             services.handle.command(Command::Recheck);
             lost = false;
-            pauses = RESUBSCRIBE.build();
+            pauses = schedule.build();
             match receive(&services.handle, &mut subscription).await {
                 Ok(()) => return Ok(()),
                 Err(error) => Gateway::observe(&error, Operation::Recheck),

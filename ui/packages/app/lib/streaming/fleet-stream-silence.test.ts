@@ -130,3 +130,16 @@ it("should replace stale transport on foreground before suspended timers run", (
   expect(current().closed).toBe(false);
   expect(getSnapshot(FLEET).connectionStatus).toBe(CONNECTION_STATUS.LIVE);
 });
+
+it("should adopt keep_alive_ms advertised by the server hello frame", async () => {
+  subscribe(WORKSPACE, FLEET, [], () => {});
+  const source = current();
+  source.open();
+  source.emit({ kind: FRAME_KIND.HELLO, fleet_ids: [FLEET], keep_alive_ms: 5_000 });
+  expect(getSnapshot(FLEET).connectionStatus).toBe(CONNECTION_STATUS.LIVE);
+
+  await vi.advanceTimersByTimeAsync(14_999);
+  expect(source.closed).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(source.closed).toBe(true);
+});

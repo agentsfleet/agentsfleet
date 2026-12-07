@@ -22,6 +22,12 @@ pub struct RunLimits {
     pub tool_windows: afd_gate::policy::context::ToolWindows,
     /// The most new content one save uploads, by kind of save.
     pub save_ceilings: super::save_ceilings::SaveCeilings,
+    /// Maximum runner wire message bytes (`[runners] max_message_mib`).
+    pub max_message_bytes: usize,
+    /// Maximum concurrent per-run fallback renewals per renewal batch.
+    pub fallback_renewals_in_flight: usize,
+    /// Per-second runtime billing rate and pre-run token floor counts.
+    pub billing_rates: afd_billing::BillingRates,
 }
 
 impl Default for RunLimits {
@@ -34,6 +40,9 @@ impl Default for RunLimits {
             tasks: crate::durable_task::policy::DurableTaskTimes::default(),
             tool_windows: afd_gate::policy::context::ToolWindows::default(),
             save_ceilings: super::save_ceilings::SaveCeilings::default(),
+            max_message_bytes: af_wire::protocol::MESSAGE_BYTES_MAX,
+            fallback_renewals_in_flight: super::renew::FALLBACK_RENEWALS_IN_FLIGHT,
+            billing_rates: afd_billing::BillingRates::default(),
         }
     }
 }
@@ -56,6 +65,14 @@ pub struct TurnCheckpointLimits {
     pub restore_pin: Duration,
     /// An upload never committed is deletable after this.
     pub orphan_after: Duration,
+    /// Ready turn-checkpoint generations kept per turn.
+    pub keep_generations: i64,
+    /// Presigned upload/download URL TTL ceiling for turn checkpoints.
+    pub link_ttl: Duration,
+    /// Turn-checkpoint owner rows scanned per maintenance pass.
+    pub maintenance_page_size: i64,
+    /// Concurrent presigned URL signing operations for turn checkpoints.
+    pub signing_concurrency: usize,
 }
 
 impl Default for TurnCheckpointLimits {
@@ -65,6 +82,10 @@ impl Default for TurnCheckpointLimits {
             transfer_window: super::turn_checkpoint::TRANSFER,
             restore_pin: super::turn_checkpoint::PIN,
             orphan_after: super::turn_checkpoint::ORPHAN,
+            keep_generations: super::turn_checkpoint::READY_GENERATIONS,
+            link_ttl: super::turn_checkpoint::LINK,
+            maintenance_page_size: super::turn_checkpoint::CANDIDATE_PAGE,
+            signing_concurrency: super::turn_checkpoint::SIGNING_CONCURRENCY,
         }
     }
 }
@@ -117,6 +138,7 @@ mod tests {
             transfer_window: Duration::from_mins(5),
             restore_pin: Duration::from_mins(1),
             orphan_after: Duration::from_secs(u64::MAX),
+            ..TurnCheckpointLimits::default()
         };
         assert_eq!(checkpoints.retention_seconds(), 86_400);
         assert_eq!(checkpoints.transfer_seconds(), 300);

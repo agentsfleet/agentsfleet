@@ -178,6 +178,7 @@ impl From<ServiceError> for McpError {
 pub struct Server {
     name: String,
     service: RunningService<RoleClient, ()>,
+    pub(super) call_timeout: Duration,
 }
 
 impl fmt::Debug for Server {
@@ -201,6 +202,7 @@ impl Server {
         Ok(Self {
             name: name.into(),
             service,
+            call_timeout: CALL_TIMEOUT,
         })
     }
 
@@ -211,6 +213,20 @@ impl Server {
     /// The hook refused the URL, its host is or resolves to a private
     /// address (`[egress_denied]`), or the server would not initialize.
     pub async fn http(name: impl Into<String>, url: &str, outbound: &dyn Outbound) -> Result<Self> {
+        Self::http_with_timeout(name, url, outbound, CALL_TIMEOUT).await
+    }
+
+    /// As [`Server::http`], applying `call_timeout` to the HTTP client and
+    /// every tool/resource request.
+    ///
+    /// # Errors
+    /// As [`Server::http`].
+    pub async fn http_with_timeout(
+        name: impl Into<String>,
+        url: &str,
+        outbound: &dyn Outbound,
+        call_timeout: Duration,
+    ) -> Result<Self> {
         let admitted = outbound.connect(TOOL, url).await?;
         let lookup = outbound.lookup();
         let target = Url::parse(&admitted.url)?;
@@ -223,13 +239,21 @@ impl Server {
         }
         let config =
             StreamableHttpClientTransportConfig::with_uri(admitted.url).custom_headers(headers);
-        let client = client(CALL_TIMEOUT, lookup).build()?;
+        let client = client(call_timeout, lookup).build()?;
         let transport = StreamableHttpClientTransport::with_client(client, config);
         let service = ().serve(transport).await?;
         Ok(Self {
             name: name.into(),
             service,
+            call_timeout,
         })
+    }
+
+    /// Overrides the timeout applied to tool and resource requests on this server.
+    #[must_use]
+    pub const fn with_call_timeout(mut self, timeout: Duration) -> Self {
+        self.call_timeout = timeout;
+        self
     }
 
     /// The name the run knows the server by.
@@ -243,7 +267,8 @@ impl Server {
     /// # Errors
     /// The server would not list its tools.
     pub async fn tools(self: &Arc<Self>) -> Result<Vec<McpTool>> {
-        let listed = tokio::time::timeout(CALL_TIMEOUT, self.service.list_all_tools()).await??;
+        let listed =
+            tokio::time::timeout(self.call_timeout, self.service.list_all_tools()).await??;
         Ok(listed
             .into_iter()
             .map(|tool| McpTool {
@@ -269,12 +294,15 @@ impl Server {
                 );
             }
         }
-        match tokio::time::timeout(CALL_TIMEOUT, self.service.call_tool(params)).await {
+        match tokio::time::timeout(self.call_timeout, self.service.call_tool(params)).await {
             Ok(Ok(result)) => answered(&result),
             Ok(Err(failure)) => ToolOutput::failed(code::MCP_FAILED, &failure.to_string()),
             Err(_elapsed) => ToolOutput::failed(
                 code::MCP_FAILED,
-                &format!("{} did not answer within {CALL_TIMEOUT:?}", self.name),
+                &format!(
+                    "{} did not answer within {:?}",
+                    self.name, self.call_timeout
+                ),
             ),
         }
     }

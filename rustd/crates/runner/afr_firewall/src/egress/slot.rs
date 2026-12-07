@@ -61,12 +61,26 @@ impl Slots {
 
 /// One slot's index, and every name and address derived from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Slot(u8);
+pub(crate) struct Slot {
+    index: u8,
+    network: [u8; 2],
+}
 
 impl Slot {
     /// The slot `index`, when there is one.
     pub(crate) fn new(index: u8) -> Option<Self> {
-        (index < SLOTS).then_some(Self(index))
+        (index < SLOTS).then_some(Self {
+            index,
+            network: NETWORK,
+        })
+    }
+
+    /// Rebinds this slot's `/30` addresses into `subnet`.
+    pub(crate) const fn in_subnet(self, subnet: crate::HostSubnet) -> Self {
+        Self {
+            index: self.index,
+            network: subnet.octets(),
+        }
     }
 
     /// The slot a link or table named `name` belongs to, when `name` is
@@ -85,22 +99,22 @@ impl Slot {
 
     /// Its index, as a log line names it.
     pub(crate) const fn index(self) -> u8 {
-        self.0
+        self.index
     }
 
     /// The host-side end of its veth pair.
     pub(crate) fn link(self) -> String {
-        format!("{LINK_PREFIX}{}", self.0)
+        format!("{LINK_PREFIX}{}", self.index)
     }
 
     /// The sandbox-side end of its veth pair.
     pub(crate) fn peer(self) -> String {
-        format!("{PEER_PREFIX}{}", self.0)
+        format!("{PEER_PREFIX}{}", self.index)
     }
 
     /// Its `nf_tables` table.
     pub(crate) fn table(self) -> String {
-        format!("{TABLE_PREFIX}{}", self.0)
+        format!("{TABLE_PREFIX}{}", self.index)
     }
 
     /// Its `/30`'s network address.
@@ -119,14 +133,14 @@ impl Slot {
     }
 
     const fn address(self, last: u8) -> Ipv4Addr {
-        Ipv4Addr::new(NETWORK[0], NETWORK[1], self.0, last)
+        Ipv4Addr::new(self.network[0], self.network[1], self.index, last)
     }
 
     /// Its bit in `slots`: the word, and the mask within it. Every slot
     /// [`Slot::new`] makes has a word, so `None` is unreachable.
     fn bit(self, slots: &Slots) -> Option<(&AtomicU64, u64)> {
-        let word = slots.0.get(usize::from(self.0 / WORD_BITS))?;
-        Some((word, 1 << (self.0 % WORD_BITS)))
+        let word = slots.0.get(usize::from(self.index / WORD_BITS))?;
+        Some((word, 1 << (self.index % WORD_BITS)))
     }
 }
 

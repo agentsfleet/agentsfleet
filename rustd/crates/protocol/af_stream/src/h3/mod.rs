@@ -16,7 +16,7 @@ use tokio_quiche::http3::{
 use crate::{Outgoing, Result};
 
 pub(crate) use client::{Client, connect};
-pub(crate) use server::serve;
+pub(crate) use server::{Limits, serve};
 pub use telemetry::NetworkStats;
 
 fn settings() -> Http3Settings {

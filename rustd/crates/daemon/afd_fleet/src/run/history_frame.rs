@@ -7,7 +7,6 @@ use std::borrow::Cow;
 
 use af_observability::metrics::label::fleet::HistoryCut;
 use af_observability::producers::fleet::history as metrics;
-use af_wire::protocol::MESSAGE_BYTES_MAX;
 use af_wire::run::RunPayload;
 
 /// The event an assignment whose oldest turns the frame cut is logged under.
@@ -25,8 +24,8 @@ pub(crate) const FRAME_ENVELOPE_BYTES: usize = 64;
 /// payload still past the frame is left for the gateway, which fails its run
 /// as too large.
 #[must_use]
-pub fn fit_frame(mut payload: RunPayload<'_>) -> RunPayload<'_> {
-    let room = MESSAGE_BYTES_MAX.saturating_sub(FRAME_ENVELOPE_BYTES);
+pub fn fit_frame(mut payload: RunPayload<'_>, max_message_bytes: usize) -> RunPayload<'_> {
+    let room = max_message_bytes.saturating_sub(FRAME_ENVELOPE_BYTES);
     let mut dropped = 0_usize;
     while !payload.history.is_empty() {
         let Ok(total) = af_validate::serialized_len(&payload) else {

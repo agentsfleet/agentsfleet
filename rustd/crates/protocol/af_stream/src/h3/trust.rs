@@ -24,7 +24,7 @@ pub(super) fn client(trust: &Trust) -> Result<quiche::Config> {
 }
 
 /// `datagram` is the largest UDP payload the daemon sends.
-pub(super) fn server(datagram: usize) -> QuicSettings {
+pub(super) fn server(datagram: usize, listen_backlog: usize) -> QuicSettings {
     let mut settings = QuicSettings::default();
     settings.max_send_udp_payload_size = datagram;
     settings.enable_dgram = false;
@@ -39,6 +39,6 @@ pub(super) fn server(datagram: usize) -> QuicSettings {
     settings.max_stream_window = u64::from(crate::STREAM_WINDOW);
     settings.max_idle_timeout = Some(af_core::timing::STREAM_IDLE_TIMEOUT);
     settings.handshake_timeout = Some(std::time::Duration::from_secs(5));
-    settings.listen_backlog = 128;
+    settings.listen_backlog = listen_backlog;
     settings
 }

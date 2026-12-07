@@ -12,7 +12,7 @@ use tracing::Metadata;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::{Layer as _, Registry};
 
-use crate::budget::{Limits, MAX_RUN_SPANS, Monotonic, RunSampler, Seconds};
+use crate::budget::{Limits, Monotonic, RunSampler, Seconds};
 use crate::endpoint::Endpoint;
 use crate::error::Result;
 use crate::families::{self, Families};
@@ -69,19 +69,14 @@ impl Telemetry {
     /// A census the instrument layer refuses, or a transport that will not
     /// build from the accepted endpoint.
     pub fn install(endpoint: &Endpoint) -> Result<Self> {
-        Self::install_capped(endpoint, MAX_RUN_SPANS)
+        Self::install_capped(endpoint, Limits::default())
     }
 
-    /// [`Self::install`], one run exporting at most `max_run_spans` spans,
-    /// its root included.
+    /// [`Self::install`], holding exported spans to `limits` (per run and per second).
     ///
     /// # Errors
     /// As [`Self::install`].
-    pub fn install_capped(endpoint: &Endpoint, max_run_spans: u32) -> Result<Self> {
-        let limits = Limits {
-            per_run: max_run_spans,
-            ..Limits::default()
-        };
+    pub fn install_capped(endpoint: &Endpoint, limits: Limits) -> Result<Self> {
         Self::install_on(endpoint, Monotonic::start(), limits)
     }
 

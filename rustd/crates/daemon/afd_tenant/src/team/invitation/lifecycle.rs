@@ -14,7 +14,7 @@ use af_core::id::Uuid7;
 use afd_db::constraint::violates_unique;
 use jiff::Timestamp;
 
-use super::{AcceptRow, Acceptance, EmailStatus, INVITE_TTL, Invitation, InvitationRow};
+use super::{AcceptRow, Acceptance, EmailStatus, Invitation, InvitationRow};
 use crate::error::InviteConflict;
 use crate::sql::invite as sql;
 use crate::team::{Accepted, Invitee, NewInvite, Team, Waiting, email};
@@ -108,7 +108,7 @@ impl Team {
             .bind(new.email.as_str())
             .bind(Role::Member.wire())
             .bind(new.inviter)
-            .bind(INVITE_TTL)
+            .bind(self.invite_ttl())
             .fetch_one(&mut *transaction)
             .await
             .map_err(classify_insert)?;

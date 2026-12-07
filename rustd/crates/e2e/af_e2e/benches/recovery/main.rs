@@ -80,5 +80,5 @@ async fn main() -> Checked {
     if !matches!(fleets, 1 | 10 | 100 | 500) {
         return Err("BENCH_FLEETS must be 1, 10, 100 or 500".into());
     }
-    measure::run(fleets).await
+    Box::pin(measure::run(fleets)).await
 }

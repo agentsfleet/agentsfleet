@@ -62,6 +62,11 @@ pub(super) trait Custody: Send {
         &mut self,
         objects: &[String],
     ) -> impl Future<Output = Result<Vec<Zeroizing<Vec<u8>>>>> + Send;
+
+    /// Maximum objects requested in one restore window.
+    fn download_concurrency(&self) -> usize {
+        af_chunk_store::READ_WINDOW
+    }
 }
 
 /// A checkpoint's custody as the engine reads it, and the first failure the
@@ -69,6 +74,7 @@ pub(super) trait Custody: Send {
 struct DaemonSource<C> {
     checkpoint: Uuid7,
     generation: u64,
+    download_concurrency: usize,
     custody: tokio::sync::Mutex<C>,
     failure: Mutex<Option<crate::Error>>,
     /// Accumulated nanoseconds spent fetching manifests and objects from custody.
@@ -103,6 +109,10 @@ impl<C: Custody> ChunkSource for DaemonSource<C> {
         let mut read = self.read_window(&[object.to_owned()]).await?;
         let absent = || self.failed(error::config(DETAIL_ABSENT));
         read.pop().ok_or_else(absent)
+    }
+
+    fn read_window_size(&self) -> usize {
+        self.download_concurrency
     }
 
     async fn read_window(
@@ -162,9 +172,11 @@ pub(super) async fn land_measured<C: Custody>(
     landing: Landing<'_>,
 ) -> Result<(C, Duration)> {
     let snapshot = SnapshotRef::new(checkpoint.clone(), taken, generation, SnapshotFormat::Files);
+    let download_concurrency = custody.download_concurrency().max(1);
     let source = DaemonSource {
         checkpoint,
         generation,
+        download_concurrency,
         custody: tokio::sync::Mutex::new(custody),
         failure: Mutex::new(None),
         fetch_ns: AtomicU64::new(0),

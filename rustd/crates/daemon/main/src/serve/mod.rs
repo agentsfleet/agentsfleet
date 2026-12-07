@@ -49,9 +49,8 @@ pub use self::accept::serve_accepts;
 pub use self::drain::{DRAIN_TIMEOUT, Drain, Settled};
 
 use self::exporting::gauge_sources;
-pub(crate) use self::exporting::{
-    FLUSH_BUDGET, attach_exports, flush_unsupervised, open_telemetry,
-};
+pub(crate) use self::exporting::{attach_exports, flush_unsupervised, open_telemetry};
+pub(crate) use self::guarded::TIMEOUT as STORAGE_CLIENT_TIMEOUT;
 use self::listen::listen;
 pub use self::listen::{ACCEPT_LOOP, dual_stack_listener};
 use self::optional::open_analytics;
@@ -212,15 +211,21 @@ async fn serve_plane(
     port: u16,
     supervisor: &mut Supervisor,
 ) -> Result<Booted, BootFailure> {
-    let listener = runner_stream::bind(config.runner_listener()).await?;
+    let listener = runner_stream::bind(
+        config.runner_listener(),
+        config.runtime.operations.tuning.listener,
+    )
+    .await?;
     let runner_stream_address = listener.local_addr()?;
     let gateway = runtime.plane.runner_streams().clone();
     let native = runner_stream::Signals::default();
     let serving_failed = tokio_util::sync::CancellationToken::new();
+    let server = config.runtime.operations.tuning.server;
     let router = afd_api::router::build(
         std::sync::Arc::clone(&runtime.plane),
         config.runtime.requests,
-        config.runtime.operations.tuning.server.max_request_body,
+        server.max_request_body,
+        server.shed_retry_after_seconds,
     );
     start_workers(supervisor, config, &analytics, &runtime).await?;
     let drain = runner_drain(&gateway, &native);
@@ -235,8 +240,15 @@ async fn serve_plane(
     );
     let stream_port = runner_stream_address.port();
     tracing::info!(event = "runner_stream_listener_started", port = stream_port);
-    let read_timeout = config.runtime.operations.tuning.server.read_timeout;
-    let address = listen(port, router, read_timeout, supervisor, drain.clone()).await?;
+    let address = listen(
+        port,
+        router,
+        server.read_timeout,
+        server.max_request_header_bytes,
+        supervisor,
+        drain.clone(),
+    )
+    .await?;
     announce_started(supervisor, analytics, address);
     Ok(Booted {
         address,

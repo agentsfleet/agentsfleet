@@ -55,6 +55,18 @@ impl Providers {
         self
     }
 
+    /// This store holding at most `capacity` platform resolutions, each no
+    /// longer than `ceiling`.
+    #[must_use]
+    pub fn with_platform_key_cache(mut self, capacity: u64, ceiling: std::time::Duration) -> Self {
+        self.platform_keys = super::cache::PlatformKeys::with_capacity(
+            Arc::new(af_core::clock::SystemClock),
+            capacity,
+        )
+        .with_ceiling(ceiling);
+        self
+    }
+
     /// This store with its platform key cache telling time by `clock`, so a
     /// test can move the price window and the time limit without waiting.
     #[cfg(any(test, feature = "test-util"))]

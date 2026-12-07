@@ -57,7 +57,10 @@ fn an_empty_profile_selects_todays_values() -> Checked {
     );
     assert_eq!(selected.run_limits, afr_agent::RunLimits::DEFAULT);
     assert_eq!(selected.egress, af_egress::Limits::DEFAULT);
-    assert_eq!(selected.max_run_spans, afr_telemetry::MAX_RUN_SPANS);
+    assert_eq!(
+        selected.span_limits,
+        afr_telemetry::budget::Limits::default()
+    );
     assert_eq!(
         selected.inference,
         af_providers::settings::Timeouts::DEFAULT
@@ -89,7 +92,8 @@ fn sandbox_values_reach_the_limits_and_the_engine() -> Checked {
 fn tools_values_reach_the_run_limits() -> Checked {
     let selected = settings(
         "[tools]\ndefault_shell_timeout_seconds = 20\nmin_command_output_wait_ms = 100\n\
-         max_command_output_wait_ms = 5_000\nmax_shell_processes_per_run = 16\ndefault_file_read_lines = 500\n\
+         max_command_output_wait_ms = 5_000\ndefault_command_yield_ms = 3_000\n\
+         max_shell_processes_per_run = 16\ndefault_file_read_lines = 500\n\
          max_image_dimension_px = 1_024\nmax_image_mib = 2\nmax_sleep_hours = 1\n\
          max_subagent_wait_seconds = 60\nmax_open_subagents = 3\nmax_subagent_depth = 1\n",
     )?;
@@ -185,7 +189,8 @@ fn provider_values_reach_decisions_and_counting() -> Checked {
 #[test]
 fn egress_values_reach_the_network_limits() -> Checked {
     let selected = settings(
-        "[egress]\nconnect_timeout_seconds = 5\nrequest_timeout_seconds = 60\nmax_redirects = 1\n\
+        "[egress]\nconnect_timeout_seconds = 5\nrequest_timeout_seconds = 60\n\
+         credential_refresh_margin_seconds = 60\nmax_redirects = 1\n\
          max_secret_mask_mib = 4\n",
     )?;
     assert_eq!(selected.egress.connect_timeout, Duration::from_secs(5));
@@ -210,10 +215,13 @@ fn daemon_values_reach_the_supervisor() -> Checked {
 
 #[test]
 fn telemetry_values_reach_the_span_budget() -> Checked {
-    assert_eq!(
-        settings("[telemetry]\nmax_spans_per_run = 64\n")?.max_run_spans,
-        64
-    );
+    let selected = settings(
+        "[telemetry]\nmax_spans_per_run = 64\nmax_spans_per_second = 32\n\
+         [telemetry.otlp]\ntrace_export_interval_seconds = 2\n",
+    )?;
+    assert_eq!(selected.span_limits.per_run, 64);
+    assert_eq!(selected.span_limits.per_second, 32);
+    assert_eq!(selected.telemetry.trace_export_interval_seconds, 2);
     Ok(())
 }
 
@@ -319,7 +327,6 @@ const NOT_READ: &[(&str, &str)] = &[
     ("sandbox", "min_retry_delay_ms"),
     ("sandbox", "max_retry_delay_seconds"),
     ("tools", "mcp_call_timeout_seconds"),
-    ("egress", "max_response_mib"),
     ("egress", "max_construction_mib"),
     ("egress", "max_target_kib"),
     ("daemon", "max_report_mib"),

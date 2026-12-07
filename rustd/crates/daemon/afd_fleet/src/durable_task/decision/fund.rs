@@ -23,6 +23,8 @@ pub(super) struct Coverage {
 pub(super) async fn proposed(
     connection: &mut PgConnection,
     durable_task_run: DurableTaskRun<'_>,
+    reserve_nanos: i64,
+    billing_rates: afd_billing::BillingRates,
 ) -> Result<Coverage> {
     let current = crate::run::Runs::load_for_renew_on(
         connection,
@@ -34,12 +36,13 @@ pub(super) async fn proposed(
     .ok_or(DurableTaskRefusal::StaleState)?;
     let posture =
         Posture::parse(&current.posture).ok_or(DurableTaskRefusal::DecisionUnavailable)?;
-    let estimate = Accounts::estimate_on(
+    let estimate = Accounts::estimate_on_with(
         connection,
         posture,
         &current.provider,
         &current.model,
         af_core::clock::now(),
+        billing_rates,
     )
     .await?;
     let Estimate::Priced(headroom) = estimate else {
@@ -47,7 +50,7 @@ pub(super) async fn proposed(
     };
     let unaccounted =
         super::credit::required_on(connection, durable_task_run.run_id, headroom).await?;
-    let required = unaccounted.saturating_add(Nanos::from_i64(super::budget::CALL_NANOS));
+    let required = unaccounted.saturating_add(Nanos::from_i64(reserve_nanos));
     Ok(Coverage { required })
 }
 

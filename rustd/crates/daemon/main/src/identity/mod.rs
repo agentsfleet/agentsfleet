@@ -155,7 +155,7 @@ pub fn resolve(
 }
 
 /// How long calls to the identity provider may take, and how long its
-/// signing keys are trusted.
+/// signing keys and capability claims are trusted.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     /// One capability read or metadata write; see [`PROVIDER_TIMEOUT`].
@@ -168,6 +168,12 @@ pub struct Timing {
     pub key_set_stale_grace: Duration,
     /// The shortest gap between two key-set fetches.
     pub key_set_refresh_min_interval: Duration,
+    /// How long a fetched capability claim is served fresh.
+    pub capability_ttl: Duration,
+    /// How long a stale capability claim is served during an outage.
+    pub capability_stale_grace: Duration,
+    /// Maximum distinct subjects held in the capability cache.
+    pub capability_cache_count: u64,
 }
 
 impl Default for Timing {
@@ -178,6 +184,9 @@ impl Default for Timing {
             key_set_ttl: afd_identity::jwks::cache::DEFAULT_TTL,
             key_set_stale_grace: afd_identity::jwks::cache::STALE_GRACE,
             key_set_refresh_min_interval: afd_identity::jwks::cache::REFRESH_MIN_INTERVAL,
+            capability_ttl: afd_identity::capability::DEFAULT_TTL,
+            capability_stale_grace: afd_identity::capability::DEFAULT_STALE_CEILING,
+            capability_cache_count: afd_identity::capability::MAX_CACHED_SUBJECTS,
         }
     }
 }
@@ -195,7 +204,7 @@ where
     M: FnOnce(&IdentityConfig) -> Result<ProviderMetadata, MetadataUnwritten>,
 {
     (
-        capabilities(identity, claim_builder),
+        capabilities(identity, timing, claim_builder),
         sessions(identity, timing, key_set_builder),
         writeback(identity, metadata_builder),
     )
@@ -266,30 +275,29 @@ fn build_key_set(
 }
 
 /// The capability seam for a configured provider.
-fn capabilities<C>(identity: &IdentityConfig, build: C) -> Capabilities
+fn capabilities<C>(identity: &IdentityConfig, timing: Timing, build: C) -> Capabilities
 where
     C: FnOnce(&IdentityConfig) -> Result<ProviderClaims, ClaimUnavailable>,
 {
     match build(identity) {
-        Ok(claims) => Capabilities::Provider(Box::new(ProviderCapabilities::new(
+        Ok(claims) => Capabilities::Provider(Box::new(ProviderCapabilities::with_policy(
             claims,
             Arc::new(af_core::clock::SystemClock),
+            timing.capability_ttl,
+            timing.capability_stale_grace,
+            timing.capability_cache_count,
         ))),
         Err(_unbuildable) => {
-            // Hoisted: the `log` bridge duplicates field expressions and
-            // llvm-cov scores the dead copy.
             let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            {
-                let (error_code, event, message) = (
-                    &code,
-                    &"identity_client_unavailable",
-                    format_args!(
-                        "no HTTP client for the identity provider — every tenant-plane \
-                 capability read will answer unavailable"
-                    ),
-                );
-                tracing::error!(message, error_code, event);
-            };
+            let (error_code, event, message) = (
+                &code,
+                &"identity_client_unavailable",
+                format_args!(
+                    "no HTTP client for the identity provider — every tenant-plane \
+                     capability read will answer unavailable"
+                ),
+            );
+            tracing::error!(message, error_code, event);
             Capabilities::Unconfigured(NoCapabilitySource)
         }
     }

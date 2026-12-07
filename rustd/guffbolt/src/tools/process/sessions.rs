@@ -62,6 +62,8 @@ pub struct Sessions {
     book: Mutex<Book>,
     /// The most kept open at once.
     max: usize,
+    /// How many most recently used sessions are never evicted.
+    protected: usize,
 }
 
 impl Default for Sessions {
@@ -90,9 +92,17 @@ impl Sessions {
     /// below that many is not held.
     #[must_use]
     pub fn new(max: usize) -> Self {
+        Self::with_protected(max, SESSIONS_PROTECTED)
+    }
+
+    /// A registry keeping `max` sessions open at most while never evicting
+    /// the `protected` most recently used sessions.
+    #[must_use]
+    pub fn with_protected(max: usize, protected: usize) -> Self {
         Self {
             book: Mutex::default(),
             max,
+            protected,
         }
     }
 
@@ -110,7 +120,7 @@ impl Sessions {
             let mut book = self.book();
             book.reserved += 1;
             let full = book.open.len() + book.reserved > self.max;
-            let pruned = full.then(|| book.pruned()).flatten();
+            let pruned = full.then(|| book.pruned(self.protected)).flatten();
             drop(book);
             pruned
         };
@@ -191,7 +201,7 @@ impl Sessions {
 impl Book {
     /// Takes out the session room is made from, if any may go. A session a
     /// call holds is in use, so it is never a candidate.
-    fn pruned(&mut self) -> Option<(ProcessId, Shared)> {
+    fn pruned(&mut self, protected: usize) -> Option<(ProcessId, Shared)> {
         let mut by_use: Vec<(u64, ProcessId, bool)> = self
             .open
             .iter()
@@ -201,7 +211,7 @@ impl Book {
             })
             .collect();
         by_use.sort_unstable();
-        let unprotected = by_use.len().saturating_sub(SESSIONS_PROTECTED);
+        let unprotected = by_use.len().saturating_sub(protected);
         let candidates = by_use.get(..unprotected).unwrap_or_default();
         let (_used, id, _ended) = candidates
             .iter()

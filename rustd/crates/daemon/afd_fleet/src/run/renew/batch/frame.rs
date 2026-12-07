@@ -91,7 +91,11 @@ impl RunService {
         let columns = Columns::of(bound, self.runs.entropy(), now)?;
         let (digest, connection) = self.runs.host_proof(runner_id);
         let rows: Vec<Judged> = columns
-            .bind(runner_id, self.runs.clock())
+            .bind(
+                runner_id,
+                self.runs.clock(),
+                self.runs.limits().billing_rates.run_nanos_per_sec,
+            )
             .bind(digest)
             .bind(connection)
             .bind(self.runs.connected())

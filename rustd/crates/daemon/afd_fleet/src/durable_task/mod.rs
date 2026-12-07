@@ -54,7 +54,7 @@ pub use checkpoint::CHECKPOINT_MAINTENANCE_PERIOD;
 pub use decision::LOCKED_DECISION_CALL_STATEMENT;
 pub use decision::ReservedDecision;
 pub use dependencies::DurableTaskDependencies;
-pub use github::Github;
+pub use github::{Github, GithubHttpLimits};
 pub use head::HeadRefresh;
 use prepared::PreparedItem;
 pub use refusal::DurableTaskRefusal;
@@ -111,6 +111,12 @@ impl DurableTasks {
     /// The deployment's task lifetimes, carried by the run store this plane shares.
     pub(crate) fn times(&self) -> &policy::DurableTaskTimes {
         &self.runs.limits().tasks
+    }
+
+    /// Configured period between checkpoint maintenance passes.
+    #[must_use]
+    pub fn maintenance_period(&self) -> std::time::Duration {
+        self.times().maintenance_period
     }
 
     /// Uses the same database, entropy and run authority as the fleet plane.

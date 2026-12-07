@@ -143,7 +143,7 @@ pub struct SlackPoster {
     deadlines: Deadlines,
 }
 
-/// How long a post and a thread check may take.
+/// How long a post and a thread check may take, plus the thread lookback skew.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Deadlines {
     /// One post; see [`POST_DEADLINE`].
@@ -151,6 +151,8 @@ pub struct Deadlines {
     /// One already-answered check; see
     /// [`afd_connector::slack::ANSWER_CHECK_DEADLINE`].
     pub answer_check: std::time::Duration,
+    /// Lookback window before turn creation when checking for an already-posted answer.
+    pub clock_skew: std::time::Duration,
 }
 
 impl Default for Deadlines {
@@ -158,6 +160,7 @@ impl Default for Deadlines {
         Self {
             post: POST_DEADLINE,
             answer_check: afd_connector::slack::ANSWER_CHECK_DEADLINE,
+            clock_skew: afd_connector::slack::CLOCK_SKEW,
         }
     }
 }
@@ -277,6 +280,7 @@ impl SlackPoster {
                 &inputs.marker,
                 author,
                 self.deadlines.answer_check,
+                self.deadlines.clock_skew,
             )
             .await
             .map_err(afd_connector::slack::Unavailable::as_str),

@@ -21,6 +21,9 @@ pub struct RuntimeSettings {
     /// Required file restores queue; optional captures skip when admission is full.
     #[garde(range(min = 1, max = 16))]
     pub max_concurrent_file_operations: usize,
+    /// Soft-shutdown drain window for pending reports before forced stop.
+    #[garde(range(min = 1, max = 3600))]
+    pub shutdown_grace_seconds: u64,
 }
 
 impl Default for RuntimeSettings {
@@ -49,6 +52,7 @@ impl RuntimePolicy {
             daemon_initial_backoff_ms: 250,
             daemon_max_backoff_ms: 30_000,
             max_concurrent_file_operations: 2,
+            shutdown_grace_seconds: crate::shutdown::SHUTDOWN_GRACE.as_secs(),
         },
     };
 
@@ -78,6 +82,17 @@ impl RuntimePolicy {
             ))
             .with_max_delay(Duration::from_millis(self.settings.daemon_max_backoff_ms))
             .with_jitter()
+    }
+
+    /// Configured ceiling on one reconnect pause, jitter included.
+    pub(crate) const fn max_backoff(self) -> Duration {
+        Duration::from_millis(self.settings.daemon_max_backoff_ms)
+    }
+
+    /// Configured soft-shutdown drain window before forced stop.
+    #[must_use]
+    pub const fn shutdown_grace(self) -> Duration {
+        Duration::from_secs(self.settings.shutdown_grace_seconds)
     }
 
     pub(crate) fn endless(self) -> backon::ExponentialBackoff {

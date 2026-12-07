@@ -4,7 +4,7 @@ mod base;
 pub(crate) mod chain;
 mod commit;
 mod custody;
-mod effective;
+pub(super) mod effective;
 mod guard;
 mod maintenance;
 mod manifest;

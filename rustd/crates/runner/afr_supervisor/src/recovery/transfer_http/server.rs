@@ -152,7 +152,10 @@ impl Server {
             reply,
         ));
         Ok(Self {
-            transfers: Transfers { client },
+            transfers: Transfers {
+                client,
+                tuning: crate::config::RecoveryTuning::DEFAULT,
+            },
             url: format!("https://{HOST}/ciphertext?signature=fixture"),
             seen,
             worker,
@@ -164,6 +167,7 @@ impl Server {
     pub(in crate::recovery) fn transfers(&self) -> Transfers {
         Transfers {
             client: self.transfers.client.clone(),
+            tuning: self.transfers.tuning,
         }
     }
 

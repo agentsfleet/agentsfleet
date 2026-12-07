@@ -3,26 +3,42 @@
 export const HEARTBEAT_EVENT = "heartbeat";
 const STABLE_CONNECTION_MS = 30_000;
 const RENEWAL_GRACE_MS = 25_000;
-// Three missed 15-second server keepalives tolerate ordinary scheduling jitter.
+// Three missed server keepalives tolerate ordinary scheduling jitter.
 // A connection attempt is held to the same silence: EventSource has no connect
-// timeout, so a hung open would otherwise never reconnect.
+// timeout, so a hung open would otherwise never reconnect. Once the server's
+// `hello` advertises `keep_alive_ms`, the window tracks three times that value.
+const MISSED_HEARTBEATS_BEFORE_STALE = 3;
+// Browser and Node timers clamp signed 32-bit delays past 2^31 - 1 ms to 1 ms.
+const MAX_TIMEOUT_MS = 2_147_483_647;
 export const STREAM_SILENCE_TIMEOUT_MS = 45_000;
 
 export class StreamRecoveryWindow {
+  #silenceTimeoutMs = STREAM_SILENCE_TIMEOUT_MS;
   #firstArrival: number | null = null;
   #stable = false;
   #deadline: number | null = null;
   #noticeTimer: ReturnType<typeof setTimeout> | null = null;
   #connectionTimer: ReturnType<typeof setTimeout> | null = null;
 
+  setKeepAliveMs(keepAliveMs: number): void {
+    if (!Number.isSafeInteger(keepAliveMs) || keepAliveMs <= 0) return;
+    const silenceMs = keepAliveMs * MISSED_HEARTBEATS_BEFORE_STALE;
+    if (!Number.isSafeInteger(silenceMs) || silenceMs > MAX_TIMEOUT_MS) return;
+    this.#silenceTimeoutMs = silenceMs;
+  }
+
+  silenceTimeoutMs(): number {
+    return this.#silenceTimeoutMs;
+  }
+
   connecting(onTimeout: () => void): void {
-    this.#arm(STREAM_SILENCE_TIMEOUT_MS, onTimeout);
+    this.#arm(this.#silenceTimeoutMs, onTimeout);
   }
 
   opened(onTimeout: () => void): void {
     this.#firstArrival = null;
     this.#stable = false;
-    this.#arm(STREAM_SILENCE_TIMEOUT_MS, onTimeout);
+    this.#arm(this.#silenceTimeoutMs, onTimeout);
   }
 
   received(onTimeout: () => void): void {
@@ -30,7 +46,7 @@ export class StreamRecoveryWindow {
     const now = performance.now();
     this.#firstArrival ??= now;
     this.#stable = now - this.#firstArrival >= STABLE_CONNECTION_MS;
-    this.#arm(STREAM_SILENCE_TIMEOUT_MS, onTimeout);
+    this.#arm(this.#silenceTimeoutMs, onTimeout);
   }
 
   isStable(): boolean {

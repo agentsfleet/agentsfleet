@@ -236,12 +236,18 @@ export function watchRunningRows(entry: Entry, rows: readonly TurnRow[]): void {
   }
 }
 
-/** Reads every running turn this tab has not heard from in `REPLY_STALL_MS`,
+/** Reads every running turn this tab has not heard from in `stallMs`,
  * once per silence window. */
-export function readStalledReplies(entry: Entry, fleetId: string, apply: ApplyTurns, isCurrent: () => boolean): void {
+export function readStalledReplies(
+  entry: Entry,
+  fleetId: string,
+  apply: ApplyTurns,
+  isCurrent: () => boolean,
+  stallMs: number,
+): void {
   const nowMs = Date.now();
   for (const [turnId, heardAtMs] of entry.replyHeard) {
-    if (nowMs - heardAtMs < REPLY_STALL_MS) continue;
+    if (nowMs - heardAtMs < stallMs) continue;
     // Re-armed before the read: a read that fails, or finds the run still
     // going, is tried again one silence window later, never sooner.
     entry.replyHeard.set(turnId, nowMs);

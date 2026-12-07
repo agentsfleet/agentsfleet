@@ -169,9 +169,15 @@ impl PlatformKeys {
     /// An empty cache that tells time by `clock`.
     #[must_use]
     pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self::with_capacity(clock, PLATFORM_KEY_ENTRIES)
+    }
+
+    /// An empty cache holding at most `capacity` resolutions.
+    #[must_use]
+    pub fn with_capacity(clock: Arc<dyn Clock>, capacity: u64) -> Self {
         Self {
             entries: Cache::builder()
-                .max_capacity(PLATFORM_KEY_ENTRIES)
+                .max_capacity(capacity)
                 .expire_after(PerEntry)
                 .build(),
             clock,

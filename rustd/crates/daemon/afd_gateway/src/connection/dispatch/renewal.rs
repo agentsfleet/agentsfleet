@@ -12,7 +12,7 @@ use af_wire::{
     protocol::{Answer, Renewal, RenewalAnswer},
     report::{RenewRequest, RenewResponse},
 };
-use afd_fleet::run::renew::{Renewals, funds_due};
+use afd_fleet::run::renew::{Renewals, funds_due_every};
 use garde::Validate as _;
 use std::num::NonZeroU64;
 use tokio::time::Instant;
@@ -34,7 +34,10 @@ impl ConnectionServices {
         runs: Vec<Renewal<'_>>,
     ) -> Result<()> {
         let deadline = Instant::now() + STREAM_ANSWER_TIMEOUT;
-        let funds_due = funds_due(self.renewal_ticks.fetch_add(1, Ordering::Relaxed));
+        let funds_due = funds_due_every(
+            self.renewal_ticks.fetch_add(1, Ordering::Relaxed),
+            self.runs.runs.clock().funds_check_ticks(),
+        );
         let mut ids = Vec::with_capacity(runs.len());
         let mut replies: Vec<Option<Answer<'static, RenewResponse>>> =
             Vec::with_capacity(runs.len());

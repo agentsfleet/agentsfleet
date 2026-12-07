@@ -89,6 +89,26 @@ pub struct DurableTaskTimes {
     pub orphan_after: Duration,
     /// Objects deleted per storage call.
     pub delete_batch_size: u32,
+    /// Period between checkpoint maintenance passes and purge claim lease duration.
+    pub maintenance_period: Duration,
+    /// Concurrent R2 delete calls per checkpoint purge pass.
+    pub purge_concurrency: usize,
+    /// Concurrent presigned URL signing operations for task checkpoints.
+    pub signing_concurrency: usize,
+    /// Restore checkpoint object authorization page size.
+    pub restore_page_size: usize,
+    /// Maximum expanded tree entries checked during manifest verification.
+    pub max_tree_entries: usize,
+    /// Maximum plaintext conversation history bytes across durable-task checkpoints.
+    pub max_history_bytes: i64,
+    /// Combined pool-acquire + query deadline for durable-task database reads.
+    pub read_timeout: Duration,
+    /// Decision call funding reserve, in nanos.
+    pub decision_reserve_nanos: i64,
+    /// Logical expiry window for a decision call reservation.
+    pub decision_logical_expiry: Duration,
+    /// Publication preparation intent deadline window.
+    pub effect_preparation_timeout: Duration,
 }
 
 impl Default for DurableTaskTimes {
@@ -104,6 +124,16 @@ impl Default for DurableTaskTimes {
             restore_pin: super::checkpoint::PIN,
             orphan_after: super::checkpoint::ORPHAN,
             delete_batch_size: super::checkpoint::GC_BATCH,
+            maintenance_period: super::checkpoint::CHECKPOINT_MAINTENANCE_PERIOD,
+            purge_concurrency: 4,
+            signing_concurrency: 4,
+            restore_page_size: 100,
+            max_tree_entries: super::checkpoint::effective::DEFAULT_MAX_ENTRIES,
+            max_history_bytes: 64 * 1024 * 1024,
+            read_timeout: super::fetch::READ_TIMEOUT,
+            decision_reserve_nanos: super::decision::budget::CALL_NANOS,
+            decision_logical_expiry: super::decision::budget::LOGICAL_EXPIRY,
+            effect_preparation_timeout: super::effects::PREPARATION_TIMEOUT,
         }
     }
 }

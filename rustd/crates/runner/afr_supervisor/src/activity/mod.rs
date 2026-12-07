@@ -54,7 +54,7 @@ pub(crate) const MAX_BATCHES_HELD: usize = 4;
 pub(crate) const MAX_BATCH_BYTES: usize = 64 * 1024;
 /// How long a partial batch waits for company before it is sent anyway; a
 /// run's first frame and first answer chunk do not wait (see `Early`).
-const FLUSH_EVERY: Duration = Duration::from_millis(250);
+pub(crate) const FLUSH_EVERY: Duration = Duration::from_millis(250);
 const EVENT_BATCH_DROPPED: &str = "activity_batch_dropped";
 const EVENT_POST_FAILED: &str = "activity_frame_write_failed";
 
@@ -137,6 +137,8 @@ pub(crate) struct ActivityPump<'a, W: ActivityWriter + ?Sized = ControlPlane> {
     early: Early,
     /// Batches queued or in flight at once, and the bytes one carries.
     bounds: (usize, usize),
+    /// Partial-batch flush cadence.
+    flush_every: Duration,
 }
 
 impl<W: ActivityWriter + ?Sized> Drop for ActivityPump<'_, W> {
@@ -166,6 +168,7 @@ pub(crate) fn channel<'a, W: ActivityWriter + ?Sized>(
         held: Arc::default(),
         early: Early::default(),
         bounds: (tuning.activity_batches_held, tuning.activity_batch_bytes),
+        flush_every: tuning.activity_flush_interval,
     };
     let sink = ActivitySink {
         frames: sender,
@@ -200,7 +203,8 @@ impl<W: ActivityWriter + ?Sized> ActivityPump<'_, W> {
         let mut batch = Vec::new();
         let mut bytes = 0;
         let batch_bytes = self.bounds.1;
-        let mut flush = tokio::time::interval_at(Instant::now() + FLUSH_EVERY, FLUSH_EVERY);
+        let flush_every = self.flush_every;
+        let mut flush = tokio::time::interval_at(Instant::now() + flush_every, flush_every);
         loop {
             tokio::select! {
                 // Frames already queued join the batch before a tick sends it.

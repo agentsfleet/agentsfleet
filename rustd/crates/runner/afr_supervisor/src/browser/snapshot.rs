@@ -13,9 +13,6 @@ use guffbolt::tools::browser::Snapshot;
 
 use super::{session::Session, unavailable};
 
-/// The page output budget measured in M259 on the real guest.
-const SNAPSHOT_MAX_BYTES: usize = 40_000;
-
 impl Session<'_> {
     pub(super) async fn snapshot(
         &mut self,
@@ -54,7 +51,13 @@ impl Session<'_> {
             title.as_deref().unwrap_or("[redacted title]"),
             raw_url
         );
-        self.refs = render(&mut text, nodes.nodes, generation.as_str(), find);
+        self.refs = render(
+            &mut text,
+            nodes.nodes,
+            generation.as_str(),
+            find,
+            self.snapshot_max_bytes,
+        );
         Ok(Snapshot {
             text,
             source: Source {
@@ -70,6 +73,7 @@ fn render(
     nodes: Vec<ax::AxNode>,
     generation: &str,
     find: Option<&str>,
+    max_bytes: usize,
 ) -> HashMap<String, dom::BackendNodeId> {
     let mut references = HashMap::new();
     let find = find.map(str::to_lowercase);
@@ -94,7 +98,7 @@ fn render(
             || format!("{role} {label}\n"),
             |reference| format!("{role} {label} [{reference}]\n"),
         );
-        if snapshot.len().saturating_add(line.len()) > SNAPSHOT_MAX_BYTES {
+        if snapshot.len().saturating_add(line.len()) > max_bytes {
             snapshot.push_str("[Snapshot shortened. Read with find to narrow it.]\n");
             break;
         }

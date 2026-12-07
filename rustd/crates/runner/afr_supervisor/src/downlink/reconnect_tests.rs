@@ -7,7 +7,10 @@ type Proof<T = ()> = crate::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[test]
 fn unanswered_sessions_keep_backoff_until_an_answered_session_resets_it() -> crate::Result<()> {
-    let mut recovery = Recovery::new(crate::client::backoff().with_jitter_seed(7));
+    let mut recovery = Recovery::new(
+        crate::client::backoff().with_jitter_seed(7),
+        Duration::from_secs(30),
+    );
     let first = recovery.after(false)?;
     assert!((Duration::from_millis(250)..Duration::from_millis(500)).contains(&first));
     let second = recovery.after(false)?;
@@ -22,7 +25,10 @@ fn unanswered_sessions_keep_backoff_until_an_answered_session_resets_it() -> cra
 fn reconnects_spread_over_the_jitter_window_and_never_exceed_the_cap() -> crate::Result<()> {
     let mut buckets = HashSet::new();
     for seed in 0..100 {
-        let mut recovery = Recovery::new(crate::client::backoff().with_jitter_seed(seed));
+        let mut recovery = Recovery::new(
+            crate::client::backoff().with_jitter_seed(seed),
+            Duration::from_secs(30),
+        );
         let first = recovery.after(false)?;
         assert!(first <= Duration::from_secs(2));
         buckets.insert(first.as_millis() / 50);
@@ -34,6 +40,15 @@ fn reconnects_spread_over_the_jitter_window_and_never_exceed_the_cap() -> crate:
         buckets.len() >= 3,
         "100 reconnects must occupy several deterministic time buckets"
     );
+    let mut tight = Recovery::new(
+        crate::client::backoff()
+            .with_max_delay(Duration::from_secs(2))
+            .with_jitter_seed(7),
+        Duration::from_secs(2),
+    );
+    for _ in 0..20 {
+        assert!(tight.after(false)? <= Duration::from_secs(2));
+    }
     Ok(())
 }
 

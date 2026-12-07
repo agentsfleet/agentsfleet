@@ -8,6 +8,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use afd_api_wire::tail::FleetCounters;
 use afd_bus::{Message, Subject};
@@ -140,11 +141,16 @@ fn should_escape_the_tag_rather_than_trust_the_identifier() {
 /// The hello frame announces the set, at the synthetic sequence.
 #[test]
 fn should_announce_the_fleet_set_without_burning_a_sequence_number() {
-    let frame = Frame::hello(&["z1".to_owned(), "z2".to_owned()], &BTreeMap::new());
+    let frame = Frame::hello(
+        &["z1".to_owned(), "z2".to_owned()],
+        &BTreeMap::new(),
+        crate::KEEP_ALIVE_INTERVAL,
+    );
     assert_eq!(frame.seq, 0);
     assert_eq!(frame.kind, Cow::Borrowed(KIND_HELLO));
     assert_eq!(
-        frame.data, r#"{"kind":"hello","fleet_ids":["z1","z2"],"counters":{}}"#,
+        frame.data,
+        r#"{"kind":"hello","fleet_ids":["z1","z2"],"counters":{},"keep_alive_ms":15000}"#,
         "`preserve_order` keeps insertion order, and the client reads by name"
     );
 }
@@ -161,9 +167,17 @@ fn hello_carries_the_counters_a_late_subscriber_missed() {
             budget_used_nanos: 21,
         },
     )]);
-    let frame = Frame::hello(&["z1".to_owned(), "z2".to_owned()], &counters);
+    let frame = Frame::hello(
+        &["z1".to_owned(), "z2".to_owned()],
+        &counters,
+        Duration::from_secs(7),
+    );
     let parsed: serde_json::Value =
         serde_json::from_str(&frame.data.text()).expect("hello is JSON");
+    assert_eq!(
+        parsed.pointer("/keep_alive_ms"),
+        Some(&serde_json::json!(7000))
+    );
     assert_eq!(
         parsed.pointer("/counters/z1/events_processed"),
         Some(&serde_json::json!(3)),
@@ -185,10 +199,10 @@ fn hello_carries_the_counters_a_late_subscriber_missed() {
 /// empty — silence is indistinguishable from a stream that never opened.
 #[test]
 fn should_announce_an_empty_fleet_set() {
-    let frame = Frame::hello(&[], &BTreeMap::new());
+    let frame = Frame::hello(&[], &BTreeMap::new(), crate::KEEP_ALIVE_INTERVAL);
     assert_eq!(
         frame.data,
-        r#"{"kind":"hello","fleet_ids":[],"counters":{}}"#
+        r#"{"kind":"hello","fleet_ids":[],"counters":{},"keep_alive_ms":15000}"#
     );
 }
 

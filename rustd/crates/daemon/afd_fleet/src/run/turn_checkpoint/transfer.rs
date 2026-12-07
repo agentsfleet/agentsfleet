@@ -60,6 +60,7 @@ pub(super) async fn execute(
     let registered = objects::scoped(&mut custody, &ids).await?;
     objects::protect(&mut custody, &ids).await?;
     let pin = custody.pin.wire();
+    let limits = runs.limits().turn_checkpoints;
     let batch = Batch {
         workspace: custody.owner.current.workspace_id.clone(),
         namespace: custody.namespace.clone(),
@@ -68,6 +69,8 @@ pub(super) async fn execute(
         fence: custody.plan.owner_fence,
         format: custody.plan.format_version,
         deadline: pin.expires_at.min(pin.operation_deadline),
+        link_ttl: limits.link_ttl,
+        signing_concurrency: limits.signing_concurrency,
         objects: registered,
     };
     custody.commit().await?;

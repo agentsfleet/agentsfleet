@@ -164,6 +164,12 @@ pub trait Outbound: Send + Sync + fmt::Debug {
     /// model is told `http_request` does.
     fn max_redirects(&self) -> u8;
 
+    /// The most of a response body this hook reads back before marking it
+    /// truncated.
+    fn max_response_bytes(&self) -> usize {
+        RESPONSE_MAX_BYTES
+    }
+
     /// `text` with every secret the hook placed masked; `text` itself when
     /// none is in it.
     fn mask(&self, text: String) -> Pin<Box<dyn Future<Output = String> + Send + '_>>;

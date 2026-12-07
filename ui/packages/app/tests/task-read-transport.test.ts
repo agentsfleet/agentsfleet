@@ -8,28 +8,44 @@ import { DURABLE_TASK_IDS, detail, summary } from "./helpers/task-reads";
 afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
 describe("task reads at the browser HTTP boundary", () => {
-  it("encodes scope, preserves native quantities and refuses incomplete or malformed state", async () => {
-    const task = summary();
-    const expected = detail(task);
+  it("encodes scope, paginates through starting_after, preserves native quantities and refuses malformed state", async () => {
+    const first = summary();
+    const second = {...summary(), id: DURABLE_TASK_IDS[1] ?? first.id, title: "Second task"};
+    const expected = detail(first);
     const network = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({items: [task], next_cursor: null}))
+      .mockResolvedValueOnce(Response.json({items: [first], next_cursor: "cursor/1"}))
+      .mockResolvedValueOnce(Response.json({items: [second], next_cursor: null}))
       .mockResolvedValueOnce(Response.json(expected))
-      .mockResolvedValueOnce(Response.json({items: [task], next_cursor: "more"}))
+      .mockResolvedValueOnce(Response.json({items: [first], next_cursor: "loop"}))
+      .mockResolvedValueOnce(Response.json({items: [first], next_cursor: "loop"}))
       .mockResolvedValueOnce(Response.json({...expected, context: {...expected.context, questions: []}}))
       .mockResolvedValueOnce(Response.json({...expected, context: {...expected.context, usage: {...expected.context.usage, model_nanos: 12000000}}}));
     vi.stubGlobal("fetch", network);
     const signal = new AbortController().signal;
-    expect(await readDurableTasks("workspace/one", "fleet?two", signal)).toEqual({kind: "ready", value: {items: [task], next_cursor: null}});
+    expect(await readDurableTasks("workspace/one", "fleet?two", signal)).toEqual({
+      kind: "ready",
+      value: {items: [first, second], next_cursor: null},
+    });
     expect(await readDurableTask("workspace/one", "fleet?two", DURABLE_TASK_IDS[0], signal)).toEqual({kind: "ready", value: expected});
     const calls = network.mock.calls;
     expect(calls.map(([path]) => path)).toEqual([
-      "/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks?limit=100",
+      "/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks",
+      "/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks?starting_after=cursor%2F1",
       `/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks/${DURABLE_TASK_IDS[0]}`,
     ]);
     for (const [, options] of calls) expect(options).toMatchObject({cache: "no-store", redirect: "manual", signal: expect.any(AbortSignal)});
     expect(await readDurableTasks("w", "f", signal)).toEqual({kind: "failed", reason: "invalid"});
     for (let attempt = 0; attempt < 2; attempt += 1) expect(await readDurableTask("w", "f", DURABLE_TASK_IDS[0], signal)).toEqual({kind: "failed", reason: "invalid"});
-    expect(network).toHaveBeenCalledTimes(5);
+    expect(network).toHaveBeenCalledTimes(7);
+  });
+
+  it("refuses unbounded pagination beyond the page ceiling", async () => {
+    const task = summary();
+    let page = 0;
+    const network = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({items: [task], next_cursor: `cursor-${++page}`}));
+    vi.stubGlobal("fetch", network);
+    expect(await readDurableTasks("w", "f", new AbortController().signal)).toEqual({kind: "failed", reason: "invalid"});
+    expect(network).toHaveBeenCalledTimes(20);
   });
 
   it("keeps the daemon's strong tag when a proxy weakens the ETag header", async () => {

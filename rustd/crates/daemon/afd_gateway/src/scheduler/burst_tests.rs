@@ -62,7 +62,10 @@ fn schedule(
         let registry = Arc::clone(registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move { notifications(&registry, &wake, 8, stop, async |_| Ok(everyone())).await }
+        async move {
+            let pages = EXTRA_PAGES_PER_HOST;
+            notifications(&registry, &wake, 8, pages, stop, async |_| Ok(everyone())).await;
+        }
     })
 }
 
@@ -117,7 +120,10 @@ async fn a_slow_host_does_not_hold_back_a_different_eligible_host() -> TestResul
         let registry = Arc::clone(&registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move { notifications(&registry, &wake, 8, stop, async |_| Ok(everyone())).await }
+        async move {
+            let pages = EXTRA_PAGES_PER_HOST;
+            notifications(&registry, &wake, 8, pages, stop, async |_| Ok(everyone())).await;
+        }
     });
     tokio::task::yield_now().await;
     wake.recheck();
@@ -153,7 +159,10 @@ async fn an_ordinary_ring_can_reach_a_free_host_while_recovery_is_waiting() -> T
         let registry = Arc::clone(&registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move { notifications(&registry, &wake, 8, stop, async |_| Ok(everyone())).await }
+        async move {
+            let pages = EXTRA_PAGES_PER_HOST;
+            notifications(&registry, &wake, 8, pages, stop, async |_| Ok(everyone())).await;
+        }
     });
     tokio::task::yield_now().await;
     wake.recheck();
@@ -191,7 +200,10 @@ async fn a_new_recovery_wake_survives_the_previous_pass_finishing() -> TestResul
         let registry = Arc::clone(&registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move { notifications(&registry, &wake, 8, stop, async |_| Ok(everyone())).await }
+        async move {
+            let pages = EXTRA_PAGES_PER_HOST;
+            notifications(&registry, &wake, 8, pages, stop, async |_| Ok(everyone())).await;
+        }
     });
     tokio::task::yield_now().await;
     wake.recheck();
@@ -224,7 +236,10 @@ fn schedule_one_at_a_time(
         let registry = Arc::clone(registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move { notifications(&registry, &wake, 1, stop, async |_| Ok(everyone())).await }
+        async move {
+            let pages = EXTRA_PAGES_PER_HOST;
+            notifications(&registry, &wake, 1, pages, stop, async |_| Ok(everyone())).await;
+        }
     })
 }
 

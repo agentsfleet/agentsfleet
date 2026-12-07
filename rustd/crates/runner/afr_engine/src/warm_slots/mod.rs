@@ -14,13 +14,14 @@
 //! run is handed the sandbox.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use af_core::clock::saturating_millis;
 use af_core::error_code::{self, Coded as _, ErrorCode, Logged};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+pub use self::keeper::{RETRY_MAX_DELAY, RETRY_MIN_DELAY};
 use self::keeper::{keep, retire};
 use crate::engine::{
     AdmissionBound, Capabilities, EgressPlan, Engine, Granted, Limits, Sandbox, SandboxSpec, Sweep,
@@ -74,6 +75,18 @@ impl WarmSlots {
     /// Keeps `slots` sandboxes with `limits` from `inner` ready, each built
     /// once a kind of network is assigned. Zero slots makes every start cold.
     pub fn start(inner: Arc<dyn Engine>, slots: usize, limits: Limits) -> Self {
+        Self::start_with_retry(inner, slots, limits, RETRY_MIN_DELAY, RETRY_MAX_DELAY)
+    }
+
+    /// As [`Self::start`], retrying failed warm-slot starts between `retry_min`
+    /// and `retry_max`.
+    pub fn start_with_retry(
+        inner: Arc<dyn Engine>,
+        slots: usize,
+        limits: Limits,
+        retry_min: Duration,
+        retry_max: Duration,
+    ) -> Self {
         let (claims, requests) = mpsc::channel(1);
         let (kind, assigned) = watch::channel(None);
         let keeper = tokio::spawn(keep(
@@ -81,6 +94,7 @@ impl WarmSlots {
             (requests, assigned),
             slots,
             limits,
+            (retry_min, retry_max),
         ));
         Self {
             inner,

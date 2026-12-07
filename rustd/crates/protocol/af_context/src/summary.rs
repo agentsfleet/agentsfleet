@@ -7,7 +7,8 @@ use crate::{Result, error::ErrorKind};
 
 /// Compaction spends from the host's existing output and physical-call budgets.
 pub const SUMMARY_OUTPUT_TOKENS: u32 = 2_048;
-const SUMMARY_BYTES_MAX: usize = 32_768;
+/// Maximum persisted compaction summary size in UTF-8 bytes.
+pub const SUMMARY_BYTES_MAX: usize = 32_768;
 
 #[derive(garde::Validate)]
 struct Envelope<'a> {
@@ -48,17 +49,36 @@ impl Summary {
     /// # Errors
     /// Invalid, oversized, empty or unsupported model output.
     pub fn decode(text: &str) -> Result<Self> {
+        Self::decode_within(text, SUMMARY_BYTES_MAX)
+    }
+
+    /// Decode only a complete bounded JSON summary fitting within `max_bytes`.
+    ///
+    /// # Errors
+    /// Invalid, oversized, empty or unsupported model output.
+    pub fn decode_within(text: &str, max_bytes: usize) -> Result<Self> {
+        let cap = max_bytes.min(SUMMARY_BYTES_MAX);
+        if text.len() > cap {
+            return Err(ErrorKind::Summary.into());
+        }
         Envelope { text }
             .validate()
             .map_err(|_oversized| ErrorKind::Summary)?;
         let summary: Self = serde_json::from_str(text).map_err(|_untrusted| ErrorKind::Summary)?;
-        summary.validate_document()?;
+        summary.validate_document_within(cap)?;
         Ok(summary)
     }
 
     pub(crate) fn validate_document(&self) -> Result<()> {
+        self.validate_document_within(SUMMARY_BYTES_MAX)
+    }
+
+    pub(crate) fn validate_document_within(&self, max_bytes: usize) -> Result<()> {
         self.validate().map_err(|_untrusted| ErrorKind::Summary)?;
         let encoded = serde_json::to_string(self)?;
+        if encoded.len() > max_bytes.min(SUMMARY_BYTES_MAX) {
+            return Err(ErrorKind::Summary.into());
+        }
         Envelope { text: &encoded }
             .validate()
             .map_err(|_oversized| ErrorKind::Summary)?;

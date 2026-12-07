@@ -41,13 +41,14 @@ pub(super) async fn issue(
         },
         purpose,
     };
+    let concurrency = tasks.times().signing_concurrency.max(1);
     stream::iter(
         batch
             .objects
             .into_iter()
             .map(|object| signing.object(object)),
     )
-    .buffer_unordered(4)
+    .buffer_unordered(concurrency)
     .collect::<Vec<_>>()
     .await
     .into_iter()

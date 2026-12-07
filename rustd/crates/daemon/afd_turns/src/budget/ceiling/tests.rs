@@ -4,7 +4,7 @@
     reason = "a test asserts by panicking; the restriction set is for the daemon"
 )]
 
-use super::{Ceiling, REFUSING_INTERVAL, SAMPLE_EVERY, SAMPLE_INTERVAL};
+use super::{BacklogSampling, Ceiling, REFUSING_INTERVAL, SAMPLE_EVERY, SAMPLE_INTERVAL};
 use jiff::Timestamp;
 
 /// A budget deep enough that only the tests that mean to cross it do.
@@ -36,11 +36,11 @@ fn an_unsampled_ceiling_is_due_however_recently_the_process_started() {
         "nothing is counted before the first read"
     );
     assert!(
-        ceiling.due(at(0), 0, BUDGET),
+        ceiling.due(at(0), 0, BUDGET, BacklogSampling::default()),
         "the first turn of a process has to take the first sample"
     );
     assert!(
-        ceiling.due(Timestamp::MIN, 0, BUDGET),
+        ceiling.due(Timestamp::MIN, 0, BUDGET, BacklogSampling::default()),
         "no clock reading makes an unread figure look fresh"
     );
 }
@@ -116,16 +116,26 @@ fn a_refusing_figure_is_due_sooner_than_a_healthy_one() {
     let ceiling = sampled(BUDGET);
     let just_past_refusing = i64::try_from(REFUSING_INTERVAL.as_millis()).unwrap_or(i64::MAX);
     assert!(
-        ceiling.due(at(just_past_refusing), BUDGET, BUDGET),
+        ceiling.due(
+            at(just_past_refusing),
+            BUDGET,
+            BUDGET,
+            BacklogSampling::default()
+        ),
         "a refusal clears only on a fresh figure, so it resamples on the short interval"
     );
     assert!(
-        !ceiling.due(at(just_past_refusing), 0, BUDGET),
+        !ceiling.due(
+            at(just_past_refusing),
+            0,
+            BUDGET,
+            BacklogSampling::default()
+        ),
         "a deployment inside its budget waits the ordinary interval"
     );
     let ordinary = i64::try_from(SAMPLE_INTERVAL.as_millis()).unwrap_or(i64::MAX);
     assert!(
-        ceiling.due(at(ordinary), 0, BUDGET),
+        ceiling.due(at(ordinary), 0, BUDGET, BacklogSampling::default()),
         "the ordinary interval still bounds how far the figure trails a sibling replica"
     );
 }
@@ -137,8 +147,17 @@ fn the_turn_divisor_makes_a_fresh_figure_due() {
         ceiling.admitted();
     }
     assert!(
-        ceiling.due(at(1), SAMPLE_EVERY, BUDGET),
+        ceiling.due(at(1), SAMPLE_EVERY, BUDGET, BacklogSampling::default()),
         "the counter is what bounds the figure when the clock has barely moved"
+    );
+    // A lowered backlog budget clamps sample_every down so sampling scales with it.
+    let small = sampled(0);
+    for _ in 0..10 {
+        small.admitted();
+    }
+    assert!(
+        small.due(at(1), 5, 10, BacklogSampling::default()),
+        "sample_every clamps to the active budget"
     );
 }
 
@@ -146,7 +165,7 @@ fn the_turn_divisor_makes_a_fresh_figure_due() {
 fn a_figure_stamped_in_the_future_is_not_due() {
     let ceiling = sampled(0);
     assert!(
-        !ceiling.due(at(-60_000), 0, BUDGET),
+        !ceiling.due(at(-60_000), 0, BUDGET, BacklogSampling::default()),
         "a clock that went backwards must not be read as an infinitely old figure"
     );
 }

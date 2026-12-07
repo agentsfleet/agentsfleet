@@ -110,12 +110,13 @@ fn checked<D: IngressPlane>(
     let presented = text(headers, signature_header);
     let timestamp = timestamp_header.and_then(|name| text(headers, name));
 
-    match scheme.verify_at(
+    match scheme.verify_with_drift(
         secret,
         presented,
         timestamp,
         &body,
         services.now().as_second(),
+        services.webhook_max_drift_seconds(),
     ) {
         Verdict::Verified => Ok(ProvenApp { body }),
         Verdict::Refused(refusal) => Err(wall(refusal)),

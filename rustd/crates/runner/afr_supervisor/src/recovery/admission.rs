@@ -19,9 +19,17 @@ impl RecoveryResources {
         Self::configured(crate::config::RuntimePolicy::DEFAULT)
     }
 
+    #[cfg(test)]
     pub(crate) fn configured(policy: crate::config::RuntimePolicy) -> Result<Self> {
+        Self::configured_with(policy, crate::config::RecoveryTuning::DEFAULT)
+    }
+
+    pub(crate) fn configured_with(
+        policy: crate::config::RuntimePolicy,
+        recovery: crate::config::RecoveryTuning,
+    ) -> Result<Self> {
         Ok(Self {
-            transfers: Transfers::new()?,
+            transfers: Transfers::configured(recovery)?,
             files: Arc::new(Semaphore::new(
                 policy.settings().max_concurrent_file_operations,
             )),

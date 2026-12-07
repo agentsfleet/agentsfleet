@@ -74,7 +74,14 @@ async fn check(fake: &FakeSlack) -> Result<bool, Unavailable> {
         token: &token,
         thread: &thread,
     };
-    slack::holds_answer(check, &marker(), BOT_USER, CHECK_DEADLINE).await
+    slack::holds_answer(
+        check,
+        &marker(),
+        BOT_USER,
+        CHECK_DEADLINE,
+        slack::CLOCK_SKEW,
+    )
+    .await
 }
 
 /// The marker on the second page is found, and the read asks Slack for the

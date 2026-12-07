@@ -29,6 +29,7 @@ mod data;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use af_core::error_code;
 use afd_api_wire::tail::FleetCounters;
@@ -125,8 +126,8 @@ impl Frame {
         })
     }
 
-    /// The control frame announcing which fleets this connection carries, and
-    /// where each of them stands.
+    /// The control frame announcing which fleets this connection carries,
+    /// where each of them stands, and the heartbeat cadence the server writes.
     ///
     /// `counters` is keyed by fleet id and is allowed to be shorter than
     /// `fleet_ids`: a read that did not answer sends the set without its
@@ -134,11 +135,17 @@ impl Frame {
     /// omits — never zeros, which it would read as a fleet that has done
     /// nothing.
     #[must_use]
-    pub fn hello(fleet_ids: &[String], counters: &BTreeMap<String, FleetCounters>) -> Self {
+    pub fn hello(
+        fleet_ids: &[String],
+        counters: &BTreeMap<String, FleetCounters>,
+        keep_alive: Duration,
+    ) -> Self {
+        let keep_alive_ms = u64::try_from(keep_alive.as_millis()).unwrap_or(u64::MAX);
         let data = serde_json::json!({
             KIND_KEY: KIND_HELLO,
             "fleet_ids": fleet_ids,
             "counters": counters,
+            "keep_alive_ms": keep_alive_ms,
         });
         Self {
             seq: SYNTHETIC_SEQ,

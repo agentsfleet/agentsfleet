@@ -183,21 +183,38 @@ fn booted(
     tracing::info!(engine, kvm, sandboxes_max, event);
 }
 
-/// `engine` with `slots` sandboxes granted `limits` started ahead of their
+/// Warm-pool sizing and failed-start retry backoff passed into [`pooled`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WarmPoolConfig {
+    /// Pre-booted microVM slots (`0` disables pooling).
+    pub(crate) slots: usize,
+    /// Initial retry backoff after a failed warm-pool start.
+    pub(crate) retry_min: std::time::Duration,
+    /// Maximum retry backoff between failed warm-pool starts.
+    pub(crate) retry_max: std::time::Duration,
+}
+
+/// `engine` with `pool.slots` sandboxes granted `limits` started ahead of their
 /// runs, and the pool's own handle for [`retire`]; `engine` alone when
-/// `slots` is zero. Each pooled sandbox is one `engine` built, so it counts
-/// against the engine's admission bound. Called inside the runtime, where the
-/// pool's keeper runs.
+/// `pool.slots` is zero. Each pooled sandbox is one `engine` built, so it
+/// counts against the engine's admission bound. Called inside the runtime,
+/// where the pool's keeper runs.
 pub(crate) fn pooled(
     engine: Box<dyn Engine>,
-    slots: usize,
+    pool: WarmPoolConfig,
     limits: Limits,
 ) -> (Box<dyn Engine>, Option<Arc<WarmSlots>>) {
-    if slots == 0 {
+    if pool.slots == 0 {
         return (engine, None);
     }
-    let pool = Arc::new(WarmSlots::start(Arc::from(engine), slots, limits));
-    (Box::new(Arc::clone(&pool)), Some(pool))
+    let warm = Arc::new(WarmSlots::start_with_retry(
+        Arc::from(engine),
+        pool.slots,
+        limits,
+        pool.retry_min,
+        pool.retry_max,
+    ));
+    (Box::new(Arc::clone(&warm)), Some(warm))
 }
 
 /// Destroys every pooled sandbox no run claimed, once the supervisor has let

@@ -31,8 +31,10 @@ pub(super) async fn verify_manifest(
     connection: &mut PgConnection,
     plan: &Plan,
     input: &CheckpointCommitInput,
+    max_tree_entries: usize,
+    max_history_bytes: i64,
 ) -> Result<()> {
-    let manifest = scan(connection, plan).await?;
+    let manifest = scan(connection, plan, max_tree_entries).await?;
     if af_crypto::checkpoint_digest::manifest_root(
         manifest
             .pages
@@ -42,7 +44,7 @@ pub(super) async fn verify_manifest(
     {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
-    let history = history(connection, plan, &manifest.history).await?;
+    let history = history(connection, plan, &manifest.history, max_history_bytes).await?;
     if history != input.history_digest {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
@@ -62,8 +64,12 @@ pub(super) async fn verify_manifest(
     Ok(())
 }
 
-async fn scan(connection: &mut PgConnection, plan: &Plan) -> Result<Manifest> {
-    let mut tree = super::effective::Tree::default();
+async fn scan(
+    connection: &mut PgConnection,
+    plan: &Plan,
+    max_tree_entries: usize,
+) -> Result<Manifest> {
+    let mut tree = super::effective::Tree::with_max_entries(max_tree_entries);
     let mut manifest_bytes = 0;
     if plan.mode()? == CheckpointMode::Incremental && plan.base_id.is_some() {
         let base = scan_pages(
@@ -170,7 +176,12 @@ async fn scan_pages(
     Ok(manifest)
 }
 
-async fn history(connection: &mut PgConnection, plan: &Plan, ids: &[Uuid7]) -> Result<String> {
+async fn history(
+    connection: &mut PgConnection,
+    plan: &Plan,
+    ids: &[Uuid7],
+    max_history_bytes: i64,
+) -> Result<String> {
     let rows: Vec<History> = sqlx::query_as(include_str!("sql/history.sql"))
         .bind(ids)
         .bind(&plan.workspace_id)
@@ -184,7 +195,7 @@ async fn history(connection: &mut PgConnection, plan: &Plan, ids: &[Uuid7]) -> R
         .iter()
         .try_fold(0_i64, |sum, row| sum.checked_add(row.plaintext_size))
         .ok_or(DurableTaskRefusal::LimitExhausted)?;
-    if bytes > 64 * 1024 * 1024 {
+    if bytes > max_history_bytes {
         return Err(DurableTaskRefusal::LimitExhausted.into());
     }
     // `plaintext_size` is `CHECK (plaintext_size > 0)`, so it is its own magnitude.

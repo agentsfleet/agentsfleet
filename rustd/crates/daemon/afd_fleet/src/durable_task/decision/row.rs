@@ -104,11 +104,15 @@ pub(super) async fn read(
         .map_err(query("read retained physical decision"))
 }
 
-pub(super) async fn peek(database: &afd_db::Db, lookup: Lookup<'_>) -> Result<Option<Call>> {
+pub(super) async fn peek(
+    tasks: &crate::durable_task::DurableTasks,
+    lookup: Lookup<'_>,
+) -> Result<Option<Call>> {
     Ok(crate::durable_task::fetch::rows(
-        database,
+        tasks.runs.pool(),
         statement(sql::PEEK_CALL, lookup),
         "read retained physical decision",
+        tasks.times().read_timeout,
     )
     .await?
     .into_iter()
@@ -164,11 +168,15 @@ pub(super) async fn payload(
         .map_err(query("read private saved decision payload"))
 }
 
-pub(super) async fn saved_payload(database: &afd_db::Db, call: &Uuid7) -> Result<Option<Payload>> {
+pub(super) async fn saved_payload(
+    tasks: &crate::durable_task::DurableTasks,
+    call: &Uuid7,
+) -> Result<Option<Payload>> {
     Ok(crate::durable_task::fetch::rows(
-        database,
+        tasks.runs.pool(),
         sqlx::query_as(sql::PAYLOAD).bind(call),
         "read saved private decision data",
+        tasks.times().read_timeout,
     )
     .await?
     .into_iter()

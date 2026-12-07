@@ -28,7 +28,7 @@ use crate::error::Result;
 use crate::price::{PriceBook, Rater, Window};
 use crate::sql;
 use crate::store::Accounts;
-use crate::{ESTIMATE_FLOOR_INPUT_TOKENS, ESTIMATE_FLOOR_OUTPUT_TOKENS, Nanos};
+use crate::{BillingRates, Nanos};
 
 /// Who supplies the provider key, and therefore who pays for tokens.
 ///
@@ -137,11 +137,34 @@ impl Accounts {
         model: &str,
         now: Timestamp,
     ) -> Result<Estimate> {
+        Self::estimate_on_with(
+            connection,
+            posture,
+            provider,
+            model,
+            now,
+            BillingRates::default(),
+        )
+        .await
+    }
+
+    /// [`Self::estimate_on`] using the configured billing rates and token floors.
+    ///
+    /// # Errors
+    /// Preserves the catalogue and arithmetic failures of [`Self::estimate`].
+    pub async fn estimate_on_with(
+        connection: &mut sqlx::PgConnection,
+        posture: Posture,
+        provider: &str,
+        model: &str,
+        now: Timestamp,
+        rates: BillingRates,
+    ) -> Result<Estimate> {
         if posture == Posture::SelfManaged {
             return Ok(Estimate::Priced(Nanos::ZERO));
         }
         let book = PriceBook::load(connection, provider, model).await?;
-        floor(&book, now)
+        floor(&book, now, rates)
     }
 }
 
@@ -152,34 +175,49 @@ impl Accounts {
     /// # Errors
     /// Preserves the rater's arithmetic failures.
     pub fn estimate_from(book: &PriceBook, posture: Posture, now: Timestamp) -> Result<Estimate> {
+        Self::estimate_from_with(book, posture, now, BillingRates::default())
+    }
+
+    /// [`Self::estimate_from`] using the configured billing rates and token floors.
+    ///
+    /// # Errors
+    /// Preserves the rater's arithmetic failures.
+    pub fn estimate_from_with(
+        book: &PriceBook,
+        posture: Posture,
+        now: Timestamp,
+        rates: BillingRates,
+    ) -> Result<Estimate> {
         if posture == Posture::SelfManaged {
             return Ok(Estimate::Priced(Nanos::ZERO));
         }
-        floor(book, now)
+        floor(book, now, rates)
     }
 }
 
 /// The issue-time floor priced against `book` at `now`.
-fn floor(book: &PriceBook, now: Timestamp) -> Result<Estimate> {
+fn floor(book: &PriceBook, now: Timestamp, rates: BillingRates) -> Result<Estimate> {
     let line = UsageLine {
         kind: af_wire::usage::LineKind::Model,
         seq: 0,
         at: now,
-        input_tokens: ESTIMATE_FLOOR_INPUT_TOKENS,
+        input_tokens: rates.estimate_floor_input_tokens,
         cached_input_tokens: 0,
         cache_write_tokens: 0,
         cache_write_5m_tokens: 0,
         cache_write_1h_tokens: 0,
-        output_tokens: ESTIMATE_FLOOR_OUTPUT_TOKENS,
+        output_tokens: rates.estimate_floor_output_tokens,
         runtime_ms: 0,
     };
     let window = Window {
         from: now,
         until: now,
     };
-    let rated = Rater::new(book, Posture::Platform, window).rate(&line)?;
-    Ok(match rated.price {
-        Some(_tier) => Estimate::Priced(rated.charged),
+    let outcome = Rater::new(book, Posture::Platform, window)
+        .with_run_nanos_per_sec(rates.run_nanos_per_sec)
+        .rate(&line)?;
+    Ok(match outcome.price {
+        Some(_tier) => Estimate::Priced(outcome.charged),
         None => Estimate::Unpriceable,
     })
 }
@@ -198,8 +236,12 @@ mod tests {
         // A model the catalogue does not carry admits against a floor of zero,
         // and says so rather than reading as a free run.
         let now = jiff::Timestamp::UNIX_EPOCH;
-        let estimate = super::floor(&crate::price::PriceBook::default(), now)
-            .expect("an empty book prices without overflow");
+        let estimate = super::floor(
+            &crate::price::PriceBook::default(),
+            now,
+            crate::BillingRates::default(),
+        )
+        .expect("an empty book prices without overflow");
         assert_eq!(estimate, Estimate::Unpriceable);
     }
 

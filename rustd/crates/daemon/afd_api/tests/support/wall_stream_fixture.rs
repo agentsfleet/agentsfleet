@@ -84,6 +84,11 @@ async fn announces_counters(opening: &str, fixture: &Fixture) {
         Some(&serde_json::json!(counters.budget_used_nanos.to_string())),
         "spend travels as a decimal string, as every nanos amount does: {hello}"
     );
+    assert_eq!(
+        hello.pointer("/keep_alive_ms"),
+        Some(&serde_json::json!(afd_sse::KEEP_ALIVE_INTERVAL.as_millis())),
+        "the hello advertises the server's keep-alive interval in milliseconds: {hello}"
+    );
 }
 
 /// The next whole SSE event, read to the blank line that ends it: an activity

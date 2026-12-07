@@ -43,7 +43,8 @@ pub(crate) async fn spawn(
         },
         Entropy::new(),
     )
-    .with_retries(settings.outbound_retries);
+    .with_retries(settings.outbound_retries)
+    .with_limits(settings.tuning.outbound_limits);
     supervisor.spawn(OUTBOUND_WORKER, move |token| worker.run(token));
     Ok(())
 }

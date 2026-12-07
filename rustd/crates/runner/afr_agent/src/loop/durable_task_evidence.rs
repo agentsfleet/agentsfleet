@@ -92,7 +92,8 @@ impl Harness<'_, '_> {
         let mut messages = self.preflight().await?.messages;
         messages.push(Message::User(self.shared.scrub.text(answer).into_owned()));
         let instructions = format!("{}\n\n{INSTRUCTIONS}", self.shared.instructions);
-        let tokens = self.shared.output_tokens.min(2048);
+        let evidence_limits = self.shared.limits.evidence;
+        let tokens = self.shared.output_tokens.min(evidence_limits.max_tokens);
         let request = Request {
             model: self.shared.model,
             instructions: &instructions,
@@ -110,7 +111,7 @@ impl Harness<'_, '_> {
         let summary = tokio::select! {
             biased;
             () = self.stop.cancelled() => return Err(unavailable()),
-            result = tokio::time::timeout(std::time::Duration::from_secs(30),
+            result = tokio::time::timeout(evidence_limits.timeout,
                 collect(self.shared.provider, request, self.shared.meter)) => result.map_err(|source| crate::decision::boundary("task decision input or deadline", source))??,
         };
         let summary = self.shared.scrub.clean(summary).into_inner();

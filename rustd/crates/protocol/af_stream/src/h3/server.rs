@@ -19,10 +19,18 @@ use crate::{
 
 type Accepted = tokio_quiche::InitialQuicConnection<UdpSocket, DefaultMetrics>;
 
+/// Per-listener HTTP/3 datagram, connection, and handshake-backlog limits.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    pub(crate) datagram: usize,
+    pub(crate) max_connections: usize,
+    pub(crate) quic_listen_backlog: usize,
+}
+
 pub(crate) async fn serve<M, S>(
     socket: UdpSocket,
     identity: Identity,
-    datagram: usize,
+    limits: Limits,
     make: M,
     accepting: CancellationToken,
     abort: CancellationToken,
@@ -35,7 +43,12 @@ where
         + 'static,
     S::Future: Send + 'static,
 {
-    let mut incoming = listen(socket, &identity, datagram)?;
+    let mut incoming = listen(
+        socket,
+        &identity,
+        limits.datagram,
+        limits.quic_listen_backlog,
+    )?;
     let mut workers = JoinSet::new();
     let result = loop {
         tokio::select! {
@@ -45,7 +58,7 @@ where
             result = workers.join_next(), if !workers.is_empty() => {
                 if let Some(Err(source)) = result { crate::server::observe(Err(source.into()), Transport::H3); }
             }
-            accepted = incoming.next(), if workers.len() < 512 => match accepted {
+            accepted = incoming.next(), if workers.len() < limits.max_connections => match accepted {
                 Some(Ok(accepted)) => match Session::new(accepted, &make, accepting.clone(), abort.child_token()) {
                     Ok(session) => { workers.spawn(session.serve()); }
                     Err(error) => crate::server::observe(Err(error), Transport::H3),
@@ -67,6 +80,7 @@ fn listen(
     socket: UdpSocket,
     identity: &Identity,
     datagram: usize,
+    quic_listen_backlog: usize,
 ) -> Result<tokio_quiche::QuicConnectionStream<DefaultMetrics>> {
     let paths = TlsCertificatePaths {
         cert: identity.chain.to_str().ok_or(ErrorKind::IdentityPath)?,
@@ -74,7 +88,7 @@ fn listen(
         kind: CertificateKind::X509,
     };
     let params = tokio_quiche::ConnectionParams::new_server(
-        super::trust::server(datagram),
+        super::trust::server(datagram, quic_listen_backlog),
         paths,
         tokio_quiche::settings::Hooks::default(),
     );

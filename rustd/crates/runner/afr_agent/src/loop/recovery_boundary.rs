@@ -27,7 +27,7 @@ pub(super) fn prepare_root<'run>(
     scrub: &Scrub,
     mut opening: Vec<Message>,
     message: &str,
-    image_input: bool,
+    image_input: (bool, &guffbolt::tools::Limits),
 ) -> Result<RootSetup<'run>> {
     if (run.recovered_durable_task.is_some() && run.recovered_turn.is_some())
         || (run.run.turn_resume.is_some() && run.recovered_turn.is_none())
@@ -71,7 +71,7 @@ pub(super) fn prepare_root<'run>(
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
-        let images = super::message_images::current(run.run, image_input)?;
+        let images = super::message_images::current(run.run, image_input.0, image_input.1)?;
         opening.push(Message::user_with_images(
             format!("{}{finished}", scrub.text(message)),
             images,

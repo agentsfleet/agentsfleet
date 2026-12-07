@@ -38,6 +38,7 @@ pub(super) async fn wake(
             .bind(&scope.fleet_id)
             .bind(&scope.workspace_id),
         "prepare human-input continuation",
+        tasks.times().read_timeout,
     )
     .await?
     .into_iter()

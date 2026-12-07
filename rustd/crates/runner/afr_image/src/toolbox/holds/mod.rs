@@ -59,6 +59,7 @@ pub trait Mounter: fmt::Debug + Send + Sync {
 pub struct Toolboxes<M> {
     dir: PathBuf,
     mounter: M,
+    keep_releases: usize,
     verified: Mutex<Vec<Arc<Toolbox>>>,
 }
 
@@ -73,8 +74,17 @@ impl<M: Mounter> Toolboxes<M> {
         Ok(Self {
             dir,
             mounter,
+            keep_releases: TOOLBOX_KEEP_RELEASES,
             verified: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Overrides how many newest verified releases stay mounted even when no
+    /// sandbox holds them.
+    #[must_use]
+    pub const fn with_keep_releases(mut self, keep: usize) -> Self {
+        self.keep_releases = if keep == 0 { 1 } else { keep };
+        self
     }
 
     /// Verifies the image `manifest` names as the current release, staging it
@@ -175,7 +185,7 @@ impl<M: Mounter> Toolboxes<M> {
     /// refused stays verified, and ends the pass.
     fn retain_in(&self, verified: &mut Vec<Arc<Toolbox>>) -> Result<()> {
         let mut index = 0;
-        while index < verified.len().saturating_sub(TOOLBOX_KEEP_RELEASES) {
+        while index < verified.len().saturating_sub(self.keep_releases) {
             let held = verified
                 .get(index)
                 .is_some_and(|toolbox| Arc::strong_count(toolbox) > 1);

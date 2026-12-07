@@ -29,23 +29,8 @@ use afd_credential::credential::{Broker, Vendors};
 use afd_credential::secrets::Registry;
 use afd_vault::Vault;
 
-/// How long one vendor token exchange may take.
-///
-/// A deadline at the call site, per Invariant 4, and this is the call site: the
-/// broker maps any failure to a transient refusal, so what it needs from a hung
-/// token endpoint is a BOUND, not a taxonomy. Ten seconds — a cold-cache round
-/// trip to a vendor, not an interactive one.
-const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// How long one call to the external scheduler may take.
-///
-/// The scheduler is called inside a tenant's request — creating, editing or
-/// removing a schedule — and carries this deployment's bearer token. With no
-/// bound, a scheduler that accepts the connection and never answers holds that
-/// request, and the token's connection, for as long as it likes. Ten seconds,
-/// the same bound as a vendor exchange: one management round trip to a hosted
-/// API.
-const SCHEDULE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one vendor token exchange may take by default.
+pub(crate) const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Builds the broker this deployment mints through.
 ///
@@ -78,13 +63,15 @@ pub async fn resolve(
     broker(platform, client, minting)
 }
 
-/// How long the broker's tokens live and how many it holds.
+/// How long the broker's tokens live, how many it holds, and its expiry skew.
 #[derive(Debug, Clone, Copy)]
 pub struct Minting {
     /// Lifetimes the minted tokens are taken to have.
     pub lifetimes: afd_credential::credential::Lifetimes,
     /// Live tokens held in memory.
     pub cached_tokens: u64,
+    /// Pre-expiry refresh safety margin for cached connector tokens.
+    pub expiry_skew: Duration,
 }
 
 /// The broker over whatever this deployment turned out to hold.
@@ -94,11 +81,14 @@ pub struct Minting {
 /// one that resolves every connector and mints for none of them — and two
 /// construction sites would be two chances for them to diverge.
 fn broker(platform: Platform, client: reqwest::Client, minting: Minting) -> Arc<Broker> {
-    Arc::new(Broker::holding(
-        Arc::new(Registry::default()),
-        Arc::new(Vendors::new(platform, client).with_lifetimes(minting.lifetimes)),
-        minting.cached_tokens,
-    ))
+    Arc::new(
+        Broker::holding(
+            Arc::new(Registry::default()),
+            Arc::new(Vendors::new(platform, client).with_lifetimes(minting.lifetimes)),
+            minting.cached_tokens,
+        )
+        .with_expiry_skew(minting.expiry_skew),
+    )
 }
 
 /// A broker minting through `exchanger`, for a test boot: the grant, the write
@@ -129,8 +119,8 @@ pub fn with_exchanger(exchanger: Arc<dyn afd_credential::credential::Exchanger>)
 /// A builder that will not build, which refuses boot. A default client in its
 /// place would honour environment proxies and carry no deadline — the two
 /// things this client exists to refuse.
-pub(crate) fn vendor_exchange_client() -> reqwest::Result<reqwest::Client> {
-    afd_identity::direct(EXCHANGE_TIMEOUT).build()
+pub(crate) fn vendor_exchange_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    afd_identity::direct(timeout).build()
 }
 
 /// The client the scheduler's management calls go out on.
@@ -146,8 +136,8 @@ pub(crate) fn vendor_exchange_client() -> reqwest::Result<reqwest::Client> {
     clippy::disallowed_methods,
     reason = "the scheduler's client honours an environment proxy, which afd_identity::direct refuses"
 )]
-pub(crate) fn schedule_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder().timeout(SCHEDULE_TIMEOUT).build()
+pub(crate) fn schedule_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder().timeout(timeout).build()
 }
 
 /// [`schedule_client`], for the suite that proves it honours an environment
@@ -158,5 +148,5 @@ pub(crate) fn schedule_client() -> reqwest::Result<reqwest::Client> {
 /// As [`schedule_client`].
 #[cfg(feature = "test-util")]
 pub fn proxied_schedule_client() -> reqwest::Result<reqwest::Client> {
-    schedule_client()
+    schedule_client(afd_cron::qstash::CALL_BUDGET)
 }

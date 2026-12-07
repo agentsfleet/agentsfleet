@@ -124,6 +124,8 @@ pub struct RunnerDetail<'a> {
     /// Latest complete self-test report.
     #[serde(borrow)]
     pub selftest: Option<SelftestReport<'a>>,
+    /// Continuous healthy heartbeats required before automatic quarantine lifts.
+    pub healthy_before_uncordon_seconds: u64,
 }
 
 /// Server-derived outcome of one runner run.

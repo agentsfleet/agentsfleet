@@ -146,3 +146,22 @@ it("should clear an open-connection deadline on teardown", () => {
   expect(window.isStale()).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("should scale the silence deadline to three server keep-alives and ignore invalid cadences", () => {
+  const window = new StreamRecoveryWindow();
+  const expired = vi.fn();
+  window.setKeepAliveMs(0);
+  window.setKeepAliveMs(-5_000);
+  window.setKeepAliveMs(0.4);
+  window.setKeepAliveMs(800_000_000);
+  window.setKeepAliveMs(Number.NaN);
+  expect(window.silenceTimeoutMs()).toBe(SILENCE_MS);
+
+  window.setKeepAliveMs(5_000);
+  expect(window.silenceTimeoutMs()).toBe(15_000);
+  window.received(expired);
+  vi.advanceTimersByTime(14_999);
+  expect(expired).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(expired).toHaveBeenCalledTimes(1);
+});

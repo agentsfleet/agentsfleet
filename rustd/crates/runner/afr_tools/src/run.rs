@@ -153,7 +153,7 @@ impl<'run> Run<'run> {
     #[must_use]
     pub fn with_limits(mut self, limits: Limits, max_sessions: usize) -> Self {
         self.limits = limits;
-        self.sessions = Sessions::new(max_sessions);
+        self.sessions = Sessions::with_protected(max_sessions, limits.protected_sessions);
         self
     }
 

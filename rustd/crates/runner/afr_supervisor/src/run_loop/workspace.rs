@@ -15,7 +15,6 @@
 //! fleet's next run or destroys it.
 
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_wire::report::FailureClass;
@@ -43,7 +42,9 @@ use crate::report::Ending;
 /// a wait on another run's mirror does not hold the run. A step that
 /// cannot hear the stop, such as a fetch stalled inside one network read,
 /// holds it until that step ends.
-pub(super) const BUILD_AFTER_ANSWER: Duration = Duration::from_secs(20);
+#[cfg(test)]
+pub(super) const BUILD_AFTER_ANSWER: std::time::Duration =
+    crate::config::Tuning::DEFAULT.build_after_answer_timeout;
 /// The event a build stopped because it outlasted its turn is logged under.
 pub(super) const EVENT_BUILD_OUTLASTED: &str = "sandbox_build_outlasted_turn";
 /// What a run whose egress allowlist could not be resolved reports: a host
@@ -184,12 +185,13 @@ impl Run<'_> {
                 let waits = ending.processed()
                     && !self.interrupt.is_cancelled()
                     && !self.lessee.halt.taking_runs().is_cancelled();
+                let build_wait = self.lessee.plane.tuning.build_after_answer_timeout;
                 let built = waits && tokio::select! {
                     biased;
                     () = &mut building => true,
                     () = self.interrupt.cancelled() => false,
                     () = self.lessee.halt.taking_runs().cancelled() => false,
-                    () = tokio::time::sleep(BUILD_AFTER_ANSWER) => {
+                    () = tokio::time::sleep(build_wait) => {
                         let run_id = self.ids.run.as_str();
                         let event = EVENT_BUILD_OUTLASTED;
                         tracing::info!(run_id, event, "the build outlasted its answered turn");

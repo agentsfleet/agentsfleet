@@ -103,7 +103,7 @@ impl FirecrackerEngine {
     /// state its free space; or the tuning's limits are not ones a microVM
     /// is granted.
     pub fn new(config: FirecrackerConfig) -> Result<Self> {
-        let jails = JailIds::new(config.tuning.first_jail_id);
+        let jails = JailIds::new(config.tuning.first_jail_id, config.tuning.jail_count());
         // Before the sweep: a directory another engine holds is its live
         // sandboxes', never leftovers.
         let state = StateLock::take(&config.state_dir)?;

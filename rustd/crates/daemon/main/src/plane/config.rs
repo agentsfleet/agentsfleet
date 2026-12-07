@@ -142,11 +142,13 @@ pub(super) fn schedule_plane(
     database: &Db,
     scheduler: Arc<dyn afd_cron::Scheduler>,
     turns: afd_turns::Turns,
+    sync_fence: std::time::Duration,
 ) -> afd_http::services::SchedulePlane {
     afd_http::services::SchedulePlane::new(
         afd_cron::ScheduleService::new(
             afd_cron::Schedules::new(database.clone(), Entropy::new())
-                .with_activity_notices(turns.notices()),
+                .with_activity_notices(turns.notices())
+                .with_sync_fence(sync_fence),
             scheduler,
         ),
         afd_cron::Fire::new(turns),

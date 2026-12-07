@@ -55,7 +55,10 @@ pub const ANSWER_CHECK_DEADLINE: Duration = Duration::from_secs(3);
 /// The event id's instant is this daemon's clock and a message's `ts` is
 /// Slack's; five minutes covers any skew between the two by a wide margin
 /// and still spares an old thread every page before it.
-const CLOCK_SKEW_SECONDS: i64 = 300;
+pub const CLOCK_SKEW_SECONDS: i64 = 300;
+
+/// Default clock skew window for [`holds_answer`].
+pub const CLOCK_SKEW: Duration = Duration::from_secs(CLOCK_SKEW_SECONDS.unsigned_abs());
 
 /// Milliseconds in a second, for reading the instant an event id opens with.
 const MILLIS_PER_SECOND: i64 = 1_000;
@@ -175,6 +178,7 @@ pub async fn holds_answer(
     marker: &AnswerMarker,
     author: &str,
     deadline: Duration,
+    clock_skew: Duration,
 ) -> Result<bool, Unavailable> {
     let Check {
         client,
@@ -183,7 +187,8 @@ pub async fn holds_answer(
         thread,
     } = check;
     let endpoint = format!("{api_base}{METHOD_CONVERSATIONS_REPLIES}");
-    let oldest = since(&marker.turn_id);
+    let skew_seconds = i64::try_from(clock_skew.as_secs()).unwrap_or(i64::MAX);
+    let oldest = since(&marker.turn_id, skew_seconds);
     let mut found = false;
     let read = walk(
         client,
@@ -214,10 +219,10 @@ pub async fn holds_answer(
 // M229: event-id re-key. The `{millis}-{seq}` shape this parses is being
 // re-keyed to a UUIDv7 in its own batch; only the retired `UnixMillis` read is
 // replaced here, with the same truncating division it did.
-fn since(turn_id: &str) -> Option<String> {
+fn since(turn_id: &str, skew_seconds: i64) -> Option<String> {
     let (millis, _sequence) = turn_id.split_once('-')?;
     let admitted = millis.parse::<i64>().ok()? / MILLIS_PER_SECOND;
-    let seconds = admitted.saturating_sub(CLOCK_SKEW_SECONDS).max(0);
+    let seconds = admitted.saturating_sub(skew_seconds).max(0);
     Some(format!("{seconds}.000000"))
 }
 

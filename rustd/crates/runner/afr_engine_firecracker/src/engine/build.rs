@@ -95,9 +95,20 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
     let namespace = parts
         .namespace
         .insert(GuestNamespace::create(&kept.layout.namespace())?);
-    let network = join(namespace, &kept.plan.reach, owner, &mut parts.scope)?;
+    let network = join(
+        namespace,
+        &kept.plan.reach,
+        owner,
+        config.tuning.host_subnet,
+        &mut parts.scope,
+    )?;
     let granted = kept.granted.limits();
-    let entry = guest_entry(granted, config.tuning.sizes).arguments();
+    let entry = guest_entry_with_shm(
+        granted,
+        config.tuning.sizes,
+        config.tuning.shared_memory_share,
+    )
+    .arguments();
     let browser = super::toolbox_browser::installed(config.toolbox.root());
     let names = names(&kept.plan.reach, browser);
     let boot = Boot {
@@ -154,6 +165,7 @@ fn join(
     namespace: &GuestNamespace,
     reach: &Reach,
     owner: (u32, u32),
+    host_subnet: [u8; 2],
     scope: &mut Option<HostScope>,
 ) -> Result<Option<GuestNetwork>> {
     let destinations = match reach {
@@ -162,7 +174,11 @@ fn join(
         Reach::Allowed(allowlist) => Destinations::Listed(allowlist),
     };
     namespace.attach_tap(owner)?;
-    *scope = Some(HostScope::guarded(namespace.fd(), destinations)?);
+    *scope = Some(HostScope::guarded_in(
+        namespace.fd(),
+        destinations,
+        afr_firewall::HostSubnet::from_octets(host_subnet),
+    )?);
     Ok(Some(GuestNetwork {
         address: GUEST_ADDRESS,
         gateway: TAP_ADDRESS,
@@ -185,8 +201,21 @@ fn names(reach: &Reach, browser: bool) -> Option<String> {
 /// What the guest entry is told for `granted`: its `/dev/shm` share, its
 /// tenant leaf's process cap and the guest agent's `sizes`. The process cap is
 /// enforced inside the guest, on the tenant alone.
+#[cfg(test)]
 pub(super) const fn guest_entry(granted: &Limits, sizes: af_guest_wire::Sizes) -> GuestEntry {
-    GuestEntry::new(granted.shared_memory_bytes(), granted.pids, sizes)
+    guest_entry_with_shm(granted, sizes, afr_engine::SHARED_MEMORY_SHARE)
+}
+
+pub(super) const fn guest_entry_with_shm(
+    granted: &Limits,
+    sizes: af_guest_wire::Sizes,
+    shared_memory_share: u64,
+) -> GuestEntry {
+    GuestEntry::new(
+        granted.shared_memory_bytes_for(shared_memory_share),
+        granted.pids,
+        sizes,
+    )
 }
 
 /// The monitor's cgroup: the guest's memory and `tuning`'s monitor overhead
@@ -265,7 +294,9 @@ async fn ready(
     let (jail, socket) = layout.socket();
     let route = VsockRoute::new(jail.to_owned(), socket, uid, AGENT_PORT, waited);
     let answered = async {
-        let client = Client::dial(route, config.tuning.sizes).await?;
+        let client =
+            Client::dial_with_timeout(route, config.tuning.guest_call_timeout, config.tuning.sizes)
+                .await?;
         client.list_dir(READY_PROBE).await?;
         Ok::<_, af_guest_wire::Error>(client)
     };

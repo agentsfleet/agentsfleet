@@ -25,7 +25,7 @@ use crate::policy::EgressPolicy;
 
 /// How long before its expiry a minted token is minted again, so a request
 /// never leaves carrying a token the daemon is about to stop honouring.
-const REFRESH_MARGIN: Duration = Duration::from_secs(30);
+pub const REFRESH_MARGIN: Duration = Duration::from_secs(30);
 
 /// The event a mint logs under.
 const EVENT_CREDENTIAL_MINTED: &str = "credential_minted";
@@ -52,6 +52,7 @@ pub(crate) struct Vault<'run> {
     run_id: &'run str,
     mint: &'run dyn Mint,
     clock: &'run dyn Clock,
+    refresh_margin: Duration,
     minted: HashMap<String, Minted>,
     /// Tokens a re-mint replaced. The upstream may honour one until it
     /// expires, so the masker keeps every token this run was handed.
@@ -68,10 +69,17 @@ impl<'run> Vault<'run> {
             run_id,
             mint,
             clock,
+            refresh_margin: REFRESH_MARGIN,
             minted: HashMap::new(),
             retired: Vec::new(),
             masker: MintedMask::default(),
         }
+    }
+
+    /// Overrides how long before expiry a minted token is refreshed.
+    pub(crate) const fn with_refresh_margin(mut self, margin: Duration) -> Self {
+        self.refresh_margin = margin;
+        self
     }
 
     /// `template` with every placeholder replaced by its value, minting what
@@ -112,7 +120,7 @@ impl<'run> Vault<'run> {
 
     /// Makes sure a fresh token for `name` is held, minting one if not.
     async fn hold(&mut self, name: &str, integration: &str) -> Result<()> {
-        let needed_until = clock::after(self.clock.now(), REFRESH_MARGIN);
+        let needed_until = clock::after(self.clock.now(), self.refresh_margin);
         if self
             .minted
             .get(name)

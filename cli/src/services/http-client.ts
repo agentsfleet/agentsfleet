@@ -199,6 +199,7 @@ const attemptRecord = (method: string, path: string, status: number | undefined,
 const makeLive = (
   apiUrl: string,
   fetchImpl: FetchImpl | undefined,
+  defaultTimeoutMs: number | undefined,
   progress?: Effect.Effect<never>,
 ): HttpClientShape => ({
   request: <T = unknown>(
@@ -221,14 +222,13 @@ const makeLive = (
       try: async (signal) => {
         const startedAt = Date.now();
         try {
+          const timeoutMs = input.timeoutMs ?? defaultTimeoutMs;
           const result = await apiRequest(url, {
             method,
             signal: input.signal ? AbortSignal.any([input.signal, signal]) : signal,
             headers,
             ...(body !== undefined ? { body } : {}),
-            ...(input.timeoutMs !== undefined
-              ? { timeoutMs: input.timeoutMs }
-              : {}),
+            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
             ...(fetchImpl !== undefined ? { fetchImpl } : {}),
           });
           trace.push(attemptRecord(method, input.path, 200, Date.now() - startedAt));
@@ -259,7 +259,9 @@ export const httpClientLayer: Layer.Layer<HttpClient, never, CliConfig> =
     HttpClient,
     Effect.gen(function* () {
       const config = yield* CliConfig;
-      return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl));
+      return HttpClient.of(
+        makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs),
+      );
     }),
   );
 
@@ -269,7 +271,9 @@ export const httpClientWithProgressLayer = Layer.effect(
     const config = yield* CliConfig;
     const output = yield* Output;
     if (output.format !== OUTPUT_FORMAT.text || !output.stdoutIsTty) {
-      return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl));
+      return HttpClient.of(
+        makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs),
+      );
     }
     // Requests can overlap. Only the terminal animation takes a permit.
     const slot = yield* Semaphore.make(1);
@@ -279,7 +283,9 @@ export const httpClientWithProgressLayer = Layer.effect(
         Effect.andThen(Effect.never),
       ),
     ));
-    return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl, progress));
+    return HttpClient.of(
+      makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs, progress),
+    );
   }),
 );
 

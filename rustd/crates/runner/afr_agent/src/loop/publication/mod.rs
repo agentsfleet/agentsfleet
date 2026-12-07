@@ -27,8 +27,8 @@ struct Invocation {
     /// Validation executable followed by its arguments, without shell interpolation.
     #[garde(length(min = 1, max = 32), inner(length(bytes, min = 1, max = 4096)))]
     validation: Vec<String>,
-    /// Maximum validation runtime in seconds, from 1 through 600.
-    #[garde(range(min = 1, max = 600))]
+    /// Maximum validation runtime in seconds (bounded by runner configuration).
+    #[garde(range(min = 1))]
     timeout_seconds: u32,
 }
 
@@ -89,7 +89,10 @@ fn failed(
     ToolOutput::failed(code, context)
 }
 
-fn invalid(arguments: &serde_json::Value) -> Result<Invocation, ToolOutput> {
+fn invalid(
+    arguments: &serde_json::Value,
+    max_timeout_seconds: u32,
+) -> Result<Invocation, ToolOutput> {
     let input: Invocation = serde_json::from_value(arguments.clone()).map_err(|source| {
         failed(
             ToolErrorCode::InvalidArguments,
@@ -104,6 +107,12 @@ fn invalid(arguments: &serde_json::Value) -> Result<Invocation, ToolOutput> {
             source,
         )
     })?;
+    if input.timeout_seconds > max_timeout_seconds {
+        return Err(ToolOutput::failed(
+            ToolErrorCode::InvalidArguments,
+            "Validation arguments exceed their bounds.",
+        ));
+    }
     Ok(input)
 }
 
@@ -154,7 +163,13 @@ impl Harness<'_, '_> {
                 "Publication is unavailable for this task.",
             ));
         };
-        let input = invalid(arguments)?;
+        let input = invalid(
+            arguments,
+            self.shared
+                .limits
+                .publication
+                .max_validation_timeout_seconds,
+        )?;
         if self
             .shared
             .registry
@@ -288,7 +303,7 @@ impl Harness<'_, '_> {
             validation,
             Duration::from_secs(u64::from(input.timeout_seconds)),
             &self.stop,
-            32 * 1024,
+            self.shared.limits.publication.validation_output_max_bytes,
             false,
         )
         .await?;
@@ -313,7 +328,7 @@ impl Harness<'_, '_> {
         let bytes = process::run(
             agent,
             spawn,
-            Duration::from_secs(60),
+            self.shared.limits.publication.candidate_snapshot_timeout,
             &self.stop,
             2 * 1024 * 1024,
             true,

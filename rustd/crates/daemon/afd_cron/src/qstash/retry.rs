@@ -42,8 +42,8 @@ use crate::store::SYNC_RUN;
 /// when nothing configures it.
 pub const ATTEMPTS: usize = 3;
 
-/// The first wait, and the base the second doubles from.
-pub(super) const FIRST_DELAY: Duration = Duration::from_millis(200);
+/// The first wait, and the base the second doubles from, by default.
+pub const FIRST_DELAY: Duration = Duration::from_millis(200);
 
 /// The ceiling one wait may reach before jitter, by default.
 pub const MAX_DELAY: Duration = Duration::from_millis(800);
@@ -60,9 +60,13 @@ pub const ATTEMPT_TIMEOUT: Duration = Duration::from_millis(2500);
 pub const CALL_BUDGET: Duration = Duration::from_secs(10);
 
 /// The longest the waits between `attempts` add up to: each delay doubles from
-/// `FIRST_DELAY` up to `max_delay`, and jitter adds up to one more of it.
-pub(super) const fn longest_waits(attempts: usize, max_delay: Duration) -> u128 {
-    let (mut total, mut delay, mut retry) = (0, FIRST_DELAY.as_millis(), 1);
+/// `first_delay` up to `max_delay`, and jitter adds up to one more of it.
+pub(super) const fn longest_waits(
+    attempts: usize,
+    first_delay: Duration,
+    max_delay: Duration,
+) -> u128 {
+    let (mut total, mut delay, mut retry) = (0, first_delay.as_millis(), 1);
     while retry < attempts {
         total += 2 * delay;
         delay = if 2 * delay < max_delay.as_millis() {
@@ -76,21 +80,29 @@ pub(super) const fn longest_waits(attempts: usize, max_delay: Duration) -> u128 
 }
 
 /// Whether every attempt timing out, with every wait at its longest, still
-/// answers inside `call_budget`, and the budget inside the fence the syncer
-/// holds.
+/// answers inside `call_budget`, and the budget inside `sync_fence`.
 const fn fits(
     attempts: usize,
     attempt_timeout: Duration,
+    first_delay: Duration,
     max_delay: Duration,
     call_budget: Duration,
+    sync_fence: Duration,
 ) -> bool {
-    attempt_timeout.as_millis() * attempts as u128 + longest_waits(attempts, max_delay)
+    attempt_timeout.as_millis() * attempts as u128 + longest_waits(attempts, first_delay, max_delay)
         <= call_budget.as_millis()
-        && call_budget.as_millis() < SYNC_RUN.as_millis()
+        && call_budget.as_millis() < sync_fence.as_millis()
 }
 
 const _: () = assert!(
-    fits(ATTEMPTS, ATTEMPT_TIMEOUT, MAX_DELAY, CALL_BUDGET),
+    fits(
+        ATTEMPTS,
+        ATTEMPT_TIMEOUT,
+        FIRST_DELAY,
+        MAX_DELAY,
+        CALL_BUDGET,
+        SYNC_RUN,
+    ),
     "every attempt and wait must end inside the call budget, and the budget inside the sync fence"
 );
 
@@ -100,7 +112,9 @@ const _: () = assert!(
 pub struct RetryPolicy {
     attempts: usize,
     attempt_timeout: Duration,
+    first_delay: Duration,
     max_delay: Duration,
+    call_budget: Duration,
 }
 
 impl Default for RetryPolicy {
@@ -111,36 +125,51 @@ impl Default for RetryPolicy {
 
 impl RetryPolicy {
     /// The compiled policy: [`ATTEMPTS`] tries of [`ATTEMPT_TIMEOUT`], waits
-    /// up to [`MAX_DELAY`].
+    /// from [`FIRST_DELAY`] up to [`MAX_DELAY`] within [`CALL_BUDGET`].
     pub const DEFAULT: Self = Self {
         attempts: ATTEMPTS,
         attempt_timeout: ATTEMPT_TIMEOUT,
+        first_delay: FIRST_DELAY,
         max_delay: MAX_DELAY,
+        call_budget: CALL_BUDGET,
     };
 
     /// A policy of `attempts` tries of at most `attempt_timeout` each, waiting
-    /// at most `max_delay` between them.
+    /// from `first_delay` up to `max_delay` between them inside `call_budget`
+    /// and `sync_fence`.
     ///
     /// `None` when a try or a wait could outlast `call_budget`, when the budget
-    /// could outlast the schedule's sync fence, when there is no try, or when
-    /// `max_delay` is below the first wait.
+    /// could outlast `sync_fence`, when there is no try, or when `first_delay`
+    /// is zero or past `max_delay`.
     #[must_use]
     pub const fn new(
         attempts: usize,
         attempt_timeout: Duration,
+        first_delay: Duration,
         max_delay: Duration,
         call_budget: Duration,
+        sync_fence: Duration,
     ) -> Option<Self> {
         if attempts == 0
-            || max_delay.as_millis() < FIRST_DELAY.as_millis()
-            || !fits(attempts, attempt_timeout, max_delay, call_budget)
+            || first_delay.as_millis() == 0
+            || max_delay.as_millis() < first_delay.as_millis()
+            || !fits(
+                attempts,
+                attempt_timeout,
+                first_delay,
+                max_delay,
+                call_budget,
+                sync_fence,
+            )
         {
             return None;
         }
         Some(Self {
             attempts,
             attempt_timeout,
+            first_delay,
             max_delay,
+            call_budget,
         })
     }
 
@@ -148,6 +177,12 @@ impl RetryPolicy {
     #[must_use]
     pub const fn attempt_timeout(&self) -> Duration {
         self.attempt_timeout
+    }
+
+    /// Total time allowed for a retried call, used to size the HTTP client.
+    #[must_use]
+    pub const fn call_budget(&self) -> Duration {
+        self.call_budget
     }
 }
 
@@ -192,7 +227,7 @@ where
 /// policy's attempts so the two cannot drift.
 pub(super) const fn schedule(policy: RetryPolicy) -> ExponentialBuilder {
     ExponentialBuilder::new()
-        .with_min_delay(FIRST_DELAY)
+        .with_min_delay(policy.first_delay)
         .with_max_delay(policy.max_delay)
         .with_max_times(policy.attempts.saturating_sub(1))
         .with_jitter()

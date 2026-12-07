@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 use super::{
     ReservedDecision,
     allocate::{Ready, Reservation, replay_matches},
-    budget, ownership, replay,
+    ownership, replay,
     row::{self, Lookup},
     sql,
 };
@@ -112,7 +112,7 @@ impl Issuance<'_> {
     /// A saved call that won the race for this operation or assessment, answered as
     /// its replay: `existing` when it was made from the same request.
     async fn saved(&self, lookup: Lookup<'_>) -> Result<ReservedDecision> {
-        let call = row::peek(self.tasks.runs.pool(), lookup)
+        let call = row::peek(self.tasks, lookup)
             .await?
             .ok_or(DurableTaskRefusal::StaleState)?;
         match lookup {
@@ -238,7 +238,7 @@ impl Issuance<'_> {
             .bind(i16::from(attempt.ordinal()))
             .bind(parent.map(|parent| &parent.id))
             .bind(parent.map(|parent| parent.logical_expires_at.to_sqlx()))
-            .bind(budget::LOGICAL_SECONDS)
+            .bind(self.tasks.times().decision_logical_expiry.as_secs_f64())
             .bind(prepared.request.purpose.as_str())
             .bind(DecisionCallState::Issued.as_str())
             .bind(&prepared.provider)
@@ -248,7 +248,7 @@ impl Issuance<'_> {
             .bind(Json(parent.map_or(&prepared.context, |parent| {
                 &parent.context_snapshot.0
             })))
-            .bind(budget::CALL_NANOS)
+            .bind(self.tasks.times().decision_reserve_nanos)
             .bind(guard::wire(&prepared.assignment.profile.model_id)?)
             .bind(guard::wire(&prepared.assignment.revision_id)?)
             .bind(Json(attempt.request(&prepared.request)))

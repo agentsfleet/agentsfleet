@@ -10,7 +10,12 @@ use crate::delivery::{CLAIM_RENEW, CLAIM_TTL};
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_never_answers_gives_the_claim_up_before_it_lapses() {
     let started = tokio::time::Instant::now();
-    let lost = hold_claim(CLAIM_RENEW, pending::<crate::error::Result<bool>>).await;
+    let lost = hold_claim(
+        CLAIM_RENEW,
+        CLAIM_TTL,
+        pending::<crate::error::Result<bool>>,
+    )
+    .await;
     assert_eq!(lost, "renew_unanswered");
     let held = started.elapsed();
     assert!(
@@ -24,7 +29,7 @@ async fn a_renewal_that_never_answers_gives_the_claim_up_before_it_lapses() {
 async fn a_landed_renewal_extends_from_when_it_was_sent() {
     let started = tokio::time::Instant::now();
     let mut calls = 0;
-    let lost = hold_claim(CLAIM_RENEW, || {
+    let lost = hold_claim(CLAIM_RENEW, CLAIM_TTL, || {
         calls += 1;
         let first = calls == 1;
         async move {
@@ -50,7 +55,7 @@ async fn a_landed_renewal_extends_from_when_it_was_sent() {
 #[tokio::test(start_paused = true)]
 async fn a_renewal_another_holder_refused_ends_at_once() {
     let started = tokio::time::Instant::now();
-    let lost = hold_claim(CLAIM_RENEW, async || Ok(false)).await;
+    let lost = hold_claim(CLAIM_RENEW, CLAIM_TTL, async || Ok(false)).await;
     assert_eq!(lost, "renew");
     assert_eq!(started.elapsed(), CLAIM_RENEW);
 }

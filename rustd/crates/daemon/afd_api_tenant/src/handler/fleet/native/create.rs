@@ -42,7 +42,12 @@ pub(crate) async fn create<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let request = input::create(&body)?;
-    crate::handler::fleet::image_input::validate(&request.message, &request.images).await?;
+    crate::handler::fleet::image_input::validate(
+        &request.message,
+        &request.images,
+        services.runner_frame_bounds(),
+    )
+    .await?;
     let created = services
         .creations()
         .create(access(&owned, &person), &request, services.now())

@@ -45,4 +45,16 @@ pub trait Shared: Send + Sync + std::fmt::Debug + 'static {
 
     /// The page sizes every list route is bounded by.
     fn pages(&self) -> crate::paging::Pages;
+
+    /// The runner wire message and control-frame ceilings, in bytes.
+    ///
+    /// Defaults to [`af_wire::protocol::MESSAGE_BYTES_MAX`] and
+    /// [`af_wire::protocol::CONTROL_MESSAGE_BYTES_MAX`]; the daemon overrides
+    /// this with `[runners] max_message_mib` and `max_control_message_mib`.
+    fn runner_frame_bounds(&self) -> (usize, usize) {
+        (
+            af_wire::protocol::MESSAGE_BYTES_MAX,
+            af_wire::protocol::CONTROL_MESSAGE_BYTES_MAX,
+        )
+    }
 }

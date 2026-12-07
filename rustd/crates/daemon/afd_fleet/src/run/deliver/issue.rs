@@ -128,26 +128,29 @@ impl RunService {
         let memory = self.window_for(&checked.acquired).await;
         let task_source = self.task_source(checked, &issued).await;
         let metadata = metadata(&issued, checked);
-        let body = history::fit_frame(payload(
-            &issued.run_id,
-            &checked.acquired,
-            checked.event_type,
-            &checked.installed,
-            policy,
-            Context {
-                history,
-                memory,
-                compaction,
-                decision: issued.decision,
-                task: issued.task,
-                task_source,
-                turn_resume,
-                finished_calls,
-                expires_at: issued.expires_at,
-                unfinished_tasks,
-                resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
-            },
-        ));
+        let body = history::fit_frame(
+            payload(
+                &issued.run_id,
+                &checked.acquired,
+                checked.event_type,
+                &checked.installed,
+                policy,
+                Context {
+                    history,
+                    memory,
+                    compaction,
+                    decision: issued.decision,
+                    task: issued.task,
+                    task_source,
+                    turn_resume,
+                    finished_calls,
+                    expires_at: issued.expires_at,
+                    unfinished_tasks,
+                    resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
+                },
+            ),
+            self.runs.limits().max_message_bytes,
+        );
         Ok(Step::Go(Assigned(emit(body, metadata))))
     }
 

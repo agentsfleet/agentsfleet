@@ -1,7 +1,7 @@
 // Rotate before the hosting cutoff; the client reconnects and refreshes durable state.
 
-const HANDSHAKE_TIMEOUT_MS = 30_000;
-const STREAM_ROTATION_MS = 240_000;
+import { streamHandshakeTimeoutMs, streamRotationMs } from "./timeouts";
+
 type Failure = {error: unknown};
 
 export class StreamLifetime {
@@ -16,8 +16,8 @@ export class StreamLifetime {
 
   constructor(owner: AbortSignal) {
     this.signal = AbortSignal.any([owner, this.#upstream.signal]);
-    this.#handshake = setTimeout(this.#onAbort, HANDSHAKE_TIMEOUT_MS);
-    this.#rotation = setTimeout(this.#onAbort, STREAM_ROTATION_MS);
+    this.#handshake = setTimeout(this.#onAbort, streamHandshakeTimeoutMs());
+    this.#rotation = setTimeout(this.#onAbort, streamRotationMs());
     this.signal.addEventListener("abort", this.#onAbort, {once: true});
     if (this.signal.aborted) this.dispose();
   }

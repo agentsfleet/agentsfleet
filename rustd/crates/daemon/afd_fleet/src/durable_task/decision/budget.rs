@@ -12,8 +12,9 @@ use crate::{
     error::query,
 };
 
-pub(super) const CALL_NANOS: i64 = 20_000_000;
-pub(super) const LOGICAL_SECONDS: f64 = 30.0;
+pub(in crate::durable_task) const CALL_NANOS: i64 = 20_000_000;
+pub(in crate::durable_task) const LOGICAL_EXPIRY: std::time::Duration =
+    std::time::Duration::from_secs(30);
 
 pub(super) async fn check_on(
     connection: &mut PgConnection,

@@ -143,7 +143,12 @@ pub(crate) async fn steer<D: TenantPlane>(
     let fleet = parse_fleet_id(&fleet_id)?;
     clock.agent(fleet.as_str());
     let steer = read_steer(&body)?;
-    super::image_input::validate(&steer.message, &steer.images).await?;
+    super::image_input::validate(
+        &steer.message,
+        &steer.images,
+        services.runner_frame_bounds(),
+    )
+    .await?;
     let actor = actor_for(person.person());
     let mut steer = steer;
     let operation_id = steer.operation_id.take();

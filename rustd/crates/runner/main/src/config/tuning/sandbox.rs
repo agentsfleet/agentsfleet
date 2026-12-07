@@ -33,11 +33,21 @@ pub(in crate::config) struct SandboxTuning {
     /// park is given up for a fresh sandbox.
     #[garde(range(min = 1))]
     pub park_resume_timeout_seconds: u64,
+    /// How long an answered turn waits for a parallel sandbox build so it can park.
+    #[garde(range(min = 1, max = 600))]
+    pub build_after_answer_timeout_seconds: u64,
+    /// Free worker slots preserved ahead of parked sandboxes (`0` lets 1-worker hosts park).
+    #[garde(range(max = 64))]
+    pub park_free_worker_reserve: usize,
+    /// Share divisor of guest memory allocated to `/dev/shm` (`memory / share`).
+    #[garde(range(min = 1, max = 64))]
+    pub shared_memory_share: u64,
 }
 
 impl Default for SandboxTuning {
     fn default() -> Self {
         let limits = afr_engine::Limits::DEFAULT;
+        let tuning = afr_supervisor::config::Tuning::DEFAULT;
         Self {
             memory_mib: limits.memory_bytes / MIB,
             disk_mib: limits.disk_bytes / MIB,
@@ -46,6 +56,9 @@ impl Default for SandboxTuning {
             cpu_millicores: limits.cpu_millis,
             pids_max: limits.pids,
             park_resume_timeout_seconds: afr_supervisor::config::PARK_RESUME_TIMEOUT.as_secs(),
+            build_after_answer_timeout_seconds: tuning.build_after_answer_timeout.as_secs(),
+            park_free_worker_reserve: tuning.park_free_worker_reserve,
+            shared_memory_share: afr_engine::SHARED_MEMORY_SHARE,
         }
     }
 }

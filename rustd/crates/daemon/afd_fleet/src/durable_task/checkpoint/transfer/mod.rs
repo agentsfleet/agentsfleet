@@ -199,16 +199,20 @@ pub(in crate::durable_task) async fn list(
         .as_deref()
         .map(|id| durable_task_guard::id(id, "starting_after"))
         .transpose()?;
+    let page_size = tasks.times().restore_page_size.max(1);
+    let page_limit = i64::try_from(page_size)
+        .unwrap_or(i64::MAX - 1)
+        .saturating_add(1);
     let mut ids: Vec<Uuid7> = sqlx::query_scalar(include_str!("../sql/object_ids.sql"))
         .bind(&plan.id)
         .bind(&plan.base_id)
         .bind(&plan.workspace_id)
         .bind(&after)
-        .bind(101_i64)
+        .bind(page_limit)
         .fetch_all(&mut *tx)
         .await
         .map_err(query("page the scoped restore object set"))?;
-    let more = ids.len() > 100;
+    let more = ids.len() > page_size;
     if more {
         ids.pop();
     }

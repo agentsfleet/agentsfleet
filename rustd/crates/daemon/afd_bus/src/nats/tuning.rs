@@ -1,6 +1,5 @@
-//! Every NATS adapter limit in one validated value. Deployments run the
-//! defaults: the daemon profile's `[nats]` section exposes none of them, and
-//! only tests replace them through `Config::with_tuning`.
+//! Every NATS adapter limit in one validated value, exposed under the daemon
+//! profile's `[nats]` section and proved before any connection uses it.
 
 use std::time::Duration;
 

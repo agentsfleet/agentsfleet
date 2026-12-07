@@ -89,8 +89,16 @@ impl Default for FrameCeilings {
 pub struct RecoverySettings {
     /// Maximum active assignments across credited hosts.
     pub max_concurrent_assignments: std::num::NonZeroUsize,
+    /// Initial wait between two broker subscription repairs.
+    pub min_repair_backoff: std::time::Duration,
     /// The longest wait between two broker subscription repairs.
     pub max_repair_backoff: std::time::Duration,
+    /// Extra deferred assignment pages scanned per host during recovery drain.
+    pub extra_pages_per_host: usize,
+    /// Initial backoff when re-opening a runner's NATS command subscription.
+    pub command_resubscribe_min_backoff: std::time::Duration,
+    /// Longest backoff when re-opening a runner's NATS command subscription.
+    pub command_resubscribe_max_backoff: std::time::Duration,
 }
 
 impl Default for RecoverySettings {
@@ -98,7 +106,11 @@ impl Default for RecoverySettings {
         const ASSIGNMENTS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(8).unwrap();
         Self {
             max_concurrent_assignments: ASSIGNMENTS,
+            min_repair_backoff: scheduler::REPAIR_BACKOFF_MIN,
             max_repair_backoff: scheduler::REPAIR_BACKOFF_MAX,
+            extra_pages_per_host: scheduler::EXTRA_PAGES_PER_HOST,
+            command_resubscribe_min_backoff: connection::COMMAND_RESUBSCRIBE_MIN,
+            command_resubscribe_max_backoff: connection::COMMAND_RESUBSCRIBE_MAX,
         }
     }
 }

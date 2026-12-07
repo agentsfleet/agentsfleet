@@ -159,14 +159,21 @@ test("runner reads refuse an unknown automatic cordon reason", async () => {
 
 
 test("runner text shows quarantine independently of policy state", async () => {
-  fixture.respond = () => Response.json({...RUNNER_DETAIL, status: "active", cordon: {
+  fixture.respond = () => Response.json({...RUNNER_DETAIL, status: "active", healthy_before_uncordon_seconds: 45, cordon: {
     reason: "missed_heartbeats", cordoned_at: "2026-11-17T10:43:12Z",
   }});
   const shown = await fixture.run(["runners", "show", RUNNER_ID], "", true);
   expect(shown.code).toBe(0);
   expect(shown.stdout).toContain("missed_heartbeats");
-  expect(shown.stdout).toContain("30 seconds of continuous healthy heartbeats");
+  expect(shown.stdout).toContain("45 seconds of continuous healthy heartbeats");
   expect(shown.stdout).toContain("active");
+
+  fixture.respond = () => Response.json({...RUNNER_DETAIL, status: "active", healthy_before_uncordon_seconds: 1, cordon: {
+    reason: "missed_heartbeats", cordoned_at: "2026-11-17T10:43:12Z",
+  }});
+  const singular = await fixture.run(["runners", "show", RUNNER_ID], "", true);
+  expect(singular.code).toBe(0);
+  expect(singular.stdout).toContain("1 second of continuous healthy heartbeats");
 });
 
 test("platform runners still call the admin path", async () => {

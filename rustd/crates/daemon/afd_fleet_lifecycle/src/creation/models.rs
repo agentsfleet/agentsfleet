@@ -33,8 +33,15 @@ impl Creations {
             request.purpose,
             limit,
         ))?;
-        let page =
-            catalogue::page(&mut connection, &person.owner, &binding, &request, limit).await?;
+        let page = catalogue::page_with_runtime_rate(
+            &mut connection,
+            &person.owner,
+            &binding,
+            &request,
+            limit,
+            self.run_nanos_per_sec,
+        )
+        .await?;
         Ok(page)
     }
 }

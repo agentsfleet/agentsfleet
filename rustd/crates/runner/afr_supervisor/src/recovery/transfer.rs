@@ -3,6 +3,7 @@
 //! with its authorization, by the cipher the daemon recorded for it
 //! (`af_chunk_store`).
 
+use crate::config::RecoveryTuning;
 use crate::{Result, error};
 use af_chunk_store::MAX_OBJECT_BYTES;
 use af_wire::durable_task::{CheckpointObject, CheckpointTransfer};
@@ -10,10 +11,16 @@ use af_wire::durable_task::{CheckpointObject, CheckpointTransfer};
 #[derive(Debug, Clone)]
 pub(crate) struct Transfers {
     client: reqwest::Client,
+    pub(crate) tuning: RecoveryTuning,
 }
 
 impl Transfers {
+    #[cfg(test)]
     pub(crate) fn new() -> Result<Self> {
+        Self::configured(RecoveryTuning::DEFAULT)
+    }
+
+    pub(crate) fn configured(tuning: RecoveryTuning) -> Result<Self> {
         #[expect(
             clippy::disallowed_methods,
             reason = "supervisor-only native presigned object URLs; no daemon or tenant credentials, no redirects or physical retries"
@@ -21,11 +28,11 @@ impl Transfers {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .timeout(std::time::Duration::from_secs(60))
-            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(tuning.transfer_timeout)
+            .connect_timeout(tuning.transfer_connect_timeout)
             .build()
             .map_err(error::client)?;
-        Ok(Self { client })
+        Ok(Self { client, tuning })
     }
 
     pub(super) async fn upload(&self, transfer: &CheckpointTransfer, bytes: Vec<u8>) -> Result<()> {
@@ -117,7 +124,7 @@ impl Transfers {
         }
         let mut request = self.client.request(method, url).timeout(
             af_core::clock::elapsed(af_core::clock::now(), transfer.expires_at)
-                .min(std::time::Duration::from_secs(60)),
+                .min(self.tuning.transfer_timeout),
         );
         for (name, value) in &transfer.headers {
             let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())

@@ -175,4 +175,23 @@ describe("CliConfig resolver and layers", () => {
     expect(cfg.jsonMode).toBe(true);
     expect(cfg.noOpen).toBe(true);
   });
+
+  test("resolveCliConfig parses AGENTSFLEET_HTTP_TIMEOUT_MS and falls back on invalid values", () => {
+    const prev = process.env.AGENTSFLEET_HTTP_TIMEOUT_MS;
+    try {
+      delete process.env.AGENTSFLEET_HTTP_TIMEOUT_MS;
+      expect(resolveCliConfig().httpTimeoutMs).toBe(30_000);
+
+      process.env.AGENTSFLEET_HTTP_TIMEOUT_MS = "12500";
+      expect(resolveCliConfig().httpTimeoutMs).toBe(12_500);
+
+      for (const bad of ["0", "-5", "not-a-number", "12.5", "9999999999", "9".repeat(400)]) {
+        process.env.AGENTSFLEET_HTTP_TIMEOUT_MS = bad;
+        expect(resolveCliConfig().httpTimeoutMs).toBe(30_000);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.AGENTSFLEET_HTTP_TIMEOUT_MS;
+      else process.env.AGENTSFLEET_HTTP_TIMEOUT_MS = prev;
+    }
+  });
 });

@@ -11,7 +11,7 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 
 use super::{
     EVENT_ENGINE_BOOTED, EVENT_RUN_FAILED, EXIT_FAILED, EXIT_TOKEN_REFUSED, Host, OrExit as _,
-    booted, exit_status, io_failed, pooled, retire,
+    WarmPoolConfig, booted, exit_status, io_failed, pooled, retire,
 };
 use crate::idle::{Idle, bound};
 
@@ -174,8 +174,24 @@ fn test_a_host_announces_the_engine_it_holds() {
 async fn test_a_pool_takes_its_share_of_the_bound_and_is_retired_after_its_engine() {
     let limits = Limits::DEFAULT;
 
-    let (unpooled, none) = pooled(Box::new(Idle(Some(bound()))), 0, limits);
-    let (engine, pool) = pooled(Box::new(Idle(Some(bound()))), 3, limits);
+    let (unpooled, none) = pooled(
+        Box::new(Idle(Some(bound()))),
+        WarmPoolConfig {
+            slots: 0,
+            retry_min: afr_engine::WARM_POOL_RETRY_MIN_DELAY,
+            retry_max: afr_engine::WARM_POOL_RETRY_MAX_DELAY,
+        },
+        limits,
+    );
+    let (engine, pool) = pooled(
+        Box::new(Idle(Some(bound()))),
+        WarmPoolConfig {
+            slots: 3,
+            retry_min: afr_engine::WARM_POOL_RETRY_MIN_DELAY,
+            retry_max: afr_engine::WARM_POOL_RETRY_MAX_DELAY,
+        },
+        limits,
+    );
 
     assert!(none.is_none());
     assert_eq!(

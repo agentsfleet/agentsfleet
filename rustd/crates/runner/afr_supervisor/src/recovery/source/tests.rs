@@ -81,6 +81,7 @@ fn source<C: Custody>(custody: C) -> DaemonSource<C> {
     DaemonSource {
         checkpoint: Uuid7::parse(CHECKPOINT).unwrap_or_else(|_| unreachable!("a fixed identifier")),
         generation: 1,
+        download_concurrency: crate::config::RecoveryTuning::DEFAULT.download_concurrency,
         custody: tokio::sync::Mutex::new(custody),
         failure: Mutex::new(None),
         fetch_ns: std::sync::atomic::AtomicU64::new(0),

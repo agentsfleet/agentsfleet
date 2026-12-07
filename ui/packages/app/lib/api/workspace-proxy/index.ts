@@ -2,6 +2,7 @@
 
 import { credential } from "@/lib/auth/credential";
 import { API_ORIGIN } from "@/lib/api/client";
+import { proxyReadTimeoutMs, proxyWriteTimeoutMs } from "@/lib/api/timeouts";
 import { matchWorkspaceRoute, PROXY_METHOD } from "./path";
 import { boundedBody, JSON_MEDIA_TYPE, sameOrigin } from "./body";
 import { PROXY_DETAIL, proxyProblem, proxyResponse } from "./response";
@@ -34,8 +35,12 @@ export async function proxyWorkspace(request: Request, context: Context): Promis
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
+    const upstreamSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(writing ? proxyWriteTimeoutMs() : proxyReadTimeoutMs()),
+    ]);
     const upstream = await fetch(target(request, workspaceId, resourcePath, route.query), {
-      method: request.method, headers, signal, cache: "no-store", redirect: "error", ...(body ? {body} : {}),
+      method: request.method, headers, signal: upstreamSignal, cache: "no-store", redirect: "error", ...(body ? {body} : {}),
     });
     return proxyResponse(upstream, upstream.body);
   } catch {

@@ -72,6 +72,10 @@ pub struct ServingPlane {
     analytics: Analytics,
     /// The page sizes every list route is bounded by (`[api]`).
     pages: afd_http::paging::Pages,
+    /// Runner message and control frame ceilings in bytes (`[runners]`).
+    runner_frame_bounds: (usize, usize),
+    /// Inbound signed webhook timestamp replay tolerance (`[connectors.webhooks]`).
+    webhook_max_drift_seconds: i64,
 }
 
 impl ServingPlane {
@@ -113,41 +117,7 @@ impl ServingPlane {
         self
     }
 
-    /// Assembles the plane over already-connected pools.
-    ///
-    /// Takes them CONNECTED rather than taking configuration, for the reason
-    /// `LiveDependencies` does: boot has already proven they answer, and a
-    /// second way to reach a datastore is a second thing to drift.
-    ///
-    /// The credential directory and the runner store share the api-role pool
-    /// deliberately. Both are on the request path — the directory on every
-    /// authenticated call, the store on every runner verb — so a separate pool
-    /// for either would let one starve while the other sat idle.
-    ///
-    /// The broker arrives built after boot resolves platform credentials.
-    ///
-    /// The KEK arrives already shared. `preflight` resolved and validated it
-    /// before this point and refuses boot without one, so every store below
-    /// that opens a sealed row takes the SAME key — which is Milestone
-    /// Invariant 3 as an ownership fact rather than as a rule about who reads
-    /// which variable.
-    ///
-    /// Two handles are built first because several groups take a share:
-    ///
-    /// - ONE provider store, read by two planes. The run verb resolves which
-    ///   key a run dials with; the tenant surface reads and writes the row that
-    ///   decides it. A `Providers` is a pool handle and an `Arc` over the
-    ///   process key, so a clone shares one connection set and one key —
-    ///   building a second would mean two values that could be pointed at
-    ///   different keys by a later edit.
-    /// - ONE turns ledger, shared by every producer. A second value would
-    ///   be a second place a deployment could point at a different pool, and
-    ///   the whole point of the ledger is that acceptance has one home. The
-    ///   outbound group takes it by value, so it is built after every group
-    ///   that clones it.
-    ///
-    /// The run plane is last, because it takes the pool and the key by
-    /// value.
+    /// Assembles the plane over already-connected pools and validated boot settings.
     #[must_use]
     pub fn new(parts: PlaneParts) -> Self {
         let common = construction::Common::new(&parts);
@@ -161,7 +131,7 @@ impl ServingPlane {
             &kek,
             &common.providers,
             &common.turns.notices(),
-            crate::config::tuning::seconds(tuning.mail.send_timeout_seconds),
+            &tuning,
         );
         let activity = stores::activity(&database, &kek, &common.turns);
         let durable_task_turns = common.turns.clone();
@@ -202,7 +172,8 @@ impl ServingPlane {
             activity,
             outbound,
             login: surfaces::login(parts.login, &database, &tuning.auth),
-            probes: LiveDependencies::new(database.clone(), parts.bus),
+            probes: LiveDependencies::new(database.clone(), parts.bus)
+                .with_timeout(tuning.server.readyz_probe_timeout),
             signup_writeback: parts.signup_writeback,
             authenticator: authenticator(database, parts.capabilities, parts.sessions),
             runners: native.runners,
@@ -215,6 +186,8 @@ impl ServingPlane {
             live: parts.live,
             analytics: parts.analytics,
             pages: construction::pages(&tuning.api),
+            runner_frame_bounds: tuning.runner_frame_bounds(),
+            webhook_max_drift_seconds: tuning.webhooks.max_drift_seconds,
         }
     }
 }
@@ -309,6 +282,7 @@ fn durable_task_plane(
     storage_config: Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
     client: reqwest::Client,
     policy: afd_fleet::durable_task::policy::DurableTaskPolicy,
+    tuning: &crate::config::tuning::Tuning,
 ) -> afd_fleet::durable_task::DurableTasks {
     let storage = storage_config
         .zip(admin_workspace.clone())
@@ -319,8 +293,16 @@ fn durable_task_plane(
                 runs.turn_checkpoints.keys().clone(),
                 client.clone(),
             )
+            .with_request_timeout(tuning.checkpoint.request_timeout)
         });
     runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
+    let github_limits = afd_fleet::durable_task::GithubHttpLimits {
+        api_timeout: crate::config::tuning::seconds(tuning.github.api_timeout_seconds),
+        rate_limit_fallback_cooldown: crate::config::tuning::seconds(
+            tuning.github.rate_limit_fallback_cooldown_seconds,
+        ),
+        max_response_bytes: tuning.github.max_response_bytes,
+    };
     let tasks = afd_fleet::durable_task::DurableTasks::new(
         runs.runs.clone(),
         turns,
@@ -328,7 +310,10 @@ fn durable_task_plane(
             policy,
             admin_workspace,
             storage,
-            github: Some(afd_fleet::durable_task::Github::new(runs.clone(), client)),
+            github: Some(
+                afd_fleet::durable_task::Github::new(runs.clone(), client)
+                    .with_limits(github_limits),
+            ),
             ..afd_fleet::durable_task::DurableTaskDependencies::from(&*runs)
         },
     );

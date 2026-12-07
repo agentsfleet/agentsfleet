@@ -68,4 +68,9 @@ pub trait IngressPlane: Shared {
     /// every delivery: fail-closed is the only safe answer for a route that
     /// creates accounts.
     fn identity_webhook_secret(&self) -> Option<&SecretBytes>;
+
+    /// Inbound webhook timestamp replay tolerance, in seconds.
+    fn webhook_max_drift_seconds(&self) -> i64 {
+        af_webhook::MAX_DRIFT_SECONDS
+    }
 }

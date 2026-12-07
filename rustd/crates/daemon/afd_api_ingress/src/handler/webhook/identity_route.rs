@@ -154,7 +154,13 @@ pub(crate) async fn receive<D: IngressPlane>(
         signature: text(&headers, svix::SIGNATURE_HEADER).unwrap_or_default(),
     };
 
-    match svix::verify_at(&secret, presented, &body, services.now().as_second()) {
+    match svix::verify_with_drift(
+        &secret,
+        presented,
+        &body,
+        services.now().as_second(),
+        services.webhook_max_drift_seconds(),
+    ) {
         Verdict::Verified => {}
         Verdict::Refused(refusal) => {
             if let Some(reason) = signup_failure(refusal) {

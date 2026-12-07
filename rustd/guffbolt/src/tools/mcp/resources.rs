@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{CALL_TIMEOUT, Server};
+use super::Server;
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
@@ -141,7 +141,9 @@ impl Handler for ListMcpResources {
         };
         let mut found = Vec::new();
         for server in servers {
-            match tokio::time::timeout(CALL_TIMEOUT, server.service.list_all_resources()).await {
+            match tokio::time::timeout(server.call_timeout, server.service.list_all_resources())
+                .await
+            {
                 Ok(Ok(resources)) => {
                     found.extend(
                         resources
@@ -173,7 +175,7 @@ impl Handler for ListMcpResourceTemplates {
         let mut found = Vec::new();
         for server in servers {
             let listing = server.service.list_all_resource_templates();
-            match tokio::time::timeout(CALL_TIMEOUT, listing).await {
+            match tokio::time::timeout(server.call_timeout, listing).await {
                 Ok(Ok(templates)) => {
                     found.extend(
                         templates
@@ -203,7 +205,8 @@ impl Handler for ReadMcpResource {
             Err(refused) => return refused,
         };
         let params = ReadResourceRequestParams::new(arguments.uri);
-        match tokio::time::timeout(CALL_TIMEOUT, server.service.read_resource(params)).await {
+        match tokio::time::timeout(server.call_timeout, server.service.read_resource(params)).await
+        {
             Ok(Ok(read)) => {
                 let value = serde_json::to_value(&read).unwrap_or_default();
                 let parts: Vec<String> = value

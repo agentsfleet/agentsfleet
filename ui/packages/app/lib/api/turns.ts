@@ -273,6 +273,8 @@ export type WorkspaceHelloFrame = {
    * has standing for it.
    */
   counters?: Record<string, FleetCountersSnapshot>;
+  /** Server-configured SSE heartbeat cadence in milliseconds. */
+  keep_alive_ms?: number;
 };
 
 export type WorkspaceCatchingUpFrame = {

@@ -245,6 +245,8 @@ pub struct RunnerDetail {
     selftest_completed_at: Option<Timestamp>,
     /// Most recent complete self-test report.
     selftest: Option<SelftestReport<'static>>,
+    /// Continuous healthy heartbeats required before automatic quarantine lifts.
+    healthy_before_uncordon_seconds: u64,
 }
 
 impl RunnerDetail {
@@ -282,6 +284,12 @@ impl RunnerDetail {
     #[must_use]
     pub const fn selftest(&self) -> Option<&SelftestReport<'static>> {
         self.selftest.as_ref()
+    }
+
+    /// Continuous healthy heartbeats required before automatic quarantine lifts.
+    #[must_use]
+    pub const fn healthy_before_uncordon_seconds(&self) -> u64 {
+        self.healthy_before_uncordon_seconds
     }
 }
 

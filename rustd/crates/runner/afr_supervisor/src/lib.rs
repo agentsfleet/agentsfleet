@@ -180,7 +180,7 @@ fn compose(
     Ok(Runner {
         plane: ControlPlane::new(Box::new(HttpRunnerApi::new(config)?), stream)
             .with_runtime(config.runtime())
-            .with_tuning(config.tuning()),
+            .with_tuning(&config.tuning()),
         downlink,
         assignments,
         home,
@@ -212,7 +212,9 @@ async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -
         park_resume_timeout,
         clock,
     } = runner;
-    let recovery = recovery::RecoveryResources::configured(plane.runtime)?;
+    let recovery =
+        recovery::RecoveryResources::configured_with(plane.runtime, plane.tuning.recovery)?;
+    let park_reserve = plane.tuning.park_free_worker_reserve;
     let sandboxes = home.sandboxes();
     let lessee = Arc::new(Lessee {
         plane,
@@ -223,7 +225,7 @@ async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -
         staging: home.staging(),
         limits,
         park_resume_timeout,
-        parks: Parks::start(Arc::clone(&clock)),
+        parks: Parks::start_with_reserve(Arc::clone(&clock), park_reserve),
         clock,
         halt: Halt::new(shutdown),
         whoami: Whoami::default(),
@@ -260,9 +262,10 @@ async fn serve_composed(
     )
     .keep_beating(&assignment, &lessee.halt);
     let pool = worker_pool::serve(Arc::clone(&lessee), watching, assignments);
-    let duties = shutdown::finish(&lessee.halt, async {
-        tokio::join!(heartbeat, pool);
-    });
+    let duties =
+        shutdown::finish_within(&lessee.halt, lessee.plane.runtime.shutdown_grace(), async {
+            tokio::join!(heartbeat, pool);
+        });
     tokio::pin!(duties);
     // The connection remains available while accepted workers finish and their reports settle.
     let session_stop = CancellationToken::new();

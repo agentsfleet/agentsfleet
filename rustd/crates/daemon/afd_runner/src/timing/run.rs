@@ -53,6 +53,9 @@ pub struct RunSettings {
     /// Maximum idle reservation for a frozen sandbox after a completed run.
     #[garde(range(min = 1, max = DAY.as_secs()))]
     pub sandbox_idle_park_seconds: u64,
+    /// Renewal ticks between wallet funds checks on plain chat runs.
+    #[garde(range(min = 1))]
+    pub funds_check_ticks: u64,
 }
 
 impl RunSettings {
@@ -61,13 +64,14 @@ impl RunSettings {
             .unwrap_or_else(|| self.ttl_seconds.saturating_mul(3))
     }
 
-    /// The least of the offline bound, the idle bound, the expiry's margin and three
-    /// rounds inside one expiry.
+    /// The least of the offline bound, the idle bound, the expiry's margin and
+    /// `funds_check_ticks` rounds inside one expiry.
     fn heartbeat_ceiling(self) -> u64 {
+        let ticks = self.funds_check_ticks.max(1);
         (self.offline_seconds().saturating_sub(1) / 2)
             .min(IDLE_HEARTBEAT_SECONDS)
             .min(self.ttl_seconds.saturating_sub(RENEWAL_MARGIN_SECONDS))
-            .min(self.ttl_seconds.saturating_sub(1) / super::FUNDS_CHECK_TICKS)
+            .min(self.ttl_seconds.saturating_sub(1) / ticks)
     }
 }
 
@@ -79,6 +83,7 @@ impl Default for RunSettings {
             offline_after_seconds: None,
             healthy_before_uncordon_seconds: super::UNCORDON_AFTER.as_secs(),
             sandbox_idle_park_seconds: super::SANDBOX_PARK_IDLE.as_secs(),
+            funds_check_ticks: super::FUNDS_CHECK_TICKS,
         }
     }
 }
@@ -91,6 +96,7 @@ pub struct RunClock {
     offline_after: u64,
     uncordon_after: u64,
     sandbox_idle_park: u64,
+    funds_check_ticks: u64,
 }
 
 impl Default for RunClock {
@@ -107,6 +113,7 @@ impl RunClock {
         offline_after: super::RUNNER_OFFLINE_AFTER.as_secs(),
         uncordon_after: super::UNCORDON_AFTER.as_secs(),
         sandbox_idle_park: super::SANDBOX_PARK_IDLE.as_secs(),
+        funds_check_ticks: super::FUNDS_CHECK_TICKS,
     };
 
     /// Keeps validated values without exposing an unchecked constructor.
@@ -118,6 +125,7 @@ impl RunClock {
             offline_after: settings.offline_seconds(),
             uncordon_after: settings.healthy_before_uncordon_seconds,
             sandbox_idle_park: settings.sandbox_idle_park_seconds,
+            funds_check_ticks: settings.funds_check_ticks,
         }
     }
 
@@ -149,6 +157,12 @@ impl RunClock {
     #[must_use]
     pub const fn sandbox_idle_park(self) -> Duration {
         Duration::from_secs(self.sandbox_idle_park)
+    }
+
+    /// Renewal ticks between wallet funds checks on plain chat runs.
+    #[must_use]
+    pub const fn funds_check_ticks(self) -> u64 {
+        self.funds_check_ticks
     }
 }
 

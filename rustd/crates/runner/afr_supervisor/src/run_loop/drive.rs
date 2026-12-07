@@ -78,6 +78,7 @@ impl Run<'_> {
         recovery: &dyn afr_agent::RecoveryBoundarySink,
     ) -> Ending {
         let mint = RunMint::new(&self.lessee.plane, &self.ids.run);
+        let tuning = self.lessee.plane.tuning;
         let browser = browser.then(|| {
             RunBrowser::new(
                 agent,
@@ -85,6 +86,11 @@ impl Run<'_> {
                 &self.payload.policy,
                 &mint,
                 self.ids.run.as_str(),
+            )
+            .with_limits(
+                tuning.browser_timeout,
+                tuning.browser_snapshot_max_bytes,
+                tuning.egress_credential_refresh_margin,
             )
         });
         let checkpoint = RunCheckpoint::new(&self.lessee.plane, &self.ids.run, self.payload);

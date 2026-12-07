@@ -291,7 +291,7 @@ async fn a_long_chat_run_carries_every_finished_turn() {
             turn.sequence
         );
     }
-    let fitted = fit_frame(payload(turns));
+    let fitted = fit_frame(payload(turns), MESSAGE_BYTES_MAX);
     assert_eq!(fitted.history.len(), 20, "the frame cut none");
 }
 
@@ -526,7 +526,7 @@ async fn test_a_history_past_the_frame_drops_its_oldest_turns() {
         })
         .collect();
 
-    let fitted = fit_frame(payload(history));
+    let fitted = fit_frame(payload(history), MESSAGE_BYTES_MAX);
 
     let framed = af_validate::serialized_len(&fitted).unwrap() + FRAME_ENVELOPE_BYTES;
     assert!(framed <= MESSAGE_BYTES_MAX, "{framed} bytes framed");
@@ -567,7 +567,7 @@ async fn a_payload_whose_finished_calls_pass_the_frame_is_cut_to_fit() {
         })
         .collect();
 
-    let fitted = fit_frame(payload);
+    let fitted = fit_frame(payload, MESSAGE_BYTES_MAX);
 
     let framed = af_validate::serialized_len(&fitted).unwrap() + FRAME_ENVELOPE_BYTES;
     assert!(framed <= MESSAGE_BYTES_MAX, "{framed} bytes framed");

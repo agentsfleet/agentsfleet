@@ -21,7 +21,6 @@ pub mod openapi;
 
 use std::sync::Arc;
 
-use af_wire::protocol::MESSAGE_BYTES_MAX;
 use afd_http::handler::setup_input::TEXT_BODY_BYTES_MAX;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{MethodRouter, delete, get, patch, post};
@@ -29,8 +28,14 @@ use handler::runner::durable_task_checkpoints as checkpoints;
 use route::RunnerRoute;
 use services::RunnerPlane;
 
+/// Default runner frame body limit (`32 MiB`) when no override is configured.
+pub const DEFAULT_MAX_RUNNER_MESSAGE: usize = af_wire::protocol::MESSAGE_BYTES_MAX;
+
 /// Selects the handler for a runner speaking for itself.
-pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
+pub fn handler_for<D: RunnerPlane>(
+    verb: RunnerRoute,
+    max_runner_message: usize,
+) -> MethodRouter<Arc<D>> {
     match verb {
         RunnerRoute::SelfRecord => get(handler::runner::self_record::handle::<D>),
         RunnerRoute::Stream => post(handler::runner::stream::handle::<D>),
@@ -53,7 +58,7 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         // Task binding text is bounded by the run frame alone, past axum's 2 MiB default.
         RunnerRoute::DurableTaskBindings => {
             post(handler::runner::durable_task_bindings::accept::<D>)
-                .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX))
+                .layer(DefaultBodyLimit::max(max_runner_message))
         }
         RunnerRoute::DurableTaskControl => post(handler::runner::durable_task_control::handle::<D>),
         RunnerRoute::DurableTaskEffects => get(handler::runner::durable_task_effects::list::<D>)
@@ -65,12 +70,12 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         // A push carries every entry a run stored, each at the text ceiling,
         // so it is bounded by the runner frame alone.
         RunnerRoute::MemoryCapture => post(handler::runner::memory::capture::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+            .layer(DefaultBodyLimit::max(max_runner_message)),
         RunnerRoute::MemoryRecall => post(handler::runner::memory::recall::<D>),
         // A post of full tool records is bounded by the runner frame alone,
         // past axum's 2 MiB default: no field, event or post cap applies.
         RunnerRoute::Items => post(handler::runner::tool_call::handle::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+            .layer(DefaultBodyLimit::max(max_runner_message)),
         RunnerRoute::CredentialsMint => post(handler::runner::credential::handle::<D>),
         RunnerRoute::Schedules => {
             get(handler::runner::schedule::list::<D>).post(handler::runner::schedule::create::<D>)

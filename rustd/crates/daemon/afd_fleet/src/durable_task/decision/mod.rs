@@ -4,7 +4,7 @@ mod account;
 mod allocate;
 mod attempt;
 pub(super) mod authorize;
-mod budget;
+pub(super) mod budget;
 pub(super) mod compile;
 mod context;
 mod credit;

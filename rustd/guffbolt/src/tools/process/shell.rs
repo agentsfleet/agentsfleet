@@ -31,6 +31,8 @@ pub struct Shell<'run> {
     backend: &'run dyn Env,
     /// How long a command runs when the model names no timeout.
     default_timeout: Duration,
+    /// Default command output budget in bytes.
+    default_output_bytes: usize,
 }
 
 impl<'run> Shell<'run> {
@@ -41,6 +43,7 @@ impl<'run> Shell<'run> {
         Self {
             backend,
             default_timeout: Limits::DEFAULT.default_timeout,
+            default_output_bytes: Limits::DEFAULT.default_output_bytes,
         }
     }
 
@@ -49,6 +52,13 @@ impl<'run> Shell<'run> {
     #[must_use]
     pub const fn with_default_timeout(mut self, default_timeout: Duration) -> Self {
         self.default_timeout = default_timeout;
+        self
+    }
+
+    /// The same tool, capping default command output to `default_output_bytes`.
+    #[must_use]
+    pub const fn with_default_output_bytes(mut self, default_output_bytes: usize) -> Self {
+        self.default_output_bytes = default_output_bytes;
         self
     }
 }
@@ -70,6 +80,13 @@ impl Handler for Shell<'_> {
     async fn run(&self, arguments: Command, context: Context<'_>) -> ToolOutput {
         let timeout = timeout_of(arguments.timeout_ms, self.default_timeout);
         let script = command(&arguments.command);
-        run_to_end(self.backend, script, timeout, context.run_id).await
+        run_to_end(
+            self.backend,
+            script,
+            timeout,
+            self.default_output_bytes,
+            context.run_id,
+        )
+        .await
     }
 }

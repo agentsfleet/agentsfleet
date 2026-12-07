@@ -43,6 +43,7 @@ const selftest = Schema.Struct({
 export const RunnerDetailSchema = Schema.Struct({...runner.fields,
   active_run_count: count, active_fleet_count: count,
   selftest_requested_at: Schema.NullOr(instant), selftest_completed_at: Schema.NullOr(instant), selftest: Schema.NullOr(selftest),
+  healthy_before_uncordon_seconds: count.check(Schema.isGreaterThanOrEqualTo(1)),
 });
 export const RunnerMutationSchema = Schema.Struct({
   id: text, status, assigned_policy: Schema.optionalKey(Schema.NullOr(RunnerPolicySchema)),

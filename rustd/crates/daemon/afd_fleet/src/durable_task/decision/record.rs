@@ -105,7 +105,7 @@ async fn commit(
     receipt: &DecisionReceipt,
     digest: &str,
 ) -> Result<(Written, Option<Payload>)> {
-    let call = row::peek(tasks.runs.pool(), Lookup::Id(id))
+    let call = row::peek(tasks, Lookup::Id(id))
         .await?
         .ok_or(DurableTaskRefusal::NotFound)?;
     if !call.owned_by(durable_task_run) {

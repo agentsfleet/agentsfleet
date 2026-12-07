@@ -24,9 +24,9 @@ const EVENT_SLOT_LEFT: &str = "sandbox_warm_slot_left";
 /// The event a slot whose sandbox died while waiting is logged under.
 const EVENT_SLOT_DIED: &str = "sandbox_warm_slot_died";
 /// The first wait after a failed start.
-const RETRY_MIN_DELAY: Duration = Duration::from_millis(100);
+pub const RETRY_MIN_DELAY: Duration = Duration::from_millis(100);
 /// The longest wait between two starts.
-const RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
+pub const RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
 
 /// A failed start: the slot's sandbox identifier, when one was minted, and
 /// why.
@@ -39,13 +39,14 @@ pub(super) async fn keep(
     (mut claims, mut assigned): (mpsc::Receiver<Claim>, watch::Receiver<Option<NetworkKind>>),
     slots: usize,
     limits: Limits,
+    retry: (Duration, Duration),
 ) {
     let (ready, mut waiting) = mpsc::channel(slots.max(1));
     // Every start and every retirement in flight, owned here so shutdown can
     // wait for each one: a start abandoned mid-way leaves its cgroup behind.
     let mut work = JoinSet::new();
     let refill = |work: &mut JoinSet<()>, kind| {
-        work.spawn(fill(Arc::clone(&inner), ready.clone(), limits, kind));
+        work.spawn(fill(Arc::clone(&inner), ready.clone(), limits, kind, retry));
     };
     let mut current = None;
     loop {
@@ -149,6 +150,7 @@ async fn fill(
     ready: mpsc::Sender<Slot>,
     limits: Limits,
     kind: NetworkKind,
+    (retry_min, retry_max): (Duration, Duration),
 ) {
     let empty = Allowlist::default();
     let network = match kind {
@@ -181,8 +183,8 @@ async fn fill(
     let started = attempt
         .retry(
             ExponentialBuilder::default()
-                .with_min_delay(RETRY_MIN_DELAY)
-                .with_max_delay(RETRY_MAX_DELAY)
+                .with_min_delay(retry_min)
+                .with_max_delay(retry_max)
                 .without_max_times(),
         )
         .sleep(UntilClosed(ready.clone()))

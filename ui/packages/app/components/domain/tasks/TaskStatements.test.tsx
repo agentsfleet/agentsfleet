@@ -22,7 +22,7 @@ beforeEach(() => {
     calls.push({method, path, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined, headers: init.headers});
     const task = summary();
     if (method === "PATCH") return patch();
-    if (path.includes("?limit=")) return Response.json({items: [{...task, generation}], next_cursor: null});
+    if (path.endsWith("/durable_tasks") || path.includes("/durable_tasks?")) return Response.json({items: [{...task, generation}], next_cursor: null});
     const read = detail({...task, generation});
     return Response.json(read, {headers: {etag: TAG}});
   }));
@@ -50,7 +50,7 @@ it("a stale statement edit reloads the task", async () => {
   expect(patches).toHaveLength(1);
   expect(patches[0]).toMatchObject({path: TASK_PATH, headers: expect.objectContaining({"If-Match": TAG})});
   expect(patches[0]?.body).toEqual({questions: [{...detail().context.questions[0], question: {...detail().context.questions[0]?.question, instructions: MINE}}], expected_generation: 1});
-  await waitFor(() => expect(calls.filter(call => call.method === "GET" && call.path.includes("?limit=")).length).toBeGreaterThan(1));
+  await waitFor(() => expect(calls.filter(call => call.method === "GET" && (call.path.endsWith("/durable_tasks") || call.path.includes("/durable_tasks?"))).length).toBeGreaterThan(1));
   await waitFor(() => expect(calls.filter(call => call.method === "GET").length).toBeGreaterThanOrEqual(before + 2));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
   patch = () => Response.json(detail(), {headers: {etag: TAG}});

@@ -26,6 +26,7 @@ async fn blocked(drain: &Drain, abort: &CancellationToken) -> tokio::task::JoinH
         Parked,
         axum::Router::new(),
         afd_api::DEFAULT_READ_TIMEOUT,
+        afd_api::MAX_REQUEST_HEADER_BYTES,
         drain.clone(),
         abort.clone(),
     ));

@@ -77,6 +77,8 @@ pub struct Schedules {
     entropy: Entropy,
     /// Existing live tails, notified only after durable history commits.
     streams: Option<afd_turns::view::activity::Notices>,
+    /// How long a syncer's hold on a row lasts before another may take it.
+    sync_fence: Duration,
 }
 
 impl Schedules {
@@ -87,7 +89,15 @@ impl Schedules {
             database,
             entropy,
             streams: None,
+            sync_fence: SYNC_RUN,
         }
+    }
+
+    /// Overrides the sync fence duration (defaults to [`SYNC_RUN`]).
+    #[must_use]
+    pub const fn with_sync_fence(mut self, sync_fence: Duration) -> Self {
+        self.sync_fence = sync_fence;
+        self
     }
 
     /// Shares the existing history publisher with ordinary schedule mutations.

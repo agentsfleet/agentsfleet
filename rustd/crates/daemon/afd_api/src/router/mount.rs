@@ -16,7 +16,10 @@ use super::{Serving, probes};
 ///
 /// The top-level match is total so a new route family cannot silently inherit
 /// another plane's authentication or admission policy.
-pub(super) fn handler_for<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D>>> {
+pub(super) fn handler_for<D: Serving>(
+    route: Route,
+    max_runner_message: usize,
+) -> Option<MethodRouter<Arc<D>>> {
     match route {
         Route::Ops(verb) => Some(match verb {
             crate::route::OpsRoute::Healthz => get(probes::healthz),
@@ -28,10 +31,12 @@ pub(super) fn handler_for<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D
         Route::Auth(verb) => afd_api_tenant::auth_handler_for::<D>(verb)
             .or_else(|| afd_api_ingress::auth_handler_for::<D>(verb)),
         Route::Tenant(verb) => afd_api_tenant::tenant_handler_for::<D>(verb),
-        Route::Runner(verb) => Some(afd_api_runner::handler_for::<D>(verb)),
+        Route::Runner(verb) => Some(afd_api_runner::handler_for::<D>(verb, max_runner_message)),
         Route::RunnerOps(verb) => afd_api_operator::runner_ops_handler_for::<D>(verb),
-        Route::Workspace(verb) => afd_api_tenant::workspace_handler_for::<D>(verb),
-        Route::Fleet(verb) => afd_api_tenant::fleet_handler_for::<D>(verb),
+        Route::Workspace(verb) => {
+            afd_api_tenant::workspace_handler_for::<D>(verb, max_runner_message)
+        }
+        Route::Fleet(verb) => afd_api_tenant::fleet_handler_for::<D>(verb, max_runner_message),
         Route::Admin(verb) => Some(afd_api_operator::admin_handler_for::<D>(verb)),
         // Two planes answer this family: the bearer-proven half is the
         // tenant's, the signature-proven events route is the ingress plane's.

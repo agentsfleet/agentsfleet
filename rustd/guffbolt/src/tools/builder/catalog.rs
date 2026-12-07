@@ -96,18 +96,19 @@ pub(super) fn tool<'run>(given: &Given<'run>, name: &str) -> Option<Box<ContextT
 fn env_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let env = given.env?;
     let limits = given.limits;
-    let (min_yield, max_yield) = (limits.min_yield, limits.max_yield);
     Some(match name {
-        "shell" => boxed(Shell::new(env).with_default_timeout(limits.default_timeout)),
-        "exec_command" => {
-            boxed(ExecCommand::new(env, given.sessions?).with_yields(min_yield, max_yield))
-        }
-        "write_stdin" => {
-            boxed(WriteStdin::new(env, given.sessions?).with_yields(min_yield, max_yield))
-        }
-        "git" => {
-            boxed(Git::new(env, given.repository).with_default_timeout(limits.default_timeout))
-        }
+        "shell" => boxed(
+            Shell::new(env)
+                .with_default_timeout(limits.default_timeout)
+                .with_default_output_bytes(limits.default_output_bytes),
+        ),
+        "exec_command" => boxed(ExecCommand::new(env, given.sessions?).with_limits(limits)),
+        "write_stdin" => boxed(WriteStdin::new(env, given.sessions?).with_limits(limits)),
+        "git" => boxed(
+            Git::new(env, given.repository)
+                .with_default_timeout(limits.default_timeout)
+                .with_default_output_bytes(limits.default_output_bytes),
+        ),
         "image" => boxed(
             ImageTool::new(env, given.image_input)
                 .with_bounds(limits.max_image_dimension, limits.max_image_bytes),
@@ -119,16 +120,15 @@ fn env_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'ru
 /// The tool named `name` that reads or changes the environment's files.
 fn file_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let env = given.env?;
+    let limits = given.limits;
     Some(match name {
-        "file_read" => {
-            boxed(FileRead::new(env).with_default_lines(given.limits.default_read_lines))
-        }
+        "file_read" => boxed(FileRead::new(env).with_default_lines(limits.default_read_lines)),
         "file_write" => boxed(FileWrite::new(env)),
         "file_edit" => boxed(FileEdit::new(env)),
         "apply_patch" => boxed(ApplyPatch::new(env)),
-        "ls" => boxed(Ls::new(env)),
-        "find" => boxed(Find::new(env)),
-        "grep" => boxed(Grep::new(env)),
+        "ls" => boxed(Ls::new(env).with_limits(limits)),
+        "find" => boxed(Find::new(env).with_limits(limits)),
+        "grep" => boxed(Grep::new(env).with_limits(limits)),
         _other => return None,
     })
 }
@@ -146,7 +146,11 @@ fn backed_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<
         )),
         "http_request" => boxed(HttpRequest::new(given.outbound?)),
         "web_search" => boxed(WebSearch::new(given.search?)),
-        "web_fetch" => boxed(WebFetch::new(given.outbound?).with_search(given.search)),
+        "web_fetch" => boxed(
+            WebFetch::new(given.outbound?)
+                .with_search(given.search)
+                .with_max_bytes(given.limits.web_fetch_max_bytes),
+        ),
         "memory_store" => boxed(MemoryStoreTool::new(given.memory?)),
         "memory_recall" => boxed(MemoryRecall::new(given.memory?)),
         "memory_list" => boxed(MemoryList::new(given.memory?)),
@@ -171,7 +175,11 @@ fn agent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'
         "spawn_agent" => boxed(SpawnAgent::new(agents)),
         "send_input" => boxed(SendInput::new(agents)),
         "followup_task" => boxed(FollowupTask::new(agents)),
-        "wait_agent" => boxed(WaitAgent::new(agents).with_max_wait(given.limits.max_wait)),
+        "wait_agent" => boxed(
+            WaitAgent::new(agents)
+                .with_default_wait(given.limits.default_wait)
+                .with_max_wait(given.limits.max_wait),
+        ),
         "list_agents" => boxed(ListAgents::new(agents)),
         "close_agent" => boxed(CloseAgent::new(agents)),
         "interrupt_agent" => boxed(InterruptAgent::new(agents)),

@@ -47,6 +47,10 @@ pub(super) fn settings(runner: &super::settings::Runner) -> RunSettings {
         offline_after_seconds: runner.health.offline_after,
         healthy_before_uncordon_seconds: runner.health.healthy_before_uncordon,
         sandbox_idle_park_seconds: runner.sandboxes.max_idle_park_seconds,
+        funds_check_ticks: runner
+            .run
+            .funds_check_ticks
+            .unwrap_or(defaults.funds_check_ticks),
     }
 }
 

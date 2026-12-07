@@ -15,7 +15,7 @@ use super::transport::HttpTransport;
 use crate::error::{ErrorKind, Result};
 
 const REVISION: &str = "rig-0.45.0:tiktoken-rs-0.12.1:request-v3";
-const CONFIRM_PERCENT: u64 = 80;
+pub(super) const CONFIRM_PERCENT: u64 = 80;
 const MESSAGES: &str = "messages";
 
 /// A measurement is reusable only for its exact selected request and route.
@@ -121,13 +121,18 @@ impl Route {
     /// `input` is `request`'s local measurement, already taken by the caller:
     /// with the `o200k_base` estimate a measurement is a full encoding pass, so
     /// none is repeated here.
-    fn native_count(&self, input: u64, request: &CompletionRequest) -> Option<native::Native> {
+    fn native_count(
+        &self,
+        input: u64,
+        request: &CompletionRequest,
+        confirm_percent: u64,
+    ) -> Option<native::Native> {
         let output = request
             .max_tokens
             .unwrap_or_else(|| u64::from(self.max_output_tokens()));
         native::native(self).filter(|_| {
             input.saturating_add(output).saturating_mul(100)
-                >= u64::from(self.context_tokens()).saturating_mul(CONFIRM_PERCENT)
+                >= u64::from(self.context_tokens()).saturating_mul(confirm_percent)
         })
     }
 
@@ -147,7 +152,11 @@ impl Route {
         // The local count just taken decides, rather than a second encoding
         // pass over the same request.
         let mut count = self.input_count(model, request)?;
-        if let Some(native) = self.native_count(count.tokens, request) {
+        if let Some(native) = self.native_count(
+            count.tokens,
+            request,
+            control.timeouts.count_confirm_percent(),
+        ) {
             count.tokens =
                 native::count(native, self, model, key, request, transport, control).await?;
             count.method = "provider_count";

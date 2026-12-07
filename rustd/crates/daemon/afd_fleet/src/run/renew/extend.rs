@@ -135,7 +135,12 @@ impl Extension<'_> {
         columns: SliceColumns,
     ) -> Result<Renewed> {
         let settlement = columns.into_slice().map_or(Ok(None), |slice| {
-            self.pricing.settlement(self.key, slice, self.run.requests)
+            self.pricing.settlement_at_rate(
+                self.key,
+                slice,
+                self.run.requests,
+                self.store.limits().billing_rates.run_nanos_per_sec,
+            )
         })?;
         let allowed = self.commit(transaction, settlement.as_ref()).await?;
         let settlement = settlement.map(Box::new);

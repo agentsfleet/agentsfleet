@@ -12,8 +12,7 @@
 //! ```
 
 use afd_fleet::durable_task::{
-    CHECKPOINT_MAINTENANCE_PERIOD, CheckpointMaintenance, CheckpointMaintenanceCursor,
-    DurableTaskLifecycle as _, DurableTasks,
+    CheckpointMaintenance, CheckpointMaintenanceCursor, DurableTaskLifecycle as _, DurableTasks,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -24,9 +23,10 @@ pub const CHECKPOINT_MAINTENANCE: &str = "checkpoint_maintenance";
 
 /// Starts the checkpoint maintenance worker under `supervisor`.
 ///
-/// Every [`CHECKPOINT_MAINTENANCE_PERIOD`] it walks every checkpoint owner
-/// once, a bounded pass at a time, and goes on while a pass collected
-/// something, so a backlog drains at the pace Postgres and the bucket answer.
+/// On each configured `[checkpoint.maintenance] period_seconds` tick it walks
+/// every checkpoint owner once, a bounded pass at a time, and goes on while a
+/// pass collected something, so a backlog drains at the pace Postgres and the
+/// bucket answer.
 pub(crate) fn spawn(supervisor: &mut Supervisor, tasks: DurableTasks) {
     supervisor.spawn(CHECKPOINT_MAINTENANCE, async move |token| {
         run(&tasks, &token).await;
@@ -35,7 +35,7 @@ pub(crate) fn spawn(supervisor: &mut Supervisor, tasks: DurableTasks) {
 
 async fn run(tasks: &DurableTasks, token: &CancellationToken) {
     let mut cursor = CheckpointMaintenanceCursor::default();
-    let mut ticks = tokio::time::interval(CHECKPOINT_MAINTENANCE_PERIOD);
+    let mut ticks = tokio::time::interval(tasks.maintenance_period());
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {

@@ -99,25 +99,28 @@ const _: () = assert!(MAX_FRAME_BYTES as usize == MAX_REQUEST_HEADER_BYTES);
 /// `read_timeout` is the time an HTTP/1 client gets to send a request's head;
 /// past it hyper closes the connection.
 #[must_use]
-pub fn connection_builder(read_timeout: Duration) -> auto::Builder<TokioExecutor> {
+pub fn connection_builder(
+    read_timeout: Duration,
+    max_request_header_bytes: usize,
+) -> auto::Builder<TokioExecutor> {
+    let max_header_bytes = u32::try_from(max_request_header_bytes).unwrap_or(u32::MAX);
+    let max_frame_bytes = max_header_bytes.max(MAX_FRAME_BYTES);
     let mut builder = auto::Builder::new(TokioExecutor::new());
     builder
         .http1()
-        .max_buf_size(MAX_REQUEST_HEADER_BYTES)
+        .max_buf_size(max_request_header_bytes)
         .timer(TokioTimer::new())
         .header_read_timeout(read_timeout);
     builder
         .http2()
-        .max_header_list_size(MAX_FRAME_BYTES)
-        .max_frame_size(MAX_FRAME_BYTES);
+        .max_header_list_size(max_header_bytes)
+        .max_frame_size(max_frame_bytes);
     // hyper's own default is ~400 KB and nothing announces that it changed, so
     // a bound this important is worth one line an operator can grep for when a
     // client starts getting 431s.
     {
         let read_timeout_seconds = read_timeout.as_secs();
-        let (max_request_header_bytes, max_frame_bytes, event, message) = (
-            &MAX_REQUEST_HEADER_BYTES,
-            &MAX_FRAME_BYTES,
+        let (event, message) = (
             &"http_connection_policy_set",
             format_args!("connection policy set for both protocol versions"),
         );

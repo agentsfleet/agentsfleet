@@ -38,7 +38,7 @@ async fn recorded(tasks: &DurableTasks, call: &Call) -> Result<Option<Box<Decisi
     let Some(row::Payload {
         request,
         result: Some(Json(DecisionReceipt::Provider { result })),
-    }) = row::saved_payload(tasks.runs.pool(), &call.id).await?
+    }) = row::saved_payload(tasks, &call.id).await?
     else {
         return Ok(None);
     };

@@ -160,7 +160,11 @@ describe("backfill route handler — authed proxying", () => {
     const req = new Request("http://localhost/proxy", { method: "GET", signal: ctl.signal });
     await GET(req, paramsOf("ws_1", "zomb_1"));
     const [, init] = fetchSpy.mock.calls[0]!;
-    expect((init as RequestInit).signal).toBe(ctl.signal);
+    const upstreamSignal = (init as RequestInit).signal;
+    expect(upstreamSignal).toBeInstanceOf(AbortSignal);
+    expect(upstreamSignal?.aborted).toBe(false);
+    ctl.abort();
+    expect(upstreamSignal?.aborted).toBe(true);
   });
 });
 

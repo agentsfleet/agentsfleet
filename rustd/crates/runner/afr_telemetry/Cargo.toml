@@ -28,6 +28,7 @@ af_core.workspace = true
 af_observability.workspace = true
 # The transport the daemon builds through too: the knobs and the pipelines.
 af_otlp.workspace = true
+garde.workspace = true
 # Optional provider token observations shared with daemon calls.
 af_wire.workspace = true
 # The published tool catalog, so a tool label is a catalog name or `_other`.

@@ -181,9 +181,13 @@ impl Harness<'_, '_> {
         let percent = (1_u8..=90)
             .rfind(|percent| f32::from(*percent) / 100.0 <= threshold)
             .map_or(1, u32::from);
+        let context_limits = self.shared.limits.context;
         let window = Window::new(self.shared.model_context_tokens, self.shared.output_tokens)?
             .with_operating_tokens(self.shared.context.context_cap_tokens)
-            .with_trigger_percent(percent);
+            .with_trigger_percent(percent)
+            .with_safe_percent(context_limits.safe_percent)
+            .with_retain_recent_groups(context_limits.retain_recent_groups)
+            .with_summary_output_tokens(context_limits.summary_output_tokens);
         Ok((identity, window))
     }
 }

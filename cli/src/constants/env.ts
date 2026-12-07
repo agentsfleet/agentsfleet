@@ -41,3 +41,6 @@ export const NO_COLOR_ENV = "NO_COLOR" as const;
 
 // Terminals do not expose the operating system's Reduce Motion preference.
 export const REDUCED_MOTION_ENV = "AGENTSFLEET_REDUCED_MOTION" as const;
+
+// Overrides the default per-request HTTP timeout in milliseconds.
+export const HTTP_TIMEOUT_MS_ENV = "AGENTSFLEET_HTTP_TIMEOUT_MS" as const;

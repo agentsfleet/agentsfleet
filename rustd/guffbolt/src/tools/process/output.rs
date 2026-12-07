@@ -185,11 +185,25 @@ pub fn with_line(mut text: String, line: &str) -> String {
 /// four bytes a token, whatever the model asks.
 #[must_use]
 pub fn budget(tokens: Option<usize>, edge_bytes: usize) -> usize {
-    let most = edge_bytes.saturating_mul(2).div_euclid(BYTES_PER_TOKEN);
-    tokens
-        .unwrap_or(OUTPUT_TOKENS_DEFAULT)
-        .min(most)
-        .saturating_mul(BYTES_PER_TOKEN)
+    budget_with_default(tokens, edge_bytes, DEFAULT_BYTES)
+}
+
+/// As [`budget`], using `default_bytes` when the model names no token budget.
+#[must_use]
+pub fn budget_with_default(
+    tokens: Option<usize>,
+    edge_bytes: usize,
+    default_bytes: usize,
+) -> usize {
+    let max_bytes = edge_bytes.saturating_mul(2);
+    tokens.map_or_else(
+        || default_bytes.min(max_bytes),
+        |count| {
+            count
+                .min(max_bytes.div_euclid(BYTES_PER_TOKEN))
+                .saturating_mul(BYTES_PER_TOKEN)
+        },
+    )
 }
 
 /// How a process that ended as `ending` reads.

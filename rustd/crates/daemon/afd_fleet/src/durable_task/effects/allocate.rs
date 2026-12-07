@@ -97,7 +97,7 @@ pub(super) async fn reserve(
         .bind(&input.expected_head)
         .bind(&input.tested_tree)
         .bind(digest)
-        .bind(super::PREPARATION_SECONDS)
+        .bind(tasks.times().effect_preparation_timeout.as_secs_f64())
         .bind(
             i64::try_from(target.target.repository_id)
                 .map_err(|_overflow| DurableTaskRefusal::InvalidTarget)?,

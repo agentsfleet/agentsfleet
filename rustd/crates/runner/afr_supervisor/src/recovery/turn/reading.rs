@@ -5,7 +5,7 @@
 use super::session::TurnSession;
 use crate::recovery::source::{Custody, links_inside};
 use crate::{Result, error};
-use af_chunk_store::{READ_WINDOW, Resolved};
+use af_chunk_store::Resolved;
 use af_wire::{
     durable_task::{CheckpointEntry, CheckpointLink, CheckpointTransferPurpose},
     run::{CheckpointOperationId, TurnCheckpointPageRead},
@@ -72,6 +72,7 @@ impl Custody for TurnReading<'_, '_, '_> {
             .authorize(&unique, CheckpointTransferPurpose::Restore)
             .await?;
         let (transfers, workspace) = (&self.session.transfers, &self.session.workspace);
+        let concurrency = transfers.tuning.download_concurrency.max(1);
         let chunks: BTreeMap<String, Zeroizing<Vec<u8>>> = stream::iter(frames)
             .map(async |mut object| {
                 let bytes = transfers.download(&object).await?;
@@ -79,11 +80,15 @@ impl Custody for TurnReading<'_, '_, '_> {
                 let plaintext = Zeroizing::new(plaintext.expose().to_vec());
                 Ok::<_, crate::Error>((object.object_id.clone(), plaintext))
             })
-            .buffered(READ_WINDOW)
+            .buffered(concurrency)
             .try_collect()
             .await?;
         self.session.renew().await?;
         placed(objects, chunks)
+    }
+
+    fn download_concurrency(&self) -> usize {
+        self.session.transfers.tuning.download_concurrency
     }
 }
 

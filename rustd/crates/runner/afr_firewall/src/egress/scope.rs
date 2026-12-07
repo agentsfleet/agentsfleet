@@ -70,11 +70,25 @@ impl<W: Wire> Scope<W> {
         allowlist: &Allowlist,
         policy: Policy,
     ) -> Result<Self> {
+        Self::build_held_in(kernel, netns, allowlist, policy, crate::HostSubnet::DEFAULT)
+    }
+
+    /// [`Scope::build_held`], addressing the slot's `/30` link under `subnet`.
+    ///
+    /// # Errors
+    /// As [`Scope::build`].
+    pub(crate) fn build_held_in<K: Kernel<Wire = W>>(
+        kernel: &K,
+        netns: BorrowedFd<'_>,
+        allowlist: &Allowlist,
+        policy: Policy,
+        subnet: crate::HostSubnet,
+    ) -> Result<Self> {
         let hosts = allowlist.hosts();
         let claim = Claim::any(kernel.slots())
             .ok_or_else(|| egress_refused(EgressRefusal::NoSlot))
             .inspect_err(|error| refused(None, hosts, error))?;
-        let slot = claim.slot();
+        let slot = claim.slot().in_subnet(subnet);
         // Nothing reaches the kernel before this socket opens, so a host that
         // will not give one has nothing to undo: the claim drops and frees the
         // slot, where a later failure keeps it until the removal is confirmed.

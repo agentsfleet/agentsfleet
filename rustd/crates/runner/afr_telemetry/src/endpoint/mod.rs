@@ -69,6 +69,13 @@ impl Endpoint {
     pub const fn config(&self) -> &OtlpConfig {
         &self.0
     }
+
+    /// Applies checked batching and export cadence settings from the runner file.
+    #[must_use]
+    pub fn with_pipeline(mut self, settings: &garde::Valid<af_otlp::PipelineSettings>) -> Self {
+        self.0 = self.0.with_pipeline(settings);
+        self
+    }
 }
 
 /// The first of `knobs` the environment sets to something other than blank.

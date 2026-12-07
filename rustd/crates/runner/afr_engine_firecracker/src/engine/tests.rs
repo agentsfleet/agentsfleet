@@ -38,6 +38,7 @@ pub(super) fn tuning() -> FirecrackerTuning {
         disk_overcommit: DISK_OVERCOMMIT,
         monitor_overhead_bytes: MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: WRITE_CACHE_BYTES,
+        ..FirecrackerTuning::default()
     }
 }
 

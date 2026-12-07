@@ -24,7 +24,7 @@ function path(input: RequestInfo | URL): string {return typeof input === "string
 it("retains the related pull request when work finishes and recovers it from saved activity after reload", async () => {
   let unfinished = true;
   const network = vi.fn<typeof fetch>().mockImplementation(async input => {
-    if (path(input).includes("?limit=")) return Response.json({items: unfinished ? [summary()] : [], next_cursor: null});
+    if (path(input).endsWith("/durable_tasks") || path(input).includes("/durable_tasks?")) return Response.json({items: unfinished ? [summary()] : [], next_cursor: null});
     const saved = detail(summary(DURABLE_TASK_IDS[0], unfinished ? "running" : "done"));
     return Response.json({...saved, context: {...saved.context, target: TARGET}});
   });
@@ -102,7 +102,7 @@ it("keeps archived task history readable without stale approval or task mutation
   const task = summary(DURABLE_TASK_IDS[0], "running");
   const saved = detail(task);
   const network = vi.fn<typeof fetch>().mockImplementation(async input =>
-    Response.json(path(input).includes("?limit=") ? {items: [task], next_cursor: null} : saved));
+    Response.json(path(input).endsWith("/durable_tasks") || path(input).includes("/durable_tasks?") ? {items: [task], next_cursor: null} : saved));
   vi.stubGlobal("fetch", network);
   render(<FleetDurableTaskProvider {...SCOPE} readOnly approvals={{count: 1, href: "/old-approvals"}}>
     <DurableTaskPanel {...SCOPE} />

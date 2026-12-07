@@ -62,7 +62,10 @@ impl Summarizer for Model<'_, '_> {
             {
                 return Err(af_context::Error::summary());
             }
-            Summary::decode(&self.shared.scrub.clean(turn.text))
+            Summary::decode_within(
+                &self.shared.scrub.clean(turn.text),
+                self.shared.limits.context.summary_max_bytes,
+            )
         })
     }
 }

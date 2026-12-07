@@ -11,7 +11,7 @@ fn should_omit_a_truncated_body_without_hiding_its_incomplete_status() {
         ..Response::default()
     };
 
-    let output = super::render(&response);
+    let output = super::render(&response, RESPONSE_MAX_BYTES);
 
     assert!(output.starts_with("Status: 200\nContent-Type: text/plain\n"));
     assert!(output.contains(&format!(

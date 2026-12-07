@@ -17,7 +17,7 @@ pub(super) fn collect(settings: &garde::Valid<ConfigToml>) -> Values {
         crate::preflight::runtime::CHECKPOINT_CIPHER_KNOB,
         settings.checkpoint.cipher.map(<&str>::from),
     );
-    if let Some(storage) = &settings.checkpoint.storage {
+    if let Ok(Some(storage)) = settings.checkpoint.storage.location() {
         let storage = serde_json::json!({
             "endpoint": storage.endpoint,
             "bucket": storage.bucket,

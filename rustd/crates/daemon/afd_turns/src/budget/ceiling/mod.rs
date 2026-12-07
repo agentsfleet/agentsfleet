@@ -9,25 +9,46 @@ use jiff::Timestamp;
 
 use crate::budget::DEPLOYMENT_BACKLOG_BUDGET;
 
-/// How many turns pass between samples.
+/// How many turns pass between samples, by default.
 ///
 /// The sample's cost is one walk of the waiting rows, so this is the divisor
 /// that turns it into a per-turn cost: at the ceiling, a walk of
 /// [`DEPLOYMENT_BACKLOG_BUDGET`] rows spread over this many turns.
-const SAMPLE_EVERY: u64 = 1_000;
+pub const SAMPLE_EVERY: u64 = 1_000;
 
-/// How stale the figure may be while the estimate is within budget.
+/// How stale the figure may be while the estimate is within budget, by default.
 ///
 /// A local counter already covers this process's own turns, so the only
 /// thing this bounds is how long the figure trails a sibling replica's.
-const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
+pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 
-/// How stale the figure may be while the estimate is refusing.
+/// How stale the figure may be while the estimate is refusing, by default.
 ///
 /// Shorter than [`SAMPLE_INTERVAL`] because a refusal must clear as the
 /// sweeper drains the backlog: the local counter only ever raises the
 /// estimate, so nothing but a fresh sample can end the refusal.
-const REFUSING_INTERVAL: Duration = Duration::from_millis(500);
+pub const REFUSING_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Backlog sampling cadence for one turns ledger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BacklogSampling {
+    /// Turns admitted between samples; clamped to the active ceiling at runtime.
+    pub sample_every: u64,
+    /// Staleness ceiling while the estimate is within budget.
+    pub sample_interval: Duration,
+    /// Staleness ceiling while the estimate is refusing.
+    pub refusing_interval: Duration,
+}
+
+impl Default for BacklogSampling {
+    fn default() -> Self {
+        Self {
+            sample_every: SAMPLE_EVERY,
+            sample_interval: SAMPLE_INTERVAL,
+            refusing_interval: REFUSING_INTERVAL,
+        }
+    }
+}
 
 /// The instant no sample has been taken at, which is every instant before the
 /// first one.
@@ -106,18 +127,25 @@ impl Ceiling {
     ///
     /// `estimate` and `budget` decide WHICH interval applies, so a refusing
     /// deployment resamples on the short one and clears promptly.
-    pub(crate) fn due(&self, now: Timestamp, estimate: u64, budget: u64) -> bool {
+    pub(crate) fn due(
+        &self,
+        now: Timestamp,
+        estimate: u64,
+        budget: u64,
+        sampling: BacklogSampling,
+    ) -> bool {
         let read_at = self.read_at.load(Ordering::Relaxed);
         if read_at == NEVER {
             return true;
         }
-        if self.since.load(Ordering::Relaxed) >= SAMPLE_EVERY {
+        let every = sampling.sample_every.min(budget).max(1);
+        if self.since.load(Ordering::Relaxed) >= every {
             return true;
         }
         let interval = if estimate >= budget {
-            REFUSING_INTERVAL
+            sampling.refusing_interval
         } else {
-            SAMPLE_INTERVAL
+            sampling.sample_interval
         };
         let age = now.as_millisecond().saturating_sub(read_at);
         u128::try_from(age).unwrap_or(0) >= interval.as_millis()

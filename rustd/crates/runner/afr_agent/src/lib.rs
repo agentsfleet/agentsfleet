@@ -43,7 +43,7 @@ pub use self::engine::{
     TurnSnapshot,
 };
 pub use self::error::{Error, Result, Unhosted};
-pub use self::harness::{Loop, RunLimits};
+pub use self::harness::{ContextLimits, EvidenceLimits, Loop, PublicationLimits, RunLimits};
 pub use self::result::{Completed, ExecutionResult, Failure, ResultOutcome};
 
 pub use decision::PreparedDurableTask;

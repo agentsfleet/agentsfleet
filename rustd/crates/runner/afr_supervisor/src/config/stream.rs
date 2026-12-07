@@ -36,4 +36,9 @@ impl StreamConfig {
         });
         Ok(Self { endpoint, trust })
     }
+
+    pub(crate) fn with_max_udp_payload(mut self, bytes: usize) -> Self {
+        self.trust = self.trust.with_receive_limit(bytes);
+        self
+    }
 }

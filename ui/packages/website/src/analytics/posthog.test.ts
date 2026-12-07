@@ -119,8 +119,7 @@ describe("posthog init contract", () => {
   });
 });
 
-describe("posthog loader failure recovery (§2)", () => {
-  // test_ensure_loader_retries_after_failed_load (Dimension 2.1)
+describe("posthog loader failure recovery", () => {
   it("retries the load after a failed attempt instead of wedging permanently", async () => {
     const mod = await import("./posthog");
 
@@ -137,7 +136,6 @@ describe("posthog loader failure recovery (§2)", () => {
     expect(captured).toHaveLength(1); // retry succeeded → init ran
   });
 
-  // test_failed_load_does_not_produce_unhandled_rejection (Dimension 2.2)
   it("a failed load is caught internally — the loader promise never rejects", async () => {
     const mod = await import("./posthog");
     failNextInit = true;
@@ -148,5 +146,30 @@ describe("posthog loader failure recovery (§2)", () => {
     // would be the raw rejected promise this guards against, and this rejects.
     await expect(mod.flushAnalyticsForTests()).resolves.toBeUndefined();
     expect(captured).toHaveLength(0); // failure left state resettable, not wedged
+  });
+});
+
+describe("posthog pre-load event queue", () => {
+  it("caps queued pre-load events at twenty entries", async () => {
+    const posthog = (await import("posthog-js")).default;
+    const captureMock = vi.mocked(posthog.capture);
+    captureMock.mockClear();
+
+    const mod = await import("./posthog");
+    // Defer idle loader so events accumulate in pendingEvents before init runs.
+    const idleCallbacks: Array<() => void> = [];
+    (globalThis as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback = (cb) => {
+      idleCallbacks.push(cb);
+    };
+    mod.initAnalytics();
+    for (let i = 0; i < 25; i += 1) {
+      mod.trackNavigationClicked({ source: `btn-${i}` });
+    }
+    expect(idleCallbacks).toHaveLength(1);
+    for (const cb of idleCallbacks) {
+      cb();
+    }
+    await mod.flushAnalyticsForTests();
+    expect(captureMock).toHaveBeenCalledTimes(20);
   });
 });

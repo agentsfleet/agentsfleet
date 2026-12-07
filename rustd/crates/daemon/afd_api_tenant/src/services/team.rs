@@ -74,6 +74,11 @@ pub trait TenantTeam: Send + Sync + std::fmt::Debug + 'static {
         tenant: &Uuid7,
         user: &Uuid7,
     ) -> impl Future<Output = afd_tenant::Result<Removal>> + Send;
+
+    /// How many days a newly issued invitation can be accepted.
+    fn invite_valid_days(&self) -> i64 {
+        afd_tenant::team::INVITE_VALID_DAYS
+    }
 }
 
 /// The production store answers it directly.
@@ -147,5 +152,9 @@ impl TenantTeam for Team {
         user: &Uuid7,
     ) -> impl Future<Output = afd_tenant::Result<Removal>> + Send {
         Self::remove(self, tenant, user)
+    }
+
+    fn invite_valid_days(&self) -> i64 {
+        Self::invite_valid_days(self)
     }
 }

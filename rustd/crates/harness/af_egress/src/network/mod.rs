@@ -52,6 +52,10 @@ pub struct Limits {
     /// Memory the automaton masking a redirect's secrets in its response may
     /// build; past it the response is refused.
     pub mask_matcher_bytes: usize,
+    /// Maximum response body bytes read and masked from an outbound HTTP call.
+    pub max_response_bytes: usize,
+    /// Pre-expiry refresh lead for minted credentials in this run's vault.
+    pub credential_refresh_margin: Duration,
 }
 
 impl Limits {
@@ -61,6 +65,8 @@ impl Limits {
         request_timeout: REQUEST_TIMEOUT,
         max_redirects: redirect::MAX_REDIRECTS,
         mask_matcher_bytes: redirect::MASK_MATCHER_BYTES,
+        max_response_bytes: RESPONSE_MAX_BYTES,
+        credential_refresh_margin: crate::vault::REFRESH_MARGIN,
     };
 }
 
@@ -190,7 +196,7 @@ impl Transport for Network {
         let read = if discard_redirect_body && redirect::follows(status) {
             Capped::default()
         } else {
-            Capped::read(response, RESPONSE_MAX_BYTES)
+            Capped::read(response, self.limits.max_response_bytes)
                 .await
                 .map_err(|_unread| raise::upstream_unreachable(&host, NOT_READ))?
         };

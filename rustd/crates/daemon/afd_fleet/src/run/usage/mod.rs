@@ -208,13 +208,24 @@ impl Pricing {
         slice: Slice,
         requests: &[RequestUsage],
     ) -> Result<Option<Settlement>> {
+        self.settlement_at_rate(run_id, slice, requests, afd_billing::RUN_NANOS_PER_SEC)
+    }
+
+    /// [`Self::settlement`] pricing active runtime at `run_nanos_per_sec`.
+    pub(crate) fn settlement_at_rate(
+        &self,
+        run_id: &Uuid7,
+        slice: Slice,
+        requests: &[RequestUsage],
+        run_nanos_per_sec: i64,
+    ) -> Result<Option<Settlement>> {
         let measured = Measured {
             runtime_seq: slice.runtime_seq,
             runtime_ms: slice.runtime_ms,
             started_at: slice.started_at,
             checked_at: slice.checked_at,
         };
-        let Some(priced) = self.priced(&measured, requests)? else {
+        let Some(priced) = self.priced(&measured, requests, run_nanos_per_sec)? else {
             return Ok(None);
         };
         Ok(Some(Settlement {
@@ -241,6 +252,7 @@ impl Pricing {
         &self,
         measured: &Measured,
         requests: &[RequestUsage],
+        run_nanos_per_sec: i64,
     ) -> Result<Option<Vec<afd_billing::price::RatedLine>>> {
         // At most `u32::MAX` milliseconds, the wire field, which the renewal
         // and report statements cap their own slices at, so the three charge alike.
@@ -264,7 +276,8 @@ impl Pricing {
             from: measured.started_at,
             until: measured.checked_at,
         };
-        let rater = Rater::new(&self.book, self.posture, window);
+        let rater =
+            Rater::new(&self.book, self.posture, window).with_run_nanos_per_sec(run_nanos_per_sec);
         Ok(Some(
             lines
                 .iter()

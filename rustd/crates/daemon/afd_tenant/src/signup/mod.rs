@@ -75,13 +75,26 @@ pub struct Signups {
     database: Db,
     /// Where the four identifiers and the workspace name are drawn from.
     entropy: Entropy,
+    /// One-time starter balance granted to newly opened tenants, in nanos.
+    starter_credit_nanos: i64,
 }
 
 impl Signups {
     /// Binds provisioning to a pool and a random source.
     #[must_use]
     pub const fn new(database: Db, entropy: Entropy) -> Self {
-        Self { database, entropy }
+        Self {
+            database,
+            entropy,
+            starter_credit_nanos: STARTER_CREDIT_NANOS,
+        }
+    }
+
+    /// Replaces the one-time starter balance granted to newly opened tenants.
+    #[must_use]
+    pub const fn with_starter_credit(mut self, starter_credit_nanos: i64) -> Self {
+        self.starter_credit_nanos = starter_credit_nanos;
+        self
     }
 
     /// Resolves a signup event to an account, opening one if there is none.
@@ -150,7 +163,7 @@ impl Signups {
         let mut connection = self.database.acquire().await?;
         let healed = sqlx::query(sql::INSERT_WALLET)
             .bind(&existing.tenant_id)
-            .bind(STARTER_CREDIT_NANOS)
+            .bind(self.starter_credit_nanos)
             .execute(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_EXISTING))?;
@@ -218,7 +231,7 @@ impl Signups {
 
         sqlx::query(sql::INSERT_WALLET)
             .bind(&tenant_id)
-            .bind(STARTER_CREDIT_NANOS)
+            .bind(self.starter_credit_nanos)
             .execute(&mut *transaction)
             .await
             .map_err(&raise)?;

@@ -105,7 +105,7 @@ impl R2CheckpointStore {
             .with_http_connector(Guarded(self.client.clone()))
             .with_retry(RetryConfig {
                 max_retries: 0,
-                retry_timeout: std::time::Duration::from_secs(60),
+                retry_timeout: self.request_timeout,
                 ..RetryConfig::default()
             })
             .build()?)

@@ -88,6 +88,7 @@ async fn a_spent_deployment_budget_refuses_new_work_and_still_answers_a_retry() 
 
     let spent = lane.turns().with_budgets(Budgets {
         deployment_backlog: 0,
+        ..Budgets::default()
     });
     let before = rows_for(&lane).await;
     let refused = spent

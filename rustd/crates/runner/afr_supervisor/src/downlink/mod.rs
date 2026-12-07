@@ -46,6 +46,8 @@ pub(crate) struct Assigned {
 #[derive(Debug)]
 pub(crate) struct Downlink {
     runtime: crate::config::RuntimePolicy,
+    frame_memory: af_stream::MemoryLimits,
+    http3_skip: std::time::Duration,
     handle: StreamHandle,
     config: crate::config::StreamConfig,
     authorization: HeaderValue,
@@ -71,12 +73,19 @@ impl Downlink {
         let (assignments, assigned) = mpsc::channel(RUNS_MAX);
         let (policies, watching) = watch::channel(None);
         let handle = StreamHandle::new(session, Arc::clone(&running), watching);
+        let tuning = config.tuning();
+        let stream = tuning.max_udp_payload_bytes.map_or_else(
+            || config.stream().clone(),
+            |bytes| config.stream().clone().with_max_udp_payload(bytes),
+        );
         Ok((
             handle.clone(),
             Self {
                 runtime: config.runtime(),
+                frame_memory: tuning.frame_memory,
+                http3_skip: tuning.http3_skip,
                 handle,
-                config: config.stream().clone(),
+                config: stream,
                 authorization,
                 current,
                 running,
@@ -100,10 +109,10 @@ impl Downlink {
     }
 
     async fn sessions(&self, halt: &Halt) -> Result<()> {
-        let (input, output) = Budget::duplex(af_stream::MemoryLimits::default());
+        let (input, output) = Budget::duplex(self.frame_memory);
         let mut resume = Resume::default();
-        let mut preference = Preference::default();
-        let mut retries = Recovery::new(self.runtime.backoff());
+        let mut preference = Preference::new(self.http3_skip);
+        let mut retries = Recovery::new(self.runtime.backoff(), self.runtime.max_backoff());
         let mut outage = observation::Outage::new();
         loop {
             if halt.serving().is_cancelled() {
