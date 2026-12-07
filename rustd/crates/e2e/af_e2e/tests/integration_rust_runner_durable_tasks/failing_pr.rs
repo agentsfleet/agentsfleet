@@ -27,7 +27,7 @@ use af_wire::durable_task::{
 };
 use af_wire::policy::ExecutionPolicy;
 use afd_fleet::test_util::github::{Server, script_head_check, script_publish};
-use afr_agent::{AgentEngine, AgentRun, Needs, RunOutput};
+use afr_agent::{AgentEngine, AgentRun, Completed, Failure, Needs, ResultOutcome, RunOutput};
 use afr_tools::catalog::FILE_WRITE;
 use serde_json::json;
 
@@ -57,6 +57,9 @@ const VALIDATION: [&str; 1] = ["true"];
 const VALIDATION_SECONDS: u32 = 600;
 /// What a chat run answers the task's stop report with.
 const NOTED: &str = "noted";
+/// What a run the goal check judged blocked answers (`afr_agent`
+/// `loop/durable_task.rs`, `GOAL_BLOCKED`).
+const JUDGED_BLOCKED: &str = "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.";
 /// What the platform App's vault bag verifies a delivery with.
 const WEBHOOK_SECRET: &str = "pr-fixer-webhook-secret";
 /// The bound on the daemon's GitHub and storage client: `afd_identity::direct`
@@ -273,10 +276,13 @@ pub(super) fn fixer(change: &'static Change) -> (FakeModel, Transcript) {
 /// A booted lane cannot answer a goal check: the supervisor's decision client
 /// dials the decision profile's public endpoint through the runner's guarded
 /// egress (`af_providers::decision::client`). With no decision model the loop
-/// ends the run after its first action group and files no task report. This
-/// files the report a check that judged the task blocked files, without the
-/// decision call: `blocked`. Its publication, checkpoint and restore stay the
-/// loop's and the supervisor's own.
+/// stops the run after its first action group (`afr_agent` `loop/durable_task.rs`,
+/// `assess_durable_task`) and files no task report. This ends that stopped run
+/// as a check that judged the task blocked ends it: answered, carrying a
+/// `blocked` report with no decision call. The supervisor sends a task report
+/// only with a processed run (`afr_supervisor` `report/mod.rs`, `report`), so a
+/// report on the stopped run would never reach the daemon. Its publication,
+/// checkpoint and restore stay the loop's and the supervisor's own.
 #[derive(Debug)]
 pub(super) struct Unjudged(afr_agent::Loop);
 
@@ -307,11 +313,19 @@ impl AgentEngine for Unjudged {
 
     async fn run(&self, run: AgentRun<'_>) -> afr_agent::Result<RunOutput> {
         let mut output = self.0.run(run).await?;
-        if output.task.is_none() {
-            output.task = output
-                .recovery
-                .as_ref()
-                .map(|recovery| blocked(&recovery.task));
+        let stopped = matches!(
+            &output.result.outcome,
+            ResultOutcome::Failed(Failure { class: None, .. })
+        );
+        let report = output
+            .recovery
+            .as_ref()
+            .filter(|_| stopped && output.task.is_none())
+            .map(|recovery| blocked(&recovery.task));
+        if report.is_some() {
+            output.task = report;
+            output.result.outcome = ResultOutcome::Completed(Completed);
+            output.result.content = JUDGED_BLOCKED.into();
         }
         Ok(output)
     }
