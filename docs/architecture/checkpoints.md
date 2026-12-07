@@ -107,7 +107,9 @@ task B ── plan ──► 409 UZ-DT-011 ── wait on backoff ── plan ag
                            B's next plan retires A's base and allocates its own
 ```
 
-The runner sends the same plan operation again on its backoff. It gives the host's file slot back for each pause and holds one again before it plans ([wait](../../rustd/crates/runner/afr_supervisor/src/recovery/capture_wait.rs)). The next plan retires an unfinished base once no live run with an unexpired plan still saves it ([statement](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/retire_unfinished_base.sql)). The daemon refuses a commit over a retired base with `409 UZ-DT-002` and `current_state` `retired`, so it publishes no checkpoint over one.
+The runner sends the same plan operation again on its backoff. It gives the host's file slot back for each pause and holds one again before it plans ([wait](../../rustd/crates/runner/afr_supervisor/src/recovery/capture_wait.rs)).
+
+The next plan retires an unfinished base once no live run with an unexpired plan still saves it ([statement](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/retire_unfinished_base.sql)). The daemon refuses a commit over a retired base with `409 UZ-DT-002` and `current_state` `retired`, so it publishes no checkpoint over one.
 
 Storage writes for one workspace run one at a time. Object registration, verification, purge acknowledgement, base removal and a key rotation's object removal first call `identity.lock_workspace_storage`.
 It takes `FOR NO KEY UPDATE` on the workspace row, so the key-share locks of `identity.lock_workspace` and foreign keys stay free ([function](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)).

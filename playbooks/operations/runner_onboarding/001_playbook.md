@@ -74,6 +74,7 @@ Indy creates external state, the agent prepares the host, and the deployment pip
    ```
 
    Use `--labels prod` for production.
+
    `worker_count` is 64, the most `af_core::limits::MAX_WORKERS` allows (Indy, Dec 07, 2026).
    A host whose memory or disk admits fewer microVMs at once runs that many, and the runner logs `runner_capacity_bounded` naming the resource.
    Under the `firecracker` tier, the daemon marks the runner degraded unless it reports the Firecracker engine.
