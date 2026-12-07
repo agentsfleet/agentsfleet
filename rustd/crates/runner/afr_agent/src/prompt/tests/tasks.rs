@@ -57,13 +57,22 @@ fn task_record_renders_pull_request_commit_checks_and_last_answer() {
             url: "https://github.com/acme/shop/pull/88".to_owned(),
         }),
         last_commit: Some("a".repeat(40)),
-        checks: vec![DurableTaskCheck {
-            id: 9,
-            name: "ci/lint".to_owned(),
-            app: "github-actions".to_owned(),
-            status: "completed".to_owned(),
-            conclusion: Some("failure".to_owned()),
-        }],
+        checks: vec![
+            DurableTaskCheck {
+                id: 9,
+                name: "ci/lint".to_owned(),
+                app: "github-actions".to_owned(),
+                status: "completed".to_owned(),
+                conclusion: Some("failure".to_owned()),
+            },
+            DurableTaskCheck {
+                id: 10,
+                name: "ci/build".to_owned(),
+                app: "github-actions".to_owned(),
+                status: "in_progress".to_owned(),
+                conclusion: None,
+            },
+        ],
         last_answer: Some("Fixed 9 of 14 lint errors; next src/api".to_owned()),
     }];
 
@@ -74,7 +83,10 @@ fn task_record_renders_pull_request_commit_checks_and_last_answer() {
     );
     assert!(rendered.contains("acme/shop #88"), "{rendered}");
     assert!(rendered.contains(&"a".repeat(40)), "{rendered}");
-    assert!(rendered.contains("ci/lint=failure"), "{rendered}");
+    assert!(
+        rendered.contains("ci/lint=failure, ci/build=in_progress"),
+        "{rendered}"
+    );
     assert!(
         rendered.contains("Fixed 9 of 14 lint errors; next src/api"),
         "{rendered}"

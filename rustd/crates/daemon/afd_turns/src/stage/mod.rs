@@ -3,7 +3,7 @@
 pub(crate) mod insert;
 mod verdict;
 
-use crate::{Admitted, IncomingTurn, Key, Result, Turns};
+use crate::{Admitted, IncomingTurn, Result, Turns};
 use af_core::{clock, id::Uuid7};
 use sqlx::PgConnection;
 
@@ -43,10 +43,7 @@ impl Turns {
         connection: &mut PgConnection,
         prepared: PreparedTurn<'_>,
     ) -> Result<Admitted> {
-        let key = match prepared.turn.key {
-            Key::Repeated(key) => Some(key),
-            Key::Unrepeatable => None,
-        };
+        let key = prepared.turn.key.as_option();
         let ledger = self
             .insert_on(
                 connection,
@@ -88,10 +85,7 @@ impl Turns {
     ) -> Result<bool> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
-        let key = match turn.key {
-            Key::Repeated(key) => Some(key),
-            Key::Unrepeatable => None,
-        };
+        let key = turn.key.as_option();
         let digest = turn.payload_digest();
         let reply = crate::admit::ReplyBinds::from(turn.reply);
         let inserted: Option<Uuid7> = sqlx::query_scalar(crate::sql::STAGE_WITHOUT_FLEET_LOCK)

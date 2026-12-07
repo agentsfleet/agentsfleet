@@ -299,3 +299,7 @@ mod database {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "id_tests.rs"]
+mod tests;

@@ -72,3 +72,35 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
         assert_eq!(reason.to_string(), sentence, "{reason:?}");
     }
 }
+
+#[derive(Debug)]
+struct DefaultRefreshOwner;
+
+impl crate::durable_task::DurableTaskReportOwner for DefaultRefreshOwner {
+    fn prepare_report<'a>(
+        &'a self,
+        _run: crate::durable_task::DurableTaskRun<'a>,
+        _input: &'a af_wire::report::ReportRequest<'a>,
+    ) -> crate::durable_task::DurableTaskFuture<'a, Option<crate::durable_task::PreparedReport>>
+    {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[tokio::test]
+async fn default_report_owner_refresh_head_proceeds() {
+    use crate::durable_task::DurableTaskReportOwner as _;
+
+    let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001")
+        .unwrap_or_else(|_| unreachable!());
+    let scope = crate::durable_task::DurableTaskScope {
+        workspace_id: id.clone(),
+        fleet_id: id.clone(),
+    };
+    let approved = afd_gate::policy::approved::Approved::none();
+    let result = DefaultRefreshOwner.refresh_head(scope, id, &approved).await;
+    assert!(matches!(
+        result,
+        Ok(crate::durable_task::HeadRefresh::Proceed)
+    ));
+}

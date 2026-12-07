@@ -1,6 +1,8 @@
 //! Shared pull request moved-head recovery (`M265_001` §8 Dimensions 8.1 and 8.2).
 
 mod fixture;
+mod head_edges;
+mod report_edges;
 
 use std::sync::Arc;
 

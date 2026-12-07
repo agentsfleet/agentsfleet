@@ -22,25 +22,24 @@ struct SummaryRow {
 
 impl SummaryRow {
     fn into_summary(self) -> Result<Option<DurableTaskSummary>> {
-        let Some(id) = self.id else {
-            return Ok(None);
-        };
-        let Some(title) = self.title else {
-            return Ok(None);
-        };
-        let Some(state) = self.state else {
-            return Ok(None);
-        };
-        let Some(resource_version) = self.resource_version else {
-            return Ok(None);
-        };
-        let Some(generation) = self.generation else {
-            return Ok(None);
-        };
-        let Some(created_at) = self.created_at else {
-            return Ok(None);
-        };
-        let Some(expires_at) = self.expires_at else {
+        let (
+            Some(id),
+            Some(title),
+            Some(state),
+            Some(resource_version),
+            Some(generation),
+            Some(created_at),
+            Some(expires_at),
+        ) = (
+            self.id,
+            self.title,
+            self.state,
+            self.resource_version,
+            self.generation,
+            self.created_at,
+            self.expires_at,
+        )
+        else {
             return Ok(None);
         };
         Ok(Some(DurableTaskSummary {

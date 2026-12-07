@@ -199,13 +199,13 @@ impl Runs {
         } else {
             "fleet"
         };
-        tracing::info!(
-            event = "thread_fence_assigned",
-            fleet_id = fleet.as_str(),
-            row_kind,
-            durable_task_id = acquired.durable_task_id.as_ref().map(Uuid7::as_str),
-            fencing_token = acquired.fence.as_i64(),
+        let (event, fleet_id, durable_task_id, fencing_token) = (
+            "thread_fence_assigned",
+            fleet.as_str(),
+            acquired.durable_task_id.as_ref().map(Uuid7::as_str),
+            acquired.fence.as_i64(),
         );
+        tracing::info!(event, fleet_id, row_kind, durable_task_id, fencing_token);
         if let Some(expired) = &expired {
             runner_runs::expired(expired);
         }

@@ -88,6 +88,15 @@ pub enum Key<'a> {
     Unrepeatable,
 }
 
+impl<'a> Key<'a> {
+    pub(crate) const fn as_option(self) -> Option<&'a str> {
+        match self {
+            Self::Repeated(key) => Some(key),
+            Self::Unrepeatable => None,
+        }
+    }
+}
+
 /// Where the answer to a unit of work goes, as its producer states it.
 ///
 /// Three states rather than an `Option`, for the reason [`Key`] gives: a

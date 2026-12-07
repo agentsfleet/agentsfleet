@@ -134,14 +134,14 @@ async fn commit_advance(
         .execute(&mut *tx)
         .await
         .map_err(query("serialize ready task head refresh"))?;
-    let held: Option<String> = sqlx::query_scalar(sql::LOCK_DURABLE_TASK)
+    let locked_state: Option<String> = sqlx::query_scalar(sql::LOCK_DURABLE_TASK)
         .bind(durable_task_id)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query("lock ready task for head refresh"))?;
-    let changed = if held.as_deref() == Some(DurableTaskState::Ready.as_str()) {
+    let changed = if locked_state.as_deref() == Some(DurableTaskState::Ready.as_str()) {
         advance_on(&mut tx, durable_task_id, expected_head, moved).await?
     } else {
         false
@@ -156,12 +156,13 @@ async fn commit_advance(
                 .publish_changed(scope, durable_task_id, snapshot.resource_version)
                 .await;
         }
-        tracing::info!(
-            event = "dt_target_head_moved",
-            durable_task_id = durable_task_id.as_str(),
-            head = moved.head.as_str(),
-            reason = "head_refresh"
+        let (event, durable_task_id, head, reason) = (
+            "dt_target_head_moved",
+            durable_task_id.as_str(),
+            moved.head.as_str(),
+            "head_refresh",
         );
+        tracing::info!(event, durable_task_id, head, reason);
     }
     Ok(())
 }
@@ -176,9 +177,10 @@ const fn is_target_refusal(fault: &crate::Error) -> bool {
 }
 
 fn log_unavailable(durable_task_id: &Uuid7, fault: &crate::Error) {
-    tracing::warn!(
-        event = "dt_head_refresh_unavailable",
-        durable_task_id = durable_task_id.as_str(),
-        error_code = %fault.code()
+    let (event, durable_task_id, error_code) = (
+        "dt_head_refresh_unavailable",
+        durable_task_id.as_str(),
+        fault.code(),
     );
+    tracing::warn!(event, durable_task_id, %error_code);
 }

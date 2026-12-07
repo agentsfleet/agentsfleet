@@ -224,3 +224,40 @@ async fn a_repeated_create_with_other_text_is_a_conflict_at_its_accepted_state()
     assert_eq!(changed["current_state"], "accepted");
     f.cleanup().await;
 }
+
+/// A signed-in tenant member deletes a fleet with its current `If-Match` tag,
+/// and a tenant model entry still referenced by a fleet refuses deletion as in use.
+#[tokio::test]
+async fn signed_in_fleet_delete_and_in_use_model_entry_refusal() {
+    let f = Fixture::create().await;
+    let owner = f.signed_in(f.owner.as_str());
+    let body = f.create_fleet(&owner, SESSION).await;
+    let (fleet, etag) = created(&body);
+
+    let in_use = send(
+        &f.router(),
+        Method::DELETE,
+        &format!("/v1/tenants/me/models/{}", f.model),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(in_use.status(), StatusCode::CONFLICT);
+    let in_use_body = json_body(in_use).await;
+    assert_eq!(
+        in_use_body["error_code"],
+        error_code::MODELS_DELETE_IN_USE.as_str()
+    );
+
+    let deleted = send_with_headers(
+        &owner,
+        Method::DELETE,
+        &f.fleet(&fleet),
+        Some(SESSION),
+        "",
+        &[(header::IF_MATCH, etag.as_str())],
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    f.cleanup().await;
+}

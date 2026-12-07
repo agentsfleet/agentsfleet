@@ -339,4 +339,6 @@ fn sentence(response: &DurableTaskBindingsResponse<'_>) -> String {
 }
 
 #[cfg(test)]
+mod source_and_id_tests;
+#[cfg(test)]
 mod tests;

@@ -187,23 +187,19 @@ impl Providers {
             return Ok(Removed::Active);
         }
 
-        let deleted = sqlx::query(sql::DELETE_ENTRY)
+        if let Err(err) = sqlx::query(sql::DELETE_ENTRY)
             .bind(entry_id)
             .bind(tenant)
             .execute(&mut *transaction)
-            .await;
-        if let Err(err) = deleted {
-            if violates_foreign_key(&err, FK_FLEETS_TENANT_MODEL) {
-                return Ok(Removed::InUse);
-            }
-            return Err(query(CONTEXT_WRITE)(err));
+            .await
+        {
+            return map_delete_error(err);
         }
         // `fk_fleets_tenant_model` is `DEFERRABLE INITIALLY DEFERRED`, so
         // PostgreSQL raises `23503` at commit time when a fleet still points here.
         match transaction.commit().await {
             Ok(()) => Ok(Removed::Done),
-            Err(err) if violates_foreign_key(&err, FK_FLEETS_TENANT_MODEL) => Ok(Removed::InUse),
-            Err(err) => Err(query(CONTEXT_WRITE)(err)),
+            Err(err) => map_delete_error(err),
         }
     }
 
@@ -246,3 +242,14 @@ impl Providers {
         Ok(holds.unwrap_or_default())
     }
 }
+
+fn map_delete_error(err: sqlx::Error) -> Result<Removed> {
+    if violates_foreign_key(&err, FK_FLEETS_TENANT_MODEL) {
+        return Ok(Removed::InUse);
+    }
+    Err(query(CONTEXT_WRITE)(err))
+}
+
+#[cfg(test)]
+#[path = "write_tests.rs"]
+mod tests;

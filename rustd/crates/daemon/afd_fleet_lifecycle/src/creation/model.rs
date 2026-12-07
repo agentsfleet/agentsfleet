@@ -76,3 +76,7 @@ pub(super) async fn eligible(
         .ok_or(ErrorKind::Model)?;
     Ok(model_id)
 }
+
+#[cfg(test)]
+#[path = "model_tests.rs"]
+mod tests;

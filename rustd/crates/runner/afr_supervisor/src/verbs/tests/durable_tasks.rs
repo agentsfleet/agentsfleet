@@ -204,5 +204,17 @@ async fn an_effect_identifier_that_is_not_a_uuid_is_refused_without_a_call() {
             error_code::INTERNAL_OPERATION_FAILED
         )))
     );
+    assert_eq!(
+        verbs
+            .durable_task_control(
+                "not-a-task",
+                af_wire::durable_task::DurableTaskControlAction::Pause
+            )
+            .await
+            .err(),
+        Some(Unanswered::Refused(Some(
+            error_code::INTERNAL_OPERATION_FAILED
+        )))
+    );
     assert_eq!(crate::test_support::drain(&mut calls).len(), 0);
 }

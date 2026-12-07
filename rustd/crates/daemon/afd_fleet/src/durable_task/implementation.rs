@@ -326,11 +326,11 @@ impl DurableTaskLifecycle for DurableTasks {
         durable_task_id: &'a Uuid7,
         control: DurableTaskControl,
     ) -> Reply<'a, DurableTaskSnapshot> {
-        let span = tracing::info_span!(
-            "task_control_from_run",
-            run_id = run.run_id.as_str(),
-            durable_task_id = durable_task_id.as_str()
-        );
+        let (run_id, task_id) = (run.run_id.as_str(), durable_task_id.as_str());
+        let span = {
+            let durable_task_id = task_id;
+            tracing::info_span!("task_control_from_run", run_id, durable_task_id)
+        };
         let future = control::apply_from_run(self, run, durable_task_id, control);
         observe::trace(control::operation(control), future, span)
     }

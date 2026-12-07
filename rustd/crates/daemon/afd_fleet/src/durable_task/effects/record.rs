@@ -193,7 +193,7 @@ pub(super) async fn refuse_moved(
         .execute(&mut *tx)
         .await
         .map_err(query("serialize moved-head target advance"))?;
-    let held: Option<String> = sqlx::query_scalar(super::super::sql::LOCK_DURABLE_TASK)
+    let locked_state: Option<String> = sqlx::query_scalar(super::super::sql::LOCK_DURABLE_TASK)
         .bind(&effect.durable_task_id)
         .bind(&effect.fleet_id)
         .bind(&effect.workspace_id)
@@ -213,7 +213,7 @@ pub(super) async fn refuse_moved(
         .await
         .map_err(query("commit moved-head refusal"))?;
     transaction::recycle(connection);
-    if held.is_some() {
+    if locked_state.is_some() {
         let id = effect.durable_task_id.clone();
         if let Ok(snapshot) = super::super::read::read(tasks, &scope, &id).await {
             tasks
@@ -221,12 +221,13 @@ pub(super) async fn refuse_moved(
                 .await;
         }
     }
-    tracing::info!(
-        event = "dt_target_head_moved",
-        durable_task_id = effect.durable_task_id.as_str(),
-        head = moved.head.as_str(),
-        reason = "publish_refused"
+    let (event, durable_task_id, head, reason) = (
+        "dt_target_head_moved",
+        effect.durable_task_id.as_str(),
+        moved.head.as_str(),
+        "publish_refused",
     );
+    tracing::info!(event, durable_task_id, head, reason);
     Ok(())
 }
 

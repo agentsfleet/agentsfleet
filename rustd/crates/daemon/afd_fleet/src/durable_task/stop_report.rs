@@ -122,21 +122,27 @@ impl StopReport {
         }
         let key = self.key();
         if let Err(error) = turns.confirm(Producer::DurableTaskReport, &key).await {
-            tracing::warn!(
-                event = "dt_report_wake_failed",
-                durable_task_id = self.durable_task_id.as_str(),
-                error_code = %error.code()
+            let (event, durable_task_id, error_code) = (
+                "dt_report_wake_failed",
+                self.durable_task_id.as_str(),
+                error.code(),
             );
+            tracing::warn!(event, durable_task_id, %error_code);
         }
         self.log_written();
     }
 
     fn log_written(&self) {
-        tracing::info!(
-            event = "dt_report_turn_written",
-            durable_task_id = self.durable_task_id.as_str(),
-            generation = self.generation,
-            state = self.state
+        let (event, durable_task_id, generation, state) = (
+            "dt_report_turn_written",
+            self.durable_task_id.as_str(),
+            self.generation,
+            self.state,
         );
+        tracing::info!(event, durable_task_id, generation, state);
     }
 }
+
+#[cfg(test)]
+#[path = "stop_report_tests.rs"]
+mod tests;

@@ -98,3 +98,7 @@ impl PageTurnRow {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "page_row_tests.rs"]
+mod tests;
