@@ -270,17 +270,19 @@ async fn drive_fix_on_another_host(boot: impl Fn() -> Host) {
 
     let (model_one, asked_one) = fixer(&FIX_ONE);
     let first = run_host(&scene, &scene.token, &pr, boot(), model_one);
-    wait_for_blocked_on(&scene, &task, pr.first()).await;
-    wait_for_chat_settled(&scene).await;
+    wait_for_blocked_on(&scene, &task, pr.first(), &github).await;
+    wait_for_chat_settled(&scene, &task, &github).await;
     first.stop().await;
 
     let (replacement_id, replacement_token) = register_replacement_runner(&scene).await;
     let (model_two, asked_two) = fixer(&FIX_TWO);
     let second = run_host(&scene, &replacement_token, &pr, boot(), model_two);
     fail_check(&scene, installation, pr.first()).await;
+    // Blocked on run 2's commit first: that wait prints why it never came;
+    // the replacement's report is then already in.
+    wait_for_blocked_on(&scene, &task, pr.second(), &github).await;
     wait_for_replacement_report(&scene, &task, &replacement_id).await;
-    wait_for_blocked_on(&scene, &task, pr.second()).await;
-    wait_for_drained(&github).await;
+    wait_for_drained(&scene, &task, &github).await;
     second.stop().await;
 
     let (first_tree, second_tree) = pr.trees();

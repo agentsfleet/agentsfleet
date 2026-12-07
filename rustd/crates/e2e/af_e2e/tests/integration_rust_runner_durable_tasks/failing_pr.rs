@@ -119,6 +119,9 @@ impl PullRequest {
         git(&work, &["add", "."]);
         git(&work, &["commit", "--quiet", "--message", "base"]);
         let base = commit(&work);
+        // The grant's base: a chat run checks the repository out at `main`,
+        // a task run at the pull request's branch.
+        git(&work, &["branch", BASE_BRANCH]);
         let served = origins.path().join(format!("{REPOSITORY}.git"));
         git(
             origins.path(),
@@ -389,8 +392,30 @@ pub(super) async fn fail_check(scene: &Scenario, installation: u64, head: &str) 
     assert_eq!(response.status(), reqwest::StatusCode::OK);
 }
 
+/// What the scenario holds about `task` when a wait on it runs out, so the
+/// failure names its cause: the task row, its runs, its turns and the stop
+/// reports the chat was handed (each with its status and failure), its
+/// publications, and every request the GitHub stand-in saw.
+pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) -> String {
+    let mut conn = scene.booted.database.acquire().await.expect("connection");
+    let rows: String = sqlx::query_scalar(
+        "SELECT jsonb_pretty(jsonb_build_object(            'task', (SELECT jsonb_build_object('status', status, 'generation', generation,                      'stop_generation', stop_generation, 'head', target->>'head',                      'input_sequence', input_sequence,                      'covered_input_sequence', covered_input_sequence,                      'effect_cursor', effect_cursor,                      'confirmed_effect_watermark', confirmed_effect_watermark,                      'checkpoint_id', checkpoint_id, 'wait_sequence', wait_sequence,                      'wait_expected_head', wait_expected_head,                      'wait_cancelled_at', wait_cancelled_at, 'used_runs', used_runs)                     FROM fleet.durable_tasks WHERE id = $1),            'runs', (SELECT jsonb_agg(jsonb_build_object('id', id, 'runner_id', runner_id,                      'status', status, 'generation', durable_task_generation,                      'settled_at', settled_at) ORDER BY created_at)                     FROM thread.runs WHERE durable_task_id = $1),            'turns', (SELECT jsonb_agg(jsonb_build_object('id', id, 'actor', actor,                       'status', status, 'failure_reason', failure_reason,                       'failure_detail', failure_detail, 'answer_text', answer_text,                       'request', request_json) ORDER BY sequence)                      FROM thread.turns WHERE durable_task_id = $1 OR actor = $2),            'effects', (SELECT jsonb_agg(jsonb_build_object('ordinal', ordinal,                         'status', status, 'expected_head', expected_head,                         'tested_tree', tested_tree, 'commit_oid', commit_oid,                         'runner_id', original_runner_id) ORDER BY ordinal)                        FROM fleet.durable_task_effects WHERE durable_task_id = $1)))",
+    )
+    .bind(task)
+    .bind(format!("durable_task_report:{task}"))
+    .fetch_one(&mut *conn)
+    .await
+    .expect("read the task's evidence");
+    format!("{rows}\n{}", github.evidence())
+}
+
 /// Waits until `task` is blocked with its wait armed on `head`.
-pub(super) async fn wait_for_blocked_on(scene: &Scenario, task: &Uuid7, head: &str) {
+pub(super) async fn wait_for_blocked_on(
+    scene: &Scenario,
+    task: &Uuid7,
+    head: &str,
+    github: &Server,
+) {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     let mut armed = false;
     while !armed && tokio::time::Instant::now() < deadline {
@@ -410,11 +435,19 @@ pub(super) async fn wait_for_blocked_on(scene: &Scenario, task: &Uuid7, head: &s
             tokio::time::sleep(POLL).await;
         }
     }
-    assert!(armed, "task {task} did not block waiting on {head}");
+    let evidence = if armed {
+        String::new()
+    } else {
+        evidence(scene, task, github).await
+    };
+    assert!(
+        armed,
+        "task {task} did not block waiting on {head}:\n{evidence}"
+    );
 }
 
 /// Waits until the fleet's chat has settled every turn queued for it.
-pub(super) async fn wait_for_chat_settled(scene: &Scenario) {
+pub(super) async fn wait_for_chat_settled(scene: &Scenario, task: &Uuid7, github: &Server) {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     let mut settled = false;
     while !settled && tokio::time::Instant::now() < deadline {
@@ -431,16 +464,33 @@ pub(super) async fn wait_for_chat_settled(scene: &Scenario) {
             tokio::time::sleep(POLL).await;
         }
     }
-    assert!(settled, "the chat did not settle the task's stop report");
+    let evidence = if settled {
+        String::new()
+    } else {
+        evidence(scene, task, github).await
+    };
+    assert!(
+        settled,
+        "the chat did not settle the task's stop report:\n{evidence}"
+    );
 }
 
 /// Waits until `server` has answered every request scripted for it.
-pub(super) async fn wait_for_drained(server: &Server) {
+pub(super) async fn wait_for_drained(scene: &Scenario, task: &Uuid7, server: &Server) {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     while server.pending() > 0 && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(POLL).await;
     }
-    assert_eq!(server.pending(), 0, "every scripted GitHub request arrived");
+    let drained = server.pending() == 0;
+    let evidence = if drained {
+        String::new()
+    } else {
+        evidence(scene, task, server).await
+    };
+    assert!(
+        drained,
+        "a scripted GitHub request never arrived:\n{evidence}"
+    );
 }
 
 /// Each confirmed publication of `task`, in order: the head it expected, the

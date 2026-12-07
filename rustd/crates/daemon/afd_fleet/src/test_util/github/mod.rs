@@ -42,6 +42,8 @@ pub struct Server {
     root: reqwest::Certificate,
     address: std::net::SocketAddr,
     replies: Arc<Mutex<VecDeque<Value>>>,
+    /// Every request read, as `METHOD path`, in arrival order.
+    received: Arc<Mutex<Vec<String>>>,
     exchange: Arc<Mutex<Option<exchange::Exchange>>>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
@@ -85,6 +87,8 @@ impl Server {
         .expect("pinned HTTPS client");
         let replies = Arc::new(Mutex::new(VecDeque::from(replies)));
         let owned = Arc::clone(&replies);
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&received);
         let exchange = Arc::new(Mutex::new(None));
         let app = Arc::clone(&exchange);
         let (stop, mut stopped) = oneshot::channel();
@@ -96,7 +100,7 @@ impl Server {
                 };
                 let (socket, _) = accepted.expect("native reader connects");
                 let mut stream = tls.accept(socket).await.expect("verified TLS handshake");
-                respond(&mut stream, &owned, &app, token).await;
+                respond(&mut stream, (&owned, &heard), &app, token).await;
             }
         });
         Self {
@@ -104,6 +108,7 @@ impl Server {
             root,
             address,
             replies,
+            received,
             exchange,
             stop: Some(stop),
             worker: Some(worker),
@@ -130,6 +135,33 @@ impl Server {
     #[must_use]
     pub fn pending(&self) -> usize {
         self.replies.lock().expect("replies").len()
+    }
+
+    /// What this server saw, for a test that timed out waiting on it: each
+    /// request read, the scripted requests still unmet, and whether the
+    /// listener stopped, which before [`Self::finish`] means a request failed
+    /// its script and took the listener down with its assertion.
+    pub fn evidence(&self) -> String {
+        let received = self.received.lock().expect("received").clone();
+        let unmet: Vec<String> = self
+            .replies
+            .lock()
+            .expect("replies")
+            .iter()
+            .map(|reply| {
+                reply.get("fixture_request").map_or_else(
+                    || "POST /graphql (history)".to_owned(),
+                    |request| {
+                        let field = |name| request.get(name).and_then(Value::as_str).unwrap_or("?");
+                        format!("{} {}", field("method"), field("path"))
+                    },
+                )
+            })
+            .collect();
+        let stopped = self.worker.as_ref().is_none_or(JoinHandle::is_finished);
+        format!(
+            "GitHub received {received:#?}; still scripted {unmet:#?}; listener stopped: {stopped}"
+        )
     }
 
     /// Stops the listener and proves every scripted reply was requested.
@@ -260,11 +292,15 @@ fn pin(
 
 async fn respond(
     stream: &mut TlsStream<tokio::net::TcpStream>,
-    replies: &Mutex<VecDeque<Value>>,
+    (replies, received): (&Mutex<VecDeque<Value>>, &Mutex<Vec<String>>),
     exchange: &Mutex<Option<exchange::Exchange>>,
     token: &str,
 ) {
     let request = read(stream).await;
+    received
+        .lock()
+        .expect("received")
+        .push(format!("{} {}", request.method, request.path));
     let app = exchange
         .lock()
         .expect("App API state")
