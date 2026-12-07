@@ -33,6 +33,15 @@ test-util = [
   "afd_turns/test-util",
   # The pointed admission a mixed-kind run suite places its own queued turn
   # with, beside a runtime run on the same host.
+  # The scripted GitHub (`test_util::github`) this crate's suites and
+  # `af_e2e`'s booted daemon publish to, over TLS from its own CA, verifying
+  # the App exchange's JWT.
+  "dep:rcgen",
+  "dep:rustls",
+  "dep:tokio-rustls",
+  "dep:jsonwebtoken",
+  "tokio/net",
+  "tokio/io-util",
 ]
 
 # Each dependency is added by the module that uses it, for the reason
@@ -150,6 +159,11 @@ tracing.workspace = true
 tokio = { workspace = true, features = ["time", "sync"] }
 # Both HTTP and internal decision owners accept already validated wire input.
 garde.workspace = true
+# `test-util` only: the scripted GitHub's CA, TLS listener and App JWT check.
+rcgen = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+tokio-rustls = { workspace = true, optional = true }
+jsonwebtoken = { workspace = true, optional = true }
 # An encoded one-use credential is wiped if issuance or response construction fails.
 zeroize.workspace = true
 
@@ -158,12 +172,11 @@ zeroize.workspace = true
 afd_fleet_lifecycle.workspace = true
 # Scripted HTTP vendors observe the committed reservation before replying.
 axum = { workspace = true, features = ["json"] }
-# Parse SDK batch-delete XML and verify the local GitHub App exchange signature.
+# Parse SDK batch-delete XML.
 quick-xml = { version = "=0.41.0", features = ["serialize"] }
-jsonwebtoken.workspace = true
-# Real HTTPS object-store fixtures use an ephemeral CA and pinned local DNS.
+# The App's RSA key the GitHub authority suites sign with, and the object-store
+# fixture's TLS listener over `test_util::tls`.
 rcgen.workspace = true
-rustls.workspace = true
 tokio-rustls.workspace = true
 # Checkpoint scenarios construct the same bounded client as daemon wiring.
 afd_identity.workspace = true

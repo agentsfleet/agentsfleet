@@ -10,9 +10,10 @@ use sqlx::Connection as _;
 
 use super::{
     super::super::fixture::{Case, exercise},
-    super::{fixture::Decisions, github_authority, github_server::Server},
-    fixture::{H1, T1, bind_shared_pr_tasks, script_head_moved},
+    super::{fixture::Decisions, github_authority},
+    fixture::{H1, T1, bind_shared_pr_tasks},
 };
+use afd_fleet::test_util::github::{Server, script_head_moved};
 
 #[tokio::test]
 async fn integration_head_refresh_edges() {

@@ -27,7 +27,9 @@ use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
 use afd_credential::credential::{Ask, Exchanger, Minted, Outcome};
 use afd_credential::secrets::connector::Connector;
-use agentsfleetd::serve::{Booted, boot_with_connector_boundary, boot_with_exchanger};
+use agentsfleetd::serve::{
+    Booted, boot_with_connector_boundary, boot_with_exchanger, boot_with_github_client,
+};
 use agentsfleetd::supervisor::Supervisor;
 use jiff::Timestamp;
 use serde_json::Value;
@@ -109,6 +111,31 @@ pub(super) async fn install_with(
         booted,
         exclusive,
         (fleet_name, secrets, channel),
+        crate::e2e::REQUEST_JSON,
+    )
+    .await
+}
+
+/// [`install_with`], on a daemon whose GitHub and checkpoint storage calls go
+/// through `github`, a client pinned to a local GitHub stand-in.
+pub(crate) async fn install_publishing(
+    supervisor: &mut Supervisor,
+    fleet_name: &str,
+    extra: &[(&str, &str)],
+    github: reqwest::Client,
+) -> Scenario {
+    install_subscriber();
+    let exclusive = SCENARIOS.lock().await;
+    let database_url = scenario_database(&lane(DATABASE_LANE_KNOB));
+    let env = daemon_environment(&database_url, None, extra);
+    let booted =
+        boot_with_github_client(&env, EPHEMERAL, supervisor, Arc::new(MintedToken), github)
+            .await
+            .expect("the lane's Postgres and NATS are up");
+    install_on(
+        booted,
+        exclusive,
+        (fleet_name, &[], None),
         crate::e2e::REQUEST_JSON,
     )
     .await

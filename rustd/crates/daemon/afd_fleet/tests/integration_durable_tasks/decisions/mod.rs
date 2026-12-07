@@ -19,7 +19,6 @@ mod fixture;
 mod funding;
 mod github_authority;
 mod github_readback;
-mod github_server;
 mod goal_evidence;
 mod goal_questions;
 mod goal_stops;

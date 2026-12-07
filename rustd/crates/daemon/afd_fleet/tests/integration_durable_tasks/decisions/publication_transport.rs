@@ -3,12 +3,12 @@ use super::{
     super::fixture::{Case, exercise, id},
     fixture::Decisions,
     github_authority,
-    github_server::Server,
     publication_refusal::{endpoint, prepared},
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskEffectState;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
+use afd_fleet::test_util::github::Server;
 use serde_json::{Value, json};
 
 #[tokio::test]

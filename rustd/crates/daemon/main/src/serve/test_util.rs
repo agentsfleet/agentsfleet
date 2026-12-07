@@ -41,3 +41,24 @@ pub async fn boot_with_web_clients<E: EnvSource + Sync + ?Sized>(
     let analytics = open_analytics(config.posthog()).await;
     open(config, analytics, port, supervisor).await
 }
+
+/// Boots minting through `exchanger`, with `github` carrying GitHub's calls.
+///
+/// `github` also carries checkpoint storage, as the client it replaces does:
+/// the lane's way to publish a task's change to a local GitHub stand-in that
+/// `github` pins `api.github.com` to.
+///
+/// # Errors
+/// As [`super::boot_with_exchanger`]. This exists only with `test-util`.
+pub async fn boot_with_github_client<E: EnvSource + Sync + ?Sized>(
+    env: &E,
+    port: u16,
+    supervisor: &mut Supervisor,
+    exchanger: Arc<dyn Exchanger>,
+    github: reqwest::Client,
+) -> Result<Booted, BootFailure> {
+    let mut config = preflight(env)?.with_exchanger(exchanger);
+    config.github_client = Some(github);
+    let analytics = open_analytics(config.posthog()).await;
+    open(config, analytics, port, supervisor).await
+}

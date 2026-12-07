@@ -1,12 +1,19 @@
 //! Ephemeral certificate authority for one exact host: the configured storage
 //! host, or the fixed GitHub origin.
+#![expect(
+    clippy::expect_used,
+    clippy::missing_panics_doc,
+    reason = "test support: a fixture CA that cannot be made is a broken test"
+)]
 
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::sync::Arc;
 use tokio_rustls::TlsAcceptor;
 
-pub(crate) fn server(host: &str) -> (reqwest::Certificate, TlsAcceptor) {
+/// A CA the caller trusts, and a TLS acceptor serving a leaf it signed for `host`.
+#[must_use]
+pub fn server(host: &str) -> (reqwest::Certificate, TlsAcceptor) {
     let mut authority = CertificateParams::new(Vec::<String>::new()).expect("CA parameters");
     authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     authority.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
