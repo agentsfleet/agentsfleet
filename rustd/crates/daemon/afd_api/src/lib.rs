@@ -43,5 +43,6 @@ mod telemetry;
 
 pub use self::router::{Dependencies, ReadyInputs, Serving, ready_decision};
 pub use self::server::{
-    DEFAULT_READ_TIMEOUT, MAX_REQUEST_HEADER_BYTES, connection_builder, read_bounded,
+    DEFAULT_READ_TIMEOUT, MAX_REQUEST_HEADER_BYTES, MIN_REQUEST_HEADER_BYTES, connection_builder,
+    read_bounded,
 };

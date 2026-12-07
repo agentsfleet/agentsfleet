@@ -93,7 +93,7 @@ Sizes use mebibytes (MiB) and kibibytes (KiB). A count, size or timeout refuses 
 | `max_live_activity_notices` | 16 | Live activity on dashboards lags behind runs |
 | `max_request_body_mib` | 1 | Senders get `413` for bodies they need to send, such as webhook deliveries, or large bodies use too much memory (lower it); a route that carries chat text or a runner frame reads the larger size it needs |
 | `read_timeout_seconds` | 300 | Clients on slow links are dropped while still sending a request, or stalled connections hold sockets too long (lower it); it bounds a request's headers and then its body, never a response, and an idle HTTP/1 keep-alive connection closes after the same time |
-| `max_request_header_bytes` | 16,384 | Large request heads fail with `431` (raise), or you want tighter header caps (lower); at least 4,096 |
+| `max_request_header_bytes` | 16,384 | Large request heads fail with `431` (raise), or you want tighter header caps (lower); at least 8,192 |
 | `shed_retry_after_seconds` | 1 | Load-shed `429` responses should ask callers to wait longer before retrying |
 | `readyz_probe_timeout_seconds` | 2 | `/readyz` fails transiently under brief Postgres or bus latency |
 | `sse_keep_alive_seconds` | 15 | Idle Server-Sent Events (SSE) dashboard streams drop through strict proxies (lower), or heartbeats add unnecessary traffic (raise) |
@@ -224,7 +224,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `checkpoints.transfer_window_minutes` | 15 | Large checkpoint uploads or restores run out of time |
 | `checkpoints.restore_pin_minutes` | 2 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
-| `checkpoints.keep_generations` | 2 | Ready turn-checkpoint generations kept per turn |
+| `checkpoints.keep_generations` | 2 | Ready turn-checkpoint generations kept per turn; at least 2 so the live head remains pinned while a replacement commits |
 | `checkpoints.link_ttl_minutes` | 5 | Presigned upload and download URL lifetime ceiling for turn checkpoints |
 | `checkpoints.maintenance_page_size` | 100 | Turn-checkpoint owner rows scanned per maintenance pass |
 

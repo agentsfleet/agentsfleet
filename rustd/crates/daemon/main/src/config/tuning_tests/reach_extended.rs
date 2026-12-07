@@ -13,7 +13,7 @@ const EXTENDED_REFUSALS: &[(&str, &str)] = &[
         "background_task_join_timeout_seconds",
     ),
     (
-        "[server]\nmax_request_header_bytes = 4095",
+        "[server]\nmax_request_header_bytes = 8191",
         "max_request_header_bytes",
     ),
     (
@@ -30,6 +30,10 @@ const EXTENDED_REFUSALS: &[(&str, &str)] = &[
     (
         "[turns]\nmax_queued_turns = 100\nbacklog_sample_every_turns = 101",
         "backlog_sample_every_turns",
+    ),
+    (
+        "[turns.checkpoints]\nkeep_generations = 1",
+        "keep_generations",
     ),
     (
         "[context]\nstage_chunk_threshold_percent = 91",
@@ -243,4 +247,18 @@ fn listener_and_checkpoint_tuning_defaults_match_settings() {
         checkpoint.max_tree_entries,
         defaults.checkpoint.max_tree_entries
     );
+}
+
+#[test]
+fn lowest_accepted_header_limit_builds_a_hyper_connection_builder() -> Checked {
+    let tuning = tuned("[server]\nmax_request_header_bytes = 8192\n")?;
+    assert_eq!(
+        tuning.server.max_request_header_bytes,
+        afd_api::MIN_REQUEST_HEADER_BYTES
+    );
+    let _builder = afd_api::connection_builder(
+        tuning.server.read_timeout,
+        tuning.server.max_request_header_bytes,
+    );
+    Ok(())
 }

@@ -169,8 +169,9 @@ pub(crate) struct TurnCheckpointTuning {
     /// An upload never committed is deletable after this.
     #[garde(range(min = 1))]
     pub orphan_after_minutes: u32,
-    /// Ready turn-checkpoint generations kept per turn.
-    #[garde(range(min = 1))]
+    /// Ready turn-checkpoint generations kept per turn (at least 2 so the live
+    /// head remains pinned while a replacement commits).
+    #[garde(range(min = 2))]
     pub keep_generations: u32,
     /// Presigned upload/download URL TTL ceiling for turn checkpoints.
     #[garde(range(min = 1))]

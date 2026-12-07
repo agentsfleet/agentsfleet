@@ -50,6 +50,9 @@ use tower_http::timeout::RequestBodyDeadline;
 /// the daemon's file names no `[server] read_timeout_seconds`.
 pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// Smallest HTTP/1 read buffer hyper accepts without panicking (`MINIMUM_MAX_BUFFER_SIZE`).
+pub const MIN_REQUEST_HEADER_BYTES: usize = 8 * 1024;
+
 /// Room for a request's status line and headers.
 ///
 /// A request whose head does not fit is answered
@@ -103,6 +106,7 @@ pub fn connection_builder(
     read_timeout: Duration,
     max_request_header_bytes: usize,
 ) -> auto::Builder<TokioExecutor> {
+    let max_request_header_bytes = max_request_header_bytes.max(MIN_REQUEST_HEADER_BYTES);
     let max_header_bytes = u32::try_from(max_request_header_bytes).unwrap_or(u32::MAX);
     let max_frame_bytes = max_header_bytes.max(MAX_FRAME_BYTES);
     let mut builder = auto::Builder::new(TokioExecutor::new());
@@ -144,4 +148,15 @@ pub fn connection_builder(
 #[must_use]
 pub fn read_bounded<S>(service: S, read_timeout: Duration) -> RequestBodyDeadline<S> {
     RequestBodyDeadline::new(service, read_timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_READ_TIMEOUT, MIN_REQUEST_HEADER_BYTES, connection_builder};
+
+    #[test]
+    fn connection_builder_accepts_the_minimum_header_limit_without_panicking() {
+        let _minimum = connection_builder(DEFAULT_READ_TIMEOUT, MIN_REQUEST_HEADER_BYTES);
+        let _clamped = connection_builder(DEFAULT_READ_TIMEOUT, 4 * 1024);
+    }
 }

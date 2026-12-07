@@ -37,7 +37,7 @@ pub(in crate::config) struct Server {
     #[garde(range(min = 1))]
     pub read_timeout_seconds: u32,
     /// Largest HTTP request head buffer; a larger head is refused 431.
-    #[garde(range(min = 4_096))]
+    #[garde(range(min = afd_api::MIN_REQUEST_HEADER_BYTES))]
     pub max_request_header_bytes: usize,
     /// `Retry-After` offset in seconds returned on 429 load-shed responses.
     #[garde(range(min = 1))]
