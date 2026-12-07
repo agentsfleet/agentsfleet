@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     Result,
-    recovery::{Capture, Landing, Restore, Taken},
+    recovery::{Capture, FileSlot, Landing, Restore, Taken},
 };
 
 impl Run<'_> {
@@ -27,6 +27,7 @@ impl Run<'_> {
         sandbox: &dyn Sandbox,
         scope: &Uuid7,
         taken: &Taken,
+        slot: Option<&FileSlot<'_>>,
     ) -> Result<State> {
         if let Some(moved_head) = task.moved_head()
             && let DurableTaskTarget::ExistingPr {
@@ -38,7 +39,7 @@ impl Run<'_> {
             staged.export(sandbox.agent(), disk_bytes).await?;
             verify_fresh_checkout(staged.path(), repository, head).await?;
             drop(staged);
-            let mut state = self.native_base(task, sandbox, scope, taken).await?;
+            let mut state = self.native_base(task, sandbox, scope, taken, slot).await?;
             let restored = Restore {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
@@ -89,7 +90,7 @@ impl Run<'_> {
             staged.export(sandbox.agent(), disk_bytes).await?;
             verify_fresh_checkout(staged.path(), repository, head).await?;
             drop(staged);
-            return self.native_base(task, sandbox, scope, taken).await;
+            return self.native_base(task, sandbox, scope, taken, slot).await;
         }
         Ok(State {
             turn: None,
@@ -106,6 +107,7 @@ impl Run<'_> {
         sandbox: &dyn Sandbox,
         scope: &Uuid7,
         taken: &Taken,
+        slot: Option<&FileSlot<'_>>,
     ) -> Result<State> {
         let quiesced = quiesce_task(sandbox, self.lessee.staging.root(), None).await?;
         let base = Capture {
@@ -120,6 +122,7 @@ impl Run<'_> {
             base: None,
             stop: &self.interrupt,
             lineage: None,
+            slot,
         }
         .run(
             Some(&QuiesceSource(&*quiesced)),

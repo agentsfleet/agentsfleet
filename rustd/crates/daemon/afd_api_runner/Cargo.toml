@@ -64,6 +64,8 @@ tracing.workspace = true
 [dev-dependencies]
 # The per-thread trace capture the steer log test reads.
 af_core = { workspace = true, features = ["test-util"] }
+# Reads the problem body a checkpoint conflict renders.
+serde_json.workspace = true
 
 [lints]
 workspace = true

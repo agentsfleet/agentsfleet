@@ -64,6 +64,10 @@ pub struct BootConfig {
     /// Web vendor clients supplied by a live test's local listeners.
     #[cfg(feature = "test-util")]
     pub(crate) web_clients: Option<Box<(af_providers::web::Parallel, af_providers::web::Exa)>>,
+    /// A test boot's client for GitHub and checkpoint storage, pinned to a
+    /// local GitHub stand-in; never an environment option.
+    #[cfg(feature = "test-util")]
+    pub(crate) github_client: Option<reqwest::Client>,
 }
 
 /// Where product events go, when this deployment sends any.

@@ -76,7 +76,7 @@ impl Exchange {
             json!({"repositories":["linkwarden"],"permissions":permissions})
         );
         self.mints += 1;
-        json!({"token":"native-test-read-token","permissions":(*body.pointer("/permissions").expect("fixture permissions")),
+        json!({"token":super::TOKEN,"permissions":(*body.pointer("/permissions").expect("fixture permissions")),
         "repositories":[{"full_name":"example/linkwarden"}]})
     }
 

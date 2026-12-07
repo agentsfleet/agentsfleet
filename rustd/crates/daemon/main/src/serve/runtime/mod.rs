@@ -48,6 +48,13 @@ pub(super) async fn open_runtime(
     // First, before a socket opens: a client that will not build is a defect
     // in the build, and nothing below should be opened only to be abandoned.
     let clients = Clients::open()?;
+    // A test boot's GitHub stand-in takes the client GitHub and checkpoint
+    // storage share, as it would reach them in production.
+    #[cfg(feature = "test-util")]
+    let clients = Clients {
+        storage: config.github_client.clone().unwrap_or(clients.storage),
+        ..clients
+    };
     let database = open_database(config).await?;
     let (capabilities, sessions, signup_writeback) = crate::identity::resolve(
         config.identity(),

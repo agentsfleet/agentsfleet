@@ -21,7 +21,7 @@ const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for
 /// What a person reads when the goal check picked `BLOCKED`, or `DONE` while a
 /// statement is unmet. The policy holds no `BLOCKED` threshold, so this names
 /// what the check judged, not a verdict.
-const GOAL_BLOCKED: &str = "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.";
+pub(crate) const GOAL_BLOCKED: &str = "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.";
 /// What a person reads when a run finished and the check asked for completion.
 const COMPLETED: &str = "The action group finished and the goal assessment requested completion. Native publication and validation checks will confirm the final task status.";
 /// What a person reads when a run finished and the check asked the task to wait.

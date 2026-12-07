@@ -42,8 +42,8 @@ struct Holding {
     public: bool,
 }
 
-/// The holding each corpus fleet runs with.
-const HOLDINGS: [Holding; 7] = [
+/// The holding each corpus fleet runs with, and `pr-fixer`'s.
+const HOLDINGS: [Holding; 8] = [
     held(
         "ci-repairer",
         "agentsfleet/linkwarden",
@@ -97,6 +97,17 @@ const HOLDINGS: [Holding; 7] = [
         "agentsfleet/greeter",
         "read",
         None,
+        &[],
+        false,
+    ),
+    // No corpus fleet: the durable task that fixes its pull request on
+    // another host, writing to the repository the shared GitHub fake scripts
+    // (`afd_fleet::test_util::github`).
+    held(
+        "pr-fixer",
+        "example/linkwarden",
+        "write",
+        Some("main"),
         &[],
         false,
     ),

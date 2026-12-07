@@ -1,7 +1,6 @@
 //! A killed supervisor resumes authenticated ordinary history and its
 //! workspace, checkpointed through real R2, on another host.
 mod chain;
-mod custody;
 mod effect_receipt;
 mod handoff;
 mod model;
@@ -14,12 +13,11 @@ mod worker;
 
 use afr_tools::catalog::{FILE_READ, FILE_WRITE};
 use agentsfleetd::supervisor::Supervisor;
-use custody::Custody;
 use model::Model;
 use serde_json::json;
 use worker::Worker;
 
-type Checked<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+use crate::custody::{Checked, Custody};
 
 const ACCEPTED: &str = "accepted answer A";
 const COMPLETED: &str = "completed answer B";
@@ -87,4 +85,14 @@ async fn killed_runner_mid_turn_restarts_on_another_host() -> Checked {
     supervisor.shutdown().await;
     scene.cleanup().await;
     Ok(())
+}
+
+#[test]
+fn every_storage_knob_is_kept_from_the_runners() {
+    for knob in crate::custody::KNOBS {
+        assert!(
+            knob.starts_with(worker::STORAGE_KNOB_PREFIX),
+            "{knob} would reach a runner process"
+        );
+    }
 }

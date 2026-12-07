@@ -7,13 +7,12 @@ use super::{
     super::{
         super::fixture::{Case, exercise, id},
         fixture::Decisions,
-        github_authority,
-        github_server::Server,
-        publication_refusal,
+        github_authority, publication_refusal,
     },
     capture, completed,
     support::{Observation, counts, decision, observe},
 };
+use afd_fleet::test_util::github::Server;
 
 // Value: protects=a WAIT whose checks finish while the report commits still
 // wakes its task once; fails_when=the report stops reading the head after the

@@ -14,8 +14,7 @@
 
 use super::chain::{content, head, moved, note};
 use super::{
-    COMPLETED, Checked, NOTE_PATH, custody::Custody, model::Asked, model::Model, proof, seed,
-    worker::Worker,
+    COMPLETED, Checked, Custody, NOTE_PATH, model::Asked, model::Model, proof, seed, worker::Worker,
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;

@@ -6,8 +6,8 @@
 //! deltas instead of a full manifest again.
 
 use super::{
-    ACCEPTED, COMPLETED, Checked, LATER_INPUT, NOTE, NOTE_PATH, SAVED_INPUT, custody::Custody,
-    model::Asked, model::Model, proof, seed, worker::Worker,
+    ACCEPTED, COMPLETED, Checked, Custody, LATER_INPUT, NOTE, NOTE_PATH, SAVED_INPUT, model::Asked,
+    model::Model, proof, seed, worker::Worker,
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;

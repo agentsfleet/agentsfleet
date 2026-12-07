@@ -15,12 +15,12 @@ use super::{
         super::fixture::{Case, exercise, id},
         fixture::Decisions,
         github_authority,
-        github_server::Server,
         publication_refusal::prepared,
         publication_transport::script,
     },
     completed,
 };
+use afd_fleet::test_util::github::Server;
 
 /// The head the fixture pull request starts at.
 const OLD: &str = "0000000000000000000000000000000000000000";

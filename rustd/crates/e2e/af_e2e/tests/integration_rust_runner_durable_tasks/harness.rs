@@ -1,5 +1,5 @@
 //! Shared harness and database seeding for KVM durable-task concurrency and
-//! task-row failover suites (`M265_001` §4 Dimensions 4.8 and 4.9).
+//! task-row failover suites.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(
@@ -171,11 +171,19 @@ pub(super) async fn configure_runner(
         .expect("configure runner policy");
 }
 
+/// The stored target of a task that edits no repository.
+const API_ONLY: &str = r#"{"kind":"api_only"}"#;
+
 pub(super) async fn seed_ready_task(scene: &Scenario, title: &str) -> Uuid7 {
+    seed_ready_task_on(scene, title, API_ONLY).await
+}
+
+/// [`seed_ready_task`], its stored `target` the JSON `target`.
+pub(super) async fn seed_ready_task_on(scene: &Scenario, title: &str, target: &str) -> Uuid7 {
     let (durable_task_id, item_id, turn_id) = (mint_id(), mint_id(), mint_id());
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     let mut tx = sqlx::Acquire::begin(&mut *conn).await.expect("begin tx");
-    insert_task_rows(&mut tx, scene, &durable_task_id, &item_id, title).await;
+    insert_task_rows(&mut tx, scene, &durable_task_id, &item_id, (title, target)).await;
     insert_continuation(&mut tx, scene, &turn_id, &durable_task_id, title).await;
     tx.commit().await.expect("commit seeded task");
     afd_bus::wake::publish(&scene.booted.bus, scene.fleet.clone()).await;
@@ -187,7 +195,7 @@ async fn insert_task_rows(
     scene: &Scenario,
     durable_task_id: &Uuid7,
     item_id: &Uuid7,
-    title: &str,
+    (title, target): (&str, &str),
 ) {
     sqlx::query(
         "INSERT INTO fleet.durable_task_items \
@@ -212,7 +220,7 @@ async fn insert_task_rows(
           used_running_nanos, max_runs, used_runs, max_publications, used_publications, \
           max_decision_calls, used_decision_calls, expires_at, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, 'run task', '[]'::jsonb, repeat('b', 64), \
-                 '{\"kind\":\"api_only\"}'::jsonb, 'ready', 1, 1, 0, 0, 0, 0, 0, \
+                 $7::jsonb, 'ready', 1, 1, 0, 0, 0, 0, 0, \
                  100000000000, 0, 600000000000, 0, 10, 0, 10, 0, 10, 0, \
                  now() + interval '1 hour', now(), now())",
     )
@@ -222,6 +230,7 @@ async fn insert_task_rows(
     .bind(&scene.tenant)
     .bind(item_id)
     .bind(title)
+    .bind(target)
     .execute(&mut *tx)
     .await
     .expect("seed durable task");
@@ -262,6 +271,12 @@ async fn insert_continuation(
     .expect("seed continuation turn");
 }
 
+/// A runner's supervisor against the scenario's daemon, fetching a task's
+/// repository from `fetch_from` (a `file://` URL ending in `/`) when one is given.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a supervisor's boot: its daemon, host, engine, agent, origin and stop"
+)]
 pub(super) fn spawn_supervisor(
     scene: &Scenario,
     token: &str,
@@ -269,6 +284,7 @@ pub(super) fn spawn_supervisor(
     engine: Box<dyn Engine>,
     agent: Box<dyn AgentEngine>,
     probe: HostProbe,
+    fetch_from: Option<String>,
     shutdown: CancellationToken,
 ) -> tokio::task::JoinHandle<afr_supervisor::Result<()>> {
     use afr_supervisor::config::{
@@ -291,6 +307,14 @@ pub(super) fn spawn_supervisor(
     ]);
     let (config, storage) = afr_supervisor::boot(&env).expect("valid runner config");
     tokio::spawn(async move {
-        afr_supervisor::run(&config, storage, engine, agent, probe, shutdown).await
+        match fetch_from {
+            Some(origin) => {
+                afr_supervisor::run_fetching_from(
+                    &config, storage, engine, agent, probe, &origin, shutdown,
+                )
+                .await
+            }
+            None => afr_supervisor::run(&config, storage, engine, agent, probe, shutdown).await,
+        }
     })
 }

@@ -29,6 +29,9 @@ pub(crate) struct Capture<'a> {
     /// The tree the task's current checkpoint resolves to, when this run
     /// committed it: what a quiesce that read only what changed builds on.
     pub(crate) lineage: Option<&'a Lineage>,
+    /// The host's file slot this capture runs under, given back while it
+    /// only waits for another task to save its base.
+    pub(crate) slot: Option<&'a super::FileSlot<'a>>,
 }
 
 impl Capture<'_> {
@@ -174,37 +177,31 @@ impl Capture<'_> {
             durable_task_id: self.task.durable_task_id.to_string(),
             generation: self.task.generation,
         };
-        let bytes = catalog.upload_bytes();
-        let plan = self
-            .plane
-            .durable_task_checkpoint_plan(
-                self.run,
-                &CheckpointPlanInput {
-                    fencing_token: self.fence,
-                    operation_id: activity.to_owned(),
-                    durable_task: task.clone(),
-                    mode: self.mode,
-                    parent: catalog.parent.as_ref().map(ToString::to_string),
-                    base_id: self.base.and_then(|base| base.base_id.clone()),
-                    commit_oid: match &self.task.target {
-                        DurableTaskTarget::ApiOnly => None,
-                        DurableTaskTarget::ExistingPr { head, .. } => Some(head.clone()),
-                    },
-                    format_version: CHECKPOINT_FORMAT,
-                    toolbox_digest: self.taken.toolbox.clone(),
-                    sandbox: self.taken.sandbox.clone(),
-                    page_count: u32::try_from(
-                        catalog
-                            .pages(None, af_wire::durable_task::CHECKPOINT_PAGE_BYTES)?
-                            .len(),
-                    )
-                    .map_err(|source| error::boundary("checkpoint count overflow", source))?,
-                    new_bytes: bytes,
-                    logical_bytes: catalog.logical_bytes,
-                    entry_count: catalog.entry_count,
-                },
+        let input = CheckpointPlanInput {
+            fencing_token: self.fence,
+            operation_id: activity.to_owned(),
+            durable_task: task.clone(),
+            mode: self.mode,
+            parent: catalog.parent.as_ref().map(ToString::to_string),
+            base_id: self.base.and_then(|base| base.base_id.clone()),
+            commit_oid: match &self.task.target {
+                DurableTaskTarget::ApiOnly => None,
+                DurableTaskTarget::ExistingPr { head, .. } => Some(head.clone()),
+            },
+            format_version: CHECKPOINT_FORMAT,
+            toolbox_digest: self.taken.toolbox.clone(),
+            sandbox: self.taken.sandbox.clone(),
+            page_count: u32::try_from(
+                catalog
+                    .pages(None, af_wire::durable_task::CHECKPOINT_PAGE_BYTES)?
+                    .len(),
             )
-            .await?;
+            .map_err(|source| error::boundary("checkpoint count overflow", source))?,
+            new_bytes: catalog.upload_bytes(),
+            logical_bytes: catalog.logical_bytes,
+            entry_count: catalog.entry_count,
+        };
+        let plan = self.plan_once_base_is_saved(&input).await?;
         Ok((task, plan))
     }
 }

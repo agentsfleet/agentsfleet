@@ -12,10 +12,10 @@ use super::{
     super::fixture::{Case, exercise, id},
     fixture::Decisions,
     github_authority,
-    github_server::Server,
     publication_refusal::prepared,
     publication_transport::preparation,
 };
+use afd_fleet::test_util::github::Server;
 
 fn valid(input: DurableTaskEffectInput) -> garde::Valid<DurableTaskEffectInput> {
     garde::Unvalidated::new(input)

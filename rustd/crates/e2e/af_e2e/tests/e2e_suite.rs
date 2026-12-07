@@ -24,6 +24,15 @@ mod assignments;
     not(target_os = "linux"),
     expect(
         dead_code,
+        reason = "the suites that checkpoint into the CI bucket run a runner, on a KVM host"
+    )
+)]
+#[path = "support/custody.rs"]
+mod custody;
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
         reason = "the suites that run a runner use these helpers, and run on a KVM host"
     )
 )]

@@ -1,118 +1,36 @@
-//! Scripted real TLS transport for the fixed GitHub origin; no production URL override.
+//! One scripted exchange: the request read off the TLS stream, checked against
+//! the reply scripted for it, and answered.
+#![expect(
+    clippy::expect_used,
+    reason = "test support: a request the script did not expect is a failed test"
+)]
+
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Arc, Mutex},
-    time::Duration,
+    sync::Mutex,
 };
-use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
-    net::TcpListener,
-    sync::oneshot,
-    task::JoinHandle,
-};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::server::TlsStream;
-mod exchange;
 
-const HOST: &str = "api.github.com";
-
-pub(super) struct Server {
-    pub client: reqwest::Client,
-    replies: Arc<Mutex<VecDeque<Value>>>,
-    exchange: Arc<Mutex<Option<exchange::Exchange>>>,
-    stop: Option<oneshot::Sender<()>>,
-    worker: Option<JoinHandle<()>>,
-}
-impl Server {
-    pub(super) async fn start(replies: Vec<Value>) -> Self {
-        let socket = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("private Github listener");
-        let address = socket.local_addr().expect("listener address");
-        let (root, tls) = super::checkpoint_server::tls::server(HOST);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "fixture pins a generated CA hostname to its own ephemeral listener"
-        )]
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(5))
-            .add_root_certificate(root)
-            .resolve(HOST, address)
-            .build()
-            .expect("pinned HTTPS client");
-        let replies = Arc::new(Mutex::new(VecDeque::from(replies)));
-        let owned = Arc::clone(&replies);
-        let exchange = Arc::new(Mutex::new(None));
-        let app = Arc::clone(&exchange);
-        let (stop, mut stopped) = oneshot::channel();
-        let worker = tokio::spawn(async move {
-            loop {
-                let accepted = tokio::select! {
-                    _ = &mut stopped => break,
-                    accepted = socket.accept() => accepted,
-                };
-                let (socket, _) = accepted.expect("native reader connects");
-                let mut stream = tls.accept(socket).await.expect("verified TLS handshake");
-                respond(&mut stream, &owned, &app).await;
-            }
-        });
-        Self {
-            client,
-            replies,
-            exchange,
-            stop: Some(stop),
-            worker: Some(worker),
-        }
-    }
-    pub(super) fn app(&self, installation: u32, public_key: &str, write: bool) {
-        let mut exchange = self.exchange.lock().expect("App exchange configuration");
-        assert!(exchange.is_none(), "one workspace installation per server");
-        *exchange = Some(exchange::Exchange::new(installation, public_key, write));
-    }
-    pub(super) fn push(&self, reply: Value) {
-        self.replies.lock().expect("replies").push_back(reply);
-    }
-    pub(super) async fn finish(mut self) {
-        self.stop
-            .take()
-            .expect("stop handle")
-            .send(())
-            .expect("worker alive");
-        tokio::time::timeout(Duration::from_secs(5), self.worker.take().expect("worker"))
-            .await
-            .expect("bounded shutdown")
-            .expect("server assertions");
-        if let Some(exchange) = &*self.exchange.lock().expect("App exchange") {
-            exchange.finish();
-        }
-        assert!(
-            self.replies.lock().expect("replies").is_empty(),
-            "all evidence requests reached transport"
-        );
-    }
-}
-impl Drop for Server {
-    fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            worker.abort();
-        }
-    }
-}
-async fn respond(
+/// Reads one request, answers it from the script and records it.
+pub(super) async fn respond(
     stream: &mut TlsStream<tokio::net::TcpStream>,
-    replies: &Mutex<VecDeque<Value>>,
-    exchange: &Mutex<Option<exchange::Exchange>>,
+    (replies, received): (&Mutex<VecDeque<Value>>, &Mutex<Vec<String>>),
+    exchange: &Mutex<Option<super::exchange::Exchange>>,
+    token: &str,
 ) {
     let request = read(stream).await;
+    received
+        .lock()
+        .expect("received")
+        .push(format!("{} {}", request.method, request.path));
     let app = exchange
         .lock()
         .expect("App API state")
         .as_mut()
         .and_then(|app| app.respond(&request));
-    let reply = app.unwrap_or_else(|| evidence(&request, replies));
+    let reply = app.unwrap_or_else(|| evidence(&request, replies, token));
     let status = reply
         .get("fixture_http_status")
         .and_then(Value::as_u64)
@@ -132,7 +50,7 @@ async fn respond(
     stream.shutdown().await.expect("TLS close");
 }
 
-fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>) -> Value {
+fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>, token: &str) -> Value {
     let reply = replies
         .lock()
         .expect("replies")
@@ -155,7 +73,7 @@ fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>) -> Value {
                 .as_str()
                 .expect("path")
         );
-        assert_eq!(request.authorization, "Bearer native-test-read-token");
+        assert_eq!(request.authorization, format!("Bearer {token}"));
         if let Some(body) = expected.get("body") {
             assert_eq!(
                 &serde_json::from_slice::<Value>(&request.body).expect("request JSON"),
@@ -170,7 +88,7 @@ fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>) -> Value {
             .expect("fixture response")
             .clone()
     } else {
-        history_request(request);
+        history_request(request, token);
         reply
     }
 }
@@ -218,10 +136,10 @@ fn publication_request(request: &Request, expected: &Value) {
     );
 }
 
-fn history_request(request: &Request) {
+fn history_request(request: &Request, token: &str) {
     assert_eq!(request.method, "POST");
     assert_eq!(request.path, "/graphql");
-    assert_eq!(request.authorization, "Bearer native-test-read-token");
+    assert_eq!(request.authorization, format!("Bearer {token}"));
     let body: Value = serde_json::from_slice(&request.body).expect("native GraphQL request");
     assert_eq!(
         (*body.pointer("/variables").expect("fixture variables")),
@@ -239,11 +157,11 @@ fn history_request(request: &Request) {
     assert!(query.contains("history(first:50)"));
 }
 
-struct Request {
-    method: String,
-    path: String,
-    authorization: String,
-    body: Vec<u8>,
+pub(super) struct Request {
+    pub(super) method: String,
+    pub(super) path: String,
+    pub(super) authorization: String,
+    pub(super) body: Vec<u8>,
 }
 async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> Request {
     let mut bytes = Vec::new();
