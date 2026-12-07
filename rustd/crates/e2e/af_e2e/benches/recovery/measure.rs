@@ -99,13 +99,20 @@ async fn checkpoint(run: &Scenario, fleets: &[Fleet], model: &mut Model) -> Chec
         next.push(model.next().await?);
     }
     let events: Vec<_> = fleets.iter().map(|f| f.event.clone()).collect();
-    let mut conn = run.booted.database.acquire().await?;
-    let heads: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.turns h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.id=ANY($1::uuid[]) AND p.ready_at IS NOT NULL AND p.root_secret_ciphertext IS NOT NULL")
-        .bind(&events).fetch_one(&mut *conn).await?;
-    if usize::try_from(heads)? != fleets.len() {
-        return Err("source cohort lacks a committed root".into());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let mut conn = run.booted.database.acquire().await?;
+        let heads: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.turns h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.id=ANY($1::uuid[]) AND p.ready_at IS NOT NULL AND p.root_sealed IS NOT NULL")
+            .bind(&events).fetch_one(&mut *conn).await?;
+        if usize::try_from(heads)? == fleets.len() {
+            return Ok(next);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("source cohort lacks a committed root".into());
+        }
+        drop(conn);
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    Ok(next)
 }
 
 async fn eligibility(
@@ -115,7 +122,7 @@ async fn eligibility(
 ) -> Checked<BTreeMap<Uuid7, i64>> {
     let events: Vec<_> = fleets.iter().map(|f| f.event.clone()).collect();
     let mut conn = run.booted.database.acquire().await?;
-    let rows: Vec<(Uuid7,i64)> = sqlx::query_as("SELECT l.fleet_id,(extract(epoch from greatest(l.run_expires_at,s.run_expires_at))*1000)::bigint FROM thread.runs l JOIN thread.threads s ON s.fleet_id=l.fleet_id AND l.fencing_token=s.fencing_token WHERE l.turn_id=ANY($1::uuid[]) AND l.runner_id=ANY($2::uuid[])")
+    let rows: Vec<(Uuid7,i64)> = sqlx::query_as("SELECT l.fleet_id,(extract(epoch from greatest(l.run_expires_at,s.run_expires_at))*1000)::bigint FROM thread.runs l JOIN thread.threads s ON s.id=COALESCE(l.durable_task_id,l.fleet_id) AND l.fencing_token=s.fencing_token WHERE l.turn_id=ANY($1::uuid[]) AND l.runner_id=ANY($2::uuid[])")
         .bind(&events).bind(sources).fetch_all(&mut *conn).await?;
     let eligible: BTreeMap<_, _> = rows.into_iter().collect();
     if eligible.len() != fleets.len() {

@@ -48,13 +48,36 @@ impl Engine for ApiOnly {
     }
 }
 
+#[derive(Debug)]
+struct ApiOnlyAgent(afr_agent::Loop);
+
+#[async_trait::async_trait]
+impl afr_agent::AgentEngine for ApiOnlyAgent {
+    fn admit(
+        &self,
+        policy: &af_wire::policy::ExecutionPolicy<'_>,
+    ) -> afr_agent::Result<afr_agent::Needs> {
+        let _ = self.0.admit(policy)?;
+        // Every fleet now carries the published catalog (including sandbox tools);
+        // the API-only recovery bench exercises only model turns and turn checkpoints.
+        Ok(afr_agent::Needs { sandbox: false })
+    }
+
+    async fn run(&self, run: afr_agent::AgentRun<'_>) -> afr_agent::Result<afr_agent::RunOutput> {
+        self.0.run(run).await
+    }
+}
+
 pub(super) async fn run(address: SocketAddr, root: &Path) -> Checked {
     let (config, home) = afr_supervisor::boot(&ProcessEnv)?;
     let client = guffbolt_ai::testing::tls::client_from_file(root, address)?;
-    let agent = afr_agent::Loop::new(
-        afr_tools::Catalog::new(Vec::new()),
+    // Every run is offered the published catalog, so the fixture hosts it as
+    // the runner does; an empty catalog refuses the run before any model call.
+    let network = af_egress::Network::new()?;
+    let agent = ApiOnlyAgent(afr_agent::Loop::new(
+        afr_tools::Catalog::hosted(std::sync::Arc::new(network)),
         af_providers::Connector::with_client(client),
-    );
+    ));
     let probe = stated_host();
     let stop = CancellationToken::new();
     let signal = stop.clone();

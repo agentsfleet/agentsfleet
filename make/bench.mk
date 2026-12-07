@@ -1,7 +1,7 @@
 # `bench-http` loads a URL with `hey`. `bench-recovery` boots the full daemon and
 # runner processes against the rig's Postgres and NATS.
 
-.PHONY: bench-http bench-recovery
+.PHONY: bench-http bench-recovery bench-sql
 
 bench-http:  ## HTTP p95 and error rate under hey load against API_BENCH_URL (default: this worktree's /healthz). Run when you change the HTTP stack
 	@mkdir -p .tmp
@@ -87,3 +87,11 @@ BENCH_MIGRATE := $(if $(and $(filter rig,$(BENCH_PROFILE)),$(BENCH_RIG_OWNED)),$
 bench-recovery: _ensure-test-infra $(BENCH_MIGRATE)  ## Recovery burst through the full daemon and runner processes: source runners die, replacements connect after their runs expire (BENCH_FLEETS=1|10|100|500; BENCH_SHAPE=large-workspace times a save's pause alone). Run when you change checkpoints, respawn, run expiry, assignment
 	@echo "→ [$@] profile=$(BENCH_PROFILE) shape=$(BENCH_SHAPE)"
 	@$(BENCH_LANE_ENV) cargo bench --profile dist --locked --manifest-path $(RUSTD_DIR)/Cargo.toml -p af_e2e --bench recovery
+
+bench-sql: _ensure-test-infra  ## Repeatable Postgres EXPLAIN (ANALYZE, BUFFERS), P50/P95/P99 latency, buffer hit/read, HOT update, and trigger update benchmark on 10 fleets x 100 messages (BENCH_SQL_ITERS=100)
+	@echo "→ [$@] fleets=$${BENCH_SQL_FLEETS:-10} messages_per_fleet=$${BENCH_SQL_MESSAGES:-100} iters=$${BENCH_SQL_ITERS:-100}"
+	@BENCH_DATABASE_URL="$${BENCH_DATABASE_URL:-$(TEST_DATABASE_URL)}" \
+	  BENCH_SQL_FLEETS="$${BENCH_SQL_FLEETS:-10}" \
+	  BENCH_SQL_MESSAGES="$${BENCH_SQL_MESSAGES:-100}" \
+	  BENCH_SQL_ITERS="$${BENCH_SQL_ITERS:-100}" \
+	  bash scripts/bench-sql.sh
