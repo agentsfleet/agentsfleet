@@ -6,9 +6,9 @@ Times use India Standard Time (IST) with Coordinated Universal Time (UTC) in bra
 
 ## Scope and commit ledger
 
-Indy signed Option A at Dec 06, 2026 05:11 PM IST (11:41 UTC) and `mimalloc` at Dec 06, 2026 09:25 PM IST (15:55 UTC).
-He approved the overnight benchmarks, crate upgrades, and merge plan between Dec 06, 2026 10:42 PM and 11:03 PM IST (17:12 to 17:33 UTC).
-M265_002 moved to `docs/v2/done/` with `Status: DONE`, while M265_001 stays active pending post-deploy R7 (16 live messages).
+Indy signed Option A (Dec 06, 17:11 IST) and `mimalloc` (Dec 06, 21:25 IST).
+He approved the benchmarks, crate upgrades, and merge plan (Dec 06, 22:42 to 23:03 IST).
+M265_002 moved to `docs/v2/done/` with `Status: DONE`, while M265_001 awaits post-deploy R7 (16 live messages).
 
 | Commit | Summary |
 |---|---|

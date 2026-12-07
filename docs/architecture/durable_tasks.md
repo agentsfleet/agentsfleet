@@ -122,8 +122,9 @@ The goal check runs after every action group, so a stop can end a run partway th
 An unsure check partway through stops the run and asks the person too; the person's reply wakes the task and queues its next attempt.
 
 A stopped task's reply is the model's own answer, then the cause and `agentsfleet fleet steer`.
-A run that reaches its time limit replies with the model's last answer and `"continuing"` (or `"continuing"` alone).
-Every stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, or a question) writes one `durable_task_report` turn (key `<task_id>:<generation>`) so the fleet chat reports back once.
+A run reaching its time limit replies with the model's last answer and `"continuing"` (or `"continuing"` alone).
+
+Every stop writes one `durable_task_report` turn (key `<task_id>:<generation>`) so the fleet chat reports back once.
 An unknown choice, or a missing or non-finite number, leaves no goal report, and the task blocks as `completion_unverified`.
 
 Task runs carry `durable_task_id` and `durable_task_title` on their history turns and render in labelled `TaskRunBlock` groups in the conversation.
@@ -269,9 +270,10 @@ A run offered `propose_change` reads one guidance line: changes reach the pull r
 The root logs `task_publication_offered` with the task, `offered`, `target_kind` and, when withheld, `withheld_by` (`no_shell` or `api_only`).
 
 Several tasks may share one pull request.
-When another task or a person advances the branch head, the daemon moves the task's stored head and tree to the live commit and leaves its checkpoint untouched.
-The next run sees its checkpoint commit differ from the task's head, checks out the live head fresh, restores only its conversation history, and notes that unpublished edits were not carried.
-If GitHub is unreachable when checking a ready task's head, the task stays `ready` with its stored head unchanged.
+When another task or person advances the branch head, the daemon updates the stored head and tree without touching the checkpoint.
+
+The next run detects the moved head, checks out fresh, and restores only conversation history with a note about dropped edits.
+If GitHub is unreachable during head refresh, the task stays `ready` with its stored head unchanged.
 
 ### Recovery after worker loss
 

@@ -23,7 +23,7 @@ Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`,
 ## Why it exists
 
 One fleet has one conversation, and every part of it needs one home.
-Each `thread.threads` row (one for chat and one per active durable task) serializes assignments for its own queue, so at most one run holds each row at a time.
+Each `thread.threads` row (one for chat, one per active task) serializes its queue, holding at most one active run at once.
 The turn rows are the work queue, so accepted work survives any process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.

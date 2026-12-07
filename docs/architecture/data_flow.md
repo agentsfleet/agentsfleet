@@ -157,7 +157,7 @@ Every schedule write proves the run again, so a runner that lost its run writes 
 7. Build the run's policy from the fleet row and its approved grants, then insert the `thread.runs` row under the new fence.
 8. Push `Down::Run` on the runner's stream ([runner protocol](runner_protocol.md)).
 
-Only the assignment writes `fencing_token`, so at most one run is active per `thread.threads` row (one chat row plus one row per active task).
+Only the assignment writes `fencing_token`, so at most one run holds each `thread.threads` row (chat or active task).
 A runner that disappears leaves the turn unsettled. Once its run expires, the next assignment runs the turn again under a higher fence, with the same turn and billing identities.
 
 The policy is read fresh on every run, so a model change, a toggle or a grant takes effect on the next run.
@@ -174,7 +174,7 @@ A repeated report acknowledges the first result and charges nothing again.
 A report from a superseded run answers `UZ-RUN-005` and changes nothing. A failed report transaction leaves the turn unsettled.
 
 A message written while a chat run is live answers `folded`; while only task runs are live, it answers `started`.
-At its next model call, a chat run claims later unsettled person messages and task stop reports in the same conversation that share its reply destination.
+At its next model call, a chat run claims later unsettled person messages and task stop reports sharing its reply destination.
 
 The claim passes task-bound continuation turns and stops at the first non-person turn, such as a webhook, a schedule fire or a card's answer. That turn runs on its own.
 
