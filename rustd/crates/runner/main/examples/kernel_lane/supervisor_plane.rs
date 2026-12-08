@@ -23,7 +23,6 @@ use crate::supervisor_model::{NAME, STEER};
 pub(crate) const TOKEN: &str = "kernel-fixture-credential";
 pub(crate) const GRAFANA: &str = "grafana.example.test";
 pub(crate) const SCHEDULE_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
-pub(crate) const SCHEDULE_TURN_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805c";
 const WORKSPACE_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805b";
 /// How long the fixture grants a run and a minted credential for.
 const GRANTED_FOR: Duration = Duration::from_secs(60);
