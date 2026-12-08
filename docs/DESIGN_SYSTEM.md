@@ -383,9 +383,7 @@ Do not add unverified profile or authentication-factor mutations to account cont
 Keep **Avatar → Team**. Current membership gives access to every workspace in the account; do not label this workspace-only access.
 Preserve Owner and Member roles, owner protection, pending invitations, and member removal.
 
-The current invite flow accepts one email and creates a recipient-specific invitation.
-Put received invites in the Team page’s Pending invitations list with an Accept action on the row.
-Email links lead to that row. After acceptance, stay on Team and refresh the workspace switcher for the joined account.
+Each invitation is for one email address. Its link opens the matching row under Pending invitations on Team. Choosing Accept keeps the recipient on Team and refreshes the workspace switcher.
 
 If email delivery fails after invitation creation, keep the invitation visible with resend and copy-link recovery.
 Keep delivery status separate from invitation status. Never show an empty membership list when its read failed.
@@ -508,7 +506,7 @@ Reduced motion retains color and focus feedback without movement.
 
 Use `RouteLoading` for page navigation and initial page data. It centers the page variant of the shared Spinner with the accessible name “Loading page” and visible label “Loading…”. The first application load fills the viewport.
 
-Indy selected Signal tiles for app loading on December 8, 2026. A diagonal highlight moves across five columns and three rows from mint to violet in a 1.65-second cycle. The full-screen version pairs the tiles with the agentsfleet wordmark. The label stays still.
+Indy selected Signal tiles for app loading on December 8, 2026. A diagonal highlight moves across five columns and three rows from mint to violet in a 1.65-second cycle. The full-screen version pairs the tiles with the agentsfleet wordmark and a stationary label.
 
 Reduced motion shows the stationary grid. Forced colors use the system text color and a stationary grid.
 
@@ -1038,7 +1036,7 @@ Coalesce attached transfer updates to at most once per second; confirm saved wor
 Slow requests show one mint Braille character beside a short action label.
 The shared progress renderer uses an Effect scope to stop the animation and clear the line before a result or error.
 
-Indy approved the terminal progress motion on December 8, 2026. Two adjacent dots travel clockwise around one Braille cell. Each of its eight frames lasts 110 ms. The action label holds its position.
+Indy approved the terminal progress motion on December 8, 2026. Two adjacent dots travel clockwise around one Braille cell in eight 110 ms frames. The action label holds its position.
 
 JSON and redirected output contain no animation.
 Set `AGENTSFLEET_REDUCED_MOTION=1` for a static status; continuous integration, `TERM=dumb`, and terminals too narrow for the status also use static text.
