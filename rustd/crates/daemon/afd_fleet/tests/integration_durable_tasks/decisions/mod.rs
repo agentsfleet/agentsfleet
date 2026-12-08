@@ -30,6 +30,7 @@ mod outages;
 mod preflight;
 mod probes;
 mod profile_switch;
+mod publication_moved;
 mod publication_refusal;
 mod publication_transport;
 mod publication_uncertain;

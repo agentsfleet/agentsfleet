@@ -265,6 +265,8 @@ Before sending, the daemon rebuilds the candidate tree from its base and compare
 The daemon saves each effect, its expected head and request digest before the remote call.
 Only one unresolved publication may be outstanding per task.
 After a lost acknowledgement, the effect is `unknown` (`UZ-DT-010`) until a read of the branch settles it; nothing resends blindly.
+GitHub's `Expected branch to point to` error on `createCommitOnBranch` is definite: nothing was written. The effect is `refused`, and the task moves to the live head, as when the head moved before the call ([publish](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs)).
+A timeout, a 5xx answer or any other GraphQL error stays `unknown`.
 
 A run offered `propose_change` reads one guidance line: changes reach the pull request only through it, and `git push` is refused.
 The root logs `task_publication_offered` with the task, `offered`, `target_kind` and, when withheld, `withheld_by` (`no_shell` or `api_only`).

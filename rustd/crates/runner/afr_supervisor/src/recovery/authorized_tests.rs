@@ -41,7 +41,7 @@ fn granted(ids: &[String], expires_at: jiff::Timestamp) -> Vec<Object> {
 }
 
 #[test]
-fn six_hundred_objects_take_three_authorizations_in_windows_of_eight() {
+fn six_hundred_objects_take_three_authorizations_in_windows_of_eight() -> crate::Result<()> {
     let now = jiff::Timestamp::UNIX_EPOCH + jiff::SignedDuration::from_hours(1);
     let link = now + jiff::SignedDuration::from_mins(5);
     let order: Vec<String> = (0..600).map(id).collect();
@@ -55,7 +55,9 @@ fn six_hundred_objects_take_three_authorizations_in_windows_of_eight() {
             authorized.hold(granted(&wanted, link));
             requests.push(wanted.len());
         }
-        let taken = authorized.take(window).expect("every link is held");
+        let taken = authorized
+            .take(window)
+            .ok_or_else(|| crate::error::config("every link is held"))?;
         assert_eq!(taken.len(), window.len());
         assert!(
             authorized.held() <= CHECKPOINT_BATCH,
@@ -63,24 +65,26 @@ fn six_hundred_objects_take_three_authorizations_in_windows_of_eight() {
         );
     }
     assert_eq!(requests, vec![256, 256, 88]);
+    Ok(())
 }
 
 #[test]
-fn a_link_expiring_within_one_read_is_authorized_again() {
+fn a_link_expiring_within_one_read_is_authorized_again() -> crate::Result<()> {
+    let missing = || crate::error::config("a window the test declared");
     let now = jiff::Timestamp::UNIX_EPOCH + jiff::SignedDuration::from_hours(1);
     let order: Vec<String> = (0..16).map(id).collect();
     let mut authorized = Authorized::default();
     authorized.expect(order.clone());
-    let first = order.get(..8).expect("first window");
+    let first = order.get(..8).ok_or_else(missing)?;
     let wanted = authorized.wanted(first, now);
     assert_eq!(wanted.len(), 16, "the window and what follows");
     authorized.hold(granted(&wanted, now + jiff::SignedDuration::from_mins(5)));
-    authorized.take(first).expect("held");
+    authorized.take(first).ok_or_else(missing)?;
 
     // Four minutes later the second window's links have one minute left:
     // no longer than one read may take, so they are fetched again.
     let later = now + jiff::SignedDuration::from_mins(4);
-    let second = order.get(8..).expect("second window");
+    let second = order.get(8..).ok_or_else(missing)?;
     assert_eq!(
         af_core::clock::elapsed(later, now + jiff::SignedDuration::from_mins(5)),
         READ_MARGIN
@@ -92,9 +96,10 @@ fn a_link_expiring_within_one_read_is_authorized_again() {
     fresh.expect(order.clone());
     let wanted = fresh.wanted(first, now);
     fresh.hold(granted(&wanted, now + jiff::SignedDuration::from_mins(5)));
-    fresh.take(first).expect("held");
+    fresh.take(first).ok_or_else(missing)?;
     let sooner = now + jiff::SignedDuration::from_mins(3);
-    assert!(fresh.wanted(second, sooner).is_empty());
+    assert_eq!(fresh.wanted(second, sooner), Vec::<String>::new());
+    Ok(())
 }
 
 #[test]

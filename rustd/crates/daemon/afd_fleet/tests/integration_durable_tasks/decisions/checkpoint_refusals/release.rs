@@ -2,9 +2,13 @@
 //! it, and authorizes nothing after.
 
 use af_core::error_code;
-use af_wire::durable_task::{CheckpointMode, CheckpointPinInput, CheckpointTransferPurpose};
+use af_core::id::Uuid7;
+use af_wire::durable_task::{
+    CheckpointMode, CheckpointPin, CheckpointPinInput, CheckpointTransferPurpose,
+    DecisionDurableTaskVersion,
+};
 use afd_db::test_util::mint_id;
-use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRun};
+use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRun, DurableTasks};
 
 use super::{
     super::{
@@ -60,17 +64,43 @@ async fn release(case: &Case) {
         .await
         .expect("a ready base bootstraps a restore");
     let reader = id(&bootstrap.plan.pin.id);
+    refusals(&tasks, case, &checkpoint, &writing.pin.id, &reader).await;
+    for attempt in ["first", "repeated"] {
+        let outcome = tasks
+            .release_checkpoint_pin(case.run(), &checkpoint, &reader)
+            .await;
+        assert!(
+            outcome.is_ok(),
+            "the {attempt} release succeeds: {outcome:?}"
+        );
+        assert!(
+            released(case, &reader).await,
+            "the {attempt} release leaves it released"
+        );
+    }
+    spent(&tasks, case, &task, &checkpoint, &bootstrap.plan.pin).await;
+    fixture.model.finish().await.expect("fixture cleanup");
+    server.finish().await;
+}
 
+/// A writer's pin, an unknown pin and a stale fence each release nothing.
+async fn refusals(
+    tasks: &DurableTasks,
+    case: &Case,
+    checkpoint: &Uuid7,
+    writer: &str,
+    reader: &Uuid7,
+) {
     refused(
         tasks
-            .release_checkpoint_pin(case.run(), &checkpoint, &id(&writing.pin.id))
+            .release_checkpoint_pin(case.run(), checkpoint, &id(writer))
             .await,
         error_code::DURABLE_TASK_CHECKPOINT_INCOMPATIBLE,
         "a capture's writer pin is not a restore's to release",
     );
     refused(
         tasks
-            .release_checkpoint_pin(case.run(), &checkpoint, &mint_id())
+            .release_checkpoint_pin(case.run(), checkpoint, &mint_id())
             .await,
         error_code::DURABLE_TASK_NOT_FOUND,
         "a pin the checkpoint never issued is not found",
@@ -81,36 +111,35 @@ async fn release(case: &Case) {
     };
     refused(
         tasks
-            .release_checkpoint_pin(stale, &checkpoint, &reader)
+            .release_checkpoint_pin(stale, checkpoint, reader)
             .await,
         error_code::RUN_STALE_FENCING_TOKEN,
         "a fence that does not own the run releases nothing",
     );
     assert!(
-        !released(case, &reader).await,
+        !released(case, reader).await,
         "a refused release leaves the pin live"
     );
+}
 
-    for attempt in ["first", "repeated"] {
-        tasks
-            .release_checkpoint_pin(case.run(), &checkpoint, &reader)
-            .await
-            .unwrap_or_else(|error| panic!("the {attempt} release succeeds: {error}"));
-        assert!(
-            released(case, &reader).await,
-            "the {attempt} release leaves it released"
-        );
-    }
+/// A released pin renews nothing and authorizes no read.
+async fn spent(
+    tasks: &DurableTasks,
+    case: &Case,
+    task: &DecisionDurableTaskVersion,
+    checkpoint: &Uuid7,
+    pin: &CheckpointPin,
+) {
     refused(
         tasks
             .renew_checkpoint_pin(
                 case.run(),
-                &checkpoint,
-                &reader,
+                checkpoint,
+                &id(&pin.id),
                 &valid(CheckpointPinInput {
                     fencing_token: case.run().fencing_token,
                     durable_task: task.clone(),
-                    resource_version: bootstrap.plan.pin.resource_version,
+                    resource_version: pin.resource_version,
                 }),
             )
             .await,
@@ -120,23 +149,21 @@ async fn release(case: &Case) {
     let read = tasks
         .checkpoint_authorizations(
             case.run(),
-            &checkpoint,
+            checkpoint,
             &valid(authorization(
                 case,
-                &task,
+                task,
                 CheckpointTransferPurpose::Restore,
-                Some(bootstrap.plan.pin.id.clone()),
+                Some(pin.id.clone()),
                 vec![mint_id().into()],
             )),
         )
         .await;
     assert!(read.is_err(), "a released pin authorizes no read");
-    fixture.model.finish().await.expect("fixture cleanup");
-    server.finish().await;
 }
 
 /// Whether `pin`'s row records its release.
-async fn released(case: &Case, pin: &af_core::id::Uuid7) -> bool {
+async fn released(case: &Case, pin: &Uuid7) -> bool {
     sqlx::query_scalar("SELECT released_at IS NOT NULL FROM runner.checkpoint_pins WHERE id = $1")
         .bind(pin)
         .fetch_one(&mut *connection(case).await)
