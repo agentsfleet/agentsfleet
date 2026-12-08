@@ -51,8 +51,9 @@ async fn a_restored_question_stops_when_the_runner_cannot_verify_the_steer() -> 
     assert!(result.task.is_none());
     assert!(resumed.sent().is_empty());
     let recorded = native.recorded.lock().expect("fixture mutex is unpoisoned");
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].mode, DurableTaskInputMode::ApplyHere);
+    assert!(
+        matches!(recorded.as_slice(), [receipt] if receipt.mode == DurableTaskInputMode::ApplyHere)
+    );
     Ok(())
 }
 
