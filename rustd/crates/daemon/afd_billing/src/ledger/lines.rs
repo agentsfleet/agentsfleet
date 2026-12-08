@@ -1,4 +1,4 @@
-//! The usage log: priced lines written into `billing.usage_lines`.
+//! The usage log: priced lines written into `billing.usage_events`.
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
@@ -20,7 +20,7 @@ const CONTEXT_LOG: &str = "log usage lines";
 /// Called inside the WORK's transaction, so a run and what it cost commit or
 /// roll back together. The insert debits the payer's wallet by the new lines'
 /// cost and adds them to the daily rollups in the same statement (the
-/// `billing.usage_lines` triggers). A line already logged under its
+/// `billing.settle_usage_events`). A line already logged under its
 /// `(work, kind, seq)` is left as it is and charged nothing, so a retried
 /// report lands and charges each line once.
 /// Returns only newly inserted coding-request cost, excluding runtime and
@@ -86,6 +86,7 @@ pub async fn log_lines<'e>(
         .bind(column(lines, |line| line.charged.as_i64()))
         .bind(column(lines, |line| line.usage.kind.as_str()))
         .bind(af_wire::usage::LineKind::Model.as_str())
+        .bind(af_wire::usage::LineKind::Runtime.as_str())
         .fetch_one(executor)
         .await
         .map_err(query(CONTEXT_LOG))?;

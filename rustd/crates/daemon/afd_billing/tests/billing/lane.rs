@@ -40,7 +40,7 @@ VALUES ($1, $2, $3, now(), $4)";
 /// Writes one charge row with chosen stamps, as the renewal statement would
 /// have accumulated it.
 const INSERT_LINE: &str = "\
-INSERT INTO billing.usage_lines
+INSERT INTO billing.usage_events
   (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
    provider, model, posture, requested_at, input_token_count, cached_input_token_count,
    cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count,

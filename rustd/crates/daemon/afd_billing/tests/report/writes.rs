@@ -17,11 +17,11 @@ const WRITERS: usize = 100;
 /// Connections they share: enough that several write at once.
 const POOL: &str = "16";
 
-/// The statement-level triggers on `billing.usage_lines`, in the order
+/// The statement-level triggers on `billing.usage_events`, in the order
 /// Postgres fires them: by name.
 const STATEMENT_TRIGGERS: &str = "\
 SELECT tgname::text FROM pg_trigger
- WHERE tgrelid = 'billing.usage_lines'::regclass AND NOT tgisinternal AND (tgtype & 1) = 0
+ WHERE tgrelid = 'billing.usage_events'::regclass AND NOT tgisinternal AND (tgtype & 1) = 0
  ORDER BY tgname";
 
 /// A run across UTC midnight, written a day at a time and then again whole,
@@ -142,9 +142,8 @@ async fn an_erased_payer_joins_the_rollup() {
     f.close().await;
 }
 
-/// One statement trigger settles every derived billing table in fixed lock order
-/// (daily rollup -> fleet counters -> wallet lock & debit), and no row-level
-/// AFTER INSERT trigger remains on `billing.usage_lines`.
+/// One statement trigger enqueues usage events without locking derived billing
+/// tables, and no row-level AFTER INSERT trigger remains on `billing.usage_events`.
 #[tokio::test]
 async fn the_wallet_debit_fires_after_the_rollups() {
     let f = Fixture::shared().await;
@@ -152,10 +151,10 @@ async fn the_wallet_debit_fires_after_the_rollups() {
         .fetch_all(&mut *f.admin.acquire().await.unwrap())
         .await
         .unwrap();
-    assert_eq!(fired, ["trg_usage_lines_settle"]);
+    assert_eq!(fired, ["trg_usage_events_enqueue"]);
     let row_after_insert: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_trigger \
-         WHERE tgrelid = 'billing.usage_lines'::regclass AND NOT tgisinternal \
+         WHERE tgrelid = 'billing.usage_events'::regclass AND NOT tgisinternal \
            AND (tgtype & 1) <> 0 AND (tgtype & 4) <> 0 AND (tgtype & 2) = 0",
     )
     .fetch_one(&mut *f.admin.acquire().await.unwrap())
@@ -168,10 +167,11 @@ async fn the_wallet_debit_fires_after_the_rollups() {
     f.close().await;
 }
 
-/// `M265_002` Dimension 4.1: inserting 20 usage lines in one statement updates
-/// `fleet.activity_counters` once (verified via `pg_stat_get_xact_tuples_updated`),
-/// a subsequent NULL `fleet_name` preserves the existing name in `billing.usage_daily`,
-/// and `EXPLAIN` scans only `billing.usage_daily` (no `billing.runs_daily`).
+/// Inserting 20 usage events in one statement updates `fleet.activity_counters`
+/// zero times on insert and once when the async settler drains the batch
+/// (verified via `pg_stat_get_xact_tuples_updated`), a subsequent NULL
+/// `fleet_name` preserves the existing name in `billing.usage_daily`, and
+/// `EXPLAIN` scans only `billing.usage_daily` (no `billing.runs_daily`).
 #[tokio::test]
 async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     let f = Fixture::shared().await;
@@ -189,7 +189,7 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
         .unwrap();
     drop(admin);
 
-    // Seed the counter row first so the 20-line batch exercises the ON CONFLICT UPDATE path.
+    // Seed the counter row first so the 20-event batch exercises the ON CONFLICT UPDATE path.
     fixture::seed(&f.api, &[Line::runtime(&f.tenant, &fleet, 5)]).await;
 
     let mut conn = f.api.acquire().await.unwrap();
@@ -197,13 +197,8 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     let run_id = mint_id();
     let ids: Vec<_> = (0..20).map(|_| mint_id()).collect();
     sqlx::query(
-        "INSERT INTO billing.usage_lines \
-            (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
-             provider, model, posture, requested_at, input_token_count, cached_input_token_count, \
-             cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, \
-             output_token_count, runtime_ms, unpriced_token_count, charged_nanos, created_at) \
-         SELECT id, $2, seq, 'model', $3, $4, $5, $6, $5, $7, $7, 'platform', \
-                $8::timestamptz, 10, 0, 0, 0, 0, 5, 0, 0, 10, $8::timestamptz \
+        "INSERT INTO billing.usage_events (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, provider, model, posture, requested_at, input_token_count, cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, output_token_count, runtime_ms, unpriced_token_count, charged_nanos, created_at) \
+         SELECT id, $2, seq, 'model', $3, $4, $5, $6, $5, $7, $7, 'platform', $8::timestamptz, 10, 0, 0, 0, 0, 5, 0, 0, 10, $8::timestamptz \
            FROM unnest($1::uuid[], $9::bigint[]) AS src(id, seq)",
     )
     .bind(ids)
@@ -218,32 +213,30 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     .execute(&mut *tx)
     .await
     .unwrap();
-    let updated: i64 = sqlx::query_scalar(
-        "SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass)",
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    let xact_updates = "SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass)";
+    assert_eq!(sqlx::query_scalar::<_, i64>(xact_updates).fetch_one(&mut *tx).await.unwrap(), 0);
+    afd_billing::settler::settle_batch_on(&mut tx, afd_billing::settler::DEFAULT_BATCH_LIMIT, af_core::clock::now())
+        .await
+        .unwrap();
+    let updated: i64 = sqlx::query_scalar(xact_updates).fetch_one(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(
-        updated, 1,
-        "20 usage lines must update fleet.activity_counters once, not 20 times"
-    );
+    assert_eq!(updated, 1, "20 usage events must update fleet.activity_counters once, not 20 times");
 
-    assert_null_fleet_name_preserved(&mut conn, &f.tenant, &workspace, &fleet).await;
+    assert_null_fleet_name_preserved(&mut conn, &f.api, &f.tenant, &workspace, &fleet).await;
     drop(conn);
     f.close().await;
 }
 
 async fn assert_null_fleet_name_preserved(
     conn: &mut sqlx::PgConnection,
+    db: &afd_db::Db,
     tenant: &af_core::id::Uuid7,
     workspace: &af_core::id::Uuid7,
     fleet: &af_core::id::Uuid7,
 ) {
-    // A later line with NULL fleet_name must preserve the stored fleet_name (NEW-8).
+    // A later event with NULL fleet_name must preserve the stored fleet_name.
     sqlx::query(
-        "INSERT INTO billing.usage_lines \
+        "INSERT INTO billing.usage_events \
             (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
              provider, model, posture, requested_at, input_token_count, cached_input_token_count, \
              cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, \
@@ -261,6 +254,9 @@ async fn assert_null_fleet_name_preserved(
     .execute(&mut *conn)
     .await
     .unwrap();
+    afd_billing::settler::settle_all(db, af_core::clock::now())
+        .await
+        .unwrap();
     let kept_name: Option<String> = sqlx::query_scalar(
         "SELECT fleet_name FROM billing.usage_daily \
           WHERE tenant_id = $1 AND fleet_id = $2 AND model = $3",

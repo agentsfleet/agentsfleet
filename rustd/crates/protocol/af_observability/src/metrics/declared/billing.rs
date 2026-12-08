@@ -1,15 +1,18 @@
-//! What the billing lifecycle did: funds checked and tokens left unpriced.
-//!
-//! Recorded at one choke point, the biller every money path holds, so a check
-//! is counted once whichever product path made it.
+//! What the billing lifecycle did: tranche replenishments, settler lag, and unpriced tokens.
 
-use crate::metrics::family::{CounterKind, Declared};
+use crate::metrics::family::{CounterKind, Declared, HistogramKind};
 
-/// Funds checks by their answer.
+/// Credit tranche leases, releases, and exhaustions by tier and outcome.
 ///
-/// Labels: `work_type,outcome`.
-pub const BILLING_FUNDS_CHECK_TOTAL: Declared<CounterKind> =
-    Declared::new("agentsfleet_billing_funds_check_total");
+/// Labels: `tier,outcome`.
+pub const BILLING_TRANCHE_REPLENISHMENTS_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_billing_tranche_replenishments_total");
+
+/// Lag from oldest queued usage event to async billing settlement commit.
+///
+/// Labels: `batch_size_bucket`.
+pub const BILLING_SETTLER_LAG_SECONDS: Declared<HistogramKind> =
+    Declared::new("agentsfleet_billing_settler_lag_seconds");
 
 /// Tokens a settlement carried with no published price.
 ///

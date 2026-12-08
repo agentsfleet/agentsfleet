@@ -24,7 +24,7 @@ const ROUNDS: usize = 5;
 /// The usage lines `run` has logged, by line number.
 /// The run's lines as `(kind, seq)`, model lines first.
 async fn line_numbers(fixtures: &crate::support::Fixtures, run: &Uuid7) -> Vec<(String, i64)> {
-    sqlx::query_as("SELECT kind, seq FROM billing.usage_lines WHERE run_id = $1 ORDER BY kind, seq")
+    sqlx::query_as("SELECT kind, seq FROM billing.usage_events WHERE run_id = $1 ORDER BY kind, seq")
         .bind(run)
         .fetch_all(
             &mut *fixtures

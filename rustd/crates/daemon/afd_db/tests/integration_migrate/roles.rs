@@ -67,7 +67,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 53] = [
+const GRANTS: [(&str, &str, &[Verb]); 58] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -101,6 +101,8 @@ const GRANTS: [(&str, &str, &[Verb]); 53] = [
     ("fleet.triggers", "api_runtime", WRITE_ONCE),
     ("fleet.activity_counters", "api_runtime", READ_ONLY),
     ("runner.runners", "api_runtime", READ_WRITE),
+    ("runner.connections", "api_runtime", READ_WRITE),
+    ("runner.parks", "api_runtime", READ_WRITE),
     ("thread.runs", "api_runtime", READ_WRITE),
     ("thread.run_web_calls", "api_runtime", KEPT),
     ("runner.decision_calls", "api_runtime", KEPT),
@@ -118,7 +120,10 @@ const GRANTS: [(&str, &str, &[Verb]); 53] = [
     ("runner.checkpoint_pins", "api_runtime", READ_WRITE),
     ("thread.replay_receipts", "api_runtime", WRITE_ONCE),
     ("billing.wallets", "api_runtime", READ_WRITE),
-    ("billing.usage_lines", "api_runtime", APPEND_ONLY),
+    ("billing.usage_events", "api_runtime", APPEND_ONLY),
+    ("billing.usage_settlement_queue", "api_runtime", WRITE_ONCE),
+    ("billing.credit_tranches", "api_runtime", READ_WRITE),
+    ("billing.credit_holds", "api_runtime", READ_WRITE),
     ("billing.usage_daily", "api_runtime", KEPT),
     ("memory.entries", "memory_runtime", READ_WRITE),
 ];
@@ -192,8 +197,9 @@ async fn assert_money_is_integral(connection: &mut PgConnection) {
         .unwrap();
     let names: BTreeSet<&str> = nanos.iter().map(|(name, _)| name.as_str()).collect();
     for expected in [
-        "billing.usage_lines.charged_nanos",
+        "billing.usage_events.charged_nanos",
         "billing.wallets.balance_nanos",
+        "billing.wallets.reserved_nanos",
     ] {
         assert!(
             names.contains(expected),

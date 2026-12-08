@@ -37,7 +37,7 @@ WITH runner AS (
     VALUES ($3, $2, $6, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
             NULL, NULL, now(), now(), now(), now())
 ), line AS (
-    INSERT INTO billing.usage_lines
+    INSERT INTO billing.usage_events
       (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
        provider, model, posture, requested_at, input_token_count,
        cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,

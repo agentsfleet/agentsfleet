@@ -20,7 +20,7 @@ use crate::support::Fixtures;
 
 /// The run's runtime lines: their number, milliseconds, charge and tier.
 const RUNTIME_LINES: &str = "SELECT seq, runtime_ms, charged_nanos, platform_model_price_id \
-    FROM billing.usage_lines WHERE run_id = $1 AND kind = $2 ORDER BY seq";
+    FROM billing.usage_events WHERE run_id = $1 AND kind = $2 ORDER BY seq";
 
 /// What [`RUNTIME_LINES`] answers.
 pub(crate) type RuntimeLine = (i64, i64, i64, Option<Uuid7>);
@@ -134,7 +134,7 @@ async fn one_statement_report_commits_every_write() {
     assert!(released, "the thread is released");
     let lines: i64 = scalar(
         &held,
-        "SELECT count(*) FROM billing.usage_lines WHERE run_id = $1",
+        "SELECT count(*) FROM billing.usage_events WHERE run_id = $1",
         &held.run_key,
     )
     .await;

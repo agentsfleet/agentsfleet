@@ -100,7 +100,7 @@ pub(super) async fn assert_settled_once(scene: &Scenario) {
         count, 1,
         "connection recovery never redispatches this completed turn"
     );
-    let lines: Vec<(i64,i64,i64)> = sqlx::query_as("SELECT seq,input_token_count,output_token_count FROM billing.usage_lines WHERE turn_id=$1 AND seq=$2 AND kind=$3")
+    let lines: Vec<(i64,i64,i64)> = sqlx::query_as("SELECT seq,input_token_count,output_token_count FROM billing.usage_events WHERE turn_id=$1 AND seq=$2 AND kind=$3")
         .bind(&scene.turn_id).bind(0_i64).bind(af_wire::usage::LineKind::Model.as_str())
         .fetch_all(&mut *scene.booted.database.acquire().await.expect("provider receipt observer"))
         .await.expect("real provider receipt");

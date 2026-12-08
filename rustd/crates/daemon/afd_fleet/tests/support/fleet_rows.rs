@@ -77,7 +77,7 @@ impl<'a> Row<'a> {
             // The kind is bound from `LineKind`; a line number is unique only
             // within its kind.
             Self::RuntimeLine(event) => (
-                "billing.usage_lines",
+                "billing.usage_events",
                 "turn_id = $1 AND kind = $2",
                 event,
                 Some(Second::Kind(LineKind::Runtime)),

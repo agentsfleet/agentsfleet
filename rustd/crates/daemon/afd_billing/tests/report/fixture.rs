@@ -32,18 +32,18 @@ pub(super) const BALANCE: i64 = 1_000_000_000;
 /// left as it is. Every line names its fleet and turn. Only a runtime slice
 /// carries run time, as in production.
 const INSERT_LINES: &str = "\
-INSERT INTO billing.usage_lines (
+INSERT INTO billing.usage_events (
     id, run_id, seq, kind, tenant_id, workspace_id,
     fleet_id, fleet_name, turn_id, provider, model, posture,
     requested_at, input_token_count, cached_input_token_count,
     cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count,
     output_token_count, runtime_ms, unpriced_token_count, charged_nanos,
-    created_at
+    attempt_opened, created_at
 )
 SELECT id, run_id, seq, kind, tenant, tenant,
        fleet, name, turn, model, model, posture, at::timestamptz, $14, 0, 0, 0, 0, $15,
        CASE WHEN kind = $17 THEN $16 ELSE 0 END,
-       unpriced, money, at::timestamptz
+       unpriced, money, (kind = $17 AND seq = 0), at::timestamptz
   FROM unnest($1, $2, $3::bigint[], $4::text[],
               $5, $6, $7::text[], $8::text[], $9::text[],
               $10::text[], $11::bigint[], $12::bigint[], $13)
@@ -251,6 +251,9 @@ pub(super) async fn seed(db: &Db, lines: &[Line]) {
         .execute(&mut *db.acquire().await.unwrap())
         .await
         .unwrap();
+    afd_billing::settler::settle_all(db, af_core::clock::now())
+        .await
+        .unwrap();
 }
 
 /// Every line `tenant` logged: how many, and what they cost. A report that
@@ -258,7 +261,7 @@ pub(super) async fn seed(db: &Db, lines: &[Line]) {
 pub(super) async fn ledger(db: &Db, tenant: &Uuid7) -> (i64, i64) {
     sqlx::query_as(
         "SELECT COUNT(*)::bigint, COALESCE(SUM(charged_nanos), 0)::bigint \
-         FROM billing.usage_lines WHERE tenant_id = $1",
+         FROM billing.usage_events WHERE tenant_id = $1",
     )
     .bind(tenant)
     .fetch_one(&mut *db.acquire().await.unwrap())

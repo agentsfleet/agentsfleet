@@ -288,7 +288,7 @@ async fn assert_lapsed_run_billed(db: &afd_db::Db, lapsed_run: &af_core::id::Uui
         "lapsed run metering must not advance past run_expires_at"
     );
     let runtime_lines: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM billing.usage_lines WHERE run_id = $1 AND kind = 'runtime'",
+        "SELECT count(*) FROM billing.usage_events WHERE run_id = $1 AND kind = 'runtime'",
     )
     .bind(lapsed_run)
     .fetch_one(&mut *conn)

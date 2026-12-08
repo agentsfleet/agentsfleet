@@ -59,7 +59,7 @@ async fn a_report_whose_kept_facts_name_no_catalogue_version_reads_the_book_and_
         Some(afd_state::sql::RUN_STATUS_REPORTED)
     );
     let models: Vec<String> =
-        sqlx::query_scalar("SELECT DISTINCT model FROM billing.usage_lines WHERE run_id = $1")
+        sqlx::query_scalar("SELECT DISTINCT model FROM billing.usage_events WHERE run_id = $1")
             .bind(&held.run_key)
             .fetch_all(&mut *held.fixtures.database.acquire().await.expect("observer"))
             .await

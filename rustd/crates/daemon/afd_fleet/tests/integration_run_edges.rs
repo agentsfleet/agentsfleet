@@ -46,7 +46,7 @@ const PROCESSED: &str = "processed";
 /// which reads charges and counts rows, is untouched. They are written a day
 /// apart: each line joins its daily usage row as it is written, and one row
 /// holding both would overflow this insert before the report ever reads them.
-const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_lines \
+const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_events \
        (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, \
         turn_id, provider, model, posture, requested_at, input_token_count, \
         cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \

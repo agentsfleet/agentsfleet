@@ -50,6 +50,31 @@ impl<B: Biller> Biller for FailOpen<B> {
     async fn balance(&self, payer: &Account) -> Result<Balance> {
         self.inner.balance(payer).await
     }
+
+    async fn reserve(&self, ask: &super::ReserveAsk) -> Result<Funds> {
+        self.inner.reserve(ask).await
+    }
+
+    async fn deduct(
+        &self,
+        payer: &Account,
+        spent: crate::Nanos,
+        headroom: crate::Nanos,
+    ) -> Result<Funds> {
+        self.inner.deduct(payer, spent, headroom).await
+    }
+
+    async fn mark_attempt_settled(
+        &self,
+        attempt_id: &af_core::id::Uuid7,
+        has_usage: bool,
+    ) -> Result<()> {
+        self.inner.mark_attempt_settled(attempt_id, has_usage).await
+    }
+
+    async fn release_all_tranches(&self) -> Result<u64> {
+        self.inner.release_all_tranches().await
+    }
 }
 
 #[cfg(all(test, feature = "test-util"))]

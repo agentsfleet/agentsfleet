@@ -167,7 +167,7 @@ async fn final_report(
     let settled = native.expect(StreamKind::Reports, "report_ack").await;
     assert_eq!((*wire::pointer(&settled, "/answer/status")), "ok");
     let lines: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM billing.usage_lines WHERE turn_id=$1 AND seq=1")
+        sqlx::query_scalar("SELECT count(*) FROM billing.usage_events WHERE turn_id=$1 AND seq=1")
             .bind(&scene.turn_id)
             .fetch_one(
                 &mut *scene
@@ -183,4 +183,57 @@ async fn final_report(
         lines, 1,
         "the acknowledged provider request is not charged twice"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mid_run_usage_exhaustion_pushes_immediate_cancel() {
+    for transport in [Transport::H2, Transport::H3] {
+        let mut supervisor = Supervisor::new();
+        let scene = scenario(&mut supervisor).await;
+        // Set a low-balance wallet so no tranche is leased and mid-run exhaustion triggers cleanly.
+        sqlx::query("UPDATE billing.wallets SET balance_nanos = 50000000 WHERE tenant_id = $1")
+            .bind(&scene.tenant)
+            .execute(&mut *scene.booted.database.acquire().await.expect("wallet"))
+            .await
+            .expect("seed low balance");
+        let mut native = Native::connect(&scene, transport).await;
+        native.heartbeat().await;
+        native.ready().await;
+        let assignment = native.expect(StreamKind::Work, "run").await;
+        let (run, fence) =
+            wire::run_and_fence(assignment.pointer("/run").expect("native response field"));
+        // Drain the wallet mid-run so the next Up::UsageReport hits RUN_RENEWAL_NO_CREDITS.
+        sqlx::query("UPDATE billing.wallets SET balance_nanos = 0 WHERE tenant_id = $1")
+            .bind(&scene.tenant)
+            .execute(&mut *scene.booted.database.acquire().await.expect("wallet"))
+            .await
+            .expect("drain wallet");
+        native
+            .send(
+                StreamKind::Control,
+                &json!({
+                    "type":"usage_report",
+                    "request_id":9,
+                    "attempt_id":run,
+                    "fencing_token":fence,
+                    "seq":0,
+                    "lines":[]
+                }),
+            )
+            .await;
+        let ack = native.expect(StreamKind::Control, "usage_ack").await;
+        assert_eq!(
+            (*wire::pointer(&ack, "/answer/error_code")),
+            af_core::error_code::RUN_RENEWAL_NO_CREDITS.as_str()
+        );
+        let cancel = native.expect(StreamKind::Control, "cancel").await;
+        assert_eq!((*wire::pointer(&cancel, "/run_id")), run);
+        assert_eq!(
+            (*wire::pointer(&cancel, "/error_code")),
+            af_core::error_code::RUN_RENEWAL_NO_CREDITS.as_str()
+        );
+        native.close().await;
+        supervisor.shutdown().await;
+        scene.cleanup().await;
+    }
 }

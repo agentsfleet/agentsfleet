@@ -190,12 +190,27 @@ pub async fn money_gates_with<F: af_core::error_code::Coded + Sync>(
     request: Request<'_>,
     estimate: core::result::Result<afd_billing::rates::Estimate, &F>,
 ) -> Result<StartCheck> {
+    money_gates_for_attempt(biller, payer, request, request.turn_id, estimate).await
+}
+
+/// [`money_gates_with`] keyed to the exact pre-minted `attempt_id` so low-balance
+/// holds bind 1:1 to `thread.runs.id` and `billing.usage_events.run_id`.
+///
+/// # Errors
+/// As [`money_gates`].
+pub(crate) async fn money_gates_for_attempt<F: af_core::error_code::Coded + Sync>(
+    biller: &dyn Biller,
+    payer: Payer,
+    request: Request<'_>,
+    attempt_id: &Uuid7,
+    estimate: core::result::Result<afd_billing::rates::Estimate, &F>,
+) -> Result<StartCheck> {
     let tenant_id = match payer_gate(payer, request.workspace_id)? {
         Ok(found) => found,
         Err(stop) => return Ok(stop.into()),
     };
 
-    if let Some(stop) = gates::balance(estimate, biller, &request, &tenant_id).await {
+    if let Some(stop) = gates::balance(estimate, biller, &request, attempt_id, &tenant_id).await {
         return Ok(stop.into());
     }
 

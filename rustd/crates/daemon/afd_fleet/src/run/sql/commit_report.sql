@@ -10,7 +10,7 @@
 -- so the run's cursor is current, and the runtime line is numbered by its
 -- slice's start: a racing renewal waiting on the same lock bills a later slice
 -- under a later number. A common table expression cannot see its own statement's
--- writes, nor the triggers' (`trg_usage_lines_bump_budget`), so the closing
+-- writes, nor async settlement (`billing.settle_usage_events`), so the closing
 -- row's cost and counters and the run's token sums add the lines inserted here.
 --
 -- Guarded on the posture, provider, model and catalogue version the lines were
@@ -126,16 +126,16 @@ WITH scope AS MATERIALIZED (
   FROM measured m
   WHERE m.d_ms > 0
 ), lines AS (
-  INSERT INTO billing.usage_lines
+  INSERT INTO billing.usage_events
       (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
        provider, model, posture, requested_at, input_token_count,
        cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
        cache_write_1h_token_count, output_token_count, runtime_ms, platform_model_price_id,
-       unpriced_token_count, charged_nanos, created_at)
+       unpriced_token_count, charged_nanos, attempt_opened, event_counted, created_at)
   SELECT line.id, m.id, line.kind, line.seq, m.tenant_id, m.workspace_id, m.fleet_id, f.name, m.turn_id,
          m.provider, m.model, m.posture, line.requested_at, line.input, line.cached,
          line.write, line.write_5m, line.write_1h, line.output, line.runtime_ms, line.price_id,
-         line.unpriced, line.charged, now()
+         line.unpriced, line.charged, (line.kind = $43::text AND line.seq = 0), TRUE, now()
   FROM measured m
   JOIN fleet.fleets f ON f.id = m.fleet_id
   CROSS JOIN (
@@ -297,10 +297,10 @@ SELECT
     dt.title AS durable_task_title, c.created_at, c.updated_at,
     -- NULL only when the event has no line at all, as before.
     CASE WHEN ad.lines = 0 AND NOT EXISTS (
-              SELECT 1 FROM billing.usage_lines charge
+              SELECT 1 FROM billing.usage_events charge
               WHERE charge.turn_id = c.turn_id AND charge.fleet_id = c.fleet_id)
          THEN NULL
-         ELSE COALESCE((SELECT SUM(charge.charged_nanos) FROM billing.usage_lines charge
+         ELSE COALESCE((SELECT SUM(charge.charged_nanos) FROM billing.usage_events charge
                          WHERE charge.turn_id = c.turn_id AND charge.fleet_id = c.fleet_id), 0)::bigint
               + ad.nanos
     END AS cost_nanos,
@@ -321,7 +321,7 @@ CROSS JOIN LATERAL (
                         + u.cache_write_1h_token_count), 0) + ad.cache_write_tokens
                AS cache_write_tokens,
            COALESCE(sum(u.output_token_count), 0)::numeric + ad.output_tokens AS output_tokens
-    FROM billing.usage_lines u
+    FROM billing.usage_events u
     WHERE u.run_id = $1
 ) tk
 LEFT JOIN probe p ON true

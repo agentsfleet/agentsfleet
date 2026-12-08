@@ -120,7 +120,7 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
         let mut recorded_through = None;
         for line in &lines.0 {
             sqlx::query(
-                "INSERT INTO billing.usage_lines \
+                "INSERT INTO billing.usage_events \
                  (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
                   provider, model, posture, requested_at, input_token_count, \
                   cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \
@@ -162,7 +162,7 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
     }
 
     let line_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM billing.usage_lines WHERE run_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM billing.usage_events WHERE run_id = $1")
             .bind(&run_0)
             .fetch_one(&mut *fixture.db.acquire().await.expect("pooled conn"))
             .await

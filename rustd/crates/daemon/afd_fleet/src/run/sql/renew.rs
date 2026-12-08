@@ -16,7 +16,7 @@ pub const SELECT_RUN_FOR_USAGE: &str = include_str!("select_run_for_usage.sql");
 ///
 /// `$1` run, `$2` line kind (`model`).
 pub const SELECT_RECORDED_THROUGH: &str =
-    "SELECT MAX(seq)::bigint FROM billing.usage_lines WHERE run_id = $1 AND kind = $2";
+    "SELECT MAX(seq)::bigint FROM billing.usage_events WHERE run_id = $1 AND kind = $2";
 
 /// Point-lookup query proving a run's owning turn, fleet, and effective lease expiry.
 ///

@@ -93,6 +93,12 @@ impl ServingPlane {
         &self.runs
     }
 
+    /// The credit-tranche biller drained on daemon shutdown.
+    #[must_use]
+    pub fn biller(&self) -> Arc<dyn afd_billing::biller::Biller> {
+        Arc::clone(&self.runs.biller)
+    }
+
     /// The runner registry shared by the runner plane and host-connection lease reaper.
     #[must_use]
     pub const fn runners(&self) -> &Runners {

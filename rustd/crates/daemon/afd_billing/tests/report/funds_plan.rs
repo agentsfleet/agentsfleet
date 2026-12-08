@@ -35,7 +35,7 @@ async fn the_funds_check_reads_the_wallet() {
         for from in (previous..size).step_by(CHUNK as usize) {
             fixture::seed(&f.admin, &history(&run, from, size.min(from + CHUNK))).await;
         }
-        sqlx::query("ANALYZE billing.wallets, billing.usage_lines")
+        sqlx::query("ANALYZE billing.wallets, billing.usage_events")
             .execute(&mut *f.admin.acquire().await.unwrap())
             .await
             .unwrap();
@@ -66,7 +66,7 @@ async fn assert_reads_the_wallet(f: &Fixture, history: u32) {
         .unwrap();
     let root = root(&plan);
     assert!(
-        find(root, "Relation Name", "usage_lines").is_none(),
+        find(root, "Relation Name", "usage_events").is_none(),
         "the funds read reads no usage line: {plan:#}"
     );
     let scan = find(root, "Relation Name", "wallets");

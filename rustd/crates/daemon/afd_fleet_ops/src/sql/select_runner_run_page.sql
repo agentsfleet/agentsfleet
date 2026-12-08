@@ -37,7 +37,7 @@ LEFT JOIN LATERAL (
     SELECT sum(input_token_count) AS input_tokens,
            sum(cached_input_token_count) AS cached_input_tokens,
            sum(output_token_count) AS output_tokens
-    FROM billing.usage_lines
+    FROM billing.usage_events
     WHERE run_id = l.id
 ) u ON true
 WHERE l.runner_id = $1

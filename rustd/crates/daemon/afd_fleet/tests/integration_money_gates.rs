@@ -290,7 +290,7 @@ async fn usage_lines(fixtures: &Fixtures, fleet: &Uuid7) -> i64 {
         .acquire()
         .await
         .expect("a pooled connection");
-    sqlx::query_scalar("SELECT COUNT(*) FROM billing.usage_lines WHERE fleet_id = $1")
+    sqlx::query_scalar("SELECT COUNT(*) FROM billing.usage_events WHERE fleet_id = $1")
         .bind(fleet)
         .fetch_one(&mut *connection)
         .await

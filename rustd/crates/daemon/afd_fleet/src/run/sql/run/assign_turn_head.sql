@@ -168,18 +168,19 @@ WITH fleet AS MATERIALIZED (
                $19::bigint) AS d_ms
   FROM bumped b
 ), bumped_runtime AS (
-  INSERT INTO billing.usage_lines
+  INSERT INTO billing.usage_events
       (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
        provider, model, posture, requested_at, input_token_count,
        cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
        cache_write_1h_token_count, output_token_count, runtime_ms, platform_model_price_id,
-       unpriced_token_count, charged_nanos, created_at)
+       unpriced_token_count, charged_nanos, attempt_opened, event_counted, created_at)
   SELECT $20::uuid, m.id, $18::text,
          GREATEST(0::bigint, (EXTRACT(EPOCH FROM m.last_metered_at - m.created_at) * $16::bigint)::bigint),
          m.tenant_id, m.workspace_id, m.fleet_id, f.name, m.turn_id,
          m.provider, m.model, m.posture, m.metered_until,
          0, 0, 0, 0, 0, 0, m.d_ms, NULL, 0,
          (m.d_ms * $17::bigint + $16::bigint - 1) / $16::bigint,
+         (m.last_metered_at = m.created_at), TRUE,
          now()
   FROM bumped_measured m
   JOIN fleet f ON f.id = m.fleet_id

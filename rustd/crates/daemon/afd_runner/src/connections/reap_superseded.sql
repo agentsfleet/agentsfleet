@@ -35,24 +35,31 @@ WITH instant AS MATERIALIZED (
                  $6::bigint) AS d_ms
     FROM reaped_runs r
 ), billed_lines AS (
-    INSERT INTO billing.usage_lines
+    INSERT INTO billing.usage_events
         (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
          provider, model, posture, requested_at, input_token_count,
          cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
          cache_write_1h_token_count, output_token_count, runtime_ms, platform_model_price_id,
-         unpriced_token_count, charged_nanos, created_at)
+         unpriced_token_count, charged_nanos, attempt_opened, event_counted, created_at)
     SELECT uuidv7(), m.id, $5::text,
            GREATEST(0::bigint, (EXTRACT(EPOCH FROM m.last_metered_at - m.created_at) * $3::bigint)::bigint),
            m.tenant_id, m.workspace_id, m.fleet_id, f.name, m.turn_id,
            m.provider, m.model, m.posture, m.metered_until,
            0, 0, 0, 0, 0, 0, m.d_ms, NULL, 0,
            (m.d_ms * $4::bigint + $3::bigint - 1) / $3::bigint,
+           (m.last_metered_at = m.created_at), TRUE,
            (SELECT checked_at FROM instant)
     FROM measured m
     LEFT JOIN fleet.fleets f ON f.id = m.fleet_id
     WHERE m.d_ms > 0
     ON CONFLICT (run_id, kind, seq) DO NOTHING
     RETURNING run_id
+), settled_holds AS (
+    UPDATE billing.credit_holds h
+    SET settle_ready = TRUE,
+        updated_at = (SELECT checked_at FROM instant)
+    FROM reaped_runs r
+    WHERE h.attempt_id = r.id AND h.released_at IS NULL
 ), released_threads AS (
     UPDATE thread.threads s
     SET active_conn_id = NULL,

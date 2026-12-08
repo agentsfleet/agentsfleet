@@ -94,6 +94,20 @@ impl Runs {
         billed: Billed<'_>,
         now: Timestamp,
     ) -> Result<core::result::Result<Issued, Refused>> {
+        let run_id = self.entropy().uuid7(now)?;
+        self.issue_with_id(runner_id, acquired, billed, run_id, now)
+            .await
+    }
+
+    pub(crate) async fn issue_with_id(
+        &self,
+        runner_id: &Uuid7,
+        acquired: &Acquired,
+        billed: Billed<'_>,
+        run_id: Uuid7,
+        now: Timestamp,
+    ) -> Result<core::result::Result<Issued, Refused>> {
+        let _ = now;
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_ISSUE))?;
         if !crate::durable_task::run::parents(&mut transaction, acquired).await? {
@@ -108,7 +122,6 @@ impl Runs {
         if let Err(refused) = self.permits_issue(host, runner_id, &billed) {
             return Ok(Err(refused));
         }
-        let run_id = self.entropy().uuid7(now)?;
         let decision = match super::decision::freeze(
             &mut transaction,
             runner_id,

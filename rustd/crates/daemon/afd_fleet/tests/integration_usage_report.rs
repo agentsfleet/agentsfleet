@@ -102,7 +102,7 @@ async fn integration_usage_report_is_idempotent_fenced_and_never_updates_run_row
     assert_eq!(cancelled.code(), error_code::RUN_CANCELLED);
 
     let line_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM billing.usage_lines WHERE run_id = $1 AND kind = 'model'",
+        "SELECT count(*) FROM billing.usage_events WHERE run_id = $1 AND kind = 'model'",
     )
     .bind(run_id)
     .fetch_one(&mut *held.fixtures.database.acquire().await.expect("db"))

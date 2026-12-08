@@ -88,6 +88,7 @@ async fn unread_grants_are_raised_and_nothing_is_issued() {
     use crate::run::test_dead;
 
     let checked = super::CheckedFleetWork {
+        attempt_id: test_dead::id(9),
         acquired: test_dead::acquired(),
         installed: crate::run::installed::Installed {
             workspace_id: test_dead::id(2),

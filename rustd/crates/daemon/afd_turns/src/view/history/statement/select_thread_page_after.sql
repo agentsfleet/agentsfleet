@@ -3,7 +3,7 @@ SELECT thread_id AS fleet_id, id AS turn_id, workspace_id,
        failure_reason, failure_detail, resumes_turn_id,
        created_at, updated_at,
        (SELECT SUM(charge.charged_nanos)::bigint
-          FROM billing.usage_lines charge
+          FROM billing.usage_events charge
          WHERE charge.turn_id = thread.turns.id
            AND charge.fleet_id = thread.turns.thread_id) AS cost_nanos,
        durable_task_id,

@@ -187,7 +187,7 @@ impl RunService {
                 .await,
             ),
         };
-        let (recorded_through, task_allowed) = self
+        let (recorded_through, task_allowed, spent_nanos) = self
             .runs
             .record_usage_lines(runner_id, attempt_id, &pricing, lines, now)
             .await?;
@@ -210,7 +210,7 @@ impl RunService {
                 .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
             Err(fault) => Err(std::sync::Arc::clone(fault)),
         };
-        self.funds_cover_at(&run, attempt_id, attempt_id.as_str(), estimate)
+        self.funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
             .await?;
         Ok(recorded_through)
     }

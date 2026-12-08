@@ -13,7 +13,7 @@ SELECT c.fleet_id AS fleet_id, c.turn_id AS turn_id, c.workspace_id AS workspace
        c.durable_task_id, dt.title AS durable_task_title,
        c.created_at, c.updated_at,
        (SELECT SUM(charge.charged_nanos)::bigint
-          FROM billing.usage_lines charge
+          FROM billing.usage_events charge
          WHERE charge.turn_id = c.turn_id
            AND charge.fleet_id = c.fleet_id) AS cost_nanos,
        f.status AS fleet_status,

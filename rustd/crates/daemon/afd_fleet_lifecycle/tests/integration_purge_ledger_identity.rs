@@ -1,6 +1,6 @@
 //! What a hard purge erases, and the one thing it must now leave behind.
 //!
-//! `billing.usage_lines` outlives the fleet it charges — the wallet was
+//! `billing.usage_events` outlives the fleet it charges — the wallet was
 //! already debited and the reconciliation between the two must still add up.
 //! It must also still say WHICH fleet: `fleet_id` carries no foreign key, so a
 //! purge cannot null it, and `fleet_name` is captured at charge time, so the
@@ -56,7 +56,7 @@ pub(crate) const SEEDED: [(&str, i64); 4] = [
 async fn charge(lane: &Lane, fleet: &Uuid7) -> Uuid7 {
     let row = mint();
     sqlx::query(
-        "INSERT INTO billing.usage_lines
+        "INSERT INTO billing.usage_events
            (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name,
             turn_id, provider, model, posture, requested_at,
             input_token_count, cached_input_token_count, cache_write_token_count,
@@ -99,7 +99,7 @@ struct ChargedAs {
 
 /// The identity a ledger row still carries, if the row is there.
 async fn ledger_identity(lane: &Lane, row: &Uuid7) -> Option<ChargedAs> {
-    sqlx::query_as("SELECT fleet_id, fleet_name FROM billing.usage_lines WHERE id = $1")
+    sqlx::query_as("SELECT fleet_id, fleet_name FROM billing.usage_events WHERE id = $1")
         .bind(row)
         .fetch_optional(&mut *lane.connection().await)
         .await
@@ -232,7 +232,7 @@ async fn test_m201_ledger_retains_fleet_id_across_purge() {
         charged.fleet_id,
         fleet.as_str(),
         "the purge nulled fleet_id — a referential action on \
-         billing.usage_lines.fleet_id is armed, which afd_db/schema/2040 must not grow"
+         billing.usage_events.fleet_id is armed, which afd_db/schema/2040 must not grow"
     );
     assert_eq!(
         charged.fleet_name, CHARGED_AS,

@@ -123,18 +123,19 @@ async fn decided_on_a_dead_ledger(
     (decided, log)
 }
 
-/// Asserts the dead-ledger outcome: the balance gate failed open under its own
-/// name and the run was started. Nothing is charged at the start check, so no
-/// write gate is left to end the pass; the run's usage is charged as its
-/// lines are logged.
+/// Asserts the dead-ledger outcome: the balance gate failed closed into a retry
+/// under its own name, carrying the registry code and the cause's own code.
 #[cfg(feature = "test-util")]
-fn assert_read_gates_fail_open_and_start(
+fn assert_balance_gate_fails_closed(
     decided: &super::StartCheck,
     log: &af_core::test_util::trace::Capture,
 ) {
-    assert!(
-        matches!(decided, super::StartCheck::Start(_)),
-        "an unreadable ledger starts: {decided:?}"
+    assert_eq!(
+        *decided,
+        super::StartCheck::Retry(Transient {
+            at: "run_balance_unavailable"
+        }),
+        "an unreadable ledger fails closed into retry: {decided:?}"
     );
     let event = "run_balance_unavailable";
     let line = log.only(event).fields;
@@ -156,20 +157,55 @@ fn assert_read_gates_fail_open_and_start(
 }
 
 /// With the ledger unreachable, the catalogue read fails first: the balance
-/// gate fails open and the run is started.
+/// gate fails closed into a retry rather than admitting unfunded work.
 #[cfg(feature = "test-util")]
 #[tokio::test]
-async fn an_unreadable_catalogue_fails_open_and_starts() {
+async fn an_unreadable_catalogue_fails_closed_into_retry() {
     let (decided, log) = decided_on_a_dead_ledger(afd_billing::rates::Posture::Platform).await;
-    assert_read_gates_fail_open_and_start(&decided, &log);
+    assert_balance_gate_fails_closed(&decided, &log);
 }
 
-/// A self-managed key is priced without the catalogue, so the estimate
-/// answers and the BALANCE read is the balance gate's failure — which fails
-/// open the same way, rather than refusing a tenant whose balance is unknown.
+/// With a priced estimate already known, a dead balance store fails closed on
+/// `reserve` into a retry under `run_balance_unavailable`.
 #[cfg(feature = "test-util")]
 #[tokio::test]
-async fn an_unreadable_balance_fails_open_like_an_unreadable_rate() {
-    let (decided, log) = decided_on_a_dead_ledger(afd_billing::rates::Posture::SelfManaged).await;
-    assert_read_gates_fail_open_and_start(&decided, &log);
+async fn an_unreadable_balance_fails_closed_into_retry() {
+    use af_core::test_util::trace::Capture;
+
+    use super::{Request, money_gates_with};
+    use crate::run::test_dead;
+
+    let log = Capture::install();
+    let (workspace, fleet, tenant) = (test_dead::id(2), test_dead::id(1), test_dead::id(3));
+    let event = test_dead::id(5);
+    let biller = test_dead::biller();
+    let estimate: Result<afd_billing::rates::Estimate, &afd_billing::Error> =
+        Ok(afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1_000)));
+    let decided = money_gates_with(
+        &biller,
+        Ok(Some(tenant)),
+        Request {
+            workspace_id: &workspace,
+            fleet_id: &fleet,
+            turn_id: &event,
+            posture: afd_billing::rates::Posture::Platform,
+            provider: "anthropic",
+            model: "claude-fixture",
+        },
+        estimate,
+    )
+    .await
+    .expect("every fault here is absorbed into a decision");
+    assert_balance_gate_fails_closed(&decided, &log);
+}
+
+/// Self-managed (BYOK) runs skip credit holds and tranches altogether.
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn a_self_managed_run_skips_holds_and_starts() {
+    let (decided, _log) = decided_on_a_dead_ledger(afd_billing::rates::Posture::SelfManaged).await;
+    assert!(
+        matches!(decided, super::StartCheck::Start(_)),
+        "self-managed runs bypass credit holds: {decided:?}"
+    );
 }

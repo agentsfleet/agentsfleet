@@ -59,7 +59,7 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
-        let outcome =
+        let (outcome, _spent) =
             super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
         let turns = outcome.exhausted.as_ref().map(|_| self.turns());
         let stop_inserted = match (&outcome.exhausted, &turns) {
@@ -85,7 +85,7 @@ impl crate::run::Runs {
         pricing: &Pricing,
         requests: &[RequestUsage],
         now: jiff::Timestamp,
-    ) -> Result<(Option<u32>, bool)> {
+    ) -> Result<(Option<u32>, bool, afd_billing::Nanos)> {
         use sqlx::Connection as _;
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection
@@ -95,7 +95,7 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
-        let outcome =
+        let (outcome, spent) =
             super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
         let max_seq: Option<i64> = sqlx::query_scalar(sql::renew::SELECT_RECORDED_THROUGH)
             .bind(run)
@@ -115,6 +115,6 @@ impl crate::run::Runs {
             stop.confirm(&turns, stop_inserted).await;
         }
         let recorded_through = max_seq.map(|seq| u32::try_from(seq.max(0)).unwrap_or(u32::MAX));
-        Ok((recorded_through, outcome.allowed))
+        Ok((recorded_through, outcome.allowed, spent))
     }
 }

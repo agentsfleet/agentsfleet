@@ -13,7 +13,7 @@ use crate::error::Result;
 use crate::run::answer::no_work;
 use crate::run::envelope::{Acquired, HeadKind};
 use crate::run::installed::Installed;
-use crate::run::start_check::{Billed as Started, Request, StartCheck, money_gates_with};
+use crate::run::start_check::{Billed as Started, Request, StartCheck, money_gates_for_attempt};
 use crate::run::store::Runs;
 use af_core::turn::label;
 use afd_billing::Accounts;
@@ -91,6 +91,8 @@ pub struct RunService {
 
 /// What the assignment and the gates settled, before the policy is built.
 pub(super) struct CheckedFleetWork {
+    /// Pre-minted durable attempt identifier shared between credit holds and `thread.runs.id`.
+    pub(super) attempt_id: Uuid7,
     /// The work, and the fleet it belongs to.
     pub(super) acquired: Acquired,
     /// That fleet as installed.
@@ -115,6 +117,7 @@ impl RunService {
     async fn check_assigned(
         &self,
         acquired: Acquired,
+        attempt_id: &Uuid7,
         runner_id: &Uuid7,
         now: Timestamp,
     ) -> Result<Step<CheckedFleetWork>> {
@@ -153,7 +156,8 @@ impl RunService {
                 .publish_received(&acquired, received.opened_at, received.counters)
                 .await;
         }
-        self.billed(acquired, installed, runner_id, now).await
+        self.billed(acquired, attempt_id, installed, runner_id, now)
+            .await
     }
 
     /// The event's type, its payer, its provider and the money gate, over a
@@ -162,6 +166,7 @@ impl RunService {
     async fn billed(
         &self,
         acquired: Acquired,
+        attempt_id: &Uuid7,
         installed: Installed,
         runner_id: &Uuid7,
         now: Timestamp,
@@ -187,12 +192,13 @@ impl RunService {
                 acquired.opened.platform_key.as_ref(),
             )
             .await?;
-        let gated = self.gated(&acquired, tenant, &resolved, now);
+        let gated = self.gated(&acquired, attempt_id, tenant, &resolved, now);
         let billed = match gated.await?.started() {
             Ok(billed) => billed,
             Err(declined) => return self.ended(&acquired, declined, runner_id).await,
         };
         Ok(Step::Go(CheckedFleetWork {
+            attempt_id: attempt_id.clone(),
             acquired,
             installed,
             event_type,
@@ -225,6 +231,7 @@ impl RunService {
     async fn gated(
         &self,
         acquired: &Acquired,
+        attempt_id: &Uuid7,
         tenant: Uuid7,
         resolved: &Resolved,
         now: Timestamp,
@@ -238,10 +245,11 @@ impl RunService {
             model: resolved.model.as_ref(),
         };
         let estimate = self.estimate(acquired, resolved, now).await;
-        money_gates_with(
+        money_gates_for_attempt(
             self.biller.as_ref(),
             Ok(Some(tenant)),
             request,
+            attempt_id,
             estimate.as_ref().copied().map_err(|fault| &**fault),
         )
         .await

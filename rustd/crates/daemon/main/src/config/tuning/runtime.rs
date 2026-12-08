@@ -180,19 +180,65 @@ impl Default for ContextTuning {
     }
 }
 
-/// Money.
+/// Money, credit tranches, and asynchronous billing settlement.
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct BillingTuning {
     /// Model prices kept in memory for metering runs.
     #[garde(range(min = 1))]
     pub price_book_cache_count: u64,
+    /// Available balance at or above this leases high-tier tranches (nanodollars).
+    #[garde(range(min = self.tranche_mid_threshold_nanodollars.saturating_add(1)))]
+    pub tranche_high_threshold_nanodollars: i64,
+    /// Tranche size leased per replica for high-balance accounts (nanodollars).
+    #[garde(range(min = 1, max = self.tranche_high_threshold_nanodollars))]
+    pub tranche_high_size_nanodollars: i64,
+    /// Available balance at or above this (and below high) leases mid-tier tranches (nanodollars).
+    #[garde(range(min = 1))]
+    pub tranche_mid_threshold_nanodollars: i64,
+    /// Tranche size leased per replica for mid-balance accounts (nanodollars).
+    #[garde(range(min = 1, max = self.tranche_mid_threshold_nanodollars))]
+    pub tranche_mid_size_nanodollars: i64,
+    /// Per-attempt credit hold size for low-balance accounts (nanodollars).
+    #[garde(range(min = 1))]
+    pub credit_hold_size_nanodollars: i64,
+    /// Active credit-tranche lease TTL before crashed-replica reserve expiry (seconds).
+    #[garde(range(min = 1))]
+    pub tranche_ttl_seconds: u32,
+    /// Cadence of the asynchronous billing settlement worker (milliseconds).
+    #[garde(range(min = 50))]
+    pub settler_interval_ms: u64,
+}
+
+impl BillingTuning {
+    /// Converts validated TOML settings into [`afd_billing::TrancheConfig`].
+    pub(crate) fn tranche_config(self) -> afd_billing::TrancheConfig {
+        afd_billing::TrancheConfig {
+            high_threshold_nanodollars: self.tranche_high_threshold_nanodollars,
+            high_size_nanodollars: self.tranche_high_size_nanodollars,
+            mid_threshold_nanodollars: self.tranche_mid_threshold_nanodollars,
+            mid_size_nanodollars: self.tranche_mid_size_nanodollars,
+            credit_hold_size_nanodollars: self.credit_hold_size_nanodollars,
+            tranche_ttl: std::time::Duration::from_secs(u64::from(self.tranche_ttl_seconds)),
+            settler_interval: std::time::Duration::from_millis(self.settler_interval_ms),
+        }
+    }
 }
 
 impl Default for BillingTuning {
     fn default() -> Self {
         Self {
             price_book_cache_count: afd_fleet::run::RunLimits::default().price_book_cache_count,
+            tranche_high_threshold_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_HIGH_THRESHOLD_NANOS,
+            tranche_high_size_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_HIGH_SIZE_NANOS,
+            tranche_mid_threshold_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_MID_THRESHOLD_NANOS,
+            tranche_mid_size_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_MID_SIZE_NANOS,
+            credit_hold_size_nanodollars: afd_billing::tranche::DEFAULT_CREDIT_HOLD_SIZE_NANOS,
+            tranche_ttl_seconds: afd_billing::tranche::DEFAULT_TRANCHE_TTL_SECONDS,
+            settler_interval_ms: u64::try_from(
+                afd_billing::tranche::DEFAULT_SETTLER_INTERVAL.as_millis(),
+            )
+            .unwrap_or(2_000),
         }
     }
 }

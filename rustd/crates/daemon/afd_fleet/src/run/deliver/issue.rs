@@ -41,7 +41,7 @@ impl RunService {
     {
         let issued = match self
             .runs
-            .issue(
+            .issue_with_id(
                 runner,
                 &checked.acquired,
                 Billed {
@@ -50,6 +50,7 @@ impl RunService {
                     provider: &checked.billed.provider,
                     model: &checked.billed.model,
                 },
+                checked.attempt_id.clone(),
                 now,
             )
             .await?

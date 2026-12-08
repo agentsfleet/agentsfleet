@@ -34,7 +34,7 @@
 //! deletes those in the same transaction, before the row, as the cascade used
 //! to.
 //!
-//! `billing.usage_lines` survives deliberately, WITH its attribution:
+//! `billing.usage_events` survives deliberately, WITH its attribution:
 //! `fleet_id` is no foreign key, so a charge the wallet was already debited for
 //! outlives the fleet still naming which fleet it paid for, beside the
 //! `fleet_name` captured when the money moved. Erasing one would falsify the

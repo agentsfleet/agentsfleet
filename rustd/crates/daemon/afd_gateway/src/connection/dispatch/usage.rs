@@ -52,12 +52,16 @@ impl ConnectionServices {
                     .await?)
             })
             .await;
+        let mut cancel_exhausted = false;
         let reply: Answer<'_, UsageAckResponse> = match outcome {
             Ok(recorded_through) => Answer::Ok {
                 response: UsageAckResponse { recorded_through },
             },
             Err(error) => {
                 crate::Gateway::observe(&error, Operation::Renewal);
+                if error.code() == af_core::error_code::RUN_RENEWAL_NO_CREDITS {
+                    cancel_exhausted = true;
+                }
                 if !error.retryable() {
                     self.cache.forget(&id);
                 }
@@ -66,9 +70,17 @@ impl ConnectionServices {
         };
         self.send(&Message::UsageAck {
             request_id,
-            attempt_id,
+            attempt_id: attempt_id.clone(),
             answer: reply,
         })
-        .await
+        .await?;
+        if cancel_exhausted {
+            self.send(&Message::Cancel {
+                run_id: attempt_id,
+                error_code: af_core::error_code::RUN_RENEWAL_NO_CREDITS.as_str().into(),
+            })
+            .await?;
+        }
+        Ok(())
     }
 }

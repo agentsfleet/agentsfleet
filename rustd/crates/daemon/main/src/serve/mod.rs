@@ -298,6 +298,18 @@ async fn start_workers(
         &runtime.plane,
     )
     .await?;
+    crate::billing::spawn_settler(
+        supervisor,
+        &runtime.database,
+        runtime.plane.biller(),
+        config
+            .runtime
+            .operations
+            .tuning
+            .billing
+            .tranche_config()
+            .settler_interval,
+    );
     crate::checkpoint_maintenance::spawn(supervisor, runtime.plane.durable_tasks().clone());
     report_workers(supervisor, analytics);
     Ok(())

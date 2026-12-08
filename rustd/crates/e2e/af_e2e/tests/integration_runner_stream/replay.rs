@@ -53,7 +53,7 @@ async fn a_report_resent_after_a_native_cut_is_charged_once() {
             "{transport:?}: the resent report answers with the saved result"
         );
         let lines: i64 = sqlx::query_scalar(
-            "SELECT count(*) FILTER(WHERE seq=1) FROM billing.usage_lines WHERE turn_id=$1",
+            "SELECT count(*) FILTER(WHERE seq=1) FROM billing.usage_events WHERE turn_id=$1",
         )
         .bind(&scene.turn_id)
         .fetch_one(

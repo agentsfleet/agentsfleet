@@ -23,9 +23,15 @@ SELECT src.relname::text, src_col.attname::text, dst.relname::text, dst_col.attn
  WHERE con.contype = 'f'";
 
 /// Pointers whose role name is not their table's name, each stated in its slot.
-const ROLE_NAMED: [(&str, &str); 1] = [
+const ROLE_NAMED: [(&str, &str); 4] = [
     // An approval tied to a grant: the gate names the grant it answers.
     ("grant_id", "integration_grants"),
+    // Active host-connection lease pointer on `thread.runs` and `thread.threads`.
+    ("active_conn_id", "connections"),
+    // Warm sandbox park keyed by its execution lane (`thread.threads` until `exec.lanes`).
+    ("lane_id", "threads"),
+    // Settlement queue key naming its row in `billing.usage_events`.
+    ("event_id", "usage_events"),
 ];
 
 /// The singular a pointer column is named for: `deliveries` → `delivery`.

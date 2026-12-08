@@ -20,7 +20,7 @@ mod fixture;
 
 const PAGE: u32 = 10;
 const HISTORY_SIZES: [i64; 4] = [128, 256, 512, 1024];
-const PAGING_INDEX: &str = "idx_usage_lines_tenant_id_created_at_id";
+const PAGING_INDEX: &str = "idx_usage_events_tenant_id_created_at_id";
 
 #[tokio::test]
 async fn charge_pages_bound_usage_history_to_one_page() {
@@ -36,7 +36,7 @@ async fn charge_pages_bound_usage_history_to_one_page() {
         for owner in [&tenant, &foreign] {
             fixture::lines(&db, owner, previous + 1, size).await;
         }
-        sqlx::query("ANALYZE billing.usage_lines")
+        sqlx::query("ANALYZE billing.usage_events")
             .execute(&mut *db.acquire().await.unwrap())
             .await
             .unwrap();
@@ -128,7 +128,7 @@ fn assert_bounded_page(plan: &Value, after: bool) {
 }
 
 fn line_scan(plan: &Value) -> Option<&Value> {
-    if plan["Relation Name"] == "usage_lines" {
+    if plan["Relation Name"] == "usage_events" {
         return Some(plan);
     }
     plan.get("Plans")?.as_array()?.iter().find_map(line_scan)

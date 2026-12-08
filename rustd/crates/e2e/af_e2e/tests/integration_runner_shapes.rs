@@ -22,6 +22,7 @@ use crate::wire::{
 const RUN_SHAPE: &[&str] = &[
     "id",
     "runner_id",
+    "active_conn_id",
     "fleet_id",
     "workspace_id",
     "tenant_id",
@@ -74,6 +75,8 @@ const LEDGER_SHAPE: &[&str] = &[
     "platform_model_price_id",
     "unpriced_token_count",
     "charged_nanos",
+    "attempt_opened",
+    "event_counted",
     "created_at",
 ];
 
@@ -155,8 +158,8 @@ async fn assert_rows(scene: &Scenario, run_id: &str) {
     .await;
     assert_shape(
         scene,
-        "billing.usage_lines",
-        "id = (SELECT id FROM billing.usage_lines WHERE turn_id = $1 \
+        "billing.usage_events",
+        "id = (SELECT id FROM billing.usage_events WHERE turn_id = $1 \
          ORDER BY requested_at DESC, id DESC LIMIT 1)",
         &scene.turn_id,
         LEDGER_SHAPE,
