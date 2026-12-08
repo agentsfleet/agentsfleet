@@ -155,6 +155,7 @@ The reviewed Fleet Conversation, Team invites, and terminal changes in PR #905 a
 | `ui/packages/design-system/src/design-system/DashboardPanel.tsx` | EDIT | Align the inline output frame and header with the reference. |
 | `ui/packages/app/tests/e2e/{acceptance/fleet-reply-parts.spec.ts,fixtures/summary-appearance.ts,fleet-steer-row.spec.ts,tool-row-parity.spec.ts,turn-surfaces.spec.ts,ux-review.spec.ts}` | EDIT, CREATE | Compare the rendered Conversation and five-file overview with the approved prototype in both themes. |
 | `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/recovery.rs` | EDIT | Verify that a restored task stops if the runner cannot confirm the receipt for the steer intended to answer its saved question. |
+| `scripts/local-dev-test.sh` | EDIT | Exercise infrastructure refusal through the acceptance launcher and verify that Docker failure precludes database creation, migration, and serving. |
 | `scripts/toolbox/guest.txt` | EDIT | Advance the guest kernel to the approved fix for CVE-2026-74752. |
 
 ## Applicable Rules
