@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { readDurableTasks } from "@/lib/api/tasks";
 import { confirmed, useDurableTaskRead } from "./use-task-read";
 import { useDurableTaskDetails } from "./use-task-details";
+import { TaskCardLinks } from "./TaskCardLinks";
 import { currentDurableTaskRef, recentDurableTaskIds } from "./task-references";
 
 export type FleetDurableTaskProps = {
@@ -48,7 +49,7 @@ export function FleetDurableTaskProvider({children, workspaceId, fleetId, subjec
   const linked = useMemo<LinkedWorkState>(() => ({subject, read: owned}), [subject, owned]);
   return <DetailContext value={details}><LinkedWorkContext value={linked}><ViewContext value={view}>
     {props.subject ? <DurableTaskReadOwner key={scope} {...props} scope={scope} publish={publish} /> : null}
-    {children}
+    <TaskCardLinks>{children}</TaskCardLinks>
   </ViewContext></LinkedWorkContext></DetailContext>;
 }
 

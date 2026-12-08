@@ -1,17 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import type { ActivityElementData, FleetChatElementData } from "./fleet-chat-elements";
-import Link from "next/link";
 import { Button } from "@agentsfleet/design-system";
 import { CheckCircleIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { senderLabelFor } from "@/lib/turns/turn-summary";
-import { workspacePath } from "@/lib/workspace-routes";
 import { FleetActivityRow, useSenderLabel } from "./FleetMessageRow";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { FleetPayloadDisclosure } from "./FleetPayloadDisclosure";
 import { FleetRunDetails } from "../../conversation/chrome/FleetRunDetails";
-import { useFleetScope } from "../../conversation/stream/FleetScope";
+import { HasCurrentRequest } from "../../approvals/FleetQuestionPresentation";
 
 export function IntegrationActivityElement({data}: {data: ActivityElementData}) {
   return <ActivityRow data={data} annotation={data.source ? <SourceLink source={data.source} /> : null} />;
@@ -21,12 +19,11 @@ export function WakeupActivityElement({data}: {data: ActivityElementData}) {
   return <ActivityRow data={data} wokeOnSchedule annotation={<FleetRunDetails turnId={data.turnId} status={data.status} />} />;
 }
 
-/** Keep decisions in the fleet Summary, backed by its authenticated gate reader. */
+/** The current gate can differ from the one that produced this historical receipt. */
 export function ApprovalActivityElement({data}: {data: ActivityElementData}) {
-  const scope = useFleetScope();
-  const href = scope ? `${workspacePath(scope.workspaceId, `fleets/${scope.fleetId}`)}#fleet-approvals` : null;
-  return <ActivityRow data={data} annotation={href ? <ActivityLink>
-    <Link href={href}><CheckCircleIcon aria-hidden="true" />View request</Link>
+  const hasRequest = useContext(HasCurrentRequest);
+  return <ActivityRow data={data} annotation={hasRequest ? <ActivityLink>
+    <a href="#fleet-approvals"><CheckCircleIcon aria-hidden="true" />View current request</a>
   </ActivityLink> : null} />;
 }
 

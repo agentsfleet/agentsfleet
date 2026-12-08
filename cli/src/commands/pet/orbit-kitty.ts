@@ -21,11 +21,11 @@ export function createKittyOrbitRenderer() {
   const scaled = Buffer.alloc(PIXEL_WIDTH * PIXEL_HEIGHT * RGBA_CHANNELS);
 
   return {
-    render(state: Orbit, layout: OrbitLayout, style: StyleOpts | undefined, sound: boolean, launch?: OrbitLaunchFrame): string {
+    render(state: Orbit, layout: OrbitLayout, style: StyleOpts | undefined, sound: boolean, launch?: OrbitLaunchFrame, motion = true): string {
       const {scores, controls, hint} = orbitLabels(state, style, sound);
       const imageTop = layout.top + 2;
       const imageRows = layout.rows - 4;
-      scaleSprites(renderOrbitPixels(state, launch), scaled);
+      scaleSprites(renderOrbitPixels(state, launch, motion), scaled);
       const pixels = deflateSync(scaled, {level: 1}).toString("base64");
       const header = `a=T,i=${id},f=32,o=z,s=${PIXEL_WIDTH},v=${PIXEL_HEIGHT},c=${layout.columns},r=${imageRows},C=1,q=2`;
       let image = "";

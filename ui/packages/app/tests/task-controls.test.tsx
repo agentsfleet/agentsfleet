@@ -10,19 +10,19 @@ const props = () => ({workspaceId: "w", fleetId: "f", detail: task(), enabled: t
 afterEach(cleanup);
 beforeEach(() => change.mockReset());
 
-it("serializes pause and resumes only after confirmed refresh", async () => {
+it.each(["paused", "blocked"] as const)("serializes pause and resumes from %s after confirmed refresh", async state => {
   let finish!: (result: DurableTaskChange) => void;
   change.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
   const p = props();
   const view = render(<DurableTaskControls {...p} />);
   fireEvent.click(screen.getByRole("button", {name: "Pause"}));
   expect(screen.getByRole("status").textContent).toContain("Pause");
-  fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+  fireEvent.click(screen.getByRole("button", {name: "Pause"}));
   view.rerender(<DurableTaskControls {...p} detail={{...p.detail}} />);
   expect(change).toHaveBeenCalledTimes(1);
   await act(async () => finish({kind: "confirmed", value: p.detail}));
   expect(p.onChanged).toHaveBeenCalledTimes(1);
-  view.rerender(<DurableTaskControls {...p} detail={{...p.detail, context: {...p.detail.context, state: "paused"}}} />);
+  view.rerender(<DurableTaskControls {...p} detail={{...p.detail, context: {...p.detail.context, state}}} />);
   change.mockResolvedValueOnce({kind: "confirmed", value: p.detail});
   fireEvent.click(screen.getByRole("button", {name: "Resume"}));
   await act(async () => {});
@@ -31,17 +31,17 @@ it("serializes pause and resumes only after confirmed refresh", async () => {
 
 it.each(["access", "changed", "limited", "invalid", "unconfirmed"] as const)("requires refresh after %s refusal", async reason => {
   change.mockResolvedValueOnce({kind: "failed", reason});
-  const p = props();
+  const p = {...props(), detail: {...detail(summary(undefined, "paused")), etag: task().etag}};
   const view = render(<DurableTaskControls {...p} />);
   fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
   expect(change.mock.calls[0]?.[3]).toBe("cancelled");
   await act(async () => {});
   expect(screen.getByRole("status").textContent).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Pause"})).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", {name: "Resume"})).toHaveProperty("disabled", true);
   fireEvent.click(screen.getByRole("button", {name: "Refresh progress"}));
   expect(p.onChanged).toHaveBeenCalledTimes(1);
   view.rerender(<DurableTaskControls {...p} detail={{...p.detail}} />);
-  expect(screen.getByRole("button", {name: "Pause"})).toHaveProperty("disabled", false);
+  expect(screen.getByRole("button", {name: "Resume"})).toHaveProperty("disabled", false);
 });
 
 it("cancels owned mutations on unmount and hides controls for terminal work", async () => {
@@ -78,4 +78,22 @@ it("admits only one control when two activations arrive before the disabled stat
   expect(change).toHaveBeenCalledTimes(1);
   await act(async () => finish({kind: "confirmed", value: p.detail}));
   expect(p.onChanged).toHaveBeenCalledTimes(1);
+});
+
+it("returns keyboard focus to the task heading when confirmation replaces an action", async () => {
+  const pending = Promise.withResolvers<DurableTaskChange>();
+  change.mockReturnValueOnce(pending.promise);
+  const p = props();
+  render(<div><button data-task-heading="">Work details</button><DurableTaskControls {...p} /></div>);
+  const pause = screen.getByRole("button", {name: "Pause"});
+  pause.focus();
+  fireEvent.click(pause);
+  expect(pause.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(pause);
+  await act(async () => pending.resolve({kind: "confirmed", value: p.detail}));
+  expect(document.activeElement).toBe(screen.getByRole("button", {name: "Work details"}));
+  expect(pause).toHaveProperty("disabled", true);
+  fireEvent.click(pause);
+  expect(change).toHaveBeenCalledOnce();
+  expect(p.onChanged).toHaveBeenCalledOnce();
 });

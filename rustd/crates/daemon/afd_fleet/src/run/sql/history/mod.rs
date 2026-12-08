@@ -19,8 +19,8 @@ pub const SELECT_CALLS_OF: &str = include_str!("select_calls_of.sql");
 /// `$1` workspace, `$2` fleet, `$3` turn ids newest first, `$4` byte budget.
 pub const SELECT_CALLS_OF_TURNS: &str = include_str!("select_calls_of_turns.sql");
 
-/// A resolved access card's asking turn, bound to the continuation's ledger identity.
-pub(crate) const SELECT_ACCESS_ASKING_TURN: &str = include_str!("select_access_asking_turn.sql");
+/// A resolved gate's asking turn, bound to the continuation's ledger identity.
+pub(crate) const SELECT_GATE_ASKING_TURN: &str = include_str!("select_gate_asking_turn.sql");
 
 /// The saved tool call that raised an access card, including a legacy turn lookup.
 pub(crate) const SELECT_ACCESS_CALL: &str = include_str!("select_access_call.sql");

@@ -278,6 +278,10 @@ Align its top with the conversation's working area.
 
 Summary remains inline and visible without clicking. Show the current decision, relevant changes, outputs, and next scheduled wake-up. Keep Changes, Outputs and Sources headings with one quiet line when confirmed empty.
 
+In the conversation prototype, the rail opens directly on its sections. Its accessible landmark is “Fleet summary”. Pull requests, access, wake-ups, output and sources appear under their own headings.
+
+Show up to five changed paths across repositories on every screen. When more files changed, place **View all N files** below the fifth path. Expand the list inside Changes and keep the collapse action below the list. Group paths by repository and wrap full paths.
+
 Insert pending approval or blocked work first. Other sections appear only for recorded content. Do not infer an Environment inventory, live background processes or child-agent state from tool calls.
 
 Show each task’s title, status and known next step in Summary, with blocked tasks first. The first task opens by default. Group the goal and completion criteria above the task controls in one disclosure.
@@ -379,7 +383,7 @@ Do not add unverified profile or authentication-factor mutations to account cont
 Keep **Avatar → Team**. Current membership gives access to every workspace in the account; do not label this workspace-only access.
 Preserve Owner and Member roles, owner protection, pending invitations, and member removal.
 
-The current invite flow accepts one email and creates a recipient-specific invitation.
+Each invitation is for one email address. Its link opens the matching row under Pending invitations on Team. Choosing Accept keeps the recipient on Team and refreshes the workspace switcher.
 
 If email delivery fails after invitation creation, keep the invitation visible with resend and copy-link recovery.
 Keep delivery status separate from invitation status. Never show an empty membership list when its read failed.
@@ -502,13 +506,13 @@ Reduced motion retains color and focus feedback without movement.
 
 Use `RouteLoading` for page navigation and initial page data. It centers the page variant of the shared Spinner with the accessible name “Loading page” and visible label “Loading…”. The first application load fills the viewport.
 
-Eight strokes open in opposing pairs from two columns into the brand mark around a fixed center. The full-screen version pairs the mark with the agentsfleet wordmark. The label stays still.
+Indy selected Signal tiles for app loading on December 8, 2026. A diagonal highlight moves across five columns and three rows from mint to violet in a 1.65-second cycle. The full-screen version pairs the tiles with the agentsfleet wordmark and a stationary label.
 
-Reduced motion displays the assembled mark immediately.
+Reduced motion shows the stationary grid. Forced colors use the system text color and a stationary grid.
 
 On sign-in and sign-up the same mark appears in the form column until Clerk is ready. A failed load offers Reload page.
 
-Inside the dashboard it fills the content area while the header and sidebar remain visible. Do not add route-specific skeleton layouts. Inline spinners use the same mark at a compact size.
+Inside the dashboard it fills the content area while the header and sidebar remain visible. Do not add route-specific skeleton layouts. Inline spinners use the compact eight-ray brand mark.
 
 ### Tables and record dates
 
@@ -1032,13 +1036,15 @@ Coalesce attached transfer updates to at most once per second; confirm saved wor
 Slow requests show one mint Braille character beside a short action label.
 The shared progress renderer uses an Effect scope to stop the animation and clear the line before a result or error.
 
+Indy approved the terminal progress motion on December 8, 2026. Two adjacent dots travel clockwise around one Braille cell in eight 110 ms frames. The action label holds its position.
+
 JSON and redirected output contain no animation.
 Set `AGENTSFLEET_REDUCED_MOTION=1` for a static status; continuous integration, `TERM=dumb`, and terminals too narrow for the status also use static text.
 
 ### Orbit
 
 `agentsfleet pet` starts a local paddle game. Kitty draws a pixel court with
-slate walls, copper bands, and a blue paddle level with the lowest band.
+slate walls, copper bands, and a raspberry paddle level with the lowest band.
 Other terminals, terminal multiplexers, and sessions with `NO_COLOR` use
 the text court.
 
@@ -1048,6 +1054,8 @@ in whole cells and stays centered in the terminal. Quitting restores the shell.
 The court flashes at the point of a ceiling or paddle hit before showing
 the rebound. A missed ball turns coral and drops past the paddle before
 the life counter changes.
+
+The approved Orbit court has a pixel-art planet behind the ball, a short mint trail, and a gold burst where a star was collected. The score records the pickup. Reduced motion skips the opening and decorative effects and uses the game's discrete positions for play.
 
 ### Active chat status motion
 

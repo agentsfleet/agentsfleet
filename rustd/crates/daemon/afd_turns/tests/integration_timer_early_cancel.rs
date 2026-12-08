@@ -217,10 +217,11 @@ async fn verify_staged_rollback_and_commit(fixture: &Fixture, turns: &Turns, nev
                 reply: Reply::None,
                 sender_id: None,
             },
+            None,
         )
         .await
         .expect("stage turn before rollback");
-    assert!(rb_inserted);
+    assert!(rb_inserted.is_some());
     rb_tx.rollback().await.expect("rollback tx");
     assert!(
         !fixture.is_cancelled(&rollback_any_id).await,
@@ -244,10 +245,11 @@ async fn verify_staged_rollback_and_commit(fixture: &Fixture, turns: &Turns, nev
                 reply: Reply::None,
                 sender_id: None,
             },
+            None,
         )
         .await
         .expect("stage turn");
-    assert!(inserted);
+    assert!(inserted.is_some());
     tx.commit().await.expect("commit staged tx");
     assert!(
         fixture.is_cancelled(&rollback_any_id).await,

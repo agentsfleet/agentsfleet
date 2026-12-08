@@ -9,6 +9,7 @@
 // Three surfaces read this module — the console thread, the console summary
 // strip, and the turns table — so the vocabulary cannot drift between them.
 
+import { validate as isUuid } from "uuid";
 import type { TurnDetail, TurnRow, TurnStatusValue } from "@/lib/api/turns";
 import { FLEET_ACTIVITY, fleetActivityText } from "./fleet-activity";
 // Re-exported below so every consumer keeps importing this one module.
@@ -124,7 +125,7 @@ export function senderLabelFor(actor: string, fleetName?: string): string {
   if (base === ACTOR.FLEET) return fleetName && fleetName.length > 0 ? fleetName : SENDER.FLEET_FALLBACK;
   if (base.startsWith(ACTOR.WEBHOOK_PREFIX)) return sourceOf(base.slice(ACTOR.WEBHOOK_PREFIX.length));
   if (base === ACTOR.CRON || base.startsWith(`${ACTOR.CRON}:`)) return SENDER.SCHEDULE;
-  if (base === ACTOR.CONTINUATION) return SENDER.CONTINUATION;
+  if (base === ACTOR.CONTINUATION || (actor !== base && isUuid(base))) return SENDER.CONTINUATION;
   if (base === ACTOR.CONFIG_RELOAD) return SENDER.CONFIG_RELOAD;
   if (base === ACTOR.GATE_BLOCKED) return SENDER.APPROVAL_GATE;
   // The message's first line names the sending fleet; the label names its kind.

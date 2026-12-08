@@ -17,6 +17,7 @@ it("keeps Summary inline and preserves the composer while recorded work changes"
   draft.focus();
   fireEvent.change(draft, {target: {value: "Keep my exact direction"}});
   expect(screen.getByRole("complementary", {name: "Summary"}).textContent).toContain("Running checks");
+  expect(screen.queryByRole("heading", {name: "Summary"})).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   // The thread's own Jump to latest is the only control; Summary adds none.
   expect(screen.getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Jump to latest"]);

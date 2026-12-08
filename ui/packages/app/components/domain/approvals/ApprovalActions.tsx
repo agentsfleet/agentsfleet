@@ -5,8 +5,8 @@ import type { ApprovalStatus } from "@/lib/api/approvals";
 import type { ReactNode } from "react";
 import type { RecordedApproval } from "@/lib/api/approval-resolution";
 import type { SummaryApproval } from "./use-fleet-approval";
-import { useId, useState } from "react";
-import { Alert, Button, Label, Textarea, Time, cn } from "@agentsfleet/design-system";
+import { useState } from "react";
+import { Alert, Button, Time, cn } from "@agentsfleet/design-system";
 import { CaretDownIcon, ShieldCheckIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
@@ -36,11 +36,9 @@ function DecisionReceipt({receipt, onNext}: {receipt: RecordedApproval; onNext: 
  * An expired deadline leaves the recorded request actionable.
  */
 export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Props) {
-  const answerId = useId();
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState<RecordedApproval | null>(null);
   const [reason, setReason] = useState("");
-  const [answer, setAnswer] = useState("");
   const {pending, checking, locked, feedback, error, resolve, checkStatus} = useApprovalDecision(gate, result => {setReceipt(result); onResolved(gate.fleet_id);});
   const check = <Button variant="ghost" size="sm" onClick={() => void checkStatus()} disabled={pending} aria-busy={checking}>
     {checking ? "Checking status…" : "Check status"}</Button>;
@@ -48,24 +46,14 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
   const disabled = pending || locked;
   const status = feedback.kind === "open" ? feedback.status : gate.status;
   const title = gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
-  const question = gate.gate_type === APPROVAL_GATE_TYPE.QUESTION;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
   const decide = (decision: ApprovalDecision, text: string) => {onStart(); void resolve(decision, text);};
-  const deny = (question || access) && <Button variant="outline" className={SECONDARY_BUTTON} disabled={disabled} aria-busy={pending}
-    onClick={() => decide(APPROVAL_DECISION.DENY, reason)}>{question ? "Dismiss" : "Deny"}</Button>;
+  const deny = access && <Button variant="outline" className={SECONDARY_BUTTON} disabled={disabled} aria-busy={pending}
+    onClick={() => decide(APPROVAL_DECISION.DENY, reason)}>Deny</Button>;
   const body = <div className="space-y-md py-sm text-label leading-label">
       <ApprovalRequestDetails gate={gate} inline={inline} pending={pending} decided={receipt !== null} reason={reason} onReasonChange={setReason} />
       {feedback.kind === "open" ? <output className="block text-label">This request is still awaiting a decision.</output> : null}
-      {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> : question ?
-        <div className="space-y-md">
-          <Label htmlFor={answerId}>Your answer</Label>
-          <Textarea id={answerId} value={answer} onChange={event => setAnswer(event.currentTarget.value)} rows={2} disabled={pending} />
-          <div className="grid grid-cols-2 gap-md">
-            <Button className={BUTTON} disabled={disabled || !answer.trim()} aria-busy={pending}
-              onClick={() => decide(APPROVAL_DECISION.ANSWER, answer)}>Send answer</Button>
-            {deny}
-          </div>
-        </div> :
+      {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> :
         <div className={cn("grid gap-md", access && "grid-cols-2")}>
           <Button className={BUTTON} disabled={disabled} aria-busy={pending}
             onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}>Approve</Button>

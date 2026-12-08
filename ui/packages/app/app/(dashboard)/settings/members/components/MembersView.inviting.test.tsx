@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { TooltipProvider } from "@agentsfleet/design-system";
 import userEvent from "@testing-library/user-event";
 
 // The server actions are this view's boundary: each is an RPC to the server,
 // so they are what the tests answer for. Everything else renders for real.
 const actions = vi.hoisted(() => ({
+  acceptInviteAction: vi.fn(),
   loadTeamAction: vi.fn(),
   createInviteAction: vi.fn(),
   revokeInviteAction: vi.fn(),
@@ -42,6 +44,61 @@ import {
   rowOf,
   sendAgain,
 } from "@/tests/helpers/members-fixtures";
+import { MembersView } from "./MembersView";
+
+const receivedInvite = {id: "inbound", account: {tenant_id: "indys-account", owner_name: "Indy"}, expires_at: INVITE.expires_at};
+
+it("accepts a received invite in the same list and reports access to all returned workspaces", async () => {
+  const result = Promise.withResolvers<unknown>();
+  actions.acceptInviteAction.mockReturnValue(result.promise);
+  render(<MembersView initialMembers={[JOHN]} initialInvites={[INVITE]} viewerUserId={JOHN.user_id}
+    waiting={[receivedInvite]} linkedInvite={receivedInvite.id} />, {wrapper: TooltipProvider});
+  const pending = within(screen.getByRole("region", {name: "Pending invitations"}));
+  const inbound = within(pending.getByRole("listitem", {name: "Indy's account"}));
+  expect(pending.getByRole("listitem", {name: INVITE.email})).toBeTruthy();
+  const accept = inbound.getByRole("button", {name: /^Accept$/u});
+  act(() => {fireEvent.click(accept); fireEvent.click(accept);});
+  expect(inbound.getByRole("button", {name: "Accepting…"})).toHaveProperty("disabled", true);
+  expect(actions.acceptInviteAction).toHaveBeenCalledExactlyOnceWith(receivedInvite.id);
+  result.resolve({ok: true, data: {tenant_id: receivedInvite.account.tenant_id, workspace_ids: ["first", "second"]}});
+  expect((await pending.findByRole("status")).textContent).toContain("2 workspaces are available");
+  expect(pending.queryByRole("listitem", {name: "Indy's account"})).toBeNull();
+  expect(screen.queryByText("Open workspace")).toBeNull();
+});
+
+it("keeps a refused link in the list and shows its error", async () => {
+  actions.acceptInviteAction.mockResolvedValue({ok: false, status: 403, error: "Sign in with the invited email."});
+  render(<MembersView initialMembers={[JOHN]} initialInvites={[]} viewerUserId={JOHN.user_id} linkedInvite="different-email" />, {wrapper: TooltipProvider});
+  const pending = within(screen.getByRole("region", {name: "Pending invitations"}));
+  await userEvent.click(pending.getByRole("button", {name: /^Accept$/u}));
+  expect((await pending.findByRole("alert")).textContent).toContain("Sign in with the invited email.");
+  expect(pending.getByRole("listitem", {name: "Invitation link"})).toBeTruthy();
+});
+
+it("places the linked invitation first when several wait, and confirms access to one workspace", async () => {
+  actions.acceptInviteAction.mockResolvedValue({ok: true, data: {tenant_id: "indys-account", workspace_ids: ["only"]}});
+  const earlier = {...receivedInvite, id: "earlier"};
+  render(<MembersView initialMembers={[JOHN]} initialInvites={[]} viewerUserId={JOHN.user_id}
+    waiting={[earlier, receivedInvite]} linkedInvite={receivedInvite.id} />, {wrapper: TooltipProvider});
+  const pending = within(screen.getByRole("region", {name: "Pending invitations"}));
+  const [first] = pending.getAllByRole("button", {name: /^Accept$/u});
+  await userEvent.click(first!);
+  expect(actions.acceptInviteAction).toHaveBeenCalledExactlyOnceWith(receivedInvite.id);
+  expect((await pending.findByRole("status")).textContent).toContain("1 workspace is available");
+});
+
+it("keeps the invitation after an interrupted acceptance and allows a confirmed retry", async () => {
+  actions.acceptInviteAction.mockRejectedValueOnce(new Error("connection closed"))
+    .mockResolvedValueOnce({ok: true, data: {tenant_id: "indys-account", workspace_ids: []}});
+  render(<MembersView initialMembers={[JOHN]} initialInvites={[]} viewerUserId={JOHN.user_id}
+    waiting={[receivedInvite]} />, {wrapper: TooltipProvider});
+  const user = userEvent.setup();
+  const invites = within(screen.getByRole("region", {name: "Pending invitations"}));
+  await user.click(invites.getByRole("button", {name: /^Accept$/u}));
+  expect((await invites.findByRole("alert")).textContent).toContain("Couldn’t confirm acceptance.");
+  await user.click(invites.getByRole("button", {name: /^Accept$/u}));
+  expect((await invites.findByRole("status")).textContent).toBe("Invitation accepted.");
+});
 
 beforeEach(() => {
   actions.loadTeamAction.mockResolvedValue({ ok: true, data: { members: [JOHN, BOB], invites: [INVITE] } });

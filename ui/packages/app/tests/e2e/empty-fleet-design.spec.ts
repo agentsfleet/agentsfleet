@@ -23,6 +23,15 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
   const referenceNewFleet = design.locator(".rail .new-fleet");
   const form = page.getByRole("form", {name:"New fleet composer"});
   await expect(heading).toBeVisible();
+  const header = page.locator('[data-resource-header="fleets/new"]');
+  const designHeader = design.locator(".topbar");
+  for (const element of [header, designHeader]) await expect(element).toHaveCSS("height", "64px");
+  await expect(header.locator("[data-app-header-title]")).toHaveText("New fleet");
+  const shortcut = header.getByRole("link", {name: "New fleet"});
+  await expect(shortcut).toHaveAttribute("href", /\/fleets\/new$/);
+  await shortcut.focus();
+  await expect(shortcut).toBeFocused();
+  await input.focus();
   if (isMobile) {
     for (const [surface, sendName] of [[form, "Send"], [design.locator(".composer"), "Send message"]] as const) {
       const send = await geometry(surface.getByRole("button", {name: sendName, exact: true}));
@@ -48,7 +57,13 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
       expect([actual.fontSize,actual.weight]).toEqual([expected.fontSize,expected.weight]);
       expect(Math.abs(actual.lineHeight-expected.lineHeight)).toBeLessThan(0.5);
     }
-    expect((await geometry(starter)).height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
+    const appStarter = await geometry(starter), refStarter = await geometry(referenceStarter);
+    expect(appStarter.height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
+    expect(Math.abs(appStarter.width - refStarter.width)).toBeLessThanOrEqual(1);
+    const actualRow = starter.locator(".."), referenceRow = design.locator(".empty-suggestions");
+    for (const property of ["justify-content", "column-gap", "margin-top"]) {
+      await expect(actualRow).toHaveCSS(property, await referenceRow.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property));
+    }
     await expect(form).toHaveCSS("background-color",theme==="dark" ? "rgb(32, 35, 40)" : "rgb(240, 242, 245)");
     const actualMention = await geometry(form.getByRole("button",{name:"Mention a fleet"}).locator("svg"));
     const expectedMention = await geometry(design.locator('.composer [data-action="mention"] i'));

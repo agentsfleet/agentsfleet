@@ -82,6 +82,34 @@ impl Transcript {
         self.messages.push(message);
     }
 
+    /// Joins a deferred answer to the asking step's other tool results, before
+    /// any messages the embedder added while restoring the saved conversation.
+    pub(crate) fn answer_call(&mut self, call_id: String, output: String) {
+        let asking = self.messages.iter().rposition(|message| {
+            matches!(message, Message::Assistant { calls, .. } if calls.iter().any(|call| call.id == call_id))
+        });
+        let result = Message::ToolResult {
+            call_id,
+            output,
+            image: None,
+        };
+        let Some(asking) = asking else {
+            return self.push(result);
+        };
+        let next = asking + 1;
+        let index = next
+            + self
+                .messages
+                .iter()
+                .skip(next)
+                .take_while(|message| matches!(message, Message::ToolResult { .. }))
+                .count();
+        self.messages.insert(index, result);
+        if index < self.group {
+            self.group += 1;
+        }
+    }
+
     /// Adds input `text`, joined onto a user message already waiting, so no
     /// provider sees two in a row.
     pub fn join(&mut self, text: String) {

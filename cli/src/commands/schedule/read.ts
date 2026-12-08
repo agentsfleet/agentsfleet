@@ -6,7 +6,7 @@ import { AGE_KEY } from "../../output/index.ts";
 const text = Schema.String.check(Schema.makeFilter(value => value.length > 0));
 const instant = Schema.String.check(Schema.makeFilter(isInstant));
 // Every consumed field is sent by afd_api_wire::schedule::View, including nullable next_run_at.
-const ScheduleSchema = Schema.Struct({
+export const ScheduleSchema = Schema.Struct({
   schedule_id: text, fleet_id: text, cron: text, timezone: text, message: text,
   status: text, description: text, run_state: text,
   next_run_at: Schema.NullOr(instant), created_at: instant, updated_at: instant,

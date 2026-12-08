@@ -1,5 +1,5 @@
-//! Select the conversation an assignment carries. An access decision without a checkpoint
-//! resumes from the asking turn. A host card also carries its refused reads.
+//! Select the conversation an assignment carries. A gate answer without a checkpoint
+//! carries the asking turn. A host card also carries its refused reads.
 
 use std::borrow::Cow;
 
@@ -12,7 +12,10 @@ use af_wire::{
     tool_detail::ItemStatus,
     turn::{QuestionAnswer, TurnKind, message_of},
 };
-use afd_api_wire::{approval::status, grant::grant_type};
+use afd_api_wire::{
+    approval::{GATE_TYPE_QUESTION, status},
+    grant::grant_type,
+};
 use afd_turns::view::Cursor;
 use sqlx::PgConnection;
 
@@ -23,7 +26,7 @@ use crate::{
         RunService,
         envelope::{Acquired, HeadKind},
         pull::CheckedFleetWork,
-        sql::history::{SELECT_ACCESS_ASKING_TURN, SELECT_ACCESS_CALL, SELECT_ANSWER_KEY},
+        sql::history::{SELECT_ACCESS_CALL, SELECT_ANSWER_KEY, SELECT_GATE_ASKING_TURN},
     },
 };
 
@@ -35,6 +38,7 @@ struct AskingTurn {
     request: String,
     answer: String,
     call_turn_id: Uuid7,
+    access: bool,
     host: bool,
     service: Option<String>,
     call_run_id: Option<Uuid7>,
@@ -71,12 +75,12 @@ impl RunService {
         }
         // The uncommon approval resume has its own SQL state. Keep it out of
         // the future stored by every ordinary assignment.
-        Box::pin(self.access_asking_turn(acquired))
+        Box::pin(self.gate_asking_turn(acquired))
             .await
             .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
     }
 
-    async fn access_asking_turn(&self, acquired: &Acquired) -> Result<Vec<Turn<'static>>> {
+    async fn gate_asking_turn(&self, acquired: &Acquired) -> Result<Vec<Turn<'static>>> {
         let Some(asked) = asked_turn_id(&acquired.request_json) else {
             return Ok(Vec::new());
         };
@@ -84,7 +88,7 @@ impl RunService {
         let Some(action) = answer_action(&mut connection, acquired).await? else {
             return Ok(Vec::new());
         };
-        let asking: Option<AskingTurn> = sqlx::query_as(SELECT_ACCESS_ASKING_TURN)
+        let asking: Option<AskingTurn> = sqlx::query_as(SELECT_GATE_ASKING_TURN)
             .bind(&acquired.workspace_id)
             .bind(&acquired.fleet_id)
             .bind(&action)
@@ -92,13 +96,16 @@ impl RunService {
             .bind(afd_approval::KIND_INTEGRATION_GRANT)
             .bind(grant_type::HOST)
             .bind(status::APPROVED)
+            .bind(GATE_TYPE_QUESTION)
             .fetch_optional(&mut *connection)
             .await
-            .map_err(query("read the access card's asking turn"))?;
+            .map_err(query("read the gate's asking turn"))?;
         let Some(asking) = asking else {
             return Ok(Vec::new());
         };
-        let calls = if asking.host {
+        let calls = if !asking.access {
+            Ok(Vec::new())
+        } else if asking.host {
             drop(connection);
             self.host_calls(acquired, &asking.call_turn_id).await
         } else {

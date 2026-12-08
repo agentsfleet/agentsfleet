@@ -7,6 +7,7 @@
 
 use super::replies_fixture::*;
 use super::*;
+use af_core::test_util::trace::{Capture, CapturedEvent};
 
 #[tokio::test]
 async fn answered_items_and_inputs_not_yet_incorporated_get_no_new_reply() -> crate::Result<()> {
@@ -148,55 +149,68 @@ async fn resuming_after_moved_head_tells_the_model_and_records_restored_checkpoi
     Ok(())
 }
 
-#[tokio::test]
-async fn mid_run_head_move_without_new_effect_stops_before_calling_the_model() -> crate::Result<()>
-{
+/// A run whose first read of its task names a head another writer moved it
+/// to: the run's output, the model calls it made and the save it skipped.
+#[expect(
+    clippy::future_not_send,
+    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
+)]
+async fn moved_under_a_run() -> crate::Result<(crate::RunOutput, usize, Vec<CapturedEvent>)> {
+    let capture = Capture::install();
     let script = Script::new([vec![say("Never sent."), ended(false)]]);
     let engine = super::super::super::tests::engine(vec![], &script);
     let this_run = assigned_run(&[], 16_384);
     let mut native = goals([]);
     let mut prepared_inputs = native.inputs.clone();
     if let Some(current) = prepared_inputs.current_durable_task.as_mut() {
-        current.target = DurableTaskTarget::ExistingPr {
-            repository: "acme/shop".to_owned(),
-            repository_id: 101,
-            number: 88,
-            url: "https://github.com/acme/shop/pull/88".to_owned(),
-            branch: "fix".to_owned(),
-            base: "main".to_owned(),
-            head: "a".repeat(40),
-            tree: "b".repeat(40),
-        };
+        current.target = pull_request("a", "b");
     }
     if let Some(current) = native.inputs.current_durable_task.as_mut() {
-        current.target = DurableTaskTarget::ExistingPr {
-            repository: "acme/shop".to_owned(),
-            repository_id: 101,
-            number: 88,
-            url: "https://github.com/acme/shop/pull/88".to_owned(),
-            branch: "fix".to_owned(),
-            base: "main".to_owned(),
-            head: "c".repeat(40),
-            tree: "d".repeat(40),
-        };
+        current.target = pull_request("c", "d");
     }
     let prepared = PreparedDurableTask {
         execution_deadline: prepared_inputs.execution_deadline,
         inputs: prepared_inputs,
     };
     let output = run(&engine, &this_run, &native, &prepared).await?;
+    let skipped = capture
+        .events()
+        .into_iter()
+        .filter(|event| event.field("event") == Some("task_save_skipped"))
+        .collect();
+    Ok((output, script.sent().len(), skipped))
+}
+
+#[tokio::test]
+async fn mid_run_head_move_without_new_effect_stops_before_calling_the_model() -> crate::Result<()>
+{
+    let (output, sent, skipped) = moved_under_a_run().await?;
     assert!(output.task.is_none());
-    assert_eq!(script.sent().len(), 0);
+    assert_eq!(sent, 0);
+    // The run's files sit on the head it started from. A save would stamp
+    // them with the moved head, and the next run would restore them over it.
+    assert!(
+        output.recovery.is_none(),
+        "a run whose head another writer moved saves nothing"
+    );
+    let [record] = skipped.as_slice() else {
+        return Err(crate::decision::unavailable());
+    };
+    assert_eq!(record.field("reason"), Some("head_moved"));
+    assert!(record.field("run_id").is_some(), "{record:?}");
+    assert!(record.field("durable_task_id").is_some(), "{record:?}");
     Ok(())
 }
 
+/// A task whose inputs read differently once its first goal check is judged.
 #[derive(Debug)]
-struct YieldAfterFirstGoal {
+struct AfterFirstGoal {
     inner: Goals,
+    change: fn(&mut DurableTaskInputsResponse<'static>),
 }
 
 #[async_trait::async_trait]
-impl RunVerbs for YieldAfterFirstGoal {
+impl RunVerbs for AfterFirstGoal {
     async fn schedules(&self, call: ScheduleCall<'_>) -> Result<String, Unanswered> {
         self.inner.schedules(call).await
     }
@@ -215,10 +229,7 @@ impl RunVerbs for YieldAfterFirstGoal {
             .expect("fixture mutex is unpoisoned")
             .len();
         if judged >= 1 {
-            response.execution_deadline = Some(af_core::clock::after(
-                af_core::clock::now(),
-                std::time::Duration::from_secs(10),
-            ));
+            (self.change)(&mut response);
         }
         Ok(response)
     }
@@ -245,11 +256,17 @@ async fn slice_yield_after_assistant_message_carries_the_last_assistant_answer()
     ]]);
     let engine = super::super::super::tests::engine(vec![], &script);
     let this_run = assigned_run(&[], 16_384);
-    let verbs = YieldAfterFirstGoal {
+    let verbs = AfterFirstGoal {
         inner: goals([
             evaluation("CONTINUE", Some(1.0), 0.0),
             evaluation("CONTINUE", Some(1.0), 0.0),
         ]),
+        change: |response| {
+            response.execution_deadline = Some(af_core::clock::after(
+                af_core::clock::now(),
+                std::time::Duration::from_secs(10),
+            ));
+        },
     };
     let prepared = PreparedDurableTask {
         execution_deadline: verbs.inner.inputs.execution_deadline,
@@ -260,5 +277,39 @@ async fn slice_yield_after_assistant_message_carries_the_last_assistant_answer()
         output.result.content,
         "Fixed 9 of 14 lint errors; next src/api\n\ncontinuing"
     );
+    Ok(())
+}
+
+// Value: protects=a report judged before another writer moved the head is
+// dropped with the save; fails_when=the report outlives the skipped save, and
+// the supervisor answers that the task is blocked; seam=the run's ending.
+#[tokio::test]
+async fn a_report_judged_before_the_head_moved_is_dropped_with_the_save() -> crate::Result<()> {
+    let script = Script::new([vec![say("Working on it."), ended(false)]]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 16_384);
+    let mut verbs = AfterFirstGoal {
+        inner: goals([evaluation("CONTINUE", Some(1.0), 0.0)]),
+        change: |response| {
+            if let Some(task) = response.current_durable_task.as_mut() {
+                task.target = pull_request("c", "d");
+            }
+        },
+    };
+    if let Some(task) = verbs.inner.inputs.current_durable_task.as_mut() {
+        task.target = pull_request("a", "b");
+    }
+    let prepared = PreparedDurableTask {
+        execution_deadline: verbs.inner.inputs.execution_deadline,
+        inputs: verbs.inner.inputs.clone(),
+    };
+
+    let output = run(&engine, &this_run, &verbs, &prepared).await?;
+
+    let judged = verbs.inner.requests.lock().expect("goal calls").len();
+    assert_eq!(judged, 1, "the first answer was judged before the move");
+    assert!(output.task.is_none(), "{:?}", output.task);
+    assert!(output.recovery.is_none());
+    assert_eq!(script.sent().len(), 1);
     Ok(())
 }

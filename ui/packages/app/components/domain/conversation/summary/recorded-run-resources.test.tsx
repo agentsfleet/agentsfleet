@@ -7,6 +7,7 @@ import {readSavedTrace, readToolOutcome} from "@/lib/streaming/fleet-stream-tool
 import {WorkSources} from "./WorkContextSections";
 import {AttachedSources, PreviewOutputs, RunResources} from "./RunResources";
 import {FleetListsProvider} from "@/components/domain/fleet/FleetListsProvider";
+import {assignmentPreview, titleReport} from "@/tests/helpers/subagent-title-comparison";
 
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 const href = "https://preview.example.test/launch";
@@ -42,6 +43,43 @@ it("keeps a repository in Sources until Can access already names it", () => {
   expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
 });
 
+it("tracks native subagent IDs, follow-ups and hand-backs under the same run", () => {
+  const tools = [call("spawn_agent", {message: "Verify restored files"}, '{"agent_id":3}'),
+    call("followup_task", {target: 3, message: "Check the current head"}, '{"accepted":true}'),
+    call("wait_agent", {target: 3}, '{"status":"done","answer":"Verified"}'),
+    call("close_agent", {target: 3}, '{"previous_status":"done"}')];
+  expect(recordedRunResources(ev({actor: "operator", role: "user", tools})).rows).toMatchObject([
+    {label: "Subagent 3", state: "Closed", detail: "Check the current head\n\nVerified"}]);
+});
+
+it("formats a native helper's assignment and title report while keeping command session output literal", () => {
+  const tools = [
+    call("spawn_agent", {message: assignmentPreview}, '{"agent_id":1}', {callId: "1:1"}),
+    call("wait_agent", {target: 1}, JSON.stringify({status: "done", answer: titleReport}), {callId: "1:3"}),
+    preview("**Terminal output**"),
+  ];
+  const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
+  render(<RunResources rows={rows} />);
+  const helper = screen.getByRole("region", {name: "Subagents"});
+  helper.querySelector("summary")!.click();
+  expect(helper.querySelector("ol")?.children).toHaveLength(3);
+  expect(helper.querySelector("ol strong")?.textContent).toBe("Byte-identical:");
+  expect(helper.textContent).toContain(assignmentPreview);
+  const session = screen.getByRole("region", {name: "Background processes"});
+  session.querySelector("summary")!.click();
+  expect(session.querySelector("pre")?.textContent).toContain("**Terminal output**");
+  expect(session.querySelector("strong")).toBeNull();
+});
+
+it("keeps a newly listed child’s state truthful even without its original task text", () => {
+  const listed = call("list_agents", undefined, undefined, {outputTail: '[{"agent_id":4,"status":"running"}]'});
+  const current = ev({actor: "operator", role: "user", status: "received", tools: [listed]});
+  expect(recordedRunResources(current).rows).toMatchObject([{label: "Subagent 4", state: "Running", detail: ""}]);
+  expect(recordedRunResources({...current, status: "processed"}).rows[0]?.state).toBe("Last seen running");
+  const historical = {...current, tools: [spawn("UI reviewer"), call("list_agents", {}, '[{"agent_id":7,"status":"closed"}]')]};
+  expect(recordedRunResources(historical).rows).toMatchObject([{label: "UI reviewer", state: "Closed"}]);
+});
+
 it("correlates observed children and sessions with their own run, and links a preview reported in both places", () => {
   const event = ev({actor:"operator",role:"user",status: "received", reply: '[Launch preview](' + href + ')', tools: [
     spawn("UI reviewer"), wait('{"status":"done","answer":"Reviewed desktop and mobile"}'), preview(href),
@@ -57,8 +95,31 @@ it("correlates observed children and sessions with their own run, and links a pr
   expect(screen.getByText("mobile.png")).toBeTruthy();
   view.rerender(<><RunResources rows={[]} /><PreviewOutputs links={[]} /><AttachedSources files={[{id:"one",name:"brief.md"}]} /></>);
   expect(screen.getByText("1 attached file")).toBeTruthy();
-  expect(screen.queryByRole("region",{name:"Agents & processes"})).toBeNull();
+  expect(screen.queryByRole("region",{name:"Subagents"})).toBeNull();
+  expect(screen.queryByRole("region",{name:"Background processes"})).toBeNull();
   expect(recordedRunResources(ev({actor:"operator",role:"user",tools:[wait('{"status":"done","answer":"Unrelated"}')]})).rows).toEqual([]);
+});
+
+it("groups interleaved session and child receipts by kind, preserving order and hiding each empty group", () => {
+  const tools = [
+    call("exec_command", {cmd: "worker"}, "Process running with session ID 7"),
+    spawn("worker"),
+    preview("Ready"),
+    call("spawn", {task: "Second helper"}, '{"child_id":12}'),
+    call("exec_command", {cmd: "one-shot check"}, "ok", {exitCode: 0}),
+  ];
+  const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
+  const view = render(<RunResources rows={rows} />);
+  expect(screen.getAllByRole("heading").map(node => node.textContent)).toEqual(["Subagents2", "Background processes2"]);
+  const labels = (name: string) => Array.from(screen.getByRole("region", {name}).querySelectorAll("summary [title]"), node => node.getAttribute("title"));
+  expect(labels("Subagents")).toEqual(["worker", "Second helper"]);
+  expect(labels("Background processes")).toEqual(["worker", "Preview server"]);
+  view.rerender(<RunResources rows={rows.filter(row => row.kind === "process")} />);
+  expect(screen.queryByRole("region", {name: "Subagents"})).toBeNull();
+  expect(labels("Background processes")).toEqual(["worker", "Preview server"]);
+  view.rerender(<RunResources rows={rows.filter(row => row.kind === "agent")} />);
+  expect(screen.queryByRole("region", {name: "Background processes"})).toBeNull();
+  expect(labels("Subagents")).toEqual(["worker", "Second helper"]);
 });
 
 it("preserves unknown states, ignores malformed results, and distinguishes terminal results from the last running observation", () => {

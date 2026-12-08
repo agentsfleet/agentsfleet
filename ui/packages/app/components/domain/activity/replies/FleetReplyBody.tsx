@@ -1,5 +1,7 @@
 "use client";
 
+import { useContext } from "react";
+import { QuestionEchoMessage } from "../../approvals/FleetQuestionPresentation";
 import type { MessageState } from "@assistant-ui/react";
 import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
 import { FleetReplyFailure } from "./FleetReplyFailure";
@@ -16,9 +18,10 @@ import { useFirstVisiblePaint } from "./useFirstVisiblePaint";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
 import { NativeDurableTaskPrBadge } from "../../tasks/NativeTaskPrBadge";
 import { DurableTaskActivityTimeline } from "../../tasks/TaskActivityTimeline";
-import { TaskRunBlock, TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunBlock";
+import { TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunHeading";
+import { TaskConversationCard } from "../../tasks/TaskConversationCard";
+import { TaskRunBlock } from "../../tasks/TaskRunBlock";
 import { useFleetDurableTaskDetails } from "../../tasks/FleetTaskProvider";
-import { confirmed } from "../../tasks/use-task-read";
 import { ContextProgressStatus } from "../../usage/ContextProgressStatus";
 import { readContextProgress } from "@/lib/context-progress";
 
@@ -39,6 +42,7 @@ export function FleetReply({
   senderLabel: string;
   status: string;
 }) {
+  const showQuestionInGate = useContext(QuestionEchoMessage) === message.id;
   const errored = status === STATUS_AGENT_ERROR;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);
@@ -54,24 +58,25 @@ export function FleetReply({
   const taskId = typeof message.metadata.custom.durableTaskId === "string" ? message.metadata.custom.durableTaskId : null;
   const taskTitle = typeof message.metadata.custom.durableTaskTitle === "string" ? message.metadata.custom.durableTaskTitle : null;
   const taskResource = taskId ? details.get(taskId) : undefined;
-  const liveState = taskResource ? confirmed(taskResource)?.context.state : undefined;
-  const customState = typeof message.metadata.custom.durableTaskState === "string" && message.metadata.custom.durableTaskState in TASK_RUN_STATE_LABEL
+  const customState = typeof message.metadata.custom.durableTaskState === "string" && Object.hasOwn(TASK_RUN_STATE_LABEL, message.metadata.custom.durableTaskState)
     ? (message.metadata.custom.durableTaskState as DurableTaskStatus) : undefined;
-  const taskState: DurableTaskStatus = liveState ?? customState ?? (running ? "running" : "done");
+  const taskState = taskResource?.kind === "ready" ? taskResource.value.context.state : customState ?? taskResource?.previous?.context.state;
+  const lastConfirmed = taskResource && taskResource.kind !== "ready" && !customState && Boolean(taskResource.previous);
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
   // Spoken the way the row reads: who replied, then what they said.
   useSettleAnnouncement(!running && !recovering, sender, answer.length > 0 ? answer : messageOutcome(message));
   const body = <>
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
-    <FleetReplyParts running={running} queued={queued} turnId={turnId}
+    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} turnId={turnId}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} contextProgress={context} plainText={message.metadata.custom.previewUpload === true} />
     {running ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
-    {errored && !running && !recovering ? <FleetReplyFailure message={message} /> : null}
+    {errored && !running && !recovering ? <div id={`fleet-failure-${turnId}`} tabIndex={-1} className="rounded-chip focus-visible:outline-2 focus-visible:outline-ring"><FleetReplyFailure message={message} /></div> : null}
     {answer.length === 0 && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
     {recovering ? <output aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
-    <NativeDurableTaskPrBadge activity={message.metadata.custom.durableTaskActivity} />
+    {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
+    <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />
     <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} />
     <FleetReplyActions answer={answer} settled={!running && !errored && !recovering} />
   </>;
@@ -83,7 +88,7 @@ export function FleetReply({
       messageRole="assistant"
       failed={errored}
     >
-      {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState}>{body}</TaskRunBlock> : body}
+      {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState} lastConfirmed={lastConfirmed}>{body}</TaskRunBlock> : body}
     </FleetMessageRow>
   );
 }

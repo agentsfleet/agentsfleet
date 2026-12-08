@@ -1,4 +1,4 @@
-import { ev, mockStream, renderThread, useFleetTurnStreamMock, WS, ZID } from "./fleet-thread/harness";
+import { ev, mockStream, renderThread, useFleetTurnStreamMock } from "./fleet-thread/harness";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { convertTurn, CONNECTION_STATUS, type FleetTurn } from "@/components/domain/conversation/stream/useFleetTurnStream";
@@ -43,8 +43,7 @@ describe("registered fleet chat elements", () => {
     expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(1);
     expect(screen.getByText("Scheduled wake-up")).toBeTruthy();
     expect(screen.getByRole("button", {name: "Run details"})).toBeTruthy();
-    expect(screen.getByRole("link", {name: "View request"}).getAttribute("href"))
-      .toBe(`/w/${WS}/fleets/${ZID}#fleet-approvals`);
+    expect(screen.queryByRole("link", {name: "View current request"})).toBeNull();
     expect(container.textContent).not.toContain("private-person");
     expect(container.textContent).not.toContain("forged-approval");
     expect(screen.queryByRole("button", {name: "View message"})).toBeNull();
@@ -93,7 +92,7 @@ describe("registered fleet chat elements", () => {
   it("keeps an approval without thread scope readable without offering a destination", () => {
     render(<ApprovalActivityElement data={APPROVAL} />);
     expect(screen.getByText(APPROVAL.headline)).toBeTruthy();
-    expect(screen.queryByRole("link", {name: "View request"})).toBeNull();
+    expect(screen.queryByRole("link", {name: "View current request"})).toBeNull();
     expect(screen.queryByRole("button", {name: /approve|deny/i})).toBeNull();
   });
 

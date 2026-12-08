@@ -7,6 +7,11 @@ import { catalogToolCases, linkwardenToolCases, privateToolNames, savedToolTrace
 
 const cells = () => [...document.querySelectorAll<HTMLElement>("li[data-tool]")];
 const restoreCommand = 'timeout 20 curl -s -o /dev/null -w "%{http_code}\\n" https://registry.npmjs.org/vitest;';
+const STRUCTURED_OUTPUT = new Map([
+  ["update_plan", "Compare digests"], ["spawn_agent", "Subagent 1 started"],
+  ["send_input", "Input accepted"], ["followup_task", "Input accepted"], ["wait_agent", "The digests match.\nUntracked files were included."],
+  ["list_agents", "Subagent 1 · Done"], ["interrupt_agent", "Interrupt requested"], ["close_agent", "Close requested"],
+]);
 
 function renderTrace(trace: ReturnType<typeof savedToolTrace>) {
   mockStream([rowToTurn(row({tool_calls: trace}))]);
@@ -25,11 +30,11 @@ it.each(catalogToolCases)("renders saved $name arguments and outcome in Fleet ch
   fireEvent.click(within(cell).getByRole("button"));
   const content = cell.textContent ?? "";
   expect(content).not.toContain("{}");
-  for (const line of tool.output.slice(0, 3)) {
+  for (const line of STRUCTURED_OUTPUT.has(tool.name) ? [STRUCTURED_OUTPUT.get(tool.name) ?? ""] : tool.output.slice(0, 3)) {
     if (line.startsWith("Status: ") || line.startsWith("Process running with session ID") || tool.changes) continue;
     expect(content).toContain(line.trim());
   }
-  if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("heading", {name: "Input"})).toBeNull();
+  if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("button", {name: "Recorded input"})).toBeNull();
   if (tool.name === "http_request") expect(within(cell).getByText("HTTP 200", {exact: true})).toBeTruthy();
   if (tool.name === "exec_command") expect(within(cell).getByText(/recorded · session 67/)).toBeTruthy();
   if (tool.changes) expect([...cell.querySelectorAll("[data-changed-file]")].map(file => file.textContent))

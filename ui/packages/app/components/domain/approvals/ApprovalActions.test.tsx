@@ -1,9 +1,11 @@
 import type { ResolveOutcome } from "@/lib/api/approvals";
 import type { ActionResult } from "@/lib/actions/with-token";
+import type { AppendMessage } from "@assistant-ui/react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ACCESS, GATE, PROPS, mocks, openRequest, page } from "@/tests/helpers/fleet-approval-fixtures";
 import { FleetApprovalSummary } from "./FleetApprovalSummary";
+import type { BindFleetQuestion } from "./FleetQuestion";
 
 const QUESTION = {...GATE, gate_id: "question-one", gate_type: "question", proposed_action: "Which region should the rollback target?",
   tool_name: "ask_user", action_name: "ask", blast_radius: ""};
@@ -135,49 +137,38 @@ it("says nothing about a deadline while the gate is still pending", async () => 
   expect(screen.queryByText("Deadline passed")).toBeNull();
 });
 
-it("answers a question in place and never offers approval", async () => {
+it("shows the question without approval or separate answer controls", async () => {
   mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out"}]));
-  mocks.answer.mockResolvedValue(receipt("question-one", "answered"));
   render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest("Deadline passed");
   expect(await screen.findByText(QUESTION.proposed_action)).toBeTruthy();
-  expect(screen.getByText("Deadline passed")).toBeTruthy();
+  expect(screen.getByRole("region", {name: "Question for you"})).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
-  const send = screen.getByRole("button", {name: "Send answer"});
-  expect(send).toHaveProperty("disabled", true);
-  fireEvent.change(screen.getByLabelText("Your answer"), {target: {value: "   "}});
-  expect(send).toHaveProperty("disabled", true);
-  fireEvent.change(screen.getByLabelText("Your answer"), {target: {value: "  eu-west-1, 東京 after  "}});
-  fireEvent.click(send);
-  expect(await screen.findByText("Request answered.")).toBeTruthy();
-  expect(mocks.answer).toHaveBeenCalledWith("workspace", "question-one", "eu-west-1, 東京 after");
-  expect(mocks.approve).not.toHaveBeenCalled();
-  expect(mocks.deny).not.toHaveBeenCalled();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", {name: "Dismiss"})).toBeNull();
 });
 
-it("dismisses a question through deny", async () => {
+it("rejects attachments, checks an uncertain answer, and unregisters the question on unmount", async () => {
   mocks.list.mockResolvedValue(page([QUESTION]));
-  mocks.deny.mockResolvedValue(receipt("question-one", "denied"));
-  render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest();
-  fireEvent.click(await screen.findByRole("button", {name: "Dismiss"}));
-  expect(await screen.findByText("Request denied.")).toBeTruthy();
-  expect(mocks.deny).toHaveBeenCalledWith("workspace", "question-one", undefined);
+  mocks.answer.mockResolvedValue({ok: false, status: 504, error: "Connection lost"});
+  mocks.check.mockResolvedValue({ok: true, data: {kind: "open", status: "pending"}});
+  const bind = vi.fn<BindFleetQuestion>();
+  const view = render(<FleetApprovalSummary {...PROPS} bindQuestion={bind} />);
+  await screen.findByText(QUESTION.proposed_action);
+  const submit = bind.mock.calls[0]![0]!;
+  const answer: AppendMessage = {role: "user", content: [{type: "text", text: "Blue"}], createdAt: new Date(0),
+    metadata: {custom: {}}, parentId: null, sourceId: null, runConfig: undefined};
+  await act(async () => {
+    await expect(submit({...answer, content: []})).rejects.toThrow();
+    await expect(submit({...answer, content: [...answer.content, {type: "image", image: "demo.png"}]})).rejects.toThrow();
+  });
+  expect((await screen.findByRole("alert")).textContent).toContain("Reply with text");
   expect(mocks.answer).not.toHaveBeenCalled();
-});
-
-it("keeps the typed answer and shows the refusal when the fleet was archived", async () => {
-  mocks.list.mockResolvedValue(page([QUESTION]));
-  mocks.answer.mockResolvedValue({ok: false, status: 409, error: "fleet is archived", errorCode: "UZ-AGT-020"});
-  render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest();
-  fireEvent.change(await screen.findByLabelText("Your answer"), {target: {value: "Roll back"}});
-  fireEvent.click(screen.getByRole("button", {name: "Send answer"}));
-  expect(await screen.findByRole("alert")).toBeTruthy();
-  expect(screen.queryByText("Request answered.")).toBeNull();
-  expect(screen.getByLabelText("Your answer")).toHaveProperty("value", "Roll back");
-  expect(screen.getByRole("button", {name: "Send answer"})).toHaveProperty("disabled", false);
-  expect(mocks.capture).not.toHaveBeenCalled();
+  await act(async () => {await expect(submit(answer)).rejects.toThrow();});
+  fireEvent.click(await screen.findByRole("button", {name: "Check status"}));
+  await waitFor(() => expect(mocks.check).toHaveBeenCalled());
+  view.unmount();
+  expect(bind).toHaveBeenLastCalledWith(null);
+  await expect(submit(answer)).rejects.toThrow();
 });
 
 it("an access card for a host names it and shows only the redirect hostnames", async () => {

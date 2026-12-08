@@ -137,11 +137,17 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual((self.shared() / "docker-calls").read_text().splitlines().count("up"), 3)
         self.assertEqual((self.shared() / "infrastructure/compose.yml").read_bytes(), snapshot)
     def test_infrastructure_refusal_stops_application_start(self):
-        self.run_dev("up", env=dict(self.env, FAIL_DOCKER="1"), expected=1)
+        # The acceptance launcher reaches infrastructure before checking the daemon port.
+        env = dict(self.env, LOCAL_DEV_BINARY=str(self.native))
+        failed = self.run_dev("ensure", env=dict(env, FAIL_DOCKER="1"), expected=1)
+        self.assertEqual(failed.returncode, 42, failed.stderr)
         self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid")))
         self.run_dev("up", infra=True)
-        self.run_dev("up", env=dict(self.env, FAIL_HEALTH="1"), expected=1)
+        failed = self.run_dev("ensure", env=dict(env, FAIL_HEALTH="1"), expected=1)
+        self.assertEqual(failed.returncode, 42, failed.stderr)
         self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid")))
+        self.assertFalse((self.shared() / "database-calls").exists())
+        self.assertFalse((self.base / "events").exists())
         calls = [json.loads(line) for line in (self.shared() / "docker-args").read_text().splitlines()]
         self.assertEqual([a[a.index("restart") + 1:] for a in calls if "restart" in a], [["postgres"]])
         self.assertTrue(all("--no-recreate" in a for a in calls if "up" in a))

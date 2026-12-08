@@ -1,9 +1,18 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { catalogToolCases, linkwardenToolCases } from "../../../../../../tests/fixtures/fleet-tool-cases";
 import { captureFleetReceipt } from "./fleet-receipt-screenshot";
 
 const screenshotTools = new Set(["request_access", "exec_command", "file_write", "http_request", "update_plan", "trigger_list", "wait_agent", "propose_change"]);
 const toolCases = {catalog: catalogToolCases, linkwarden: linkwardenToolCases};
+
+async function iconGeometry(icon: Locator) {
+  return icon.evaluate(node => {
+    const svg = node.matches("svg") ? node : node.querySelector("svg");
+    const style = getComputedStyle(node);
+    return {paths: Array.from(svg?.querySelectorAll("path") ?? [], path => path.getAttribute("d")),
+      width: style.width, height: style.height};
+  });
+}
 
 /** Use the same application-rendered fixtures in local and deployed acceptance runs. */
 export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info: TestInfo, scenario: keyof typeof toolCases) {
@@ -11,17 +20,49 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(`${chatProbe}?alignment=1&toolCases=${scenario}`);
   const column = page.getByRole("log", {name: "Chat"});
+  if (scenario === "catalog") {
+    const plan = column.getByRole("region", {name: "Plan", exact: true});
+    await plan.locator("summary").click();
+    await expect(plan.getByRole("listitem")).toHaveCount(3);
+    await expect(plan.getByText("1/3 complete")).toBeVisible();
+    await captureFleetReceipt(plan, info, `${scenario}-plan`);
+    const agents = column.getByRole("region", {name: "Subagents"});
+    await agents.getByText("Read hand-back").click();
+    await expect(agents.getByText("The digests match. Untracked files were included.")).toBeVisible();
+    await expect(agents.locator("details p br")).toHaveCount(1);
+    await captureFleetReceipt(agents, info, `${scenario}-subagents`);
+  }
   await column.getByRole("button", {name: /^Tool activity:/}).click();
   const rows = column.locator("li[data-tool]");
   await expect(rows).toHaveCount(tools.length);
   await expect(rows.locator("[data-tool-duration]")).toHaveCount(0);
+  const design = await page.context().newPage();
+  await design.goto(new URL("../../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
   for (const [index, tool] of tools.entries()) {
     const cell = rows.nth(index);
     const control = cell.getByRole("button", {expanded: false}).first();
     await expect(cell).toHaveAttribute("data-tool", tool.name);
     await expect(control).toContainText(tool.label);
+    const sample = scenario === "catalog" ? design.locator(`#tool-case-${tool.name}`) : null;
+    if (sample) {
+      await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
+      const glyph = sample.locator(":scope > summary > i:first-child");
+      expect(await iconGeometry(control.locator("[data-tool-bullet]")), tool.name).toEqual(await iconGeometry(glyph));
+    }
+    if (scenario === "linkwarden" && tool.name === "request_access") {
+      const glyph = design.locator("#live-request-access > summary > i:first-child");
+      expect(await iconGeometry(control.locator("[data-tool-bullet]"))).toEqual(await iconGeometry(glyph));
+    }
     await expect(control.locator("[data-tool-bullet]")).toBeVisible();
+    if (scenario === "catalog") {
+      if (tool.name === "write_stdin") await expect(control).toContainText("session 67");
+      if (tool.name === "file_read" || tool.name === "file_write" || tool.name === "file_edit") await expect(control).toContainText("CAUSE.md");
+      if (tool.name === "schedule" || tool.name === "cron_add") await expect(control).toContainText("Check Linkwarden pull request #11.");
+      if (tool.name === "cron_remove") await expect(control).toContainText(String(tool.arguments.schedule_id));
+    }
     await control.click();
+    if (tool.name === "file_edit") await expect(cell.locator("[data-diff=added]")).toContainText("Title check");
+    if (tool.name === "write_stdin" && tool.exitCode === 0) await expect(cell.locator("[data-command-outcome]")).toHaveText("exit 0");
     const geometry = await cell.evaluate(node => {
       const column = node.closest('[role="log"]')!.getBoundingClientRect();
       const row = node.getBoundingClientRect();
@@ -29,8 +70,18 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     });
     expect(geometry, tool.name).toEqual({inside: true, scrollsAcross: false});
     await expect(cell).not.toContainText("{}");
+    if (sample && tool.name === "update_plan") {
+      await sample.locator("xpath=ancestor::details[1]/summary").click();
+      await sample.locator(":scope > summary").click();
+      await expect(sample.locator(".tool-plan li")).toHaveCount(3);
+      const states = await sample.locator(".tool-plan li").evaluateAll(steps => steps.map(step => step.getAttribute("data-step-state")));
+      expect(await cell.locator("[data-plan-step]").evaluateAll(steps => steps.map(step => step.getAttribute("data-plan-step")))).toEqual(states);
+      await expect(cell.getByRole("button", {name: "Recorded input", expanded: false})).toBeVisible();
+      await expect(cell.locator("pre")).toHaveCount(0);
+    }
     if (screenshotTools.has(tool.name)) await captureFleetReceipt(cell, info, `${scenario}-${index}-${tool.name}`);
     await cell.getByRole("button", {expanded: true}).first().click();
   }
+  await design.close();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }

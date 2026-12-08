@@ -11,6 +11,7 @@ import {
 } from "@/lib/streaming/fleet-stream-row";
 import {
   FILE_CHANGES,
+  WEB_SOURCES,
   TOOL_CALL_STATUS,
   TOOL_CALL_STATUS_SCHEMA,
   type ToolArgs,
@@ -45,6 +46,7 @@ const TOOL_RESULT = v.object({
   exitCode: v.fallback(v.optional(v.number()), undefined),
   callId: v.fallback(v.optional(v.string()), undefined),
   changes: FILE_CHANGES,
+  sources: WEB_SOURCES,
 });
 
 export type ToolResult = v.InferOutput<typeof TOOL_RESULT>;
@@ -185,6 +187,6 @@ function partFields(tool: FleetToolCall): PartFields {
   return fields;
 }
 
-function toolResult({ status, outputHead, outputTail, outputLineCount, exitCode, callId, changes }: FleetToolCall): ToolResult {
-  return { status, outputHead, outputTail, outputLineCount, exitCode, callId, changes: changes === undefined ? undefined : [...changes] };
+function toolResult({ status, outputHead, outputTail, outputLineCount, exitCode, callId, changes, sources }: FleetToolCall): ToolResult {
+  return { status, outputHead, outputTail, outputLineCount, exitCode, callId, changes: changes === undefined ? undefined : [...changes], sources: sources && [...sources] };
 }

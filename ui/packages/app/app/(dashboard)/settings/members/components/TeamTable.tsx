@@ -8,7 +8,10 @@ import { EMAIL_STATUS } from "@/lib/api/invites-types";
 import type { MemberSummary } from "@/lib/api/tenant-members";
 import { ACCOUNT_ROLE } from "@/lib/api/workspaces-types";
 import { nameInitials } from "@/lib/auth/account-name";
+import { PENDING_INVITATIONS_ID } from "../copy";
 import { memberName } from "./TeamConfirm";
+
+export type IncomingInvitation = {id: string; account: string; expiresAt?: string};
 
 type Props = {
   viewerUserId: string;
@@ -17,6 +20,9 @@ type Props = {
   onRemove: (member: MemberSummary) => void;
   onRevoke: (invite: InviteSummary) => void;
   onResend: (invite: InviteSummary) => void;
+  incoming: IncomingInvitation[]; accepting: string | null;
+  onAccept: (invite: IncomingInvitation) => void;
+  acceptance: ReactNode;
 };
 
 export const TEAM_CAPTION = "People";
@@ -30,25 +36,46 @@ const ROSTER_DATE = "col-start-1 row-start-3 text-eyebrow leading-eyebrow text-t
   "summary:col-start-2 summary:row-start-2 summary:min-[901px]:col-start-4 summary:min-[901px]:row-start-1";
 const ROSTER_ACTION = "col-start-2 row-start-1 summary:col-start-4 summary:min-[901px]:col-start-5";
 
-export function TeamTable({members, invites, memberCount, inviteCount, searching, pending, viewerUserId, onRemove, onRevoke, onResend}: Props) {
+export function TeamTable({members, invites, memberCount, inviteCount, searching, pending, viewerUserId, onRemove, onRevoke, onResend,
+  incoming, accepting, onAccept, acceptance}: Props) {
+  const invitations = [
+    ...incoming.map(invite => <IncomingInvitationRow key={invite.id} invite={invite} pending={pending} accepting={accepting} onAccept={onAccept} />),
+    ...invites.map(invite => <InvitationRow key={invite.id} invite={invite} pending={pending} onResend={onResend} onRevoke={onRevoke} />),
+  ];
   return <div className="space-y-2xl" aria-busy={pending}>
     <RosterSection title="Members" count={memberCount} empty={searching ? "No members match your search." : "No members."}>
       {members.map(member => <MemberRow key={member.user_id} member={member} pending={pending} viewerUserId={viewerUserId} onRemove={onRemove} />)}
     </RosterSection>
-    <RosterSection title="Pending invitations" count={inviteCount} empty={searching ? "No invitations match your search." : "No pending invitations."}>
-      {invites.map(invite => <InvitationRow key={invite.id} invite={invite} pending={pending} onResend={onResend} onRevoke={onRevoke} />)}
+    <RosterSection id={PENDING_INVITATIONS_ID} title="Pending invitations" count={inviteCount} notice={acceptance}
+      empty={searching ? "No invitations match your search." : "No pending invitations."}>
+      {invitations}
     </RosterSection>
   </div>;
 }
 
-function RosterSection({title, count, empty, children}: {title: string; count: number; empty: string; children: ReactNode[]}) {
-  return <Section aria-label={title} className="block space-y-md">
+function RosterSection({id, title, count, empty, notice, children}: {id?: string; title: string; count: number; empty: string; notice?: ReactNode; children: ReactNode[]}) {
+  return <Section id={id} aria-label={title} className="block space-y-md">
     <SectionHeader count={count}>{title}</SectionHeader>
+    {notice}
     <DashboardPanel padding="none">
       {children.length ? <ul className="divide-y divide-border">{children}</ul> :
         <p className="p-2xl text-label text-muted-foreground">{empty}</p>}
     </DashboardPanel>
   </Section>;
+}
+
+function IncomingInvitationRow({invite, pending, accepting, onAccept}: Pick<Props, "pending" | "accepting" | "onAccept"> & {invite: IncomingInvitation}) {
+  const active = invite.id === accepting;
+  return <li aria-label={invite.account} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-lg p-xl summary:grid-cols-[36px_minmax(0,1fr)_auto] summary:px-5 summary:py-4.5">
+    <span className={`${ROSTER_AVATAR} border border-border text-muted-foreground`} aria-hidden="true"><EnvelopeSimpleIcon size={18} /></span>
+    <div className={ROSTER_IDENTITY}>
+      <p className="wrap-anywhere text-label font-semibold">{invite.account}</p>
+      <p className="mt-sm text-label text-muted-foreground">Join as a member with access to this account’s workspaces.</p>
+      {invite.expiresAt ? <p className="mt-xs text-eyebrow text-muted-foreground">Expires <Time value={invite.expiresAt} format="date" tooltip /></p> : null}
+    </div>
+    <Button type="button" size="sm" className="min-h-11 justify-self-end summary:min-h-9"
+      disabled={pending || accepting !== null} aria-busy={active} onClick={() => onAccept(invite)}>{active ? "Accepting…" : "Accept"}</Button>
+  </li>;
 }
 
 function MemberRow({member, pending, onRemove, viewerUserId}: Pick<Props, "pending" | "onRemove" | "viewerUserId"> & {member: MemberSummary}) {

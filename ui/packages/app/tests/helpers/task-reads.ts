@@ -17,7 +17,7 @@ export function detail(task: DurableTaskSummary = summary(), checkpoint: string 
   return {title: task.title, resource_version: task.resource_version, context: {
     durable_task_id: task.id, generation: task.generation, stop_generation: 0,
     objective: "Repair the callback redirect without weakening the check.", goal_digest: "goal-123",
-    questions: [{name: "repair", question: {type: "noul", instructions: "Does the regression pass on the proposed head?",
+    questions: [{name: "goal.repair", question: {type: "noul", instructions: "Does the regression pass on the proposed head?",
       criteria: {true: "The exact proposed head passes the regression.", false: "The head has no passing regression evidence."}}}],
     state: task.status, covered_input_sequence: 1, effect_cursor: 0, confirmed_effect_watermark: 0,
     checkpoint_id: checkpoint, expires_at: INSTANT,

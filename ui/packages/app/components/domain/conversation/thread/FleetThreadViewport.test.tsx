@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { useRef, type ReactNode } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import {
@@ -48,16 +48,20 @@ function Detached() {
   return null;
 }
 
-function View({ turnsCount = 0, messages = NO_MESSAGES, isRunning = false, connectionStatus = CONNECTION_STATUS.LIVE, work }: {
+function View({ turnsCount = 0, messages = NO_MESSAGES, isRunning = false, connectionStatus = CONNECTION_STATUS.LIVE, work, loadHistory, historyFailed }: {
   turnsCount?: number;
   messages?: ThreadMessageLike[];
   isRunning?: boolean;
   connectionStatus?: ConnectionStatus;
   work?: ReactNode;
+  loadHistory?: () => Promise<void>;
+  historyFailed?: boolean;
 }) {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages,
     isRunning,
+    hasEarlier: Boolean(loadHistory),
+    onLoadEarlier: loadHistory,
     convertMessage: (message) => message,
     onNew: async () => {},
   });
@@ -65,6 +69,7 @@ function View({ turnsCount = 0, messages = NO_MESSAGES, isRunning = false, conne
     <AssistantRuntimeProvider runtime={runtime}>
       <FleetConversationLayout work={work}><FleetThreadViewport
         turnsCount={turnsCount}
+        historyFailed={historyFailed}
         connectionStatus={connectionStatus}
         onRetry={() => {}}
         pending={[]}
@@ -94,6 +99,36 @@ describe("FleetThreadViewport scroll", () => {
   // The view stays there until the reader scrolls again.
   describe("over a laid-out frame", () => {
     afterEach(() => vi.unstubAllGlobals());
+
+    it("loads one page at the top of chat and keeps the down arrow for returning", async () => {
+      const browser = stubBrowserLayout();
+      const response = Promise.withResolvers<void>();
+      const load = vi.fn(() => response.promise);
+      const view = render(<View messages={SETTLED_TURN} turnsCount={1} loadHistory={load} />);
+      const frame = browser.frameOf(view);
+      browser.layout(frame.log);
+      fireEvent.scroll(frame.viewport);
+      expect(load).not.toHaveBeenCalled();
+      frame.viewport.scrollTop = 0;
+      fireEvent.scroll(frame.viewport);
+      fireEvent.wheel(frame.viewport, {deltaY: 20});
+      fireEvent.wheel(frame.viewport, {deltaY: -20});
+      fireEvent.touchMove(frame.viewport);
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      expect(view.getByText("Loading history…")).toBeTruthy();
+      await act(async () => response.resolve());
+      expect(view.queryByText("Loading history…")).toBeNull();
+      fireEvent.click(view.getByRole("button", {name: "Jump to latest"}));
+      browser.layout(frame.log);
+      expect(frame.viewport.scrollTop).toBe(600);
+    });
+
+    it("offers retry when reading a page of history fails", async () => {
+      const load = vi.fn(async () => {});
+      const view = render(<View messages={SETTLED_TURN} historyFailed loadHistory={load} />);
+      await act(async () => fireEvent.click(view.getByRole("button", {name: "Retry loading history"})));
+      expect(load).toHaveBeenCalledTimes(1);
+    });
 
     it("opens at the latest turn and lands again while settled history lays out", () => {
       const browser = stubBrowserLayout();

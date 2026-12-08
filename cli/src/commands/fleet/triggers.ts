@@ -22,13 +22,12 @@ type FleetServices = CliConfig | Credentials | HttpClient | Output | Workspaces;
 const names = Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String)));
 const text = Schema.optionalKey(Schema.NullOr(Schema.String));
 // `Trigger` as `GET F/triggers` lists it; each kind fills its own optional fields.
-const TriggerPageSchema = Schema.Struct({
-  items: Schema.Array(Schema.Struct({
+export const TriggerSchema = Schema.Struct({
     id: Schema.String, kind: Schema.String, source: Schema.String,
     events: names, repositories: names, channel: text, url: text,
     created_at: Schema.String.check(Schema.makeFilter(isInstant)),
-  })),
 });
+const TriggerPageSchema = Schema.Struct({items: Schema.Array(TriggerSchema)});
 type Trigger = typeof TriggerPageSchema.Type["items"][number];
 
 const TRIGGER_SPEC = {
@@ -85,7 +84,7 @@ export const triggerDeleteEffect = (
 
 // What the row listens for: a mention's channel, an App subscription's
 // repositories and events, a webhook's events.
-function wakesOn(trigger: Trigger): string {
+export function wakesOn(trigger: Trigger): string {
   const parts = [trigger.channel, ...(trigger.repositories ?? []), ...(trigger.events ?? [])]
     .filter((part): part is string => typeof part === "string" && part.length > 0);
   return parts.length > 0 ? parts.join(", ") : EMPTY_CELL;

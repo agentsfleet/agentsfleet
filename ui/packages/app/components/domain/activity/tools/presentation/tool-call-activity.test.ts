@@ -2,7 +2,7 @@ import type { MessageState } from "@assistant-ui/react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { describe, expect, it } from "vitest";
 import { CELL_STATE } from "../copy/tool-call-copy";
-import { recordedToolState, toolActivity, toolGroupActivity } from "./tool-call-activity";
+import { receiptActivity, recordedToolState, toolActivity, toolGroupActivity } from "./tool-call-activity";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
 
 const GITHUB = "https://api.github.com/repos/agentsfleet/linkwarden";
@@ -10,6 +10,15 @@ const SUCCESS = CELL_STATE.SUCCEEDED;
 const RUNNING = CELL_STATE.RUNNING;
 
 describe("recorded tool activity", () => {
+  it("shows the approved-access glyph only for a successful receipt naming the held grant", () => {
+    const held = {status: SUCCESS, outputHead: "github is already approved for this fleet, and this run holds it."};
+    const args = {name: "github"};
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, SUCCESS, held).kind).toBe("approved-access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, {name: "other"}, SUCCESS, held).kind).toBe("access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, undefined, SUCCESS, held).kind).toBe("access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, RUNNING, undefined).kind).toBe("access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, CELL_STATE.FAILED, {...held, status: CELL_STATE.FAILED}).kind).toBe("access");
+  });
   it.each([
     [TOOL_NAME.FLEET_ACTIVITY, {}, "Reading fleet activity", "Read fleet activity", ""],
     [TOOL_NAME.FLEET_STEER, {fleet_id: "bob-id"}, "Sending fleet message", "Sent fleet message", ""],
@@ -36,15 +45,16 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.CRON_UPDATE, {paused: true}, "Pausing schedule", "Paused schedule", ""],
     [TOOL_NAME.CRON_UPDATE, {paused: false}, "Resuming schedule", "Resumed schedule", ""],
     [TOOL_NAME.CRON_UPDATE, {}, "Updating schedule", "Updated schedule", ""],
-    [TOOL_NAME.WRITE_STDIN, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", ""],
-    [TOOL_NAME.WRITE_STDIN, {session_id: 27}, "Reading session output", "Read session output", ""],
+    [TOOL_NAME.WRITE_STDIN, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", "session 27"],
+    [TOOL_NAME.WRITE_STDIN, {session_id: 27}, "Reading session output", "Read session output", "session 27"],
     [TOOL_NAME.GIT, {args: ["rev-parse", "--show-toplevel"]}, "Scoping workspace", "Scoped workspace", ""],
     [TOOL_NAME.GIT, {args: ["status", "--short"]}, "Checking changes", "Checked changes", ""],
     [TOOL_NAME.GIT, {args: ["diff"]}, "Checking changes", "Checked changes", ""],
-    [TOOL_NAME.PROPOSE_CHANGE, {}, "Validating and publishing changes", "Published tested changes", "Accepted pull request"],
+    [TOOL_NAME.PROPOSE_CHANGE, {}, "Validating and publishing changes", "Published tested changes", ""],
     [TOOL_NAME.GIT, {args: ["log"]}, "Running Git command", "Ran Git command", ""],
+    [TOOL_NAME.DELEGATE, {}, "Delegating", "Delegated", TOOL_NAME.DELEGATE],
     ["unknown_tool", {credential: "hidden-input"}, "Using", "Used", "unknown_tool"],
-    [TOOL_NAME.UPDATE_PLAN, {plan: []}, "Updating plan", "Updated plan", TOOL_NAME.UPDATE_PLAN],
+    [TOOL_NAME.UPDATE_PLAN, {plan: []}, "Updating plan", "Updated plan", "0 steps"],
     [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}, "Opening pull request", "Opened pull request", "agentsfleet/linkwarden"],
     [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/git/trees/sha?recursive=1`}, "Listing files", "Listed files", "agentsfleet/linkwarden"],
     [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/contents`}, "Listing files", "Listed files", "agentsfleet/linkwarden"],
@@ -60,6 +70,10 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.HTTP_REQUEST, {url: "https://api.example.test/v1/workspaces/owner"}, "Checking workspace access", "Checked workspace access", "owner"],
     [TOOL_NAME.HTTP_REQUEST, {url: "https://api.example.test/readyz", method: "POST"}, "Making request", "Made request", "POST https://api.example.test/readyz"],
     [TOOL_NAME.HTTP_REQUEST, {url: "https://user:password@example.test/path?token=hidden#fragment"}, "Making request", "Made request", "GET https://example.test/path"],
+    [TOOL_NAME.HTTP_REQUEST, {url: "data:text/plain,private"}, "Making request", "Made request", ""],
+    [TOOL_NAME.WRITE_STDIN, {}, "Reading session output", "Read session output", ""],
+    [TOOL_NAME.UPDATE_PLAN, {}, "Updating plan", "Updated plan", ""],
+    [TOOL_NAME.UPDATE_PLAN, {plan: [{}]}, "Updating plan", "Updated plan", "1 step"],
     [TOOL_NAME.HTTP_REQUEST, {url: "not a URL"}, "Making request", "Made request", ""],
   ] satisfies [string, ToolArgs, string, string, string][])("names the actual action %#", (name, args, running, done, target) => {
     expect(toolActivity(name, args, RUNNING)).toMatchObject({label: running, target, state: RUNNING});

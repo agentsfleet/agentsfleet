@@ -79,7 +79,10 @@ export function latestDurableTaskActivity(history: DurableTaskActivityHistory): 
   for (const item of history.items) {
     const key = `${item.progress.activity_id}:${item.progress.operation}`;
     const previous = latest.get(key);
-    if (!previous || rank[item.progress.phase] >= rank[previous.progress.phase]) latest.set(key, item);
+    if (!previous || rank[item.progress.phase] >= rank[previous.progress.phase]) {
+      latest.delete(key);
+      latest.set(key, item);
+    }
   }
   return [...latest.values()];
 }

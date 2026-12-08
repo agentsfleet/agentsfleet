@@ -45,7 +45,7 @@ test(proof(0), {tag: POST_DEPLOY_TAG}, async ({page}, info) => {
       await shell.getByRole("button", {expanded: false}).first().click();
       await expect(shell.getByLabel("Command result")).toContainText(restoreProofLine);
       await expect(shell.locator("[data-command-outcome]")).toHaveText("exit 0");
-      await expect(shell.getByText("Additional input")).toHaveCount(0);
+      await expect(shell.getByText("Command options")).toHaveCount(0);
       await captureFleetReceipt(shell, info, `live-restore-command-${width}`);
       const writes = reply.locator('li[data-tool="file_write"]');
       for (const write of await writes.all()) await write.getByRole("button", {expanded: false}).first().click();

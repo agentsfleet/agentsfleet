@@ -12,7 +12,7 @@ use af_wire::{
     usage::{RequestLines, RequestUsage},
 };
 use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _};
-use afd_turns::Producer;
+use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 
 use super::super::{
     fixture::{Case, exercise, id},
@@ -42,7 +42,7 @@ pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow
     .expect("query report turns")
 }
 
-async fn start_one_task(case: &Case, tag: &str) -> Uuid7 {
+pub(super) async fn start_one_task(case: &Case, tag: &str) -> Uuid7 {
     case.tasks
         .bind(case.run(), &case.plan(tag, 1))
         .await
@@ -101,6 +101,49 @@ async fn verify_done_and_replay(case: &Case) {
     assert_eq!(
         rows.first().expect("one report").1,
         format!("{}:2", task_id.as_str())
+    );
+    fixture.model.finish().await.expect("model cleanup");
+}
+
+async fn verify_preexisting_report_is_reused(case: &Case) {
+    let fixture = Decisions::create(case).await;
+    let task = accepted(&fixture).await;
+    let task_id = id(&task.durable_task_id);
+    let call = decided(&fixture, goal(), &task, |_| {}).await;
+    let key = format!("{}:2", task_id.as_str());
+    let actor = format!("durable_task_report:{}", task_id.as_str());
+    let turns = Turns::new(
+        case.held.fixtures.database.clone(),
+        case.held.fixtures.bus().clone(),
+        af_crypto::entropy::Entropy::new(),
+    );
+    let incoming = IncomingTurn {
+        producer: Producer::DurableTaskReport,
+        key: Key::Repeated(&key),
+        fleet: &case.scope.fleet_id,
+        workspace: &case.scope.workspace_id,
+        actor: &actor,
+        event_type: af_wire::turn::TurnKind::Chat,
+        request_json: r#"{"message":"Task completed","kind":"durable_task_report"}"#,
+        reply: Reply::None,
+        sender_id: None,
+    };
+    let mut db = case.held.fixtures.database.acquire().await.expect("db");
+    let staged = turns
+        .stage_without_fleet_lock(&mut db, incoming, Some("Task completed"))
+        .await
+        .expect("stage completed notice")
+        .expect("new notice");
+    drop(db);
+
+    let req = request(
+        case,
+        Some(report(&task, DurableTaskDisposition::Complete, call)),
+    );
+    run_report(case, &fixture.tasks, &req).await;
+    assert_eq!(
+        report_turns_for(case, &task_id).await,
+        [(staged, key, None, None)]
     );
     fixture.model.finish().await.expect("model cleanup");
 }
@@ -265,6 +308,7 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
 #[tokio::test]
 async fn integration_one_report_turn_per_stop() {
     exercise(verify_done_and_replay).await;
+    exercise(verify_preexisting_report_is_reused).await;
     exercise(verify_control_cancel).await;
     exercise(verify_metering_exhausted).await;
     exercise(async |case| verify_question_and_continue(case, true).await).await;

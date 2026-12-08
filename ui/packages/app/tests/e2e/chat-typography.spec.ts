@@ -262,8 +262,16 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const action = pull.locator("button").first();
   await action.focus(); await page.keyboard.press("Enter");
   await expect(action).toHaveAttribute("aria-expanded", "true");
-  await expect(pull.getByText("Input", {exact: true})).toBeVisible();
   await expectActivityGeometry(page, action, tools, info.project.name === "mobile-chromium");
+  const input = pull.getByRole("button", {name: "Recorded input", exact: true});
+  const inputBody = pull.locator("pre").filter({hasText: "agentsfleet/linkwarden"});
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+  await expect(inputBody).toBeHidden();
+  await input.click();
+  await expect(inputBody).toBeVisible();
+  await expect(pull.getByRole("button", {name: "Copy JSON", exact: true})).toBeVisible();
+  await input.click();
+  await expect(inputBody).toBeHidden();
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(tools.locator('[data-tool-shimmer="true"]')).toHaveCount(0);
   const runningLabels = tools.locator('[data-chat-loading="true"]');
@@ -275,7 +283,7 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const screenshot = info.outputPath("chat-tool-activity-fixture.png");
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("chat-tool-activity-fixture", {path: screenshot, contentType: "image/png"});
-  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(194, 199, 208)"], ["failed", "Failed: opening pull request", "rgb(255, 179, 182)"],
+  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Failed: opening pull request", "rgb(255, 179, 182)"],
     ["interrupted", "Interrupted: opening pull request", "rgb(243, 203, 135)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(163, 171, 183)"]] as const) {
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
@@ -287,7 +295,11 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
 });
 
 async function expectActivityGeometry(page: Page, action: Locator, tools: Locator, mobile: boolean) {
-  for (const icon of await page.locator('[data-tool-bullet], [role="status"] > svg:has(.page-loading-stroke)').all()) {
+  for (const icon of await page.locator("[data-tool-bullet]").all()) {
+    await expect(icon).toHaveCSS("width", "18px");
+    await expect(icon).toHaveCSS("height", "18px");
+  }
+  for (const icon of await page.locator('[role="status"] > svg:has(.page-loading-stroke)').all()) {
     await expect(icon).toHaveCSS("width", "16px");
     await expect(icon).toHaveCSS("height", "16px");
   }
@@ -299,17 +311,14 @@ async function expectActivityGeometry(page: Page, action: Locator, tools: Locato
   await expect(action).toHaveCSS("--tw-ring-offset-width", "4px");
   await expect(action).toHaveCSS("box-shadow", /0px 0px 0px 6px/);
   await expect(action).toHaveCSS("border-top-width", "0px");
-  await expect(action).toHaveCSS("padding-left", "8px");
-  await expect(action).toHaveCSS("padding-right", "8px");
+  await expect(action).toHaveCSS("padding-left", "0px");
+  await expect(action).toHaveCSS("padding-right", "0px");
   for (const button of await tools.locator("[data-command-heading]").all()) {
     expect((await button.locator("..").boundingBox())?.height).toBeGreaterThanOrEqual(mobile ? 44 : 36);
   }
   const heading = action.locator("[data-command-heading]");
   await expect(heading.getByText("Opening pull request", {exact: true})).toHaveCSS("font-size", "13px");
-  await expect(heading.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
-  if (await action.getAttribute("aria-expanded") !== "true") await action.click();
+  await expect(heading.getByText("agentsfleet/linkwarden", {exact: true})).toBeVisible();
   const row = action.locator("xpath=ancestor::li[@data-tool]");
-  await expect(row.locator("pre").filter({hasText: "agentsfleet/linkwarden"}).first()).toBeVisible();
   await expect(row.locator("[data-tool-duration]")).toBeVisible();
-
 }

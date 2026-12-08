@@ -16,7 +16,7 @@ import { workspaceIdFromPath } from "@/lib/workspace-routes";
 
 type Props = {inputRef: RefObject<HTMLTextAreaElement | null>; placeholder: string; disabled: boolean};
 /** `inline`: a chosen fleet is mentioned where the caret is, never made the message's recipient. */
-type AddressProps = Props & {inline: boolean};
+type AddressProps = Props & {inline: boolean; answeringQuestion?: boolean};
 type Picker = ReturnType<typeof useFleetAddress>;
 type KeyControls = {
   open: boolean; inputRef: Props["inputRef"]; choices: readonly NativeFleetSummary[]; selected: number;
@@ -27,9 +27,9 @@ const EMPTY = {items: [], loading: true, more: false, error: null};
 const emptySnapshot = () => EMPTY;
 const emptySubscribe = () => () => {};
 
-export function FleetAddressInput({inline, ...props}: AddressProps) {
+export function FleetAddressInput({inline, answeringQuestion, ...props}: AddressProps) {
   const workspace = workspaceIdFromPath(usePathname());
-  const picker = useFleetAddress(props, inline, workspace);
+  const picker = useFleetAddress(props, inline, answeringQuestion ? null : workspace);
   const listId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const activeId = picker.open && picker.selected >= 0 ? `${listId}-${picker.selected}` : undefined;
@@ -41,7 +41,7 @@ export function FleetAddressInput({inline, ...props}: AddressProps) {
   return <div className="flex min-w-0 flex-1" onKeyDownCapture={picker.keyDown}
     onFocus={event => {picker.focus(true); if (event.target instanceof HTMLTextAreaElement) picker.caret(event.target);}} onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) picker.focus(false);}}>
     <ChatComposerInput {...props}
-      aria-autocomplete="list" aria-controls={picker.open ? listId : undefined} aria-activedescendant={activeId}
+      aria-autocomplete={answeringQuestion ? undefined : "list"} aria-controls={picker.open ? listId : undefined} aria-activedescendant={activeId}
       onSelect={event => picker.caret(event.currentTarget)} onChange={picker.change} />
     {picker.open ? <DashboardPanel padding="none" className="absolute -inset-x-px bottom-full z-20 max-h-[32dvh] overflow-y-auto rounded-md border border-border bg-card p-md text-foreground shadow-floating" ref={listRef}>
       <SectionLabel variant="navigation" className="block px-md py-sm text-eyebrow font-semibold text-muted-foreground">Workspace fleets</SectionLabel>

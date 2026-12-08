@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { httpReceipt, sessionReceipt } from "./tool-receipts";
+import { httpReceipt, sessionReceipt, scheduleReceipt } from "./tool-receipts";
 
 const running = "Process running with session ID 67";
 
@@ -28,4 +28,9 @@ it("prefers the actual HTTP status receipt over a repeated status line in the ou
   expect(httpReceipt({outputHead: "anonymous\nStatus: 200", outputLineCount: 2})).toBeUndefined();
   expect(httpReceipt({})).toBeUndefined();
   expect(httpReceipt(undefined)).toBeUndefined();
+});
+
+it("preserves unrecognized and clipped schedule output as literal evidence", () => {
+  for (const outputHead of ["{bad", "{}"]) expect(scheduleReceipt("cron_add", {status: "succeeded", outputHead})).toBeUndefined();
+  expect(scheduleReceipt("cron_update", {status: "failed", outputHead: "{}"})).toBeUndefined();
 });

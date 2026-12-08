@@ -290,6 +290,12 @@ describe("SteerComposer", () => {
     expect(onDismiss).toHaveBeenCalledExactlyOnceWith("op-a");
   });
 
+  it("announces an unconfirmed stop alongside the available Stop control", () => {
+    render(view([], {turnStop: {visible: true, stopping: false, stop: noop, notice: "Couldn’t confirm that the turn stopped. Try Stop again."}}));
+    expect(screen.getByRole("alert").textContent).toContain("Try Stop again");
+    expect(screen.getByRole("button", {name: "Stop"})).toHaveProperty("disabled", false);
+  });
+
   it("replaces an empty Send with Stop while a turn runs and allows a drafted follow-up", () => {
     const stop = vi.fn();
     const viewed = render(view([], { turnStop: { visible: false, stopping: false, stop } }));

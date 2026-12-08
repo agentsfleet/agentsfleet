@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { cn } from "@agentsfleet/design-system";
+import { CopyButton, cn } from "@agentsfleet/design-system";
 
 import type { FileChange } from "@/lib/streaming/fleet-stream-tool-trace";
-import type { ToolResult } from "../replies/fleetReplyMessage";
-import { moreLinesLabel, outputPreview } from "./copy/tool-call-copy";
+import { moreLinesLabel, type OutputPreview as Preview } from "./copy/tool-call-copy";
 import type { DiffRow } from "./diff/tool-call-diff";
 import { CodeDiff } from "@/components/assistant-ui/CodeDiff";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
@@ -19,11 +18,17 @@ export const OUTPUT_RAIL = "└";
 const RAIL_ROW = "flex min-w-0 gap-xs";
 const RAIL_TEXT = "min-w-0 whitespace-pre-wrap break-words";
 
+export function ToolPreviewCopy({preview}: {preview: Preview}) {
+  if (preview.rows.length === 0) return null;
+  const partial = preview.hiddenLines > 0 || preview.cut;
+  const label = partial ? "Copy output preview" : "Copy output";
+  return <CopyButton value={preview.rows.join("\n")} label={label} />;
+}
+
 /** Only the recorded result belongs under Output or Error. */
-export function ToolCallBody({outcome, fullOutput, toggleOutput}: {
-  outcome: ToolResult | undefined; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
+export function ToolCallBody({preview, fullOutput, toggleOutput}: {
+  preview: Preview; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 }) {
-  const preview = outputPreview(outcome?.outputHead, outcome?.outputLineCount, outcome?.status, outcome?.outputTail);
   const expanded = !!fullOutput;
   return <div className="flex min-w-0 flex-col gap-xs">
     {expanded ? fullOutput : <OutputPreview preview={preview} />}
@@ -60,7 +65,7 @@ export function DiffRows({rows, changes, filename, confirmed}: {rows: readonly D
   return <CodeDiff filename={filename ? `${filename} · ${label}` : label} showCounts={changes.length > 0 && confirmed !== true} additions={added} deletions={removed} lines={rows} />;
 }
 
-function OutputPreview({preview}: {preview: ReturnType<typeof outputPreview>}) {
+function OutputPreview({preview}: {preview: Preview}) {
   return (
     <>
       {preview.rows.map((row, index) => <RailRow key={index} glyph={index === 0 ? OUTPUT_RAIL : null}>{row}</RailRow>)}

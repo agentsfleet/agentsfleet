@@ -40,24 +40,46 @@ fn answering() -> RunPayload<'static> {
 
 /// The asking run's checkpoint: it asked through `ASKING_CALL` and waits on it.
 fn asked(run: &mut RunPayload<'_>) -> TurnRecovery {
+    let call = Call {
+        id: ASKING_CALL.to_owned(),
+        name: "ask".to_owned(),
+        arguments: serde_json::json!({ "question": "Delete the release branch?" }),
+    };
+    let driver = serde_json::json!({
+        "answers": [], "completed_steps": 1,
+        "waiting": { "call_id": ASKING_CALL, "question": "Delete the release branch?" }
+    });
+    saved(run, String::new(), vec![call], driver)
+}
+
+/// A checkpoint of a run that asked in plain words and waits on no call.
+fn asked_in_words(run: &mut RunPayload<'_>) -> TurnRecovery {
+    let driver = serde_json::json!({ "answers": [], "completed_steps": 1 });
+    saved(
+        run,
+        "Delete the release branch?".to_owned(),
+        Vec::new(),
+        driver,
+    )
+}
+
+/// A checkpoint whose history ends on the model's `text` and `calls`.
+fn saved(
+    run: &mut RunPayload<'_>,
+    text: String,
+    calls: Vec<Call>,
+    driver: serde_json::Value,
+) -> TurnRecovery {
     let root = RootRecovery {
         messages: vec![
             Message::User("Clean up the merged branches".to_owned()),
             Message::Assistant {
-                text: String::new(),
-                calls: vec![Call {
-                    id: ASKING_CALL.to_owned(),
-                    name: "ask".to_owned(),
-                    arguments: serde_json::json!({ "question": "Delete the release branch?" }),
-                }],
+                text,
+                calls,
                 replay: Replay::default(),
             },
         ],
-        driver: serde_json::from_value(serde_json::json!({
-            "answers": [], "completed_steps": 1,
-            "waiting": { "call_id": ASKING_CALL, "question": "Delete the release branch?" }
-        }))
-        .unwrap(),
+        driver: serde_json::from_value(driver).unwrap(),
         pinned: 1,
         ..RootRecovery::default()
     };
@@ -147,6 +169,33 @@ async fn a_checkpoint_free_credential_decision_keeps_the_persons_request() {
 async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_result() {
     let mut run = answering();
     let recovered = asked(&mut run);
+    let (messages, count) = resumed(&run, &recovered).await;
+    assert_eq!(count, 1, "{messages:?}");
+    assert_eq!(
+        messages.last(),
+        Some(&Message::ToolResult {
+            call_id: ASKING_CALL.to_owned(),
+            output: ANSWER.to_owned(),
+            image: None,
+        })
+    );
+}
+
+// Value: an answer that resumes a checkpoint with no question waiting is the
+// person's next message, once; fails_when=it is dropped because no call
+// awaits it; seam=the restored root's opening.
+#[tokio::test]
+async fn a_resumed_run_with_no_question_waiting_reads_the_answer_as_a_message() {
+    let mut run = answering();
+    let recovered = asked_in_words(&mut run);
+    let (messages, count) = resumed(&run, &recovered).await;
+    assert_eq!(count, 1, "{messages:?}");
+    assert_eq!(messages.last(), Some(&Message::User(ANSWER.to_owned())));
+}
+
+/// The first request a run resuming `recovered` sent, and how many times the
+/// answer appears in it.
+async fn resumed(run: &RunPayload<'_>, recovered: &TurnRecovery) -> (Vec<Message>, usize) {
     let script = Script::new([vec![say("kept")]]);
     let engine = engine(vec![], &script);
     let frames = Frames::default();
@@ -158,9 +207,9 @@ async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_resul
             browser: None,
             recovery: None,
             recovered_durable_task: None,
-            recovered_turn: Some(&recovered),
+            recovered_turn: Some(recovered),
             prepared_durable_task: None,
-            run: &run,
+            run,
             memory: afr_memory::Seed::default(),
             agent: &afr_guest_client::AgentSlot::unavailable(
                 afr_guest_client::Unavailable::NoSandbox,
@@ -176,15 +225,5 @@ async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_resul
         .await
         .unwrap();
     drop(frames.taken());
-
-    let (messages, count) = first_messages(&script);
-    assert_eq!(count, 1, "{messages:?}");
-    assert_eq!(
-        messages.last(),
-        Some(&Message::ToolResult {
-            call_id: ASKING_CALL.to_owned(),
-            output: ANSWER.to_owned(),
-            image: None,
-        })
-    );
+    first_messages(&script)
 }

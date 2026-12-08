@@ -28,7 +28,7 @@ export function FleetHeaderStatus({workspaceId, fleetId, initial, schedules = []
 }
 
 function labelFor(approvals: number, run: RunFigures | null | undefined, schedules: readonly Schedule[]) {
-  if (approvals > 0) return "Needs approval";
+  if (approvals > 0) return "Needs a response";
   if (run?.status === "fleet_error") return "Needs attention";
   return nextFleetWakeup(schedules) ? "Scheduled" : null;
 }

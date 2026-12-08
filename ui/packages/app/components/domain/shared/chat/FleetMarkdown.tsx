@@ -29,8 +29,8 @@ const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
 
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
-  ul: ({ children }) => <ul className="list-disc space-y-xs pl-lg">{children}</ul>,
-  ol: ({ children }) => <ol className="list-decimal space-y-xs pl-lg">{children}</ol>,
+  ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
   li: ({ children }) => <li className="leading-conversation">{children}</li>,
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
@@ -86,7 +86,7 @@ const EXTERNAL_COMPONENTS = {
 } satisfies Components;
 
 // Match the approved conversation type in setup and saved fleet chat.
-const BODY_CLASS = "space-y-lg font-sans text-conversation leading-conversation text-foreground";
+const BODY_CLASS = "space-y-md font-sans text-conversation leading-conversation text-foreground";
 
 const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 

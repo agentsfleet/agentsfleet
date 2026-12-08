@@ -91,16 +91,17 @@ describe("toolCopy", () => {
     expect(fullDiff(TOOL_NAME.FILE_EDIT, { path: "a.md", edits: ["a"] })).toBeNull();
     expect(fullDiff(TOOL_NAME.FILE_EDIT, { path: "a.md", edits: [{ old_text: "a", new_text: "b" }, { new_text: "c" }] })).toBeNull();
     expect(fullDiff(TOOL_NAME.FILE_WRITE, { edits: [{ old_text: "a", new_text: "b" }] })).toBeNull();
-    // A patch argument that is missing reads as an empty patch; a replacement with no new text removes.
+    // A dropped replacement cannot establish a deletion. An explicitly empty replacement can.
     expect(fullDiff(TOOL_NAME.APPLY_PATCH, {})).toEqual([]);
-    expect(fullDiff(TOOL_NAME.FILE_EDIT, { edits: [{ old_text: "gone" }] })).toEqual([{ kind: DIFF_ROW.REMOVED, text: "gone" }]);
+    expect(fullDiff(TOOL_NAME.FILE_EDIT, { edits: [{ old_text: "gone" }] })).toBeNull();
+    expect(fullDiff(TOOL_NAME.FILE_EDIT, { edits: [{ old_text: "gone", new_text: "" }] })).toEqual([{ kind: DIFF_ROW.REMOVED, text: "gone" }]);
   });
 
   it("draws an edit or a patch in its cell only while no text it comes from may have been cut", () => {
     expect(cellDiff(TOOL_NAME.FILE_EDIT, { edits: [{ old_text: "a", new_text: "b" }] })).toEqual([
       { kind: DIFF_ROW.REMOVED, text: "a" }, { kind: DIFF_ROW.ADDED, text: "b" },
     ]);
-    expect(cellDiff(TOOL_NAME.FILE_EDIT, { edits: [{ old_text: "gone" }] })).toEqual([{ kind: DIFF_ROW.REMOVED, text: "gone" }]);
+    expect(cellDiff(TOOL_NAME.FILE_EDIT, { edits: [{ old_text: "gone", new_text: "" }] })).toEqual([{ kind: DIFF_ROW.REMOVED, text: "gone" }]);
     expect(cellDiff(TOOL_NAME.APPLY_PATCH, { patch: "*** Update File: a.md\n-x\n+y" })).toEqual([
       { kind: DIFF_ROW.REMOVED, text: "x" }, { kind: DIFF_ROW.ADDED, text: "y" },
     ]);

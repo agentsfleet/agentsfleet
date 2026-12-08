@@ -2,89 +2,105 @@
 
 import type { DurableTaskDetail, DurableTaskStatement } from "@/lib/api/tasks";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Alert, Button, Label, List, ListItem, Section, Textarea } from "@agentsfleet/design-system";
+import { Alert, List, ListItem, Section, Textarea } from "@agentsfleet/design-system";
 import { editDurableTaskStatements } from "@/lib/api/tasks";
 import { TaskStatement } from "./TaskStatement";
 
 type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; readOnly: boolean; onChanged: () => void};
-type Status = {kind: "idle" | "saving" | "stale"} | {kind: "failed"; message: string};
+type Status = "idle" | "saving" | "saved" | "stale" | "failed";
 
 const TERMINAL = ["done", "cancelled", "exhausted"];
 const STALE = "The task changed while you were editing its checks. Review your edits and save again.";
 
-/** A task's completion statements; a person rewords them with one `PATCH F/durable_tasks/{id}` against the generation they read. */
-export function DurableTaskStatements({workspaceId, fleetId, detail, enabled, readOnly, onChanged}: Props) {
-  const id = useId();
-  const [editing, setEditing] = useState<readonly DurableTaskStatement[] | null>(null);
-  const {firstStatement, editButton} = useStatementFocus(editing !== null);
-  const [status, setStatus] = useState<Status>({kind: "idle"});
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
-  const editable = !readOnly && !TERMINAL.includes(detail.context.state);
-  const save = async (questions: readonly DurableTaskStatement[]): Promise<void> => {
-    if (active.current) return;
-    const pending = new AbortController();
-    active.current = pending;
-    setStatus({kind: "saving"});
-    const result = await editDurableTaskStatements(workspaceId, fleetId, detail, questions, pending.signal);
-    active.current = null;
-    if (pending.signal.aborted) return;
-    if (result.kind === "confirmed") {setEditing(null); setStatus({kind: "idle"}); onChanged(); return;}
-    if (result.reason !== "changed") {setStatus({kind: "failed", message: failure(result.reason)}); return;}
-    // Another edit won: read the task again, and leave this person's words where they are.
-    setStatus({kind: "stale"});
-    onChanged();
-  };
+export function DurableTaskStatements(props: Props) {
+  const [saved, setSaved] = useState<DurableTaskDetail | null>(null);
+  // The PATCH returns the new generation before the sidebar's next read can arrive.
+  const detail = saved?.context.durable_task_id === props.detail.context.durable_task_id
+    && saved.context.generation > props.detail.context.generation ? saved : props.detail;
+  const editable = !props.readOnly && !TERMINAL.includes(detail.context.state);
   return <Section className="block space-y-xs">
     <h3 className="text-label font-semibold leading-label text-text-dim">Completion checks</h3>
-    {editing ? <form className="space-y-md" aria-label="Edit completion checks" aria-describedby={`${id}-help`} onSubmit={event => {event.preventDefault(); void save(editing);}}>
-      <p id={`${id}-help`} className="text-muted-foreground">The fleet marks this task complete when every check passes.</p>
-      {editing.map((statement, index) => <div key={statement.name} className="space-y-xs">
-        <Label htmlFor={`${id}-${index}`}>Check {index + 1}</Label>
-        <Textarea id={`${id}-${index}`} ref={index === 0 ? firstStatement : undefined} rows={2} value={statement.question.instructions} disabled={status.kind === "saving"}
-          onChange={event => {
-            const instructions = event.currentTarget.value;
-            setEditing(editing.map((row, at) => at === index ? {...row, question: {...row.question, instructions}} : row));
-          }} />
-      </div>)}
-      <div className="flex flex-wrap gap-md">
-        <Button type="submit" size="compact" wrap
-          disabled={!enabled || status.kind === "saving" || editing.some(row => row.question.instructions.trim() === "")}>
-          {status.kind === "saving" ? "Saving checks…" : "Save checks"}</Button>
-        <Button type="button" variant="ghost" size="compact" disabled={status.kind === "saving"}
-          onClick={() => {setEditing(null); setStatus({kind: "idle"});}}>Discard edits</Button>
-      </div>
-    </form> : <>
-      <CompletionCheckList questions={detail.context.questions} />
-      {editable ? <Button ref={editButton} variant="ghost" size="compact" className="pointer-coarse:min-h-11" wrap disabled={!enabled} onClick={() => setEditing(detail.context.questions)}>Edit completion checks</Button> : null}
-    </>}
-    {status.kind === "stale" ? <Alert variant="warning" className="wrap-anywhere px-lg py-md">{STALE}</Alert> : null}
-    {status.kind === "failed" ? <Alert variant="destructive" className="wrap-anywhere px-lg py-md">{status.message}</Alert> : null}
+    <List variant="plain" className="space-y-md">
+      {detail.context.questions.map((statement, index) => <ListItem key={statement.name}>
+        {editable ? <EditableCheck {...props} detail={detail} onSaved={setSaved} statement={statement} number={index + 1} /> :
+          <TaskStatement number={index + 1} statement={statement} />}
+      </ListItem>)}
+    </List>
   </Section>;
 }
 
-function CompletionCheckList({questions}: {questions: readonly DurableTaskStatement[]}) {
-  return (
-    <List variant="plain" className="space-y-md">
-      {questions.map((statement, index) => (
-        <ListItem key={statement.name}>
-          <TaskStatement number={index + 1} statement={statement} />
-        </ListItem>
-      ))}
-    </List>
-  );
-}
-
-function useStatementFocus(editing: boolean) {
-  const firstStatement = useRef<HTMLTextAreaElement>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const wasEditing = useRef(false);
+function EditableCheck({workspaceId, fleetId, detail, enabled, onChanged, onSaved, statement, number}: Props & {onSaved: (value: DurableTaskDetail) => void; statement: DurableTaskStatement; number: number}) {
+  const help = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState("");
+  const button = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const base = useRef(detail);
+  const restoreFocus = useRef(false);
+  const active = useRef<AbortController | null>(null);
+  const editing = draft !== null;
+  const hasError = status === "stale" || status === "failed";
+  useEffect(() => () => active.current?.abort(), []);
   useLayoutEffect(() => {
-    if (editing) firstStatement.current?.focus({preventScroll: true});
-    if (wasEditing.current && !editing) editButton.current?.focus({preventScroll: true});
-    wasEditing.current = editing;
+    if (editing) {
+      field.current?.focus({preventScroll: true});
+      field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+    } else if (restoreFocus.current) button.current?.focus({preventScroll: true});
+    restoreFocus.current = false;
   }, [editing]);
-  return {firstStatement, editButton};
+
+  function begin() {
+    base.current = detail;
+    setStatus("idle");
+    setDraft(statement.question.instructions);
+  }
+  async function finish(keyboard: boolean) {
+    if (active.current || draft === null) return;
+    restoreFocus.current = keyboard;
+    const text = draft.trim();
+    if (!text || text === statement.question.instructions) {setDraft(null); setStatus("idle"); return;}
+    if (!enabled) return;
+    // Keep the version read on entry. After a conflict, retry only on the person's explicit Enter.
+    if (status === "stale" && !keyboard) return;
+    const version = status === "stale" ? detail : base.current;
+    const questions = version.context.questions.map(row => row.name === statement.name
+      ? {...row, question: {...row.question, instructions: text}} : row);
+    const pending = new AbortController();
+    active.current = pending;
+    setStatus("saving");
+    const result = await editDurableTaskStatements(workspaceId, fleetId, version, questions, pending.signal);
+    active.current = null;
+    if (pending.signal.aborted) return;
+    if (result.kind === "confirmed") {
+      restoreFocus.current = keyboard && document.activeElement === field.current;
+      onSaved(result.value); setDraft(null); setStatus("saved"); onChanged();
+    } else if (result.reason === "changed") {
+      setStatus("stale"); onChanged();
+    } else {
+      setError(failure(result.reason)); setStatus("failed");
+    }
+  }
+  return <TaskStatement number={number} statement={statement}>
+    {draft === null ? <button ref={button} type="button" disabled={!enabled}
+      aria-label={`Edit completion check ${number}: ${statement.question.instructions}`} title="Edit completion check"
+      className="w-full max-sm:min-h-11 pointer-coarse:min-h-11 cursor-text whitespace-pre-wrap break-words rounded-sm text-left font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+      onClick={begin} onKeyDown={event => {if (event.key === "F2") {event.preventDefault(); begin();}}}>
+      {number}. {statement.question.instructions}</button> :
+      <Textarea ref={field} rows={2} aria-label={`Check ${number}`} aria-invalid={hasError} aria-describedby={hasError ? `${help} ${help}-error` : help} enterKeyHint="done"
+        className="field-sizing-content min-h-9 max-h-48 resize-none rounded-none border-0 border-b border-ring bg-transparent p-0 focus:ring-0 focus:border-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+        value={draft} readOnly={status === "saving"} onChange={event => setDraft(event.currentTarget.value)}
+        onBlur={() => {restoreFocus.current = false; void finish(false);}}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === "Enter" && !event.shiftKey) {event.preventDefault(); void finish(true);}
+          if (event.key === "Escape" && !active.current) {event.preventDefault(); restoreFocus.current = true; setDraft(null); setStatus("idle");}
+        }} />}
+    {editing && <span className="sr-only" id={help}>Press Enter or leave the field to save. Escape cancels. Shift+Enter adds a line.</span>}
+    {status === "saving" || status === "saved" ? <output className={status === "saved" ? "block text-eyebrow text-success" : "block text-eyebrow text-muted-foreground"}>{status === "saving" ? "Saving checks…" : "Checks saved."}</output> : null}
+    {status === "stale" ? <Alert id={`${help}-error`} variant="warning">{STALE}</Alert> : null}
+    {status === "failed" ? <Alert id={`${help}-error`} variant="destructive">{error}</Alert> : null}
+  </TaskStatement>;
 }
 
 function failure(reason: "access" | "limited" | "unconfirmed" | "invalid"): string {

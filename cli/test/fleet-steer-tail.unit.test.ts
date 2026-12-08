@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Redacted } from "effect";
+import { PassThrough } from "node:stream";
 
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
 import {
@@ -18,6 +19,7 @@ import {
 } from "../src/commands/fleet/steer-turns.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
+import { makeStdioOutput, OUTPUT_FORMAT } from "../src/services/output.ts";
 import {
   TURN_ID,
   FLEET_ID,
@@ -42,6 +44,23 @@ const chunkFrame = (turnId: string, text: string): SteerFrame =>
   ({ id: null, type: KIND_CHUNK, data: { turn_id: turnId, text, fencing_token: "1" } });
 const completeFrame = (turnId: string): SteerFrame =>
   ({ id: null, type: KIND_TURN_COMPLETE, data: { turn_id: turnId, status: TURN_STATUS.PROCESSED } });
+
+test("the terminal joins reply fragments and prints a corrected final answer after interleaved activity", async () => {
+  const stdout = new PassThrough();
+  const output = makeStdioOutput({stdout, stderr: new PassThrough(), format: OUTPUT_FORMAT.text});
+  const chunks: string[] = [];
+  stdout.on("data", chunk => chunks.push(String(chunk)));
+  const handle = await Effect.runPromise(openTurnTail(WS_ID, FLEET_ID, Redacted.make(TOKEN), eventStream([
+    chunkFrame(TURN_ID, "Sub"), chunkFrame(TURN_ID, "total"),
+    {id: null, type: "tool_call_started", data: {turn_id: TURN_ID, fencing_token: "1", name: "file_read"}},
+    chunkFrame(TURN_ID, ": 50"),
+    {id: null, type: KIND_TURN_COMPLETE, data: {turn_id: TURN_ID, status: TURN_STATUS.PROCESSED, final_reply: "Subtotal: 60"}},
+  ])).pipe(Effect.provide(makeLayer(makeRecorder(), undefined, false, output))));
+  handle.deliverTurnId(TURN_ID);
+  await handle.awaitOutcome();
+  await handle.close();
+  expect(chunks.join("")).toBe("Final reply:\nSubtotal\n[tool] file_read starting\nReply continued\n: 50\nFinal reply:\nSubtotal: 60\n");
+});
 
 describe("steer — pre-id frames buffer until the POST names the event", () => {
   test("test_pre_id_frames_replayed_in_order", async () => {

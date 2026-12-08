@@ -280,10 +280,11 @@ impl Runs {
             warn_unknown_reply(report.run, settled.reply_provider.as_deref());
         }
         let mut settled = settled;
+        let mut question_raised = false;
         if report.outcome.verdict.waiting()
             && let Some(closed) = settled.closed.as_mut()
         {
-            let raised = self
+            question_raised = self
                 .raise_question(
                     &mut transaction,
                     report.run,
@@ -291,7 +292,7 @@ impl Runs {
                     report.now,
                 )
                 .await?;
-            if raised {
+            if question_raised {
                 closed.pending_approvals = closed.pending_approvals.saturating_add(1);
             }
         }
@@ -309,14 +310,18 @@ impl Runs {
                 answer,
             )
             .await?;
-        let turns = stop_report.as_ref().map(|_| self.turns());
-        let stop_inserted = match (&stop_report, &turns) {
-            (Some(stop), Some(turns)) => stop.stage(turns, &mut transaction).await?,
-            _ => false,
+        let staged = match stop_report {
+            Some(stop) => {
+                let staged = stop
+                    .stage_after_run(self, &mut transaction, question_raised)
+                    .await?;
+                Some((stop, staged))
+            }
+            None => None,
         };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
-        if let (Some(stop), Some(turns)) = (stop_report, turns) {
-            stop.confirm(&turns, stop_inserted).await;
+        if let Some((stop, staged)) = staged {
+            stop.confirm_after_run(self, staged).await;
         }
         runner_runs::reported(
             report.runner_id,

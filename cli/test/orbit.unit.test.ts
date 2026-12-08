@@ -77,7 +77,7 @@ test("aims with the paddle, multiplies the score on a streak and speeds up on th
   expect(left).toMatchObject({ballX: 14, horizontal: -0.5, vertical: -1, streak: 2, score: 30, returns: 4});
   expect(orbitTickMs(left)).toBeLessThan(orbitTickMs(playing));
   expect(orbitFrame(left)[1]).toBe(orbitFrame(playing)[1]);
-  expect(orbitFrame(left).at(-1)).toBe("Rally x2  S sound off");
+  expect(orbitFrame(left).at(-1)).toBe("Rally x2 +20  S sound off");
   expect(stepOrbit({...playing, ballX: 30, ballY: 1})).toMatchObject({ballX: 29, ballY: 0, horizontal: -1, vertical: 1});
   expect(stepOrbit({...playing, ballX: 0, horizontal: -1})).toMatchObject({ballX: 1, horizontal: 1});
 });
@@ -137,6 +137,20 @@ test("keeps a star visually distinct from the ball on an adjacent tile", () => {
   expect(near.score).toBe(0);
   expect(orbitFrame(near)[4]).toMatch(/o.*\*/u);
   expect(stepOrbit({...approach, ballX: 26}).score).toBe(50);
+});
+
+test("the pickup burst stays at the collected star and reduced motion keeps its score", () => {
+  let state = serveOrbit(startOrbit());
+  for (let tick = 0; tick < 4; tick++) state = stepOrbit(state);
+  expect(orbitFrame(state).at(-1)).toContain("Star collected +50");
+  const animated = renderOrbitPixels(state);
+  const still = renderOrbitPixels(state, undefined, false);
+  const at = (21 + 19 * 6 + 4 + 24 * ORBIT_PIXEL_WIDTH) * 3;
+  expect([...animated.subarray(at, at + 3)]).toEqual([225, 255, 246]);
+  expect(still.subarray(at, at + 3)).not.toEqual(animated.subarray(at, at + 3));
+  const quiet = orbitFrame(state, undefined, false, 1, undefined, false);
+  expect(quiet[3]).not.toContain("+");
+  expect(quiet.at(-1)).toContain("Star collected +50");
 });
 
 test("keeps the paddle on court and follows it before the first serve", () => {

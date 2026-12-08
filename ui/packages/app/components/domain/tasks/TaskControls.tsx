@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
 import { Button } from "@agentsfleet/design-system";
 import { controlDurableTask, type DurableTaskChange, type DurableTaskControl, type DurableTaskDetail } from "@/lib/api/tasks";
 
 type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; onChanged: () => void};
 type Action = {state: DurableTaskControl; label: string};
-type Status = {kind: "idle"} | {kind: "sending"; label: string} | {kind: "failed"; message: string};
+type Status = {kind: "idle" | "confirmed"} | {kind: "sending"; label: string} | {kind: "failed"; message: string};
 
 export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onChanged}: Props) {
   const [status, setStatus] = useState<Status>({kind: "idle"});
@@ -15,11 +16,13 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   useEffect(() => {setStatus(previous => previous.kind === "sending" ? previous : {kind: "idle"});}, [detail]);
   const terminal = ["done", "cancelled", "exhausted"].includes(detail.context.state);
   if (terminal) return null;
-  const actions: Action[] = detail.context.state === "paused" || detail.context.state === "blocked"
-    ? [{state: "ready", label: "Resume"}, {state: "cancelled", label: "Cancel"}]
-    : [{state: "paused", label: "Pause"}, {state: "cancelled", label: "Cancel"}];
-  const change = async (action: Action): Promise<void> => {
-    if (active.current || !enabled || !detail.etag || status.kind === "failed") return;
+  const cancel: Action = {state: "cancelled", label: "Cancel"};
+  const canResume = detail.context.state === "paused" || detail.context.state === "blocked";
+  const actions: Action[] = canResume
+    ? [{state: "ready", label: "Resume"}, cancel]
+    : [{state: "paused", label: "Pause"}];
+  const change = async (action: Action, button: HTMLButtonElement): Promise<void> => {
+    if (active.current || !enabled || !detail.etag || status.kind !== "idle") return;
     const pending = new AbortController();
     active.current = pending;
     setStatus({kind: "sending", label: action.label});
@@ -27,19 +30,30 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
     active.current = null;
     if (pending.signal.aborted) return;
     if (result.kind === "confirmed") {
-      setStatus({kind: "idle"});
+      // A confirmed transition may remove the activated control. Keep keyboard focus on its task.
+      if (document.activeElement === button) {
+        button.closest("fieldset")?.parentElement?.querySelector<HTMLButtonElement>("[data-task-heading]")?.focus({preventScroll: true});
+      }
+      setStatus({kind: "confirmed"});
       onChanged();
     } else {setStatus({kind: "failed", message: failure(result)});}
   };
-  return <div className="space-y-xs" aria-label="Work controls">
+  return <fieldset className="m-0 min-w-0 max-w-1/2 self-center border-0 p-0" aria-label={`Controls for ${detail.title}`}>
     <div className="flex flex-wrap items-center gap-xs">
-      {actions.map(action => <Button key={action.state} variant="ghost" size="sm"
-        disabled={!enabled || !detail.etag || status.kind !== "idle"} onClick={() => {void change(action);}}>{action.label}</Button>)}
+      {actions.map(action => {
+        const Glyph = action.state === "ready" ? PlayIcon : StopIcon;
+        return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
+          className={`size-9 max-sm:size-11 pointer-coarse:size-11 ${canResume ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
+          disabled={!enabled || !detail.etag || status.kind === "failed" || status.kind === "confirmed"} aria-disabled={status.kind === "sending" || undefined}
+          onClick={event => {void change(action, event.currentTarget);}}>
+          <Glyph size={14} weight="fill" aria-hidden="true" />
+        </Button>;
+      })}
       {status.kind === "sending" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-eyebrow text-muted-foreground">{status.label}…</output> : null}
       {status.kind === "failed" || !detail.etag ? <Button variant="ghost" size="sm" onClick={onChanged}>Refresh progress</Button> : null}
     </div>
     {status.kind === "failed" ? <output className="block text-eyebrow text-muted-foreground">{status.message}</output> : null}
-  </div>;
+  </fieldset>;
 }
 
 function failure(result: Extract<DurableTaskChange, {kind: "failed"}>): string {

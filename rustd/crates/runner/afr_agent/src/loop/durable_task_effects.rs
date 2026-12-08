@@ -19,6 +19,8 @@ impl Harness<'_, '_> {
             .durable_task_id
             .to_string();
         let verbs = self.shared.run.verbs;
+        // The commit of the last publication this walk saw confirmed.
+        let mut own_head = None;
         // Each task has a cumulative publication limit. The bounded page walk
         // includes refused attempts as well as confirmations and uncertainties.
         for page_number in 0..64 {
@@ -60,6 +62,9 @@ impl Harness<'_, '_> {
                         .into_inner(),
                 ));
                 self.reconciled_effect_ordinal = effect.ordinal;
+                if matches!(effect.state, DurableTaskEffectState::Confirmed) {
+                    own_head = effect.commit;
+                }
             }
             if page.next_cursor.is_none() {
                 break;
@@ -68,7 +73,23 @@ impl Harness<'_, '_> {
                 return Err(unavailable());
             }
         }
-        let mut inputs = verbs
+        self.read_reconciled(&durable_task_id, own_head.as_deref())
+            .await
+    }
+
+    /// Reads the task again after the walk and keeps the read only when its
+    /// cursors are the ones the walk reached. `own_head` is the commit of the
+    /// last publication the walk saw confirmed.
+    async fn read_reconciled(
+        &mut self,
+        durable_task_id: &str,
+        own_head: Option<&str>,
+    ) -> Result<()> {
+        let prepared = self.task.as_mut().ok_or_else(unavailable)?;
+        let mut inputs = self
+            .shared
+            .run
+            .verbs
             .durable_task_inputs(DurableTaskInputsQuery {
                 fencing_token: self.shared.fencing_token,
                 starting_after: None,
@@ -89,8 +110,19 @@ impl Harness<'_, '_> {
         {
             return Err(unavailable());
         }
+        // A head this walk did not confirm is another writer's: a refusal
+        // moved the task to it after the read before this one.
+        let off_head = super::durable_task::changed_head(
+            prepared.inputs.current_durable_task.as_ref(),
+            Some(current),
+        )
+        .is_some_and(|now| own_head != Some(now));
         prepared.execution_deadline = inputs.execution_deadline;
         prepared.inputs = inputs;
+        if off_head {
+            self.off_head = true;
+            return Err(unavailable());
+        }
         Ok(())
     }
 }

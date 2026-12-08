@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Alert } from "@agentsfleet/design-system";
 import type { WaitingInvite } from "@/lib/api/invites";
-import { INVITES_PATH } from "@/app/(dashboard)/invites/copy";
+import { TEAM_PATH, teamInvitationsPath } from "@/app/(dashboard)/settings/members/copy";
 import { accountLabel } from "./workspace-groups";
 
 /** The notice's sentence: one invite names its account, several are counted. */
@@ -21,12 +21,11 @@ export function inviteNoticeText(waiting: readonly WaitingInvite[]): string {
 // broken box, so it keeps the standard alert's own look.
 export function InviteNotice({ waiting }: { waiting: readonly WaitingInvite[] }) {
   const pathname = usePathname();
-  const onInvites = pathname === INVITES_PATH || pathname.startsWith(`${INVITES_PATH}/`);
-  if (waiting.length === 0 || onInvites) return null;
+  if (waiting.length === 0 || pathname === TEAM_PATH) return null;
   return (
     <Alert variant="info" className="mb-lg" data-testid="invite-notice">
       {inviteNoticeText(waiting)}{" "}
-      <Link href={INVITES_PATH} className="underline underline-offset-2">
+      <Link href={teamInvitationsPath()} className="underline underline-offset-2">
         Review
       </Link>
     </Alert>
