@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 07, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, cuts cold Pull Request (PR) checkout and restore latency, stops build outputs from blocking tasks, and preserves uncommitted edits on moved heads
 
