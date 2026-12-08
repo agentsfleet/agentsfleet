@@ -104,18 +104,22 @@ function patchRow(line: string): DiffRow {
 }
 
 function planCopy(args: ToolArgs): ToolCopy {
-  const raw: JsonValue | undefined = args[ARG.PLAN];
-  const steps = Array.isArray(raw) ? raw.flatMap(planStep) : [];
-  const explanation = stringArg(args, ARG.EXPLANATION);
-  return { verbs: VERBS.PLAN, target: "", body: { kind: TOOL_BODY.PLAN, explanation: explanation === undefined ? null : clipMarked(explanation), steps } };
+  return { verbs: VERBS.PLAN, target: "", body: {kind: TOOL_BODY.PLAN, ...readPlan(args, clipMarked)} };
 }
 
-function planStep(value: JsonValue): PlanStep[] {
+export function readPlan(args: ToolArgs, format: (text: string) => string = text => text) {
+  const raw: JsonValue | undefined = args[ARG.PLAN];
+  const steps = Array.isArray(raw) ? raw.flatMap(value => planStep(value, format)) : [];
+  const explanation = stringArg(args, ARG.EXPLANATION);
+  return {explanation: explanation === undefined ? null : format(explanation), steps};
+}
+
+function planStep(value: JsonValue, format: (text: string) => string): PlanStep[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
   const step = (value as { readonly [key: string]: JsonValue })[ARG.STEP];
   const status = (value as { readonly [key: string]: JsonValue })[ARG.STATUS];
   if (typeof step !== "string" || typeof status !== "string" || !PLAN_STATUSES.has(status)) return [];
-  return [{ step: clipMarked(step), status: status as PlanStatus }];
+  return [{ step: format(step), status: status as PlanStatus }];
 }
 
 function browserCopy(args: ToolArgs): ToolCopy {

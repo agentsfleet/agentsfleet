@@ -18,6 +18,9 @@ import { FleetOutputLine, type NumberedRow } from "./FleetOutputLine";
 import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
 import { useToolCallRead } from "./use-tool-call-read";
 import { subagentOutput } from "./SubagentOutput";
+import { PlanChecklist } from "./FleetToolInputElements";
+import { readPlan } from "./copy/tool-call-copy-runner";
+import { TOOL_NAME } from "./presentation/tool-call-shape";
 
 // "Show all": one call read in full, its output with line numbers, its edit as
 // a whole diff, and its arguments. When the runner kept no full output, the
@@ -67,13 +70,17 @@ function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; 
   const changed = call.changes.length === 0 ? null : <ChangedFiles changes={call.changes} />;
   const rows = useMemo(() => outputLines(call.output).map((text, index) => ({ number: index + 1, text })), [call.output]);
   const report = call.outputTruncated ? null : subagentOutput(name, call.output, call.args);
+  const plan = name === TOOL_NAME.UPDATE_PLAN && call.args && !call.argsTruncated ? readPlan(call.args) : undefined;
+  let output = <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />;
+  if (plan?.steps.length) output = <PlanChecklist {...plan} showStatus />;
+  if (report) output = <>
+    <div className="space-y-xs text-body-sm">{report}</div>
+    <FleetPayloadDisclosure json={call.output} label="Recorded output" />
+  </>;
   return (
     <>
       {diff === null ? changed : <div className="font-mono text-label leading-mono"><DiffRows rows={diff} changes={call.changes} /></div>}
-      {report ? <>
-        <div className="space-y-xs text-body-sm">{report}</div>
-        <FleetPayloadDisclosure json={call.output} label="Recorded output" />
-      </> : <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />}
+      {output}
       {call.outputTruncated ? <p className={NOTE_CLASS}>{OUTPUT_CUT_NOTE}</p> : null}
       {call.argsTruncated ? <p className={NOTE_CLASS}>{ARGS_NOT_KEPT_NOTE}</p> : null}
       {call.args === undefined ? null : <FleetPayloadDisclosure json={JSON.stringify(call.args)} />}

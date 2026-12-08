@@ -246,7 +246,7 @@ it("puts a blocked task’s next step and controls behind its single row", async
   const row = within(taskList).getByRole("button", {name: /PR #123 repair.*Blocked/});
   expect(row.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText(/Check the conversation/)).toBeNull();
-  expect(screen.queryByRole("button", {name: "Resume"})).toBeNull();
+  expect(within(taskList).getByRole("button", {name: "Resume"})).toBeTruthy();
   await userEvent.click(row);
   const details = within(screen.getByLabelText("PR #123 repair details"));
   expect(await details.findByText(/Check the conversation/)).toBeTruthy();

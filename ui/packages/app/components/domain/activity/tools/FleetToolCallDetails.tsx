@@ -15,7 +15,7 @@ import { httpReceipt, sessionReceipt, scheduleReceipt } from "./presentation/too
 import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
-import { clipMarked, stringArg } from "./presentation/tool-call-text";
+import { clipMarked, mayBeClipped, stringArg } from "./presentation/tool-call-text";
 
 export function ToolCallDetails({name, args, argsText, outcome, state, card, fullOutput, toggleOutput}: {
   card: ToolCopy; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
@@ -30,25 +30,38 @@ export function ToolCallDetails({name, args, argsText, outcome, state, card, ful
   const exit = name === TOOL_NAME.WRITE_STDIN ? outcome?.exitCode : undefined;
   const showOutcome = state !== CELL_STATE.SUCCEEDED;
   const structured = state === CELL_STATE.SUCCEEDED ? subagentOutput(name, outcome?.outputHead ?? outcome?.outputTail, args, outcome?.outputTail) : null;
-  const plan = name === TOOL_NAME.UPDATE_PLAN && card.body.kind === TOOL_BODY.PLAN && card.body.steps.length > 0 && !showOutcome;
+  const plan = name === TOOL_NAME.UPDATE_PLAN && card.body.kind === TOOL_BODY.PLAN && card.body.steps.length > 0 && !showOutcome ? card.body : undefined;
+  const shortenedPlan = plan && (
+    mayBeClipped(plan.explanation ?? "") ||
+    plan.steps.some(({step}) => mayBeClipped(step)) ||
+    (outcome?.outputLineCount ?? 0) > plan.steps.length + Number(Boolean(plan.explanation))
+  );
   const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : name === TOOL_NAME.TASK_START ? stringArg(args, "title") : undefined;
+  let body: ReactNode = null;
+  if (plan || structured) {
+    body = <div className="space-y-xs font-sans">
+      {structured}
+      {fullOutput}
+      {toggleOutput && (!plan || shortenedPlan) ? <InlineOutputToggle expanded={!!fullOutput} onToggle={toggleOutput} /> : null}
+    </div>;
+  } else if (schedule && state !== CELL_STATE.RUNNING) {
+    body = <>
+      <p className="font-sans wrap-anywhere">{schedule.description}</p>
+      {schedule.last_error ? <p className="font-sans text-destructive wrap-anywhere">{schedule.last_error}</p> : null}
+      <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
+    </>;
+  } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {
+    body = <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
+      <ToolCallBody outcome={http?.output ?? session?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
+  }
   return <DashboardPanel padding="none" className="overflow-hidden rounded-lg bg-card">
       <div className="flex items-center justify-between gap-sm border-b border-border px-lg py-sm text-label text-muted-foreground"><span>Action · {name}</span>{argsText === undefined ? null : <CopyButton value={argsText} label="Copy input" />}</div>
       <div className="space-y-sm px-lg py-md font-mono text-label leading-mono">
         <CallDuration running={state === CELL_STATE.RUNNING} />
         {taskText ? <p className="font-sans whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p> : null}
         {web && web.length > 0 ? <div className="font-sans" aria-label="Recorded web sources"><WebSources pages={web} /></div> : null}
-        <ToolCallInputPreview copy={card} />
-        {state === CELL_STATE.RUNNING ? null : structured ? <div className="space-y-xs font-sans">
-          {structured}
-          {fullOutput}
-          {toggleOutput ? <InlineOutputToggle expanded={!!fullOutput} onToggle={toggleOutput} /> : null}
-        </div> : schedule ? <>
-          <p className="font-sans wrap-anywhere">{schedule.description}</p>
-          {schedule.last_error ? <p className="font-sans text-destructive wrap-anywhere">{schedule.last_error}</p> : null}
-          <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
-        </> : plan || sourcesOnly ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-          <ToolCallBody outcome={http?.output ?? session?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
+        {plan && fullOutput ? null : <ToolCallInputPreview copy={card} />}
+        {body}
         {argsText === undefined ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}
       </div>
       {showOutcome || http || exit !== undefined ? <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
