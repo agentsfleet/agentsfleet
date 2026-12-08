@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
 
-test("keeps a large tool group collapsed and previews the changed-file list before opening it", async ({page, chatProbe, isMobile}, info) => {
+test("keeps a large tool group collapsed and previews the changed-file list before opening it", async ({page, chatProbe}, info) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(`${chatProbe}?alignment=1&scaleWork=1`);
   const group = page.getByRole("button", {name: /^Tool activity:/});
@@ -20,7 +20,7 @@ test("keeps a large tool group collapsed and previews the changed-file list befo
   await rows.first().getByRole("button").click();
   await expect(page.locator('[data-diff="added"]')).toHaveCount(1);
   const preview = page.getByRole("region", {name: "Changes"}).getByRole("listitem");
-  await expect(preview).toHaveCount(isMobile ? 3 : 10);
+  await expect(preview).toHaveCount(3);
   const count = page.getByRole("button", {name: "View all 240 files"});
   await count.focus();
   const changesMs = await count.evaluate(async button => {

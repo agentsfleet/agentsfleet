@@ -12,9 +12,11 @@ use af_guest_wire::protocol::MAX_FRAME_BYTES;
 use af_guest_wire::tree::Quiesces;
 use afr_engine::{GuestVolume, PausedWork, Quiesced, Sandbox, quiesce};
 use cap_std::{ambient_authority, fs::Dir};
+use rustix::time::{ClockId, clock_getres, clock_gettime};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// The three files every test rewrites after the first quiesce, at new sizes.
@@ -23,6 +25,17 @@ const REWRITTEN: [(&str, usize); 3] = [("file-0001", 3), ("file-0400", 70_000), 
 /// A sandbox serving `root`, its tenant leaf frozen for each quiesce, and its
 /// guest agent's quiesce record.
 async fn sandbox(root: &Path) -> Checked<(Box<dyn Sandbox>, Arc<Mutex<Quiesces>>)> {
+    // The walk must see the fixture files as older than the first snapshot.
+    // A file written in that same clock tick is correctly read again.
+    #[cfg(target_os = "linux")]
+    let clock = ClockId::RealtimeCoarse;
+    #[cfg(not(target_os = "linux"))]
+    let clock = ClockId::Realtime;
+    let setup_finished = clock_gettime(ClockId::Realtime);
+    let resolution = Duration::try_from(clock_getres(clock))?;
+    while clock_gettime(clock) <= setup_finished {
+        tokio::time::sleep(resolution).await;
+    }
     let engine = FakeEngine {
         workspace: Some(root.to_owned()),
         toolbox: Some("b".repeat(64)),

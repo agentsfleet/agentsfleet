@@ -42,12 +42,12 @@ it("retains the related pull request when work finishes and recovers it from sav
   unfinished = false;
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} turns={turns} />);
   await waitFor(() => expect(network).toHaveBeenCalledTimes(4));
-  expect(screen.queryByRole("region", {name: "Background Tasks"})).toBeNull();
+  expect(screen.queryByRole("region", {name: "Durable tasks"})).toBeNull();
   expect(await relatedPullRequest()).toHaveProperty("href", TARGET.url);
   view.unmount();
   render(<DurableTaskPanel {...SCOPE} turns={turns} />);
   await waitFor(() => expect(network).toHaveBeenCalledTimes(6));
-  expect(screen.queryByRole("region", {name: "Background Tasks"})).toBeNull();
+  expect(screen.queryByRole("region", {name: "Durable tasks"})).toBeNull();
   expect(await relatedPullRequest()).toHaveProperty("href", TARGET.url);
   expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull();
   expect(network).toHaveBeenCalledTimes(6);
@@ -62,7 +62,7 @@ it("hides all metadata until list authorization, including loading after access 
   const turns = history(DURABLE_TASK_IDS[0]);
   const view = render(<DurableTaskPanel {...SCOPE} turns={turns} sources={SOURCES} />);
   expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
-  expect(screen.queryByRole("region", {name: "Background Tasks"})).toBeNull();
+  expect(screen.queryByRole("region", {name: "Durable tasks"})).toBeNull();
   expect(network).toHaveBeenCalledTimes(1);
   first.resolve(Response.json({items: [], next_cursor: null}));
   await screen.findByRole("region", {name: "Sources"});
@@ -73,7 +73,7 @@ it("hides all metadata until list authorization, including loading after access 
   await userEvent.click((await screen.findByText("Current work unavailable")).closest("summary")!);
   const pending = Promise.withResolvers<Response>(); network.mockReturnValue(pending.promise);
   await userEvent.click(screen.getByRole("button", {name: "Reload current work"}));
-  for (const name of ["Sources", "Outputs", "Changes", "Background Tasks"]) expect(screen.queryByRole("region", {name})).toBeNull();
+  for (const name of ["Sources", "Outputs", "Changes", "Durable tasks"]) expect(screen.queryByRole("region", {name})).toBeNull();
   expect(network).toHaveBeenCalledTimes(4);
   pending.resolve(Response.json({items: [], next_cursor: null}));
   view.unmount();
@@ -107,7 +107,7 @@ it("keeps archived task history readable without stale approval or task mutation
   render(<FleetDurableTaskProvider {...SCOPE} readOnly approvals={{count: 1, href: "/old-approvals"}}>
     <DurableTaskPanel {...SCOPE} />
   </FleetDurableTaskProvider>);
-  await screen.findByRole("region", {name: "Background Tasks"});
+  await screen.findByRole("region", {name: "Durable tasks"});
   const status = within(screen.getByRole("region", {name: "Status"}));
   const archived = status.getByText("Archived");
   expect(archived.closest("details")?.open).toBe(false);

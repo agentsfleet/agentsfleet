@@ -6,7 +6,7 @@ test("Release watch aligns the webhook with its source rows", async ({page}) => 
   await page.goto(review("conversation"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
   await expect(summary.getByRole("heading", {level: 2})).toHaveText([
-    /^Needs your approval\s*1$/u, "Background Tasks", "Changes", "Sources", "Wakes on", "Can access", "Remembers", "Network",
+    /^Needs your approval\s*1$/u, "Durable tasks", "Changes", "Sources", "Wakes on", "Can access", "Remembers", "Network",
   ]);
   const source = summary.getByRole("region", {name: "Sources"}).locator("summary .overflow-label");
   const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
@@ -29,7 +29,7 @@ test("Release watch truncates its task title until the row opens", async ({page,
   if (!isMobile) await page.setViewportSize({width: 1180, height: 800});
   await page.goto(review("conversation"));
   const title = "Verify the runner image and publish its build and scan results";
-  const row = page.getByRole("region", {name: "Background Tasks"}).locator(".summary-task > summary");
+  const row = page.getByRole("region", {name: "Durable tasks"}).locator(".summary-task > summary");
   const label = row.locator("#task-title");
   await expect(row).toHaveAccessibleName(title + " Blocked");
   await expect(label).toHaveCSS("text-overflow", "ellipsis");
@@ -107,7 +107,7 @@ test("the reference shows requested scope and lets the user revoke approved acce
   await expect(outcome.getByText("Request approved.", {exact: true})).toBeVisible();
   await expect(page.getByRole("region", {name: "Output"}).getByRole("link", {name: "Pull request #58 · Changes published"}))
     .toHaveAttribute("href", "https://github.com/agentsfleet/platform-images/pull/58");
-  await expect(page.getByRole("region", {name: "Background Tasks"}).locator(".summary-task > summary")).toContainText("Done");
+  await expect(page.getByRole("region", {name: "Durable tasks"}).locator(".summary-task > summary")).toContainText("Done");
   await outcome.getByRole("button", {name: "Check remaining requests"}).click();
   await expect(outcome).toHaveCount(0);
   const access = page.getByRole("region", {name: "Can access"});
@@ -121,7 +121,7 @@ test("the reference shows requested scope and lets the user revoke approved acce
 for (const [action, state] of [["Deny", "Blocked"], ["Approve", "Canceled"]] as const) {
   test(`Release watch keeps output empty for a ${state.toLowerCase()} task after ${action}`, async ({page}) => {
     await page.goto(review("conversation"));
-    const tasks = page.getByRole("region", {name: "Background Tasks"});
+    const tasks = page.getByRole("region", {name: "Durable tasks"});
     if (state === "Canceled") {
       await tasks.locator(".summary-task > summary").click();
       await tasks.getByRole("button", {name: "Cancel", exact: true}).click();
@@ -140,7 +140,7 @@ test("the reference edits completion checks in place with the fleet title shortc
   url.searchParams.set("task-details", "unavailable");
   url.searchParams.set("task-save", "refused");
   await page.goto(url.href);
-  const tasks = page.getByRole("region", {name: "Background Tasks"});
+  const tasks = page.getByRole("region", {name: "Durable tasks"});
   const row = tasks.locator(".summary-task > summary");
   await expect(row).toContainText("Blocked");
   await expect(tasks.getByText("Approve GitHub access to open the pull request.")).toBeHidden();
@@ -185,7 +185,7 @@ test("the reference edits completion checks in place with the fleet title shortc
 test("Merge watch shows compact controls and discloses its goal and full checks on demand", async ({page}) => {
   await page.goto(review("scheduled"));
   const card = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Background Tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
   const sources = card.getByRole("region", {name: "Sources"});
   await sources.locator("summary").click();
   const repository = sources.getByRole("link", {name: "Open agentsfleet/platform-images on GitHub"});
@@ -193,7 +193,7 @@ test("Merge watch shows compact controls and discloses its goal and full checks 
   await expect(repository).toHaveAttribute("href", "https://github.com/agentsfleet/platform-images");
   await expect(sources.getByText("Set up for write access.")).toBeVisible();
   await sources.locator("summary").click();
-  const tasks = page.getByRole("region", {name: "Background Tasks"});
+  const tasks = page.getByRole("region", {name: "Durable tasks"});
   await expect(tasks.getByText("Watch PR #58", {exact: true})).toBeVisible();
   await expect(tasks.getByText("Waiting", {exact: true})).toBeVisible();
   const row = tasks.locator(".summary-task > summary");

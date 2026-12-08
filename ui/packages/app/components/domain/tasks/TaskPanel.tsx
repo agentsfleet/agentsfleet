@@ -66,7 +66,7 @@ function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
       : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {read ? <WorkReadStatus resource={read.resource} retry={read.retry} /> : <WorkLoading />}
     {read && page ? <>
-    {tasks.length ? <WorkSection title="Background Tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
+    {tasks.length ? <WorkSection title="Durable tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
       details={read.details} retry={read.retry} retryDetails={read.retryDetails} /></WorkSection> : null}
     <WorkChanges turns={turns} repositories={view.changeRepositories} />
     <WorkOutputs previews={resources.previews} details={read.details} expectedDetails={read.references.length} hideEmpty={turns.length > 0} />

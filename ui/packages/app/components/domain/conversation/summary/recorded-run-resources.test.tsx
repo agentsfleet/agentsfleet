@@ -75,8 +75,31 @@ it("correlates observed children and sessions with their own run, and links a pr
   expect(screen.getByText("mobile.png")).toBeTruthy();
   view.rerender(<><RunResources rows={[]} /><PreviewOutputs links={[]} /><AttachedSources files={[{id:"one",name:"brief.md"}]} /></>);
   expect(screen.getByText("1 attached file")).toBeTruthy();
-  expect(screen.queryByRole("region",{name:"Agents & processes"})).toBeNull();
+  expect(screen.queryByRole("region",{name:"Subagents"})).toBeNull();
+  expect(screen.queryByRole("region",{name:"Background processes"})).toBeNull();
   expect(recordedRunResources(ev({actor:"operator",role:"user",tools:[wait('{"status":"done","answer":"Unrelated"}')]})).rows).toEqual([]);
+});
+
+it("groups interleaved session and child receipts by kind, preserving order and hiding each empty group", () => {
+  const tools = [
+    call("exec_command", {cmd: "worker"}, "Process running with session ID 7"),
+    spawn("worker"),
+    preview("Ready"),
+    call("spawn", {task: "Second helper"}, '{"child_id":12}'),
+    call("exec_command", {cmd: "one-shot check"}, "ok", {exitCode: 0}),
+  ];
+  const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
+  const view = render(<RunResources rows={rows} />);
+  expect(screen.getAllByRole("heading").map(node => node.textContent)).toEqual(["Subagents", "Background processes"]);
+  const labels = (name: string) => Array.from(screen.getByRole("region", {name}).querySelectorAll("summary [title]"), node => node.getAttribute("title"));
+  expect(labels("Subagents")).toEqual(["worker", "Second helper"]);
+  expect(labels("Background processes")).toEqual(["worker", "Preview server"]);
+  view.rerender(<RunResources rows={rows.filter(row => row.kind === "process")} />);
+  expect(screen.queryByRole("region", {name: "Subagents"})).toBeNull();
+  expect(labels("Background processes")).toEqual(["worker", "Preview server"]);
+  view.rerender(<RunResources rows={rows.filter(row => row.kind === "agent")} />);
+  expect(screen.queryByRole("region", {name: "Background processes"})).toBeNull();
+  expect(labels("Subagents")).toEqual(["worker", "Second helper"]);
 });
 
 it("preserves unknown states, ignores malformed results, and distinguishes terminal results from the last running observation", () => {

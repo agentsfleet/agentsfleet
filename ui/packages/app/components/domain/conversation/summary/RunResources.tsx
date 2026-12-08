@@ -48,17 +48,23 @@ export function WebSources({pages}: {pages: readonly WebSource[]}) {
 }
 
 export function RunResources({rows}: {rows: readonly RunResource[]}) {
+  return <>
+    <RunResourceSection title="Subagents" Icon={UsersIcon} rows={rows.filter(row => row.kind === "agent")} />
+    <RunResourceSection title="Background processes" Icon={TerminalWindowIcon} rows={rows.filter(row => row.kind === "process")} />
+  </>;
+}
+
+function RunResourceSection({title, Icon, rows}: {title: string; Icon: typeof UsersIcon; rows: readonly RunResource[]}) {
   if (!rows.length) return null;
-  return <WorkSection title="Agents & processes">{rows.map(row => {
-    const Icon = row.kind === "agent" ? UsersIcon : TerminalWindowIcon;
-    return <details key={row.key} className="min-w-0">
+  return <WorkSection title={title}>{rows.map(row =>
+    <details key={row.key} className="min-w-0">
       <summary onKeyDown={panOverflowLabel} className={RESOURCE_DISCLOSURE}>
         <Icon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1" title={row.label}>{row.label}</OverflowLabel>
         <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>
       </summary>
       <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-l border-border pl-md text-eyebrow text-muted-foreground">{row.state === "Last seen running" ? "Last reported running during this run.\n" : ""}{row.detail || row.state}</pre>
-    </details>;
-  })}</WorkSection>;
+    </details>
+  )}</WorkSection>;
 }
 
 export function AttachedSources({files}: {files: readonly {id: string; name: string}[]}) {

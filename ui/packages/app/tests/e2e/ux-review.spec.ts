@@ -118,11 +118,11 @@ test("the four Linkwarden destinations stay in the conversation navigation and s
   await expect(page.locator("#restore-task-details > summary")).toBeFocused();
 });
 
-test("file previews are bounded and the full list returns focus to the conversation", async ({page, isMobile}) => {
+test("three files preview the full list and closing it returns focus to the conversation", async ({page}) => {
   await page.goto(review("linkwarden-tools"));
   await page.getByRole("group", {name: "Files and patches", exact: true}).locator(":scope > summary").click();
   const example = page.getByRole("region", {name: "Changed files", exact: true});
-  await expect(example.locator(".file-path:visible")).toHaveCount(isMobile ? 3 : 10);
+  await expect(example.locator(".file-path:visible")).toHaveCount(3);
   const all = example.getByRole("button", {name: "View all 32 files"});
   await all.press("Enter");
   const dialog = page.getByRole("dialog", {name: "32 files changed"});
@@ -131,7 +131,7 @@ test("file previews are bounded and the full list returns focus to the conversat
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(all).toBeFocused();
-  await expect(example.locator(".file-path:visible")).toHaveCount(isMobile ? 3 : 10);
+  await expect(example.locator(".file-path:visible")).toHaveCount(3);
 });
 
 test("the task disclosure keeps keyboard focus when the fleet needs a decision", async ({page}) => {
@@ -243,7 +243,7 @@ test("Linkwarden shows its sections immediately and opens task details in the co
   await page.goto(url.href);
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(summary.getByRole("heading")).toHaveText(["Background Tasks", "Changes", "Pull requests", "Can access", "Wakes on", "Output", "Sources"]);
+  await expect(summary.getByRole("heading")).toHaveText(["Durable tasks", "Changes", "Pull requests", "Subagents", "Background processes", "Can access", "Wakes on", "Output", "Sources"]);
   await expect(summary.getByText("Fleet details", {exact: true})).toHaveCount(0);
   await expect(summary.getByRole("region", {name: "Pull requests"}).getByRole("link")).toBeVisible();
   await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();
@@ -266,7 +266,7 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
       const [titleIcon, prose, primary, secondary, composer, wake, heading, access, output] = await Promise.all([
         approval.locator(".inline-chat-label svg").boundingBox(), approval.locator(":scope > p").last().boundingBox(),
         approve.boundingBox(), deny.boundingBox(), page.locator(".composer").boundingBox(),
-        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Background Tasks", exact: true}).boundingBox(),
+        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Durable tasks", exact: true}).boundingBox(),
         summary.getByRole("region", {name: "Can access"}).boundingBox(), summary.getByRole("region", {name: "Output"}).boundingBox(),
       ]);
       if (!titleIcon || !prose || !primary || !secondary || !composer || !wake || !heading || !access || !output) throw new Error("Missing preview layout bounds.");

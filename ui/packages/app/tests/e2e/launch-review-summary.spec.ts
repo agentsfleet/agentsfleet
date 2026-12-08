@@ -6,11 +6,12 @@ test("the launch review Summary shows the recorded output, people, processes and
   await page.goto(chatProbe + "?visual=1&state=activity");
   const summary = page.getByRole("complementary", {name: "Summary"});
   const outputs = summary.getByRole("region", {name: "Output", exact: true});
-  const workers = summary.getByRole("region", {name: "Agents & processes"});
+  const subagents = summary.getByRole("region", {name: "Subagents", exact: true});
+  const processes = summary.getByRole("region", {name: "Background processes", exact: true});
   const sources = summary.getByRole("region", {name: "Sources", exact: true});
   await expect(outputs.getByRole("link", {name: "Launch preview"})).toHaveAttribute("href", "https://preview.example.test/launch");
-  await expect(workers.locator("summary").filter({hasText:"UI reviewer"})).toContainText("Done");
-  const server = workers.locator("summary").filter({hasText:"Preview server"});
+  await expect(subagents.locator("summary")).toHaveText(["UI reviewerDone"]);
+  const server = processes.locator("summary").filter({hasText:"Preview server"});
   await expect(server).toContainText("Was running");
   for (const theme of ["dark","light"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
@@ -22,9 +23,9 @@ test("the launch review Summary shows the recorded output, people, processes and
   }
   await server.focus();
   await page.keyboard.press("Enter");
-  await expect(workers.getByText(/Process running with session ID 12/)).toBeVisible();
+  await expect(processes.getByText(/Process running with session ID 12/)).toBeVisible();
   await page.keyboard.press("Space");
-  await expect(workers.getByText(/Process running with session ID 12/)).toBeHidden();
+  await expect(processes.getByText(/Process running with session ID 12/)).toBeHidden();
   const attachments = sources.locator("summary").filter({hasText:"2 attached files"});
   await attachments.focus();
   await page.keyboard.press("Enter");
@@ -40,14 +41,12 @@ test("a current preview process has a running status and both repositories agree
   await expect(changes.locator("p").filter({hasText: "web"})).toContainText("+248");
   await expect(changes.locator("p").filter({hasText: "web"})).toContainText("−3");
   const allFiles = changes.getByRole("button", {name: "View all 6 files"});
-  if (await allFiles.isVisible()) {
-    await allFiles.click();
-    const dialog = page.getByRole("dialog", {name: "6 files changed"});
-    await expect(dialog.getByRole("listitem")).toHaveCount(6);
-    await expect(dialog.locator("p").filter({hasText: "docs"})).toContainText("+23");
-    await page.keyboard.press("Escape");
-    await expect(allFiles).toBeFocused();
-  } else await expect(changes.locator("p").filter({hasText: "docs"})).toContainText("+23");
+  await allFiles.click();
+  const dialog = page.getByRole("dialog", {name: "6 files changed"});
+  await expect(dialog.getByRole("listitem")).toHaveCount(6);
+  await expect(dialog.locator("p").filter({hasText: "docs"})).toContainText("+23");
+  await page.keyboard.press("Escape");
+  await expect(allFiles).toBeFocused();
   await expect(summary.locator("summary").filter({hasText: "Preview server"})).toHaveText(/Preview serverRunning/);
   const flap = page.locator("[data-changes-strip]");
   await expect(flap).toContainText("6 files changed");
@@ -64,8 +63,8 @@ test("a current preview process has a running status and both repositories agree
 test("Summary geometry and colors match human_app.html on desktop and mobile in both themes", async ({page, chatProbe}, info) => {
   await page.goto(chatProbe + "?visual=1&state=activity");
   const summary = page.getByRole("complementary", {name: "Summary"});
-  const section = summary.getByRole("heading", {name: "Agents & processes"});
-  await expect(section).toBeVisible();
+  const groupLabels = ["Subagents", "Background processes"];
+  for (const name of groupLabels) await expect(summary.getByRole("heading", {name})).toBeVisible();
   const reference = await page.context().newPage();
   await reference.goto(new URL("../../../../../docs/human_app.html#activity", import.meta.url).href);
   const design = reference.locator("aside.summary");
@@ -83,8 +82,9 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   expect((await visibleFiles(appChanges)).length).toBe((await visibleFiles(designChanges)).length);
   for (const appearance of ["dark", "light"]) {
     for (const surface of [page, reference]) await surface.evaluate(theme => { document.documentElement.dataset.theme = theme; }, appearance);
-    const pairs = [[summary, design],
-      [section, design.getByText("Agents & processes", {exact: true})]] as const;
+    const pairs = [[summary, design], ...groupLabels.map(name => [
+      summary.getByRole("heading", {name}), design.getByText(name, {exact: true}),
+    ] as const)] as const;
     for (const [actual, expected] of pairs) {
       await expect.poll(() => geometry(actual)).toEqual(await geometry(expected));
     }
@@ -210,10 +210,10 @@ test("long repository names and file paths are readable without hover or horizon
   expect(await changes.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test("32 confirmed paths open in one scrollable dialog and return focus to their trigger", async ({page, chatProbe, isMobile}) => {
+test("32 confirmed paths open in one scrollable dialog and return focus to their trigger", async ({page, chatProbe}) => {
   await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
   const changes = page.getByRole("region", {name: "Changes", exact: true});
-  await expect(changes.getByRole("listitem")).toHaveCount(isMobile ? 3 : 10);
+  await expect(changes.getByRole("listitem")).toHaveCount(3);
   const trigger = changes.getByRole("button", {name: "View all 32 files"});
   await trigger.focus();
   await page.keyboard.press("Enter");

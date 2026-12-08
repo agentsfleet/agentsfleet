@@ -35,7 +35,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(panel.getByText("five")).toHaveCount(0);
 
   const summary = page.getByRole("complementary", {name: "Summary"});
-  const tasks = summary.getByRole("region", {name: "Background Tasks"});
+  const tasks = summary.getByRole("region", {name: "Durable tasks"});
   const taskButton = tasks.getByRole("button", {name: /Validate the Linkwarden repair/});
   const backgroundTask = taskButton.locator(".overflow-label");
   const sourceSection = summary.getByRole("region", {name: "Sources"});
@@ -119,7 +119,7 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(page.getByRole("menuitem", {name: "Edit setup", exact: true})).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.screenshot({path: info.outputPath("fleet-conversation.png"), scale: "css", animations: "disabled"});
-  const task = page.getByRole("region", {name: "Background Tasks"}).getByRole("button", {name: /Validate the Linkwarden repair/});
+  const task = page.getByRole("region", {name: "Durable tasks"}).getByRole("button", {name: /Validate the Linkwarden repair/});
   await expect(task).toBeVisible();
   await expect(task).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("heading", {name: "Completion checks"})).toBeHidden();

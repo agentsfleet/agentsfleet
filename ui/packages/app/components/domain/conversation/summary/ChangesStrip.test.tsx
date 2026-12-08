@@ -39,20 +39,22 @@ it("counts confirmed writes in the read-only flap and opens repository files inl
   expect(flap.queryByRole("button")).toBeNull();
   const summary = within(screen.getByRole("region", {name: "Changes"}));
   expect(summary.getByText("web").parentElement?.textContent).toBe("web · 4 files changed+248−3");
-  expect(summary.getByText("docs").parentElement?.textContent).toBe("docs · 2 files changed+23");
-  for (const {path} of repositories) expect(summary.getByText(path)).toBeTruthy();
-  expect(summary.getByText("+124").className).toContain("text-success");
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(summary.getAllByRole("listitem")).toHaveLength(3);
+  expect(summary.queryByText("docs")).toBeNull();
+  fireEvent.click(summary.getByRole("button", {name: "View all 6 files"}));
+  const dialog = within(screen.getByRole("dialog", {name: "6 files changed"}));
+  expect(dialog.getByText("reference/docs").parentElement?.textContent).toBe("reference/docs · 2 files changed+23");
+  for (const {path} of repositories) expect(dialog.getByText(path)).toBeTruthy();
+  expect(dialog.getByText("+124").className).toContain("text-success");
 });
 
-it("previews ten paths across repositories, exposes three on phones and opens all 32", () => {
+it("previews three paths across repositories and opens all 32", () => {
   const changes = Array.from({length: 32}, (_, i) => ({path: `src/${i}/index.ts`, running: false,
     repository: {id: i < 16 ? "a" : "b", label: i < 16 ? "one" : "two", fullName: i < 16 ? "org/one" : "org/two"},
     lines: {kind: "unknown" as const}}));
   render(<ChangesSummary changes={changes} />);
   const preview = screen.getAllByRole("listitem");
-  expect(preview).toHaveLength(10);
-  expect(preview.filter(row => !row.classList.contains("hidden"))).toHaveLength(3);
+  expect(preview).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", {name: "View all 32 files"}));
   const dialog = within(screen.getByRole("dialog", {name: "32 files changed"}));
   expect(dialog.getAllByRole("listitem")).toHaveLength(32);

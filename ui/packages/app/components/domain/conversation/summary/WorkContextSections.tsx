@@ -75,8 +75,8 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
   const count = changes.length;
   return <WorkSection title="Changes">
     <ChangeGroups groups={groups} preview />
-    {count > PHONE_PREVIEW && <Dialog>
-      <DialogTrigger asChild><Button variant="ghost" size="compact" className={cn("min-h-11", count <= DESKTOP_PREVIEW && "summary:hidden")}>
+    {count > FILE_PREVIEW_LIMIT && <Dialog>
+      <DialogTrigger asChild><Button variant="ghost" size="compact" className="min-h-11">
         View all {count} files
       </Button></DialogTrigger>
       <DialogContent aria-describedby={undefined} className="flex max-h-[85dvh] flex-col sm:max-w-[45rem]">
@@ -88,24 +88,23 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
   </WorkSection>;
 }
 
-const DESKTOP_PREVIEW = 10;
-const PHONE_PREVIEW = 3;
+const FILE_PREVIEW_LIMIT = 3;
 
 function ChangeGroups({groups, preview = false}: {groups: ChangeGroup[]; preview?: boolean}) {
   let offset = 0;
   return groups.map(group => {
     const start = offset;
     offset += group.changes.length;
-    const files = preview ? group.changes.slice(0, Math.max(0, DESKTOP_PREVIEW - start)) : group.changes;
+    const files = preview ? group.changes.slice(0, Math.max(0, FILE_PREVIEW_LIMIT - start)) : group.changes;
     if (!files.length) return null;
     const repository = preview ? groups.length > 1 && group.label : group.repository?.fullName;
-    return <div key={group.repository?.id ?? "unbound"} className={cn(preview && start >= PHONE_PREVIEW && "hidden summary:block")}>
+    return <div key={group.repository?.id ?? "unbound"}>
       {repository && <p className="my-xs flex flex-wrap items-baseline gap-xs text-eyebrow text-muted-foreground">
         <strong className="wrap-anywhere">{repository}</strong>
         {group.changes.length > 1 && <> · {group.changes.length} files{group.changes.some(change => change.running) ? "" : " changed"}
           {group.lines.kind !== "unknown" && <RecordedChangeCounts lines={group.lines} />}</>}
       </p>}
-      <RecordedChangeRows changes={files} phoneLimit={preview ? Math.max(0, PHONE_PREVIEW - start) : undefined} />
+      <RecordedChangeRows changes={files} />
     </div>;
   });
 }

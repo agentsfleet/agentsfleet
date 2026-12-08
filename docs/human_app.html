@@ -591,7 +591,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   font-weight: 600;
 }
 .workspace .summary-section { border-color: var(--soft-line); }
-.workspace .summary > .summary-section:first-child { border-block-start: 0; padding-block-start: 0; }
+.workspace .summary > .summary-section:first-of-type { border-block-start: 0; padding-block-start: 0; }
 .workspace .summary-section > p { margin: 0; }
 .workspace .access-details > div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: var(--s2); }
 .workspace .access-details dd { overflow-wrap: anywhere; }
@@ -983,8 +983,6 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 #modal:has(.all-changed-files) { width: min(720px,calc(100% - 24px)); padding: 0; overflow: hidden; }
 #modal:has(.all-changed-files) .modal-heading { margin: 0; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--soft-line); }
 .all-changed-files { max-height: min(65dvh,38rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s2) var(--s4) var(--s4); }
-@media (min-width:681px) { .file-list-action.phone-only { display: none; } }
-@media (max-width:680px) { .file-preview-wide { display: none; } }
 @media (max-width:680px), (pointer:coarse) { .file-list-action { min-height: 44px; } }
 .tool-reference { margin-block: var(--s4); border-top: 1px solid var(--soft-line); }
 .tool-example-row .tool-target { color: inherit; }
@@ -1861,8 +1859,7 @@ function changeTotals(groups) {
     partial: counted.length < records.length,
   };
 }
-const filePreviewLimit = 10;
-const phoneFilePreviewLimit = 3;
+const filePreviewLimit = 3;
 function fileGroupList(groups, preview) {
   let offset = 0;
   return groups.map(group => {
@@ -1873,12 +1870,11 @@ function fileGroupList(groups, preview) {
     const groupedCount = groups.length > 1 ? ' · ' + changeCount(group.files.length) : '';
     const heading = groups.length > 1 || !preview
       ? `<p class="file-group-heading"><strong>${esc(group.repository)}</strong>${groupedCount}${changeStat(changeTotals([group]))}</p>` : '';
-    const rows = files.map((file, index) => {
-      const wide = preview && start + index >= phoneFilePreviewLimit ? ' file-preview-wide' : '';
+    const rows = files.map(file => {
       const path = file.path.split('/').map(esc).join('/<wbr>');
-      return `<li class="changed-file${wide}">${icon('file-text')}<span class="file-path">${path}</span>${changeStat(file)}</li>`;
+      return `<li class="changed-file">${icon('file-text')}<span class="file-path">${path}</span>${changeStat(file)}</li>`;
     }).join('');
-    return `<div class="${preview && start >= phoneFilePreviewLimit ? 'file-preview-wide' : 'file-group'}">${heading}
+    return `<div class="file-group">${heading}
       <ul class="changed-file-list" aria-label="Files changed in ${esc(group.repository)}">${rows}</ul></div>`;
   }).join('');
 }
@@ -1887,23 +1883,30 @@ function inlineChangedFiles(source, placement) {
   const count = groups.reduce((total, group) => total + group.files.length, 0);
   if (placement === 'composer') return `<div class="changed-files"><div class="work-flap">
     ${icon('git-diff')}<span>${changeCount(count)}</span></div></div>`;
-  const all = count > phoneFilePreviewLimit ? `<button type="button" class="text-button file-list-action${count <= filePreviewLimit ? ' phone-only' : ''}"
+  const all = count > filePreviewLimit ? `<button type="button" class="text-button file-list-action"
       data-all-changes="${esc(source)}" aria-haspopup="dialog">View all ${count} files</button>` : '';
   return fileGroupList(groups, true) + all;
 }
+function recordedWorkSections({subagents = [], processes = []}) {
+  function section(title, glyph, records) {
+    if (!records.length) return '';
+    const rows = records.map(([label, state, detail]) =>
+      `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${esc(state)}">${esc(state)}</small></summary>
+        <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
+    return summarySection(title, rows);
+  }
+  return section('Subagents', 'users', subagents) + section('Background processes', 'terminal-window', processes);
+}
 function activitySummary() {
   const changes = inlineChangedFiles('activity', 'summary');
-  const workers = [
-    ['users', 'UI reviewer', 'Done', 'Review complete. Two spacing issues found and corrected.'],
-    ['terminal-window', 'Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']
-  ];
-  const processes = workers.map(([glyph, label, state, detail]) =>
-    `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${state}">${state}</small></summary>
-      <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
+  const work = recordedWorkSections({
+    subagents: [['UI reviewer', 'Done', 'Review complete. Two spacing issues found and corrected.']],
+    processes: [['Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']],
+  });
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${summarySection('Changes', changes)}
     ${summarySection('Output', summaryButton('activity-output','globe','Launch preview',icon('arrow-up-right')))}
-    ${summarySection('Agents & processes', processes)}
+    ${work}
     ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
   </aside>`;
 }
@@ -2063,7 +2066,7 @@ function summaryTask(view) {
   const taskAction = state === 'paused' ? ['ready','Resume task'] : blocked ? ['cancelled','Cancel task'] : ['paused','Pause task'];
   const stopGlyph = '<span class="compact-stop-glyph" aria-hidden="true"></span>';
   return `<section class="${restore ? 'inline-task-details task-journey' : 'summary-section'}" aria-labelledby="task-section-label">
-    <h2 id="task-section-label" class="${restore ? 'sr-only' : 'summary-label'}">${restore ? 'Task details' : 'Background Tasks'}</h2>
+    <h2 id="task-section-label" class="${restore ? 'sr-only' : 'summary-label'}">${restore ? 'Task details' : 'Durable tasks'}</h2>
     <details class="summary-task${restore ? ' trace' : ''}" data-state="${state}" ${restore ? 'id="restore-task-details" open' : ''}>
       <summary class="summary-row" title="${esc(title)}" aria-labelledby="task-title task-status">
         ${icon(restore ? 'stack' : glyph)}
@@ -2814,16 +2817,20 @@ function restoreAccessRow() {
   </div>`;
 }
 function linkwardenSummary(view) {
-  const task = summarySection('Background Tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
+  const task = summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
     ${icon('stack')}<span class="task-title">${esc(linkwardenTask.title)}</span>${restoreSummaryStatus(view)}${icon('caret-right')}
   </button>`);
+  const work = recordedWorkSections({
+    subagents: [['Workspace verifier', 'Done', exampleChildReport]],
+    processes: [['Title regression', 'Exit 0', 'Session 67 · pnpm test -- title-regression\nPASS  title regression\n1 test passed']],
+  });
   const access = appState.removed[view]?.has('github') ? '' : summarySection('Can access', restoreAccessRow());
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `<a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${access}${wake}${output}${sources}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${access}${wake}${output}${sources}
   </aside>`;
 }
 function linkwardenLiveAccess() {
@@ -2883,7 +2890,7 @@ function recordedPrWorkspace() {
   const evidence = events.map(([glyph, label, text]) => `<article class="assistant-turn" aria-label="Recorded run event">
     <p class="inline-chat-label">${icon(glyph)}<strong>${label}</strong></p><p>${text}</p>
   </article>`).join('');
-  const taskSummary = summarySection('Background Tasks', `
+  const taskSummary = summarySection('Durable tasks', `
     <div class="summary-row">${icon('stack')}${overflowLabel('Original title fix')}<small class="row-state recorded-task-status">Blocked</small></div>
     <p class="summary-detail">Goal check stopped attempt 10 of 12.</p>
     <div class="summary-row">${icon('stack')}${overflowLabel('Follow-up title fix')}<small class="row-state recorded-task-status">Blocked</small></div>
@@ -3035,7 +3042,7 @@ const catalogToolExamples = [
     ['interrupt_agent', 'Interrupted helper', {target: 1}, ['Subagent 1 · Interrupt requested'], 'Interrupt requested'],
     ['close_agent', 'Closed helper', {target: 1}, ['Subagent 1 · Close requested'], 'Close requested'],
   ]},
-  {title: 'Background tasks and publishing', glyph: 'clipboard-text', panel: 'Task result', examples: [
+  {title: 'Durable tasks and publishing', glyph: 'clipboard-text', panel: 'Task result', examples: [
     ['task_start', 'Started background task', {title: exampleTaskTitle,
       target: {kind: 'existing_pr', repository: 'agentsfleet/linkwarden', number: 11},
       statements: [{id: 'title-check', question: 'Does the title check pass?', yes: 'The check passes on the pull request head.', no: 'The check fails or has not finished.'}]},
@@ -3134,7 +3141,8 @@ function chatComponentReview() {
     ['ToolCallRow, ToolCallHeader, toolActivity', 'Build a cheap heading from the recorded action, subject and state. Surface waits, failures and uncertain outcomes. A helper can still be running after its launch call succeeds. Each tool supplies data to the shared presenter.'],
     ['ToolCallDetails, FleetToolOutput', 'Prepare patch rows and structured result bodies only when the individual call opens. Show only additional input fields. Full output uses the existing scoped loader when the reader asks for it. Keep truncated, absent and confirmed empty evidence distinct.'],
     ['FleetCommandResult, TerminalBlock, DurableTaskActivityTimeline, OutputPanel', 'Reuse the same panel for commands and task logs. Each body formats its own data. An exit code, HTTP status or process handle appears only when the record supports it. A missing exit code alone cannot establish a running process.'],
-    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. Preview ten paths on desktop and three on phones. Open the full list on request and return focus to the same control when it closes.'],
+    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. Preview up to three paths on every screen. When more files changed, View all opens the complete list and regains focus when it closes. When Changes comes first, its heading starts without a divider.'],
+    ['Current work', 'Durable tasks preserve work and recovery state across attempts. Subagents show delegated work and its latest recorded status. Background processes show command sessions and their recorded outcomes. Each section appears when it has records.'],
     ['WorkOutputs', 'Keep deliverable links and their empty, loading and unavailable states in Summary. The transcript continues to own individual tool results.'],
     ['fleetChatElements, IntegrationActivityElement', 'Show the source and its recorded message or outcome directly in the conversation. Link the source record when available. Expand raw event details only on request.'],
     ['ApprovalActivityElement, ApprovalRequestDetails, ApprovalActions', 'Show the resource, requested permission and reason together. Replace the decision controls with the recorded result and update access in Summary.'],
@@ -3155,7 +3163,7 @@ function reviewView() {
   return `<div class="page">${pageHeading('A clearer place to work.','Review New fleet, Conversation, Secrets and Terminal in both themes.')}<section class="runtime-note" aria-labelledby="background-review-title">
     <h3 id="background-review-title">Indy’s sign-off</h3>
     <ul class="review-list">
-      <li>${icon('check-circle')}<div><strong>Conversation approved</strong><p>The Linkwarden walkthrough covers background tasks, subagents, tool activity, questions in chat, expanded sections and the changed-file list. Open Linkwarden restore from Conversation to see the review links.</p><p>The implementation PR brings this walkthrough into the React conversation and verifies browser and CLI steering on the same Linkwarden fleet.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>Conversation approved</strong><p>The Linkwarden walkthrough covers durable tasks, subagents, tool activity, questions in chat, expanded sections and the changed-file list. Open Linkwarden restore from Conversation to see the review links.</p><p>The implementation PR brings this walkthrough into the React conversation and verifies browser and CLI steering on the same Linkwarden fleet.</p></div></li>
       <li>${icon('check-circle')}<div><strong>App loading spinner approved</strong><p>Indy selected <a href="#app-loading-full">Signal tiles</a> for app loading. The mint-to-violet grid marks page and full-screen waits.</p></div></li>
       <li>${icon('check-circle')}<div><strong>CLI progress spinner and Orbit approved</strong><p>Try the spinner and game in <a href="#terminal">Terminal</a>.</p></div></li>
     </ul>
