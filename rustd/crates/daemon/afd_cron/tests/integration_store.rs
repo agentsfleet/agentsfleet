@@ -69,9 +69,10 @@ async fn create_under_foreign_workspace_refuses_no_such_fleet() {
 #[tokio::test]
 async fn schedule_caps_enforce_fleet_authored_and_total_limits() {
     let lane = CronLane::open().await;
-    let capped = lane.store.clone().with_caps(
-        ScheduleCaps::new(2, 3).expect("valid tight test caps"),
-    );
+    let capped = lane
+        .store
+        .clone()
+        .with_caps(ScheduleCaps::new(2, 3).expect("valid tight test caps"));
     let fleet = lane.fleet_id();
 
     for i in 0..2 {

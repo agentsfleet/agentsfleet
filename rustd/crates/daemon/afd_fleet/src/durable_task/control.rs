@@ -145,30 +145,20 @@ async fn commit(
         control,
     )
     .await?;
-    let mut cancelled_runs: Vec<(Uuid7, Option<Uuid7>)> = Vec::new();
-    if changed {
-        super::waits::cancel(&mut transaction, durable_task_id).await?;
-        super::continuation::retire(&mut transaction, durable_task_id).await?;
-        if matches!(
+    let cancelled_runs = if changed {
+        apply_changed(
+            tasks,
+            &mut transaction,
+            &scope,
+            durable_task_id,
             control,
-            DurableTaskControl::Pause | DurableTaskControl::Cancel
-        ) {
-            cancelled_runs = sqlx::query_as(sql::CANCEL_ACTIVE_TASK_RUNS)
-                .bind(durable_task_id)
-                .bind(&scope.fleet_id)
-                .bind(crate::run::sql::RUN_STATUS_ACTIVE)
-                .fetch_all(&mut *transaction)
-                .await
-                .map_err(query(CONTEXT))?;
-        }
-        if control == DurableTaskControl::Cancel {
-            afd_cron::TimerStore::cancel_for_task(&mut transaction, durable_task_id).await?;
-        }
-        if control == DurableTaskControl::Resume {
-            let turn = prepared.ok_or(DurableTaskRefusal::StaleState)?;
-            queue(tasks, &mut transaction, durable_task_id, turn, previous).await?;
-        }
-    }
+            prepared,
+            previous,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     let snapshot = read::on(&mut transaction, &scope, durable_task_id).await?;
     let stop = (changed
         && matches!(
@@ -195,15 +185,7 @@ async fn commit(
     };
     transaction.commit().await.map_err(query(CONTEXT))?;
     super::transaction::recycle(connection);
-    for (run_id, runner_id) in cancelled_runs {
-        if let Some(runner_id) = runner_id {
-            let subject = afd_bus::Subject::RunnerCommand(runner_id.clone());
-            let publication = afd_bus::Command::Cancel { run_id }
-                .publish(&tasks.runs.streams(), &runner_id)
-                .await;
-            afd_bus::observe_notification(&subject, publication);
-        }
-    }
+    publish_cancels(tasks, cancelled_runs).await;
     if let Some(report) = stop {
         report.confirm(&tasks.turns, stop_inserted).await;
     }
@@ -220,6 +202,53 @@ async fn commit(
         .await;
     }
     Ok(snapshot)
+}
+
+async fn apply_changed(
+    tasks: &DurableTasks,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: &DurableTaskScope,
+    durable_task_id: &Uuid7,
+    control: DurableTaskControl,
+    prepared: Option<afd_turns::PreparedTurn<'_>>,
+    previous: DurableTaskState,
+) -> Result<Vec<(Uuid7, Option<Uuid7>)>> {
+    super::waits::cancel(transaction, durable_task_id).await?;
+    super::continuation::retire(transaction, durable_task_id).await?;
+    let cancelled_runs = if matches!(
+        control,
+        DurableTaskControl::Pause | DurableTaskControl::Cancel
+    ) {
+        sqlx::query_as(sql::CANCEL_ACTIVE_TASK_RUNS)
+            .bind(durable_task_id)
+            .bind(&scope.fleet_id)
+            .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(query(CONTEXT))?
+    } else {
+        Vec::new()
+    };
+    if control == DurableTaskControl::Cancel {
+        afd_cron::TimerStore::cancel_for_task(transaction, durable_task_id).await?;
+    }
+    if control == DurableTaskControl::Resume {
+        let turn = prepared.ok_or(DurableTaskRefusal::StaleState)?;
+        queue(tasks, transaction, durable_task_id, turn, previous).await?;
+    }
+    Ok(cancelled_runs)
+}
+
+async fn publish_cancels(tasks: &DurableTasks, cancelled_runs: Vec<(Uuid7, Option<Uuid7>)>) {
+    for (run_id, runner_id) in cancelled_runs {
+        if let Some(runner_id) = runner_id {
+            let subject = afd_bus::Subject::RunnerCommand(runner_id.clone());
+            let publication = afd_bus::Command::Cancel { run_id }
+                .publish(&tasks.runs.streams(), &runner_id)
+                .await;
+            afd_bus::observe_notification(&subject, publication);
+        }
+    }
 }
 
 async fn transition(

@@ -62,8 +62,12 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
 
     // 2. API schedules still fit up to total cap (4), then the 5th returns HTTP 409 UZ-SCHED-003.
     for msg in ["api schedule 3", "api schedule 4"] {
-        let (status, body) =
-            create_with(&router, &fixture, json!({ "cron": NIGHTLY, "message": msg })).await;
+        let (status, body) = create_with(
+            &router,
+            &fixture,
+            json!({ "cron": NIGHTLY, "message": msg }),
+        )
+        .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
     }
     let (status, refused) = create_with(
@@ -92,13 +96,17 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
     .await;
     assert_eq!(schedules(&listed).len(), 4);
 
-    // 3. Delete fleet -> 204 and cascades all fleet.schedules + thread.timers rows cleanly.
+    delete_fleet_and_verify_cascade(&router, &fixture).await;
+    fixture.cleanup().await;
+}
+
+async fn delete_fleet_and_verify_cascade(router: &axum::Router, fixture: &Fixture) {
     let fleet_url = format!(
         "/v1/workspaces/{}/fleets/{}",
         fixture.workspace.as_str(),
         fixture.fleet.as_str()
     );
-    let read = send(&router, Method::GET, &fleet_url, Some(&fixture.token), "").await;
+    let read = send(router, Method::GET, &fleet_url, Some(&fixture.token), "").await;
     assert_eq!(read.status(), StatusCode::OK);
     let etag = read
         .headers()
@@ -107,7 +115,7 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
         .expect("fleet etag")
         .to_owned();
     let deleted = send_with_headers(
-        &router,
+        router,
         Method::DELETE,
         &fleet_url,
         Some(&fixture.token),
@@ -132,7 +140,4 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
             .expect("count timers");
     assert_eq!(remaining_schedules, 0, "schedules cascaded on fleet delete");
     assert_eq!(remaining_timers, 0, "timers cascaded on fleet delete");
-    drop(conn);
-
-    fixture.cleanup().await;
 }

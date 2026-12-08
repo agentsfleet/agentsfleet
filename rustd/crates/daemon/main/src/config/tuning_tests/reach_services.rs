@@ -146,9 +146,7 @@ fn credentials_and_connector_values_reach_the_runtime() -> Checked {
 
 #[test]
 fn schedule_caps_reach_the_runtime_operations() -> Checked {
-    let file = written(
-        "[schedules]\nmax_fleet_authored_per_fleet=8\nmax_total_per_fleet=32",
-    )?;
+    let file = written("[schedules]\nmax_fleet_authored_per_fleet=8\nmax_total_per_fleet=32")?;
     let environment = MapEnv::default();
     let config = configured(&file, &environment)?;
     assert_eq!(

@@ -24,7 +24,7 @@ fn call(id: &str) -> CallRef {
     }
 }
 
-fn daily<'a>(timezone: &'a str, max_iterations: Option<u32>) -> TimerRequest<'a> {
+fn daily(timezone: &str, max_iterations: Option<u32>) -> TimerRequest<'_> {
     TimerRequest {
         prompt: "daily check",
         duration_seconds: None,

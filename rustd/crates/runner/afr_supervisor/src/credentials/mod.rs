@@ -28,7 +28,11 @@ pub(crate) struct RunMint<'a> {
 
 impl<'a> RunMint<'a> {
     /// The mint of the run `run_id` at `fencing_token`, asking through `plane`.
-    pub(crate) const fn new(plane: &'a ControlPlane, run_id: &'a Uuid7, fencing_token: u64) -> Self {
+    pub(crate) const fn new(
+        plane: &'a ControlPlane,
+        run_id: &'a Uuid7,
+        fencing_token: u64,
+    ) -> Self {
         Self {
             plane,
             run_id,
@@ -40,9 +44,15 @@ impl<'a> RunMint<'a> {
 #[async_trait::async_trait]
 impl Mint for RunMint<'_> {
     async fn mint(&self, integration: &str) -> af_egress::Result<Minted> {
-        mint(self.plane, self.run_id, self.fencing_token, integration, None)
-            .await
-            .map_err(|refused| af_egress::Error::mint_refused(refused.code(), detail(&refused)))
+        mint(
+            self.plane,
+            self.run_id,
+            self.fencing_token,
+            integration,
+            None,
+        )
+        .await
+        .map_err(|refused| af_egress::Error::mint_refused(refused.code(), detail(&refused)))
     }
 }
 

@@ -68,7 +68,7 @@ async fn a_create_saves_the_row_and_arms_its_timer(
     assert_eq!(field(&document, "timezone"), "UTC");
     assert_eq!(field(&document, "status"), "active");
     assert_eq!(field(&document, "run_state"), "scheduled");
-    assert!(document["next_run_at"].is_string());
+    assert!(document.get("next_run_at").is_some_and(Value::is_string));
     assert!(document.get("sync").is_none());
     assert!(document.get("last_error").is_none());
 

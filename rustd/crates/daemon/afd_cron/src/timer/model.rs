@@ -281,10 +281,10 @@ impl TryFrom<TimerRow> for Timer {
             .ok_or_else(|| row_unreadable("cancel_condition"))?;
         let max_iterations = row
             .max_iterations
-            .map(|value| u32::try_from(value).map_err(|_| row_unreadable("max_iterations")))
+            .map(|value| u32::try_from(value).map_err(|_range| row_unreadable("max_iterations")))
             .transpose()?;
         let fired_count =
-            u32::try_from(row.fired_count).map_err(|_| row_unreadable("fired_count"))?;
+            u32::try_from(row.fired_count).map_err(|_range| row_unreadable("fired_count"))?;
         Ok(Self {
             id: row.id,
             workspace_id: row.workspace_id,

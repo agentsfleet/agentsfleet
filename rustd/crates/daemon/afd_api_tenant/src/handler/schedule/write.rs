@@ -37,9 +37,7 @@ const SAVED: &str = "Saved schedule and its next scheduled run";
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "create_fleet_schedule",
     summary = "Create a hosted schedule",
-    description = concat!(
-        "Saves a schedule and arms its backing timer in one transaction.",
-    ),
+    description = "Saves a schedule and arms its backing timer in one transaction.",
     request_body = Create,
     params(
         afd_http::openapi::path::Fleet,
@@ -114,9 +112,7 @@ pub(crate) async fn create<D: TenantPlane>(
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "update_fleet_schedule",
     summary = "Update a hosted schedule",
-    description = concat!(
-        "Updates schedule intent and refreshes its backing timer in one transaction.",
-    ),
+    description = "Updates schedule intent and refreshes its backing timer in one transaction.",
     request_body = Patch,
     params(
         afd_http::openapi::path::Schedule,

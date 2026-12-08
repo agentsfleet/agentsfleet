@@ -41,12 +41,12 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
 
     /// Schedule bounded exponential retry backoff after transient `HeadRefresh::Unavailable`,
     /// transitioning the task to `blocked` once retries exhaust (`M266_001` §4).
-    fn schedule_head_refresh_retry<'a>(
-        &'a self,
+    fn schedule_head_refresh_retry(
+        &self,
         scope: DurableTaskScope,
         durable_task_id: Uuid7,
         now: jiff::Timestamp,
-    ) -> DurableTaskFuture<'a, super::HeadRefreshRetryOutcome> {
+    ) -> DurableTaskFuture<'_, super::HeadRefreshRetryOutcome> {
         let _ = (scope, durable_task_id, now);
         Box::pin(async { Ok(super::HeadRefreshRetryOutcome::Skipped) })
     }
@@ -109,15 +109,15 @@ impl DurableTaskReportOwner for DurableTasks {
         )
     }
 
-    fn schedule_head_refresh_retry<'a>(
-        &'a self,
+    fn schedule_head_refresh_retry(
+        &self,
         scope: DurableTaskScope,
         durable_task_id: Uuid7,
         now: jiff::Timestamp,
-    ) -> DurableTaskFuture<'a, super::HeadRefreshRetryOutcome> {
-        Box::pin(async move {
-            super::head::schedule_retry(self, &scope, &durable_task_id, now).await
-        })
+    ) -> DurableTaskFuture<'_, super::HeadRefreshRetryOutcome> {
+        Box::pin(
+            async move { super::head::schedule_retry(self, &scope, &durable_task_id, now).await },
+        )
     }
 }
 
@@ -175,12 +175,9 @@ impl PreparedReport {
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
             {
-                let _ = self
-                    .tasks
-                    .runs
-                    .streams()
-                    .publish(&afd_bus::Subject::TimersWake, "")
-                    .await;
+                let subject = afd_bus::Subject::TimersWake;
+                let publication = self.tasks.runs.streams().publish(&subject, "").await;
+                afd_bus::observe_notification(&subject, publication);
                 self.recheck(snapshot.context.generation).await;
             }
         }

@@ -208,7 +208,7 @@ fn validate_create(args: &ScheduleArguments) -> Result<TimerRequest<'_>, &'stati
     if args.timer_id.is_some() {
         return Err(DETAIL_MODE);
     }
-    let prompt = args.prompt.as_deref().map(str::trim).unwrap_or("");
+    let prompt = args.prompt.as_deref().map_or("", str::trim);
     if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES || prompt.contains('\0') {
         return Err(DETAIL_PROMPT);
     }

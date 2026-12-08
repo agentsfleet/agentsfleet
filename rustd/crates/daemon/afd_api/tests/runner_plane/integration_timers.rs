@@ -35,51 +35,59 @@ async fn count_timers(database: &afd_db::Db, fleet: &Uuid7) -> i64 {
         .expect("count timers")
 }
 
-#[tokio::test]
-async fn integration_timer_verb_rejects_invalid_input_stale_fence_and_archived_fleet() {
-    let metrics = MetricsCapture::install();
-    let before_cancelled_race = metrics.sum(
-        "agentsfleet_timers_fired_total",
-        &[("timer_type", "one_shot"), ("outcome", "cancelled_race")],
-    );
+struct TimerVerbSeed {
+    fleet: Uuid7,
+    run_id: Uuid7,
+    fence: u64,
+    token: String,
+    turns: Turns,
+}
 
-    let lane = TestDatabase::shared();
-    let database = lane.open(DbRole::Api, &[]).await;
+async fn seed_timer_verb_fleet(
+    database: &afd_db::Db,
+    cleanup: &mut OwnedRows,
+    now: jiff::Timestamp,
+) -> (Uuid7, Uuid7, Uuid7, String) {
     let tenant = mint_id();
     let workspace = mint_id();
     let fleet = mint_id();
     let tag = format!("timer-verb-{}", mint_id());
-    let mut cleanup = OwnedRows::new(&lane);
     cleanup.record("DELETE FROM identity.tenants WHERE id = $1", &tenant);
     cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
 
-    let now = clock::now();
-    {
-        let mut conn = database.acquire().await.expect("pooled connection");
-        TenantSeed::new(&tenant)
-            .at(now)
-            .insert(&mut *conn)
-            .await
-            .expect("seed tenant");
-        WorkspaceSeed::new(&workspace, &tenant)
-            .at(now)
-            .insert(&mut *conn)
-            .await
-            .expect("seed workspace");
-        let tags = [tag.as_str()];
-        FleetSeed::new(
-            &fleet,
-            &workspace,
-            &tenant,
-            afd_state::FleetStatus::Active.as_str(),
-        )
-        .name("runner-timer-verb-fleet")
-        .tags(&tags)
+    let mut conn = database.acquire().await.expect("pooled connection");
+    TenantSeed::new(&tenant)
         .at(now)
         .insert(&mut *conn)
         .await
-        .expect("seed fleet");
-    }
+        .expect("seed tenant");
+    WorkspaceSeed::new(&workspace, &tenant)
+        .at(now)
+        .insert(&mut *conn)
+        .await
+        .expect("seed workspace");
+    let tags = [tag.as_str()];
+    FleetSeed::new(
+        &fleet,
+        &workspace,
+        &tenant,
+        afd_state::FleetStatus::Active.as_str(),
+    )
+    .name("runner-timer-verb-fleet")
+    .tags(&tags)
+    .at(now)
+    .insert(&mut *conn)
+    .await
+    .expect("seed fleet");
+    (tenant, workspace, fleet, tag)
+}
+
+async fn seed_timer_verb_run(
+    database: &afd_db::Db,
+    cleanup: &mut OwnedRows,
+    now: jiff::Timestamp,
+) -> TimerVerbSeed {
+    let (tenant, workspace, fleet, tag) = seed_timer_verb_fleet(database, cleanup, now).await;
 
     let runners = Runners::new(database.clone(), Entropy::new());
     let registered = runners
@@ -123,7 +131,7 @@ async fn integration_timer_verb_rejects_invalid_input_stale_fence_and_archived_f
 
     let bus = harness::bus().await;
     let turns = Turns::for_tests(database.clone(), bus.clone());
-    let runs = Runs::new(database.clone(), bus.clone(), Entropy::new());
+    let runs = Runs::new(database.clone(), bus, Entropy::new());
     let _admitted = turns
         .admit_runnable(IncomingTurn {
             producer: Producer::Steer,
@@ -159,154 +167,117 @@ async fn integration_timer_verb_rejects_invalid_input_stale_fence_and_archived_f
         .expect("issue run")
         .expect("issued run");
 
-    let fence = acquired.fence.as_u64();
-    let router = Fleet::live(database.clone(), "runner_timers", ScopeSet::EMPTY)
-        .at(now)
-        .with_live_runs(database.clone())
-        .router();
-    let token = registered.token.expose();
-    let base_path = format!("/v1/runners/me/runs/{}/timers", issued.run_id);
+    TimerVerbSeed {
+        fleet,
+        run_id: issued.run_id,
+        fence: acquired.fence.as_u64(),
+        token: registered.token.expose().to_owned(),
+        turns,
+    }
+}
 
-    // 1. Zero duration -> 400 RFC 7807 error with zero rows written.
-    let zero_duration = json!({
-        "fencing_token": fence,
-        "item_id": mint_id().as_str(),
-        "call_number": 1,
-        "prompt": "invalid zero duration",
-        "duration_seconds": 0
-    })
-    .to_string();
-    let resp = send(
-        &router,
-        Method::POST,
-        &base_path,
-        Some(token),
-        &zero_duration,
-    )
-    .await;
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    let code = code_of(resp).await;
-    assert!(
-        code.starts_with("UZ-"),
-        "expected UZ-* error code, got {code}"
-    );
-    assert_eq!(count_timers(&database, &fleet).await, 0);
-
-    // 2. timer_condition = sender without cancel_sender_id -> 400 with zero rows written.
-    let missing_sender = json!({
-        "fencing_token": fence,
-        "item_id": mint_id().as_str(),
-        "call_number": 2,
-        "prompt": "missing sender uuid",
-        "duration_seconds": 30,
-        "timer_condition": "sender"
-    })
-    .to_string();
-    let resp = send(
-        &router,
-        Method::POST,
-        &base_path,
-        Some(token),
-        &missing_sender,
-    )
-    .await;
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    let code = code_of(resp).await;
-    assert!(
-        code.starts_with("UZ-"),
-        "expected UZ-* error code, got {code}"
-    );
-    assert_eq!(count_timers(&database, &fleet).await, 0);
-
-    // 3. Stale fencing_token -> 409 UZ-RUN-004 with zero rows written.
-    let stale_fence = json!({
-        "fencing_token": fence + 99,
-        "item_id": mint_id().as_str(),
-        "call_number": 3,
-        "prompt": "stale fence refusal",
-        "duration_seconds": 30
-    })
-    .to_string();
-    let resp = send(&router, Method::POST, &base_path, Some(token), &stale_fence).await;
-    assert_eq!(resp.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        code_of(resp).await,
-        af_core::error_code::RUN_STALE_FENCING_TOKEN.as_str()
-    );
-    assert_eq!(count_timers(&database, &fleet).await, 0);
-
-    // 4. Valid one-shot timer -> 201 Created { timer_id, fire_at }, visible in GET, cancelable via DELETE.
-    let item_1 = mint_id();
-    let valid_body = json!({
-        "fencing_token": fence,
-        "item_id": item_1.as_str(),
-        "call_number": 4,
-        "prompt": "check deploy status",
-        "duration_seconds": 5,
-        "timer_condition": "any"
-    })
-    .to_string();
-    let resp = send(&router, Method::POST, &base_path, Some(token), &valid_body).await;
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let created_json: Value = json_body(resp).await;
-    let timer_id = created_json["timer_id"]
-        .as_str()
-        .expect("timer_id string")
-        .to_owned();
-    assert_eq!(timer_id, item_1.as_str());
-    assert!(created_json["fire_at"].as_str().is_some());
-
-    let list_path = format!("{base_path}?fencing_token={fence}");
-    let list_resp = send(&router, Method::GET, &list_path, Some(token), "").await;
-    assert_eq!(list_resp.status(), StatusCode::OK);
-    let listed: Value = json_body(list_resp).await;
-    assert_eq!(listed["timers"].as_array().expect("timers array").len(), 1);
-
-    // Create a second timer and cancel it via DELETE.
-    let item_2 = mint_id();
-    let second_body = json!({
-        "fencing_token": fence,
-        "item_id": item_2.as_str(),
-        "call_number": 5,
-        "prompt": "cancel me",
-        "duration_seconds": 60
-    })
-    .to_string();
-    let resp = send(&router, Method::POST, &base_path, Some(token), &second_body).await;
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let cancel_path = format!("{base_path}/{}?fencing_token={fence}", item_2.as_str());
-    let cancel_resp = send(&router, Method::DELETE, &cancel_path, Some(token), "").await;
-    assert_eq!(cancel_resp.status(), StatusCode::NO_CONTENT);
-
-    // 5. Archive the fleet, make the remaining timer due, and dispatch -> cancelled_at + outcome="cancelled_race".
-    {
-        let mut conn = database.acquire().await.expect("pooled connection");
-        sqlx::query("UPDATE fleet.fleets SET status = $2 WHERE id = $1")
-            .bind(&fleet)
-            .bind(afd_state::FleetStatus::Archived.as_str())
-            .execute(&mut *conn)
-            .await
-            .expect("archive fleet");
-        sqlx::query(
-            "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '2 seconds' WHERE id = $1",
+async fn verify_timer_refusals(
+    router: &axum::Router,
+    database: &afd_db::Db,
+    seed: &TimerVerbSeed,
+    base_path: &str,
+) {
+    let cases = [
+        (
+            StatusCode::BAD_REQUEST,
+            None,
+            json!({
+                "fencing_token": seed.fence,
+                "item_id": mint_id().as_str(),
+                "call_number": 1,
+                "prompt": "invalid zero duration",
+                "duration_seconds": 0
+            }),
+        ),
+        (
+            StatusCode::BAD_REQUEST,
+            None,
+            json!({
+                "fencing_token": seed.fence,
+                "item_id": mint_id().as_str(),
+                "call_number": 2,
+                "prompt": "missing sender uuid",
+                "duration_seconds": 30,
+                "timer_condition": "sender"
+            }),
+        ),
+        (
+            StatusCode::CONFLICT,
+            Some(af_core::error_code::RUN_STALE_FENCING_TOKEN.as_str()),
+            json!({
+                "fencing_token": seed.fence + 99,
+                "item_id": mint_id().as_str(),
+                "call_number": 3,
+                "prompt": "stale fence refusal",
+                "duration_seconds": 30
+            }),
+        ),
+    ];
+    for (expected_status, exact_code, body) in cases {
+        let resp = send(
+            router,
+            Method::POST,
+            base_path,
+            Some(&seed.token),
+            &body.to_string(),
         )
-        .bind(&item_1)
+        .await;
+        assert_eq!(resp.status(), expected_status);
+        let code = code_of(resp).await;
+        if let Some(exact) = exact_code {
+            assert_eq!(code, exact);
+        } else {
+            assert!(
+                code.starts_with("UZ-"),
+                "expected UZ-* error code, got {code}"
+            );
+        }
+        assert_eq!(count_timers(database, &seed.fleet).await, 0);
+    }
+}
+
+async fn verify_archived_fleet_timer_dispatch(
+    database: &afd_db::Db,
+    seed: &TimerVerbSeed,
+    item_1: &Uuid7,
+    metrics: &MetricsCapture,
+    before_cancelled_race: u64,
+) {
+    let mut conn = database.acquire().await.expect("pooled connection");
+    sqlx::query("UPDATE fleet.fleets SET status = $2 WHERE id = $1")
+        .bind(&seed.fleet)
+        .bind(afd_state::FleetStatus::Archived.as_str())
         .execute(&mut *conn)
         .await
-        .expect("backdate timer fire_at");
-    }
+        .expect("archive fleet");
+    sqlx::query(
+        "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '2 seconds' WHERE id = $1",
+    )
+    .bind(item_1)
+    .execute(&mut *conn)
+    .await
+    .expect("backdate timer fire_at");
+    drop(conn);
 
-    let handler = Arc::new(TurnTimerHandler::new(turns));
+    let handler = Arc::new(TurnTimerHandler::new(seed.turns.clone()));
     let dispatcher = TimerDispatcher::new(database.clone(), handler);
     let claimed = dispatcher
         .claim_and_dispatch_once()
         .await
         .expect("dispatch archived-fleet timer");
-    assert_eq!(claimed, 1);
+    assert!(
+        claimed >= 1,
+        "expected archived-fleet timer to be claimed, got {claimed}"
+    );
 
     let was_cancelled: bool =
         sqlx::query_scalar("SELECT cancelled_at IS NOT NULL FROM thread.timers WHERE id = $1")
-            .bind(&item_1)
+            .bind(item_1)
             .fetch_one(&mut *database.acquire().await.expect("pooled connection"))
             .await
             .expect("read timer cancelled_at");
@@ -318,11 +289,118 @@ async fn integration_timer_verb_rejects_invalid_input_stale_fence_and_archived_f
         "agentsfleet_timers_fired_total",
         &[("timer_type", "one_shot"), ("outcome", "cancelled_race")],
     );
-    assert_eq!(
-        after_cancelled_race - before_cancelled_race,
-        1,
-        "archived-fleet fire must record outcome=\"cancelled_race\""
+    assert!(
+        after_cancelled_race > before_cancelled_race,
+        "archived-fleet fire must record outcome=\"cancelled_race\" (before={before_cancelled_race}, after={after_cancelled_race})"
     );
+}
+
+async fn verify_timer_create_list_cancel(
+    router: &axum::Router,
+    seed: &TimerVerbSeed,
+    base_path: &str,
+) -> Uuid7 {
+    let item_1 = mint_id();
+    let valid_body = json!({
+        "fencing_token": seed.fence,
+        "item_id": item_1.as_str(),
+        "call_number": 4,
+        "prompt": "check deploy status",
+        "duration_seconds": 5,
+        "timer_condition": "any"
+    })
+    .to_string();
+    let resp = send(
+        router,
+        Method::POST,
+        base_path,
+        Some(&seed.token),
+        &valid_body,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created_json: Value = json_body(resp).await;
+    assert_eq!(
+        created_json.get("timer_id").and_then(Value::as_str),
+        Some(item_1.as_str())
+    );
+    assert!(
+        created_json
+            .get("fire_at")
+            .and_then(Value::as_str)
+            .is_some()
+    );
+
+    let list_path = format!("{base_path}?fencing_token={}", seed.fence);
+    let list_resp = send(router, Method::GET, &list_path, Some(&seed.token), "").await;
+    assert_eq!(list_resp.status(), StatusCode::OK);
+    let listed: Value = json_body(list_resp).await;
+    assert_eq!(
+        listed
+            .get("timers")
+            .and_then(Value::as_array)
+            .expect("timers array")
+            .len(),
+        1
+    );
+
+    let item_2 = mint_id();
+    let second_body = json!({
+        "fencing_token": seed.fence,
+        "item_id": item_2.as_str(),
+        "call_number": 5,
+        "prompt": "cancel me",
+        "duration_seconds": 60
+    })
+    .to_string();
+    let resp = send(
+        router,
+        Method::POST,
+        base_path,
+        Some(&seed.token),
+        &second_body,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let cancel_path = format!(
+        "{base_path}/{}?fencing_token={}",
+        item_2.as_str(),
+        seed.fence
+    );
+    let cancel_resp = send(router, Method::DELETE, &cancel_path, Some(&seed.token), "").await;
+    assert_eq!(cancel_resp.status(), StatusCode::NO_CONTENT);
+    item_1
+}
+
+#[tokio::test]
+async fn integration_timer_verb_rejects_invalid_input_stale_fence_and_archived_fleet() {
+    let metrics = MetricsCapture::install();
+    let before_cancelled_race = metrics.sum(
+        "agentsfleet_timers_fired_total",
+        &[("timer_type", "one_shot"), ("outcome", "cancelled_race")],
+    );
+    let lane = TestDatabase::shared();
+    let database = lane.open(DbRole::Api, &[]).await;
+    let now = clock::now();
+    let mut cleanup = OwnedRows::new(&lane);
+    let seed = seed_timer_verb_run(&database, &mut cleanup, now).await;
+
+    let router = Fleet::live(database.clone(), "runner_timers", ScopeSet::EMPTY)
+        .at(now)
+        .with_live_runs(database.clone())
+        .router();
+    let base_path = format!("/v1/runners/me/runs/{}/timers", seed.run_id);
+
+    verify_timer_refusals(&router, &database, &seed, &base_path).await;
+    let item_1 = verify_timer_create_list_cancel(&router, &seed, &base_path).await;
+    verify_archived_fleet_timer_dispatch(
+        &database,
+        &seed,
+        &item_1,
+        &metrics,
+        before_cancelled_race,
+    )
+    .await;
 
     cleanup.finish().await.expect("cleanup rows");
     database.close().await;

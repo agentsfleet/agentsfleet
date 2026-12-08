@@ -86,7 +86,10 @@ async fn a_connection_that_ends_holding_live_runs_requests_a_pass_at_the_earlies
 
     depart(&gateway, &handle, &cache);
     advance(Duration::from_millis(19_999)).await;
-    assert!(!requested(&mut generations)?, "no pass before earliest lapse");
+    assert!(
+        !requested(&mut generations)?,
+        "no pass before earliest lapse"
+    );
     advance(ONE_MILLISECOND).await;
     assert!(
         requested(&mut generations)?,

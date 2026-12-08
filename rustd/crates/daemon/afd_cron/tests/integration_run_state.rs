@@ -1,5 +1,9 @@
 //! Native schedules are armed immediately on create and reflect their active
 //! `thread.timers.fire_at` in `Schedule::view`.
+#![expect(
+    clippy::expect_used,
+    reason = "integration test fails loudly on unmet setup preconditions"
+)]
 
 #[path = "support/cron_lane.rs"]
 mod support;

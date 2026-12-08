@@ -66,9 +66,7 @@ async fn test_fleet_cannot_reach_another_fleets_schedule() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let other = held.other_fleet().await;
-    let foreign = held
-        .seed_row(&other, Seeded::active(Source::Fleet))
-        .await;
+    let foreign = held.seed_row(&other, Seeded::active(Source::Fleet)).await;
     let member = format!("/{foreign}");
     let patch = itemized(json!({"fencing_token": held.fence, "message": "taken over"}));
 

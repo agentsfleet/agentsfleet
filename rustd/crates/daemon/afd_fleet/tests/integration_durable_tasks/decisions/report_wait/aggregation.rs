@@ -167,7 +167,10 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
     let (status, runs_after_1, _, completed_1) = read_task_wait_state(case, &durable_task).await;
     assert_eq!(status, "waiting");
     assert_eq!(runs_after_1, initial_runs, "used_runs unchanged");
-    assert_eq!(completed_1, 1, "wait_checks aggregated first completed check");
+    assert_eq!(
+        completed_1, 1,
+        "wait_checks aggregated first completed check"
+    );
 
     // Deliver 2 of 3 passing checks -> still Waiting.
     let woken_second = tasks
@@ -189,16 +192,31 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
         .expect("deliver 2 of 3 passing checks");
     assert_eq!(woken_second, 0, "2 of 3 passing checks must not wake task");
     let (_, _, _, completed_2) = read_task_wait_state(case, &durable_task).await;
-    assert_eq!(completed_2, 2, "wait_checks aggregated second completed check");
+    assert_eq!(
+        completed_2, 2,
+        "wait_checks aggregated second completed check"
+    );
 
-    // Drop the 3rd webhook completely; run out-of-tx `wait_recheck` while asserting ZERO
-    // database pool connections are held during the GitHub HTTP calls (`CNX`).
+    verify_out_of_tx_recheck(case, &server, &tasks, &durable_task).await;
+
+    server.finish().await;
+    fixture.model.finish().await.expect("model cleanup");
+
+    Box::pin(verify_immediate_wake_on_failing_check(case, &three_pending)).await;
+}
+
+async fn verify_out_of_tx_recheck(
+    case: &Case,
+    server: &Server,
+    tasks: &DurableTasks,
+    durable_task: &Uuid7,
+) {
     let all_passed = [
         ("ci-build", 101u64, "completed", Some("success")),
         ("ci-unit", 102u64, "completed", Some("success")),
         ("ci-lint", 103u64, "completed", Some("success")),
     ];
-    push_pr_checks(&server, &all_passed);
+    push_pr_checks(server, &all_passed);
 
     let db_for_hook = case.held.fixtures.database.clone();
     let max_checked_out_during_http = Arc::new(AtomicU32::new(0));
@@ -215,32 +233,13 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
         }
     });
 
-    // Age `wait_recheck` timer due, claim it in short tx (releasing conn), then run `recheck_wait`.
-    {
-        let mut conn = case
-            .held
-            .fixtures
-            .database
-            .acquire()
-            .await
-            .expect("age timer conn");
-        sqlx::query(
-            "UPDATE thread.timers SET fire_at = $1 \
-             WHERE durable_task_id = $2 AND timer_type = 'wait_recheck' \
-               AND cancelled_at IS NULL AND fired_at IS NULL",
-        )
-        .bind(clock::before(clock::now(), Duration::from_secs(1)).to_sqlx())
-        .bind(&durable_task)
-        .execute(&mut *conn)
-        .await
-        .expect("age wait_recheck timer");
-    }
+    age_wait_recheck_timer(case, durable_task).await;
     let claimed = claim_batch(&case.held.fixtures.database)
         .await
         .expect("claim wait_recheck timer");
     let recheck_timer = claimed
         .iter()
-        .find(|t| t.durable_task_id.as_ref() == Some(&durable_task))
+        .find(|t| t.durable_task_id.as_ref() == Some(durable_task))
         .expect("claimed wait_recheck timer");
 
     let outcome = tasks
@@ -258,17 +257,41 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
         "CNX violated: database pool connection was held during GitHub HTTP request"
     );
 
-    let (final_status, _, remaining_timers, _) = read_task_wait_state(case, &durable_task).await;
-    assert_eq!(final_status, "ready", "task woke once after all 3 checks settled");
+    let (final_status, _, remaining_timers, _) = read_task_wait_state(case, durable_task).await;
+    assert_eq!(
+        final_status, "ready",
+        "task woke once after all 3 checks settled"
+    );
     assert_eq!(
         remaining_timers, 0,
         "wait_recheck timer cancelled once task woke"
     );
+}
 
-    server.finish().await;
-    fixture.model.finish().await.expect("model cleanup");
+async fn age_wait_recheck_timer(case: &Case, durable_task: &Uuid7) {
+    let mut conn = case
+        .held
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("age timer conn");
+    sqlx::query(
+        "UPDATE thread.timers SET fire_at = $1 \
+         WHERE durable_task_id = $2 AND timer_type = 'wait_recheck' \
+           AND cancelled_at IS NULL AND fired_at IS NULL",
+    )
+    .bind(clock::before(clock::now(), Duration::from_secs(1)).to_sqlx())
+    .bind(durable_task)
+    .execute(&mut *conn)
+    .await
+    .expect("age wait_recheck timer");
+}
 
-    // Also prove immediate wake on a single failing check while sibling checks still run.
+async fn verify_immediate_wake_on_failing_check(
+    case: &Case,
+    three_pending: &[(&str, u64, &str, Option<&str>)],
+) {
     let fail_case = case.sibling().await;
     let fail_fixture = Decisions::create(&fail_case).await;
     let fail_task = fail_fixture.bind_goal().await;
@@ -278,8 +301,8 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
     let (cp2, _) = capture(&fail_fixture, &fail_task).await;
     let sem2 = decision(&fail_fixture, fail_task.clone(), &cp2).await;
     let fail_task_id = id(&sem2.durable_task.durable_task_id);
-    push_pr_checks(&fail_server, &three_pending);
-    push_pr_checks(&fail_server, &three_pending);
+    push_pr_checks(&fail_server, three_pending);
+    push_pr_checks(&fail_server, three_pending);
     assert_eq!(
         completed(&fail_case, &fail_tasks, sem2).await,
         DurableTaskState::Waiting
@@ -310,6 +333,10 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
     assert_eq!(fail_status, "ready");
 
     fail_server.finish().await;
-    fail_fixture.model.finish().await.expect("fail model cleanup");
+    fail_fixture
+        .model
+        .finish()
+        .await
+        .expect("fail model cleanup");
     fail_case.held.fixtures.cleanup().await;
 }

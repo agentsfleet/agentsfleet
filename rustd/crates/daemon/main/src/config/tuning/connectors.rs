@@ -127,7 +127,7 @@ impl Default for SchedulesTuning {
 impl SchedulesTuning {
     /// Returns validated per-fleet schedule caps, or `None` when
     /// `max_fleet_authored_per_fleet > max_total_per_fleet`.
-    pub(crate) const fn caps(&self) -> Option<afd_cron::ScheduleCaps> {
+    pub(crate) const fn caps(self) -> Option<afd_cron::ScheduleCaps> {
         afd_cron::ScheduleCaps::new(self.max_fleet_authored_per_fleet, self.max_total_per_fleet)
     }
 }

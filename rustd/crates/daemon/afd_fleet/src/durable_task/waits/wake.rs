@@ -231,8 +231,8 @@ pub(in crate::durable_task) async fn recheck_wait(
             .bind(Json(&snapshot.checks))
             .execute(&mut *conn)
             .await
-            .map_err(query(CONTEXT_RECHECK))?;
-    }
+            .map_err(query(CONTEXT_RECHECK))?
+    };
 
     if snapshot.wait_settled(&target) {
         let woke = on_recheck(tasks, &scope, task_id, &target, generation).await?;
@@ -261,9 +261,9 @@ fn merge_check(checks: &mut Vec<StoredCheck>, delivered: DeliveredCheck<'_>) -> 
             existing.id = delivered.id;
         }
         if !delivered.app.is_empty() {
-            existing.app = delivered.app.to_owned();
+            delivered.app.clone_into(&mut existing.app);
         }
-        existing.status = delivered.status.to_owned();
+        delivered.status.clone_into(&mut existing.status);
         existing.conclusion = delivered.conclusion.map(str::to_owned);
     } else {
         checks.push(StoredCheck {
@@ -274,8 +274,7 @@ fn merge_check(checks: &mut Vec<StoredCheck>, delivered: DeliveredCheck<'_>) -> 
             conclusion: delivered.conclusion.map(str::to_owned),
         });
     }
-    delivered.is_failure()
-        || (!checks.is_empty() && checks.iter().all(|c| c.status == "completed"))
+    delivered.is_failure() || (!checks.is_empty() && checks.iter().all(|c| c.status == "completed"))
 }
 
 /// Wakes one task, or answers `false` when its wait moved, it left the states
@@ -380,7 +379,7 @@ async fn transition(
         let Some(existing) = existing else {
             return Ok(Outcome::StillWaiting);
         };
-        let mut checks = existing.map(|j| j.0).unwrap_or_default();
+        let mut checks = existing.map_or_default(|j| j.0);
         let should_wake = merge_check(&mut checks, delivered);
         sqlx::query(include_str!("sql/update_checks.sql"))
             .bind(id)
@@ -406,8 +405,5 @@ async fn transition(
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?;
-    Ok(match woken {
-        Some(woken) => Outcome::Woke(woken),
-        None => Outcome::StillWaiting,
-    })
+    Ok(woken.map_or(Outcome::StillWaiting, Outcome::Woke))
 }

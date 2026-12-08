@@ -52,6 +52,10 @@ fn should_export_schedule_decisions_and_matched_http_requests() {
     for outcome in SyncOutcome::ALL {
         scheduler::synced(*outcome);
     }
+    assert_timer_and_http_observations(&captured);
+}
+
+fn assert_timer_and_http_observations(captured: &Capture) {
     for timer_type in TimerType::ALL {
         for outcome in TimerOutcome::ALL {
             scheduler::timer_fired(*timer_type, *outcome);

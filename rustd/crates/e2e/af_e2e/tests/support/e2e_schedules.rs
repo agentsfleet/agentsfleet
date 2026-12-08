@@ -42,7 +42,7 @@ pub(crate) struct Seeded<'a> {
     pub(crate) once: bool,
 }
 
-impl<'a> Seeded<'a> {
+impl Seeded<'_> {
     /// An active, recurring row of `source`.
     pub(crate) const fn active(source: Source) -> Self {
         Self {

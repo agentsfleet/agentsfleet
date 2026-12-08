@@ -26,10 +26,10 @@ use crate::runtime::ToolErrorCode;
 /// item to land once under.
 const DETAIL_UNNUMBERED: &str = "the call has no number in its run, so its effect cannot be keyed";
 
-/// What a timer id that is not a UUIDv7 reads back.
+/// What a timer id that is not a `UUIDv7` reads back.
 const DETAIL_TIMER_ID: &str = "timer_id must be a timer's UUIDv7, as schedule list names it";
 
-/// What a `cancel_sender_id` that is not a UUIDv7 reads back.
+/// What a `cancel_sender_id` that is not a `UUIDv7` reads back.
 const DETAIL_SENDER_ID: &str = "cancel_sender_id must be a valid UUIDv7";
 
 /// The run's verbs, as its scheduler and its channel.
@@ -68,8 +68,8 @@ fn refusal(unanswered: Unanswered) -> Refusal {
     Refusal::new(unanswered.tool_code().into(), unanswered.detail())
 }
 
-/// The timer `raw` names, proved a UUIDv7 before it can reach a path.
-fn timer_id(raw: &str) -> Result<Uuid7, Refusal> {
+/// The timer `raw` names, proved a `UUIDv7` before it can reach a path.
+fn parse_timer_id(raw: &str) -> Result<Uuid7, Refusal> {
     Uuid7::parse(raw)
         .map_err(|_shape| Refusal::new(ToolErrorCode::InvalidArguments.into(), DETAIL_TIMER_ID))
 }
@@ -115,10 +115,11 @@ impl Scheduler for Fenced<'_, '_> {
         Box::pin(self.schedules(ScheduleCall::List))
     }
 
-    fn cancel<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
+    fn cancel<'a>(&'a self, _call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a> {
         Box::pin(async move {
-            let id = timer_id(id)?;
-            self.schedules(ScheduleCall::Cancel { timer_id: &id }).await
+            let parsed = parse_timer_id(timer_id)?;
+            self.schedules(ScheduleCall::Cancel { timer_id: &parsed })
+                .await
         })
     }
 }

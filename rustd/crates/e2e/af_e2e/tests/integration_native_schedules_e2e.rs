@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use af_core::clock;
+use af_core::env::{EnvSource as _, ProcessEnv};
 use af_core::id::Uuid7;
 use afd_bus::Subject;
 use agentsfleetd::supervisor::Supervisor;
@@ -38,7 +39,9 @@ const CRON_ANSWER: &str = "Completed native scheduled run.";
 static BUILT_CLI: OnceCell<PathBuf> = OnceCell::const_new();
 
 fn repo_root() -> PathBuf {
-    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR set by cargo");
+    let manifest = ProcessEnv
+        .get("CARGO_MANIFEST_DIR")
+        .expect("CARGO_MANIFEST_DIR set by cargo");
     Path::new(&manifest)
         .ancestors()
         .nth(4)
@@ -67,7 +70,11 @@ async fn ensure_built_cli() -> &'static PathBuf {
                     );
                 }
             }
-            assert!(entry.exists(), "built CLI entrypoint exists at {entry:?}");
+            assert!(
+                entry.exists(),
+                "built CLI entrypoint exists at {}",
+                entry.display()
+            );
             entry
         })
         .await
@@ -182,7 +189,12 @@ async fn nudge_schedule_timer_due(scene: &Scenario, schedule_id: &Uuid7) {
     .execute(&mut *conn)
     .await
     .expect("age schedule timer fire_at past due");
-    let _ = scene.booted.bus.publish(&Subject::TimersWake, "").await;
+    scene
+        .booted
+        .bus
+        .publish(&Subject::TimersWake, "")
+        .await
+        .expect("publish timers wake");
 }
 
 async fn post_user_message(
@@ -207,7 +219,12 @@ async fn post_user_message(
         .expect("post user follow-up message");
     assert_eq!(response.status(), reqwest::StatusCode::ACCEPTED);
     let body: Value = response.json().await.expect("message response JSON");
-    Uuid7::parse(body["turn_id"].as_str().expect("turn_id")).expect("turn UUIDv7")
+    Uuid7::parse(
+        body.get("turn_id")
+            .and_then(Value::as_str)
+            .expect("turn_id"),
+    )
+    .expect("turn UUIDv7")
 }
 
 async fn verify_retired_routes_return_404(
@@ -279,10 +296,17 @@ async fn exercise_cli_schedule_lifecycle(
         ],
     )
     .await;
-    let schedule_id = created["schedule_id"].as_str().expect("schedule_id").to_owned();
+    let schedule_id = created
+        .get("schedule_id")
+        .and_then(Value::as_str)
+        .expect("schedule_id")
+        .to_owned();
     let schedule_uuid = Uuid7::parse(&schedule_id).expect("schedule UUIDv7");
-    assert_eq!(created["status"].as_str(), Some("active"));
-    assert!(created["next_run_at"].as_str().is_some());
+    assert_eq!(
+        created.get("status").and_then(Value::as_str),
+        Some("active")
+    );
+    assert!(created.get("next_run_at").and_then(Value::as_str).is_some());
     assert!(created.get("sync").is_none(), "retired sync field absent");
 
     let listed = run_cli_json(
@@ -293,11 +317,14 @@ async fn exercise_cli_schedule_lifecycle(
         &["fleet", "schedule", "list", scene.fleet.as_str(), "--json"],
     )
     .await;
-    let schedules = listed["schedules"].as_array().expect("schedules array");
+    let schedules = listed
+        .get("schedules")
+        .and_then(Value::as_array)
+        .expect("schedules array");
     assert!(
         schedules
             .iter()
-            .any(|row| row["schedule_id"].as_str() == Some(schedule_id.as_str()))
+            .any(|row| row.get("schedule_id").and_then(Value::as_str) == Some(schedule_id.as_str()))
     );
 
     nudge_schedule_timer_due(scene, &schedule_uuid).await;
@@ -310,7 +337,15 @@ async fn exercise_cli_schedule_lifecycle(
     assert_eq!(cron_answer, CRON_ANSWER);
     verify_cron_rescheduled(scene, &schedule_uuid).await;
     verify_retired_routes_return_404(client, scene, token, &schedule_id).await;
-    delete_schedule_and_assert_cascade(cli_entry, state_dir, scene, token, &schedule_id, &schedule_uuid).await;
+    delete_schedule_and_assert_cascade(
+        cli_entry,
+        state_dir,
+        scene,
+        token,
+        &schedule_id,
+        &schedule_uuid,
+    )
+    .await;
 }
 
 async fn verify_cron_rescheduled(scene: &Scenario, schedule_uuid: &Uuid7) {
@@ -324,7 +359,10 @@ async fn verify_cron_rescheduled(scene: &Scenario, schedule_uuid: &Uuid7) {
     .await
     .expect("cron timer advanced");
     assert_eq!(fired_count, 1);
-    assert!(still_recurring, "recurring cron rescheduled next future tick");
+    assert!(
+        still_recurring,
+        "recurring cron rescheduled next future tick"
+    );
 }
 
 async fn delete_schedule_and_assert_cascade(
@@ -340,18 +378,24 @@ async fn delete_schedule_and_assert_cascade(
         state_dir,
         &scene.base,
         token,
-        &["fleet", "schedule", "delete", scene.fleet.as_str(), schedule_id, "--json"],
+        &[
+            "fleet",
+            "schedule",
+            "delete",
+            scene.fleet.as_str(),
+            schedule_id,
+            "--json",
+        ],
     )
     .await;
-    assert_eq!(deleted["deleted"].as_bool(), Some(true));
+    assert_eq!(deleted.get("deleted").and_then(Value::as_bool), Some(true));
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
-    let remaining: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.timers WHERE schedule_id = $1",
-    )
-    .bind(schedule_uuid)
-    .fetch_one(&mut *conn)
-    .await
-    .expect("count deleted schedule timers");
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE schedule_id = $1")
+            .bind(schedule_uuid)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("count deleted schedule timers");
     assert_eq!(remaining, 0, "schedule delete cascades its timer row");
 }
 
@@ -384,7 +428,9 @@ async fn integration_e2e_native_schedules_and_early_cancel_timers() {
         vec![say(CRON_ANSWER)],
     ]);
     let runner = spawn_api_runner(&scene, home.path(), model, shutdown.clone());
-    let client = reqwest::Client::new();
+    let client = afd_identity::direct(DEADLINE)
+        .build()
+        .expect("e2e HTTP client builds");
 
     wait_turn_status(&scene, &scene.turn_id, af_core::turn::status::SLEEPING).await;
     let (timer_turn_id, _) = wait_turn_by_producer(
@@ -398,7 +444,12 @@ async fn integration_e2e_native_schedules_and_early_cancel_timers() {
 
     let reply_turn = post_user_message(&client, &scene, &tenant_token, "Cancel sleep now").await;
     assert_cancelled_timer_never_fires(&scene, &armed_cancel_timer).await;
-    let _ = scene.booted.bus.publish(&Subject::TimersWake, "").await;
+    scene
+        .booted
+        .bus
+        .publish(&Subject::TimersWake, "")
+        .await
+        .expect("publish timers wake");
     wait_turn_status(&scene, &reply_turn, af_core::turn::status::PROCESSED).await;
     assert_cancelled_timer_never_fires(&scene, &armed_cancel_timer).await;
 

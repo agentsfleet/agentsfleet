@@ -97,14 +97,17 @@ impl TimerFixture {
             ),
             ("DELETE FROM identity.tenants WHERE id = $1", &self.tenant),
         ] {
-            let _ = sqlx::query(sql)
+            sqlx::query(sql)
                 .bind(id)
                 .execute(&mut *self.database.acquire().await.expect("pooled connection"))
-                .await;
+                .await
+                .expect("timer fixture cleanup delete");
         }
         self.handle.cleanup().await;
     }
 }
+
+const CONTENTION_CALLERS: usize = 100;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn integration_one_shot_timer_fires_once_under_contention() {
@@ -152,13 +155,12 @@ async fn integration_one_shot_timer_fires_once_under_contention() {
     let handler = Arc::new(TurnTimerHandler::new(turns));
     let dispatcher = Arc::new(TimerDispatcher::new(fixture.database.clone(), handler));
 
-    const CALLERS: usize = 100;
-    let barrier = Arc::new(Barrier::new(CALLERS));
-    let mut handles = Vec::with_capacity(CALLERS);
-    for _ in 0..CALLERS {
+    let barrier = Arc::new(Barrier::new(CONTENTION_CALLERS));
+    let mut tasks = Vec::with_capacity(CONTENTION_CALLERS);
+    for _ in 0..CONTENTION_CALLERS {
         let barrier = Arc::clone(&barrier);
         let dispatcher = Arc::clone(&dispatcher);
-        handles.push(tokio::spawn(async move {
+        tasks.push(tokio::spawn(async move {
             barrier.wait().await;
             dispatcher
                 .claim_and_dispatch_once()
@@ -168,8 +170,8 @@ async fn integration_one_shot_timer_fires_once_under_contention() {
     }
 
     let mut total_claimed = 0usize;
-    for handle in handles {
-        total_claimed += handle.await.expect("join claim task");
+    for task in tasks {
+        total_claimed += task.await.expect("join claim task");
     }
     assert_eq!(
         total_claimed, 1,
@@ -329,13 +331,19 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
         .await
         .expect("create bounded cron");
 
-    assert_eq!(dispatcher.claim_and_dispatch_once().await.expect("fire 1"), 1);
+    assert_eq!(
+        dispatcher.claim_and_dispatch_once().await.expect("fire 1"),
+        1
+    );
     sqlx::query("UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1")
         .bind(&bounded.id)
         .execute(&mut *fixture.database.acquire().await.expect("db conn"))
         .await
         .expect("backdate bounded cron for iteration 2");
-    assert_eq!(dispatcher.claim_and_dispatch_once().await.expect("fire 2"), 1);
+    assert_eq!(
+        dispatcher.claim_and_dispatch_once().await.expect("fire 2"),
+        1
+    );
 
     // Attempt a third interval — row is already stamped fired_at so dispatcher claims 0.
     sqlx::query("UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1")
@@ -343,8 +351,15 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
         .execute(&mut *fixture.database.acquire().await.expect("db conn"))
         .await
         .expect("backdate bounded cron for iteration 3");
-    assert_eq!(dispatcher.claim_and_dispatch_once().await.expect("fire 3"), 0);
-    assert_eq!(fixture.turn_count().await, 2, "must never fire a third turn");
+    assert_eq!(
+        dispatcher.claim_and_dispatch_once().await.expect("fire 3"),
+        0
+    );
+    assert_eq!(
+        fixture.turn_count().await,
+        2,
+        "must never fire a third turn"
+    );
 
     let (fired_at, fired_count): (Option<jiff_sqlx::Timestamp>, i32) =
         sqlx::query_as("SELECT fired_at, fired_count FROM thread.timers WHERE id = $1")
@@ -365,7 +380,11 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
         "agentsfleet_timers_fired_total{{timer_type=\"cron\", outcome=\"exhausted\"}} increments once"
     );
 
-    // Seed a durable task owning one task-scoped (`daemon = false`) and one persistent (`daemon = true`) cron.
+    verify_task_scoped_cron_cancellation(&fixture, &store).await;
+    fixture.cleanup().await;
+}
+
+async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
     let task_id = mint_id();
     let item_id = mint_id();
     let turn_id = mint_id();
@@ -419,8 +438,11 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
     .await
     .expect("seed durable task");
     tx.commit().await.expect("commit durable task seed");
-    drop(conn);
+    task_id
+}
 
+async fn verify_task_scoped_cron_cancellation(fixture: &TimerFixture, store: &TimerStore) {
+    let task_id = seed_durable_task_for_timer_test(fixture).await;
     let future = af_core::clock::now()
         .checked_add(SignedDuration::from_secs(300))
         .expect("future instant");
@@ -473,7 +495,10 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
     let cancelled = TimerStore::cancel_for_task(&mut conn, &task_id)
         .await
         .expect("cancel task-scoped timers");
-    assert_eq!(cancelled, 1, "only daemon = false timer cancels on task end");
+    assert_eq!(
+        cancelled, 1,
+        "only daemon = false timer cancels on task end"
+    );
 
     let scoped_cancelled: Option<jiff_sqlx::Timestamp> =
         sqlx::query_scalar("SELECT cancelled_at FROM thread.timers WHERE id = $1")
@@ -489,6 +514,4 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
             .expect("read daemon timer");
     assert!(scoped_cancelled.is_some(), "task-scoped cron cancelled");
     assert!(daemon_cancelled.is_none(), "daemon cron stays live");
-
-    fixture.cleanup().await;
 }

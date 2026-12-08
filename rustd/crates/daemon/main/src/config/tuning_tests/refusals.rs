@@ -228,10 +228,7 @@ const REFUSED: &[(&str, &str)] = &[
         "[schedules]\nmax_fleet_authored_per_fleet=0",
         "max_fleet_authored_per_fleet",
     ),
-    (
-        "[schedules]\nmax_total_per_fleet=0",
-        "max_total_per_fleet",
-    ),
+    ("[schedules]\nmax_total_per_fleet=0", "max_total_per_fleet"),
     (
         "[schedules]\nmax_total_per_fleet=101",
         "max_total_per_fleet",

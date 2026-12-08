@@ -110,10 +110,11 @@ impl Fixture {
             ),
             ("DELETE FROM identity.tenants WHERE id = $1", &self.tenant),
         ] {
-            let _ = sqlx::query(sql)
+            sqlx::query(sql)
                 .bind(id)
                 .execute(&mut *self.database.acquire().await.expect("pooled connection"))
-                .await;
+                .await
+                .expect("fixture cleanup delete");
         }
         self.handle.cleanup().await;
     }
@@ -183,7 +184,9 @@ async fn integration_admit_cancels_matching_timer_atomically() {
         1,
         "one timer_early_cancelled log per admission"
     );
-    let event = &cancel_events[0];
+    let event = cancel_events
+        .first()
+        .expect("one timer_early_cancelled log per admission");
     assert_eq!(event.field("thread_id"), Some(fixture.fleet.as_str()));
     assert_eq!(event.field("cancelled_count"), Some("2"));
     assert!(
@@ -191,6 +194,11 @@ async fn integration_admit_cancels_matching_timer_atomically() {
         "timer_early_cancelled log must never contain message body"
     );
 
+    verify_staged_rollback_and_commit(&fixture, &turns, &never_id).await;
+    fixture.cleanup().await;
+}
+
+async fn verify_staged_rollback_and_commit(fixture: &Fixture, turns: &Turns, never_id: &Uuid7) {
     // Prove atomicity: a rolled-back staged turn leaves matching armed timers live.
     let rollback_any_id = fixture.insert_timer(cancel_condition::ANY, None).await;
     let mut rb_conn = fixture.database.acquire().await.expect("pooled connection");
@@ -246,9 +254,7 @@ async fn integration_admit_cancels_matching_timer_atomically() {
         "stage_without_fleet_lock must cancel matching any timer on commit"
     );
     assert!(
-        !fixture.is_cancelled(&never_id).await,
+        !fixture.is_cancelled(never_id).await,
         "never timer stays live across staged turns too"
     );
-
-    fixture.cleanup().await;
 }

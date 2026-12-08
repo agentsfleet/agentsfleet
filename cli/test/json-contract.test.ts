@@ -55,7 +55,7 @@ describe("CLI tree — every documented route is reachable", () => {
     ["members", "list"], ["members", "show"], ["members", "invite"], ["members", "delete"], ["members", "accept"],
     ["connections", "list"], ["connections", "show"],
     ["fleet", "grants", "list"], ["fleet", "grants", "revoke"],
-    ["fleet", "schedule", "create"], ["fleet", "schedule", "list"], ["fleet", "schedule", "update"], ["fleet", "schedule", "delete"], ["fleet", "schedule", "show"], ["fleet", "schedule", "sync"],
+    ["fleet", "schedule", "create"], ["fleet", "schedule", "list"], ["fleet", "schedule", "update"], ["fleet", "schedule", "delete"], ["fleet", "schedule", "show"],
     ["models", "current"], ["models", "use"], ["models", "reset"],
     ["usage", "show"],
     ["fleet", "create"], ["fleet", "show"],

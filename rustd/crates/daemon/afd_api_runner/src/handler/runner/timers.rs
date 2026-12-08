@@ -86,7 +86,7 @@ pub(crate) async fn create<D: RunnerPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let request: TimerCreateRequest<'_> =
-        read_strict_body(&body).map_err(|_| Refusal::malformed(DETAIL_MALFORMED))?;
+        read_strict_body(&body).map_err(|_malformed| Refusal::malformed(DETAIL_MALFORMED))?;
     let now = services.now();
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let item_id = effect::item_id(&request.item_id)?;
@@ -271,7 +271,7 @@ fn validate_one_shot<'a>(
     let span = SignedDuration::from_secs(i64::try_from(seconds).unwrap_or(i64::MAX));
     let fire_at = now
         .checked_add(span)
-        .map_err(|_| Refusal::malformed(DETAIL_DURATION))?;
+        .map_err(|_overflow| Refusal::malformed(DETAIL_DURATION))?;
     Ok(ValidatedTimer {
         timer_type: TimerType::OneShot,
         fire_at,

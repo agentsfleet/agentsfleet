@@ -74,9 +74,9 @@ pub mod status {
     /// person, and the answer continues the work in a new turn.
     pub const WAITING: &str = "waiting";
 
-    /// The status a run that armed a one-shot timer and yielded its turn settles
-    /// in: the runner slot is released immediately and a follow-up turn starts
-    /// when the timer fires or an early-cancelling message arrives.
+    /// Status for a turn that armed a one-shot timer and yielded its runner slot.
+    ///
+    /// A follow-up turn starts when the timer fires or a matching message cancels it.
     pub const SLEEPING: &str = "sleeping";
 }
 

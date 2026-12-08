@@ -14,7 +14,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use af_core::{clock, error_code};
+use af_core::{clock, error_code, id::Uuid7};
 use af_crypto::{aad::Aad, entropy::Entropy, envelope::Sealer, secret::Kek};
 use af_wire::runner::{
     AssignedPolicy, CapabilityReport, HeartbeatRequest, NetworkPolicy, RegisterRequest, SandboxTier,
@@ -52,110 +52,118 @@ impl Exchanger for CountingExchanger {
     }
 }
 
-#[tokio::test]
-async fn integration_mint_credential_rejects_stale_fencing_token() {
-    let lane = TestDatabase::shared();
-    let database = lane.open(DbRole::Api, &[]).await;
+struct MintFenceSeed {
+    runner_id: Uuid7,
+    runner_token: String,
+    run_stale: Uuid7,
+    run_current: Uuid7,
+}
+
+async fn seed_mint_fence_scope(
+    database: &afd_db::Db,
+    kek: &Kek,
+    cleanup: &mut OwnedRows,
+) -> (Uuid7, Uuid7, Uuid7, String) {
     let tenant = mint_id();
     let workspace = mint_id();
     let fleet = mint_id();
     let tag = format!("mint-fence-{}", mint_id());
-    let mut cleanup = OwnedRows::new(&lane);
+    let now = clock::now();
     cleanup.record("DELETE FROM identity.tenants WHERE id = $1", &tenant);
     cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
 
-    let now = clock::now();
-    let kek = Arc::new(Kek::from_bytes([0x33; 32]));
-    {
-        let mut conn = database.acquire().await.expect("conn");
-        TenantSeed::new(&tenant)
-            .at(now)
-            .insert(&mut *conn)
-            .await
-            .expect("tenant");
-        WorkspaceSeed::new(&workspace, &tenant)
-            .at(now)
-            .insert(&mut *conn)
-            .await
-            .expect("workspace");
-        let tags = [tag.as_str()];
-        FleetSeed::new(
-            &fleet,
-            &workspace,
-            &tenant,
-            afd_state::FleetStatus::Active.as_str(),
-        )
-        .name("mint-fence-fleet")
-        .tags(&tags)
+    let mut conn = database.acquire().await.expect("conn");
+    TenantSeed::new(&tenant)
         .at(now)
         .insert(&mut *conn)
         .await
-        .expect("fleet");
-
-        // Approve the `github` integration grant with a valid read repository scope and store
-        // its sealed handle + installation ownership row so valid mints reach the exchanger.
-        let grant_id = mint_id();
-        sqlx::query(
-            "INSERT INTO connector.integration_grants \
-             (id, fleet_id, service, grant_type, status, scope, requested_reason, approved_at, \
-              created_at, updated_at) \
-             VALUES ($1, $2, 'github', 'integration', 'approved', $3::jsonb, 'fixture', \
-                     now(), now(), now())",
-        )
-        .bind(&grant_id)
-        .bind(&fleet)
-        .bind(r#"{"repositories":["agentsfleet/probe"],"access":"read"}"#)
-        .execute(&mut *conn)
+        .expect("tenant");
+    WorkspaceSeed::new(&workspace, &tenant)
+        .at(now)
+        .insert(&mut *conn)
         .await
-        .expect("seed approved github grant");
+        .expect("workspace");
+    let tags = [tag.as_str()];
+    FleetSeed::new(
+        &fleet,
+        &workspace,
+        &tenant,
+        afd_state::FleetStatus::Active.as_str(),
+    )
+    .name("mint-fence-fleet")
+    .tags(&tags)
+    .at(now)
+    .insert(&mut *conn)
+    .await
+    .expect("fleet");
 
-        let external_account_id = format!("{}", u64::from(std::process::id()) * 10_000 + 4242);
-        let handle_json = format!(
-            r#"{{"integration":"github","installation_id":{external_account_id}}}"#
-        );
-        let sealed = Sealer::new()
-            .seal(
-                &kek,
-                &Aad::new(workspace.as_str(), "github"),
-                handle_json.as_bytes(),
-            )
-            .expect("seal handle");
-        let secret_id = mint_id();
-        sqlx::query(
-            "INSERT INTO vault.secrets \
-             (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
-              secret_nonce, secret_ciphertext, secret_tag, kek_version, created_at, updated_at) \
-             VALUES ($1, $2, 'github', $3, $4, $5, $6, $7, $8, $9, now(), now())",
+    sqlx::query(
+        "INSERT INTO connector.integration_grants \
+         (id, fleet_id, service, grant_type, status, scope, requested_reason, approved_at, \
+          created_at, updated_at) \
+         VALUES ($1, $2, 'github', 'integration', 'approved', $3::jsonb, 'fixture', \
+                 now(), now(), now())",
+    )
+    .bind(mint_id())
+    .bind(&fleet)
+    .bind(r#"{"repositories":["agentsfleet/probe"],"access":"read"}"#)
+    .execute(&mut *conn)
+    .await
+    .expect("seed approved github grant");
+
+    let external_account_id = format!("{}", u64::from(std::process::id()) * 10_000 + 4242);
+    let handle_json =
+        format!(r#"{{"integration":"github","installation_id":{external_account_id}}}"#);
+    let sealed = Sealer::new()
+        .seal(
+            kek,
+            &Aad::new(workspace.as_str(), "github"),
+            handle_json.as_bytes(),
         )
-        .bind(&secret_id)
-        .bind(&workspace)
-        .bind(sealed.wrapped_dek())
-        .bind(sealed.dek_nonce().as_slice())
-        .bind(sealed.dek_tag().as_slice())
-        .bind(sealed.payload_nonce().as_slice())
-        .bind(sealed.payload_ciphertext())
-        .bind(sealed.payload_tag().as_slice())
-        .bind(sealed.kek_version())
-        .execute(&mut *conn)
-        .await
-        .expect("seed sealed github handle");
+        .expect("seal handle");
+    sqlx::query(
+        "INSERT INTO vault.secrets \
+         (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
+          secret_nonce, secret_ciphertext, secret_tag, kek_version, created_at, updated_at) \
+         VALUES ($1, $2, 'github', $3, $4, $5, $6, $7, $8, $9, now(), now())",
+    )
+    .bind(mint_id())
+    .bind(&workspace)
+    .bind(sealed.wrapped_dek())
+    .bind(sealed.dek_nonce().as_slice())
+    .bind(sealed.dek_tag().as_slice())
+    .bind(sealed.payload_nonce().as_slice())
+    .bind(sealed.payload_ciphertext())
+    .bind(sealed.payload_tag().as_slice())
+    .bind(sealed.kek_version())
+    .execute(&mut *conn)
+    .await
+    .expect("seed sealed github handle");
 
-        let install_id = mint_id();
-        sqlx::query(
-            "INSERT INTO connector.installs \
-             (id, provider, external_account_id, workspace_id, created_at, updated_at) \
-             VALUES ($1, 'github', $2, $3, now(), now()) \
-             ON CONFLICT (provider, external_account_id) DO UPDATE \
-             SET workspace_id = EXCLUDED.workspace_id",
-        )
-        .bind(&install_id)
-        .bind(&external_account_id)
-        .bind(&workspace)
-        .execute(&mut *conn)
-        .await
-        .expect("seed connector install");
-    }
+    sqlx::query(
+        "INSERT INTO connector.installs \
+         (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+         VALUES ($1, 'github', $2, $3, now(), now()) \
+         ON CONFLICT (provider, external_account_id) DO UPDATE \
+         SET workspace_id = EXCLUDED.workspace_id",
+    )
+    .bind(mint_id())
+    .bind(&external_account_id)
+    .bind(&workspace)
+    .execute(&mut *conn)
+    .await
+    .expect("seed connector install");
+    (tenant, workspace, fleet, tag)
+}
 
+async fn seed_mint_fence_runs(
+    database: &afd_db::Db,
+    tenant: &Uuid7,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    tag: &str,
+) -> MintFenceSeed {
+    let now = clock::now();
     let runners = Runners::new(database.clone(), Entropy::new());
     let registered = runners
         .register(
@@ -169,7 +177,7 @@ async fn integration_mint_credential_rejects_stale_fencing_token() {
                     registry_allowlist: Vec::new(),
                     worker_count: 1,
                 },
-                labels: vec![Cow::Borrowed(tag.as_str())],
+                labels: vec![Cow::Borrowed(tag)],
             },
             "fixture:operator",
             now,
@@ -196,57 +204,65 @@ async fn integration_mint_credential_rejects_stale_fencing_token() {
         .await
         .expect("heartbeat runner");
 
-    // Seed thread at fence = 2, run_stale at fence = 1 (superseded), and run_current at fence = 2.
     let run_stale = mint_id();
     let run_current = mint_id();
     let turn_id = mint_id();
-    {
-        let mut conn = database.acquire().await.expect("conn");
+    let mut conn = database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO thread.threads \
+         (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at) \
+         VALUES ($1, $1, $2, 2, now() + interval '120 seconds', now(), now()) \
+         ON CONFLICT (id) DO UPDATE \
+         SET last_runner_id = EXCLUDED.last_runner_id, \
+             fencing_token = EXCLUDED.fencing_token, \
+             run_expires_at = EXCLUDED.run_expires_at",
+    )
+    .bind(fleet)
+    .bind(&registered.runner_id)
+    .execute(&mut *conn)
+    .await
+    .expect("seed thread at fence 2");
+    for (rid, fence) in [(&run_stale, 1i64), (&run_current, 2i64)] {
         sqlx::query(
-            "INSERT INTO thread.threads \
-             (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at) \
-             VALUES ($1, $1, $2, 2, now() + interval '120 seconds', now(), now()) \
-             ON CONFLICT (id) DO UPDATE \
-             SET last_runner_id = EXCLUDED.last_runner_id, \
-                 fencing_token = EXCLUDED.fencing_token, \
-                 run_expires_at = EXCLUDED.run_expires_at",
+            "INSERT INTO thread.runs \
+             (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+              posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
+              status, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, now(), 'platform', 'anthropic', 'claude-sonnet-4-6', \
+                     now(), $7, now() + interval '120 seconds', 'active', now(), now())",
         )
-        .bind(&fleet)
+        .bind(rid)
         .bind(&registered.runner_id)
+        .bind(fleet)
+        .bind(workspace)
+        .bind(tenant)
+        .bind(&turn_id)
+        .bind(fence)
         .execute(&mut *conn)
         .await
-        .expect("seed thread at fence 2");
-        for (rid, fence) in [(&run_stale, 1i64), (&run_current, 2i64)] {
-            sqlx::query(
-                "INSERT INTO thread.runs \
-                 (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
-                  posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
-                  status, created_at, updated_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, now(), 'platform', 'anthropic', 'claude-sonnet-4-6', \
-                         now(), $7, now() + interval '120 seconds', 'active', now(), now())",
-            )
-            .bind(rid)
-            .bind(&registered.runner_id)
-            .bind(&fleet)
-            .bind(&workspace)
-            .bind(&tenant)
-            .bind(&turn_id)
-            .bind(fence)
-            .execute(&mut *conn)
-            .await
-            .expect("seed run");
-        }
+        .expect("seed run");
     }
+    MintFenceSeed {
+        runner_id: registered.runner_id,
+        runner_token: registered.token.expose().to_owned(),
+        run_stale,
+        run_current,
+    }
+}
 
-    let exchanger = Arc::new(CountingExchanger::default());
+async fn build_mint_run_service(
+    database: &afd_db::Db,
+    kek: &Arc<Kek>,
+    exchanger: &Arc<CountingExchanger>,
+) -> RunService {
     let bus = harness::bus().await;
-    let run_service = RunService {
-        runs: Runs::new(database.clone(), bus.clone(), Entropy::new()),
+    RunService {
+        runs: Runs::new(database.clone(), bus, Entropy::new()),
         durable_task_reports: None,
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(
             afd_fleet::durable_task::storage::CheckpointKeys::new(
                 database.clone(),
-                afd_vault::Vault::new(database.clone(), Arc::clone(&kek), Entropy::new()),
+                afd_vault::Vault::new(database.clone(), Arc::clone(kek), Entropy::new()),
                 af_wire::durable_task::CheckpointCipher::default(),
             ),
         ),
@@ -255,31 +271,40 @@ async fn integration_mint_credential_rejects_stale_fencing_token() {
         memories: afd_memory::Memories::new(database.clone(), Entropy::new()),
         providers: afd_credential::provider::Providers::new(
             database.clone(),
-            Arc::clone(&kek),
+            Arc::clone(kek),
             Entropy::new(),
         ),
-        vault: afd_vault::Vault::new(database.clone(), Arc::clone(&kek), Entropy::new()),
+        vault: afd_vault::Vault::new(database.clone(), Arc::clone(kek), Entropy::new()),
         broker: Arc::new(Broker::new(
             Arc::new(Registry::default()),
-            Arc::clone(&exchanger) as Arc<dyn Exchanger>,
+            Arc::clone(exchanger) as Arc<dyn Exchanger>,
         )),
         grants: afd_approval::IntegrationGrants::new(database.clone(), Entropy::new()),
         thread: Arc::new(afd_fleet::run::history::Conversations::new(
             database.clone(),
         )),
-    };
+    }
+}
 
-    let runner_token = registered.token.expose().to_owned();
+#[tokio::test]
+async fn integration_mint_credential_rejects_stale_fencing_token() {
+    let lane = TestDatabase::shared();
+    let database = lane.open(DbRole::Api, &[]).await;
+    let kek = Arc::new(Kek::from_bytes([0x33; 32]));
+    let mut cleanup = OwnedRows::new(&lane);
+    let (tenant, workspace, fleet, tag) =
+        seed_mint_fence_scope(&database, &kek, &mut cleanup).await;
+    let seed = seed_mint_fence_runs(&database, &tenant, &workspace, &fleet, &tag).await;
+    let exchanger = Arc::new(CountingExchanger::default());
+    let run_service = build_mint_run_service(&database, &kek, &exchanger).await;
     let router = Fleet::new()
-        .with_runner(&runner_token, &registered.runner_id, Liveness::Live)
+        .with_runner(&seed.runner_token, &seed.runner_id, Liveness::Live)
         .with_live_run_service(run_service)
         .router();
 
-    // 1. Superseded run (fence 1) when thread holds fence 2 -> HTTP 409 UZ-RUN-005 ("superseded")
-    // with ZERO upstream provider calls.
     for (label, rid, fence) in [
-        ("superseded run with fence 1", &run_stale, 1u64),
-        ("current run with stale fence 1", &run_current, 1u64),
+        ("superseded run with fence 1", &seed.run_stale, 1u64),
+        ("current run with stale fence 1", &seed.run_current, 1u64),
     ] {
         let body = json!({
             "run_id": rid.as_str(),
@@ -292,7 +317,7 @@ async fn integration_mint_credential_rejects_stale_fencing_token() {
             &router,
             Method::POST,
             "/v1/runners/me/credentials/mint",
-            Some(&runner_token),
+            Some(&seed.runner_token),
             &body,
         )
         .await;
@@ -315,9 +340,8 @@ async fn integration_mint_credential_rejects_stale_fencing_token() {
         );
     }
 
-    // 2. Current run with matching fence 2 -> HTTP 200 OK and provider called once.
     let valid_body = json!({
-        "run_id": run_current.as_str(),
+        "run_id": seed.run_current.as_str(),
         "fencing_token": 2u64,
         "integration": "github",
         "scope": null,
@@ -327,7 +351,7 @@ async fn integration_mint_credential_rejects_stale_fencing_token() {
         &router,
         Method::POST,
         "/v1/runners/me/credentials/mint",
-        Some(&runner_token),
+        Some(&seed.runner_token),
         &valid_body,
     )
     .await;

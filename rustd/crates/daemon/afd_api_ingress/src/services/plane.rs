@@ -2,9 +2,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
-use afd_http::services::{
-    Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors,
-};
+use afd_http::services::{Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors};
 
 use super::{SignupMetadata, Signups};
 

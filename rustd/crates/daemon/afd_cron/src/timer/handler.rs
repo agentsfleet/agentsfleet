@@ -75,18 +75,22 @@ impl TurnTimerHandler {
         let (Some(workspace), Some(fleet)) = (&timer.workspace_id, &timer.fleet_id) else {
             return Ok(TimerOutcome::CancelledRace);
         };
-        let (producer, event_type, actor) = match timer.schedule_id.as_ref() {
-            Some(schedule_id) => (
-                Producer::ScheduleFire,
-                TurnKind::Cron,
-                crate::schedule_actor(schedule_id),
-            ),
-            None => (
-                Producer::TimerFire,
-                TurnKind::Cron,
-                format!("timer:{}", timer.id.as_str()),
-            ),
-        };
+        let (producer, event_type, actor) = timer.schedule_id.as_ref().map_or_else(
+            || {
+                (
+                    Producer::TimerFire,
+                    TurnKind::Cron,
+                    format!("timer:{}", timer.id.as_str()),
+                )
+            },
+            |schedule_id| {
+                (
+                    Producer::ScheduleFire,
+                    TurnKind::Cron,
+                    crate::schedule_actor(schedule_id),
+                )
+            },
+        );
         let key = format!("timer:{}:{}", timer.id.as_str(), timer.fired_count);
         let request_json = serde_json::to_string(&json!({
             "message": timer.prompt,

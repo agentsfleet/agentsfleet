@@ -64,6 +64,10 @@ pub fn next_cron_fire(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "unit tests assert deterministic cron jitter fixtures"
+)]
 mod tests {
     use std::collections::BTreeSet;
     use std::time::Duration;
@@ -79,21 +83,25 @@ mod tests {
         let ids: Vec<Uuid7> = (0..100u16)
             .map(|n| {
                 let raw = format!("0195b4ba-8d3a-7f13-8abc-{n:012x}");
-                Uuid7::parse(&raw).unwrap_or_else(|err| panic!("valid fixture uuid {raw}: {err}"))
+                Uuid7::parse(&raw).expect("valid fixture uuid")
             })
             .collect();
 
         let mut offsets = BTreeSet::new();
         for id in &ids {
-            let first = next_cron_fire(id, 0, "*/5 * * * *", "UTC", base, false)
-                .unwrap_or_else(|| panic!("next cron fire for {id}"));
-            let second = next_cron_fire(id, 0, "*/5 * * * *", "UTC", base, false)
-                .unwrap_or_else(|| panic!("second eval for {id}"));
+            let first =
+                next_cron_fire(id, 0, "*/5 * * * *", "UTC", base, false).expect("next cron fire");
+            let second =
+                next_cron_fire(id, 0, "*/5 * * * *", "UTC", base, false).expect("second cron fire");
             assert_eq!(first, second, "Blake3 jitter must be deterministic");
 
-            let exact = next_cron_fire(id, 0, "*/5 * * * *", "UTC", base, true)
-                .unwrap_or_else(|| panic!("exact cron fire for {id}"));
-            assert_eq!(exact.as_second() % 300, 0, "exact_timing fires at :00");
+            let exact =
+                next_cron_fire(id, 0, "*/5 * * * *", "UTC", base, true).expect("exact cron fire");
+            assert_eq!(
+                exact.as_second().rem_euclid(300),
+                0,
+                "exact_timing fires at :00"
+            );
             let delta = first.as_second() - exact.as_second();
             assert!(
                 (0..60).contains(&delta),
@@ -107,11 +115,12 @@ mod tests {
             offsets.len()
         );
 
+        let first_id = ids.first().expect("100 fixture ids");
         // Downtime skip: advancing 3 hours (36 missed 5-minute ticks) produces a single
         // future fire strictly after the post-downtime timestamp.
         let after_downtime = Timestamp::constant(base.as_second() + 3 * 3600, 0);
-        let resumed = next_cron_fire(&ids[0], 1, "*/5 * * * *", "UTC", after_downtime, true)
-            .unwrap_or_else(|| panic!("post-downtime cron fire"));
+        let resumed = next_cron_fire(first_id, 1, "*/5 * * * *", "UTC", after_downtime, true)
+            .expect("post-downtime cron fire");
         assert!(resumed > after_downtime);
         assert!(
             resumed.as_second() - after_downtime.as_second() <= 300,
@@ -119,10 +128,10 @@ mod tests {
         );
 
         // Short interval uses interval / 4 instead of 60s.
-        let small = jitter_offset(&ids[0], 0, Duration::from_secs(60), false);
+        let small = jitter_offset(first_id, 0, Duration::from_secs(60), false);
         assert!(small < Duration::from_secs(15));
         assert_eq!(
-            jitter_offset(&ids[0], 0, MAX_JITTER * 10, true),
+            jitter_offset(first_id, 0, MAX_JITTER * 10, true),
             Duration::ZERO
         );
     }

@@ -155,7 +155,11 @@ async fn an_edit_is_validated_before_the_row_is_looked_up(
         )
         .await;
 
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "field `{field}`");
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "field `{field}`"
+        );
     }
 }
 

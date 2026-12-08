@@ -96,6 +96,8 @@ mod integration_cluster_outcomes;
 #[path = "integration_fleet_list_name.rs"]
 mod integration_fleet_list_name;
 mod integration_message_images;
+#[path = "integration_native_schedules_e2e.rs"]
+mod integration_native_schedules_e2e;
 #[cfg(target_os = "linux")]
 mod integration_recovery_process;
 #[path = "integration_runner_access.rs"]
@@ -172,8 +174,6 @@ mod integration_rust_runner_reviews;
 mod integration_rust_runner_telemetry;
 #[path = "integration_tenant_registry.rs"]
 mod integration_tenant_registry;
-#[path = "integration_native_schedules_e2e.rs"]
-mod integration_native_schedules_e2e;
 #[path = "integration_timer_sleep.rs"]
 mod integration_timer_sleep;
 #[path = "integration_tool_call_details.rs"]

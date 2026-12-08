@@ -45,7 +45,6 @@ jiff.workspace = true
 jiff-sqlx.workspace = true
 # Async domain callbacks on `TimerHandler`.
 async-trait.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["derive"] }
 thiserror.workspace = true

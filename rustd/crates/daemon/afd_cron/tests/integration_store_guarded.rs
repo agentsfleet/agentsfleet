@@ -48,7 +48,13 @@ async fn create_guarded_is_idempotent_by_item_id_and_respects_guard() {
 
     let refused = lane
         .store
-        .create_guarded(&lane.workspace_id(), &item, new, SEED_AT, &StaticGuard(false))
+        .create_guarded(
+            &lane.workspace_id(),
+            &item,
+            new,
+            SEED_AT,
+            &StaticGuard(false),
+        )
         .await
         .expect("db")
         .expect_err("unheld guard refuses");
@@ -57,13 +63,25 @@ async fn create_guarded_is_idempotent_by_item_id_and_respects_guard() {
 
     let first = lane
         .store
-        .create_guarded(&lane.workspace_id(), &item, new, SEED_AT, &StaticGuard(true))
+        .create_guarded(
+            &lane.workspace_id(),
+            &item,
+            new,
+            SEED_AT,
+            &StaticGuard(true),
+        )
         .await
         .expect("db")
         .expect("held guard admits");
     let retried = lane
         .store
-        .create_guarded(&lane.workspace_id(), &item, new, SEED_AT, &StaticGuard(true))
+        .create_guarded(
+            &lane.workspace_id(),
+            &item,
+            new,
+            SEED_AT,
+            &StaticGuard(true),
+        )
         .await
         .expect("db")
         .expect("retry replays same row");

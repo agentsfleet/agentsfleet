@@ -252,36 +252,33 @@ impl FakeScheduler {
 }
 
 fn advance_entry(entry: &mut ScheduledEntry, now: Timestamp) -> TimerOutcome {
-    match entry.timer_type {
-        TimerType::Cron => {
-            if entry
-                .max_iterations
-                .is_some_and(|max| entry.fired_count >= max)
-            {
-                entry.fired_at = Some(now);
-                return TimerOutcome::Exhausted;
-            }
-            let next = entry.cron_expression.as_deref().and_then(|expr| {
-                next_cron_fire(
-                    &entry.id,
-                    entry.fired_count,
-                    expr,
-                    &entry.timezone,
-                    now,
-                    entry.exact_timing,
-                )
-            });
-            if let Some(next_at) = next {
-                entry.fire_at = next_at;
-                TimerOutcome::Fired
-            } else {
-                entry.fired_at = Some(now);
-                TimerOutcome::Exhausted
-            }
-        }
-        _ => {
+    if entry.timer_type == TimerType::Cron {
+        if entry
+            .max_iterations
+            .is_some_and(|max| entry.fired_count >= max)
+        {
             entry.fired_at = Some(now);
-            TimerOutcome::Fired
+            return TimerOutcome::Exhausted;
         }
+        let next = entry.cron_expression.as_deref().and_then(|expr| {
+            next_cron_fire(
+                &entry.id,
+                entry.fired_count,
+                expr,
+                &entry.timezone,
+                now,
+                entry.exact_timing,
+            )
+        });
+        if let Some(next_at) = next {
+            entry.fire_at = next_at;
+            TimerOutcome::Fired
+        } else {
+            entry.fired_at = Some(now);
+            TimerOutcome::Exhausted
+        }
+    } else {
+        entry.fired_at = Some(now);
+        TimerOutcome::Fired
     }
 }

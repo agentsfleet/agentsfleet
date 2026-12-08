@@ -43,11 +43,12 @@ pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCa
         if let Some(at) = first_expiry {
             let owner = gateway.clone();
             gateway.inner.tasks.spawn(async move {
-                let _ = tokio::time::timeout(
-                    DRAIN_HANDOFF_TIMEOUT,
-                    arm_lease_reaper(&owner, at),
-                )
-                .await;
+                if tokio::time::timeout(DRAIN_HANDOFF_TIMEOUT, arm_lease_reaper(&owner, at))
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(event = "lease_reaper_drain_handoff_timed_out");
+                }
             });
         }
         return;

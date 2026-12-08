@@ -283,30 +283,10 @@ pub(super) async fn schedule_retry(
         return Ok(HeadRefreshRetryOutcome::AlreadyScheduled);
     }
     if total >= HEAD_REFRESH_MAX_RETRIES {
-        sqlx::query(include_str!("report/sql/transition.sql"))
-            .bind(durable_task_id)
-            .bind(DurableTaskState::Blocked.as_str())
-            .bind(false)
-            .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(query(CONTEXT))?;
-        TimerStore::cancel_for_task_by_type(&mut tx, durable_task_id, TimerType::HeadRefreshRetry)
-            .await?;
+        mark_blocked_on(&mut tx, durable_task_id).await?;
         tx.commit().await.map_err(query(CONTEXT))?;
         transaction::recycle(connection);
-        if let Ok(snapshot) = read::read(tasks, scope, durable_task_id).await {
-            tasks
-                .publish_changed(scope, durable_task_id, snapshot.resource_version)
-                .await;
-        }
-        let (event, durable_task_id, state, reason) = (
-            "dt_transition",
-            durable_task_id.as_str(),
-            DurableTaskState::Blocked.as_str(),
-            "head_refresh_unavailable",
-        );
-        tracing::warn!(event, durable_task_id, state, reason);
+        notify_blocked(tasks, scope, durable_task_id).await;
         return Ok(HeadRefreshRetryOutcome::Blocked);
     }
     let delay = head_refresh_retry_delay(total);
@@ -337,15 +317,45 @@ pub(super) async fn schedule_retry(
     .await?;
     tx.commit().await.map_err(query(CONTEXT))?;
     transaction::recycle(connection);
-    let _ = tasks
-        .runs
-        .streams()
-        .publish(&afd_bus::Subject::TimersWake, "")
-        .await;
+    let subject = afd_bus::Subject::TimersWake;
+    let publication = tasks.runs.streams().publish(&subject, "").await;
+    afd_bus::observe_notification(&subject, publication);
     Ok(HeadRefreshRetryOutcome::Scheduled {
         attempt: total + 1,
         fire_at,
     })
+}
+
+async fn mark_blocked_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    durable_task_id: &Uuid7,
+) -> Result<()> {
+    const CONTEXT: &str = "block task after head refresh retries exhausted";
+    sqlx::query(include_str!("report/sql/transition.sql"))
+        .bind(durable_task_id)
+        .bind(DurableTaskState::Blocked.as_str())
+        .bind(false)
+        .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(query(CONTEXT))?;
+    TimerStore::cancel_for_task_by_type(tx, durable_task_id, TimerType::HeadRefreshRetry).await?;
+    Ok(())
+}
+
+async fn notify_blocked(tasks: &DurableTasks, scope: &DurableTaskScope, durable_task_id: &Uuid7) {
+    if let Ok(snapshot) = read::read(tasks, scope, durable_task_id).await {
+        tasks
+            .publish_changed(scope, durable_task_id, snapshot.resource_version)
+            .await;
+    }
+    let (event, durable_task_id, state, reason) = (
+        "dt_transition",
+        durable_task_id.as_str(),
+        DurableTaskState::Blocked.as_str(),
+        "head_refresh_unavailable",
+    );
+    tracing::warn!(event, durable_task_id, state, reason);
 }
 
 /// Handles a claimed `head_refresh_retry` timer by waking the owning fleet if the task is still `ready`.

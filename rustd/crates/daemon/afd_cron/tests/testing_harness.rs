@@ -10,7 +10,9 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_cron::testing::{FakeClock, FakeLivenessMonitor, FakeScheduler, LivenessEvent, RetryDecision};
+use afd_cron::testing::{
+    FakeClock, FakeLivenessMonitor, FakeScheduler, LivenessEvent, RetryDecision,
+};
 use afd_cron::{CancelCondition, TimerOutcome};
 use jiff::Timestamp;
 
@@ -30,7 +32,7 @@ fn fake_scheduler_drives_one_shot_early_cancel_bounded_cron_and_downtime_skip() 
     let t_sender = id("000000000011");
     let t_never = id("000000000012");
     scheduler.arm_one_shot(
-        t_any.clone(),
+        t_any,
         Some(thread.clone()),
         Duration::from_secs(60),
         "any",
@@ -38,7 +40,7 @@ fn fake_scheduler_drives_one_shot_early_cancel_bounded_cron_and_downtime_skip() 
         None,
     );
     scheduler.arm_one_shot(
-        t_sender.clone(),
+        t_sender,
         Some(thread.clone()),
         Duration::from_secs(60),
         "sender",
@@ -58,11 +60,15 @@ fn fake_scheduler_drives_one_shot_early_cancel_bounded_cron_and_downtime_skip() 
         scheduler.cancel_matching_on_message(&thread, Some(&sender)),
         2
     );
-    let _ = clock.advance(Duration::from_secs(60));
+    assert!(clock.advance(Duration::from_secs(60)) > start);
     let fired = scheduler.tick();
     assert_eq!(fired.len(), 1);
-    assert_eq!(fired[0].id, t_never);
+    assert_eq!(fired.first().map(|f| &f.id), Some(&t_never));
 
+    verify_bounded_and_task_scoped_crons(&clock, &mut scheduler);
+}
+
+fn verify_bounded_and_task_scoped_crons(clock: &FakeClock, scheduler: &mut FakeScheduler) {
     // Bounded cron (`max_iterations = 2`) with downtime jump fires once per tick and exhausts at 2.
     let task = id("000000000020");
     let cron_bounded = id("000000000021");
@@ -119,17 +125,25 @@ fn fake_scheduler_drives_one_shot_early_cancel_bounded_cron_and_downtime_skip() 
 
     // Jump 3 hours past first fire: single fire (no catch-up storm).
     clock.set(first);
-    let _ = clock.advance(Duration::from_secs(3 * 3600));
+    assert!(clock.advance(Duration::from_hours(3)) > first);
     let batch1 = scheduler.tick();
-    assert!(batch1.iter().any(|f| f.id == cron_bounded && f.outcome == TimerOutcome::Fired));
+    assert!(
+        batch1
+            .iter()
+            .any(|f| f.id == cron_bounded && f.outcome == TimerOutcome::Fired)
+    );
 
     // Advance past second boundary -> exhausts at iteration 2.
-    let _ = clock.advance(Duration::from_secs(600));
+    assert!(clock.advance(Duration::from_mins(10)) > first);
     let batch2 = scheduler.tick();
-    assert!(batch2.iter().any(|f| f.id == cron_bounded && f.outcome == TimerOutcome::Exhausted));
+    assert!(
+        batch2
+            .iter()
+            .any(|f| f.id == cron_bounded && f.outcome == TimerOutcome::Exhausted)
+    );
 
     // Third interval: bounded cron never fires again.
-    let _ = clock.advance(Duration::from_secs(600));
+    assert!(clock.advance(Duration::from_mins(10)) > first);
     let batch3 = scheduler.tick();
     assert!(!batch3.iter().any(|f| f.id == cron_bounded));
 }
@@ -148,14 +162,14 @@ fn fake_liveness_monitor_tracks_min_expiry_supersede_drain_silence_and_backoff()
     let short_exp = Timestamp::constant(1_773_565_203, 0);
     let long_exp = Timestamp::constant(1_773_565_238, 0);
     monitor.register_lease(short_run.clone(), runner.clone(), fleet.clone(), short_exp);
-    monitor.register_lease(long_run.clone(), runner.clone(), fleet.clone(), long_exp);
+    monitor.register_lease(long_run, runner.clone(), fleet.clone(), long_exp);
     assert_eq!(monitor.earliest_expiry(), Some(short_exp));
 
     monitor.supersede_runner(&runner);
     monitor.drain_replica();
     assert!(monitor.reaper_armed());
 
-    let _ = clock.advance(Duration::from_secs(3));
+    assert!(clock.advance(Duration::from_secs(3)) >= short_exp);
     assert_eq!(monitor.reap_due(), vec![short_run]);
     assert!(monitor.reaper_armed());
 

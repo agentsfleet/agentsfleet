@@ -55,12 +55,7 @@ impl FleetSchedules for SchedulePlane {
             .await
     }
 
-    async fn delete(
-        &self,
-        workspace: &Uuid7,
-        fleet: &Uuid7,
-        schedule: &Uuid7,
-    ) -> CronResult<bool> {
+    async fn delete(&self, workspace: &Uuid7, fleet: &Uuid7, schedule: &Uuid7) -> CronResult<bool> {
         self.store()
             .delete_in_workspace(workspace, fleet, schedule)
             .await

@@ -60,11 +60,7 @@ impl TimerHandler for DaemonTimerHandler {
                     }
                     Err(error) => {
                         let Logged { error_code, reason } = error.logged();
-                        tracing::warn!(
-                            event = "timer_lease_reaper_failed",
-                            error_code,
-                            reason
-                        );
+                        tracing::warn!(event = "timer_lease_reaper_failed", error_code, reason);
                     }
                 }
                 Ok(TimerOutcome::Fired)
@@ -83,11 +79,7 @@ impl TimerHandler for DaemonTimerHandler {
             TimerType::ApprovalSweep => {
                 if let Err(error) = self.approvals.sweep_expired().await {
                     let Logged { error_code, reason } = error.logged();
-                    tracing::warn!(
-                        event = "timer_approval_sweep_failed",
-                        error_code,
-                        reason
-                    );
+                    tracing::warn!(event = "timer_approval_sweep_failed", error_code, reason);
                 }
                 Ok(TimerOutcome::Fired)
             }
@@ -95,11 +87,7 @@ impl TimerHandler for DaemonTimerHandler {
                 Ok(outcome) => Ok(outcome),
                 Err(error) => {
                     let Logged { error_code, reason } = error.logged();
-                    tracing::warn!(
-                        event = "timer_wait_recheck_failed",
-                        error_code,
-                        reason
-                    );
+                    tracing::warn!(event = "timer_wait_recheck_failed", error_code, reason);
                     Ok(TimerOutcome::Fired)
                 }
             },
@@ -141,7 +129,10 @@ pub(crate) async fn spawn(
         (TimerType::ExpiredTaskSweep, Duration::from_secs(30)),
         (TimerType::ApprovalSweep, Duration::from_secs(30)),
     ] {
-        if let Err(error) = store.ensure_system_timer(kind, clock::after(now, delay)).await {
+        if let Err(error) = store
+            .ensure_system_timer(kind, clock::after(now, delay))
+            .await
+        {
             let Logged { error_code, reason } = error.logged();
             tracing::warn!(
                 event = "timer_system_seed_failed",

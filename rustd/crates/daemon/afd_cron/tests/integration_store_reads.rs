@@ -25,22 +25,29 @@ async fn reads_are_scoped_by_workspace_and_fleet() {
         .await
         .expect("list");
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].schedule_id, created.schedule_id);
+    assert_eq!(
+        listed.first().map(|s| &s.schedule_id),
+        Some(&created.schedule_id)
+    );
 
     let one = lane
         .store
         .one_in_workspace(&lane.workspace_id(), &lane.fleet_id(), &created.schedule_id)
         .await
         .expect("one");
-    assert_eq!(one.map(|s| s.schedule_id), Some(created.schedule_id.clone()));
+    assert_eq!(
+        one.map(|s| s.schedule_id),
+        Some(created.schedule_id.clone())
+    );
 
     let foreign_workspace = mint_id();
-    assert!(
+    assert_eq!(
         lane.store
             .list_in_workspace(&foreign_workspace, &lane.fleet_id())
             .await
             .expect("foreign list")
-            .is_empty()
+            .len(),
+        0
     );
     assert_eq!(
         lane.store

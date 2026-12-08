@@ -69,12 +69,13 @@ pub async fn claim_batch(database: &Db) -> Result<Vec<ClaimedTimer>> {
 async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Result<ClaimedTimer> {
     let timer_type =
         TimerType::parse(&row.timer_type).ok_or_else(|| row_unreadable("timer_type"))?;
-    let prior_count = u32::try_from(row.fired_count).map_err(|_| row_unreadable("fired_count"))?;
+    let prior_count =
+        u32::try_from(row.fired_count).map_err(|_range| row_unreadable("fired_count"))?;
     let next_count = prior_count.saturating_add(1);
     let next_count_i32 = i32::try_from(next_count).unwrap_or(i32::MAX);
     let max_iterations = row
         .max_iterations
-        .map(|v| u32::try_from(v).map_err(|_| row_unreadable("max_iterations")))
+        .map(|v| u32::try_from(v).map_err(|_range| row_unreadable("max_iterations")))
         .transpose()?;
     let claimed_at = row.claimed_at.to_jiff();
 

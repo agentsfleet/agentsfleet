@@ -218,14 +218,13 @@ impl TimerStore {
         timer_type: TimerType,
         prompt: &str,
     ) -> Result<(u32, u32)> {
-        let (total, active): (i64, i64) =
-            sqlx::query_as(queries::COUNT_TASK_TIMERS_BY_TYPE_PROMPT)
-                .bind(durable_task_id)
-                .bind(timer_type.as_str())
-                .bind(prompt)
-                .fetch_one(conn)
-                .await
-                .map_err(query(CONTEXT_LIST))?;
+        let (total, active): (i64, i64) = sqlx::query_as(queries::COUNT_TASK_TIMERS_BY_TYPE_PROMPT)
+            .bind(durable_task_id)
+            .bind(timer_type.as_str())
+            .bind(prompt)
+            .fetch_one(conn)
+            .await
+            .map_err(query(CONTEXT_LIST))?;
         Ok((
             u32::try_from(total).unwrap_or(u32::MAX),
             u32::try_from(active).unwrap_or(u32::MAX),
