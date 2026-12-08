@@ -225,21 +225,20 @@ const REFUSED: &[(&str, &str)] = &[
         "send_timeout_seconds",
     ),
     (
-        "[connectors.qstash]\nattempt_timeout_ms=0",
-        "attempt_timeout_ms",
+        "[schedules]\nmax_fleet_authored_per_fleet=0",
+        "max_fleet_authored_per_fleet",
     ),
     (
-        "[connectors.qstash]\ncall_budget_seconds=0",
-        "call_budget_seconds",
+        "[schedules]\nmax_total_per_fleet=0",
+        "max_total_per_fleet",
     ),
     (
-        "[connectors.qstash]\ncall_budget_seconds=1",
-        "call_budget_seconds",
+        "[schedules]\nmax_total_per_fleet=101",
+        "max_total_per_fleet",
     ),
-    ("[connectors.qstash]\nmax_attempts=0", "max_attempts"),
     (
-        "[connectors.qstash]\nmax_retry_delay_ms=0",
-        "max_retry_delay_ms",
+        "[schedules]\nmax_fleet_authored_per_fleet=20\nmax_total_per_fleet=10",
+        "max_fleet_authored_per_fleet",
     ),
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),
     (

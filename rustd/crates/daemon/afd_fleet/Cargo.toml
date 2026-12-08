@@ -75,6 +75,8 @@ af_context.workspace = true
 guffbolt.workspace = true
 # A fleet's trigger rows, which its run adds, lists and removes.
 afd_ingress.workspace = true
+# Durable PostgreSQL timers cancelled on terminal task transitions and scheduled on retries.
+afd_cron.workspace = true
 # The thread a chat run reads its turns from is a trait object, so a read
 # that fails is tested with a failing implementation.
 async-trait.workspace = true

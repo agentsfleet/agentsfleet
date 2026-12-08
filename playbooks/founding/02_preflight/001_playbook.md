@@ -79,7 +79,6 @@ No gate requires these. Never store a placeholder.
 |---|---|
 | `agentsfleet-admin/platform_admin_workspace_id`, `agentsfleet-admin/api-key` | `operations/admin_bootstrap` |
 | `github-app`, `slack-app`, `zoho-app`, `jira-app`, `linear-app` | the matching registration playbook |
-| `qstash` | `operations/qstash_registration` |
 | `smtp-relay` (`host`, `port`, `username`, `password`, `from_address`) | `operations/smtp_relay_registration`, after the relay verifies the sending domain |
 | `agentsfleet-fleets-investigation-service-token` | `operations/observability` |
 | runner `tailscale-hostname`, `deploy-user` | the environment's runner bootstrap step |

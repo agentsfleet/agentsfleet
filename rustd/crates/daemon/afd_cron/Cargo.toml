@@ -1,6 +1,6 @@
 [package]
 name = "afd_cron"
-description = "Fleet schedules: the stored intent, the external scheduler it is reconciled against, and the signed fire that wakes a fleet."
+description = "Fleet schedules and durable PostgreSQL timers: stored intent, Blake3-jittered recurring crons, and multi-replica timer dispatch."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,22 +12,16 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-# M-TEST-UTIL. Unlocks the direct `Schedule` constructor the sibling crate's
-# route suites drive their cases through; the production door stays the row
-# reader, which is the one that VALIDATES. It also unlocks `one_of_each_kind`,
-# which needs the same seam in the crates whose errors this one wraps — most of
-# these kinds cannot be provoked on demand, and a pool does not exhaust itself
-# politely.
+# M-TEST-UTIL. Unlocks `one_of_each_kind` and the deterministic `testing`
+# fake clock, fake scheduler, and fake liveness monitor harness.
 test-util = [
     "afd_turns/test-util",
     "af_core/test-util",
     "afd_db/test-util",
-    "afd_vault/test-util",
 ]
 
 [dependencies]
-# Where a verified fire is accepted before anything is queued. Its unique
-# index is the at-most-once guarantee the Lua claim key used to be.
+# Where fired turns are admitted at most once.
 afd_turns.workspace = true
 # Identifiers, the instant a row is stamped with, and the registry codes.
 af_core = { workspace = true, features = ["sqlx"] }
@@ -38,89 +32,41 @@ afd_db.workspace = true
 afd_bus.workspace = true
 # Deterministic Blake3 hashing for jittered recurring cron firing.
 blake3.workspace = true
-# The admin workspace's vault, where the `qstash` bag holds the scheduler's
-# token and signing keys; read on use, as `afd_mail` reads `smtp-relay`.
-afd_vault.workspace = true
-# Where a new schedule's identifier comes from — see `store::Schedules::mint` —
-# and the body claim's SHA-256, compared in constant time (RULE CTM).
+# Where new schedule and timer identifiers come from.
 af_crypto.workspace = true
-# The event type and stream field names a fire is appended under.
+# Wire shapes for schedule activity receipts and turn kinds.
 afd_api_wire.workspace = true
 af_wire.workspace = true
 # A refusal sentence names the bound it enforces, derived from the constant.
 const_format.workspace = true
-# Resolving a zone name against the system timezone database, so a schedule
-# carrying one the scheduler would reject is refused here instead.
+# Resolving IANA timezone names and timestamp arithmetic.
 jiff.workspace = true
-# The `TIMESTAMPTZ` bridge for those instants: a row's stamps decode through it
-# and a one-off's fire instant binds through it.
+# The `TIMESTAMPTZ` bridge for PostgreSQL instants.
 jiff-sqlx.workspace = true
-# Parsing the deployment url a callback destination is built from, so a query
-# or fragment is found by a parser rather than by a substring search.
-url.workspace = true
-# The base64url rendering the scheduler emits a fire token's body digest in.
-# Compared as text against the claim — see `verifier`.
-base64.workspace = true
-# The QStash JWT verifier. Pinned to an explicit `Validation` — see `verifier`
-# on why every default this crate does not want is turned off by name.
-jsonwebtoken.workspace = true
-# The retry loop and jittered schedule a transient scheduler failure is sent
-# again on, the same crate and curve `afd_outbound` delivers through.
-backon.workspace = true
-# The `Scheduler` seam is a trait object, so its async calls are boxed here.
+# Async domain callbacks on `TimerHandler`.
 async-trait.workspace = true
-# The QStash management calls. Both published SDK crates are unmaintained and
-# force older transitive versions; a typed outcome classification is the
-# deliverable and this is the client the rest of the workspace already uses.
-reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
-# The one limit an activation's registration sweep shares across its schedules.
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-# A schedule's fields are bounded on `validate::Fields` before the parser and
-# the timezone lookup read them; the report maps back to `Invalid` through a
-# path table.
+# Field bounds validated before cron grammar and timezone lookups.
 af_validate.workspace = true
 garde.workspace = true
-# The cron check. `validate::cron` delegates to `check_schedule`, the one
-# cron check every schedule surface shares, so a person's route and a fleet's
-# own verb cannot disagree on what a schedule may say.
+# Canonical cron grammar check shared across every schedule surface.
 af_fleet_runtime.workspace = true
-# The cron grammar, read here only to compute a schedule's next fire (`next`)
-# and to word it (`run`). Whether an expression is admissible is
-# `af_fleet_runtime`'s check above, never a second parse here; the version
-# matches that crate's, so the workspace builds one copy.
+# Cron expression iteration (`next`) and human-readable wording (`run`).
 philiprehberger-cron-parser = "0.3.0"
 
 [dev-dependencies]
-# The lane builds the turn ledger every fire writes through; the crate's
-# own code reaches the ledger only through `afd_turns`, so this is a
-# test-side dependency and not a second door.
 afd_turns = { workspace = true, features = ["test-util"] }
 afd_bus = { workspace = true, features = ["test-util"] }
-# The lane fixture and the fleet seed its rows go in through. A dev-dependency
-# feature only.
 afd_db = { workspace = true, features = ["test-util"] }
-# The fire-token suite MINTS tokens to prove the wall refuses them: a fixture
-# string could only ever assert one shape, and every negative case here is a
-# token that differs from a good one in exactly one claim.
-base64.workspace = true
-jsonwebtoken.workspace = true
-serde.workspace = true
-# `net` for the retry suite's hung-scheduler listener; `test-util` for its
-# paused clock; `rt-multi-thread` so the fire race's callers run in parallel.
-tokio = { workspace = true, features = ["net", "rt-multi-thread", "test-util"] }
-# The `tracing` capture `integration_fire.rs` reads the fire's log line back
-# through.
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 af_core = { workspace = true, features = ["test-util"] }
 af_observability = { workspace = true, features = ["test-util"] }
-# The fleet purge `integration_release_fleet.rs` proves refuses a fleet whose
-# schedules are still registered.
-afd_fleet_lifecycle.workspace = true
 
 [lints]
 workspace = true

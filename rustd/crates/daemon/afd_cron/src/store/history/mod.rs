@@ -7,22 +7,20 @@ use afd_api_wire::activity::{FleetActivity, ScheduleChange, ScheduleSnapshot};
 use afd_turns::view::activity::Announcement;
 use sqlx::PgConnection;
 
-use crate::{DesiredStatus, Result, Schedule, SyncStatus, error};
+use crate::{DesiredStatus, Result, Schedule, error};
 
-/// A native mutation's confirmed fact; external responses never supply its text.
+/// Native schedule mutation facts recorded alongside the write.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Fact<'a> {
+pub(crate) enum Fact {
     Changed(ScheduleChange),
-    Synced,
-    Failed(&'a str),
     Removed,
 }
 
-/// Display facts proven by one native mutation or sync claim.
+/// Display facts proven by one native mutation.
 #[derive(Debug)]
 pub(crate) struct Receipt<'a> {
     pub(crate) schedule: &'a Schedule,
-    pub(crate) fact: Fact<'a>,
+    pub(crate) fact: Fact,
 }
 
 impl Receipt<'_> {
@@ -45,23 +43,9 @@ impl Receipt<'_> {
         let mut schedule = self.snapshot();
         match self.fact {
             Fact::Changed(change) => FleetActivity::ScheduleChanged { change, schedule },
-            Fact::Synced if self.schedule.desired_status == DesiredStatus::Active => {
-                FleetActivity::ScheduleRegistered { schedule }
-            }
-            Fact::Synced => FleetActivity::ScheduleUnregistered { schedule },
-            Fact::Failed(reason) => FleetActivity::ScheduleSyncFailed {
-                schedule,
-                last_error: reason.into(),
-            },
             Fact::Removed => {
-                schedule.sync = SyncStatus::Synced.as_str().into();
-                if self.schedule.once && self.schedule.desired_status == DesiredStatus::Active {
-                    schedule.status = "expired".into();
-                    FleetActivity::ScheduleExpired { schedule }
-                } else {
-                    schedule.status = "removed".into();
-                    FleetActivity::ScheduleRemoved { schedule }
-                }
+                schedule.status = "removed".into();
+                FleetActivity::ScheduleRemoved { schedule }
             }
         }
     }
@@ -72,16 +56,15 @@ impl Receipt<'_> {
             description: crate::run::describe(&self.schedule.cron, &self.schedule.timezone).into(),
             message: self.schedule.message.as_str().into(),
             status: self.schedule.desired_status.as_str().into(),
-            sync: self.schedule.sync_status.as_str().into(),
+            sync: "synced".into(),
         }
     }
 }
 
-impl Fact<'_> {
+impl Fact {
     pub(crate) const fn mutation(status: Option<DesiredStatus>) -> Self {
         Self::Changed(match status {
             Some(DesiredStatus::Paused) => ScheduleChange::Paused,
-            Some(DesiredStatus::Deleting) => ScheduleChange::RemovalRequested,
             Some(DesiredStatus::Active) | None => ScheduleChange::Changed,
         })
     }

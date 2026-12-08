@@ -90,7 +90,6 @@ impl Fleet {
             signup_writeback: RecordingWriteback::accepting(),
             ingress: clients::ingress(&database, &ledger),
             schedules: schedules(&database, &ledger),
-            scheduler: fleet_credentials::fixed_scheduler(None),
             platform_admin: None,
             signups: afd_tenant::signup::Signups::new(database.clone(), Entropy::new()),
             identity_webhook_secret: None,

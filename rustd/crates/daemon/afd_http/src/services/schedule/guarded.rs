@@ -1,19 +1,17 @@
 //! The plane's writes under a runner's run.
 //!
 //! The guard is proved on the write's own transaction (`afd_cron`'s
-//! `store::guarded`), and only a write that landed is reconciled.
+//! `store::guarded`), so a superseded run writes zero rows.
 
 use af_core::id::Uuid7;
-use afd_cron::{Change, NewSchedule, Reconciled, Refused, Result as CronResult};
+use afd_cron::{Change, NewSchedule, Refused, Result as CronResult, Schedule};
 use afd_db::Precondition;
 use jiff::Timestamp;
 
 use super::SchedulePlane;
 
 impl SchedulePlane {
-    /// Creates a fleet's schedule under `guard`, keyed by `schedule`, and
-    /// registers it upstream. A retry finds its first attempt's row claimed
-    /// under this token and pushes it again under the same scheduler id.
+    /// Creates a fleet's schedule under `guard`, keyed idempotently by `schedule`.
     pub(super) async fn create_under(
         &self,
         workspace: &Uuid7,
@@ -21,19 +19,13 @@ impl SchedulePlane {
         new: NewSchedule<'_>,
         now: Timestamp,
         guard: &dyn Precondition,
-    ) -> CronResult<Result<Reconciled, Refused>> {
-        let token = self.token(now)?;
-        match self
-            .store()
-            .create_guarded(workspace, schedule, new, &token, now, guard)
-            .await?
-        {
-            Err(refused) => Ok(Err(refused)),
-            Ok(created) => Ok(Ok(self.service.reconcile(&created, &token).await?)),
-        }
+    ) -> CronResult<Result<Schedule, Refused>> {
+        self.store()
+            .create_guarded(workspace, schedule, new, now, guard)
+            .await
     }
 
-    /// Changes a fleet's schedule under `guard` and pushes the result.
+    /// Changes a fleet's schedule under `guard`.
     pub(super) async fn change_under(
         &self,
         fleet: &Uuid7,
@@ -41,17 +33,19 @@ impl SchedulePlane {
         change: Change<'_>,
         now: Timestamp,
         guard: &dyn Precondition,
-    ) -> CronResult<Result<Option<Reconciled>, Refused>> {
-        let token = self.token(now)?;
-        let held = match self
-            .store()
-            .claim_change_guarded(fleet, schedule, change, &token, guard)
-            .await?
-        {
-            Err(refused) => return Ok(Err(refused)),
-            Ok(None) => return Ok(Ok(None)),
-            Ok(Some(held)) => held,
-        };
-        Ok(Ok(Some(self.service.reconcile(&held, &token).await?)))
+    ) -> CronResult<Result<Option<Schedule>, Refused>> {
+        self.store()
+            .change_guarded(fleet, schedule, change, now, guard)
+            .await
+    }
+
+    /// Deletes a fleet's schedule under `guard`.
+    pub(super) async fn delete_under(
+        &self,
+        fleet: &Uuid7,
+        schedule: &Uuid7,
+        guard: &dyn Precondition,
+    ) -> CronResult<Result<bool, Refused>> {
+        self.store().delete_guarded(fleet, schedule, guard).await
     }
 }

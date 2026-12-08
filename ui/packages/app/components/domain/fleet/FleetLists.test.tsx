@@ -1,10 +1,9 @@
 import { BASE, WEBHOOK, GITHUB, SENTRY, PENDING, PIN, calls, serve, lists, page, section, rowLabel } from "@/tests/helpers/fleet-lists-fixture";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_ID, GRANT_ID, TRIGGER_ID, SCHEDULE, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { GRANT_ID, TRIGGER_ID, SCHEDULE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
-import { FleetListsProvider, useFleetLists } from "./FleetListsProvider";
+import { useFleetLists } from "./FleetListsProvider";
 
 const APP_EVENT = {id: "0199a801-1000-7000-8000-0000000000c1", kind: "app_event", source: "github", repositories: ["org/app"], events: ["check_suite"], created_at: "2026-11-24T10:00:00Z"};
 const APP_EVENT_ANY = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c2", repositories: null, events: null};
@@ -26,13 +25,13 @@ describe("the fleet page's lists", () => {
 
   it("lists what wakes the fleet, what it can access and what it remembers, each with Remove", async () => {
     lists({triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, MENTION, MENTION_ANY, FUTURE], grants: [GITHUB, READ_ONLY, SENTRY, PENDING],
-      schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", sync: "failed"}]});
+      schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", status: "paused"}]});
     page();
     const wakes = await screen.findByRole("list", {name: "Wakes on"});
     const labels = (list: HTMLElement) => within(list).getAllByRole("listitem").map(row =>
       row.querySelector("summary")?.textContent);
     expect(labels(wakes)).toEqual([
-      SCHEDULE.description, "Every hour at :07Registration failed",
+      SCHEDULE.description, "Every hour at :07Paused",
       "Webhook · sentry", "GitHub · org/app", "GitHub · every repository", "Slack · C42", "Slack · any channel", "email · inbox"]);
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
@@ -116,25 +115,6 @@ describe("the fleet page's lists", () => {
     expect(calls.filter(call => call.path === `${BASE}/integration-grants`)).toHaveLength(2);
   });
 
-  it("keeps schedule recovery reachable when the other wake-ups cannot be read", async () => {
-    const failed = {...SCHEDULE, sync: "failed", last_error: "The scheduler is unavailable."};
-    lists({schedules: [failed]});
-    serve("GET", `${BASE}/triggers`, () => response({user_message: "Triggers are unavailable."}, 503));
-    serve("POST", `${BASE}/schedules/${failed.schedule_id}/sync`, () => response(SCHEDULE));
-    render(<TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [failed]}}>
-      <FleetListSections />
-    </FleetListsProvider></TooltipProvider>);
-    const wakes = section("Wakes on");
-    await within(wakes).findByText("Wake-ups unavailable");
-    const notice = within(wakes).getByText("Schedule needs attention");
-    expect(notice.closest("details")?.open).toBe(false);
-    fireEvent.click(notice.closest("summary")!);
-    expect(within(wakes).getByText("The scheduler is unavailable.")).toBeTruthy();
-    fireEvent.click(within(wakes).getByRole("button", {name: "Retry registration"}));
-    await waitFor(() => expect(within(wakes).queryByText("Schedule needs attention")).toBeNull());
-    expect(within(wakes).getByText("Wake-ups unavailable")).toBeTruthy();
-  });
-
   it("removing a pinned memory deletes it", async () => {
     lists();
     serve("DELETE", `${BASE}/memories/evidence`, () => response(null, 204));
@@ -164,9 +144,9 @@ describe("the fleet page's lists", () => {
   });
 
   it.each([
-    [response({...SCHEDULE, status: "deleting", sync: "syncing"}), "Removal requested"],
+    [response({...SCHEDULE, status: "deleting"}), "Removal requested"],
     [response(null, 204), null],
-  ] as const)("keeps a schedule the scheduler has yet to drop, and drops one it confirmed", async (answer, left) => {
+  ] as const)("drops a deleted schedule on 204 and reflects a returned row if any", async (answer, left) => {
     lists();
     serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, () => answer.clone());
     page();
@@ -176,40 +156,6 @@ describe("the fleet page's lists", () => {
     const wakes = screen.getByRole("list", {name: "Wakes on"});
     if (left) expect(within(wakes).getByText(left)).toBeTruthy();
     else expect(within(wakes).queryByText(SCHEDULE.description)).toBeNull();
-  });
-
-  it("retries a schedule the scheduler never registered, and says why a retry was refused", async () => {
-    const failed = {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e2", description: "Every hour at :07", sync: "failed", last_error: "The scheduler refused the expression."};
-    lists({schedules: [SCHEDULE, failed]});
-    serve("POST", `${BASE}/schedules/${failed.schedule_id}/sync`, () => response({user_message: "The scheduler is unavailable."}, 503));
-    page();
-    const wakes = await screen.findByRole("list", {name: "Wakes on"});
-    const failure = within(wakes).getByText("Registration failed").closest("summary")!;
-    expect(failure.textContent).toContain("Every hour at :07");
-    fireEvent.click(failure);
-    const recovery = within(failure.closest("details")!).getByLabelText("Schedule recovery");
-    expect(within(recovery).getByText("The scheduler refused the expression.")).toBeTruthy();
-    fireEvent.click(within(recovery).getByRole("button", {name: "Retry registration"}));
-    const notice = await within(section("Wakes on")).findByRole("alert");
-    expect(notice.textContent).toBe("Schedule retry failed");
-    fireEvent.click(notice.closest("summary")!);
-    expect(within(section("Wakes on")).getByText("The scheduler is unavailable.")).toBeTruthy();
-    serve("POST", `${BASE}/schedules/${failed.schedule_id}/sync`, () => response({...failed, sync: "synced", last_error: null}));
-    fireEvent.click(within(recovery).getByRole("button", {name: "Retry registration"}));
-    await waitFor(() => expect(within(wakes).queryByText("Registration failed")).toBeNull());
-    expect(screen.queryByRole("button", {name: "Retry registration"})).toBeNull();
-    expect(within(section("Wakes on")).queryByText("The scheduler is unavailable.")).toBeNull();
-    expect(calls.filter(call => call.method === "POST").map(call => call.body)).toEqual([undefined, undefined]);
-  });
-
-  it("names one failed schedule's retry without repeating its name", async () => {
-    lists({schedules: [{...SCHEDULE, sync: "syncing", last_error: null}]});
-    page();
-    const trigger = screen.getByText("Registration pending").closest("summary")!;
-    fireEvent.click(trigger);
-    const recovery = await screen.findByLabelText("Schedule recovery");
-    expect(within(recovery).queryByText(SCHEDULE.description)).toBeNull();
-    expect(within(recovery).getByRole("button", {name: "Retry registration"})).toBeTruthy();
   });
 
   it("keeps a row and its dialog when the removal is refused, and cancels without a write", async () => {

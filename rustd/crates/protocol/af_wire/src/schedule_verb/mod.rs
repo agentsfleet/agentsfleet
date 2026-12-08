@@ -104,7 +104,7 @@ pub struct ScheduleRun<'a> {
 /// keyset pair every list takes (`af_core::paging`).
 pub const QUERY_FENCING_TOKEN: &str = "fencing_token";
 
-/// Early-cancel condition for one-shot PostgreSQL timers.
+/// Early-cancel condition for one-shot timers.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -163,7 +163,7 @@ pub struct TimerCreateRequest<'a> {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimerCreated<'a> {
-    /// Identifier of the created PostgreSQL timer (`UUIDv7`).
+    /// Identifier of the created timer (`UUIDv7`).
     #[serde(borrow)]
     pub timer_id: Cow<'a, str>,
     /// First scheduled fire instant.
@@ -205,7 +205,7 @@ pub struct TimerSummary<'a> {
     pub max_iterations: Option<u32>,
     /// Completed fire count.
     pub fired_count: u32,
-    /// Whether the timer survives task termination.
+    /// Whether the timer stays active after the owning task ends.
     pub daemon: bool,
     /// Creation instant.
     #[serde(with = "crate::instant")]

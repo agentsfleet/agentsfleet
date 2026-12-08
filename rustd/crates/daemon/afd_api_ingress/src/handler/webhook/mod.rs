@@ -22,7 +22,6 @@ pub(crate) mod approval_route;
 pub(crate) mod github;
 pub(crate) mod github_route;
 pub(crate) mod identity_route;
-pub(crate) mod qstash_route;
 pub(crate) mod source_route;
 
 mod delivery;

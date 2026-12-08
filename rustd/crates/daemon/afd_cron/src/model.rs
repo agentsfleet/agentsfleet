@@ -1,17 +1,5 @@
-//! What a schedule IS, as three closed vocabularies and one row.
-//!
-//! # Why these are enums and not the strings the column holds
-//!
-//! `afd_db/schema/20261108122800_fleet_schedules.sql` stores `source`, `desired_status` and
-//! `sync_status` as `TEXT` with no `CHECK`, deliberately — RULE STS bans a
-//! frozen vocabulary in the schema, because changing one then means a migration
-//! rather than a release. The vocabulary still has to be closed SOMEWHERE, and
-//! this is where: a value the column holds that no variant names is a row this
-//! build cannot read, reported as such rather than defaulted past.
-//!
-//! Defaulting would be the real failure. A `desired_status` written by a newer
-//! daemon and read here as "active" would push a schedule the operator had
-//! deleted back to the external scheduler on the next sync.
+//! What a schedule IS: two closed vocabularies (`Source`, `DesiredStatus`) and
+//! one row whose active clock state lives in `thread.timers` (`SQL-ONEFACT`).
 
 use std::borrow::Cow;
 
@@ -23,18 +11,11 @@ use jiff::Timestamp;
 pub const DEFAULT_TIMEZONE: &str = "UTC";
 
 /// Who asked for this schedule to exist.
-///
-/// The distinction is ownership: every schedule is an independent row edited
-/// by its own fields, and the source decides who may edit it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     /// Created through the schedules surface by a person.
     Api,
     /// Created by the fleet itself, through the run it was running under.
-    ///
-    /// The only source a fleet may change or delete: the other belongs to a
-    /// person, and a fleet that could rewrite it could undo what its operator
-    /// set.
     Fleet,
 }
 
@@ -59,28 +40,17 @@ impl Source {
 }
 
 /// What the operator wants this schedule to be doing.
-///
-/// The INTENT half of the pair. Separate from [`SyncStatus`] because they
-/// answer different questions and can disagree for a while by design: a
-/// schedule an operator paused is `Paused` the moment they say so, and stays
-/// `Syncing` until the external scheduler has been told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesiredStatus {
-    /// Should fire on its expression.
+    /// Should fire on its expression via its active `thread.timers` row.
     Active,
-    /// Should exist and not fire.
+    /// Should exist and not fire (zero active `thread.timers` rows).
     Paused,
-    /// Should cease to exist once the external scheduler agrees.
-    ///
-    /// A state and not a deletion, because the row cannot go until the upstream
-    /// schedule has: deleting it first would leave a schedule firing at a
-    /// callback this daemon can no longer resolve to a fleet.
-    Deleting,
 }
 
 impl DesiredStatus {
     /// Every intent, for the readers that walk them.
-    pub const ALL: &'static [Self] = &[Self::Active, Self::Paused, Self::Deleting];
+    pub const ALL: &'static [Self] = &[Self::Active, Self::Paused];
 
     /// The word the column holds.
     #[must_use]
@@ -88,7 +58,6 @@ impl DesiredStatus {
         match self {
             Self::Active => "active",
             Self::Paused => "paused",
-            Self::Deleting => "deleting",
         }
     }
 
@@ -98,130 +67,56 @@ impl DesiredStatus {
         Self::ALL.iter().copied().find(|it| it.as_str() == stored)
     }
 
-    /// The intent a caller's `paused` flag names: paused, or firing.
-    ///
-    /// The one mapping both schedule surfaces' patches go through, so neither
-    /// can reach [`Self::Deleting`] by a patch — a delete is its own verb.
+    /// Maps a caller's `paused` flag to intent.
     #[must_use]
     pub const fn of_paused(paused: bool) -> Self {
         if paused { Self::Paused } else { Self::Active }
     }
 
-    /// Whether a fire arriving for this schedule should wake the fleet.
-    ///
-    /// Only `Active` does. A `Paused` schedule that fires is the external
-    /// scheduler not yet knowing, and a `Deleting` one is the same — both are
-    /// dropped rather than refused, because the sender is a correctly
-    /// configured provider acting on what it was last told.
+    /// Whether a schedule with this intent fires.
     #[must_use]
     pub const fn fires(self) -> bool {
         matches!(self, Self::Active)
     }
 }
 
-/// How far the external scheduler has been brought in line with the intent.
-///
-/// The OBSERVED half of the pair — see [`DesiredStatus`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncStatus {
-    /// A syncer holds this row and the upstream call is outstanding.
-    Syncing,
-    /// The external scheduler agrees with the intent.
-    Synced,
-    /// The last attempt failed; `last_error` says how.
-    ///
-    /// Not terminal. `:sync` retries it, which is the whole reason the failure
-    /// is a stored state rather than a discarded one.
-    Failed,
-}
-
-impl SyncStatus {
-    /// Every sync state, for the readers that walk them.
-    pub const ALL: &'static [Self] = &[Self::Syncing, Self::Synced, Self::Failed];
-
-    /// The word the column holds.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Syncing => "syncing",
-            Self::Synced => "synced",
-            Self::Failed => "failed",
-        }
-    }
-
-    /// The sync state a stored word names, when this build knows one.
-    #[must_use]
-    pub fn parse(stored: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|it| it.as_str() == stored)
-    }
-}
-
-/// One schedule, as the row holds it.
-///
-/// # Why `resource_version`, `sync_token` and `sync_run_expires_at` are on the value
-///
-/// They are not decoration on the row, they are the fence. `resource_version` is the
-/// optimistic-concurrency counter a finalize compares against, and the token
-/// plus the run are what stop two syncers pushing the same schedule at once.
-/// A value type that dropped them would let a caller finalize a claim it no
-/// longer holds — which is the one failure this table's design exists to
-/// prevent.
+/// One stored schedule intent, joined with its active `thread.timers.fire_at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
-    /// This schedule's own identity, distinct from its upstream key.
+    /// This schedule's own identity.
     pub schedule_id: Uuid7,
     /// The fleet a fire wakes.
     pub fleet_id: Uuid7,
     /// Who asked for it.
     pub source: Source,
-    /// The key the external scheduler knows it by.
-    ///
-    /// Unique per fleet. A create stores a placeholder, and the first push the
-    /// scheduler accepts records the id derived from [`Self::schedule_id`]
-    /// (see [`crate::upstream`]). A one-off a pause removed goes back to its own
-    /// id, which is how the reconciler recognises a schedule the scheduler does
-    /// not hold.
-    pub provider_schedule_id: String,
-    /// The expression, in the grammar `validate` accepts.
+    /// The five-field cron expression.
     pub cron: String,
-    /// The zone the expression is interpreted in.
+    /// The IANA timezone name.
     pub timezone: String,
     /// What the fleet is asked to do when it fires.
     pub message: String,
     /// Whether it retires after its first fire.
     pub once: bool,
+    /// When true, fires on the exact cron boundary without Blake3 jitter.
+    pub exact_timing: bool,
+    /// Optional cap on total recurring fires before stopping automatically.
+    pub max_iterations: Option<i32>,
+    /// Whether this schedule outlives its owning durable task.
+    pub daemon: bool,
     /// What the operator wants.
     pub desired_status: DesiredStatus,
-    /// How far upstream has been brought in line.
-    pub sync_status: SyncStatus,
-    /// The optimistic-concurrency counter, always above zero.
+    /// Optimistic-concurrency version used for `ETag` / `If-Match`.
     pub resource_version: i64,
-    /// The syncer holding this row, when one does.
-    pub sync_token: Option<Uuid7>,
-    /// When that hold expires, so a syncer that died does not hold forever.
-    pub sync_run_expires_at: Option<Timestamp>,
-    /// How the last attempt failed, when one did.
-    pub last_error: Option<String>,
     /// When the row was written, on the database's clock.
     pub created_at: Timestamp,
     /// When it was last changed, on the database's clock.
     pub updated_at: Timestamp,
-    /// The instant a `once` schedule was set for; `None` for a recurring one,
-    /// or for a `once` whose expression or zone does not read.
-    ///
-    /// Computed from the row's own stamp when its expression is set. The
-    /// expression has no year, so a sync after this instant would register a
-    /// match a year out; the reconciler retires it instead.
-    pub fire_at: Option<Timestamp>,
+    /// Active `thread.timers.fire_at` when armed (`SQL-ONEFACT`).
+    pub next_fire_at: Option<Timestamp>,
 }
 
 impl Schedule {
-    /// This row as both schedule surfaces render it at `now`, borrowing its
-    /// text.
-    ///
-    /// Declared on the row, so the tenant surface and the runner's verb cannot
-    /// render one schedule two ways. `now` is the caller's injected clock: the
-    /// run state and next run are a reading at that instant.
+    /// Renders this row for the tenant and runner schedule surfaces at `now`.
     #[must_use]
     pub fn view(&self, now: Timestamp) -> View<'_> {
         let (run_state, next_run_at) = crate::run::upcoming(self, now);
@@ -233,10 +128,11 @@ impl Schedule {
             message: Cow::Borrowed(&self.message),
             source: Cow::Borrowed(self.source.as_str()),
             once: self.once,
+            exact_timing: self.exact_timing,
+            max_iterations: self.max_iterations,
+            daemon: self.daemon,
             status: Cow::Borrowed(self.desired_status.as_str()),
-            sync: Cow::Borrowed(self.sync_status.as_str()),
             etag: self.etag(),
-            last_error: self.last_error.as_deref().map(Cow::Borrowed),
             description: crate::run::describe(&self.cron, &self.timezone),
             run_state,
             next_run_at,

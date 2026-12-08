@@ -34,12 +34,19 @@ pub(super) fn dashboard(raw: &str, faults: &mut Vec<Fault>) -> Option<Dashboard>
     classify(faults, true, APP_URL_KNOB, WHY_APP_URL, parsed)
 }
 
-/// The deployment base `raw` names, which is also the origin the scheduler calls
-/// every fire back on: a base that cannot form that callback refuses boot rather
-/// than registering schedules that never fire.
+/// The deployment base `raw` names: must be an absolute `http(s)` URL with a
+/// host and no query or fragment.
 pub(super) fn deployment(raw: Box<str>, faults: &mut Vec<Fault>) -> Box<str> {
-    let callback = afd_cron::qstash::destination_url(&raw).map_err(|_unusable| WHY_API_URL);
-    classify(faults, true, API_URL_KNOB, WHY_API_URL, callback);
+    let valid = reqwest::Url::parse(&raw)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or(WHY_API_URL);
+    classify(faults, true, API_URL_KNOB, WHY_API_URL, valid);
     raw
 }
 

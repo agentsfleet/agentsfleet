@@ -296,10 +296,13 @@ Within the window, a create that repeats its `operation_id` answers the first fl
 | `slack.answer_check_timeout_seconds` | 3 | Checking for an earlier answer times out |
 | `slack.thread_read_timeout_ms` | 1,500 | Reading Slack threads times out |
 | `mail.send_timeout_seconds` | 10 | Invite emails time out |
-| `qstash.attempt_timeout_ms` | 2,500 | Calls to QStash, the schedule service, time out |
-| `qstash.call_budget_seconds` | 10 | All QStash tries together need more or less time |
-| `qstash.max_attempts` | 3 | QStash calls fail on short outages |
-| `qstash.max_retry_delay_ms` | 800 | QStash tries should wait longer between each other |
+
+#### `[schedules]`
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `max_fleet_authored_per_fleet` | 16 | A fleet needs more or fewer self-authored schedules (bounded by 100) |
+| `max_total_per_fleet` | 64 | A fleet needs more or fewer total schedules across API and fleet authors (bounded by 100) |
 
 #### `[outbound.retries]`
 
@@ -483,7 +486,7 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 | daemon | `max_udp_payload_bytes` outside 1,200 to 65,507; a control buffer under 12 MiB; a data buffer under 64 MiB | the network path and the largest frame |
 | daemon | `lock_max_attempts` over 1,000, or attempts × `lock_retry_interval_ms` over 300,000 | a migration wait must end |
 | daemon | `[outbound.retries]` over 10 attempts or a backoff over 30,000 ms | retries delay the answers queued behind them |
-| daemon | `[connectors.qstash]` tries that cannot end inside `call_budget_seconds`, a budget of 30 seconds or more, or `max_retry_delay_ms` under 200 | the schedule service's call budget |
+| daemon | `[schedules]` caps of 0, over 100, or `max_fleet_authored_per_fleet` above `max_total_per_fleet` | schedule pages hold at most 100 rows |
 | daemon | `[auth]` lifetimes over one day, provider calls over 60 seconds, or more than 10 wrong codes | each would weaken sign-in |
 | daemon | `installation_token_ttl_minutes` over 60 | GitHub's own ceiling |
 | runner | `min_command_output_wait_ms` above `max_command_output_wait_ms`; `[egress] connect_timeout_seconds` above `request_timeout_seconds` | the pair would contradict itself |

@@ -29,7 +29,7 @@ impl Status {
 /// The fields a schedule edit changes. An unknown field is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = SchedulePatch))]
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Patch {
     /// Replacement five-field expression.
@@ -44,4 +44,13 @@ pub struct Patch {
     /// Replacement firing intent.
     #[serde(default, deserialize_with = "present")]
     pub status: Option<Status>,
+    /// Replacement exact-timing opt-out of jitter.
+    #[serde(default, deserialize_with = "present")]
+    pub exact_timing: Option<bool>,
+    /// Replacement max-iterations cap.
+    #[serde(default)]
+    pub max_iterations: Option<i32>,
+    /// Replacement task-survival flag.
+    #[serde(default, deserialize_with = "present")]
+    pub daemon: Option<bool>,
 }

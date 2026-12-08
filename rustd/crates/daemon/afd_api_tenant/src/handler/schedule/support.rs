@@ -1,19 +1,8 @@
 //! The shapes a caller sends.
-//!
-//! The renderings every verb answers through are
-//! `afd_http::handler::schedule`'s, shared with the runner's schedules verb, so
-//! a schedule that answers 409 for a superseded reconcile does it in one place
-//! for both surfaces.
 
 use serde::Deserialize;
 
 /// The two segments beyond the workspace that an item template carries.
-///
-/// A named struct rather than `Path<(String, String)>`: the template carries
-/// THREE parameters, and a tuple extractor would take them positionally — which
-/// binds correctly only for as long as nobody reorders the path. The workspace
-/// is not here; [`crate::auth::WorkspaceContext`] carries the one the
-/// ownership layer proved.
 #[derive(Debug, Deserialize)]
 pub(crate) struct SchedulePath {
     /// The fleet named in the path, still text.
@@ -30,11 +19,20 @@ pub(super) struct Create {
     /// The expression it fires on.
     pub(super) cron: String,
     /// The zone that expression is read in. Absent means UTC.
-    // A schedule with no stated zone is not an error, it is one written by
-    // somebody who did not think about zones, and UTC (the default in
-    // `afd_cron::model::DEFAULT_TIMEZONE`) is the answer that surprises them
-    // least.
     pub(super) timezone: Option<String>,
     /// What the fleet is asked to do when it fires.
     pub(super) message: String,
+    /// When `true`, fires at the exact cron boundary without jitter. Default `false`.
+    #[serde(default)]
+    pub(super) exact_timing: bool,
+    /// Optional positive cap on fires before the schedule exhausts.
+    #[serde(default)]
+    pub(super) max_iterations: Option<i32>,
+    /// When `true` (default), survives durable-task completion.
+    #[serde(default = "default_daemon")]
+    pub(super) daemon: bool,
+}
+
+const fn default_daemon() -> bool {
+    true
 }

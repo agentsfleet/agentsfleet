@@ -1,8 +1,8 @@
-//! Scope, version and live ownership are proved while both row locks hold.
+//! Scope and optimistic-concurrency `If-Match` check under row locks.
 
-use super::{EditRequest, sql};
+use super::EditRequest;
 use crate::{
-    DesiredStatus, Refused, Result, Schedule,
+    Refused, Result, Schedule,
     error::{self, ErrorKind},
 };
 use af_core::id::Uuid7;
@@ -36,27 +36,7 @@ pub(super) async fn lock(
             refusal: Refused::NoSuchFleet,
         })?;
     check_tag(&row, request.expected)?;
-    available(connection, request, &row).await?;
     Ok(row)
-}
-
-async fn available(
-    connection: &mut PgConnection,
-    request: &EditRequest<'_>,
-    row: &Schedule,
-) -> Result<()> {
-    let held: bool = sqlx::query_scalar(sql::HELD)
-        .bind(request.schedule)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(error::query(CONTEXT))?;
-    if held {
-        return Err(ErrorKind::Held.into());
-    }
-    if row.desired_status == DesiredStatus::Deleting {
-        return Err(ErrorKind::Deleting.into());
-    }
-    Ok(())
 }
 
 fn check_tag(row: &Schedule, expected: Option<&str>) -> Result<()> {

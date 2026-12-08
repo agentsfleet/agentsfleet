@@ -30,7 +30,7 @@ it("keeps the server's verified attention outside a live stream provider", () =>
 });
 
 it("prioritizes approvals and recorded failures over a registered future wake-up", () => {
-  const props = {...PROPS, initial: 0, schedules: [{...SCHEDULE, status: "active", sync: "synced", run_state: "scheduled"}]};
+  const props = {...PROPS, initial: 0, schedules: [{...SCHEDULE, status: "active", run_state: "scheduled"}]};
   const view = render(<FleetHeaderStatus {...props} />);
   expect(screen.getByText("Scheduled")).toBeTruthy();
   view.rerender(<FleetHeaderStatus {...props} latestRun={row({status: "fleet_error"})} />);
@@ -38,7 +38,7 @@ it("prioritizes approvals and recorded failures over a registered future wake-up
   view.rerender(<FleetHeaderStatus {...props} initial={1} latestRun={row({status: "fleet_error"})} />);
   expect(screen.getByText("Needs approval")).toBeTruthy();
   expect(screen.queryByText("Scheduled")).toBeNull();
-  view.rerender(<FleetHeaderStatus {...props} schedules={[{...SCHEDULE, sync: "syncing"}]} />);
+  view.rerender(<FleetHeaderStatus {...props} schedules={[{...SCHEDULE, status: "paused", run_state: "paused"}]} />);
   expect(screen.queryByText("Scheduled")).toBeNull();
 });
 

@@ -104,7 +104,7 @@ Eight producers write turns. Each commits its row, then attempts a wake on `af.t
 | `steer` (fleet) | `fleet_steer` run verb | `fleet:<sender_fleet_id>` | Target, sender turn and a digest of the text | Copied from the sender's turn |
 | `webhook` | `POST /v1/webhooks/{fleet_id}/{source}` | `webhook:<source>` | `{fleet}:{source}:{event_id}` | None |
 | `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | None |
-| `schedule_fire` | `POST /v1/ingress/qstash/schedules` | `cron:<schedule_id>` | `{fleet}:{schedule}:{message_id}`; a `once` schedule uses a fixed word in place of the message ID | None |
+| `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `cron:<schedule_id>` | `{fleet}:{schedule}:{fire_count}`; a `once` schedule uses a fixed word | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
 | `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, question) | `durable_task:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
@@ -126,25 +126,17 @@ The Clerk sign-up events that create tenants arrive at `POST /v1/auth/identity-e
 
 ### Schedules
 
-QStash, Upstash's hosted scheduler, owns the clock. The runner owns no timer.
-`agentsfleetd` stores each `fleet.schedules` row, pushes every change to QStash before it answers, and receives the fires.
+PostgreSQL (`thread.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with zero external scheduler dependency.
+`agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `thread.timers` row inside the same PostgreSQL transaction.
 
-- **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own with `cron_add` (`source` `fleet`).
-- **A fleet edits only its own.** A fleet holds at most 32 schedules, and at most 16 of its own making (`afd_cron`'s model).
-- **A fire.** The daemon checks the signature with the current or next key from the admin workspace's `qstash` bag, then writes one `schedule_fire` turn.
-- **Run now.** A person's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
-- **A `once` schedule.** It retires after its fire is admitted. A retirement whose claim is held answers `UZ-SCHED-006`, so QStash repeats the fire.
-- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge.
-  A concurrent change waits, and a stale tag is refused before any schedule is touched.
-  - It marks each schedule `deleting` and removes it from QStash within the scheduler's call budget (`afd_cron`'s `release_fleet_on`).
-    A schedule's row goes once QStash agrees, and the fleet row goes last.
-  - A schedule QStash keeps, another syncer holds or the budget cut off stays `deleting`.
-    The delete commits the removals that landed, keeps the fleet and answers `409` `UZ-SCHED-012` with `current_state` `deleting`; repeating it finishes the job.
-  - The purge refuses a fleet that still holds a schedule (`delete_locked`), so no registered schedule can cascade away.
+- **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own through the runner schedule verbs (`source` `fleet`).
+- **A fleet edits only its own.** Configurable `[schedules]` caps default to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet, bounded by 100.
+- **Deterministic jitter and downtime skip.** When `exact_timing = false`, each cron boundary adds deterministic Blake3 jitter (`0..min(interval/4, 60s)`). After downtime, `TimerDispatcher` advances straight to the next future boundary rather than catching up missed ticks.
+- **Run now.** A person's or fleet's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
+- **A `once` or bounded schedule.** Retires once `fired_count >= max_iterations` (or after its single fire for `once`) and stamps `fired_at` atomically. Non-daemon (`daemon = false`) timers cancel when their owning durable task terminates.
+- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge; deleting the fleet row cascades all `fleet.schedules` and `thread.timers` rows cleanly in PostgreSQL.
 
-The QStash signature covers the destination URL, the body and the message ID.
-It does not cover the `Upstash-Schedule-Id` header, so the daemon checks the named schedule and its fleet against the database.
-Every schedule write proves the run again, so a runner that lost its run writes nothing (`UZ-RUN-005`).
+Every runner schedule write proves the run again, so a runner that lost its run writes nothing (`UZ-RUN-005`).
 
 ### Assignment and the fence
 

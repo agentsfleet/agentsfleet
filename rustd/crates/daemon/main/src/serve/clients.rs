@@ -6,9 +6,9 @@
 //! runs beside the plane rather than through it. The three that carry a
 //! vendor's credential are direct and bounded (`afd_identity::direct`); the
 //! storage client is direct and resolves through the address guard
-//! (`super::guarded`); the scheduler's is bounded and honours an environment
-//! proxy, as its default client did. One that will not build refuses boot here, before a socket is
-//! opened or a worker started, rather than standing in a default client.
+//! (`super::guarded`). One that will not build refuses boot here, before a
+//! socket is opened or a worker started, rather than standing in a default
+//! client.
 
 use crate::error::BootFailure;
 
@@ -23,8 +23,6 @@ pub(super) struct Clients {
     pub(super) plane: reqwest::Client,
     /// The answer-delivery worker's vendor calls.
     pub(super) outbound: reqwest::Client,
-    /// The external scheduler's management calls.
-    pub(super) schedule: reqwest::Client,
 }
 
 impl Clients {
@@ -33,24 +31,19 @@ impl Clients {
     /// # Errors
     /// [`BootFailure::HttpClient`] when any of them will not build.
     pub(super) fn open() -> Result<Self, BootFailure> {
-        Self::open_with(
-            crate::credentials::vendor_exchange_client,
-            crate::credentials::schedule_client,
-        )
+        Self::open_with(crate::credentials::vendor_exchange_client)
     }
 
-    /// [`Self::open`] over the two builders, so a test can hand in one that
+    /// [`Self::open`] over the vendor builder, so a test can hand in one that
     /// refuses without breaking a real TLS backend.
     fn open_with(
         vendor: impl Fn() -> reqwest::Result<reqwest::Client>,
-        schedule: impl FnOnce() -> reqwest::Result<reqwest::Client>,
     ) -> Result<Self, BootFailure> {
         Ok(Self {
             storage: super::guarded::storage_client()?,
             broker: vendor()?,
             plane: vendor()?,
             outbound: vendor()?,
-            schedule: schedule()?,
         })
     }
 }
@@ -81,7 +74,7 @@ mod tests {
 
     #[test]
     fn a_vendor_client_that_cannot_build_refuses_boot() {
-        let refusal = Clients::open_with(refused, crate::credentials::schedule_client)
+        let refusal = Clients::open_with(refused)
             .expect_err("a vendor client that will not build refuses boot");
 
         assert!(matches!(refusal, BootFailure::HttpClient(_)), "{refusal:?}");
@@ -94,14 +87,6 @@ mod tests {
             std::error::Error::source(&refusal).is_some(),
             "the builder's own reason is the cause a boot log walks to"
         );
-    }
-
-    #[test]
-    fn a_scheduler_client_that_cannot_build_refuses_boot() {
-        let refusal = Clients::open_with(crate::credentials::vendor_exchange_client, refused)
-            .expect_err("a scheduler client that will not build refuses boot");
-
-        assert!(matches!(refusal, BootFailure::HttpClient(_)), "{refusal:?}");
     }
 
     #[test]

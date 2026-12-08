@@ -42,9 +42,6 @@ case "$ref" in
   */agentsfleet-admin/platform_admin_workspace_id)
     printf '%s\n' "${OP_WORKSPACE_ID:-0190f5a2-4b2d-7c11-8d5e-2a5f31d98210}"
     ;;
-  */qstash/url)
-    printf 'https://qstash.example.test\n'
-    ;;
   *)
     printf 'provider-secret-sentinel\n'
     ;;
@@ -99,7 +96,6 @@ fi
 # The exact keys each bag must carry; one check below applies the list.
 case "$EXPECTED_NAME" in
   github-app) expected='["app_id","app_slug","client_id","client_secret","private_key_pem","webhook_secret"]' ;;
-  qstash) expected='["current_signing_key","next_signing_key","token","url"]' ;;
   slack-app) expected='["client_id","client_secret","signing_secret"]' ;;
   smtp-relay) expected='["from_address","host","password","port","username"]' ;;
   zoho-app | jira-app | linear-app) expected='["client_id","client_secret"]' ;;
@@ -191,7 +187,7 @@ test_replaces_existing_bag_in_one_put() {
 test_maps_every_provider_field_name() {
   local name="maps every provider field name"
   local secret_name output status
-  local -a secret_names=(slack-app zoho-app jira-app linear-app qstash approval-signing typesafe cloudflare-r2 parallel exa)
+  local -a secret_names=(slack-app zoho-app jira-app linear-app approval-signing typesafe cloudflare-r2 parallel exa)
   for secret_name in "${secret_names[@]}"; do
     : >"$work_dir/calls"
     status=0

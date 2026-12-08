@@ -72,7 +72,6 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | Bag | 1Password item and fields | `agentsfleetd` reads it |
 |---|---|---|
 | `approval-signing` | `approval-signing-secret`: `credential`, stored as `webhook_secret` | Per request |
-| `qstash` | `qstash`: `token`, `current-signing-key`, `next-signing-key`, `url` (`https://<host>/v2`) | Per use |
 | `smtp-relay` | `smtp-relay`: `host`, `port`, `username`, `password`, `from_address` | Per send |
 | `github-app` | `github-app`: `app_id`, `app_slug`, `client_id`, `client_secret`, `private_key_pem`, `webhook_secret` | At startup |
 | `slack-app` | `slack-app`: `client_id`, `client_secret`, `signing_secret` | Per request |

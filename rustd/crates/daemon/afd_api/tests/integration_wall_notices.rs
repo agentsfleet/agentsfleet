@@ -18,8 +18,8 @@ use crate::integration_fleet_streams::fixture::{Fixture, Wall, next_chunk};
 /// An hour on the paused clock: longer than any timer the wall ran before.
 const AN_HOUR: Duration = Duration::from_secs(3600);
 
-/// Frames enough to overflow a viewer's 256-frame buffer while it is not read.
-const OVERFLOW_FRAMES: usize = 400;
+/// Frames enough to overflow a viewer's 4,096-frame buffer while it is not read.
+const OVERFLOW_FRAMES: usize = 4_300;
 
 /// The pool knobs that let a test hold the only connection.
 const POOL_SIZE_KNOB: &str = "DATABASE_POOL_SIZE_API";

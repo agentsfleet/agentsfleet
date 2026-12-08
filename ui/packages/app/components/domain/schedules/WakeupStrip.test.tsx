@@ -80,8 +80,8 @@ it("requires deletion confirmation and retains pending deregistration visibly", 
   await waitFor(() => expect(within(screen.getByRole("alertdialog")).getByRole("button", {name: "Cancel"})).toHaveProperty("disabled", true));
   fireEvent.keyDown(screen.getByRole("alertdialog"), {key: "Escape"});
   expect(screen.getByRole("alertdialog")).toBeTruthy();
-  await act(async () => pending.resolve(Response.json({...current, status: "deleting", sync: "syncing"})));
-  await screen.findByText("Removal pending.");
+  await act(async () => pending.resolve(Response.json({...current, status: "deleting"})));
+  await screen.findByText("Removal requested");
   expect(screen.getByRole("button", {name: "Edit wake-up"})).toHaveProperty("disabled", true);
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
@@ -182,10 +182,10 @@ it("retries a refused read, discards an abandoned edit and confirms a completed 
   await waitFor(() => expect(screen.queryByRole("group")).toBeNull());
 });
 
-it("prioritizes unconfirmed schedules, hides expired entries and labels unnamed wake-ups", () => {
+it("prioritizes earliest next wake-up, hides expired entries and labels unnamed wake-ups", () => {
   mocks.view.schedules = [current, {...current, schedule_id: "expired", status: "expired"},
     {...current, schedule_id: "removed", status: "removed"},
-    {...current, schedule_id: "pending", description: "", sync: "syncing", next_run_at: null},
+    {...current, schedule_id: "earliest", description: "", next_run_at: "2099-11-12T12:30:00Z"},
     {...current, schedule_id: "paused", status: "paused", next_run_at: null}];
   mount();
   expect(screen.getByRole("group", {name: "Scheduled wake-up"})).toBeTruthy();

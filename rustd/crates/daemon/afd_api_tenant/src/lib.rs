@@ -133,9 +133,6 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
             af_wire::protocol::MESSAGE_BYTES_MAX,
         )),
         FleetRoute::TurnsStream => Some(get(handler::stream::fleet::<D>)),
-        // No PUT beside the PATCH: a schedule is edited field by field, and a
-        // whole-row replace would let a caller silently drop the upstream
-        // handle the sync reconciles against.
         FleetRoute::Schedules => {
             Some(get(handler::schedule::list::<D>).post(handler::schedule::create::<D>))
         }
@@ -144,7 +141,6 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
                 .patch(handler::schedule::patch::<D>)
                 .delete(handler::schedule::purge::<D>),
         ),
-        FleetRoute::ScheduleSync => Some(post(handler::schedule::sync::<D>)),
     }
 }
 

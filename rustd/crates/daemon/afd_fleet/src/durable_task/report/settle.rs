@@ -278,6 +278,9 @@ async fn transition(
         .execute(&mut *connection)
         .await
         .map_err(query("commit task state before releasing ordinary run"))?;
+    if state.is_terminal() {
+        afd_cron::TimerStore::cancel_for_task(&mut *connection, &current.durable_task_id).await?;
+    }
     tracing::info!(
         event = "dt_transition",
         durable_task_id = current.durable_task_id.as_str(),

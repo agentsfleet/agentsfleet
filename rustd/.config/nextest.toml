@@ -67,6 +67,7 @@ filter = '''
 | (package(agentsfleetd) & (binary(/^integration_/) | test(/(^|::)integration_/)))
 | binary_id(afd_credential::integration_rotation)
 | binary_id(afd_cron::integration_health)
+| binary_id(afd_cron::integration_timers)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)
 | test(/^integration_ledger_queue::(lost_rings|ordering)::/)

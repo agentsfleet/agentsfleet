@@ -1,27 +1,17 @@
 //! How a schedule write answers, for every plane that writes one.
 //!
-//! The tenant surface and the runner's schedules verb drive the same store and
-//! reconciler, so they answer the same outcomes the same way: a reconciled row
-//! is its view, a removed one is a `204`, and a row another syncer holds is a
-//! `409` a caller retries out of. One rendering, so a person and a fleet read
-//! one schedule identically.
+//! The tenant surface and the runner's schedules verb drive the same native
+//! PostgreSQL store, so they answer the same outcomes the same way: a written
+//! schedule renders its view with its current `ETag`, and a removed schedule
+//! answers `204 No Content`.
 
 use af_core::error_code;
-use afd_cron::{Reconciled, Refused, validate};
+use afd_cron::{Refused, Schedule, validate};
 use axum::Json;
 use axum::response::{IntoResponse as _, Response};
 use http::StatusCode;
 
 use super::Refusal;
-
-/// The refusal a schedule another syncer is holding earns.
-///
-/// A conflict rather than a not-found, because the row EXISTS and the caller
-/// may retry in a moment — the two answers send a caller to different places.
-use afd_cron::error::detail::SYNC_HELD as DETAIL_HELD;
-
-/// The `current_state` a schedule another syncer holds names.
-use afd_cron::error::STATE_SYNCING;
 
 /// The refusal a fleet changing a schedule a person made earns.
 pub const DETAIL_NOT_FLEET_OWNED: &str =
@@ -38,7 +28,7 @@ pub fn checked(fields: validate::Fields<'_>) -> Result<(), Refusal> {
         .map_err(|invalid| Refusal::coded(error_code::INVALID_REQUEST, invalid.detail()))
 }
 
-/// A refused create, as the caller reads it.
+/// A refused create or guarded write, as the caller reads it.
 #[must_use]
 pub fn refused(refusal: Refused) -> Refusal {
     refusal.current_state().map_or_else(
@@ -47,31 +37,41 @@ pub fn refused(refusal: Refused) -> Refusal {
     )
 }
 
-/// What one reconcile answers.
-///
-/// A superseded attempt is a 409 and not a 500: another syncer holds the row,
-/// which is a real state a caller retries out of rather than an incident.
+/// Renders one committed schedule with its entity tag.
+#[must_use]
+pub fn rendered(schedule: &Schedule, status: StatusCode, now: jiff::Timestamp) -> Response {
+    (
+        status,
+        [(http::header::ETAG, schedule.etag())],
+        Json(schedule.view(now)),
+    )
+        .into_response()
+}
+
+/// Renders an optional schedule write, refusing missing rows as `404`.
 ///
 /// # Errors
-/// `UZ-SCHED-006` for a superseded reconcile.
-pub fn rendered(
-    reconciled: Reconciled,
+/// `UZ-SCHED-002` when the fleet does not hold the schedule.
+pub fn rendered_or(
+    schedule: Option<&Schedule>,
     status: StatusCode,
     now: jiff::Timestamp,
 ) -> Result<Response, Refusal> {
-    match reconciled {
-        Reconciled::Synced(schedule) | Reconciled::Failed(schedule) => Ok((
-            status,
-            [(http::header::ETAG, schedule.etag())],
-            Json(schedule.view(now)),
-        )
-            .into_response()),
-        Reconciled::Removed => Ok(StatusCode::NO_CONTENT.into_response()),
-        Reconciled::Superseded => Err(Refusal::conflict(
-            error_code::SCHEDULE_SYNCING,
-            DETAIL_HELD,
-            STATE_SYNCING,
-        )),
+    schedule.map_or_else(
+        || Err(not_found()),
+        |schedule| Ok(rendered(schedule, status, now)),
+    )
+}
+
+/// Renders a delete result: `204 No Content` when deleted, `404` when absent.
+///
+/// # Errors
+/// `UZ-SCHED-002` when the fleet does not hold the schedule.
+pub fn deleted_or(deleted: bool) -> Result<Response, Refusal> {
+    if deleted {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    } else {
+        Err(not_found())
     }
 }
 
@@ -85,22 +85,6 @@ pub fn edit_refusal(error: afd_cron::Error) -> Refusal {
         return Refusal::conflict(error.code(), error.detail(), state);
     }
     Refusal::at("schedule_edit_failed")(error)
-}
-
-/// A reconcile that may have found no row, rendered.
-///
-/// # Errors
-/// `UZ-SCHED-002` for a schedule the fleet does not hold, and what
-/// [`rendered`] refuses.
-pub fn held_or(
-    reconciled: Option<Reconciled>,
-    status: StatusCode,
-    now: jiff::Timestamp,
-) -> Result<Response, Refusal> {
-    reconciled.map_or_else(
-        || Err(not_found()),
-        |reconciled| rendered(reconciled, status, now),
-    )
 }
 
 /// The refusal a fleet earns for a schedule it did not create.

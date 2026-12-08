@@ -19,7 +19,7 @@
 //!
 //! # The runner keeps no clock and no channel credential
 //!
-//! A schedule lives in `agentsfleetd` and fires through `QStash`; a line is
+//! A schedule lives in `agentsfleetd` and fires via PostgreSQL timers; a line is
 //! posted by `agentsfleetd`, which holds the Slack token. The tools here only
 //! say what to do. [`RunVerbs`] is the seam the supervisor implements over
 //! its control plane, carrying the run's id and fencing token itself, so a

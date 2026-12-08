@@ -3,7 +3,7 @@
 import {useEffect, useState} from "react";
 import {Button, Time, sameCalendarDay, nextLocalMidnight} from "@agentsfleet/design-system";
 import type {Schedule} from "@/lib/api/schedule-types";
-import {SCHEDULE_RUN_STATE, SCHEDULE_SYNC} from "@/lib/api/schedule-types";
+import {SCHEDULE_RUN_STATE} from "@/lib/api/schedule-types";
 import {scheduleStateText} from "@/lib/api/schedule-status";
 
 // setTimeout holds its delay in a signed 32-bit integer; a longer one fires at once.
@@ -11,12 +11,8 @@ const MAX_TIMER_MS = 2_147_483_647;
 const WAKEUP_PREFIX = "text-foreground @max-[8.75rem]:sr-only";
 
 export function WakeupState({schedule, onRefresh}: {schedule: Schedule; onRefresh: () => void}) {
-  if (schedule.status === "paused" && schedule.sync === SCHEDULE_SYNC.synced) return <span className="block truncate text-eyebrow leading-eyebrow text-muted-foreground">
+  if (schedule.status === "paused") return <span className="block truncate text-eyebrow leading-eyebrow text-muted-foreground">
     <span className={WAKEUP_PREFIX}>Wake-up · </span><span>{scheduleStateText(schedule)}</span>
-  </span>;
-  if (schedule.status === "deleting" || schedule.status === "paused") return <span className="text-eyebrow text-muted-foreground">{schedule.sync === SCHEDULE_SYNC.synced ? scheduleStateText(schedule) : `${schedule.status === "deleting" ? "Removal" : "Pause"} ${schedule.sync === SCHEDULE_SYNC.failed ? "failed." : "pending."}`}</span>;
-  if (schedule.sync !== SCHEDULE_SYNC.synced) return <span className="text-eyebrow leading-eyebrow text-warning">
-    {schedule.sync === SCHEDULE_SYNC.failed ? "Registration failed." : "Scheduler registration pending."}
   </span>;
   if (schedule.status !== "active") return <span className="text-eyebrow text-muted-foreground">{scheduleStateText(schedule)}</span>;
   if (schedule.run_state !== SCHEDULE_RUN_STATE.scheduled || !schedule.next_run_at)

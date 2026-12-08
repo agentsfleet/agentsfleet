@@ -148,6 +148,9 @@ async fn commit(
     if changed {
         super::waits::cancel(&mut transaction, durable_task_id).await?;
         super::continuation::retire(&mut transaction, durable_task_id).await?;
+        if control == DurableTaskControl::Cancel {
+            afd_cron::TimerStore::cancel_for_task(&mut transaction, durable_task_id).await?;
+        }
         if control == DurableTaskControl::Resume {
             let turn = prepared.ok_or(DurableTaskRefusal::StaleState)?;
             queue(tasks, &mut transaction, durable_task_id, turn, previous).await?;

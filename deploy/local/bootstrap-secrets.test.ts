@@ -1,11 +1,11 @@
 // Fixture secret bags, the platform workspace record, the task goal check, the platform model and web vendor keys.
 
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { configureWebVendors } from "./bootstrap-vault";
-import { configureConnector, configureDecisions, configureModel, configureScheduler, configureSigning, persistWorkspace } from "./bootstrap";
-import { APP_NAMES, DECISION_ID, fakeFetch, fakeRequest, FIXTURE_WORKSPACE, GITHUB_FIELDS, GITHUB_NAMES, installHooks, LINEAR_FIELDS, LINEAR_NAMES, MODELS_PATH, PLATFORM_KEYS_PATH, root, SECRET_BAG, SECRETS_PATH, SLACK_FIELDS, SLACK_NAMES } from "./bootstrap.fixture";
+import { configureConnector, configureDecisions, configureModel, configureSigning, persistWorkspace } from "./bootstrap";
+import { APP_NAMES, DECISION_ID, fakeRequest, FIXTURE_WORKSPACE, GITHUB_FIELDS, GITHUB_NAMES, installHooks, LINEAR_FIELDS, LINEAR_NAMES, MODELS_PATH, PLATFORM_KEYS_PATH, root, SECRET_BAG, SECRETS_PATH, SLACK_FIELDS, SLACK_NAMES } from "./bootstrap.fixture";
 
 installHooks();
 
@@ -40,47 +40,6 @@ describe("fixture secret bags", () => {
     bag = undefined;
     await configureSigning(request, FIXTURE_WORKSPACE);
     expect(writes).toBe(2);
-  });
-
-  test("local scheduler bag is read from the emulator and kept once", async () => {
-    const token = Buffer.from('{"UserID":"defaultUser","Password":"defaultPassword"}').toString("base64");
-    let bag: z.infer<typeof SECRET_BAG> | undefined;
-    let writes = 0;
-    let keyReads = 0;
-    const emulator = spyOn(globalThis, "fetch").mockImplementation(fakeFetch(async (url, init) => {
-      expect(url).toBe("http://127.0.0.1:18080/v2/keys");
-      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${token}`);
-      keyReads++;
-      return Response.json({ current: "sig_current", next: "sig_next" });
-    }));
-    const request = fakeRequest((method, url, body) => {
-      expect(url).toBe(SECRETS_PATH);
-      if (method === "GET") return { secrets: bag ? [{ name: bag.name }] : [] };
-      expect(method).toBe("POST");
-      bag = SECRET_BAG.parse(structuredClone(body));
-      writes++;
-      return {};
-    });
-    await configureScheduler(fakeRequest(() => expect.unreachable("must not access another platform workspace")), FIXTURE_WORKSPACE, "18080", "other");
-    expect(keyReads).toBe(0);
-    await configureScheduler(request, FIXTURE_WORKSPACE, "18080", FIXTURE_WORKSPACE);
-    expect(bag).toEqual({ name: "qstash", data: { token, url: "http://127.0.0.1:18080/v2",
-      current_signing_key: "sig_current", next_signing_key: "sig_next" } });
-    await configureScheduler(request, FIXTURE_WORKSPACE, "18080");
-    expect(writes).toBe(1);
-    const noWrite = fakeRequest(() => expect.unreachable("a failed read must not reach the secrets API"));
-    const silent = /QStash emulator did not answer/;
-    emulator.mockImplementation(fakeFetch(async () => new Response("down", { status: 503 })));
-    await expect(configureScheduler(noWrite, FIXTURE_WORKSPACE, "18080")).rejects.toThrow(silent);
-    emulator.mockImplementation(fakeFetch(async () => { throw new TypeError("connection refused"); }));
-    await expect(configureScheduler(noWrite, FIXTURE_WORKSPACE, "18080")).rejects.toThrow(silent);
-    emulator.mockImplementation(fakeFetch(async () => Response.json({ current: "sig_current", next: "" })));
-    await expect(configureScheduler(noWrite, FIXTURE_WORKSPACE, "18080")).rejects.toMatchObject({ name: "ZodError" });
-    emulator.mockImplementation(fakeFetch(async () => Response.json({ current: "sig_current" })));
-    await expect(configureScheduler(noWrite, FIXTURE_WORKSPACE, "18080")).rejects.toMatchObject({ name: "ZodError" });
-    emulator.mockImplementation(fakeFetch(async () => expect.unreachable("a malformed port must not reach the emulator")));
-    await expect(configureScheduler(noWrite, FIXTURE_WORKSPACE, "18o80")).rejects.toMatchObject({ name: "ZodError" });
-    await expect(configureScheduler(noWrite, FIXTURE_WORKSPACE, "")).rejects.toMatchObject({ name: "ZodError" });
   });
 
   test("connector apps come from the caller or one op read per field", async () => {

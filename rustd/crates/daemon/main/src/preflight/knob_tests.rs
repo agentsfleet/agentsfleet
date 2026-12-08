@@ -38,9 +38,7 @@ fn a_blank_or_whitespace_knob_is_absent_rather_than_empty() {
     assert_eq!(optional(&source, "ABSENT"), None);
 }
 
-/// The scheduler calls every fire back under the API url, so one that cannot
-/// form that callback refuses boot instead of registering schedules that never
-/// fire.
+/// The deployment API URL must be a clean HTTP(S) origin with no query or fragment.
 #[test]
 fn an_api_url_that_cannot_form_a_callback_refuses_boot() {
     for raw in [

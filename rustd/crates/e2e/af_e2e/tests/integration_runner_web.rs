@@ -5,14 +5,12 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::schedules::Assigned;
-use crate::verbs::FakeQStash;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn web_routes_enforce_the_live_fence_and_network_before_reserving() -> Result<(), sqlx::Error>
 {
     let mut supervisor = Supervisor::new();
-    let scheduler = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &scheduler)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let fence = held.fence;
     let query = |fence| json!({"fencing_token":fence,"call_number":1,"query":"migration guide"});
     let page =

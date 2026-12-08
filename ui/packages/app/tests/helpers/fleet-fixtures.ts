@@ -12,10 +12,8 @@ export const GRANT_ID = "0199a801-1000-7000-8000-00000000000b";
 export const APP_ORIGIN = "https://app.example.test";
 export const MODEL_REF = "model:runtime";
 export const SCHEDULE: Schedule = {schedule_id: SCHEDULE_ID, fleet_id: FLEET_ID,
-  cron: "0 9 * * *", timezone: "Asia/Kolkata", message: "Review support failures — 東京 🦉", status: "active", sync: "synced",
+  cron: "0 9 * * *", timezone: "Asia/Kolkata", message: "Review support failures — 東京 🦉", status: "active",
   description: "At 9:00 AM (Asia/Kolkata)", run_state: "scheduled", next_run_at: "2026-11-05T03:30:00Z"};
-export const FAILED_SCHEDULE: Schedule = {...SCHEDULE, sync: "failed", run_state: "next_run_unavailable", next_run_at: null};
-export const PENDING_SCHEDULE: Schedule = {...SCHEDULE, sync: "syncing", run_state: "activation_pending", next_run_at: null};
 /** `GET F` as the daemon sends it: counters are decimal strings. */
 export const FLEET_DETAIL = {id: FLEET_ID, name: "repairer", status: "active", etag: '"fleet-one"', model_ref: MODEL_REF,
   http_egress: "restricted" as const, package_domains: false, schedules: [] as Schedule[], triggers: [], grants: [],

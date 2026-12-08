@@ -13,7 +13,7 @@ use std::time::Duration;
 
 pub(crate) use auth::AuthTuning;
 pub(crate) use connectors::{
-    CredentialsTuning, GithubTuning, MailTuning, QstashTuning, SlackTuning,
+    CredentialsTuning, GithubTuning, MailTuning, SchedulesTuning, SlackTuning,
 };
 pub(crate) use runtime::{ApiTuning, BillingTuning, ContextTuning, RunnersTuning, TurnsTuning};
 pub(crate) use tasks::{DurableTasksTuning, FleetCreateTuning};

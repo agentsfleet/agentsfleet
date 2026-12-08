@@ -7,11 +7,9 @@ import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "
 import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope, type FleetGrant, type FleetTrigger, type GithubScope } from "@/lib/api/fleet-detail";
 import { isGithubRepository } from "@/lib/fleet-sources";
-import { SCHEDULE_SYNC, type Schedule } from "@/lib/api/schedule-types";
-import { scheduleOwed, scheduleStateText } from "@/lib/api/schedule-status";
+import { scheduleStateText } from "@/lib/api/schedule-status";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
-import { ScheduleSync } from "../schedules/ScheduleSync";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { useFleetLists } from "./FleetListsProvider";
@@ -30,12 +28,7 @@ export function FleetListSections() {
   const lists = useFleetLists();
   const [removing, setRemoving] = useState<Removal | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState<{busy: boolean; error: string | null}>({busy: false, error: null});
   if (!lists) return null;
-  const register = (schedule: Schedule): void => {
-    setRetry({busy: true, error: null});
-    void lists.retrySchedule(schedule).then(error => setRetry({busy: false, error}));
-  };
   const confirm = async (removal: Removal): Promise<void> => {
     const refusal = await lists.remove(removal);
     if (refusal) {setError(refusal); return;}
@@ -45,18 +38,12 @@ export function FleetListSections() {
   const dialog = removing ? DIALOG[removing.kind] : DIALOG.memory;
   const wakes = merge(lists.schedules, lists.triggers, schedule => ({
     key: schedule.schedule_id, icon: <ClockIcon className={SUMMARY_ICON} aria-hidden="true" />, label: schedule.description,
-    status: schedule.status === "active" && schedule.sync === SCHEDULE_SYNC.synced ? undefined : scheduleStateText(schedule),
-    detail: <><p>{schedule.message}</p><p>{schedule.cron} · {schedule.timezone}</p>
-      {scheduleOwed(schedule) ? <ScheduleSync compact schedules={[schedule]} busy={retry.busy} onRetry={register} /> : null}</>,
+    status: schedule.status === "active" ? undefined : scheduleStateText(schedule),
+    detail: <><p>{schedule.message}</p><p>{schedule.cron} · {schedule.timezone}</p></>,
     removal: {kind: "schedule", schedule}, removeLabel: `Delete schedule: ${schedule.description}`,
   }), triggerRow);
   return <>
-    <ListSection title="Wakes on" empty="Messages only" unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakes}
-      footer={<>
-        {wakes.kind !== "ready" && lists.schedules.kind === "ready" && lists.schedules.items.some(scheduleOwed) ?
-          <SummaryDisclosure label="Schedule needs attention"><ScheduleSync compact schedules={lists.schedules.items} busy={retry.busy} onRetry={register} /></SummaryDisclosure> : null}
-        {retry.error ? <SummaryDisclosure label="Schedule retry failed" announcement="alert"><p>{retry.error}</p></SummaryDisclosure> : null}
-      </>} />
+    <ListSection title="Wakes on" empty="Messages only" unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakes} />
     <ListSection title="Can access" empty="No approved access" unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.grants, grant => grant.status === GRANT_STATUS.approved ? [grantRow(grant)] : [])} />
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onRemove={ask}

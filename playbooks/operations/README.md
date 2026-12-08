@@ -24,7 +24,6 @@ executable: false
 | Capability | Guide | Verification |
 | --- | --- | --- |
 | Email invitations | [SMTP relay](./smtp_relay_registration/001_playbook.md) | Receive an invitation in a separate mailbox. |
-| Schedules | [QStash](./qstash_registration/001_playbook.md) | Accept a signed fire and see the run in the fleet. |
 | Connected apps | [GitHub](./github_app_registration/001_playbook.md), [Slack](./slack_app_registration/001_playbook.md), [Zoho Desk](./zoho_app_registration/001_playbook.md), [Jira](./jira_app_registration/001_playbook.md), [Linear](./linear_app_registration/001_playbook.md) | Connect and inspect access from the intended workspace. |
 | Incident drill | [Linkwarden Slack example](./slack_incident_drill/001_playbook.md) | Run the integration exercise when both Slack and GitHub are configured. |
 

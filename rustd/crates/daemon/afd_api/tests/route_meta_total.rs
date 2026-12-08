@@ -138,6 +138,10 @@ const RUN_WEB_ADDITIONS: usize = 2;
 /// Fenced runner PostgreSQL timers: list/create collection and cancel member (`M266_001`).
 const RUN_TIMER_ADDITIONS: usize = 2;
 
+/// Native PostgreSQL scheduling retired the external scheduler callback ingress
+/// route and `POST .../schedules/{id}/sync` (`M266_001`).
+const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -160,7 +164,8 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     - RETIRED_CATALOGUE_ROUTES
     - RETIRED_PLUGIN_ROUTES
     - RETIRED_PREFERENCE_ROUTES
-    - RETIRED_SETUP_ROUTES;
+    - RETIRED_SETUP_ROUTES
+    - RETIRED_EXTERNAL_SCHEDULER_ROUTES;
 
 /// Every family's roster is reachable from `Route::all`, and nothing is
 /// counted twice.

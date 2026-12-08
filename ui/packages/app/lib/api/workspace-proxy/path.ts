@@ -5,7 +5,7 @@ import { CHAT_BODY_LIMIT_BYTES } from "../body-limits";
 
 export const PROXY_METHOD = {get: "GET", post: "POST", patch: "PATCH", delete: "DELETE"} as const;
 const RESOURCE = {models: "models", fleets: "fleets"} as const;
-const SUFFIX = {durableTasks: "durable_tasks", turns: "turns", schedules: "schedules", sync: "sync",
+const SUFFIX = {durableTasks: "durable_tasks", turns: "turns", schedules: "schedules",
   triggers: "triggers", grants: "integration-grants", memories: "memories"} as const;
 const PAGE = ["limit", "starting_after"] as const;
 const uuid = z.uuidv7();
@@ -16,7 +16,6 @@ const MEMORY_KEY = /^(?!\.*$)/;
 /** `bodyless`: a POST action that takes no body, so the proxy forwards none and asks for no JSON media type. */
 type MatchedRoute = {readonly query: readonly string[]; readonly bodyless?: boolean; readonly bodyLimit?: number};
 const ORDINARY: MatchedRoute = {query: []};
-const BODYLESS_ACTION: MatchedRoute = {query: [], bodyless: true};
 const PAGED: MatchedRoute = {query: PAGE};
 const MODELS: MatchedRoute = {query: [...PAGE, "purpose"]};
 // The fleet list alone also takes `name`: an addressed chat message finds the
@@ -39,9 +38,6 @@ export function matchWorkspaceRoute(workspace: string, parts: readonly string[],
   if (parts.length === 2) return method === PROXY_METHOD.get || method === PROXY_METHOD.patch ? ORDINARY : undefined;
   if (parts.length === 3) return method === PROXY_METHOD.get ? LISTS.get(child) : undefined;
   if (parts.length === 4) return fleetMember(child, member, method);
-  // A schedule's `:sync` retry (`FleetRoute::ScheduleSync`): a POST with no body.
-  if (parts.length === 5 && child === SUFFIX.schedules && uuid.safeParse(member).success
-    && parts[4] === SUFFIX.sync && method === PROXY_METHOD.post) return BODYLESS_ACTION;
   return undefined;
 }
 

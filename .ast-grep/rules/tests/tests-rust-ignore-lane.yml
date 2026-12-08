@@ -13,4 +13,4 @@ ignores:
   - "**/target/**"
 rule:
   kind: attribute_item
-  regex: '(?s)^#\[\s*ignore\b.*(Postgres|NATS|datastore|KVM|\bR2\b|Mailpit|QStash|\blane\b|make test-)'
+  regex: '(?s)^#\[\s*ignore\b.*(Postgres|NATS|datastore|KVM|\bR2\b|Mailpit|\blane\b|make test-)'

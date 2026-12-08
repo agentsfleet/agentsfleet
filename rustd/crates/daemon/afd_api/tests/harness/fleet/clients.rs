@@ -2,7 +2,7 @@
 
 use super::*;
 use afd_connector::{Connectors, Exchange, Grants, PlatformApp};
-use afd_cron::{Fire, QStash, ScheduleService, Schedules as CronSchedules};
+use afd_cron::{Fire, Schedules as CronSchedules};
 
 #[expect(
     clippy::disallowed_methods,
@@ -40,21 +40,9 @@ pub(super) fn logins(database: &Db) -> Logins {
     )
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture scheduler client names a reserved .test host that never resolves; a proxy rule and a deadline are not what the router suites prove"
-)]
 pub(super) fn schedules(database: &Db, ledger: &afd_turns::Turns) -> SchedulePlane {
     SchedulePlane::new(
-        ScheduleService::new(
-            CronSchedules::new(database.clone(), Entropy::new()),
-            Arc::new(QStash::fixed(
-                reqwest::Client::new(),
-                af_crypto::secret::SecretString::new(String::new()),
-                SCHEDULE_DESTINATION.to_owned(),
-                SCHEDULE_API_BASE.to_owned(),
-            )),
-        ),
+        CronSchedules::new(database.clone(), Entropy::new()),
         Fire::new(ledger.clone()),
         Entropy::new(),
     )

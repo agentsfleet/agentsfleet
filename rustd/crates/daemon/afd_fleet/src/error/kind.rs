@@ -69,6 +69,11 @@ pub(crate) enum ErrorKind {
         #[source]
         source: afd_turns::Error,
     },
+    #[error("the task timer store could not update timers")]
+    Cron {
+        #[source]
+        source: afd_cron::Error,
+    },
     #[error("a stored task document is malformed")]
     DurableTaskDocument {
         #[source]

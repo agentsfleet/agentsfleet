@@ -33,12 +33,9 @@ test("fleet_schedule_activity_rows_show_confirmed_facts", async ({page, chatProb
 test("saved_schedule_summaries_and_activity_survive_reload", async ({page, chatProbe}, info) => {
   await page.goto(`${chatProbe}?schedules=1`);
   const summary = page.getByRole("region", {name: "Schedules"});
-  await expect(summary.getByText("At 9:00 AM (Asia/Kolkata) · Registration failed", {exact: true})).toBeVisible();
+  await expect(summary.getByText("At 9:00 AM (Asia/Kolkata) · Active", {exact: true})).toBeVisible();
   await expect(summary.getByText("Review support failures — 東京 🦉", {exact: true})).toHaveCSS("font-size", info.project.name === "mobile-chromium" ? "16px" : "13px");
   await expect(page.getByText(/Save the fleet to activate it/)).toHaveCount(0);
-  await page.getByRole("button", {name: "Retry registration"}).click();
-  await expect(summary.getByText("At 9:00 AM (Asia/Kolkata) · Active", {exact: true})).toBeVisible();
-  await expect(summary.getByRole("button", {name: "Retry registration"})).toHaveCount(0);
   await expect(page.getByText(/could not sync:.*Will retry on the next sync/)).toBeVisible();
   await page.getByRole("button", {name: "Deliver queued fire"}).click();
   await expect(page.getByText("Queued support review completed.", {exact: true})).toBeVisible();

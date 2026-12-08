@@ -16,54 +16,36 @@ pub(super) const fn new(fleet: &Uuid7) -> NewSchedule<'_> {
     NewSchedule {
         fleet,
         source: Source::Api,
-        provider_schedule_id: None,
         cron: EXPRESSION,
         timezone: ZONE,
         message: MESSAGE,
         once: false,
+        exact_timing: false,
+        max_iterations: None,
+        daemon: true,
     }
 }
 
-pub(super) async fn create(lane: &CronLane, token: &Uuid7) -> Schedule {
+pub(super) async fn registered(lane: &CronLane) -> Schedule {
     lane.store
-        .create(&lane.workspace_id(), new(&lane.fleet_id()), token, SEED_AT)
+        .create(&lane.workspace_id(), new(&lane.fleet_id()), SEED_AT)
         .await
         .expect("create transaction")
         .expect("native input accepted")
 }
 
-pub(super) async fn registered(lane: &CronLane) -> Schedule {
-    let token = CronLane::token();
-    let row = create(lane, &token).await;
-    confirm(lane, &row, &token).await
-}
-
-pub(super) async fn confirm(lane: &CronLane, row: &Schedule, token: &Uuid7) -> Schedule {
+pub(super) async fn change(lane: &CronLane, row: &Schedule, change: Change<'_>) -> Schedule {
     lane.store
-        .finalize_synced(row, token, None)
-        .await
-        .expect("native confirmation")
-        .expect("current claim")
-}
-
-pub(super) async fn change(
-    lane: &CronLane,
-    row: &Schedule,
-    change: Change<'_>,
-    token: &Uuid7,
-) -> Schedule {
-    lane.store
-        .claim_change(&lane.fleet_id(), &row.schedule_id, change, token)
+        .change_in_workspace(
+            &lane.workspace_id(),
+            &lane.fleet_id(),
+            &row.schedule_id,
+            change,
+            SEED_AT,
+        )
         .await
         .expect("native mutation")
-        .expect("current claim")
-}
-
-pub(super) async fn stored(lane: &CronLane, id: &Uuid7) -> Option<Schedule> {
-    lane.store
-        .one(&lane.fleet_id(), id)
-        .await
-        .expect("stored schedule")
+        .expect("schedule exists")
 }
 
 pub(super) async fn thread(lane: &CronLane) -> Vec<TurnDetailRow> {
@@ -96,23 +78,20 @@ pub(super) async fn receipts(lane: &CronLane) -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn fact(id: &Uuid7, kind: &str, status: &str, sync: &str, message: &str) -> Value {
+pub(super) fn fact(id: &Uuid7, kind: &str, status: &str, message: &str) -> Value {
     json!({"kind":kind,"schedule_id":id.as_str(),"description":DESCRIPTION,
-        "message":message,"status":status,"sync":sync})
+        "message":message,"status":status,"sync":"synced"})
 }
 
 pub(super) fn changed(id: &Uuid7, change: &str, status: &str, message: &str) -> Value {
     json!({"kind":"schedule_changed","change":change,"schedule_id":id.as_str(),
-        "description":DESCRIPTION,"message":message,"status":status,"sync":"syncing"})
+        "description":DESCRIPTION,"message":message,"status":status,"sync":"synced"})
 }
 
 pub(super) fn same_facts(mut actual: Vec<Value>, mut expected: Vec<Value>) {
     actual.sort_by_key(Value::to_string);
     expected.sort_by_key(Value::to_string);
-    assert_eq!(
-        actual, expected,
-        "complete snapshots, without extra or missing receipts"
-    );
+    assert_eq!(actual, expected);
 }
 
 pub(super) async fn no_work(lane: &CronLane) {
@@ -126,9 +105,5 @@ pub(super) async fn no_work(lane: &CronLane) {
     .fetch_one(&mut *connection)
     .await
     .expect("work ownership");
-    assert_eq!(
-        counts,
-        (0, 0),
-        "activity admits neither a run nor a Durable Task"
-    );
+    assert_eq!(counts, (0, 0));
 }

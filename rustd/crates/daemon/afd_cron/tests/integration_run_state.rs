@@ -1,43 +1,65 @@
-//! A stored schedule renders its run state and next run from its own row.
-//!
-//! The store hands back the row a create or a finalize wrote; the view reads
-//! that row at one instant. A create still held by its creator is saved and
-//! not yet registered, so it names no run; once finalized it is registered and
-//! names its next match in its zone.
+//! Native schedules are armed immediately on create and reflect their active
+//! `thread.timers.fire_at` in `Schedule::view`.
 
 #[path = "support/cron_lane.rs"]
 mod support;
 
 use afd_api_wire::schedule::RunState;
+use afd_cron::{Change, DesiredStatus, NewSchedule, Source};
 use jiff::Timestamp;
 
 use self::support::{CronLane, SEED_AT};
 
-/// 03:00 UTC every day.
 const NIGHTLY: &str = "0 3 * * *";
-
-/// 2025-10-10T03:00:00Z: the first 03:00 after [`SEED_AT`] (2025-10-09T08:53:20Z).
+/// 2025-10-10T03:00:00Z: the first 03:00 after `SEED_AT` (2025-10-09T08:53:20Z).
 const NEXT_NIGHT: Timestamp = Timestamp::constant(1_760_065_200, 0);
 
 #[tokio::test]
-async fn a_schedule_names_a_next_run_only_once_it_is_registered() {
+async fn a_native_schedule_is_immediately_scheduled_and_clears_when_paused() {
     let lane = CronLane::open().await;
+    let fleet = lane.fleet_id();
+    let created = lane
+        .store
+        .create(
+            &lane.workspace_id(),
+            NewSchedule {
+                fleet: &fleet,
+                source: Source::Api,
+                cron: NIGHTLY,
+                timezone: "UTC",
+                message: "exact nightly",
+                once: false,
+                exact_timing: true,
+                max_iterations: None,
+                daemon: true,
+            },
+            SEED_AT,
+        )
+        .await
+        .expect("db")
+        .expect("admitted");
 
-    let created = lane.create("key-pending", NIGHTLY).await;
-    let pending = created.view(SEED_AT);
-    assert_eq!(pending.run_state, RunState::ActivationPending);
-    assert_eq!(
-        pending.next_run_at, None,
-        "a schedule not yet registered fires nowhere, so it names no time"
-    );
+    let view = created.view(SEED_AT);
+    assert_eq!(view.run_state, RunState::Scheduled);
+    assert_eq!(view.next_run_at, Some(NEXT_NIGHT));
+    assert!(view.description.ends_with(" (UTC)"));
 
-    let settled = lane.settled("key-registered", NIGHTLY).await;
-    let registered = settled.view(SEED_AT);
-    assert_eq!(registered.run_state, RunState::Scheduled);
-    assert_eq!(registered.next_run_at, Some(NEXT_NIGHT));
-    assert!(
-        registered.description.ends_with(" (UTC)"),
-        "the description names its zone: {}",
-        registered.description
-    );
+    let paused = lane
+        .store
+        .change_in_workspace(
+            &lane.workspace_id(),
+            &fleet,
+            &created.schedule_id,
+            Change {
+                desired_status: Some(DesiredStatus::Paused),
+                ..Change::default()
+            },
+            SEED_AT,
+        )
+        .await
+        .expect("db")
+        .expect("exists");
+    let paused_view = paused.view(SEED_AT);
+    assert_eq!(paused_view.run_state, RunState::Paused);
+    assert_eq!(paused_view.next_run_at, None);
 }

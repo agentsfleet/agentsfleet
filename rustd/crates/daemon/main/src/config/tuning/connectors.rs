@@ -1,11 +1,9 @@
 //! Provider and connector credentials, and each connector's deadlines.
 
-use std::time::Duration;
-
 use garde::Validate;
 use serde::Deserialize;
 
-use super::{DAY_MINUTES, MILLISECOND, MINUTE, SECOND, count, seconds, whole};
+use super::{DAY_MINUTES, MILLISECOND, MINUTE, SECOND, whole};
 
 /// One hour, the ceiling GitHub sets on an installation token.
 const HOUR_MINUTES: u32 = 60;
@@ -104,44 +102,32 @@ impl Default for MailTuning {
     }
 }
 
-/// Fleet schedules.
+/// Fleet schedules (`[schedules]`).
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct QstashTuning {
-    /// How long one call to `QStash` may take.
-    #[garde(range(min = 1))]
-    pub attempt_timeout_ms: u32,
-    /// Total time for a `QStash` call, retries included.
-    #[garde(range(min = 1))]
-    pub call_budget_seconds: u32,
-    /// Tries per `QStash` call.
-    #[garde(range(min = 1))]
-    pub max_attempts: u32,
-    /// Longest pause between tries.
-    #[garde(range(min = 1))]
-    pub max_retry_delay_ms: u32,
+pub(crate) struct SchedulesTuning {
+    /// Maximum fleet-authored schedules (`source = 'fleet'`) per fleet.
+    #[garde(range(min = 1, max = afd_cron::ScheduleCaps::MAX_BOUND))]
+    pub max_fleet_authored_per_fleet: u32,
+    /// Maximum total schedules (`api` + `fleet`) per fleet.
+    #[garde(range(min = 1, max = afd_cron::ScheduleCaps::MAX_BOUND))]
+    pub max_total_per_fleet: u32,
 }
 
-impl Default for QstashTuning {
+impl Default for SchedulesTuning {
     fn default() -> Self {
+        let caps = afd_cron::ScheduleCaps::default();
         Self {
-            attempt_timeout_ms: whole(afd_cron::qstash::ATTEMPT_TIMEOUT, MILLISECOND),
-            call_budget_seconds: whole(afd_cron::qstash::CALL_BUDGET, SECOND),
-            max_attempts: count(afd_cron::qstash::ATTEMPTS),
-            max_retry_delay_ms: whole(afd_cron::qstash::MAX_DELAY, MILLISECOND),
+            max_fleet_authored_per_fleet: caps.max_fleet_authored_per_fleet,
+            max_total_per_fleet: caps.max_total_per_fleet,
         }
     }
 }
 
-impl QstashTuning {
-    /// The scheduler's retry policy, or `None` when it cannot end inside
-    /// `call_budget_seconds`.
-    pub(crate) fn policy(&self) -> Option<afd_cron::qstash::RetryPolicy> {
-        afd_cron::qstash::RetryPolicy::new(
-            usize::try_from(self.max_attempts).ok()?,
-            Duration::from_millis(u64::from(self.attempt_timeout_ms)),
-            Duration::from_millis(u64::from(self.max_retry_delay_ms)),
-            seconds(self.call_budget_seconds),
-        )
+impl SchedulesTuning {
+    /// Returns validated per-fleet schedule caps, or `None` when
+    /// `max_fleet_authored_per_fleet > max_total_per_fleet`.
+    pub(crate) const fn caps(&self) -> Option<afd_cron::ScheduleCaps> {
+        afd_cron::ScheduleCaps::new(self.max_fleet_authored_per_fleet, self.max_total_per_fleet)
     }
 }

@@ -1,5 +1,6 @@
-//! What the runner schedules suites share: a booted daemon pointed at a fake
-//! `QStash`, its run taken, and the rows a case seeds or reads directly.
+//! What the runner schedules suites share: a booted daemon with native
+//! PostgreSQL scheduling, its run taken, and the rows a case seeds or reads
+//! directly.
 //!
 //! Split from the suites by concern (RULE FLL): each suite file holds one
 //! family of cases, and this holds the run they all act under.
@@ -17,21 +18,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_cron::{ACTOR_PREFIX, Source};
-use afd_db::test_util::WorkspaceSeed;
-use agentsfleetd::preflight::PLATFORM_ADMIN_WORKSPACE_KNOB;
 use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::Row as _;
 
-use crate::definition_install::seal;
-use crate::e2e::{Scenario, scenario_with, unique_ids};
+use crate::e2e::{Scenario, scenario_with};
 use crate::e2e_seed::seed_fleet;
 use crate::tail::run;
-
-/// How long a held sync run outlives the database clock: past the case.
-const SYNC_HOLD: std::time::Duration = std::time::Duration::from_secs(60);
-use crate::verbs::{FakeQStash, QSTASH_TOKEN, send};
+use crate::verbs::send;
 use crate::wire::report_body;
 
 /// The expression and zone every created schedule here fires on.
@@ -43,64 +38,24 @@ pub(crate) const KOLKATA: &str = "Asia/Kolkata";
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Seeded<'a> {
     pub(crate) source: Source,
-    pub(crate) key: &'a str,
     pub(crate) desired_status: &'a str,
     pub(crate) once: bool,
 }
 
 impl<'a> Seeded<'a> {
-    /// An active, recurring row of `source` under `key`.
-    pub(crate) const fn active(source: Source, key: &'a str) -> Self {
+    /// An active, recurring row of `source`.
+    pub(crate) const fn active(source: Source) -> Self {
         Self {
             source,
-            key,
             desired_status: "active",
             once: false,
         }
     }
 }
 
-/// Seeds the admin workspace and seals its `qstash` bag naming `qstash`.
-async fn seed_scheduler_bag(scene: &Scenario, admin: &Uuid7, qstash: &FakeQStash) {
-    let mut connection = scene
-        .booted
-        .database
-        .acquire()
-        .await
-        .expect("the scoped pool");
-    WorkspaceSeed::new(admin, &scene.tenant)
-        .name("platform-scheduler")
-        .at(scene.seeded_at)
-        .insert(&mut *connection)
-        .await
-        .expect("the admin workspace seeds");
-    drop(connection);
-    let bag = json!({
-        "token": QSTASH_TOKEN,
-        "url": qstash.base(),
-        "current_signing_key": "sig_current_fixture",
-        "next_signing_key": "sig_next_fixture",
-    });
-    seal(
-        &scene.booted,
-        admin,
-        afd_cron::test_util::QSTASH_BAG,
-        &bag.to_string(),
-        scene.seeded_at,
-    )
-    .await;
-}
-
-/// A booted daemon whose scheduler is `qstash`, its fleet holding the
-/// document `config`; no run is taken. The scheduler credentials are the
-/// admin workspace's `qstash` bag, read on use, as production reads them;
-/// nothing reaches the daemon by env.
-pub(crate) async fn scheduling(supervisor: &mut Supervisor, qstash: &FakeQStash) -> Scenario {
-    let admin = unique_ids().0;
-    let extra = [(PLATFORM_ADMIN_WORKSPACE_KNOB, admin.as_str())];
-    let scene = scenario_with(supervisor, None, &extra).await;
-    seed_scheduler_bag(&scene, &admin, qstash).await;
-    scene
+/// A booted daemon with native PostgreSQL scheduling; no run is taken.
+pub(crate) async fn scheduling(supervisor: &mut Supervisor) -> Scenario {
+    scenario_with(supervisor, None, &[]).await
 }
 
 /// How many schedules of `source` `scene`'s fleet holds, or of any source.
@@ -122,7 +77,7 @@ pub(crate) async fn schedules_held(scene: &Scenario, source: Option<Source>) -> 
         .expect("an integer")
 }
 
-/// A booted daemon pointed at `qstash`, its run taken.
+/// A booted daemon with its run taken.
 pub(crate) struct Assigned {
     pub(crate) scene: Scenario,
     pub(crate) http: reqwest::Client,
@@ -135,8 +90,8 @@ pub(crate) struct Assigned {
 const OTHER_FLEET_NAME: &str = "e2e-other-fleet";
 
 impl Assigned {
-    pub(crate) async fn boot(supervisor: &mut Supervisor, qstash: &FakeQStash) -> Self {
-        let scene = scheduling(supervisor, qstash).await;
+    pub(crate) async fn boot(supervisor: &mut Supervisor) -> Self {
+        let scene = scheduling(supervisor).await;
         #[expect(
             clippy::disallowed_methods,
             reason = "a plain client calls the daemon this test booted; a proxy rule and a deadline are not what the test proves"
@@ -207,10 +162,24 @@ impl Assigned {
         schedules_held(&self.scene, source).await
     }
 
+    /// How many active native timers back `schedule`.
+    pub(crate) async fn timers(&self, schedule: &str) -> i64 {
+        let schedule = Uuid7::parse(schedule).expect("a schedule id is a canonical UUIDv7");
+        let mut connection = self.connection().await;
+        sqlx::query_scalar(
+            "SELECT count(*) FROM thread.timers \
+             WHERE schedule_id = $1 AND cancelled_at IS NULL AND fired_at IS NULL",
+        )
+        .bind(&schedule)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("the timer count runs")
+    }
+
     /// Writes a schedule straight into the table, as a person's surface or
     /// an earlier run would have.
-    pub(crate) async fn seed(&self, source: Source, key: &str) -> String {
-        self.seed_row(&self.scene.fleet, Seeded::active(source, key))
+    pub(crate) async fn seed(&self, source: Source) -> String {
+        self.seed_row(&self.scene.fleet, Seeded::active(source))
             .await
     }
 
@@ -220,18 +189,18 @@ impl Assigned {
         let id = Entropy::new().uuid7(now).expect("an identifier");
         let mut connection = self.connection().await;
         sqlx::query(
-            "INSERT INTO fleet.schedules (id, fleet_id, source, provider_schedule_id, \
-             cron_expression, timezone, message, desired_status, sync_status, resource_version, \
-             created_at, updated_at, once) VALUES ($1, $2, $3, $4, $5, 'UTC', \
-             'seeded', $6, 'synced', 1, now(), now(), $7)",
+            "INSERT INTO fleet.schedules (id, fleet_id, source, \
+             cron_expression, timezone, message, once, exact_timing, max_iterations, daemon, \
+             desired_status, resource_version, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'UTC', 'seeded', $5, FALSE, NULL, TRUE, \
+             $6, 1, now(), now())",
         )
         .bind(&id)
         .bind(fleet)
         .bind(row.source.as_str())
-        .bind(row.key)
         .bind(WEEKLY)
-        .bind(row.desired_status)
         .bind(row.once)
+        .bind(row.desired_status)
         .execute(&mut *connection)
         .await
         .expect("the seeded schedule inserts");
@@ -273,8 +242,8 @@ impl Assigned {
         .await;
     }
 
-    /// Records that a schedule's fire woke the held event, as a `QStash`
-    /// callback's turn would.
+    /// Records that a schedule's fire woke the held event, as a native
+    /// timer fire's turn would.
     pub(crate) async fn run_woken_by_schedule(&self) {
         let mut connection = self.connection().await;
         sqlx::query(
@@ -288,26 +257,6 @@ impl Assigned {
         .execute(&mut *connection)
         .await
         .expect("the run's actor moves");
-    }
-
-    /// Hands `schedule`'s row to another syncer for a minute, or back.
-    pub(crate) async fn hold_sync(&self, schedule: &str, held: bool) {
-        let now = af_core::clock::now();
-        let token = held.then(|| Entropy::new().uuid7(now).expect("a token"));
-        let schedule = Uuid7::parse(schedule).expect("a schedule id is a canonical UUIDv7");
-        let mut connection = self.connection().await;
-        sqlx::query(
-            "UPDATE fleet.schedules SET sync_token = $2, \
-             sync_run_expires_at = CASE WHEN $3 THEN clock_timestamp() + $4::interval END \
-             WHERE id = $1",
-        )
-        .bind(&schedule)
-        .bind(token.as_ref())
-        .bind(held)
-        .bind(SYNC_HOLD)
-        .execute(&mut *connection)
-        .await
-        .expect("the sync run moves");
     }
 
     /// How many fires the ledger admitted under `schedule`'s actor.

@@ -9,7 +9,7 @@ export const ACTIVITY_KIND = {
   scheduleSyncFailed: "schedule_sync_failed", scheduleRemoved: "schedule_removed", scheduleExpired: "schedule_expired",
 } as const;
 const ScheduleSnapshot = z.object({schedule_id: z.string().min(1), description: z.string().min(1),
-  message: z.string(), status: z.string(), sync: z.string()});
+  message: z.string(), status: z.string(), sync: z.string().optional()});
 const ScheduleChange = z.enum(["created", "changed", "paused", "removal_requested"]);
 const ActivitySchema = z.discriminatedUnion("kind", [
   z.object({kind: z.literal(ACTIVITY_KIND.accessSaved), service: z.string().min(1)}),

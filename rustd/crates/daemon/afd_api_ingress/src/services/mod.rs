@@ -12,5 +12,5 @@ pub use self::plane::IngressPlane;
 pub use self::signup::{IdentityWebhookSecret, SignupMetadata, Signups};
 
 pub(crate) use afd_http::services::{
-    FleetSchedules, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors,
+    WebhookIngress, WorkspaceApprovals, WorkspaceConnectors,
 };

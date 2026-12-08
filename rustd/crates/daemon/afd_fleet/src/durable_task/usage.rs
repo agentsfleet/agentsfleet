@@ -52,7 +52,7 @@ pub(crate) async fn record(
         .bind(NANOS_PER_SECOND)
         .bind(DurableTaskState::Exhausted.as_str())
         .bind(DurableTaskState::Running.as_str())
-        .fetch_one(connection)
+        .fetch_one(&mut *connection)
         .await
         .map_err(query(
             "record original task usage without accepting stale semantics",
@@ -71,6 +71,7 @@ pub(crate) async fn record(
             row.generation,
             row.title,
         ) {
+        afd_cron::TimerStore::cancel_for_task(connection, &durable_task_id).await?;
         Some(StopReport {
             scope: DurableTaskScope {
                 workspace_id,

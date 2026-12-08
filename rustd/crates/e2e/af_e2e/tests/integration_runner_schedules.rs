@@ -1,10 +1,9 @@
 //! A running fleet keeps its own schedules on the daemon's plane:
-//! creating, listing, the fence and the fleet's own cap.
+//! creating, listing, the fence, and the fleet's own schedule cap.
 //!
-//! Each case boots the daemon against the lane's Postgres and NATS, with
-//! a `qstash` bag naming a fake scheduler that records what it is told, so
-//! "reconciled to `QStash`" is a call this suite can count rather than a sync
-//! state it infers. The fleet is always the run's: no body here names one.
+//! Each case boots the daemon against the lane's Postgres and NATS, verifying
+//! both `fleet.schedules` and the transactional `thread.timers` row created in
+//! the same transaction. The fleet is always the run's: no body here names one.
 //! The edits are in `integration_runner_schedules_edit`, the runs in
 //! `integration_runner_schedules_runs`.
 //!
@@ -21,35 +20,26 @@ use af_core::id::Uuid7;
 use afd_cron::Source;
 use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::schedules::{Assigned, KOLKATA, WEEKLY, itemized};
-use crate::verbs::{FakeQStash, QSTASH_TOKEN, Told};
 
-/// A valid create stores a `fleet`-sourced row, registers it
-/// once, and the fleet's own list returns it.
+/// A valid create stores a `fleet`-sourced row and its native `thread.timers`
+/// row transactionally, and the fleet's own list returns it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_creates_its_own_schedule() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
 
     let (status, created) = assigned.create(false).await;
     assert_eq!(status, 201, "{created}");
     assert_eq!(created["source"], "fleet");
     assert_eq!(created["once"], false);
-    assert_eq!(
-        created["sync"], "synced",
-        "the fake scheduler registered it"
-    );
     assert_eq!(created["timezone"], KOLKATA);
-    assert_eq!(qstash.told(), [Told::Upsert(WEEKLY.to_owned())]);
-    assert_eq!(
-        qstash.bearers(),
-        [format!("Bearer {QSTASH_TOKEN}")],
-        "the call spent the token the `qstash` bag holds"
-    );
+    assert_eq!(created["run_state"], "scheduled");
+    let schedule_id = created["schedule_id"].as_str().expect("an id");
     assert_eq!(assigned.held(Some(Source::Fleet)).await, 1);
+    assert_eq!(assigned.timers(schedule_id).await, 1);
 
     let (status, listed) = assigned.call(Method::GET, &assigned.fenced(""), None).await;
     assert_eq!(status, 200, "{listed}");
@@ -62,12 +52,11 @@ async fn test_fleet_creates_its_own_schedule() {
 
 /// A create whose schedule committed but whose answer never reached its item
 /// is retried with the same item: the retry answers the same schedule,
-/// pushed again under the same scheduler id, and the fleet holds one.
+/// and the fleet holds one schedule and one active timer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_retried_create_whose_answer_was_lost_creates_one_schedule() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     let body = itemized(json!({"fencing_token": assigned.fence, "cron": WEEKLY,
                                "timezone": KOLKATA, "message": "weekly check", "once": false}));
     let (status, first) = assigned
@@ -91,16 +80,9 @@ async fn a_retried_create_whose_answer_was_lost_creates_one_schedule() {
     assert_eq!(status, 201, "{retried}");
     assert_eq!(first["schedule_id"], body["item_id"], "keyed by its call");
     assert_eq!(retried["schedule_id"], first["schedule_id"]);
-    assert_eq!(retried["sync"], "synced", "{retried}");
     assert_eq!(assigned.held(Some(Source::Fleet)).await, 1);
-    assert_eq!(
-        qstash.told(),
-        [
-            Told::Upsert(WEEKLY.to_owned()),
-            Told::Upsert(WEEKLY.to_owned())
-        ],
-        "pushed again, under the id the scheduler already files it by"
-    );
+    let schedule_id = retried["schedule_id"].as_str().expect("an id");
+    assert_eq!(assigned.timers(schedule_id).await, 1);
     assigned.finish(supervisor).await;
 }
 
@@ -109,8 +91,7 @@ async fn a_retried_create_whose_answer_was_lost_creates_one_schedule() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_one_run_creates_two_schedules_at_once() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
 
     let ((first_status, first), (second_status, second)) =
         tokio::join!(assigned.create(false), assigned.create(true));
@@ -124,62 +105,35 @@ async fn test_one_run_creates_two_schedules_at_once() {
     assigned.finish(supervisor).await;
 }
 
-/// A holder the fleet has moved past stores nothing and reads
-/// nothing.
+/// A holder the fleet has moved past stores nothing and reads nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_stale_fence_schedule_refused() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     assigned.supersede().await;
 
     let (status, refused) = assigned.create(false).await;
     assert_eq!(status, 409, "{refused}");
     assert_eq!(refused["error_code"], "UZ-RUN-005");
     assert_eq!(assigned.held(None).await, 0);
-    assert_eq!(qstash.upserts(), 0, "nothing reached the scheduler");
     let (status, _) = assigned.call(Method::GET, &assigned.fenced(""), None).await;
     assert_eq!(status, 409, "a superseded holder reads nothing either");
     assigned.finish(supervisor).await;
 }
 
-/// A fleet holding sixteen of its own schedules admits the seventeenth
-/// without an invented cap.
+/// A fleet holding the default fleet-authored cap (16) refuses the seventeenth
+/// fleet-authored schedule with `409` (`UZ-SCHED-009`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_fleet_creates_past_retired_schedule_cap() {
+async fn test_fleet_schedule_cap_refuses_seventeenth_schedule() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    for slot in 0..16 {
-        assigned
-            .seed(Source::Fleet, &format!("seeded-{slot}"))
-            .await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
+    for _ in 0..16 {
+        assigned.seed(Source::Fleet).await;
     }
 
-    let (status, created) = assigned.create(false).await;
-    assert_eq!(status, 201, "{created}");
-    assert_eq!(qstash.upserts(), 1);
-    assert_eq!(assigned.held(Some(Source::Fleet)).await, 17);
-    assigned.finish(supervisor).await;
-}
-
-/// A scheduler that is down: the schedule is saved, answers 201 with its sync
-/// state showing, and is the fleet's.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_schedule_saved_when_qstash_is_down() {
-    let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::refusing(503).await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-
-    let (status, created) = assigned.create(false).await;
-    assert_eq!(status, 201, "{created}");
-    assert_eq!(created["sync"], "failed");
-    assert_eq!(created["source"], "fleet");
-    assert_eq!(assigned.held(Some(Source::Fleet)).await, 1);
-    let listed: Value = assigned
-        .call(Method::GET, &assigned.fenced(""), None)
-        .await
-        .1;
-    assert_eq!(listed["schedules"][0]["sync"], "failed");
+    let (status, refused) = assigned.create(false).await;
+    assert_eq!(status, 409, "{refused}");
+    assert_eq!(refused["error_code"], "UZ-SCHED-009");
+    assert_eq!(assigned.held(Some(Source::Fleet)).await, 16);
     assigned.finish(supervisor).await;
 }

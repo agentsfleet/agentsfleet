@@ -37,10 +37,6 @@ type RunnerHeartbeatSnapshot = Pick<RunnerListItem, "id" | "last_seen_at" | "liv
 // agentsfleetd error codes the preflight can translate into a recovery step.
 // Values are operator guidance, deliberately free of any response-body echo.
 const DIAGNOSIS_BY_ERROR_CODE: Readonly<Record<string, string>> = {
-  "UZ-SCHED-007":
-    "QStash schedule credentials are not seeded in this environment's platform-admin " +
-    "workspace vault. Run playbooks/operations/qstash_registration/001_playbook.md, " +
-    "then roll agentsfleetd.",
   "UZ-CONN-001":
     "A connector provider bag is missing platform-side. Re-run the provider " +
     "registration playbook under playbooks/operations/ for the failing provider.",

@@ -55,15 +55,6 @@ describe("workspace proxy", () => {
     expect((await proxy(["fleets"], {method: METHOD.post, body: "x".repeat(CHAT_BODY_LIMIT_BYTES + 1)})).status).toBe(413);
     expect(credential).not.toHaveBeenCalled();
   });
-  it("forwards a schedule sync retry with no body and no JSON media type", async () => {
-    upstream.mockResolvedValue(response({schedule_id: SCHEDULE_ID, sync: "synced"}));
-    const parts = ["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"];
-    const request = new Request(`${APP_ORIGIN}${BASE}/${parts.join("/")}`, {method: METHOD.post, headers: {Origin: APP_ORIGIN}});
-    const result = await handlers.POST(request, {params: Promise.resolve({workspaceId: WORKSPACE, resourcePath: parts})});
-    expect(result.status).toBe(200);
-    const forwarded = upstream.mock.calls[0]?.[1];
-    expect(forwarded.body).toBeUndefined(); expect(forwarded.headers.get("Content-Type")).toBeNull();
-  });
   it("forwards a turn's Stop as the PATCH it is, to the fleet's turn", async () => {
     upstream.mockResolvedValue(response({turn_id: TURN_ID, status: "cancelled"}));
     const body = JSON.stringify({status: "cancelled"});
@@ -149,7 +140,6 @@ describe("workspace route whitelist", () => {
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.delete],
     [["fleets", FLEET_ID, "triggers", TRIGGER_ID], METHOD.delete], [["fleets", FLEET_ID, "integration-grants", GRANT_ID], METHOD.delete],
     [["fleets", FLEET_ID, "memories", "standing-guidance"], METHOD.delete], [["fleets", FLEET_ID, "memories", ".hidden"], METHOD.delete],
-    [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.post],
   ] as const;
   it.each(allowed)("matches %s %s", (path, method) => {expect(matchWorkspaceRoute(WORKSPACE, path, method)).toBeDefined();});
   it("rejects a malformed workspace", () => {expect(matchWorkspaceRoute("..", ["models"], METHOD.get)).toBeUndefined();});
@@ -165,6 +155,7 @@ describe("workspace route whitelist", () => {
     [["fleets", FLEET_ID, "integration-grants", GRANT_ID], METHOD.patch],
     [["fleets", FLEET_ID, "schedules", "invalid"], METHOD.get], [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.post],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.get],
+    [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.post],
     [["fleets", FLEET_ID, "schedules", "invalid", "sync"], METHOD.post],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "other"], METHOD.post],
     [["fleets", FLEET_ID, "triggers", TRIGGER_ID, "sync"], METHOD.post],

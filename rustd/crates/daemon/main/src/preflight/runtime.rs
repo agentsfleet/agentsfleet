@@ -27,8 +27,8 @@ pub(crate) struct OperationalSettings {
     pub(crate) tasks: afd_fleet::durable_task::policy::DurableTaskPolicy,
     /// Every checked numeric section of the deployment file.
     pub(crate) tuning: crate::config::tuning::Tuning,
-    /// `[connectors.qstash]`, proved to end inside its call budget.
-    pub(crate) scheduler_retries: afd_cron::qstash::RetryPolicy,
+    /// `[schedules]`, per-fleet schedule caps (defaults 16 fleet / 64 total, max 100).
+    pub(crate) schedule_caps: afd_cron::ScheduleCaps,
 }
 
 impl RuntimeSettings {
@@ -76,7 +76,7 @@ pub(crate) fn operations() -> Result<OperationalSettings, Refusal> {
             .validate()
             .map_err(|report| refused("telemetry.otlp", report.to_string()))?,
         tuning: crate::config::tuning::Tuning::default(),
-        scheduler_retries: afd_cron::qstash::RetryPolicy::default(),
+        schedule_caps: afd_cron::ScheduleCaps::default(),
     })
 }
 

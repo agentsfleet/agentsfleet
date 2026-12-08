@@ -41,6 +41,7 @@ impl Error {
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
             | ErrorKind::Triggers { .. }
+            | ErrorKind::Cron { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
             | ErrorKind::Gate { .. }
@@ -106,6 +107,7 @@ impl Error {
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
             | ErrorKind::Triggers { .. }
+            | ErrorKind::Cron { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
             | ErrorKind::Gate { .. }

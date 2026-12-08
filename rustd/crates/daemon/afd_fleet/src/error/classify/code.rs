@@ -64,6 +64,7 @@ impl Error {
             ErrorKind::Billing { ref source } => source.code(),
             ErrorKind::Runner { ref source } => source.code(),
             ErrorKind::Triggers { ref source } => source.code(),
+            ErrorKind::Cron { ref source } => source.code(),
             ErrorKind::TurnWrite { ref source }
             | ErrorKind::DurableTaskControlTurn { ref source, .. } => source.code(),
             ErrorKind::Context { ref source } => source.code(),

@@ -22,7 +22,8 @@
 //! refuses any literal after a parameter inside one segment (`tree.rs:783`,
 //! "Prefixes after route parameters are not supported"), so
 //! `{gate_id}:approve` is not a pattern it will accept.
-//! `FleetRoute::ScheduleSync` takes the same shape for the same reason.
+//! The decision sits in its own path segment (`/{decision}`) rather than a
+//! `:approve` suffix because `matchit` rejects literals after a parameter.
 #![cfg(feature = "test-util")]
 
 use crate::harness;

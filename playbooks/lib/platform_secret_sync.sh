@@ -108,14 +108,6 @@ case "$secret_name" in
       "api_key|$secret_name/credential"
     )
     ;;
-  qstash)
-    field_refs=(
-      "token|qstash/token"
-      "current_signing_key|qstash/current-signing-key"
-      "next_signing_key|qstash/next-signing-key"
-      "url|qstash/url"
-    )
-    ;;
   *)
     echo "ERROR: unsupported platform secret: ${secret_name:-<empty>}" >&2
     exit 2

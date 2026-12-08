@@ -17,6 +17,7 @@ use crate::store::Refused;
 const CONTEXT_INSERT: &str = "insert timer";
 const CONTEXT_LIST: &str = "list fleet timers";
 const CONTEXT_CANCEL: &str = "cancel fleet timer";
+const CONTEXT_CANCEL_SCHEDULE: &str = "cancel schedule timers";
 const CONTEXT_CANCEL_TASK: &str = "cancel task-scoped timers";
 const CONTEXT_ENSURE_SYSTEM: &str = "ensure cluster system timer";
 const EVENT_WAKE_FAILED: &str = "timer_wake_publish_failed";
@@ -86,9 +87,21 @@ impl TimerStore {
     /// # Errors
     /// Propagates entropy or datastore failures.
     pub async fn create_on(&self, conn: &mut PgConnection, input: NewTimer<'_>) -> Result<Timer> {
+        Self::insert_on(conn, &self.entropy, input).await
+    }
+
+    /// Inserts a timer row directly on a caller transaction using `entropy` (no bus handle needed).
+    ///
+    /// # Errors
+    /// Propagates entropy or datastore failures.
+    pub async fn insert_on(
+        conn: &mut PgConnection,
+        entropy: &Entropy,
+        input: NewTimer<'_>,
+    ) -> Result<Timer> {
         let minted = match input.id {
             Some(id) => id.clone(),
-            None => self.entropy.uuid7(clock::now())?,
+            None => entropy.uuid7(clock::now())?,
         };
         let max_iterations = input
             .max_iterations
@@ -148,6 +161,19 @@ impl TimerStore {
             .await
             .map_err(query(CONTEXT_CANCEL))?;
         Ok(cancelled.is_some())
+    }
+
+    /// Cancels all active timers linked to `schedule_id` on the caller's transaction.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn cancel_for_schedule(conn: &mut PgConnection, schedule_id: &Uuid7) -> Result<u64> {
+        let done = sqlx::query(queries::CANCEL_SCHEDULE_TIMERS)
+            .bind(schedule_id)
+            .execute(conn)
+            .await
+            .map_err(query(CONTEXT_CANCEL_SCHEDULE))?;
+        Ok(done.rows_affected())
     }
 
     /// Cancels all active non-daemon (`daemon = false`) timers owned by `durable_task_id`

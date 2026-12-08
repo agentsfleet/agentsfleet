@@ -36,10 +36,6 @@
 //! Two schemes that look alike are still separate arms rather than rows in a
 //! config table, because canonicalisation is the part of webhook verification
 //! that has to be READ. See [`scheme`] for the full argument.
-//!
-//! The `QStash` delivery verifier is not here: it is a JWT rather than a body
-//! signature, and it lives with the rest of that vendor's protocol in
-//! `afd_qstash`.
 
 // A dependency listed but unused is a supply-chain and compile-time cost with
 // no offsetting benefit. Gated on `not(test)` because the test build links

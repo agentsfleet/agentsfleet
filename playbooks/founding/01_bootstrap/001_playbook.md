@@ -29,7 +29,7 @@ Create or confirm, in provider consoles:
 - the Cloudflare zone for `agentsfleet.net`
 - Vercel projects `agentsfleet-website`, `agentsfleet-app` and `agentsfleet-agents-dev`
 - separate development and production Clerk, PlanetScale, PostHog and Grafana resources
-- QStash, Tailscale, npm and gitleaks access
+- Tailscale, npm and gitleaks access
 
 Record account and project names, never credentials.
 

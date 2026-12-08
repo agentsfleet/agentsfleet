@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from "vitest";
-import {changeSchedule, deleteSchedule, readSchedule, syncSchedule} from "./schedule-controls";
+import {changeSchedule, deleteSchedule, readSchedule} from "./schedule-controls";
 import {SCHEDULE, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 
 const current = {...SCHEDULE, source: "fleet" as const, etag: '"revision-2"'};
@@ -42,20 +42,7 @@ it("keeps a stale edit refused instead of retrying it against new intent", async
   expect(fetcher).toHaveBeenCalledOnce();
 });
 
-it("retries a schedule's registration as a POST with no body", async () => {
-  const fetcher = vi.fn().mockResolvedValue(Response.json({...SCHEDULE, sync: "synced"}));
-  vi.stubGlobal("fetch", fetcher);
-  expect(await syncSchedule(WORKSPACE, {...SCHEDULE, sync: "failed"}, signal())).toMatchObject({sync: "synced"});
-  const [url, request] = fetcher.mock.calls[0]!;
-  expect(url).toBe(`/live/v1/workspaces/${WORKSPACE}/fleets/${SCHEDULE.fleet_id}/schedules/${SCHEDULE.schedule_id}/sync`);
-  expect(request).toMatchObject({method: "POST"});
-  expect(request.body).toBeUndefined();
-  expect(request.headers).not.toHaveProperty("Content-Type");
-});
-
-it("distinguishes pending deregistration from completed deletion", async () => {
-  const pending = {...SCHEDULE, status: "deleting", sync: "pending"};
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(pending)).mockResolvedValueOnce(new Response(null, {status: 204})));
-  expect(await deleteSchedule(WORKSPACE, SCHEDULE, signal())).toMatchObject(pending);
+it("deletes a schedule and returns null on 204", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, {status: 204})));
   expect(await deleteSchedule(WORKSPACE, SCHEDULE, signal())).toBeNull();
 });

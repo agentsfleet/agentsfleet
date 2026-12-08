@@ -20,10 +20,10 @@ pub(super) fn read(
             .validate()
             .map_err(|report| invalid(format!("telemetry.otlp: {report}")))?,
         tuning: super::tuning::Tuning::from(&**settings),
-        scheduler_retries: settings.connectors.qstash.policy().ok_or_else(|| {
+        schedule_caps: settings.schedules.caps().ok_or_else(|| {
             invalid(
-                "connectors.qstash: every attempt and wait must end inside call_budget_seconds, \
-                 the budget under 30 seconds, and max_retry_delay_ms at least 200"
+                "schedules: max_fleet_authored_per_fleet must not exceed max_total_per_fleet \
+                 (both between 1 and 100)"
                     .to_owned(),
             )
         })?,

@@ -67,7 +67,6 @@ afd_http::plane_collector! {
         crate::handler::schedule::write::create,
         crate::handler::schedule::write::patch,
         crate::handler::schedule::write::purge,
-        crate::handler::schedule::write::sync,
         crate::handler::secret::list,
         crate::handler::secret::remove,
         crate::handler::secret::replace,

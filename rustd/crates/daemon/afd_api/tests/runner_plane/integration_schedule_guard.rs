@@ -1,14 +1,4 @@
-//! The schedules plane's run-guarded change, before anything is reconciled.
-//!
-//! The runner routes check the run and the schedule before they ask, so a
-//! request cannot reach the two answers that return early: a guard that no
-//! longer holds, and a schedule the claim cannot find. The plane is asked
-//! directly, over the lane's Postgres, with a guard that answers a fixed
-//! verdict and identifiers no row carries, so no seeded row is touched.
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the fixture scheduler client names a reserved .test host that is never reached: both answers return before a push"
-)]
+//! The schedules plane's run-guarded change and delete over live Postgres.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -17,7 +7,7 @@
 use std::pin::Pin;
 
 use af_crypto::entropy::Entropy;
-use afd_cron::{Change, DesiredStatus, Fire, QStash, Refused, ScheduleService, Schedules};
+use afd_cron::{Change, DesiredStatus, Fire, Refused, Schedules};
 use afd_db::Precondition;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TestDatabase, mint_id};
@@ -25,7 +15,7 @@ use afd_http::services::FleetSchedules as _;
 use afd_http::services::SchedulePlane;
 use sqlx::PgConnection;
 
-use crate::harness::{self, SCHEDULE_API_BASE, SCHEDULE_DESTINATION};
+use crate::harness;
 
 /// A guard that answers its verdict every time it is asked.
 struct Verdict(bool);
@@ -52,15 +42,7 @@ async fn a_guarded_change_refuses_an_unheld_run_and_finds_no_unknown_schedule() 
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
     let plane = SchedulePlane::new(
-        ScheduleService::new(
-            Schedules::new(database.clone(), Entropy::new()),
-            std::sync::Arc::new(QStash::fixed(
-                reqwest::Client::new(),
-                af_crypto::secret::SecretString::new(String::new()),
-                SCHEDULE_DESTINATION.to_owned(),
-                SCHEDULE_API_BASE.to_owned(),
-            )),
-        ),
+        Schedules::new(database.clone(), Entropy::new()),
         Fire::new(afd_turns::Turns::for_tests(
             database.clone(),
             harness::bus().await,
@@ -95,6 +77,18 @@ async fn a_guarded_change_refuses_an_unheld_run_and_finds_no_unknown_schedule() 
         matches!(absent, Ok(None)),
         "no row carries the schedule: {absent:?}"
     );
+
+    let del_refused = plane
+        .delete_guarded(&fleet, &schedule, &Verdict(false))
+        .await
+        .expect("the lane's Postgres answers");
+    assert_eq!(del_refused.err(), Some(Refused::Unheld));
+
+    let del_absent = plane
+        .delete_guarded(&fleet, &schedule, &Verdict(true))
+        .await
+        .expect("the lane's Postgres answers");
+    assert_eq!(del_absent, Ok(false));
 
     database.close().await;
     lane.cleanup().await;

@@ -145,27 +145,21 @@ fn credentials_and_connector_values_reach_the_runtime() -> Checked {
 }
 
 #[test]
-fn qstash_values_reach_the_scheduler_retry_policy() -> Checked {
+fn schedule_caps_reach_the_runtime_operations() -> Checked {
     let file = written(
-        "[connectors.qstash]\nattempt_timeout_ms=900\ncall_budget_seconds=5\n\
-         max_attempts=2\nmax_retry_delay_ms=300",
+        "[schedules]\nmax_fleet_authored_per_fleet=8\nmax_total_per_fleet=32",
     )?;
     let environment = MapEnv::default();
     let config = configured(&file, &environment)?;
     assert_eq!(
-        Some(config.runtime.operations.scheduler_retries),
-        afd_cron::qstash::RetryPolicy::new(
-            2,
-            Duration::from_millis(900),
-            Duration::from_millis(300),
-            Duration::from_secs(5),
-        )
+        Some(config.runtime.operations.schedule_caps),
+        afd_cron::ScheduleCaps::new(8, 32)
     );
     let empty = written("")?;
     let defaults = configured(&empty, &environment)?;
     assert_eq!(
-        defaults.runtime.operations.scheduler_retries,
-        afd_cron::qstash::RetryPolicy::DEFAULT
+        defaults.runtime.operations.schedule_caps,
+        afd_cron::ScheduleCaps::default()
     );
     Ok(())
 }

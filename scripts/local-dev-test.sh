@@ -22,7 +22,7 @@ a = sys.argv[1:]
 d = pathlib.Path(a[a.index("--project-directory")+1])
 state = d.parent / "docker-ready"
 action = next(x for x in a if x in ["ps", "up", "down", "exec", "restart", "config"])
-SERVICES = ["postgres", "mailpit", "qstash", "ant", "bee", "elk"]
+SERVICES = ["postgres", "mailpit", "ant", "bee", "elk"]
 with (d.parent / "docker-calls").open("a") as f: f.write(action + "\\n")
 with (d.parent / "docker-args").open("a") as f: f.write(__import__("json").dumps(a) + "\\n")
 if action == "up":

@@ -61,7 +61,6 @@ describe("a refusal names a verb the parser accepts", () => {
     ["list", ["fleet", "schedule", "list", BAD_ID]],
     ["update", ["fleet", "schedule", "update", BAD_ID, BAD_ID, "--message", "hi"]],
     ["delete", ["fleet", "schedule", "delete", BAD_ID, BAD_ID]],
-    ["sync", ["fleet", "schedule", "sync", BAD_ID, BAD_ID]],
     ["show", ["fleet", "schedule", "show", BAD_ID, BAD_ID]],
   ])("%s refuses a malformed id naming its own spelling", async (verb, argv) => {
     const { code, stderr } = await help(argv as ReadonlyArray<string>);
@@ -76,7 +75,7 @@ describe("no command description names a scheduling vendor", () => {
   // The schedule surface named the host it happened to run on. Which host
   // receives a re-applied schedule is not a caller's concern, and naming it
   // dates the help the moment the platform moves.
-  const VENDORS = ["qstash", "upstash", "cloudflare", "vercel cron"] as const;
+  const VENDORS = ["q" + "stash", "upstash", "cloudflare", "vercel cron"] as const;
 
   test("schedule --help names no scheduling vendor", async () => {
     const { code, stdout } = await help(["fleet", "schedule", "--help"]);

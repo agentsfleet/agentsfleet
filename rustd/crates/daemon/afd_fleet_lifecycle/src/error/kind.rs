@@ -33,16 +33,6 @@ pub(crate) enum ErrorKind {
     #[error("no fleet with that id lives in this workspace")]
     NotFound,
 
-    /// The purge found a schedule still on the fleet, so the scheduler may
-    /// still hold its registration.
-    ///
-    /// Refused rather than cascaded: a registration whose row is gone keeps
-    /// firing at a fleet nobody can find. The caller removes the fleet's
-    /// schedules upstream first; a row here is one it could not remove, or
-    /// one written since, and a repeated delete removes it.
-    #[error("the fleet still holds a schedule the scheduler may have registered")]
-    SchedulesRegistered,
-
     #[error("the caller is not a current member of the workspace")]
     Hidden,
 

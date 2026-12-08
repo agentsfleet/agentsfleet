@@ -85,7 +85,7 @@ pub async fn resolve(
         return Err(error::exchange_refused(status.as_u16()));
     }
 
-    // Read as text for the reason `afd_cron::qstash` reads its own answer that
+    // Read as text so non-JSON error responses do not lose their status code.
     // way: this workspace resolves `reqwest` without its `json` feature.
     let body = answer.text().await?;
     let sites: Value =

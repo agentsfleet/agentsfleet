@@ -4,7 +4,7 @@ import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import type {Schedule} from "@/lib/api/schedule-types";
 
 export function visualWakeup(started: number): Schedule {
-  return {...SCHEDULE, fleet_id: FLEET_ID, status: "active", sync: "synced", run_state: "scheduled",
+  return {...SCHEDULE, fleet_id: FLEET_ID, status: "active", run_state: "scheduled",
     cron: "*/30 * * * *", timezone: "UTC", description: "Every 30 minutes", message: "Check pull request #58",
     next_run_at: new Date(started + 30 * 60_000).toISOString()};
 }

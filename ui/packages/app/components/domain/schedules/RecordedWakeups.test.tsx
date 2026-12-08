@@ -7,7 +7,7 @@ import { TooltipProvider } from "@agentsfleet/design-system";
 const {refresh} = vi.hoisted(() => ({refresh: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => ({refresh})}));
 const SCHEDULE: Schedule = {
-  schedule_id: "wake-up", fleet_id: "release-watch", sync: "synced", cron: "30 7 * * *",
+  schedule_id: "wake-up", fleet_id: "release-watch", cron: "30 7 * * *",
   timezone: "America/New_York", message: "Check the release", status: "active",
   description: "Release check", run_state: "scheduled", next_run_at: "2026-11-11T12:30:00Z",
 };
@@ -35,12 +35,6 @@ it("shows the reader’s time instead of the stored schedule zone and stops prom
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
-it.each(["failed", "syncing", "unknown"])("keeps %s registration separate from a confirmed wake-up", sync => {
-  render(<RecordedWakeups workspace="workspace" schedules={[{...SCHEDULE, sync}]} />);
-  expect(document.querySelector("time")).toBeNull();
-  expect(screen.getByText(sync === "failed" ? "Registration failed." : "Scheduler registration pending.")).toBeTruthy();
-});
-
 it("shows paused and unavailable states without inventing a scheduled time", () => {
   const view = render(<RecordedWakeups workspace="workspace" schedules={[{...SCHEDULE, status: "paused"}]} />);
   expect(screen.getByText("Paused")).toBeTruthy();
@@ -65,32 +59,24 @@ it("shows an unknown lifecycle state without promising another wake-up", () => {
   expect(document.querySelector("time")).toBeNull();
 });
 
-it("shows attention before the nearest wake-up and retains additional schedule details", () => {
+it("shows the nearest wake-up first and retains additional schedule details", () => {
   const earlier = {...SCHEDULE, schedule_id: "earlier", description: "Earlier check", next_run_at: "2026-11-11T12:15:00Z"};
-  const failed = {...SCHEDULE, schedule_id: "failed", sync: "failed", description: "Unregistered check"};
-  const view = render(<RecordedWakeups workspace="workspace" schedules={[SCHEDULE, earlier, failed]} />, {wrapper: TooltipProvider});
+  const view = render(<RecordedWakeups workspace="workspace" schedules={[SCHEDULE, earlier]} />, {wrapper: TooltipProvider});
   const first = view.container.querySelector("fieldset");
-  expect(first?.textContent).toContain("Registration failed");
-  expect(first?.getAttribute("aria-label")).toBe("Unregistered check");
-  fireEvent.click(screen.getByRole("button", {name: "2 more wake-ups"}));
-  expect(screen.getByRole("group", {name: "Earlier check"})).toBeTruthy();
-  view.rerender(<RecordedWakeups workspace="workspace" schedules={[SCHEDULE, earlier]} />);
+  expect(first?.getAttribute("aria-label")).toBe("Earlier check");
   expect(view.container.querySelector("fieldset time")?.getAttribute("datetime")).toBe("2026-11-11T12:15:00.000Z");
   expect(view.container.querySelector("fieldset")?.textContent).not.toContain("UTC");
+  fireEvent.click(screen.getByRole("button", {name: "1 more wake-ups"}));
+  expect(screen.getByRole("group", {name: "Release check"})).toBeTruthy();
   view.rerender(<RecordedWakeups workspace="workspace" schedules={[{...SCHEDULE, schedule_id: "missing", next_run_at: null}, SCHEDULE]} />);
   expect(view.container.querySelector("fieldset time")?.getAttribute("datetime")).toBe("2026-11-11T12:30:00.000Z");
   view.rerender(<RecordedWakeups workspace="workspace" schedules={[SCHEDULE, {...SCHEDULE, schedule_id: "missing", next_run_at: null}]} />);
   expect(view.container.querySelector("fieldset time")?.getAttribute("datetime")).toBe("2026-11-11T12:30:00.000Z");
 });
 
-it.each([
-  ["paused", "syncing", "Pause pending."], ["paused", "failed", "Pause failed."],
-  ["deleting", "syncing", "Removal pending."], ["deleting", "failed", "Removal failed."],
-  ["deleting", "synced", "Removal requested"],
-])("describes %s intent when scheduler sync is %s", (status, sync, label) => {
-  const schedule: Schedule = {...SCHEDULE, status, sync, next_run_at: null, run_state: status === "paused" ? "paused" : "next_run_unavailable"};
+it("describes deleting intent without inventing a next wake-up", () => {
+  const schedule: Schedule = {...SCHEDULE, status: "deleting", next_run_at: null, run_state: "next_run_unavailable"};
   render(<RecordedWakeups workspace="workspace" schedules={[schedule]} />);
-  expect(screen.getByText(label)).toBeTruthy();
+  expect(screen.getByText("Removal requested")).toBeTruthy();
   expect(document.querySelector("time")).toBeNull();
-  expect(screen.queryByText(/registration/i)).toBeNull();
 });

@@ -20,13 +20,13 @@ it("reloads complete schedule lifecycle facts as non-runnable readable activity"
   const rows = facts.map((fact, index) => rowToTurn({...SCHEDULE_TURN, actor: "system", event_type: "activity", status: "recorded",
     turn_id: `schedule:${index}`, request_json: JSON.stringify({...SCHEDULE_SNAPSHOT, ...fact, secret: "private-diagnostic"})}));
   expect(rows.map(row => row.text)).toEqual([
-    "Schedule At 9:00 AM (Asia/Kolkata) set up: Review support failures — 東京 🦉 · Registration pending",
-    "Schedule At 9:00 AM (Asia/Kolkata) changed: Review support failures — 東京 🦉 · Registration pending",
-    "Schedule At 9:00 AM (Asia/Kolkata) pause requested: Review support failures — 東京 🦉 · Pause requested; scheduler sync pending",
+    "Schedule At 9:00 AM (Asia/Kolkata) set up: Review support failures — 東京 🦉 · Active",
+    "Schedule At 9:00 AM (Asia/Kolkata) changed: Review support failures — 東京 🦉 · Active",
+    "Schedule At 9:00 AM (Asia/Kolkata) pause requested: Review support failures — 東京 🦉 · Paused",
     "Schedule At 9:00 AM (Asia/Kolkata) removal requested: Review support failures — 東京 🦉 · Removal requested",
     "Schedule At 9:00 AM (Asia/Kolkata) registered with the scheduler: Review support failures — 東京 🦉 · Active",
     "Schedule At 9:00 AM (Asia/Kolkata) removed from the scheduler: Review support failures — 東京 🦉 · Paused",
-    "Schedule At 9:00 AM (Asia/Kolkata) could not sync: Review support failures — 東京 🦉 · Registration failed. Scheduler refused. Will retry on the next sync.",
+    "Schedule At 9:00 AM (Asia/Kolkata) could not sync: Review support failures — 東京 🦉 · Active. Scheduler refused. Will retry on the next sync.",
     "Schedule At 9:00 AM (Asia/Kolkata) removed: Review support failures — 東京 🦉 · Removed",
     "Schedule At 9:00 AM (Asia/Kolkata) expired without firing: Review support failures — 東京 🦉 · Expired without firing",
   ]);

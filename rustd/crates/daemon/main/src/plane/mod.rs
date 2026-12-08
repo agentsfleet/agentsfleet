@@ -152,6 +152,7 @@ impl ServingPlane {
     pub fn new(parts: PlaneParts) -> Self {
         let common = construction::Common::new(&parts);
         let tuning = parts.runtime.operations.tuning;
+        let schedule_caps = parts.runtime.operations.schedule_caps;
         let database = parts.database;
         let kek = parts.kek;
         let admin = stores::admin(&database);
@@ -169,8 +170,8 @@ impl ServingPlane {
             &database,
             &kek,
             surfaces::OutboundParts {
-                schedule: parts.schedule,
-                admin: parts.platform_admin_workspace.clone(),
+                bus: parts.bus.clone(),
+                schedule_caps,
                 turns: common.turns,
                 vendor_client: parts.vendor_client,
                 slack_api_base: parts.slack_api_base,
@@ -234,7 +235,7 @@ mod services;
 mod stores;
 mod surfaces;
 
-pub use self::config::{LoginConfig, PlaneParts, ScheduleConfig};
+pub use self::config::{LoginConfig, PlaneParts};
 
 /// The plane every runner verb acts through: runs, gates, grants, wallets,
 /// memory, provider keys, the chat thread and declared credentials.

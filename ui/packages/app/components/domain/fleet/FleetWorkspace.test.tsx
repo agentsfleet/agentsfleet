@@ -12,16 +12,16 @@ import { FleetNetworkSection } from "../network/FleetNetworkSection";
 import { FleetModelSelect } from "../models/FleetModelSelect";
 
 describe("the lists' owner", () => {
-  it("cancels a revoke and schedule retry when their viewer unmounts", async () => {
+  it("cancels a revoke and schedule delete when their viewer unmounts", async () => {
     lists();
     const remote = Promise.withResolvers<void>();
     const completed = Promise.withResolvers<(string | null)[]>();
     const signals: (AbortSignal | null | undefined)[] = [];
-    serve("POST", `${BASE}/schedules/${SCHEDULE.schedule_id}/sync`, async init => {signals.push(init.signal); await remote.promise; return response(SCHEDULE);});
+    serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, async init => {signals.push(init.signal); await remote.promise; return response(null, 204);});
     serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, async init => {signals.push(init.signal); await remote.promise; return response(null, 204);});
     function Actions() {
       const lists = useFleetLists();
-      return <button onClick={() => {if (lists) completed.resolve(Promise.all([lists.retrySchedule(SCHEDULE), lists.remove({kind: "grant", grant: GITHUB})]));}}>Update</button>;
+      return <button onClick={() => {if (lists) completed.resolve(Promise.all([lists.remove({kind: "schedule", schedule: SCHEDULE}), lists.remove({kind: "grant", grant: GITHUB})]));}}>Update</button>;
     }
     const view = render(<FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}><Actions /></FleetListsProvider>);
     fireEvent.click(screen.getByRole("button", {name: "Update"}));
@@ -32,36 +32,29 @@ describe("the lists' owner", () => {
     expect(await completed.promise).toEqual([expect.any(String), expect.any(String)]);
   });
 
-  it("keeps a confirmed revoke and schedule retry when earlier GETs finish after both writes", async () => {
-    const failed = {...SCHEDULE, sync: "failed", last_error: "Scheduler unavailable."};
-    lists({schedules: [failed]});
+  it("keeps a confirmed revoke and schedule delete when earlier GETs finish after both writes", async () => {
+    lists({schedules: [SCHEDULE]});
     const writes = Promise.withResolvers<void>();
     const reads = Promise.withResolvers<void>();
-    serve("POST", `${BASE}/schedules/${SCHEDULE.schedule_id}/sync`, async () => {await writes.promise; return response(SCHEDULE);});
+    serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, async () => {await writes.promise; return response(null, 204);});
     serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, async () => {await writes.promise; return response(null, 204);});
-    serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response({schedules: [failed]});});
+    serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response({schedules: [SCHEDULE]});});
     serve("GET", `${BASE}/integration-grants`, async () => {await reads.promise; return response({items: [GITHUB, SENTRY]});});
     function Content({settled}: {settled: number}) {useReloadListsAfter(settled); return <FleetListSections />;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Content settled={settled} />
     </FleetListsProvider></TooltipProvider>;
     const view = render(tree(0));
-    fireEvent.click(screen.getByText("Registration failed").closest("summary")!);
-    fireEvent.click(screen.getByRole("button", {name: "Retry registration"}));
-    fireEvent.click(screen.getByRole("button", {name: "Revoke access: github"}));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Revoke access"}));
+    fireEvent.click(screen.getByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`}));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Delete schedule"}));
     view.rerender(tree(1));
     view.rerender(tree(2));
-    expect(calls.filter(call => call.path === `${BASE}/integration-grants`)).toHaveLength(2);
+    expect(calls.filter(call => call.path === `${BASE}/schedules`)).toHaveLength(2);
     await act(async () => writes.resolve());
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.queryByText("Registration failed")).toBeNull();
-    expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
+    expect(screen.queryByText(SCHEDULE.description)).toBeNull();
     await act(async () => reads.resolve());
-    expect(await screen.findByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
-    expect(screen.queryByText("Registration failed")).toBeNull();
-    expect(screen.getByText(SCHEDULE.description)).toBeTruthy();
+    expect(screen.queryByText(SCHEDULE.description)).toBeNull();
     expect(screen.getByText(PIN.content, rowLabel)).toBeTruthy();
   });
 

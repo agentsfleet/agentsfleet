@@ -8,7 +8,7 @@ const instant = Schema.String.check(Schema.makeFilter(isInstant));
 // Every consumed field is sent by afd_api_wire::schedule::View, including nullable next_run_at.
 const ScheduleSchema = Schema.Struct({
   schedule_id: text, fleet_id: text, cron: text, timezone: text, message: text,
-  status: text, sync: text, description: text, run_state: text,
+  status: text, description: text, run_state: text,
   next_run_at: Schema.NullOr(instant), created_at: instant, updated_at: instant,
 });
 const SchedulePageSchema = Schema.Struct({schedules: Schema.Array(ScheduleSchema)});
@@ -17,7 +17,7 @@ type Schedule = typeof ScheduleSchema.Type;
 export const SCHEDULE_STATUS = {active: "active", paused: "paused"} as const;
 // What an edit reads back first: the tag the daemon makes every PATCH match.
 const EditBaseSchema = Schema.Struct({etag: text});
-const RUN_STATE = {scheduled: "scheduled", paused: "paused", pending: "activation_pending", unavailable: "next_run_unavailable"} as const;
+const RUN_STATE = {scheduled: "scheduled", paused: "paused", unavailable: "next_run_unavailable"} as const;
 const UNKNOWN_TIME = "—";
 const RUN_UNAVAILABLE = "Next run unavailable";
 const BAD_GATEWAY = 502;
@@ -39,7 +39,6 @@ function scheduleState(row: Schedule): string {
   switch (row.run_state) {
     case RUN_STATE.scheduled: return row.next_run_at === null ? RUN_UNAVAILABLE : "Scheduled";
     case RUN_STATE.paused: return "Paused";
-    case RUN_STATE.pending: return "Activation pending";
     case RUN_STATE.unavailable: return RUN_UNAVAILABLE;
     default: return "Status unavailable";
   }

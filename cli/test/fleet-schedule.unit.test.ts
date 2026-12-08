@@ -6,7 +6,6 @@ import {
   scheduleAddEffectFromArgs,
   scheduleListEffectFromArgs,
   scheduleRmEffectFromArgs,
-  scheduleSyncEffectFromArgs,
   scheduleStatusEffectFromArgs,
   scheduleUpdateEffectFromArgs,
 } from "../src/commands/schedule/schedule.ts";
@@ -125,7 +124,6 @@ const scheduleRow = {
   message: "summarize",
   source: "api",
   status: "active",
-  sync: "synced",
   etag: '"tag-1"',
   description: "At 9:00 AM (Asia/Kolkata)",
   run_state: "scheduled",
@@ -134,7 +132,7 @@ const scheduleRow = {
   updated_at: SCHEDULE_CREATED_AT,
 };
 
-describe("schedule create/list/update/delete/sync effects", () => {
+describe("schedule create/list/update/delete/show effects", () => {
   test("add posts cron body and renders a human success line", async () => {
     const cap = newCapture();
     const calls: HttpRequestInput[] = [];
@@ -232,7 +230,7 @@ describe("schedule create/list/update/delete/sync effects", () => {
     expect(untagged.map((c) => c.method)).toEqual([undefined]);
   });
 
-  test("rm, status, and sync hit the expected schedule item routes", async () => {
+  test("rm and status hit the expected schedule item routes", async () => {
     const rmCalls: HttpRequestInput[] = [];
     const rmExit = await Effect.runPromiseExit(
       provide(scheduleRmEffectFromArgs(FLEET_ID, SCHEDULE_ID, { stdoutIsTty: false }), newCapture(), rmCalls, {}),
@@ -248,14 +246,6 @@ describe("schedule create/list/update/delete/sync effects", () => {
     expect(Exit.isSuccess(statusExit)).toBe(true);
     expect(statusCalls[0]?.method).toBeUndefined();
     expect(statusCalls[0]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules/${SCHEDULE_ID}`);
-
-    const syncCalls: HttpRequestInput[] = [];
-    const syncExit = await Effect.runPromiseExit(
-      provide(scheduleSyncEffectFromArgs(FLEET_ID, SCHEDULE_ID, {}), newCapture(), syncCalls, scheduleRow),
-    );
-    expect(Exit.isSuccess(syncExit)).toBe(true);
-    expect(syncCalls[0]?.method).toBe("POST");
-    expect(syncCalls[0]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules/${SCHEDULE_ID}/sync`);
   });
 });
 
@@ -271,7 +261,6 @@ describe("each schedule refusal suggests a verb the parser accepts", () => {
     ["list", scheduleListEffectFromArgs(MISSING_ID, {})],
     ["update", scheduleUpdateEffectFromArgs(MISSING_ID, SCHEDULE_ID, { message: "again" })],
     ["delete", scheduleRmEffectFromArgs(MISSING_ID, SCHEDULE_ID, {})],
-    ["sync", scheduleSyncEffectFromArgs(MISSING_ID, SCHEDULE_ID, {})],
     ["show", scheduleStatusEffectFromArgs(MISSING_ID, SCHEDULE_ID, {})],
   ] as const;
 

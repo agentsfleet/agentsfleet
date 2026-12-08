@@ -141,9 +141,6 @@ jobs:
       # sync is what puts it in reach; without it every connector answers 503
       # UZ-CONN-001.
       #
-      # `qstash` is the scheduler's token and signing keys, read the same way:
-      # without it no schedule registers and every fire is refused.
-      #
       # `typesafe` is the decision model's key; without it the setup edit check
       # is unavailable and a typed "Save" cannot finish.
       #
@@ -152,7 +149,6 @@ jobs:
       - name: Seed platform vault secrets
         run: |
           ENV=dev ./playbooks/lib/platform_secret_sync.sh approval-signing
-          ENV=dev ./playbooks/lib/platform_secret_sync.sh qstash
           ENV=dev ./playbooks/lib/platform_secret_sync.sh typesafe
           ENV=dev ./playbooks/lib/platform_secret_sync.sh parallel
           ENV=dev ./playbooks/lib/platform_secret_sync.sh exa

@@ -9,19 +9,20 @@ pub(super) struct Replacement {
     pub(super) timezone: String,
     pub(super) message: String,
     pub(super) status: Status,
+    pub(super) exact_timing: bool,
+    pub(super) max_iterations: Option<i32>,
+    pub(super) daemon: bool,
 }
 
-/// What `row` becomes under `patch`: each field the patch names, the row's
-/// own value for every other.
-///
-/// # Errors
-/// `Patch` for a body that names no field; `Invalid` for a merged
-/// expression, zone or message the grammar refuses.
+/// Applies `patch` over `row` and validates the merged fields.
 pub(super) fn replacement(row: &Schedule, patch: &Patch) -> Result<Replacement> {
     let named = patch.cron.is_some()
         || patch.timezone.is_some()
         || patch.message.is_some()
-        || patch.status.is_some();
+        || patch.status.is_some()
+        || patch.exact_timing.is_some()
+        || patch.max_iterations.is_some()
+        || patch.daemon.is_some();
     if !named {
         return Err(ErrorKind::Patch.into());
     }
@@ -38,6 +39,9 @@ pub(super) fn replacement(row: &Schedule, patch: &Patch) -> Result<Replacement> 
             .unwrap_or_else(|| row.timezone.clone()),
         message: patch.message.clone().unwrap_or_else(|| row.message.clone()),
         status: patch.status.unwrap_or(current),
+        exact_timing: patch.exact_timing.unwrap_or(row.exact_timing),
+        max_iterations: patch.max_iterations.or(row.max_iterations),
+        daemon: patch.daemon.unwrap_or(row.daemon),
     };
     validate::Fields {
         expression: Some(&replaced.cron),

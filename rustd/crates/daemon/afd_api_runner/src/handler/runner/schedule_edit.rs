@@ -2,20 +2,19 @@
 //! a fleet changing or retiring a schedule it made.
 //!
 //! Both prove the run, then that the schedule is the fleet's and was made by
-//! it (`super::schedule::fleet_owned`), then reconcile exactly as the tenant
-//! surface does. A delete does not delete: it sets `deleting` and pushes, and
-//! the row goes once `QStash` agrees — see `afd_cron::DesiredStatus::Deleting`.
+//! it (`super::schedule::fleet_owned`), then update or delete the schedule and
+//! its backing PostgreSQL timer in one transaction.
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use af_wire::schedule_verb::SchedulePatchRequest;
-use afd_cron::{Change, DesiredStatus, Reconciled, validate};
+use afd_cron::{Change, DesiredStatus, validate};
 use afd_fleet::run::Standing;
 use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::write_fence::WriteFence;
-use afd_http::handler::schedule::held_or;
+use afd_http::handler::schedule::{deleted_or, rendered_or};
 use afd_http::handler::{Refusal, read_strict_body};
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
@@ -49,7 +48,7 @@ const EVENT_DELETED: &str = "fleet_schedule_deleted";
     request_body = SchedulePatchRequest<'_>,
     params(afd_http::openapi::path::RunSchedule),
     responses(
-        (status = 200, description = super::schedule::RECONCILED, body = afd_api_wire::schedule::View<'_>),
+        (status = 200, description = super::schedule::SAVED, body = afd_api_wire::schedule::View<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
@@ -103,6 +102,9 @@ pub(crate) async fn update<D: RunnerPlane>(
         timezone: request.timezone.as_deref(),
         message: message.as_deref(),
         desired_status: request.paused.map(DesiredStatus::of_paused),
+        exact_timing: None,
+        max_iterations: None,
+        daemon: None,
     };
     let answered = changed(&*services, &run, (&schedule, change), now, &guard).await;
     let kept = SchedulePatchRequest {
@@ -127,10 +129,10 @@ async fn changed<D: RunnerPlane>(
         .await
         .map_err(Refusal::at(EVENT_FAILED))?
         .map_err(refused_for(run))?;
-    held_or(changed, StatusCode::OK, services.now())
+    rendered_or(changed.as_ref(), StatusCode::OK, services.now())
 }
 
-/// Retires a schedule the fleet made.
+/// Deletes a schedule the fleet made.
 #[cfg_attr(feature = "openapi", utoipa::path(
     delete,
     path = af_wire::paths::RUN_SCHEDULE,
@@ -138,13 +140,11 @@ async fn changed<D: RunnerPlane>(
     operation_id = "runner_delete_schedule",
     summary = "Delete a schedule the fleet made",
     description = concat!(
-        "Deletes a fleet-created schedule after the scheduler confirms removal. Returns 204 ",
-        "when complete, or 200 with the schedule while removal is pending. User-created ",
-        "schedules return `UZ-SCHED-010`.",
+        "Deletes a fleet-created schedule and removes its backing timers in ",
+        "one transaction, returning 204. User-created schedules return `UZ-SCHED-010`.",
     ),
     params(afd_http::openapi::path::RunSchedule, afd_http::openapi::query::Fence),
     responses(
-        (status = 200, description = super::schedule::RECONCILED, body = afd_api_wire::schedule::View<'_>),
         (status = 204, description = afd_http::openapi::NO_CONTENT),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
@@ -160,29 +160,17 @@ pub(crate) async fn remove<D: RunnerPlane>(
 ) -> Result<Response, Refusal> {
     let schedule = schedule_id(&schedule_id_raw)?;
     let token = fence(query.as_deref())?;
-    let now = services.now();
     let run = standing(&*services, runner.id(), &run_id, token).await?;
     fleet_owned(&*services, &run, &schedule).await?;
     let guard = write_fence(runner.id(), &run_id, token)?;
     let removed = services
         .schedules()
-        .change_guarded(
-            &run.fleet_id,
-            &schedule,
-            Change {
-                desired_status: Some(DesiredStatus::Deleting),
-                ..Change::default()
-            },
-            now,
-            &guard,
-        )
+        .delete_guarded(&run.fleet_id, &schedule, &guard)
         .await
         .map_err(Refusal::at(EVENT_FAILED))?
         .map_err(refused_for(&run))?;
-    // Logged once the row is gone: a delete QStash has not yet agreed to
-    // answers the row, and a superseded one a conflict.
-    if matches!(removed, Some(Reconciled::Removed)) {
+    if removed {
         log_written(&run, &schedule, EVENT_DELETED);
     }
-    held_or(removed, StatusCode::OK, services.now())
+    deleted_or(removed)
 }

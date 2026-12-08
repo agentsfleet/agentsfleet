@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 
 use crate::definition_install::seal;
 use crate::schedules::Assigned;
-use crate::verbs::FakeQStash;
 
 /// The workspace secret the cases ask for.
 const SENTRY: &str = "sentry";
@@ -121,8 +120,7 @@ async fn refused(held: &Assigned, path: &str, body: &Value) -> (u16, Value) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
 
     let (status, raised) = held
@@ -150,8 +148,7 @@ async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_request_the_approved_grant_covers_raises_no_card() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
     let now = af_core::clock::now();
     crate::e2e_seed::approve_secret(&held.scene.booted, &held.scene.fleet, SENTRY, now).await;
@@ -177,8 +174,7 @@ async fn test_a_request_the_approved_grant_covers_raises_no_card() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_access_refuses_what_the_workspace_cannot_give() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = access(&held);
     let mut scoped = asking(&held, Provider::GitHub.id());
     scoped["scope"] = json!({"repositories": ["org/app"], "access": "read"});
@@ -200,8 +196,7 @@ async fn test_access_refuses_what_the_workspace_cannot_give() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_access_refuses_a_run_that_is_not_held() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
     let path = access(&held);
     let elsewhere = format!("/v1/runners/me/runs/{UNKNOWN}/access");
@@ -233,8 +228,7 @@ async fn test_access_refuses_a_run_that_is_not_held() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_host_request_for_an_address_is_refused() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = access(&held);
     for host in [
         "10.0.0.5",

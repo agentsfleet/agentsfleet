@@ -47,7 +47,6 @@ export const COMMAND_PARITY: ReadonlyArray<ParityRow> = [
   { argv: ["fleet", "schedule", "create", FLEET_ID, "--cron", "0 9 * * *", "--message", "standup"], calls: [`POST ${FLEET}/schedules`] },
   { argv: ["fleet", "schedule", "update", FLEET_ID, SCHEDULE_ID, "--message", "standup"], calls: [`GET ${FLEET}/schedules/${SCHEDULE_ID}`] },
   { argv: ["fleet", "schedule", "delete", FLEET_ID, SCHEDULE_ID], calls: [`DELETE ${FLEET}/schedules/${SCHEDULE_ID}`] },
-  { argv: ["fleet", "schedule", "sync", FLEET_ID, SCHEDULE_ID], calls: [`POST ${FLEET}/schedules/${SCHEDULE_ID}/sync`] },
   { argv: ["fleet", "memory", "list", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/memories`] },
   { argv: ["fleet", "memory", "search", "--fleet", FLEET_ID, "release"], calls: [`GET ${FLEET}/memories`] },
   { argv: ["fleet", "grants", "list", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/integration-grants`] },

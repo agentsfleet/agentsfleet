@@ -181,21 +181,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::SCHEDULE_LIMIT_REACHED,
         status: 409,
         title: "Schedule limit reached",
-        hint: "A Fleet can hold at most 32 schedules. Remove one before creating another.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::SCHEDULE_KEY_TAKEN,
-        status: 409,
-        title: "Schedule source already exists",
-        hint: "A schedule already uses this source key for the selected Fleet. Pick a different source or update the existing schedule.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::SCHEDULE_SYNCING,
-        status: 409,
-        title: "Schedule update busy",
-        hint: "Another schedule mutation holds the synchronization run. Retry after the reported delay.",
+        hint: "A Fleet has reached its schedule limit. Remove one before creating another.",
         user_message: None,
     },
     Problem {
@@ -216,14 +202,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::SCHEDULE_NOT_RUNNABLE,
         status: 409,
         title: "Schedule cannot run now",
-        hint: "The schedule is paused or being deleted, or this run was started by a schedule. Run it from a run a person or a webhook started, or ask a person to resume it.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::SCHEDULE_STILL_REGISTERED,
-        status: 409,
-        title: "Fleet schedules still registered",
-        hint: "The delete removed what the scheduler let go and kept the fleet. Repeat the delete with the same If-Match tag to finish.",
+        hint: "The schedule is paused, or this run was started by a schedule. Run it from a run a person or a webhook started, or ask a person to resume it.",
         user_message: None,
     },
     Problem {

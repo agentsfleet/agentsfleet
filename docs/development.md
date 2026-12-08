@@ -48,7 +48,7 @@ See the [CLI README](../cli/README.md) for installation and terminal features.
 
 ## Shared development worktrees
 
-Each checkout runs its own compiled `agentsfleetd`, the API daemon, while linked worktrees share Postgres, three NATS nodes, Mailpit and Upstash QStash.
+Each checkout runs its own compiled `agentsfleetd`, the API daemon, while linked worktrees share Postgres, three NATS nodes, and Mailpit.
 The [Glossary](architecture/README.md#glossary) defines the daemon, the runner and the other names used here.
 
 Each daemon gets a separate Postgres database, NATS subject namespace and stable port.
@@ -79,13 +79,9 @@ With healthy shared services, repeating it rebuilds and restarts only this daemo
 The default `FOLLOW_LOGS=1` follows the daemon log after startup.
 
 The launcher reuses existing `DATABASE_URL_API`, `DATABASE_URL_MIGRATOR`, `NATS_URL` and `API_URL` settings with local addresses.
-It exports no QStash setting.
+Schedules run natively inside PostgreSQL (`thread.timers`) with zero external scheduler container.
 
-The scheduler's credentials are the admin workspace's `qstash` bag.
-The acceptance bootstrap seeds it from the local emulator, so schedules register only after that setup has run.
-
-`API_URL` uses the default network interface's IPv4 address and this worktree's port.
-Native clients and QStash therefore receive the same reachable origin.
+`API_URL` uses the default network interface's IPv4 address and this worktree's port so native clients reach the same origin.
 
 `AGENTSFLEET_DEV_NAMESPACE` is the only new application setting; the launcher supplies it.
 Mailpit shares its inbox, so use distinct development recipients and avoid deleting other worktrees' mail.
@@ -194,7 +190,6 @@ Bootstrap adds a decision model that asks for `jev-latest`, accepts only the rev
 A typed "Save" skips that check, because its turn refuses every proposal itself.
 
 Any other message that proposes an edit still uses the check.
-Bootstrap also seeds the `qstash` bag from the local scheduler emulator.
 
 The default model's settings and prices come from the checked catalogue; an existing platform default is preserved.
 Signing keys stay in the signing process's environment, and temporary setup sessions are revoked.

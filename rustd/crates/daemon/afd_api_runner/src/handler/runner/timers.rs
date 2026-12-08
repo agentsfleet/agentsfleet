@@ -67,7 +67,7 @@ struct ValidatedTimer<'a> {
     path = af_wire::paths::RUN_TIMERS,
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "runner_create_timer",
-    summary = "Arm a PostgreSQL timer or recurring cron for the running fleet",
+    summary = "Arm a timer or recurring cron for the running fleet",
     request_body = TimerCreateRequest<'_>,
     params(afd_http::openapi::path::Run),
     responses(
@@ -160,7 +160,7 @@ pub(crate) async fn create<D: RunnerPlane>(
     path = af_wire::paths::RUN_TIMERS,
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "runner_list_timers",
-    summary = "List active PostgreSQL timers for the running fleet",
+    summary = "List active timers for the running fleet",
     params(afd_http::openapi::path::Run, afd_http::openapi::query::Fence),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = TimerListResponse<'_>),
@@ -195,7 +195,7 @@ pub(crate) async fn list<D: RunnerPlane>(
     path = af_wire::paths::RUN_TIMER,
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "runner_cancel_timer",
-    summary = "Cancel an armed PostgreSQL timer for the running fleet",
+    summary = "Cancel an armed timer for the running fleet",
     params(afd_http::openapi::path::RunTimer, afd_http::openapi::query::Fence),
     responses(
         (status = 204, description = "Timer cancelled"),

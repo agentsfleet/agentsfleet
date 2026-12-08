@@ -3,9 +3,7 @@
 //! dead runner landed reads its answer, and the schedule exists once.
 
 use super::{Checked, Custody, model::Model, seed, worker::Worker};
-use crate::definition_install::seal;
 use crate::schedules::{KOLKATA, WEEKLY, schedules_held};
-use crate::verbs::{FakeQStash, QSTASH_TOKEN};
 use afr_tools::catalog::{CRON_ADD, FILE_WRITE};
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::json;
@@ -18,21 +16,9 @@ use serde_json::json;
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_replacement_runner_reuses_the_receipt_and_repeats_no_effect() -> Checked {
     let custody = Custody::from_env()?;
-    let qstash = FakeQStash::start().await;
     let mut supervisor = Supervisor::new();
     let scene = crate::e2e_clock::scenario_with(&mut supervisor, &custody.knobs()).await;
     custody.seed(&scene).await?;
-    let bag = json!({"token": QSTASH_TOKEN, "url": qstash.base(),
-        "current_signing_key": "sig_current_fixture", "next_signing_key": "sig_next_fixture"});
-    let bag = bag.to_string();
-    seal(
-        &scene.booted,
-        custody.admin(),
-        afd_cron::test_util::QSTASH_BAG,
-        &bag,
-        scene.seeded_at,
-    )
-    .await;
     let mut model = Model::start().await?;
     let (_replacement, token) = seed::configure(&scene, &model.base()).await?;
     let weekly = json!({"cron": WEEKLY, "timezone": KOLKATA, "message": "weekly check"});

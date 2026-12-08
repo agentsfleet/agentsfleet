@@ -19,8 +19,6 @@ pub enum WebhookRoute {
     GitHub,
     /// A provider's application ingress.
     AppIngress,
-    /// `QStash`'s scheduled-delivery ingress.
-    QstashSchedules,
 }
 
 impl WebhookRoute {
@@ -30,7 +28,6 @@ impl WebhookRoute {
         Self::Approval,
         Self::GitHub,
         Self::AppIngress,
-        Self::QstashSchedules,
     ];
 
     /// The verbs this route identity serves.
@@ -54,7 +51,6 @@ impl WebhookRoute {
             Self::GitHub => (Guard::WebhookSignature, "/v1/webhooks/{fleet_id}/github"),
             Self::Approval => (Guard::WebhookHmac, "/v1/webhooks/{fleet_id}/approval"),
             Self::AppIngress => (Guard::PayloadSigned, "/v1/ingress/{provider}"),
-            Self::QstashSchedules => (Guard::PayloadSigned, "/v1/ingress/qstash/schedules"),
         };
         RouteMeta::new(guard, RouteClass::Api, template, Scopes::Always(NONE))
     }
