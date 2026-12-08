@@ -172,7 +172,10 @@ describe("a task's completion statements", () => {
     statements();
     edit(MINE);
     fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 1"}), {key: "Enter"});
-    expect(await screen.findByText("Couldn’t confirm that the checks were saved. Your edits are still here.")).toBeTruthy();
+    const message = await screen.findByText("Couldn’t confirm that the checks were saved. Your edits are still here.");
+    const field = screen.getByRole("textbox");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(message.id);
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
   });
 

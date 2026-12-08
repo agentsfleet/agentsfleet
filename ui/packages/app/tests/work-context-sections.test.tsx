@@ -57,7 +57,7 @@ it("changes contain recorded writes, exclude reads and failed or unconfirmed mut
   expect(changes.getByText("src/repair.ts")).toBeTruthy();
   expect(changes.getByText("src/test.ts")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(changes.getAllByText("Line totals unavailable")).toHaveLength(2);
+  expect(changes.getAllByText("Line totals unavailable")).toHaveLength(1);
   expect(screen.queryByRole("link")).toBeNull();
   view.rerender(<WorkChanges turns={[evt({tools: [tool({})]})]} />);
   expect(screen.getByText("src/repair.ts")).toBeTruthy();

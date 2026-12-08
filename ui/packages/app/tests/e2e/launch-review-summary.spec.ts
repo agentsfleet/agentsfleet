@@ -210,7 +210,7 @@ test("long repository names and file paths are readable without hover or horizon
   expect(await changes.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test("32 confirmed paths open in one scrollable dialog and return focus to their trigger", async ({page, chatProbe}) => {
+test("32 confirmed paths open in one scrollable dialog and return focus to their trigger", async ({page, chatProbe}, info) => {
   await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
   const changes = page.getByRole("region", {name: "Changes", exact: true});
   await expect(changes.getByRole("listitem")).toHaveCount(3);
@@ -219,11 +219,18 @@ test("32 confirmed paths open in one scrollable dialog and return focus to their
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", {name: "32 files changed"});
   await expect(dialog.getByRole("listitem")).toHaveCount(32);
+  await expect(dialog.getByText("Line totals unavailable", {exact: true})).toHaveCount(1);
+  await expect(dialog.getByRole("button")).toHaveCount(1);
+  await expect(dialog.getByRole("button", {name: "Close"})).toBeVisible();
   const body = dialog.getByRole("region", {name: "All changed files"});
   expect(await body.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth)).toBe(true);
+  await page.screenshot({path: info.outputPath("changed-files-dialog.png"), animations: "disabled", scale: "css"});
   await body.focus();
   await page.keyboard.press("End");
   await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await dialog.getByRole("button", {name: "Close"}).press("Enter");
   await expect(trigger).toBeFocused();
 });

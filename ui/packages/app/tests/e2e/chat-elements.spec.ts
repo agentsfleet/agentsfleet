@@ -254,6 +254,22 @@ test("archive and deletion confirmations lead to distinct readable sample states
     await page.goto(`${chatProbe}?${outcome === "archived" ? "visual=1&state=completed&archived=1" : "resourcePages=1&resource=new&notice=deleted"}`);
     if (outcome === "archived") {
       await expect(page.getByLabel("Fleet status: archived")).toBeVisible({visible: headerStatusVisible});
+      const status = page.getByRole("region", {name: "Status", exact: true});
+      const archived = status.locator("summary").first();
+      const work = page.getByRole("region", {name: "Durable tasks"});
+      await expect(work).toBeHidden();
+      await archived.press("Enter");
+      await expect(work).toBeVisible();
+      await archived.press("Space");
+      await expect(work).toBeHidden();
+      await expect(archived).toBeFocused();
+      const footer = page.getByTestId("fleet-chat-footer");
+      const receipt = footer.locator("p");
+      const actual = await receipt.boundingBox();
+      const column = await footer.boundingBox();
+      expect(actual!.width).toBe(column!.width - (headerStatusVisible ? 0 : 24));
+      await expect(receipt).toHaveCSS("padding", "16px");
+      await expect(receipt).toHaveCSS("justify-content", headerStatusVisible ? "center" : /^(flow|flex)-start$/);
       await expect(page.getByRole("textbox")).toHaveCount(0);
       await expect(page.getByRole("heading", {name: "Ready for your review", exact: true})).toBeVisible();
       for (const name of ["Approve", "Deny"]) await expect(page.getByRole("button", {name, exact: true})).toHaveCount(0);
@@ -271,7 +287,7 @@ test("archive and deletion confirmations lead to distinct readable sample states
     await notice.getByRole("button", {name: "Dismiss notification"}).click();
     if (outcome === "archived") {
       await expect(page.getByLabel("Fleet status: archived")).toBeVisible({visible: headerStatusVisible});
-      await expect(page.getByText("Archived · This fleet is permanently stopped. Its history is available to read.", {exact: true})).toBeVisible();
+      await expect(page.getByText("Archived · Permanently stopped. History is read-only.", {exact: true})).toBeVisible();
     } else await expect(page.getByRole("heading", {name: "New fleet", exact: true})).toBeVisible();
   }
 });

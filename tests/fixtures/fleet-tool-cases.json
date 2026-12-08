@@ -154,7 +154,7 @@
       "name": "cron_remove",
       "label": "Removed schedule",
       "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
-      "output": ["Check Linkwarden pull request #11."]
+      "output": ["done"]
     },
     {
       "name": "trigger_add",

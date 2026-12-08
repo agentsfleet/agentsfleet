@@ -27,9 +27,7 @@ const Summary = z.object({
   id: Identity, title: z.string().min(1), status: Status, resource_version: Count,
   generation: Count, created_at: Instant, expires_at: Instant,
 });
-// The panel reads one page; a continuation would mean an incomplete
-// response, not no work, so a page that names one is refused.
-const Page = z.object({items: z.array(Summary), next_cursor: z.null()});
+const Page = z.object({items: z.array(Summary), next_cursor: z.string().min(1).nullable()});
 const Detail = z.object({
   publication: z.object({effect_id: Identity, ordinal: Count,
     state: z.enum(["prepared", "issued", "confirmed", "unknown", "refused"]),
@@ -64,8 +62,25 @@ export type DurableTaskReadFailure = "access" | "missing" | "timeout" | "unreach
 export type DurableTaskRead<T> = {kind: "ready"; value: T} | {kind: "failed"; reason: DurableTaskReadFailure};
 
 /** Browser reads stay on authenticated same-origin routes; no bearer enters the UI. */
-export function readDurableTasks(workspaceId: string, fleetId: string, signal: AbortSignal): Promise<DurableTaskRead<DurableTaskPage>> {
-  return read(`/live${fleetPath(workspaceId, fleetId)}/durable_tasks?limit=100`, Page, signal);
+export async function readDurableTasks(workspaceId: string, fleetId: string, signal: AbortSignal): Promise<DurableTaskRead<DurableTaskPage>> {
+  const path = `/live${fleetPath(workspaceId, fleetId)}/durable_tasks?limit=100`;
+  const items = new Map<string, DurableTaskSummary>();
+  const cursors = new Set<string>();
+  let next = path;
+  while (!signal.aborted) {
+    const page = await read(next, Page, signal);
+    if (page.kind === "failed") return page;
+    for (const task of page.value.items) {
+      const prior = items.get(task.id);
+      if (!prior || prior.resource_version <= task.resource_version) items.set(task.id, task);
+    }
+    const cursor = page.value.next_cursor;
+    if (cursor === null) return {kind: "ready", value: {items: [...items.values()], next_cursor: null}};
+    if (cursors.has(cursor)) return {kind: "failed", reason: "invalid"};
+    cursors.add(cursor);
+    next = `${path}&starting_after=${encodeURIComponent(cursor)}`;
+  }
+  return {kind: "failed", reason: "unreachable"};
 }
 
 export function readDurableTask(workspaceId: string, fleetId: string, durableTaskId: string, signal: AbortSignal): Promise<DurableTaskRead<DurableTaskDetail>> {

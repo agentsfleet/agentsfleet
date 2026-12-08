@@ -1,10 +1,12 @@
 import type { MessageState } from "@assistant-ui/react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { readRunProgress } from "./presentation/run-progress";
 import { FleetRunProgress } from "./FleetRunProgress";
 import { subagentOutput } from "./SubagentOutput";
+import { FleetScopeProvider } from "../../conversation/stream/FleetScope";
+import { assignmentPreview, fullAssignment, titleReport } from "@/tests/helpers/subagent-title-comparison";
 
 type Tool = Extract<MessageState["content"][number], {type: "tool-call"}>;
 const STEPS = [{step: "Check line totals", status: "completed"}, {step: "Calculate shipping", status: "in_progress"}, {step: "Report total", status: "pending"}];
@@ -16,7 +18,74 @@ function Progress({content, running}: {content: MessageState["content"]; running
   return <FleetRunProgress progress={readRunProgress(content)} running={running} />;
 }
 
-afterEach(cleanup);
+afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+
+it("renders the recorded title comparison as a numbered hand-back and reads the missing assignment only on request", async () => {
+  const read = vi.fn(async () => Response.json({arguments: {message: fullAssignment}, output: '{"agent_id":1}'}));
+  vi.stubGlobal("fetch", read);
+  const start = {...tool("spawn_agent", {message: assignmentPreview}, ""), result: {status: "succeeded", outputHead: '{"agent_id":1}', callId: "1:1"}};
+  const completed = tool("wait_agent", CHILD, JSON.stringify({status: "done", answer: titleReport}));
+  const content = [start, completed, tool("close_agent", CHILD, '{"previous_status":"done"}')];
+  render(<FleetScopeProvider workspaceId="workspace" fleetId="fleet"><FleetRunProgress turnId="turn" running={false} progress={readRunProgress(content)} /></FleetScopeProvider>);
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.getByText(assignmentPreview + "…")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "Read full assignment"}));
+  expect(await screen.findByText(fullAssignment)).toBeTruthy();
+  expect(read.mock.calls).toHaveLength(1);
+  expect(document.querySelectorAll("details ol > li")).toHaveLength(3);
+  expect(Array.from(document.querySelectorAll("details ol strong"), node => node.textContent)).toEqual(["Byte-identical:", "First differing position:", "Lengths:"]);
+  fireEvent.click(screen.getByRole("button", {name: "Show preview"}));
+  expect(screen.queryByText(fullAssignment)).toBeNull();
+});
+
+it("opens a clipped wait receipt from its original call and preserves the recorded fallback on a failed read", async () => {
+  const read = vi.fn().mockResolvedValueOnce(Response.json({output: JSON.stringify({status: "failed", detail: "Check `Research: notes`."})}))
+    .mockResolvedValueOnce(new Response("", {status: 404}));
+  vi.stubGlobal("fetch", read);
+  const wait = {...tool("wait_agent", CHILD, ""), result: {status: "succeeded", callId: "1:3", outputHead: '{"status":"failed","detail":"Long', outputTail: 'ending"}'}};
+  render(<FleetScopeProvider workspaceId="workspace" fleetId="fleet"><FleetRunProgress turnId="turn" running={false} progress={readRunProgress([START, wait])} /></FleetScopeProvider>);
+  fireEvent.click(screen.getByText("Failure details"));
+  fireEvent.click(screen.getByRole("button", {name: "Read full report"}));
+  expect((await screen.findByText("Research: notes")).tagName).toBe("CODE");
+  fireEvent.click(screen.getByRole("button", {name: "Show preview"}));
+  fireEvent.click(screen.getByRole("button", {name: "Read full report"}));
+  expect(await screen.findByText("Full report unavailable.")).toBeTruthy();
+  expect(screen.getByText("The recorded error detail was shortened.")).toBeTruthy();
+});
+
+it("drops a pending full report when the turn changes and reads the new turn only when requested", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => {finish = resolve;});
+  const read = vi.fn().mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({output: JSON.stringify({status: "done", answer: "Second turn."})}));
+  vi.stubGlobal("fetch", read);
+  const clipped = {...tool("wait_agent", CHILD, ""), result: {status: "succeeded", callId: "1:3", outputHead: '{"status":"done","answer":"Long', outputTail: 'ending"}'}};
+  const content = [START, tool("exec_command", {cmd: "echo ok"}, "ok"), clipped];
+  const progress = (turnId: string) => <FleetScopeProvider workspaceId="workspace" fleetId="fleet">
+    <FleetRunProgress turnId={turnId} running={false} progress={readRunProgress(content)} /></FleetScopeProvider>;
+  const view = render(progress("first"));
+  fireEvent.click(screen.getByText("Read hand-back"));
+  fireEvent.click(screen.getByRole("button", {name: "Read full report"}));
+  const signal = read.mock.calls[0]?.[1]?.signal as AbortSignal;
+  expect(signal.aborted).toBe(false);
+  view.rerender(progress("second"));
+  expect(signal.aborted).toBe(true);
+  finish(Response.json({output: JSON.stringify({status: "done", answer: "First turn."})}));
+  fireEvent.click(screen.getByRole("button", {name: "Read full report"}));
+  expect(await screen.findByText("Second turn.")).toBeTruthy();
+  expect(screen.queryByText("First turn.")).toBeNull();
+  expect(read.mock.calls.map(([url]) => url)).toEqual([
+    expect.stringContaining("/first/items/1%3A3"), expect.stringContaining("/second/items/1%3A3"),
+  ]);
+});
+
+it("keeps untrusted report HTML inert and formats inline code in the tool receipt", () => {
+  const answer = "1. **Title:** `Research: notes`\n2. ![diagram](https://example.test/track.png)\n3. <iframe src='https://example.test'></iframe>";
+  const {container} = render(<>{subagentOutput("wait_agent", JSON.stringify({status: "done", answer}))}</>);
+  expect(container.querySelector("ol li strong")?.textContent).toBe("Title:");
+  expect(container.querySelector("li code")?.textContent).toBe("Research: notes");
+  expect(container.querySelector("iframe, img")).toBeNull();
+});
 
 it("updates one plan as calls settle and keeps the last confirmed steps after an error", () => {
   const view = render(<Progress content={[tool("update_plan", {plan: STEPS}, "[completed] Check line totals")]} running />);

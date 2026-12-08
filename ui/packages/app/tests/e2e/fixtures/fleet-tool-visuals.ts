@@ -20,7 +20,7 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     const agents = column.getByRole("region", {name: "Subagents"});
     await agents.getByText("Read hand-back").click();
     await expect(agents.getByText("The digests match. Untracked files were included.")).toBeVisible();
-    await expect(agents.locator("details p")).toHaveCSS("white-space", "pre-wrap");
+    await expect(agents.locator("details p br")).toHaveCount(1);
     await captureFleetReceipt(agents, info, `${scenario}-subagents`);
   }
   await column.getByRole("button", {name: /^Tool activity:/}).click();
@@ -37,7 +37,15 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     const sample = design?.locator(`#tool-case-${tool.name}`);
     if (sample) await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
     await expect(control.locator("[data-tool-bullet]")).toBeVisible();
+    if (scenario === "catalog") {
+      if (tool.name === "write_stdin") await expect(control).toContainText("session 67");
+      if (tool.name === "file_read" || tool.name === "file_write" || tool.name === "file_edit") await expect(control).toContainText("CAUSE.md");
+      if (tool.name === "schedule" || tool.name === "cron_add") await expect(control).toContainText("Check Linkwarden pull request #11.");
+      if (tool.name === "cron_remove") await expect(control).toContainText(String(tool.arguments.schedule_id));
+    }
     await control.click();
+    if (tool.name === "file_edit") await expect(cell.locator("[data-diff=added]")).toContainText("Title check");
+    if (tool.name === "write_stdin" && tool.exitCode === 0) await expect(cell.locator("[data-command-outcome]")).toHaveText("exit 0");
     const geometry = await cell.evaluate(node => {
       const column = node.closest('[role="log"]')!.getBoundingClientRect();
       const row = node.getBoundingClientRect();

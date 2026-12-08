@@ -33,6 +33,19 @@ it("shows one actionable question, keeps its tools and restores the reply when i
   expect(await screen.findByText(PROMPT)).toBeTruthy();
 });
 
+it("links a historical gate receipt to the authenticated current request only while it is available", async () => {
+  mocks.list.mockResolvedValueOnce(page([QUESTION])).mockResolvedValueOnce(page([]));
+  const history: ThreadMessageLike[] = [{id: "earlier-request", role: "system", content: "A different request",
+    metadata: {custom: {actor: "gate_blocked", status: "gate_blocked"}}}];
+  const view = render(<Chat messages={history} />);
+  const link = await screen.findByRole("link", {name: "View current request"});
+  expect(link.getAttribute("href")).toBe("#fleet-approvals");
+  expect(document.getElementById("fleet-approvals")?.textContent).toContain(PROMPT);
+  view.rerender(<Chat messages={history} revision={2} />);
+  await waitFor(() => expect(screen.queryByRole("link", {name: "View current request"})).toBeNull());
+  expect(screen.getByText("A different request")).toBeTruthy();
+});
+
 it("keeps earlier questions, other replies and unverified matches in history", async () => {
   mocks.list.mockResolvedValue(page([QUESTION]));
   const earlier = reply("original:reply", PROMPT);

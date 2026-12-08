@@ -17,8 +17,8 @@ const CHAT_INSET = "px-xl narrow-phone:px-sm sm:px-chat-inset";
  * sized to the viewport, and a streamed reply, a resize or the composer never
  * scrolls it. Jump to latest follows a reply that runs below the composer.
  */
-export function ChatThread({children, footer, label, testId, centered = false}: {
-  children: ReactNode; footer: ReactNode; label: string; testId?: string; centered?: boolean;
+export function ChatThread({children, footer, label, testId, centered = false, archived = false}: {
+  children: ReactNode; footer: ReactNode; label: string; testId?: string; centered?: boolean; archived?: boolean;
 }) {
   const summary = use(FleetSummaryContext);
   const viewport = useRef<HTMLDivElement>(null);
@@ -47,8 +47,9 @@ export function ChatThread({children, footer, label, testId, centered = false}: 
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
         <div data-testid="fleet-chat-footer" className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
           centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, "sticky bottom-0 pb-5 pt-lg"),
-          summary && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]")}>
-          <div className="@container/composer relative mx-auto flex w-full max-w-chat flex-col">
+          summary && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]",
+          archived && "static px-lg py-0 summary:px-0")}>
+          <div className={cn("@container/composer relative mx-auto flex w-full max-w-chat flex-col", archived && "max-w-none")}>
             {!centered && <ThreadPrimitive.ScrollToBottom asChild behavior="instant" onClick={() => setJumps(count => count + 1)}>
               <Button variant="secondary" size="icon" aria-label="Jump to latest" className="absolute bottom-full left-1/2 z-20 mb-sm -translate-x-1/2 rounded-full disabled:pointer-events-none disabled:invisible">
                 <ArrowDownIcon className="size-4" aria-hidden="true" />

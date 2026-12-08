@@ -51,10 +51,10 @@ export function NewFleetChat({workspace}: {workspace: string}) {
       {creation.error && !creation.pending.length ? <Alert variant="destructive" className="mb-md">{creation.error}</Alert> : null}
       <SteerComposer creating modelLabel={choice.label} pending={creation.pending} onResend={creation.resend}
         onDismiss={creation.dismiss} onRestored={ignore} onDraft={ignore} sendError={creation.error} />
-      <div className="mt-xl flex w-full flex-wrap justify-center gap-md">
+      <div className="mt-5 flex w-full flex-wrap justify-start gap-lg summary:justify-center">
         {STARTERS.map(({title, prompt}, index) => <ThreadPrimitive.Suggestion key={title} prompt={prompt} send={false} asChild>
           <Button variant="outline" size="compact" wrap disabled={creation.creating}
-            className="rounded-full bg-transparent text-eyebrow font-semibold text-muted-foreground">
+            className="rounded-full bg-transparent px-xl text-eyebrow font-semibold text-muted-foreground">
             {index === 0 ? <TerminalWindowIcon size={16} /> : index === 1 ? <GitPullRequestIcon size={16} /> : <UsersIcon size={16} />}{title}
           </Button>
         </ThreadPrimitive.Suggestion>)}

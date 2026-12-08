@@ -107,7 +107,6 @@ it("keeps archived task history readable without stale approval or task mutation
   render(<FleetDurableTaskProvider {...SCOPE} readOnly approvals={{count: 1, href: "/old-approvals"}}>
     <DurableTaskPanel {...SCOPE} />
   </FleetDurableTaskProvider>);
-  await screen.findByRole("region", {name: "Durable tasks"});
   const status = within(screen.getByRole("region", {name: "Status"}));
   const archived = status.getByText("Archived");
   expect(archived.closest("details")?.open).toBe(false);
@@ -120,4 +119,24 @@ it("keeps archived task history readable without stale approval or task mutation
   for (const name of ["Approve", "Deny", "Pause", "Resume", "Cancel", "Edit completion checks"])
     expect(screen.queryByRole("button", {name})).toBeNull();
   expect(network.mock.calls.every(([input]) => path(input).includes("/durable_tasks"))).toBe(true);
+});
+
+it("shows only the latest recorded failure and keeps the reason available from Summary", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));
+  const failed = evt({id: "failure", status: "fleet_error", failureLabel: "transport_loss",
+    failureDetail: "The deploy connection expired before the health check.", outcome: ""});
+  const panel = render(<DurableTaskPanel {...SCOPE} turns={[failed]} />);
+  const attention = await screen.findByRole("region", {name: "Needs attention"});
+  const summary = within(attention).getByText("The response was interrupted").closest("summary")!;
+  await userEvent.click(summary);
+  expect(within(attention).getByText(failed.failureDetail!)).toBeTruthy();
+  expect(within(attention).getByRole("link", {name: "Review in conversation"}).getAttribute("href")).toBe("#fleet-failure-failure");
+
+  panel.rerender(<DurableTaskPanel {...SCOPE} turns={[{...failed, role: "system", failureLabel: null, failureDetail: null}]} />);
+  expect(within(attention).getAllByText("The run failed.")).toHaveLength(2);
+  expect(within(attention).queryByRole("link")).toBeNull();
+  panel.rerender(<DurableTaskPanel {...SCOPE} turns={[{...failed, replyRecovering: true}]} />);
+  expect(screen.queryByRole("region", {name: "Needs attention"})).toBeNull();
+  panel.rerender(<DurableTaskPanel {...SCOPE} turns={[evt({id: "new", status: "processed", createdAt: new Date(4000)}), failed]} />);
+  expect(screen.queryByRole("region", {name: "Needs attention"})).toBeNull();
 });

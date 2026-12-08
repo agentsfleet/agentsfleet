@@ -85,7 +85,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
 async function expectCompactTask(panel: Locator, longTitle: string, testPointerAndMotion: boolean) {
   const page = panel.page();
   const repair = panel.getByRole("button", {name: /PR #123 repair/});
-  await expect(repair).toHaveAttribute("aria-expanded", "false");
+  await expect(repair).not.toHaveAttribute("aria-expanded");
   const title = repair.locator(".overflow-label > span");
   await expect(title).toHaveCSS("white-space", "nowrap");
   await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
@@ -104,17 +104,21 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
     await page.keyboard.press("ArrowLeft");
     expect(await title.evaluate(node => node.parentElement!.scrollLeft)).toBe(0);
   }
-  const selectedDetail = panel.getByLabel(`${longTitle} details`, {exact: true});
-  await expect(selectedDetail).toBeHidden();
+  await expect(panel.getByLabel(`${longTitle} details`, {exact: true})).toHaveCount(0);
   await repair.focus();
   await page.keyboard.press("Enter");
-  await selectedDetail.locator("summary").filter({hasText: "Goal and checks"}).focus();
-  await page.keyboard.press("Enter");
+  const log = page.getByRole("log", {name: "Chat"});
+  const card = log.getByRole("button", {name: /PR #123 repair.*Waiting/});
+  await expect(card).toBeFocused();
+  const selectedDetail = log.getByLabel(`${longTitle} details`, {exact: true});
+  const goal = selectedDetail.locator("summary").filter({hasText: "Goal and checks"});
+  await goal.press("Enter");
   await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
-  await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
-  await repair.click();
+  await selectedDetail.getByText("Progress and recovery", {exact: true}).click();
+  await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
+  await card.click();
 }
 
 async function expectSourceHierarchy(panel: Locator) {

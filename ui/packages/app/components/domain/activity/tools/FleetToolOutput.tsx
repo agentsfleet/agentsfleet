@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   CopyButton,
   Spinner,
   TerminalPanel,
 } from "@agentsfleet/design-system";
 
-import { TOOL_CALL_READ, readToolCall, type ToolCallFull, type ToolCallRead } from "@/lib/streaming/fleet-tool-call-reader";
+import { TOOL_CALL_READ, type ToolCallFull, type ToolCallRead } from "@/lib/streaming/fleet-tool-call-reader";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import type { FleetScope } from "../../conversation/stream/FleetScope";
 import { ChangedFiles, DiffRows } from "./FleetToolCallBody";
@@ -16,6 +16,7 @@ import { fullDiff } from "./copy/tool-call-copy";
 import { outputLines } from "./presentation/tool-call-text";
 import { FleetOutputLine, type NumberedRow } from "./FleetOutputLine";
 import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
+import { useToolCallRead } from "./use-tool-call-read";
 import { subagentOutput } from "./SubagentOutput";
 
 // "Show all": one call read in full, its output with line numbers, its edit as
@@ -48,19 +49,6 @@ export function FleetToolOutput({ scope, turnId, callId, name, outcome, embedded
   return <section aria-label="Full tool output" className="flex min-w-0 flex-col gap-md">
     <ReadBody read={read} name={name} outcome={outcome} embedded={embedded} />
   </section>;
-}
-
-function useToolCallRead({ workspaceId, fleetId }: FleetScope, turnId: string, callId: string): ToolCallRead | null {
-  const key = JSON.stringify([workspaceId, fleetId, turnId, callId]);
-  const [read, setRead] = useState<{key: string; result: ToolCallRead} | null>(null);
-  useEffect(() => {
-    const inflight = new AbortController();
-    void readToolCall({ workspaceId, fleetId, turnId, callId }, inflight.signal).then((result) => {
-      if (!inflight.signal.aborted) setRead({key, result});
-    });
-    return () => inflight.abort();
-  }, [key, workspaceId, fleetId, turnId, callId]);
-  return read?.key === key ? read.result : null;
 }
 
 function ReadBody({ read, name, outcome, embedded }: { read: ToolCallRead | null; name: string; outcome: ToolResult | undefined; embedded: boolean }) {

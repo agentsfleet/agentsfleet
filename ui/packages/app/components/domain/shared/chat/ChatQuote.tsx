@@ -9,7 +9,10 @@ export function QuoteReply({text}: {text: string}) {
   const messageId = useAuiState(state => state.message.id);
   const disabled = useAuiState(state => state.thread.isDisabled);
   return <Button variant="ghost" size="icon-sm" aria-label="Quote reply" title="Quote reply" disabled={disabled}
-    onClick={() => aui.thread.composer().setQuote({text, messageId})}><QuotesIcon aria-hidden="true" /></Button>;
+    onClick={event => {
+      aui.thread.composer().setQuote({text, messageId});
+      event.currentTarget.closest("[data-aui-thread-root]")?.querySelector<HTMLTextAreaElement>('[data-aui-composer-type="thread"] textarea')?.focus();
+    }}><QuotesIcon aria-hidden="true" /></Button>;
 }
 
 export function ComposerQuote() {

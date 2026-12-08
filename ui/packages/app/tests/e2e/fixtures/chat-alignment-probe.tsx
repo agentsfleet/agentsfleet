@@ -29,6 +29,8 @@ import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "@/tests/helpers/fleet-stream-fixtures";
 import { catalogToolCases, linkwardenToolCases, savedToolTrace } from "../../../../../../tests/fixtures/fleet-tool-cases";
 
+import { titleComparisonTrace } from "@/tests/helpers/subagent-title-comparison";
+
 const router = {bfcacheId: "visual-fixture", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, async prefetch() {}};
 const exchanges = [
   ["What is happening with the Linkwarden repair?", "The selected run failed its callback regression. I’m inspecting the recorded failure before changing the source."],
@@ -69,10 +71,11 @@ const SCALE_CHANGES: readonly RecordedChange[] = Array.from({length: 240}, (_, i
   running: false, lines: {kind: "complete", added: 1, removed: 0},
 }));
 
-function toolReceiptMessages(scenario: string): ThreadMessageLike[] {
+function toolReceiptTurn(scenario: string) {
   const tools = scenario === "linkwarden" ? linkwardenToolCases : catalogToolCases;
-  const record = row({tool_calls: savedToolTrace(tools), wall_ms: 3_000, response_text: "The recorded results are ready to review."});
-  return [toReplyMessage({id: record.turn_id, role: "assistant", content: []}, rowToTurn(record))];
+  const record = row({tool_calls: scenario === "title-comparison" ? titleComparisonTrace()
+    : scenario === "title-code" ? titleComparisonTrace("Check `Research: notes`.") : savedToolTrace(tools), wall_ms: 3_000, response_text: "The recorded results are ready to review."});
+  return rowToTurn(record);
 }
 
 /** Production header, transcript, composer and task reader; only API data is simulated. */
@@ -84,14 +87,15 @@ export function ChatAlignmentFixture() {
   const grants = query.has("longScope") ? geometryGrants.map(grant => ({...grant, scope: {...grant.scope,
     repositories: ["agentsfleet/linkwarden", "agentsfleet/repository-with-a-long-name", "agentsfleet/another-repository-with-a-long-name"],
   }})) : geometryGrants;
-  const [messages, setMessages] = useState(() => toolCases ? toolReceiptMessages(toolCases) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
+  const [receiptTurns] = useState(() => toolCases ? [toolReceiptTurn(toolCases)] : []);
+  const [messages, setMessages] = useState(() => toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
     ? Array.from({length: 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
     : geometry ? geometryMessages : history);
   const [connectionStatus, setConnectionStatus] = useState(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE : CONNECTION_STATUS.LIVE);
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
-  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0}
+  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
     sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />

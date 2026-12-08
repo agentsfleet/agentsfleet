@@ -79,3 +79,21 @@ it("admits only one control when two activations arrive before the disabled stat
   await act(async () => finish({kind: "confirmed", value: p.detail}));
   expect(p.onChanged).toHaveBeenCalledTimes(1);
 });
+
+it("returns keyboard focus to the task heading when confirmation replaces an action", async () => {
+  const pending = Promise.withResolvers<DurableTaskChange>();
+  change.mockReturnValueOnce(pending.promise);
+  const p = props();
+  render(<div><button data-task-heading="">Work details</button><DurableTaskControls {...p} /></div>);
+  const pause = screen.getByRole("button", {name: "Pause"});
+  pause.focus();
+  fireEvent.click(pause);
+  expect(pause.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(pause);
+  await act(async () => pending.resolve({kind: "confirmed", value: p.detail}));
+  expect(document.activeElement).toBe(screen.getByRole("button", {name: "Work details"}));
+  expect(pause).toHaveProperty("disabled", true);
+  fireEvent.click(pause);
+  expect(change).toHaveBeenCalledOnce();
+  expect(p.onChanged).toHaveBeenCalledOnce();
+});

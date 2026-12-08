@@ -44,6 +44,14 @@ describe("groupThreadTurns", () => {
     if (group?.kind === "group") expect(group.turns).toHaveLength(15);
   });
 
+  it("starts a fresh group at the reader’s local midnight so both date separators remain visible", () => {
+    const before = evt({createdAt: new Date(2026, 11, 7, 23, 59)});
+    const after = evt({createdAt: new Date(2026, 11, 8, 0, 0)});
+    const repeat = evt({createdAt: new Date(2026, 11, 8, 0, 1)});
+    const entries = groupThreadTurns([before, after, repeat]);
+    expect(entries).toMatchObject([{kind: "single", turn: before}, {kind: "group", turns: [after, repeat]}]);
+  });
+
   it("leaves a lone delivery as its own row", () => {
     const entries = groupThreadTurns(run(1));
     expect(entries).toHaveLength(1);

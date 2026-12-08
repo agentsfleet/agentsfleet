@@ -7,6 +7,7 @@ import {readSavedTrace, readToolOutcome} from "@/lib/streaming/fleet-stream-tool
 import {WorkSources} from "./WorkContextSections";
 import {AttachedSources, PreviewOutputs, RunResources} from "./RunResources";
 import {FleetListsProvider} from "@/components/domain/fleet/FleetListsProvider";
+import {assignmentPreview, titleReport} from "@/tests/helpers/subagent-title-comparison";
 
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 const href = "https://preview.example.test/launch";
@@ -49,6 +50,25 @@ it("tracks native subagent IDs, follow-ups and hand-backs under the same run", (
     call("close_agent", {target: 3}, '{"previous_status":"done"}')];
   expect(recordedRunResources(ev({actor: "operator", role: "user", tools})).rows).toMatchObject([
     {label: "Subagent 3", state: "Closed", detail: "Check the current head\n\nVerified"}]);
+});
+
+it("formats a native helper's assignment and title report while keeping command session output literal", () => {
+  const tools = [
+    call("spawn_agent", {message: assignmentPreview}, '{"agent_id":1}', {callId: "1:1"}),
+    call("wait_agent", {target: 1}, JSON.stringify({status: "done", answer: titleReport}), {callId: "1:3"}),
+    preview("**Terminal output**"),
+  ];
+  const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
+  render(<RunResources rows={rows} />);
+  const helper = screen.getByRole("region", {name: "Subagents"});
+  helper.querySelector("summary")!.click();
+  expect(helper.querySelector("ol")?.children).toHaveLength(3);
+  expect(helper.querySelector("ol strong")?.textContent).toBe("Byte-identical:");
+  expect(helper.textContent).toContain(assignmentPreview);
+  const session = screen.getByRole("region", {name: "Background processes"});
+  session.querySelector("summary")!.click();
+  expect(session.querySelector("pre")?.textContent).toContain("**Terminal output**");
+  expect(session.querySelector("strong")).toBeNull();
 });
 
 it("keeps a newly listed child’s state truthful even without its original task text", () => {

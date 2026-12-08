@@ -4,7 +4,7 @@ import { ChangesStrip } from "./ChangesStrip";
 import type { FleetDurableTaskProps } from "../../tasks/FleetTaskProvider";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 import { ChangesSummary, WorkChanges } from "./WorkContextSections";
-import { RecordedChangeCounts } from "./RecordedChangeRows";
+import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { launchReviewTurn, LAUNCH_REVIEW_ID } from "@/tests/e2e/fixtures/launch-review-activity";
 import { launchChangeRepositories } from "@/tests/e2e/fixtures/launch-review-changes";
 
@@ -59,7 +59,7 @@ it("previews three paths across repositories and opens all 32", () => {
   const dialog = within(screen.getByRole("dialog", {name: "32 files changed"}));
   expect(dialog.getAllByRole("listitem")).toHaveLength(32);
   for (const change of changes) expect(dialog.getByText(change.path)).toBeTruthy();
-  fireEvent.click(dialog.getByRole("button", {name: "Done"}));
+  fireEvent.click(dialog.getByRole("button", {name: "Close"}));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -145,4 +145,17 @@ it("counts deduplicated confirmed paths and clears the flap when identity is los
   state.view = {subject: null, turns: state.view.turns};
   view.rerender(<ChangesStrip />);
   expect(screen.queryByText("2 files changed")).toBeNull();
+});
+
+it("shows missing line counts on only the affected row in a mixed list", () => {
+  const list = render(<RecordedChangeRows changes={[]} />);
+  expect(screen.queryByText("Line totals unavailable")).toBeNull();
+  list.rerender(<RecordedChangeRows changes={[
+    {path: "src/known.ts", running: false, lines: {kind: "complete", added: 3, removed: 1}},
+    {path: "src/unknown.ts", running: false, lines: {kind: "unknown"}},
+  ]} />);
+  const [known, unknown] = screen.getAllByRole("listitem");
+  expect(within(known!).getByText("+3")).toBeTruthy();
+  expect(within(known!).queryByText("Line totals unavailable")).toBeNull();
+  expect(within(unknown!).getByText("Line totals unavailable")).toBeTruthy();
 });

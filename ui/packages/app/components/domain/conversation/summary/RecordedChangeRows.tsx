@@ -3,15 +3,19 @@ import { List, ListItem } from "@agentsfleet/design-system";
 import { FileTextIcon } from "@phosphor-icons/react/ssr";
 
 export function RecordedChangeRows({changes}: {changes: readonly RecordedChange[]}) {
-  return <List variant="plain" aria-label="Changed files" className="divide-y divide-border-subtle">
-    {changes.map(change => <ListItem key={change.path} className="flex items-baseline gap-2 py-1 text-label">
-      <FileTextIcon size={16} className="mt-0.5 shrink-0 self-start text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 flex-1 font-mono"><span className="wrap-anywhere">{change.path}</span>
-        {change.running ? <span className="block font-sans text-eyebrow text-muted-foreground">Write in progress</span> : null}
-      </span>
-      <RecordedChangeCounts lines={change.lines} />
-    </ListItem>)}
-  </List>;
+  const allUnknown = changes.length > 0 && changes.every(change => change.lines.kind === "unknown");
+  return <>
+    {allUnknown ? <p className="py-xs text-eyebrow text-muted-foreground">Line totals unavailable</p> : null}
+    <List variant="plain" aria-label="Changed files" className="divide-y divide-border-subtle">
+      {changes.map(change => <ListItem key={change.path} className="flex items-baseline gap-2 py-1 text-label">
+        <FileTextIcon size={16} className="mt-0.5 shrink-0 self-start text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 font-mono"><span className="wrap-anywhere">{change.path}</span>
+          {change.running ? <span className="block font-sans text-eyebrow text-muted-foreground">Write in progress</span> : null}
+        </span>
+        {allUnknown ? null : <RecordedChangeCounts lines={change.lines} />}
+      </ListItem>)}
+    </List>
+  </>;
 }
 
 /** Unknown is never rendered as zero, and incomplete receipts remain visibly partial. */

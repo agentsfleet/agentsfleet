@@ -75,7 +75,7 @@ export function SteerComposer({ pending, onResend, canResendImage, onDismiss, on
   return (
     <>
     <ChatComposerFrame id="fleet-steer-composer" label={creating ? NEW_FLEET_LABEL : COMPOSER_LABEL} inputRef={draftRef} disabled={modelChanging}
-      input={<FleetAddressInput inline={creating} inputRef={draftRef} disabled={modelChanging} placeholder={answeringQuestion ? "Reply to the fleet’s question…" : creating ? NEW_FLEET_PLACEHOLDER : PLACEHOLDER} />}
+      input={<FleetAddressInput inline={creating} answeringQuestion={answeringQuestion} inputRef={draftRef} disabled={modelChanging} placeholder={answeringQuestion ? "Reply to the fleet’s question…" : creating ? NEW_FLEET_PLACEHOLDER : PLACEHOLDER} />}
       toolbar={<>
         {answeringQuestion ? null : <div className="flex shrink-0 items-center gap-sm">
           <AddUploadPreview imageOnly={creating} />
@@ -91,6 +91,7 @@ export function SteerComposer({ pending, onResend, canResendImage, onDismiss, on
 
     </ChatComposerFrame>
     <ChatComposerHint />
+    {turnStop?.notice ? <Alert variant="destructive" className="mt-sm border-0 bg-transparent p-0 text-label">{turnStop.notice}</Alert> : null}
     </>
   );
 }

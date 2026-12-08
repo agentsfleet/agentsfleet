@@ -1,3 +1,5 @@
+import { ScheduleSchema } from "@/lib/api/schedule-types";
+import { TOOL_NAME } from "./tool-call-shape";
 import type { ToolResult } from "../../replies/fleetReplyMessage";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 
@@ -38,4 +40,14 @@ export function httpReceipt(outcome: ToolResult | undefined): {status: string; o
 function withoutReceipt(outcome: ToolResult, edge: Partial<ToolResult>): ToolResult {
   const count = outcome.outputLineCount;
   return {...outcome, ...edge, outputLineCount: count === undefined ? count : Math.max(0, count - 1)};
+}
+
+/** A successful request can return a schedule still awaiting registration or removal. */
+export function scheduleReceipt(name: string, outcome: ToolResult | undefined) {
+  if (name !== TOOL_NAME.SCHEDULE && name !== TOOL_NAME.CRON_ADD && name !== TOOL_NAME.CRON_UPDATE && name !== TOOL_NAME.CRON_REMOVE) return;
+  if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.outputTail !== undefined || !outcome.outputHead?.startsWith("{")) return;
+  try {
+    const result = ScheduleSchema.safeParse(JSON.parse(outcome.outputHead));
+    return result.success ? {...result.data, raw: outcome.outputHead} : undefined;
+  } catch {return undefined;}
 }

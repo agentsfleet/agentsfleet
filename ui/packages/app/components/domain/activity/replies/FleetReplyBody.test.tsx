@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 
+import { detail, summary } from "@/tests/helpers/task-reads";
 import type { DurableTaskDetail } from "@/lib/api/tasks";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
@@ -132,6 +133,23 @@ describe("a reply's settling", () => {
     expect(history.getAllByText("Assessment recorded · goal progress")).toHaveLength(1);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(history.queryByText("Reported cost")).toBeNull();
+  });
+
+  it.each(["turn binding", "activity record"])("resolves the recorded task card from a %s without labeling the whole reply", async source => {
+    const task = summary(undefined, "blocked");
+    const fields: Partial<ReplyFields> = source === "turn binding" ? {durableTaskId: task.id}
+      : {durableTaskActivity: {items: [{kind: "durable_task_transfer_progress", progress: {activity_id: task.id, durable_task_id: task.id,
+        source_turn_id: null, operation: "capture", phase: "saved", provider: null, model: null, completed: 1, total: 1}}]}};
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.includes("?limit=")
+      ? {items: [task], next_cursor: null} : detail(task))));
+    try {
+      render(<FleetTaskProvider.FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="owner" revision={0}>
+        <Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} fields={fields} />
+      </FleetTaskProvider.FleetDurableTaskProvider>);
+      expect(await screen.findByRole("button", {expanded: true, name: "PR #123 repair Blocked"})).toBeTruthy();
+      expect(screen.getByText(REPLY_TEXT)).toBeTruthy();
+      expect(screen.queryByTestId("task-run-block")).toBeNull();
+    } finally {vi.unstubAllGlobals();}
   });
 
   it("labels task-attributed replies with confirmed task state independently of turn settlement", () => {

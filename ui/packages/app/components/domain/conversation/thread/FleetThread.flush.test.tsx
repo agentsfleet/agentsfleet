@@ -168,6 +168,30 @@ it("uses the chat composer for the question and restores its draft after a refus
   } finally {vi.unstubAllGlobals();}
 });
 
+it("retries an earlier failed request without spending a pending question or replacing its draft", async () => {
+  const gate = {gate_id: "question", workspace_id: "ws_flush", fleet_id: "fleet_flush", status: "pending",
+    gate_type: "question", proposed_action: "Keep the colon?", tool_name: "ask_user", action_name: "ask", blast_radius: ""};
+  const failed = {...turn("Partial answer", AGENTSFLEET_TURN_STATUS.AGENT_ERROR), outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: "Review the change"})}};
+  shell.stream.mockReturnValue({...STABLE, turns: [failed], workTurns: []});
+  shell.listApprovals.mockResolvedValue({ok: true, data: {items: [gate], next_cursor: null}});
+  vi.mocked(postSteer).mockResolvedValueOnce({ok: false, status: 409, error: "Run is unavailable."});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  try {
+    render(<FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel={SENDER} initial={[]} viewer={shell.user}
+      senderNames={[]} approvals={{count: 1, href: "#fleet-approvals"}} />);
+    const input = await screen.findByRole("textbox", {name: "Reply to the fleet’s question…"});
+    fireEvent.change(input, {target: {value: "Keep it"}});
+    fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+    await waitFor(() => expect(postSteer).toHaveBeenCalledWith("ws_flush", "fleet_flush", "Review the change",
+      expect.any(String), expect.any(AbortSignal)));
+    expect(await screen.findByRole("list", {name: "Unsent messages"})).toBeTruthy();
+    expect(shell.answerApproval).not.toHaveBeenCalled();
+    expect(input).toHaveProperty("value", "Keep it");
+    expect(screen.getByText("Partial answer")).toBeTruthy();
+  } finally {vi.unstubAllGlobals();}
+});
+
 it("clears confirmed work and cancels its reads when the fleet stream revokes access", async () => {
   const pending = Promise.withResolvers<Response>();
   const network = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items: [summary()], next_cursor: null})).mockReturnValueOnce(pending.promise);

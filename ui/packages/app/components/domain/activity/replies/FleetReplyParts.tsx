@@ -28,7 +28,7 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
   switch (part.type) {
     case GROUP.REASONING: return <FleetThought live={part.status.type === STATUS_RUNNING} reasoning={reply.reasoning}
       startedAtMs={reply.span.startedAtMs} endedAtMs={reply.span.endedAtMs}>{children}</FleetThought>;
-    case GROUP.TOOL: return <>{progress && <FleetRunProgress progress={progress} indices={part.indices} running={reply.running} />}
+    case GROUP.TOOL: return <>{progress && <FleetRunProgress turnId={reply.turnId} progress={progress} indices={part.indices} running={reply.running} />}
       <FleetToolGroup content={reply.content} indices={part.indices}
       running={reply.running} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
     case "reasoning": return <p className="whitespace-pre-wrap text-body-sm leading-prose text-text-dim">{part.text}</p>;

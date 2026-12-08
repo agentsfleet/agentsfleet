@@ -36,7 +36,7 @@ export function FleetPayloadDisclosure({ json, inline = false, label = PAYLOAD_T
       className="mt-md"
     >
       <AccordionItem value={PAYLOAD_VALUE} className="border-0">
-        <AccordionTrigger className="py-xs text-label text-muted-foreground hover:no-underline">
+        <AccordionTrigger className="min-h-11 p-md text-label sm:min-h-9 text-muted-foreground hover:no-underline">
           {label}
         </AccordionTrigger>
         <AccordionContent>

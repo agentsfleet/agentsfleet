@@ -1,6 +1,6 @@
 import type { DurableTaskActivity, DurableTaskActivityHistory } from "./task-activity";
 import { describe, expect, it } from "vitest";
-import { addDurableTaskActivity, latestDurableTaskActivity, mergeDurableTaskActivity, readDurableTaskActivityHistory, durableTaskActivityLabel } from "./task-activity";
+import { addDurableTaskActivity, latestDurableTaskActivity, mergeDurableTaskActivity, readDurableTaskActivity, readDurableTaskActivityHistory, durableTaskActivityLabel } from "./task-activity";
 import { applyLiveFrame, mergeBackfill } from "./streaming/fleet-stream-frames";
 import { evt, row } from "@/tests/helpers/fleet-stream-fixtures";
 
@@ -73,6 +73,8 @@ describe("task progress across stream loss", () => {
   });
 
   it("rejects malformed progress and keeps every live stage past the retired 128 window", () => {
+    expect(readDurableTaskActivity(stage("saved", -1))).toBeUndefined();
+    expect(mergeDurableTaskActivity(undefined, {items: []})).toEqual({items: []});
     expect(readDurableTaskActivityHistory({items: [stage("saved", -1)]})).toBeUndefined();
     expect(readDurableTaskActivityHistory({items: [{...stage("saved"), progress: {...stage("saved").progress, activity_id: "-".repeat(36)}}]})).toBeUndefined();
     let history: DurableTaskActivityHistory | undefined;

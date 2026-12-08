@@ -27,7 +27,7 @@ export function readRunProgress(content: MessageState["content"]) {
         else if (planIndex < 0) planIndex = index;
       }
     } else {
-      recordAgent(agents, part.toolName, part.args, result.outputHead ?? result.outputTail, result.outputTail);
+      recordAgent(agents, part.toolName, part.args, result.outputHead ?? result.outputTail, result.outputTail, result.callId);
       if (agentsIndex < 0 && agents.size) agentsIndex = index;
     }
   }

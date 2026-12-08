@@ -85,7 +85,36 @@ describe("useTurnStop", () => {
     const { result } = renderHook(() => useTurnStop(WORKSPACE, FLEET, [turn(FIRST, "received")], reconcile));
     act(() => result.current.stop());
     await waitFor(() => expect(result.current.stopping).toBe(false));
-    expect(readTurnDetailRoute).toHaveBeenCalledWith(WORKSPACE, FLEET, FIRST);
+    expect(result.current.notice).toContain("already finished");
+    expect(readTurnDetailRoute).toHaveBeenCalledWith(WORKSPACE, FLEET, FIRST, expect.any(AbortSignal));
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unconfirmed stop retryable and clears its notice when the retry succeeds", async () => {
+    stopTurn.mockResolvedValueOnce({kind: TURN_STOP_KIND.FAILED})
+      .mockResolvedValueOnce({kind: TURN_STOP_KIND.STOPPED, answer: row(FIRST, "cancelled")});
+    const reconcile = vi.fn();
+    const {result} = renderHook(() => useTurnStop(WORKSPACE, FLEET, [turn(FIRST, "received")], reconcile));
+    act(() => result.current.stop());
+    await waitFor(() => expect(result.current.notice).toContain("Try Stop again"));
+    expect(reconcile).not.toHaveBeenCalled();
+    act(() => result.current.stop());
+    await waitFor(() => expect(reconcile).toHaveBeenCalledOnce());
+    expect(result.current.notice).toBeUndefined();
+  });
+
+  it("drops a reconciliation read that finishes after leaving the conversation", async () => {
+    stopTurn.mockResolvedValueOnce({kind: TURN_STOP_KIND.FINISHED});
+    const read = Promise.withResolvers<{ok: true; data: TurnDetail}>();
+    readTurnDetailRoute.mockReturnValueOnce(read.promise);
+    const reconcile = vi.fn();
+    const {result, unmount} = renderHook(() => useTurnStop(WORKSPACE, FLEET, [turn(FIRST, "received")], reconcile));
+    act(() => result.current.stop());
+    await waitFor(() => expect(readTurnDetailRoute).toHaveBeenCalledOnce());
+    const signal = readTurnDetailRoute.mock.calls[0]?.[3] as AbortSignal;
+    unmount();
+    expect(signal.aborted).toBe(true);
+    await act(async () => read.resolve({ok: true, data: row(FIRST, "processed")}));
     expect(reconcile).not.toHaveBeenCalled();
   });
 

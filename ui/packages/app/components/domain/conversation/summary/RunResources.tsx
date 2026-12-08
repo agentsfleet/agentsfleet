@@ -5,6 +5,7 @@ import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { WorkSection } from "../../shared/summary/WorkSection";
+import { SubagentProse, SubagentText } from "../../activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
 
@@ -62,7 +63,14 @@ function RunResourceSection({title, Icon, rows}: {title: string; Icon: typeof Us
         <Icon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1" title={row.label}>{row.label}</OverflowLabel>
         <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>
       </summary>
-      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-l border-border pl-md text-eyebrow text-muted-foreground">{row.state === "Last seen running" ? "Last reported running during this run.\n" : ""}{row.detail || row.state}</pre>
+      {row.kind === "agent" ? <div className="space-y-sm border-l border-border pl-md">
+        {row.state === "Last seen running" && <p>Last reported running during this run.</p>}
+        {row.subagent?.agent.assignment && <SubagentText field="assignment" text={row.subagent.agent.assignment}
+          turnId={row.subagent.turnId} callId={row.subagent.agent.assignmentCallId} />}
+        {row.subagent?.agent.report && <SubagentText field="report" text={row.subagent.agent.report}
+          turnId={row.subagent.turnId} callId={row.subagent.agent.reportCallId} />}
+        {(!row.subagent || !row.detail) && <SubagentProse text={row.detail || row.state} />}
+      </div> : <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-l border-border pl-md text-eyebrow text-muted-foreground">{row.state === "Last seen running" ? "Last reported running during this run.\n" : ""}{row.detail || row.state}</pre>}
     </details>
   )}</WorkSection>;
 }

@@ -314,7 +314,7 @@ async function expectActivityGeometry(page: Page, action: Locator, tools: Locato
   }
   const heading = action.locator("[data-command-heading]");
   await expect(heading.getByText("Opening pull request", {exact: true})).toHaveCSS("font-size", "13px");
-  await expect(heading.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
+  await expect(heading.getByText("agentsfleet/linkwarden", {exact: true})).toBeVisible();
   const row = action.locator("xpath=ancestor::li[@data-tool]");
   await expect(row.locator("[data-tool-duration]")).toBeVisible();
 }

@@ -786,3 +786,26 @@ test("Orbit serves immediately and reports pickups, returns and misses in both m
   await expect(page.getByRole("button", {name: "Play again"})).toBeFocused();
   await expect(game).toHaveCount(0);
 });
+
+test("the recorded Linkwarden title comparison preserves the assignment and formats its hand-back", async ({page}) => {
+  await page.goto(review("guffbolt-review"));
+  const helper = page.getByRole("region", {name: "Subagent 1", exact: true});
+  await helper.locator("summary").filter({hasText: "Read full assignment"}).click();
+  const assignment = helper.locator("details .assignment-text");
+  await expect(assignment).toHaveText("Compare two strings exactly, with no tools. ACTUAL (output of the candidate transformation that removes colons from the input \"Research: notes\"): \"Research notes\". EXPECTED: \"Research: notes\". Report: (1) whether they are byte-identical (yes/no), (2) the first differing character position (1-based) and both characters there, (3) the character lengths of each string. Be terse and precise.");
+  const disclosure = helper.locator("summary").filter({hasText: "Read hand-back"});
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  const rows = helper.getByRole("listitem");
+  await expect(rows).toHaveText([
+    "Byte-identical: no.",
+    'First differing position: 9. ACTUAL has a space (" "), EXPECTED has a colon (":").',
+    'Lengths: ACTUAL "Research notes" = 14 characters. EXPECTED "Research: notes" = 15 characters.',
+  ]);
+  await expect(rows.locator("strong")).toHaveText(["Byte-identical:", "First differing position:", "Lengths:"]);
+  await expect(rows.locator("code")).toHaveText(['" "', '":"', '"Research notes"', '"Research: notes"'], {useInnerText: false});
+  expect(await helper.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await assignment.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(helper.getByRole("list")).toHaveCount(0);
+});

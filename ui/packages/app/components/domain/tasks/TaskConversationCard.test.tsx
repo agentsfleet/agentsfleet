@@ -1,0 +1,89 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { evt } from "@/tests/helpers/fleet-stream-fixtures";
+import { detail, DURABLE_TASK_IDS, summary } from "@/tests/helpers/task-reads";
+import { FleetDurableTaskProvider } from "./FleetTaskProvider";
+import { DurableTaskPanel } from "./TaskPanel";
+import { TaskRunBlock } from "./TaskRunBlock";
+import { revealTaskCard } from "./TaskCardLinks";
+
+afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+const scope = {workspaceId: "work", fleetId: "fleet", subject: "owner", revision: 0};
+const task = summary(undefined, "blocked");
+const turns = [evt({id: "t1", durableTaskId: task.id})];
+
+function Conversation({rows, archived = false, revision = 0}: {rows: string[]; archived?: boolean; revision?: number}) {
+  return <FleetDurableTaskProvider {...scope} revision={revision} turns={turns} readOnly={archived}>
+    <section aria-label="Replies">{rows.map(row => <TaskRunBlock key={row} title={task.title} state={task.status} durableTaskId={task.id}>{row}</TaskRunBlock>)}</section>
+    <DurableTaskPanel {...scope} />
+  </FleetDurableTaskProvider>;
+}
+
+it("opens and focuses the single task editor from Summary while every attempt stays readable", async () => {
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
+    ? {items: [task], next_cursor: null} : detail(task), {headers: {etag: `"${"a".repeat(64)}"`}}));
+  vi.stubGlobal("fetch", network);
+  const view = render(<Conversation rows={["Original attempt", "Follow-up attempt"]} />);
+  const replies = within(screen.getByRole("region", {name: "Replies"}));
+  const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
+  const jump = work.getByRole("button", {name: /PR #123 repair/});
+  const card = await replies.findByRole("button", {expanded: true, name: /PR #123 repair/});
+  expect(work.queryByRole("button", {name: "Cancel"})).toBeNull();
+  fireEvent.click(card);
+  expect(card.getAttribute("aria-expanded")).toBe("false");
+  for (const row of ["Original attempt", "Follow-up attempt"]) expect(replies.getByText(row)).toBeTruthy();
+  fireEvent.click(jump);
+  expect(document.activeElement).toBe(card);
+  expect(card.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(jump);
+  expect(card.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(await replies.findByText("Goal and checks"));
+  fireEvent.click(await replies.findByRole("button", {name: /^Edit completion check 1/}));
+  const draft = replies.getByRole<HTMLTextAreaElement>("textbox");
+  fireEvent.change(draft, {target: {value: "A more precise check"}});
+  view.rerender(<Conversation rows={["Earlier attempt", "Original attempt", "Follow-up attempt"]} />);
+  expect(replies.getByRole<HTMLTextAreaElement>("textbox")).toBe(draft);
+  expect(draft.value).toBe("A more precise check");
+  fireEvent.keyDown(draft, {key: "Escape"});
+  expect(document.activeElement).toBe(replies.getByRole("button", {name: /^Edit completion check 1/}));
+  expect(network).toHaveBeenCalledTimes(2);
+  view.rerender(<Conversation rows={["Follow-up attempt"]} archived />);
+  expect(await replies.findByRole("button", {expanded: true, name: /PR #123 repair/})).toBeTruthy();
+  expect(replies.queryByRole("button", {name: "Cancel"})).toBeNull();
+  view.rerender(<Conversation rows={[]} />);
+  expect(await within(screen.getByRole("region", {name: "Durable tasks"})).findByRole("button", {expanded: false, name: /PR #123 repair/})).toBeTruthy();
+  revealTaskCard({current: null});
+});
+
+it("retains the terminal task's goal and recovery point from a native turn binding", async () => {
+  const done = summary(task.id, "done", 4);
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
+    ? {items: [], next_cursor: null} : detail(done, done.id)));
+  vi.stubGlobal("fetch", network);
+  render(<Conversation rows={["Published the repair"]} />);
+  const replies = within(screen.getByRole("region", {name: "Replies"}));
+  expect(await replies.findByRole("button", {expanded: true, name: /PR #123 repair.*Done/})).toBeTruthy();
+  const disclosure = await replies.findByText("Goal and checks");
+  fireEvent.click(disclosure);
+  const evidence = replies.getByText("Progress and recovery").closest("details");
+  expect(evidence?.open).toBe(false);
+  fireEvent.click(replies.getByText("Progress and recovery"));
+  expect(evidence?.open).toBe(true);
+  expect(replies.getByText("Saved", {selector: "dd"})).toBeTruthy();
+  expect(replies.queryByRole("button", {name: /^Edit completion check/})).toBeNull();
+  expect(screen.queryByRole("region", {name: "Durable tasks"})).toBeNull();
+  await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
+});
+
+it("places a newer blocked detail ahead of the list's waiting work and shows the same state in chat", async () => {
+  const first = summary(DURABLE_TASK_IDS[1], "waiting");
+  const initial = summary(task.id, "running");
+  const latest = summary(task.id, "blocked", 2);
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.includes("?limit=") ? {items: [first, initial], next_cursor: null}
+    : detail(path.endsWith(first.id) ? first : latest))));
+  render(<Conversation rows={["Checked the result"]} />);
+  const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
+  const blocked = await work.findByRole("button", {name: "PR #123 repair Blocked"});
+  expect(work.getAllByRole("button", {name: /PR #/})[0]).toBe(blocked);
+  expect(within(screen.getByRole("region", {name: "Replies"})).getByRole("button", {expanded: true, name: "PR #123 repair Blocked"})).toBeTruthy();
+});

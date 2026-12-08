@@ -1,5 +1,6 @@
 "use client";
 
+import { RETRIED_REQUEST } from "@/lib/chat-message-text";
 import type { FleetSources } from "@/lib/fleet-sources";
 import type { Schedule } from "@/lib/api/schedule-types";
 
@@ -162,7 +163,10 @@ function useThreadRuntime({workspaceId, fleetId, senderLabel, initial, historyCu
     question.current = answer;
     setAnsweringQuestion(answer !== null);
   }, []);
-  const onNew = useCallback((message: AppendMessage) => (question.current ?? previews.onNew)(message), [previews.onNew]);
+  const onNew = useCallback((message: AppendMessage) => {
+    if (question.current && !message.metadata.custom[RETRIED_REQUEST]) return question.current(message);
+    return previews.onNew(message);
+  }, [previews.onNew]);
   const { entries, convertEntry } = useFleetThreadEntries(stream.turns, stream.convertTurn, previews.groupBreaks);
   const messages = useMemo(() => mergePreviewEntries(entries, previews.entries), [entries, previews.entries]);
   const convertMessage = useCallback((entry: FleetConversationEntry) => entry.kind === "upload-preview" ? entry.message : convertEntry(entry), [convertEntry]);

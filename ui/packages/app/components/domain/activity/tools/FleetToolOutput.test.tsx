@@ -60,7 +60,8 @@ describe("FleetToolOutput", () => {
     stubRead(200, {call_id: CALL_ID, arguments: {target: 1}, output: JSON.stringify({status: "done", answer}), truncated: false});
     renderOutput({name: TOOL_NAME.WAIT_AGENT});
     expect(await screen.findByText("Subagent 1 · Done")).toBeTruthy();
-    expect(screen.getByText(/First line/).textContent).toBe(answer);
+    fireEvent.click(screen.getByRole("button", {name: "Show more"}));
+    expect(screen.getByText(/First line/).textContent?.trimEnd()).toBe(answer.trimEnd());
     expect(screen.queryByText(/"answer"/)).toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Recorded output"}));
     expect(screen.getByText(/"answer"/)).toBeTruthy();

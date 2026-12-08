@@ -18,7 +18,9 @@ import { useFirstVisiblePaint } from "./useFirstVisiblePaint";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
 import { NativeDurableTaskPrBadge } from "../../tasks/NativeTaskPrBadge";
 import { DurableTaskActivityTimeline } from "../../tasks/TaskActivityTimeline";
-import { TaskRunBlock, TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunBlock";
+import { TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunHeading";
+import { TaskConversationCard } from "../../tasks/TaskConversationCard";
+import { TaskRunBlock } from "../../tasks/TaskRunBlock";
 import { useFleetDurableTaskDetails } from "../../tasks/FleetTaskProvider";
 import { ContextProgressStatus } from "../../usage/ContextProgressStatus";
 import { readContextProgress } from "@/lib/context-progress";
@@ -70,10 +72,11 @@ export function FleetReply({
       wallMs={readReplyWallMs(message)} contextProgress={context} plainText={message.metadata.custom.previewUpload === true} />
     {running ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
-    {errored && !running && !recovering ? <FleetReplyFailure message={message} /> : null}
+    {errored && !running && !recovering ? <div id={`fleet-failure-${turnId}`} tabIndex={-1} className="rounded-chip focus-visible:outline-2 focus-visible:outline-ring"><FleetReplyFailure message={message} /></div> : null}
     {answer.length === 0 && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
     {recovering ? <output aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
-    <NativeDurableTaskPrBadge activity={message.metadata.custom.durableTaskActivity} />
+    {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
+    <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />
     <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} />
     <FleetReplyActions answer={answer} settled={!running && !errored && !recovering} />
   </>;

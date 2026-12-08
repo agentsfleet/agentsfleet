@@ -80,8 +80,8 @@ it("keeps the other tasks closed when an expanded task leaves current work", asy
   expect(screen.getByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
   tasks = [next];
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  expect(await screen.findByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
-  expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull());
+  expect(screen.getByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
 });
 
 it("retains confirmed work during a failed read, then clears it on access loss", async () => {

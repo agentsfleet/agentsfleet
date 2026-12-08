@@ -6,7 +6,6 @@ import { Alert, Button } from "@agentsfleet/design-system";
 import { APPROVAL_DECISION } from "@/lib/api/approvals-types";
 import { fleetMessageText } from "@/lib/chat-message-text";
 import { useApprovalDecision } from "./use-approval-decision";
-import { useDisplayedQuestion } from "./FleetQuestionPresentation";
 import type { SummaryApproval } from "./use-fleet-approval";
 
 type SendAnswer = (message: AppendMessage) => Promise<void>;
@@ -15,7 +14,6 @@ export type BindFleetQuestion = (answer: SendAnswer | null) => void;
 export function FleetQuestion({gate, bind, onStart, onResolved}: {
   gate: SummaryApproval; bind?: BindFleetQuestion; onStart: () => void; onResolved: () => void;
 }) {
-  useDisplayedQuestion(gate.proposed_action);
   const decision = useApprovalDecision(gate, onResolved);
   const [inputError, setInputError] = useState("");
   const send = useRef<SendAnswer | null>(null);

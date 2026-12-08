@@ -1,9 +1,22 @@
+import { detail, DURABLE_TASK_IDS, summary } from "@/tests/helpers/task-reads";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
 test("task replies keep their labels inline and expose the question card", async ({ page, chatProbe, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: isMobile ? 390 : 1280, height: 844 });
+  const tasks = [{...summary(DURABLE_TASK_IDS[0], "running"), title: "lint-fixer"}, {...summary(DURABLE_TASK_IDS[1], "waiting"), title: "test-fixer"}];
+  await page.route("**/durable_tasks**", route => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-1);
+    const task = tasks.find(task => task.id === id);
+    if (task && route.request().method() === "PATCH") {
+      expect(route.request().postDataJSON()).toEqual({state: "paused", expected_generation: 1});
+      task.status = "paused";
+      task.generation++;
+      task.resource_version++;
+    }
+    return route.fulfill({json: task ? detail(task) : {items: tasks, next_cursor: null}, headers: {etag: `"${"a".repeat(64)}"`}});
+  });
   await page.goto(`${chatProbe}?taskProgress=1`);
 
   const blocks = page.getByTestId("task-run-block");
@@ -16,6 +29,25 @@ test("task replies keep their labels inline and expose the question card", async
   await expect(first.getByTestId("task-run-title")).toHaveText("lint-fixer");
   await expect(first.getByTestId("task-run-state")).toHaveText("In progress");
   await expect(first.getByText(/Fixed 9 of 14 lint errors; next src\/api/)).toBeVisible();
+
+  const heading = first.getByRole("button", {name: "lint-fixer In progress"});
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await heading.click();
+  await expect(first.getByText(/Fixed 9 of 14/)).toBeVisible();
+  await page.getByRole("region", {name: "Durable tasks"}).getByRole("button", {name: "lint-fixer In progress"}).click();
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await first.getByText("Goal and checks").click();
+  const edit = first.getByRole("button", {name: /^Edit completion check 1/});
+  await edit.click();
+  await page.keyboard.press("Escape");
+  await expect(edit).toBeFocused();
+  const pause = first.getByRole("button", {name: "Pause"});
+  if (isMobile) expect((await pause.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await pause.focus();
+  await pause.press("Enter");
+  await expect(first.getByRole("button", {name: "Resume"})).toBeVisible();
+  await expect(first.getByRole("button", {name: "lint-fixer Paused"})).toBeFocused();
 
   const second = blocks.nth(1);
   await expect(second.getByTestId("task-run-title")).toHaveText("test-fixer");

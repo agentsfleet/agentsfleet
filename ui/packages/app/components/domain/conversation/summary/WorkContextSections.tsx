@@ -4,7 +4,7 @@ import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import type { DurableTaskDetails } from "../../tasks/use-task-details";
 import { useMemo } from "react";
 import Link from "next/link";
-import { Button, Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger, List, ListItem, cn } from "@agentsfleet/design-system";
+import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, List, ListItem, cn } from "@agentsfleet/design-system";
 import { ArrowUpRightIcon, CaretDownIcon, GitBranchIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
@@ -81,8 +81,7 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
       </Button></DialogTrigger>
       <DialogContent aria-describedby={undefined} className="flex max-h-[85dvh] flex-col sm:max-w-[45rem]">
         <DialogHeader><DialogTitle>{count} {changes.some(change => change.running) ? "files" : "files changed"}</DialogTitle></DialogHeader>
-        <section className="min-h-0 overflow-y-auto overscroll-contain" aria-label="All changed files"><ChangeGroups groups={groups} /></section>
-        <DialogFooter><DialogClose asChild><Button>Done</Button></DialogClose></DialogFooter>
+        <section className="min-h-0 overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring" aria-label="All changed files"><ChangeGroups groups={groups} /></section>
       </DialogContent>
     </Dialog>}
   </WorkSection>;

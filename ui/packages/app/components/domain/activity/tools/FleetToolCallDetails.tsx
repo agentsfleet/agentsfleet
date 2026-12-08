@@ -10,7 +10,8 @@ import { ToolCallInputPreview } from "./FleetToolInputElements";
 import { CELL_STATE } from "./copy/tool-call-copy";
 import { TOOL_BODY, TOOL_NAME, type ToolCopy } from "./presentation/tool-call-shape";
 import { CELL_COPY } from "./presentation/tool-call-presentation";
-import { httpReceipt } from "./presentation/tool-receipts";
+import { WebSources } from "../../conversation/summary/RunResources";
+import { httpReceipt, sessionReceipt, scheduleReceipt } from "./presentation/tool-receipts";
 import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
@@ -22,6 +23,11 @@ export function ToolCallDetails({name, args, argsText, outcome, state, card, ful
 }) {
   const status = CELL_COPY[state];
   const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
+  const schedule = scheduleReceipt(name, outcome);
+  const session = name === TOOL_NAME.WRITE_STDIN ? sessionReceipt(outcome) : undefined;
+  const web = state === CELL_STATE.SUCCEEDED && (name === TOOL_NAME.WEB_SEARCH || name === TOOL_NAME.WEB_FETCH) && outcome?.sources;
+  const sourcesOnly = web && web.length > 0 && !(outcome?.outputHead || outcome?.outputTail || outcome?.outputLineCount);
+  const exit = name === TOOL_NAME.WRITE_STDIN ? outcome?.exitCode : undefined;
   const showOutcome = state !== CELL_STATE.SUCCEEDED;
   const structured = state === CELL_STATE.SUCCEEDED ? subagentOutput(name, outcome?.outputHead ?? outcome?.outputTail, args, outcome?.outputTail) : null;
   const plan = name === TOOL_NAME.UPDATE_PLAN && card.body.kind === TOOL_BODY.PLAN && card.body.steps.length > 0 && !showOutcome;
@@ -31,18 +37,24 @@ export function ToolCallDetails({name, args, argsText, outcome, state, card, ful
       <div className="space-y-sm px-lg py-md font-mono text-label leading-mono">
         <CallDuration running={state === CELL_STATE.RUNNING} />
         {taskText ? <p className="font-sans whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p> : null}
+        {web && web.length > 0 ? <div className="font-sans" aria-label="Recorded web sources"><WebSources pages={web} /></div> : null}
         <ToolCallInputPreview copy={card} />
         {state === CELL_STATE.RUNNING ? null : structured ? <div className="space-y-xs font-sans">
           {structured}
           {fullOutput}
           {toggleOutput ? <InlineOutputToggle expanded={!!fullOutput} onToggle={toggleOutput} /> : null}
-        </div> : plan ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-          <ToolCallBody outcome={http?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
+        </div> : schedule ? <>
+          <p className="font-sans wrap-anywhere">{schedule.description}</p>
+          {schedule.last_error ? <p className="font-sans text-destructive wrap-anywhere">{schedule.last_error}</p> : null}
+          <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
+        </> : plan || sourcesOnly ? null : <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
+          <ToolCallBody outcome={http?.output ?? session?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>}
         {argsText === undefined ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}
       </div>
-      {showOutcome || http ? <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
-        {showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
+      {showOutcome || http || exit !== undefined ? <div className={cn("flex items-center justify-end gap-xs border-t border-border px-lg py-sm text-label", status.tone)} data-command-outcome="">
+        {session ? <span>Process running when recorded · session {session.id}</span> : showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
           {outcome?.exitCode !== undefined && outcome.exitCode !== 0 ? <span>(exit {outcome.exitCode})</span> : null}</> : null}
+        {!showOutcome && exit !== undefined ? <span>exit {exit}</span> : null}
         {http ? <span className="text-muted-foreground">{http.status}</span> : null}
       </div> : null}
     </DashboardPanel>;

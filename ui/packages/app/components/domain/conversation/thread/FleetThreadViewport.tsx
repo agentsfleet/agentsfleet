@@ -36,10 +36,10 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
   turnsCount, connectionStatus, onRetry, pending, onResend, canResendImage, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed,
 }: FleetThreadViewportProps) {
   const draft = useRef<HTMLTextAreaElement>(null);
-  return <ChatThread testId="fleet-thread-root" label="Fleet chat" footer={<>
+  return <ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" footer={<>
     {archived ? null : <><ChangesStrip /><WakeupStrip /></>}
     <FleetConnectionNotice status={connectionStatus} onRetry={onRetry} focusTarget={draft} />
-    {archived ? <p className="flex items-center justify-center gap-md border-t border-border py-xl text-center text-label text-muted-foreground"><ArchiveIcon size={16} aria-hidden="true" />Archived · This fleet is permanently stopped. Its history is available to read.</p>
+    {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>
       : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} canResendImage={canResendImage} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
   </>}>
     <SettledReplyStatus><ChatHistory turnsCount={turnsCount} connectionStatus={connectionStatus} bindQuestion={bindQuestion} historyFailed={historyFailed} /></SettledReplyStatus>

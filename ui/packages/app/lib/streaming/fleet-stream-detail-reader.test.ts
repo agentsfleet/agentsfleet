@@ -91,6 +91,17 @@ describe("readTurnDetailRoute", () => {
     await expect(pending).resolves.toMatchObject({ ok: false });
   });
 
+  it("cancels a reconciliation read when its owner leaves the conversation", async () => {
+    const owner = new AbortController();
+    fetchSpy.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    }));
+    const pending = readTurnDetailRoute(WS, FLEET, TURN, owner.signal);
+    owner.abort();
+    expect(fetchSpy.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await expect(pending).resolves.toMatchObject({ok: false});
+  });
+
   it("clears its timer once the read ends", async () => {
     vi.useFakeTimers();
     fetchSpy.mockResolvedValueOnce(json(SAVED));

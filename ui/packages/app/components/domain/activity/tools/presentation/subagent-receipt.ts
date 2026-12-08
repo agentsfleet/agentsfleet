@@ -1,5 +1,5 @@
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
-import { clipMarked, stringArg } from "./tool-call-text";
+import { mayBeClipped, stringArg } from "./tool-call-text";
 import * as v from "valibot";
 
 import { TOOL_NAME } from "./tool-call-shape";
@@ -26,7 +26,7 @@ export const SUBAGENT_STATE_LABEL = {
 
 type AgentReceipt =
   | {kind: "start"; value: v.InferOutput<typeof START>}
-  | {kind: "wait"; value: v.InferOutput<typeof WAIT>}
+  | {kind: "wait"; value: v.InferOutput<typeof WAIT>; shortened?: true}
   | {kind: "list"; value: v.InferOutput<typeof LIST>}
   | {kind: "input"; value: v.InferOutput<typeof INPUT>}
   | {kind: "stop"; value: v.InferOutput<typeof STOP>};
@@ -53,8 +53,8 @@ export function readSubagentReceipt(name: string, output: string | undefined, ta
   let value: unknown;
   try { value = JSON.parse(output); } catch {
     if (kind !== "wait" || !tail?.endsWith('"}')) return undefined;
-    if (output.startsWith('{"status":"done","answer":"')) return {kind, value: {status: "done", answer: "The recorded answer was shortened."}};
-    if (output.startsWith('{"status":"failed","detail":"')) return {kind, value: {status: "failed", detail: "The recorded error detail was shortened."}};
+    if (output.startsWith('{"status":"done","answer":"')) return {kind, shortened: true, value: {status: "done", answer: "The recorded answer was shortened."}};
+    if (output.startsWith('{"status":"failed","detail":"')) return {kind, shortened: true, value: {status: "failed", detail: "The recorded error detail was shortened."}};
     return undefined;
   }
   switch (kind) {
@@ -66,14 +66,18 @@ export function readSubagentReceipt(name: string, output: string | undefined, ta
   }
 }
 
+export function subagentReport(result: v.InferOutput<typeof WAIT>): string | undefined {
+  return result.status === "done" ? result.answer : result.status === "failed" ? result.detail : undefined;
+}
+
 function receipt<Kind extends AgentReceipt["kind"], Schema extends v.GenericSchema>(kind: Kind, schema: Schema, value: unknown) {
   const parsed = v.safeParse(schema, value);
   return parsed.success ? {kind, value: parsed.output} : undefined;
 }
 
-export type ProgressAgent = {id: number; state: SubagentState; assignment?: string; report?: string};
+export type ProgressAgent = {id: number; state: SubagentState; assignment?: string; report?: string; assignmentCallId?: string; reportCallId?: string};
 
-export function recordAgent(agents: Map<number, ProgressAgent>, name: string, args: ToolArgs, output: string | undefined, tail?: string) {
+export function recordAgent(agents: Map<number, ProgressAgent>, name: string, args: ToolArgs, output: string | undefined, tail?: string, callId?: string) {
   const receipt = readSubagentReceipt(name, output, tail);
   if (receipt === undefined) return;
   if (receipt.kind === "list") {
@@ -84,22 +88,25 @@ export function recordAgent(agents: Map<number, ProgressAgent>, name: string, ar
   if (id === undefined) return;
   if (receipt.kind === "start" || (receipt.kind === "input" && name === TOOL_NAME.FOLLOWUP_TASK && receipt.value.accepted)) {
     const message = stringArg(args, "message");
-    agents.set(id, {id, state: "running", ...(message ? {assignment: clipMarked(message)} : {})});
+    agents.set(id, {id, state: "running", ...(message ? {assignment: message} : {}),
+      ...(message && mayBeClipped(message) && callId ? {assignmentCallId: callId} : {})});
   }
   if (receipt.kind === "wait") {
     const state = receipt.value;
-    const report = state.status === "done" ? state.answer : state.status === "failed" ? state.detail : undefined;
-    updateAgent(agents, id, state.status, report);
+    const report = subagentReport(state);
+    updateAgent(agents, id, state.status, report, receipt.shortened ? callId : undefined);
   }
   if (receipt.kind === "stop" && name === TOOL_NAME.CLOSE_AGENT && receipt.value.previous_status !== "running") {
     updateAgent(agents, id, "closed");
   }
 }
 
-function updateAgent(agents: Map<number, ProgressAgent>, id: number, state: SubagentState, report?: string) {
+function updateAgent(agents: Map<number, ProgressAgent>, id: number, state: SubagentState, report?: string, reportCallId?: string) {
   const previous = agents.get(id);
   const retained = previous?.state === state || state === "closed" ? previous?.report : undefined;
-  const assignment = previous?.assignment;
   const text = report ?? retained;
-  agents.set(id, {id, state, ...(assignment === undefined ? {} : {assignment}), ...(text === undefined ? {} : {report: text})});
+  const source = report === undefined && retained !== undefined ? previous?.reportCallId : reportCallId;
+  agents.set(id, {id, state, ...(previous?.assignment ? {assignment: previous.assignment} : {}),
+    ...(previous?.assignmentCallId ? {assignmentCallId: previous.assignmentCallId} : {}),
+    ...(text === undefined ? {} : {report: text}), ...(source ? {reportCallId: source} : {})});
 }

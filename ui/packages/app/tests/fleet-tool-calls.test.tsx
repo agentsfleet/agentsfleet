@@ -130,14 +130,14 @@ describe("FleetThread — tool cells", () => {
     expect(bulletOf(ok!).getAttribute("class")).toContain("text-muted-foreground");
     expect(bulletOf(bad!).getAttribute("class")).toContain(DESTRUCTIVE);
     // A failure says so in words, never by colour alone.
-    expect(headerOf(bad!)).toContain("Failed: making request Failed");
+    expect(headerOf(bad!)).toContain("Failed: making request GET https://x/ Failed");
     expect(bulletOf(cut!).getAttribute("class")).toContain("text-warning");
     expect(headerOf(cut!)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
     expect(bulletOf(unsaid!).getAttribute("class")).not.toContain(SUCCESS);
     expect(bulletOf(unsaid!).getAttribute("class")).toContain("text-text-dim");
     expect(bulletOf(live!).getAttribute("data-tool-shimmer")).toBeNull();
-    expect(bulletOf(live!).getAttribute("class")).toContain("text-muted-foreground");
+    expect(bulletOf(live!).getAttribute("class")).toContain("text-info");
     expect(bulletOf(ok!).getAttribute("data-tool-shimmer")).toBeNull();
   });
 
@@ -216,15 +216,16 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.FILE_EDIT, args: { path: "big.md", edits: [{ old_text: "x".repeat(300), new_text: "y" }] }, callId: CALL_ID }),
     ]);
     const [edit, unrecorded] = cells();
-    expect(headerOf(edit!)).toMatch(/^Edited file Success$/);
+    expect(headerOf(edit!)).toMatch(/^Edited file deploy.yaml Success$/);
     // The counts are the runner's, not the one-each-way the arguments would give.
     expect([...edit!.querySelectorAll("[data-changed-file]")].map((file) => file.textContent)).toEqual(["deploy.yaml"]);
     expect(edit!.textContent).toContain("deploy.yaml +24 −8");
-    expect(edit!.querySelector("[data-diff]")).toBeNull();
+    expect(edit!.textContent).toContain("deploy.yaml · Requested changes");
+    expect(edit!.querySelectorAll("[data-diff=added]")).toHaveLength(2);
     // The changes are input; the returned output has its own empty state.
     expect(edit!.textContent).toContain(EMPTY_OUTPUT);
     // An edit the runner recorded no change for draws no lines and no counts.
-    expect(headerOf(unrecorded!)).toMatch(/^Edited file Success$/);
+    expect(headerOf(unrecorded!)).toMatch(/^Edited file big.md Success$/);
     expect(unrecorded!.querySelector("[data-diff], [data-changed-file]")).toBeNull();
   });
 
@@ -301,7 +302,7 @@ describe("FleetThread — tool cells", () => {
     // Pin test: the reloaded turn reads exactly as it did live.
     expect(toolRegion()).toEqual(liveCells);
     expect(liveCells).toHaveLength(3);
-    expect(liveCells[1]).toContain("Failed: making request Failed");
+    expect(liveCells[1]).toContain("Failed: making request POST https://x/ Failed");
     expect(liveCells[1]).toContain("Recorded input");
     expect(liveCells[1]).not.toContain('"method"');
     fireEvent.click(within(cells()[1]!).getByRole("button", {name: "Recorded input"}));

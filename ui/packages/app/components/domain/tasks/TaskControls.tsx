@@ -7,7 +7,7 @@ import { controlDurableTask, type DurableTaskChange, type DurableTaskControl, ty
 
 type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; onChanged: () => void};
 type Action = {state: DurableTaskControl; label: string};
-type Status = {kind: "idle"} | {kind: "sending"; label: string} | {kind: "failed"; message: string};
+type Status = {kind: "idle" | "confirmed"} | {kind: "sending"; label: string} | {kind: "failed"; message: string};
 
 export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onChanged}: Props) {
   const [status, setStatus] = useState<Status>({kind: "idle"});
@@ -20,8 +20,8 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   const actions: Action[] = detail.context.state === "paused"
     ? [{state: "ready", label: "Resume"}, cancel]
     : detail.context.state === "blocked" ? [cancel] : [{state: "paused", label: "Pause"}];
-  const change = async (action: Action): Promise<void> => {
-    if (active.current || !enabled || !detail.etag || status.kind === "failed") return;
+  const change = async (action: Action, button: HTMLButtonElement): Promise<void> => {
+    if (active.current || !enabled || !detail.etag || status.kind !== "idle") return;
     const pending = new AbortController();
     active.current = pending;
     setStatus({kind: "sending", label: action.label});
@@ -29,17 +29,22 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
     active.current = null;
     if (pending.signal.aborted) return;
     if (result.kind === "confirmed") {
-      setStatus({kind: "idle"});
+      // A confirmed transition may remove the activated control. Keep keyboard focus on its task.
+      if (document.activeElement === button) {
+        button.closest("fieldset")?.parentElement?.querySelector<HTMLButtonElement>("[data-task-heading]")?.focus({preventScroll: true});
+      }
+      setStatus({kind: "confirmed"});
       onChanged();
     } else {setStatus({kind: "failed", message: failure(result)});}
   };
-  return <fieldset className="m-0 min-w-0 self-center border-0 p-0" aria-label={`Controls for ${detail.title}`}>
+  return <fieldset className="m-0 min-w-0 max-w-1/2 self-center border-0 p-0" aria-label={`Controls for ${detail.title}`}>
     <div className="flex flex-wrap items-center gap-xs">
       {actions.map(action => {
         const Glyph = action.state === "ready" ? PlayIcon : StopIcon;
         return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
-          className="pointer-coarse:size-11 pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"
-          disabled={!enabled || !detail.etag || status.kind !== "idle"} onClick={() => {void change(action);}}>
+          className={`size-9 max-sm:size-11 pointer-coarse:size-11 ${detail.context.state === "paused" ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
+          disabled={!enabled || !detail.etag || status.kind === "failed" || status.kind === "confirmed"} aria-disabled={status.kind === "sending" || undefined}
+          onClick={event => {void change(action, event.currentTarget);}}>
           <Glyph size={14} weight="fill" aria-hidden="true" />
         </Button>;
       })}

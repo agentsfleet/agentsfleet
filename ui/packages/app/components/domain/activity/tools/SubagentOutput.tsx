@@ -1,6 +1,7 @@
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
+import { SubagentProse } from "./SubagentText";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
-import { readSubagentReceipt, subagentTarget, SUBAGENT_STATE_LABEL } from "./presentation/subagent-receipt";
+import { readSubagentReceipt, subagentReport, subagentTarget, SUBAGENT_STATE_LABEL } from "./presentation/subagent-receipt";
 
 export function subagentOutput(name: string, output: string | undefined, args?: ToolArgs, tail?: string) {
   const receipt = readSubagentReceipt(name, output, tail);
@@ -15,10 +16,10 @@ export function subagentOutput(name: string, output: string | undefined, args?: 
       <li key={agent_id}>Subagent {agent_id} · {SUBAGENT_STATE_LABEL[status]}</li>)}</ul>;
     case "wait": {
       const result = receipt.value;
-      const report = result.status === "done" ? result.answer : result.status === "failed" ? result.detail : undefined;
+      const report = subagentReport(result);
       return <>
         <p>{agent} · {SUBAGENT_STATE_LABEL[result.status]}</p>
-        {report ? <p className="whitespace-pre-wrap wrap-anywhere">{report}</p> : null}
+        {report ? <SubagentProse text={report} /> : null}
       </>;
     }
   }

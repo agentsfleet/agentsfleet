@@ -5,11 +5,13 @@ import { readToolResult, type ToolResult } from "../../replies/fleetReplyMessage
 import { formatElapsed } from "@/lib/turns/run-figures-format";
 import { CELL_STATE, cellState, toolCopy } from "../copy/tool-call-copy";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
-import { pathArg, stringArg } from "./tool-call-text";
+import { pathArg, scalarArg, stringArg } from "./tool-call-text";
+import { recordedSessionId, scheduleReceipt } from "./tool-receipts";
+import { scheduleStateText } from "@/lib/api/schedule-status";
 import { CATALOG_ACTIVITY, type ActivityKind } from "./tool-catalog-activity";
 
 type Description = {running: string; done: string; target: string; kind: ActivityKind};
-export type ToolActivity = {label: string; target: string; kind: ActivityKind; state: CellState};
+export type ToolActivity = {label: string; target: string; kind: ActivityKind; state: CellState; sessionOpen?: boolean};
 const KNOWN: ReadonlySet<string> = new Set(Object.values(TOOL_NAME));
 // The finished coordination turn uses the work disclosure; its steps name the actual calls.
 const COORDINATION: ReadonlySet<string> = new Set([TOOL_NAME.FLEET_STEER, TOOL_NAME.FLEET_ACTIVITY]);
@@ -35,9 +37,23 @@ export function toolActivityLabel(activity: ToolActivity, expanded = false): str
 /** A synchronous shell returns its outcome; exec_command can return while a process is still running. */
 export function recordedToolState(name: string, outcome: ToolResult | undefined, running: boolean): CellState {
   const state = cellState(outcome !== undefined, outcome?.status, running);
-  if (state !== CELL_STATE.SUCCEEDED || (name !== TOOL_NAME.EXEC_COMMAND && name !== TOOL_NAME.SHELL)) return state;
+  if (state !== CELL_STATE.SUCCEEDED || (name !== TOOL_NAME.EXEC_COMMAND && name !== TOOL_NAME.SHELL && name !== TOOL_NAME.WRITE_STDIN)) return state;
   if (outcome?.exitCode !== undefined) return outcome.exitCode === 0 ? CELL_STATE.SUCCEEDED : CELL_STATE.FAILED;
   return name === TOOL_NAME.SHELL ? state : CELL_STATE.SETTLED;
+}
+
+/** Interpret the tool's own receipt separately from the action it attempted. */
+export function receiptActivity(name: string, args: ToolArgs | undefined, state: CellState, outcome: ToolResult | undefined): ToolActivity {
+  const activity = toolActivity(name, args, state);
+  if (name === TOOL_NAME.EXEC_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined)
+    return {...activity, label: "Started command", sessionOpen: true};
+  if (name === TOOL_NAME.WRITE_STDIN && outcome?.status === CELL_STATE.SUCCEEDED)
+    return {...toolActivity(name, args, CELL_STATE.SUCCEEDED), state};
+  const schedule = scheduleReceipt(name, outcome);
+  if (schedule) return {...activity, label: `Schedule · ${scheduleStateText(schedule)}`, target: schedule.message};
+  if (name === TOOL_NAME.CRON_REMOVE && state === CELL_STATE.SUCCEEDED && outcome?.outputHead !== "done")
+    return {...activity, label: "Requested schedule removal"};
+  return activity;
 }
 
 /** Only this group's indices contribute; an adjacent text part cannot change its outcome. */
@@ -55,7 +71,7 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   if (active) return activeCount === 1 ? active : {...active, target: [active.target, `${activeCount} active`].filter(Boolean).join(" · ")};
   const single = calls[0];
   if (calls.length === 1 && single && (state !== CELL_STATE.SUCCEEDED || (KNOWN.has(single.toolName) && !COORDINATION.has(single.toolName)))) {
-    return toolActivity(single.toolName, single.args, state);
+    return receiptActivity(single.toolName, single.args, state, readToolResult(single.result));
   }
   if (state === CELL_STATE.SUCCEEDED && calls.length === 2
     && calls[0]?.toolName === TOOL_NAME.WEB_SEARCH && calls[1]?.toolName === TOOL_NAME.WEB_FETCH) {
@@ -71,7 +87,7 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
 
 function describe(name: string, args: ToolArgs | undefined): Description {
   const entry = CATALOG_ACTIVITY.get(name);
-  if (entry) return {running: entry[0], done: entry[1], kind: entry[2], target: ""};
+  if (entry) return {running: entry[0], done: entry[1], kind: entry[2], target: catalogTarget(name, args)};
   const target = args === undefined ? ARGS_NOT_RECORDED : pathArg(args);
   switch (name) {
     case TOOL_NAME.FILE_READ:
@@ -93,20 +109,40 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.MEMORY_FORGET: return {running: "Forgetting memory", done: "Forgot memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.FLEET_ACTIVITY: return {running: "Reading fleet activity", done: "Read fleet activity", target: "", kind: "read"};
     case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
-    case TOOL_NAME.CRON_UPDATE: return scheduleUpdate(args?.paused);
-    case TOOL_NAME.WRITE_STDIN: return typeof args?.chars === "string" && args.chars.length > 0
-      ? {running: "Sending session input", done: "Sent session input", target: "", kind: "schedule"}
-      : {running: "Reading session output", done: "Read session output", target: "", kind: "schedule"};
+    case TOOL_NAME.CRON_UPDATE: return {...scheduleUpdate(args?.paused), target: stringArg(args, "schedule_id") ?? ""};
+    case TOOL_NAME.WRITE_STDIN: {
+      const session = scalarArg(args, "session_id");
+      const sending = !!stringArg(args, "chars");
+      return {running: sending ? "Sending session input" : "Reading session output", done: sending ? "Sent session input" : "Read session output",
+        target: session === undefined ? "" : `session ${session}`, kind: "command"};
+    }
+    case TOOL_NAME.UPDATE_PLAN: {
+      const steps = args?.plan;
+      return {...toolCopy(name, undefined).verbs, target: Array.isArray(steps) ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "", kind: "task"};
+    }
     case TOOL_NAME.BROWSER: {
       const copy = toolCopy(name, args);
       return {...copy.verbs, target: copy.target, kind: "read"};
     }
     case TOOL_NAME.GIT: return git(args);
-    case TOOL_NAME.PROPOSE_CHANGE: return {running: "Validating and publishing changes", done: "Published tested changes", target: "Accepted pull request", kind: "pull-request"};
+    case TOOL_NAME.PROPOSE_CHANGE: return {running: "Validating and publishing changes", done: "Published tested changes", target: "", kind: "pull-request"};
     default: {
       if (!KNOWN.has(name)) return {running: "Using", done: "Used", target: name, kind: "tool"};
       return {...toolCopy(name, undefined).verbs, target: name, kind: "tool"};
     }
+  }
+}
+
+function catalogTarget(name: string, args: ToolArgs | undefined): string {
+  switch (name) {
+    case TOOL_NAME.SCHEDULE: case TOOL_NAME.CRON_ADD: return first(stringArg(args, "message"));
+    case TOOL_NAME.CRON_REMOVE: case TOOL_NAME.CRON_RUN: case TOOL_NAME.CRON_RUNS: return first(stringArg(args, "schedule_id"));
+    case TOOL_NAME.IMAGE: case TOOL_NAME.LS: return pathArg(args);
+    case TOOL_NAME.FIND: case TOOL_NAME.GREP:
+      return [first(stringArg(args, "pattern")), pathArg(args) || first(stringArg(args, "glob"))].filter(Boolean).join(" · ");
+    case TOOL_NAME.TOOL_SEARCH: return first(stringArg(args, "query"));
+    case TOOL_NAME.ASK_USER: return first(stringArg(args, "question"));
+    default: return "";
   }
 }
 
@@ -121,6 +157,7 @@ function request(args: ToolArgs | undefined): Description {
   const raw = stringArg(args, "url");
   let url: URL;
   try {url = new URL(raw ?? "");} catch {return {running: "Making request", done: "Made request", target: raw === undefined ? ARGS_NOT_RECORDED : "", kind: "request"};}
+  if (url.protocol !== "https:" && url.protocol !== "http:") return {running: "Making request", done: "Made request", target: "", kind: "request"};
   const target = `${method} ${url.origin}${url.pathname}`;
   if (method === "GET" && ["/healthz", "/readyz"].includes(url.pathname))
     return {running: "Checking environment", done: "Checked environment", target: url.origin, kind: "check"};

@@ -6,6 +6,7 @@ import { Button } from "@agentsfleet/design-system";
 import { ApprovalActions } from "./ApprovalActions";
 import { useFleetApproval } from "./use-fleet-approval";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
+import { useDisplayedGate } from "./FleetQuestionPresentation";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { FleetQuestion, type BindFleetQuestion } from "./FleetQuestion";
@@ -19,6 +20,7 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const inaccessible = read.kind === "inaccessible";
   useEffect(() => {if (inaccessible) setSelected(null);}, [inaccessible]);
   const gate = inaccessible ? null : selected?.gate ?? (read.kind === "ready" ? read.gate : null);
+  useDisplayedGate(inline && !selected?.decided ? gate : null);
   const next = () => {setSelected(null); retry();};
   if (!gate && (read.kind === "ready" || read.kind === "loading" && count === 0)) return null;
   const needsApproval = gate ? !selected?.decided : count > 0;

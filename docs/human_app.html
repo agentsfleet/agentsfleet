@@ -903,6 +903,9 @@ button.completion-question:hover { text-decoration: underline; }
 .helper-heading > strong { flex: 1; min-width: 0; }
 .helper-heading small { white-space: nowrap; }
 .helper-row .subagent-report { border-inline-start: 1px solid var(--line); padding-inline-start: var(--s2); white-space: pre-wrap; }
+.helper-row .formatted-message.subagent-report { white-space: normal; overflow-wrap: anywhere; }
+.helper-row:has(.helper-assignment[open]) .assignment-preview, .helper-assignment[open] .read-full, .helper-assignment:not([open]) .show-preview { display: none; }
+.helper-row .assignment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .running-indicator { display: inline-flex; align-items: center; gap: var(--s1); }
 .running-indicator i { width: 14px; height: 14px; flex: none; color: var(--info); }
 @media (prefers-reduced-motion: no-preference) {
@@ -2873,6 +2876,26 @@ function linkwardenLiveConversation(view) {
       ${shortWork}${linkwardenLiveAccess()}${linkwardenLiveCommands()}${recovery}
     </article>`;
 }
+function recordedTitleComparison() {
+  const actual = 'Research notes', expected = 'Research: notes';
+  const assignment = "Compare two strings exactly, with no tools. ACTUAL (output of the candidate transformation that removes colons from the input \"Research: notes\"): \"Research notes\". EXPECTED: \"Research: notes\". Report: (1) whether they are byte-identical (yes/no), (2) the first differing character position (1-based) and both characters there, (3) the character lengths of each string. Be terse and precise.";
+  const code = value => `<code>${esc(value)}</code>`;
+  return `<div class="day-marker">Linkwarden PR #11 · Title comparison</div>
+    <article class="assistant-turn"><section class="helper-row" aria-label="Subagent 1">
+      <div class="helper-heading">${icon('users')}<strong>Subagent 1</strong><small class="helper-done">Done</small></div>
+      <p class="assignment-text assignment-preview">${esc(assignment.slice(0, 256))}…</p>
+      <details class="helper-assignment"><summary class="chat-disclosure"><span class="read-full">Read full assignment</span><span class="show-preview">Show preview</span>${icon('caret-down')}</summary>
+        <p class="assignment-text">${esc(assignment)}</p></details>
+      <details><summary class="chat-disclosure"><span>Read hand-back</span>${icon('caret-down')}</summary>
+        <div class="subagent-report formatted-message"><ol>
+          <li><strong>Byte-identical:</strong> no.</li>
+          <li><strong>First differing position:</strong> 9. ACTUAL has a space (${code('" "')}),
+            EXPECTED has a colon (${code('":"')}).</li>
+          <li><strong>Lengths:</strong> ACTUAL ${code('"' + actual + '"')} = 14 characters.
+            EXPECTED ${code('"' + expected + '"')} = 15 characters.</li>
+        </ol></div>
+      </details></section></article>`;
+}
 function recordedPrWorkspace() {
   const report = './v2/done/M262_001_P1_API_DOCS_OBS_STOPPED_TASK_SAYS_WHY.md';
   const events = [
@@ -2901,6 +2924,7 @@ function recordedPrWorkspace() {
       ${linkwardenLiveConversation('guffbolt-review')}
       <div class="day-marker">5 Dec 2026 · App-dev rerun</div>${evidence}
       <p><a class="reply-citation" href="https://github.com/agentsfleet/linkwarden/actions/runs/47550105486">Check run</a> · <a class="reply-citation" href="${report}">Rerun notes</a></p>
+      ${recordedTitleComparison()}
       ${toolReference()}
     </div></div>
     <div class="composer-wrap recorded-footer"><span>Captured activity and rerun notes</span><a class="reply-citation" href="${restoreDevFleet}">Open live fleet ${icon('arrow-up-right')}</a></div>

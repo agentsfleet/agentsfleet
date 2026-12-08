@@ -4,12 +4,12 @@ import type { CellState } from "./copy/tool-call-copy";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { CopyButton, Spinner } from "@agentsfleet/design-system";
 import { useFleetScope } from "@/components/domain/conversation/stream/FleetScope";
-import { CELL_STATE, cellDiff, toolCopy } from "./copy/tool-call-copy";
+import { cellDiff, toolCopy } from "./copy/tool-call-copy";
 import { DiffRows } from "./FleetToolCallBody";
 import { ToolCallDetails } from "./FleetToolCallDetails";
 import { FleetCommandResult } from "./FleetCommandResult";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
-import { clipMarked, stringArg } from "./presentation/tool-call-text";
+import { clipMarked, pathArg, stringArg } from "./presentation/tool-call-text";
 
 type Props = {
   name: string; args: ToolArgs | undefined; argsText: string; outcome: ToolResult | undefined;
@@ -23,10 +23,10 @@ const FULL_OUTPUT_LOADING = <Spinner className="gap-xs px-lg py-sm" label="Loadi
 /** The disclosure owns this subtree. Closed calls never prepare a diff or subscribe to the full-output scope. */
 export function ToolCallContent({name, args, argsText, outcome, state, settled, turnId}: Props) {
   const command = name === TOOL_NAME.EXEC_COMMAND || name === TOOL_NAME.SHELL;
-  const hasPatch = name === TOOL_NAME.FILE_EDIT || name === TOOL_NAME.APPLY_PATCH;
   const changes = outcome?.changes ?? NO_CHANGES;
   const card = useMemo(() => command ? null : toolCopy(name, args, changes), [command, name, args, changes]);
-  const rows = useMemo(() => hasPatch && changes.length === 0 ? cellDiff(name, args) : null, [hasPatch, changes, name, args]);
+  const showEdits = name === TOOL_NAME.FILE_EDIT || (name === TOOL_NAME.APPLY_PATCH && changes.length === 0);
+  const rows = useMemo(() => showEdits ? cellDiff(name, args) : null, [showEdits, name, args]);
   const [shown, setShown] = useState(false);
   const scope = useFleetScope();
   const callId = outcome?.callId;
@@ -45,7 +45,7 @@ export function ToolCallContent({name, args, argsText, outcome, state, settled, 
       <FleetCommandResult command={recorded === undefined ? "" : clipMarked(recorded)}
         outcome={outcome} state={state} fullOutput={fullOutput} toggleOutput={toggleOutput} />
       {extra === undefined ? null : <details className="text-label">
-        <summary className="cursor-pointer py-sm">Command options</summary>
+        <summary className="min-h-11 cursor-pointer content-center rounded-sm p-md sm:min-h-9">Command options</summary>
         <div className="flex items-start gap-sm">
           <pre className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words font-mono">{extra}</pre>
           <CopyButton value={extra} label="Copy input" />
@@ -54,7 +54,7 @@ export function ToolCallContent({name, args, argsText, outcome, state, settled, 
     </>;
   }
   return <>
-    {rows ? <DiffRows rows={rows} changes={changes} filename={card.target} confirmed={state === CELL_STATE.SUCCEEDED} /> : null}
+    {rows && rows.length > 0 ? <DiffRows rows={rows} changes={NO_CHANGES} filename={pathArg(args)} confirmed={false} /> : null}
     <ToolCallDetails name={name} args={args} argsText={args === undefined ? undefined : argsText} outcome={outcome}
       state={state} card={card} fullOutput={fullOutput} toggleOutput={toggleOutput} />
   </>;

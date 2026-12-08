@@ -145,8 +145,9 @@ export function fullDiff(name: string, args: ToolArgs | undefined): DiffRow[] | 
   const rows: DiffRow[] = [];
   for (const edit of edits) {
     const before = editArg(edit, ARG.OLD);
-    if (before === undefined) return null;
-    rows.push(...lineRows(before, editArg(edit, ARG.NEW) ?? ""));
+    const after = editArg(edit, ARG.NEW);
+    if (before === undefined || after === undefined) return null;
+    rows.push(...lineRows(before, after));
   }
   return rows;
 }

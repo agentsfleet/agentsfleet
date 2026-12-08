@@ -20,7 +20,7 @@ export function ToolCallList({children, activity}: {children: ReactNode; activit
   return <Accordion type="single" collapsible className="my-5 border-y border-border-subtle">
     <AccordionItem data-activity-group="" value={COMMANDS} className="border-0">
       <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, "min-h-11 gap-md px-0 py-lg sm:min-h-11")} aria-label={`${TOOL_CALLS_LABEL}: ${label}`}>
-        <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0 items-center justify-center", running ? "text-muted-foreground" : CELL_COPY[activity.state].tone)}><Icon className="size-4 shrink-0" /></span>
+        <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0 items-center justify-center", CELL_COPY[activity.state].tone)}><Icon className="size-4 shrink-0" /></span>
         <OverflowLabel className="flex-1 text-left" role={running ? "status" : undefined}>
           <span data-chat-loading={running}>{toolActivityLabel(activity)}</span>
         </OverflowLabel>

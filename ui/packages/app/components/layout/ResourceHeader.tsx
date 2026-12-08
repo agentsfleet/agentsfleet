@@ -18,7 +18,7 @@ const ACCOUNT_PAGES = [
 export function ResourceHeader({workspaceId: selectedWorkspace = null}: {workspaceId?: string | null}) {
   const pathname = usePathname();
   const workspaceId = workspaceIdFromPath(pathname) ?? selectedWorkspace;
-  const page = [...PRIMARY_NAV, ...ACCOUNT_PAGES].find(entry => entry.path !== "fleets/new" && pathname.endsWith(`/${entry.path}`));
+  const page = [...PRIMARY_NAV, ...ACCOUNT_PAGES].find(entry => pathname.endsWith(`/${entry.path}`));
   if (!page) return null;
   const Icon = page.icon;
   return <PageHeader data-resource-header={page.path} className="h-16 shrink-0 flex-row items-center gap-lg border-b border-border-subtle px-lg summary-medium:px-xl summary-wide:px-2xl" actions={workspaceId ? <NewFleetShortcut workspaceId={workspaceId} /> : null}>
