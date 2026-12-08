@@ -109,7 +109,7 @@ fn every_line_kind_round_trips_its_stored_spelling() {
     assert_eq!(
         ["model", "runtime", "decision"],
         LineKind::ALL.map(LineKind::as_str),
-        "the spellings billing.usage_lines stores"
+        "the spellings billing.usage_events stores"
     );
 }
 

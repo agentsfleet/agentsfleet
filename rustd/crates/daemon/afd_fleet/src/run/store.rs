@@ -36,8 +36,6 @@ pub struct Runs {
     /// Price books by model and catalogue version, shared by every clone of
     /// this store.
     prices: crate::run::cache::PriceBooks,
-    /// The newest catalogue version this replica has read, shared the same way.
-    latest: crate::run::cache::Latest,
     /// The deployment's approval queue, through which a workspace's own
     /// connection answers a fleet's card for that connection; `None` leaves
     /// every card to a person. One pointer wide, as the caches are.
@@ -88,7 +86,6 @@ impl Runs {
             unreadable_profiles: std::sync::Arc::default(),
             authority: None,
             prices: crate::run::cache::PriceBooks::default(),
-            latest: crate::run::cache::Latest::default(),
             limits: std::sync::Arc::default(),
             approvals: None,
         }
@@ -108,11 +105,6 @@ impl Runs {
     #[must_use]
     pub fn limits(&self) -> &crate::run::RunLimits {
         &self.limits
-    }
-
-    /// The newest catalogue version this replica has read.
-    pub(crate) const fn latest(&self) -> &crate::run::cache::Latest {
-        &self.latest
     }
 
     /// The price books this replica holds, by model and catalogue version.
@@ -149,6 +141,13 @@ impl Runs {
     /// credential and connection on every host statement.
     pub(crate) const fn connected(&self) -> bool {
         self.authority.is_some()
+    }
+
+    /// The bound host-connection identifier, when serving a live runner stream.
+    pub(crate) fn active_connection(&self) -> Option<&af_core::id::Uuid7> {
+        self.authority
+            .as_ref()
+            .map(afd_runner::capacity::authority::Authority::connection)
     }
 
     /// The connection's proof for `runner`: its credential digest and

@@ -2,12 +2,12 @@
 
 use af_core::id::Uuid7;
 
-use af_observability::metrics::label::fleet::ParkedAssignment;
 use af_observability::producers;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use sqlx::Connection as _;
 
+use super::claim::commit_head_turn;
 use super::{PollCost, started};
 use crate::error::{Result, query};
 use crate::run::affinity::{self, Fence};
@@ -21,14 +21,15 @@ use crate::run::turn::{Delivery, Received};
 use afd_credential::provider::cache::PlatformKeyKey;
 
 /// Query context shared by the assignment's transaction operations.
-const CONTEXT: &str = "turn ledger assignment";
+pub(super) const CONTEXT: &str = "turn ledger assignment";
 
-/// The turn row whose thread and fence the transaction just won.
+/// The turn row whose lane and fence the transaction just won.
 #[derive(Debug, sqlx::FromRow)]
-struct HeadTurn {
+pub(super) struct HeadTurn {
+    pub(super) fleet_id: Uuid7,
     predecessor_run_id: Option<Uuid7>,
-    /// The lapsed holder whose run this assignment expired, if it was still active.
-    expired_runner_id: Option<Uuid7>,
+    /// The lapsed holder whose attempt this assignment expired, if it was still active.
+    pub(super) expired_runner_id: Option<Uuid7>,
     turn_id: Uuid7,
     workspace_id: Uuid7,
     durable_task_id: Option<Uuid7>,
@@ -41,8 +42,8 @@ struct HeadTurn {
     fencing_token: i64,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     run_expires_at: Timestamp,
-    parked: bool,
-    keeper: Option<Uuid7>,
+    pub(super) parked: bool,
+    pub(super) keeper: Option<Uuid7>,
     reassigned: bool,
     earlier_runs: i64,
     tenant_id: Uuid7,
@@ -114,6 +115,16 @@ impl Runs {
         };
         let parked: Vec<&Uuid7> = parked.iter().collect();
         let mut connection = self.pool().acquire().await?;
+        if recovery.is_none()
+            && let Some(acquired) = self
+                .claim_ready_lane(&mut connection, runner, &parked, hint.as_ref())
+                .await?
+        {
+            cost.candidates_scanned = 1;
+            producers::fleet::run_started(started(acquired.kind));
+            affinity::count_resumed(&acquired);
+            return Ok(Some(acquired));
+        }
         let after = recovery.as_ref().and_then(|scan| scan.after.as_ref());
         let candidates: Vec<Candidate> = sqlx::query_as(queue::SELECT_CANDIDATES)
             .bind(sql::FLEET_STATUS_ACTIVE)
@@ -189,6 +200,10 @@ impl Runs {
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
             .bind(&runtime_line_id)
+            .bind(self.active_connection())
+            .bind(af_core::lane::lane_type::CHAT)
+            .bind(af_core::lane::lane_type::TASK)
+            .bind(af_core::lane::status::RUNNING)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
@@ -196,34 +211,13 @@ impl Runs {
             transaction.rollback().await.map_err(query(CONTEXT))?;
             return Ok(None);
         };
-        let displaced_park = row.parked && row.keeper.as_ref() != Some(runner);
-        let expired = row.expired_runner_id.clone();
-        let acquired = row.acquired(fleet, runner);
-        transaction.commit().await.map_err(query(CONTEXT))?;
-        let row_kind = if acquired.durable_task_id.is_some() {
-            "task"
-        } else {
-            "fleet"
-        };
-        let (event, fleet_id, durable_task_id, fencing_token) = (
-            "thread_fence_assigned",
-            fleet.as_str(),
-            acquired.durable_task_id.as_ref().map(Uuid7::as_str),
-            acquired.fence.as_i64(),
-        );
-        tracing::info!(event, fleet_id, row_kind, durable_task_id, fencing_token);
-        if let Some(expired) = &expired {
-            runner_runs::expired(expired);
-        }
-        if displaced_park {
-            producers::fleet::park::assigned(ParkedAssignment::OtherAfterLapse);
-        }
+        let acquired = commit_head_turn(transaction, row, runner).await?;
         Ok(Some(acquired))
     }
 
-    /// Reaps a bounded batch of overdue active runs, meters their tail runtime up to
+    /// Reaps a bounded batch of overdue active attempts, meters their tail runtime up to
     /// `LEAST(clock_timestamp(), run_expires_at)`, and stamps `billed_at` so revoked
-    /// runners delete cleanly (`M266_001` §4). Returns the unique fleets that had runs reaped.
+    /// runners delete cleanly. Returns the unique fleets that had attempts reaped.
     ///
     /// # Errors
     /// Propagates entropy or datastore failures.
@@ -243,6 +237,7 @@ impl Runs {
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
             .bind(&line_ids)
+            .bind(af_core::lane::status::IDLE)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP))?;
@@ -285,7 +280,7 @@ fn record_page_end(scan: &mut RecoveryScan, mut candidates: Vec<Candidate>, batc
 
 impl HeadTurn {
     /// Build the same downstream envelope from the committed ledger payload.
-    fn acquired(self, fleet: &Uuid7, runner: &Uuid7) -> Acquired {
+    pub(super) fn acquired(self, fleet: &Uuid7, runner: &Uuid7) -> Acquired {
         // The outer join finds a prior run only when the turn has been
         // issued before.
         let kind = if self.reassigned {

@@ -71,10 +71,12 @@ impl Script {
                 "connection_id":PROPOSED, "previous_connection_id":null})),
             (Self::NotWelcomed | Self::WelcomesAnother | Self::Welcomes(_), 1) => Some(prepared),
             (Self::Welcomes(interval_ms), 2) => Some(json!({"type":"welcome", "request_id":1,
-                "connection_id":PROPOSED, "heartbeat_interval_ms":interval_ms})),
+                "connection_id":PROPOSED, "heartbeat_interval_ms":interval_ms,
+                "lease_expires_at":"2030-01-01T00:00:00Z"})),
             (Self::WelcomesAnother, 2) => Some(json!({"type":"welcome", "request_id":1,
                 "connection_id":"019f0000-0000-7000-8000-0000000000a2",
-                "heartbeat_interval_ms":1000})),
+                "heartbeat_interval_ms":1000,
+                "lease_expires_at":"2030-01-01T00:00:00Z"})),
             _ => None,
         }
     }
@@ -235,7 +237,7 @@ async fn attempt(script: Script) -> Proof<(crate::Result<Duration>, Resume)> {
         opening.attach(&mut connection, &mut resume),
     )
     .await?
-    .map(|(_pipes, (_ceilings, interval))| interval);
+    .map(|(_pipes, (_conn, _lease, _ceilings, interval))| interval);
     connection
         .close(Instant::now() + Duration::from_secs(5))
         .await?;

@@ -179,6 +179,7 @@ impl Run<'_> {
         let renewal = Renewal::new(
             &lessee.plane,
             &self.ids.run,
+            self.payload.fencing_token,
             self.payload.run_expires_at,
             lessee.clock.as_ref(),
             &self.meter,

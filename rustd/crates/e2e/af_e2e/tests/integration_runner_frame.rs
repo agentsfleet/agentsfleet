@@ -51,14 +51,14 @@ async fn ended(crew: &Crew, turn: &Uuid7) -> Option<Failure> {
         .acquire()
         .await
         .expect("a connection");
-    let row: Failure = sqlx::query_as(
-        "SELECT status, failure_reason, failure_detail FROM thread.turns WHERE id = $1",
+    let row: Option<Failure> = sqlx::query_as(
+        "SELECT status, failure_reason, failure_detail FROM exec.messages WHERE id = $1",
     )
     .bind(turn)
-    .fetch_one(&mut *connection)
+    .fetch_optional(&mut *connection)
     .await
     .expect("the turn reads");
-    (row.0 == af_core::turn::status::FLEET_ERROR).then_some(row)
+    row.filter(|r| r.0 == af_core::turn::status::FLEET_ERROR)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -92,7 +92,7 @@ async fn a_run_too_large_for_its_frame_fails_with_its_code() {
     // Only the words grow, so the body keeps the steer's shape; built in
     // Postgres, so the test never holds a second 32 MiB copy.
     sqlx::query(
-        "UPDATE thread.turns \
+        "UPDATE exec.inbox \
          SET request_json = jsonb_set(request_json, ARRAY['message'], to_jsonb(repeat($2, $3))) \
          WHERE id = $1",
     )
@@ -130,7 +130,7 @@ async fn a_run_too_large_for_its_frame_fails_with_its_code() {
     assert!(detail.starts_with("[UZ-RUN-032] "), "{detail}");
 
     let runs: Vec<i64> =
-        sqlx::query_scalar("SELECT fencing_token FROM thread.runs WHERE turn_id = $1")
+        sqlx::query_scalar("SELECT fencing_token FROM exec.attempts WHERE turn_id = $1")
             .bind(&turn)
             .fetch_all(
                 &mut *crew

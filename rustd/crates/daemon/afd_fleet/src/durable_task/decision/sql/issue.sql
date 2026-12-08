@@ -23,7 +23,7 @@
 -- $40 its separator · $41 the frozen decision assignment the request was compiled from ·
 -- $42 the state a retried call must still be in · $43 question-answer producer ·
 -- $44 waiting turn status · $45 context digest
-WITH RECURSIVE workspace AS MATERIALIZED (
+WITH workspace AS MATERIALIZED (
   SELECT id FROM identity.lock_workspace($6)
 ), fleet AS MATERIALIZED (
   SELECT f.id
@@ -32,28 +32,41 @@ WITH RECURSIVE workspace AS MATERIALIZED (
   WHERE f.id = $5 AND f.tenant_id = $7 AND f.status = $31
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-  SELECT s.id, s.fleet_id, s.run_expires_at
-  FROM thread.threads s
+  SELECT s.id, s.fleet_id,
+         CASE
+           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+           WHEN c.closed_at IS NULL THEN c.lease_expires_at
+           ELSE LEAST(c.closed_at, c.lease_expires_at)
+         END AS run_expires_at
+  FROM exec.lanes s
   JOIN fleet ON fleet.id = s.fleet_id
+  LEFT JOIN runner.connections c ON c.id = s.active_conn_id
   WHERE s.id = COALESCE($34::uuid, $5) AND s.last_runner_id = $2 AND s.fencing_token = $10
+    AND (s.active_attempt_id IS NULL OR s.active_attempt_id = $3)
   FOR SHARE OF s
 ), run AS MATERIALIZED (
-  SELECT l.id, l.turn_id, l.run_expires_at, l.durable_task_stop_generation
-  FROM thread.runs l
-  JOIN thread ON thread.id = COALESCE(l.durable_task_id, l.fleet_id)
+  SELECT l.id, l.turn_id,
+         CASE
+           WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+           WHEN c.closed_at IS NULL THEN LEAST(
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+           )
+           ELSE LEAST(
+               c.closed_at,
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+           )
+         END AS run_expires_at,
+         l.durable_task_stop_generation
+  FROM exec.attempts l
+  JOIN thread ON thread.id = l.lane_id
+  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
   WHERE l.id = $3 AND l.runner_id = $2 AND l.status = $30 AND l.fencing_token = $10
     AND l.decision_snapshot = $41::jsonb
     AND l.durable_task_id IS NOT DISTINCT FROM $34::uuid
   FOR SHARE OF l
-), asked AS (
-  SELECT run.turn_id AS id, 0 AS depth FROM run
-  UNION ALL
-  SELECT a.resumes_turn_id, s.depth + 1
-  FROM asked s
-  JOIN thread.turns a ON a.id = s.id AND a.thread_id = $5 AND a.producer = $43
-  JOIN thread.turns n ON n.id = a.resumes_turn_id AND n.thread_id = $5
-) CYCLE id SET is_cycle USING path,
-task AS MATERIALIZED (
+), task AS MATERIALIZED (
   -- Only when the run names a task; a run that names none takes no task lock.
   SELECT t.id, t.expires_at
   FROM fleet.durable_tasks t
@@ -62,19 +75,29 @@ task AS MATERIALIZED (
     AND t.generation = $35 AND t.stop_generation = run.durable_task_stop_generation
     AND t.status = $36
   FOR SHARE OF t
-), source AS MATERIALIZED (
-  -- After the task, whatever it found: the run's own turn, one still assigned to it,
-  -- or the waiting turn its question-answer chain resumes.
+), source_inbox AS MATERIALIZED (
+  -- After the task, whatever it found: the run's own unsettled turn or one assigned to it.
   SELECT a.id
-  FROM thread.turns a
+  FROM exec.inbox a
   JOIN run ON true
   CROSS JOIN (SELECT count(*) FROM task) ordered
-  WHERE a.id = $4 AND a.thread_id = $5 AND a.workspace_id = $6
-    AND (
-      (a.settled_at IS NULL AND (a.id = run.turn_id OR (a.input_run_id = $3 AND a.input_fence = $10)))
-      OR (a.status = $44 AND a.id = (SELECT s.id FROM asked s WHERE NOT s.is_cycle ORDER BY s.depth DESC LIMIT 1))
-    )
+  WHERE a.id = $4 AND a.fleet_id = $5 AND a.workspace_id = $6
+    AND (a.id = run.turn_id OR (a.input_run_id = $3 AND a.input_fence = $10))
   FOR SHARE OF a
+), source_waiting AS MATERIALIZED (
+  -- Or the waiting root asking turn already archived into append-only `exec.messages`.
+  SELECT m.id
+  FROM exec.messages m
+  JOIN run ON true
+  CROSS JOIN (SELECT count(*) FROM source_inbox) ordered
+  WHERE m.id = $4 AND m.fleet_id = $5 AND m.workspace_id = $6
+    AND m.status = $44
+    AND m.id = exec.root_asking_turn($5, run.turn_id, $43)
+    AND NOT EXISTS (SELECT 1 FROM source_inbox)
+), source AS MATERIALIZED (
+  SELECT id FROM source_inbox
+  UNION ALL
+  SELECT id FROM source_waiting
 ), parent AS MATERIALIZED (
   -- Only for a retry, after the source turn: the call it retries is still unknown. A
   -- receipt takes the thread before the call, so it has committed by the time this reads.

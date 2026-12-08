@@ -1,8 +1,8 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-11-27
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -47,7 +47,7 @@ The runner adds a `watch` channel for the heartbeat's assignment and a `JoinSet`
 
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
-The daemon runs no timed loop; every task waits on a socket, a bus message, a runner connection or cancellation.
+The daemon runs no turn-polling loop; long-lived workers wait on a socket, a bus signal, a runner connection, adaptive timer wakeups (`cron:timers`), bounded settlement intervals (`billing_settler`), maintenance intervals (`checkpoint_maintenance`), or cancellation.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
@@ -55,11 +55,13 @@ The daemon runs no timed loop; every task waits on a socket, a bus message, a ru
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
 | `connector:outbound` | `outbound::spawn` | Lane heads of `thread.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
+| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `thread.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; executes one-shot wakes, crons, and host-connection lease reaps | `select!` on the token, next `MIN(fire_at)` sleep (max 30 s), and wake hints, then joined |
+| `billing_settler` | `billing::spawn`, after `cron:timers` | `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds`, and local replica tranche cache | `select!` on the token and `settler_interval_ms` (default 2 s); on cancel, releases unused replica tranches and drains pending rows before exit |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
-| `checkpoint_maintenance` | `serve::start_workers`, after `connector:outbound` | One bounded maintenance pass at a time, every five minutes and back to back while a pass collects | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
+| `checkpoint_maintenance` | `serve::start_workers`, after `billing_settler` | One bounded maintenance pass at a time, every five minutes and back to back while a pass collects; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
 | `bus_shutdown` | The supervisor | The NATS adapter | Calls `Bus::shutdown` on cancellation |
-| Runner wake listener | `Wake::listen`, from the gateway scheduler | One `af.thread.*.wake` subscription and a queue of 64 fleets | The stop token, or a closed subscription, after which the scheduler resubscribes |
+| Runner wake listener | `Wake::listen`, from the gateway scheduler | Broadcast `Subject::LaneReady` (`af.lane.ready`) subscription and bounded wake queue (`default_wake_queue_size`, 1,024) | The stop token, or a closed subscription, after which the scheduler resubscribes |
 | `runner_stream_scheduler` | `serve::runner_stream::spawn` | The connection registry; Postgres through the API pool | A child token, then joined |
 | `runner_stream_listener` | `serve::runner_stream::spawn` | The runner listener and one gateway connection per runner | Stops accepting, then joined |
 | `otlp_export` | `serve::open_telemetry`, only when an OpenTelemetry Protocol (OTLP) endpoint is set | The telemetry providers' batch queues | Force-flushes every provider, then joined |
@@ -139,44 +141,42 @@ The runner joins its heartbeat and worker pool, then destroys every parked sandb
 Tests use handshakes, not sleeps; `#[tokio::test(start_paused)]` makes the join timeout cost no wall-clock time.
 `test_task_inventory_and_cancellation` proves cancellation interrupts a blocked `accept()`.
 
-### Row-lock order
+### Row-lock and advisory-lock order
 
-Each write takes its row locks in one order, so two writes queue instead of deadlocking.
-A fleet's writers take the fleet `KEY SHARE`, then the thread, then turns, runs or gates.
+Each write takes its row locks and advisory locks in one canonical order, so concurrent writers queue instead of deadlocking.
+Lane operations lock `exec.lanes` → `exec.inbox` → `exec.attempts` (never locking `fleet.fleets` on hot intake or durable-task continuations).
 
 | Operation | Locks, in order | Statement |
 |---|---|---|
-| Stop | Fleet `KEY SHARE`, thread `NO KEY UPDATE`; then turn, run, the turn's gate | `afd_turns`'s `view/stop/hold_thread.sql`, `stop_turn.sql` |
-| Run issue | Fleet `KEY SHARE`, runner, thread, head turn `FOR SHARE` at the fence | `afd_fleet`'s `run/sql/run/insert_run_with_turn.sql` |
-| Fold retry | Fleet `KEY SHARE`, thread `NO KEY UPDATE`, run `FOR SHARE`, the folded turns | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
-| Gate answer | Fleet `KEY SHARE`, thread `NO KEY UPDATE`, gate, turns | `afd_approval`'s `sql/resolve_gate.sql` |
+| Message intake | `exec.lanes` (`NO KEY UPDATE`), `exec.inbox` insert, `thread.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
+| Lane claim | `exec.lanes` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_lanes_ready_schedule`), `exec.inbox`, `exec.attempts` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
+| Host-lease heartbeat | Single `runner.connections` row (`lease_expires_at` update; zero `exec.attempts` updates) | `afd_runner`'s `connections/` |
+| Host-lease bulk reap | Expired `runner.connections`, `exec.attempts` on `active_conn_id`, `exec.lanes` (`ready_at`) | `afd_runner`'s `connections/` |
+| Stop | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`; then `exec.inbox`, `exec.attempts`, the turn's gate | `afd_turns`'s `view/stop/` |
+| Fold retry | `exec.lanes` `NO KEY UPDATE`, `exec.attempts` `FOR SHARE`, folded `exec.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
+| Gate answer | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`, gate, `exec.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
 | Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_fleet_lifecycle`'s `creation/sql/lock.sql` |
-| Fleet delete | Fleet `FOR UPDATE`, then a cascade to gates and thread | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
-| Assignment | Runner row, thread, earlier run, head turn | `afd_fleet`'s `run/sql/run/assign_turn_head.sql` |
-| Renewal batch | Runner `FOR SHARE`, then each run's thread and row in fleet order | `afd_fleet`'s `run/renew/batch/` |
-| Report | Run row; usage lines, daily rollups in key order, then the wallet last | `afd_fleet`'s `run/sql/commit_report.sql` and the `billing.usage_lines` triggers |
-| Refused-run usage | Run `FOR NO KEY UPDATE`, wallet, then the durable task | `afd_fleet`'s `run/sql/original_request_owner.sql` |
-| Decision reservation | Workspace, fleet `KEY SHARE`, then thread, run, task and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
+| Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `exec.lanes` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
+| Report & task continuation | `exec.lanes` → `exec.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `exec.attempts` → append `exec.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
+| Async billing settle | `billing.usage_settlement_queue` (`SKIP LOCKED`), `billing.usage_daily`, `billing.credit_tranches` (`SKIP LOCKED`), `billing.credit_holds` (`SKIP LOCKED`), `billing.wallets` (`FOR NO KEY UPDATE` in `tenant_id` order), `fleet.activity_counters` | `billing.settle_usage_events()` |
+| Checkpoint commit (normal) | Advisory `identity.lock_lane_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
+| Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
+| Decision reservation | Workspace, fleet `KEY SHARE`, then `exec.lanes`, `exec.attempts`, `fleet.durable_tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
 | Memory capture, grant change | Fleet `FOR NO KEY UPDATE` | `afd_fleet`'s `run/fence/lock_memory_fleet.sql`, `afd_memory`'s `lock_capture.sql`, `lock_access.sql` |
 | Schedule create or edit | Fleet `KEY SHARE`, then an advisory lock on `uuid_hash(fleet_id)` | `afd_cron`'s `lock_fleet.sql`, `lock_fleet_in_workspace.sql` |
-| Revoked runner retire | Runner row; foreign keys clear its runs and threads | `afd_runner`'s `delete_runner_if_in_state.sql` |
+| Revoked runner retire | Runner row; foreign keys clear its connections, parks, and attempt runner links | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
-Stop and a gate answer take the fleet before the thread, because delete holds the fleet `FOR UPDATE` and cascades to the thread.
-Taking the thread first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
+Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `exec.lanes`.
+Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
 
-A gate answer holds the thread for its one statement even when it loses.
-An assignment pass skips any held thread; the turn waits for the fleet's next wake.
+Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`) so settlement and continuation insert into `exec.inbox` commit in one flat transaction with zero `SAVEPOINT` subtransactions and without locking `fleet.fleets`.
 
 Every item insert and schedule insert checks its foreign key with `FOR KEY SHARE` on the fleet row.
 Only `FOR UPDATE` blocks that, so memory capture takes `FOR NO KEY UPDATE`.
 `a_capture_and_a_tool_post_of_one_run_both_commit` proves a capture and a tool-call post both commit.
 
-Renewals never wait on each other, because they hold the runner row only shared.
-A run issue holds it exclusively, so it and a renewal statement wait for each other.
-
-The renewal funds check reads the wallet without a lock, once per payer every third renewal (`FUNDS_CHECK_TICKS`).
-A decision reservation does not repeat the money reads.
-Two overlapping reservations of one fleet can each pass a money check by one call's reservation.
+Normal checkpoint commits hold the shared workspace advisory lock plus an exclusive per-lane (or `(workspace_id, repository)`) advisory lock, so multiple fleets in one workspace save concurrently without waiting on each other.
+Workspace key rotation and orphan GC hold the exclusive workspace lock in the same lock space `(workspace_id, 1)`, strictly serializing against active commits so split-key or tombstoned-attach races cannot occur.
 
 ### Every daemon statement runs under the API login's bounds
 

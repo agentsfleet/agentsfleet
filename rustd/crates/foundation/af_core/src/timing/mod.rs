@@ -19,10 +19,20 @@ use std::time::Duration;
 
 /// The renewal slack preserved by the run and connection-recovery relationship.
 ///
-/// Strictly below a daemon's run lifetime (`afd_runner`'s `timing`) so a renewal that
-/// fails transiently still has room to retry before the deadline.
-/// Kept: without it a live runner's run lapses and is handed to another runner.
+/// Strictly below a daemon's host lease lifetime (`afd_runner`'s `timing`) so a lease
+/// heartbeat that fails transiently still has room to retry before the deadline.
+/// Kept: without it a live runner's host lease lapses and its work is reaped.
 pub const RENEWAL_WINDOW: Duration = Duration::from_secs(15);
+
+/// Steady-state cadence of a runner's host-connection lease heartbeat.
+pub const HOST_LEASE_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Lifetime granted to an active host connection on opening and on each lease heartbeat.
+pub const HOST_LEASE_TTL: Duration = Duration::from_secs(45);
+
+/// Safety margin before `lease_expires_at` by which a runner must self-fence all local sandboxes
+/// so physical teardown finishes before the daemon bulk-reaps the expired connection.
+pub const LEASE_SELF_FENCE_MARGIN: Duration = Duration::from_secs(9);
 
 /// Maximum time to answer an application request or finish a partial stream frame.
 pub const STREAM_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -71,4 +81,21 @@ const _: () = assert!(
 const _: () = assert!(
     STREAM_ANSWER_TIMEOUT.as_nanos() < RENEWAL_WINDOW.as_nanos(),
     "a retry round, one answer bound after a refused one, must land inside the renewal window"
+);
+const _: () = assert!(
+    HOST_LEASE_INTERVAL.as_nanos()
+        < HOST_LEASE_TTL
+            .saturating_sub(LEASE_SELF_FENCE_MARGIN)
+            .as_nanos(),
+    "the host lease heartbeat cadence must stay strictly below the runner self-fence window"
+);
+const _: () = assert!(
+    HOST_LEASE_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
+        < STREAM_IDLE_TIMEOUT.as_nanos(),
+    "a host lease heartbeat and its acknowledgement must land before the transport idles out"
+);
+const _: () = assert!(
+    LEASE_SELF_FENCE_MARGIN.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
+        < RENEWAL_WINDOW.as_nanos(),
+    "the self-fence margin plus one answer bound must fit inside the renewal window"
 );

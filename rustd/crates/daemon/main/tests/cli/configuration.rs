@@ -16,7 +16,7 @@ fn test_no_subcommand_validates_the_selected_toml_file() {
         .set_len(0)
         .expect("truncate configuration");
     std::io::Seek::rewind(file.as_file_mut()).expect("rewind configuration");
-    writeln!(file, "[runner.run]\nttl_seconds = 40").expect("write valid clock");
+    writeln!(file, "[runner.run]\nttl_seconds = 45").expect("write valid clock");
     let path = file.path().to_str().expect("UTF-8 fixture path");
     assert_eq!(
         status(&["agentsfleetd", "--config", path], &parses_but_dead()),

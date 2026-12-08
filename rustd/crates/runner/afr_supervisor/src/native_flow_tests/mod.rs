@@ -59,7 +59,7 @@ impl Frames {
                     "hello",
                     "confirm",
                     "ready",
-                    "heartbeat",
+                    "lease_heartbeat",
                     "ping"
                 ]
                 .contains(&kind))),
@@ -226,15 +226,15 @@ async fn an_activity_flood_does_not_delay_renewal() -> TestResult {
     for _ in 1..1000 {
         session.activity(&run, &activity).await?;
     }
-    let renewed = session
-        .renew(&run, &af_wire::report::RenewRequest::default())
+    let acked = session
+        .usage_report(&run, 1, 3, af_wire::usage::RequestLines::default())
         .await?;
     assert_eq!(
         kind(&native.frames.next().await?),
-        Some("renew_batch"),
-        "control renewals reach the wire while the activity stream is blocked"
+        Some("usage_report"),
+        "control usage reports reach the wire while the activity stream is blocked"
     );
-    assert_eq!(renewed.run_expires_at, healthy().granted_until);
+    assert_eq!(acked.recorded_through, Some(3));
     native.release_activity.cancel();
     session.close().await?;
     native.close().await

@@ -86,10 +86,18 @@ async fn a_replaced_connection_cannot_regain_ownership_through_automatic_resume(
     );
     let resumed = acquire(&fixture, &runner, &digest, Some(second.connection())).await?;
     assert_eq!(
-        fixture.runners.check_connection(&second).await?,
-        Decision::Refused(Refusal::Superseded)
+        resumed.connection(),
+        second.connection(),
+        "transient reconnect reuses the open host connection row in place"
     );
     assert!(can_assign(&fixture, &resumed).await?);
+    let restarted = acquire(&fixture, &runner, &digest, None).await?;
+    assert_ne!(restarted.connection(), resumed.connection());
+    assert_eq!(
+        fixture.runners.check_connection(&resumed).await?,
+        Decision::Refused(Refusal::Superseded)
+    );
+    assert!(can_assign(&fixture, &restarted).await?);
     assert_eq!(
         Refusal::Superseded.code(),
         error_code::RUN_STREAM_SUPERSEDED

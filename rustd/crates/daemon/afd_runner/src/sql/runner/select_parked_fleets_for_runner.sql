@@ -1,7 +1,8 @@
 -- Fleets whose chat thread is currently parked on this silent runner.
 -- $1 runner
-SELECT DISTINCT fleet_id
-FROM thread.threads
-WHERE last_runner_id = $1
-  AND park_expires_at > statement_timestamp()
-ORDER BY fleet_id
+SELECT DISTINCT s.fleet_id
+FROM runner.parks p
+JOIN exec.lanes s ON s.id = p.lane_id
+WHERE p.runner_id = $1
+  AND p.expires_at > statement_timestamp()
+ORDER BY s.fleet_id

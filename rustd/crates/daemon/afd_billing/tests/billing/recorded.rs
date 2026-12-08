@@ -1,12 +1,11 @@
-//! The recording biller's own bookkeeping, and the counting wrapper passing
-//! its answers through.
+//! The recording biller's own bookkeeping.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
 use afd_billing::Nanos;
-use afd_billing::biller::{Account, Biller, Observed, RecordingBiller, conformance};
+use afd_billing::biller::{Account, Biller, RecordingBiller, conformance};
 use afd_db::test_util::mint_id;
 
 /// The first funding, replaced by the second.
@@ -37,12 +36,11 @@ async fn funding_a_known_payer_replaces_its_balance() {
     assert_eq!(balance.exhausted_at, None);
 }
 
-/// A payer funded below zero owes a debt, and the counting wrapper answers
-/// every check for it as the biller it wraps does.
+/// A payer funded below zero owes a debt and is short on every check.
 #[tokio::test]
-async fn an_observed_payer_in_debt_is_short() {
-    let inner = RecordingBiller::new();
+async fn a_recorded_payer_in_debt_is_short() {
+    let biller = RecordingBiller::new();
     let payer = payer();
-    inner.fund(&payer.tenant, Nanos::from_i64(-SECOND_FUNDING.as_i64()));
-    conformance::a_payer_in_debt_is_short(&Observed::new(inner), payer).await;
+    biller.fund(&payer.tenant, Nanos::from_i64(-SECOND_FUNDING.as_i64()));
+    conformance::a_payer_in_debt_is_short(&biller, payer).await;
 }

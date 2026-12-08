@@ -46,7 +46,8 @@ impl Common {
                 deployment_backlog: tuning.turns.max_queued_turns,
             })
             .with_notice_fanout(tuning.server.max_live_activity_notices);
-        let biller = crate::billing::biller(parts.database.clone());
+        let biller =
+            crate::billing::biller(parts.database.clone(), tuning.billing.tranche_config());
         let creations = afd_fleet_lifecycle::Creations::new(
             parts.database.clone(),
             Entropy::new(),
@@ -187,7 +188,6 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
     afd_fleet::run::RunLimits {
         max_runs_per_turn: tuning.turns.max_runs_per_turn,
         assign_batch_size: tuning.runners.turns_per_assignment_pass,
-        fallback_renewals_in_flight: tuning.runners.fallback_renewals_in_flight,
         price_book_cache_count: tuning.billing.price_book_cache_count,
         turn_checkpoints: afd_fleet::run::TurnCheckpointLimits {
             retention: days(checkpoints.retention_days),

@@ -1,8 +1,16 @@
 SELECT i.durable_task_id, t.generation, t.title, n.sequence, t.covered_input_sequence,
        t.status AS state, t.resource_version
 FROM fleet.durable_task_items i
-LEFT JOIN thread.turns p ON p.id = i.turn_id
-    AND p.thread_id = i.fleet_id AND p.workspace_id = i.workspace_id
+LEFT JOIN LATERAL (
+    SELECT i2.producer, i2.actor
+    FROM exec.inbox i2
+    WHERE i2.id = i.turn_id AND i2.fleet_id = i.fleet_id AND i2.workspace_id = i.workspace_id
+    UNION ALL
+    SELECT m.producer, m.actor
+    FROM exec.messages m
+    WHERE m.id = i.turn_id AND m.fleet_id = i.fleet_id AND m.workspace_id = i.workspace_id
+    LIMIT 1
+) p ON true
 LEFT JOIN fleet.durable_tasks t ON t.id = i.durable_task_id AND t.fleet_id = i.fleet_id AND t.workspace_id = i.workspace_id
 LEFT JOIN fleet.durable_task_inputs n ON n.id = i.id AND n.durable_task_id = i.durable_task_id
 WHERE i.id = $1 AND i.fleet_id = $2 AND i.workspace_id = $3

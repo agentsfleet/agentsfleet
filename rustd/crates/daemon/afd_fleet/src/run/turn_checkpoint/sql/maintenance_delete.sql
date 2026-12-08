@@ -12,7 +12,7 @@ WITH RECURSIVE doomed AS MATERIALIZED (
       AND (
           (p.ready_at IS NULL AND (p.abandoned_at IS NOT NULL OR p.expires_at <= clock_timestamp()))
           OR EXISTS (
-              SELECT 1 FROM thread.turns a
+              SELECT 1 FROM exec.messages a
               WHERE a.id = $1 AND a.settled_at <= clock_timestamp() - make_interval(secs => $2)
           )
       )

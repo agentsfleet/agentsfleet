@@ -1,17 +1,13 @@
-//! A delayed caller cannot revive either half of a lapsed runtime run.
+//! A delayed caller cannot pass usage checks on either lapsed half of a run.
 
 use super::fixture::Running;
-use afd_fleet::run::Renewed;
-
 use crate::rows::{LAPSE, Row};
+use af_core::error_code;
 use jiff::Timestamp;
 
-/// Which half of a runtime run a stalled holder let lapse.
 #[derive(Clone, Copy)]
 enum Half {
-    /// The run row, which the runner's kill deadline reads.
     Run,
-    /// The fleet's thread, which the next assignment reads.
     Thread,
 }
 
@@ -21,7 +17,11 @@ async fn test_delayed_renewal_cannot_revive_an_expired_run_or_affinity() {
         let running = Running::create().await;
         expire(&running, expired_half).await;
         let before = snapshot(&running).await;
-        assert_eq!(running.renew_from_old_request().await, Renewed::Lost);
+        let err = running
+            .renew_from_old_request()
+            .await
+            .expect_err("expired half refuses continuation");
+        assert_eq!(err.code(), error_code::RUN_LOST);
         assert_eq!(
             before,
             snapshot(&running).await,
@@ -39,14 +39,13 @@ async fn expire(running: &Running, half: Half) {
     running.fixtures.age(row, "run_expires_at", LAPSE).await;
 }
 
-/// The run's deadline, the run's meter stamp and the thread's deadline.
 pub(super) async fn snapshot(running: &Running) -> (Timestamp, Timestamp, Timestamp) {
     let fixtures = &running.fixtures;
     let stamp = async |row, column| {
         fixtures
             .instant(row, column)
             .await
-            .expect("the renewal's rows carry every stamp")
+            .expect("the run rows carry every stamp")
     };
     (
         stamp(Row::Run(&running.run), "run_expires_at").await,

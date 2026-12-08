@@ -42,11 +42,14 @@ async fn connection(case: &Case) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
 
 /// The continuation turn `task` holds.
 async fn continuation(case: &Case, task: &Uuid7) -> Uuid7 {
-    sqlx::query_scalar("SELECT id FROM thread.turns WHERE durable_task_id = $1")
-        .bind(task)
-        .fetch_one(&mut *connection(case).await)
-        .await
-        .expect("the task's continuation")
+    sqlx::query_scalar(
+        "SELECT id FROM exec.inbox WHERE durable_task_id = $1 \
+         UNION ALL SELECT id FROM exec.messages WHERE durable_task_id = $1",
+    )
+    .bind(task)
+    .fetch_one(&mut *connection(case).await)
+    .await
+    .expect("the task's continuation")
 }
 
 /// The [`ASKED`] chat turns, finished and answered, stamped before the case's
@@ -59,8 +62,11 @@ async fn finished_chat(case: &Case) {
             event_type: TurnKind::Chat.as_str(),
             status: status::PROCESSED,
         };
+        let request = json!({ "message": message }).to_string();
         let mut connection = connection(case).await;
         TurnSeed::new(&case.scope.fleet_id, &case.scope.workspace_id, &turn, facts)
+            .request_json(&request)
+            .answer_text("answered")
             .at(clock::before(
                 case.held.now,
                 Duration::from_secs(seconds_before),
@@ -68,14 +74,6 @@ async fn finished_chat(case: &Case) {
             .insert(&mut *connection)
             .await
             .expect("seeding a finished chat turn");
-        sqlx::query(
-            "UPDATE thread.turns SET request_json = $2::jsonb, answer_text = 'answered' WHERE id = $1",
-        )
-        .bind(&turn)
-        .bind(json!({ "message": message }).to_string())
-        .execute(&mut *connection)
-        .await
-        .expect("the seeded turn carries its message");
     }
 }
 
@@ -202,8 +200,20 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
         let turn = continuation(case, &task).await;
         let mut connection = connection(case).await;
         sqlx::query(
-            "UPDATE thread.turns SET status = $2, answer_text = $3, opened_at = created_at, \
-             settled_at = clock_timestamp() WHERE id = $1",
+            "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
+             INSERT INTO exec.messages \
+               (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+                answer_text, resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, \
+                interpreted_at, settled_at, durable_task_id, durable_task_generation, \
+                durable_task_activity, durable_task_activity_sequence, opening_counted, created_at) \
+             SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, $2, \
+                    producer, producer_key, payload_digest, request_json, reply_provider, \
+                    reply_address, $3, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                    created_at, interpreted_at, clock_timestamp(), durable_task_id, \
+                    durable_task_generation, durable_task_activity, durable_task_activity_sequence, \
+                    (opened_at IS NOT NULL), created_at \
+             FROM moved",
         )
         .bind(&turn)
         .bind(status::PROCESSED)
@@ -213,9 +223,9 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
         .expect("the task's turn finishes");
         for (sequence, tool) in [(1_i64, "shell"), (2, "file_edit")] {
             sqlx::query(
-                "INSERT INTO thread.items (id, workspace_id, fleet_id, turn_id, fencing_token, \
+                "INSERT INTO thread.items (id, lane_id, workspace_id, fleet_id, turn_id, fencing_token, \
                  sequence, kind, tool, status, arguments, truncated_arguments, output, \
-                 output_line_count, truncated, created_at, updated_at) VALUES ($1, $2, $3, $4, \
+                 output_line_count, truncated, created_at, updated_at) VALUES ($1, $3, $2, $3, $4, \
                  $5, $6, $7, $8, $9, '{}'::jsonb, false, 'ok', 1, false, clock_timestamp(), \
                  clock_timestamp())",
             )

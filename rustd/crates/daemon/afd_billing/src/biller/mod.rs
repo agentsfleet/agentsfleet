@@ -10,7 +10,7 @@
 //! process or a third-party metering system is another implementation of the
 //! same trait, held as `Arc<dyn Biller>`, per the billing design.
 //!
-//! `billing.usage_lines` records what happened (always ours), and each line is
+//! `billing.usage_events` records what happened (always ours), and each line is
 //! charged once, on its `(work, kind, seq)`, so a retried write never charges
 //! twice.
 
@@ -20,10 +20,8 @@ use jiff::Timestamp;
 use crate::price::RatedLine;
 use crate::{Nanos, Posture, Result, sql};
 
-pub(crate) mod observed;
 mod outage;
 
-pub use self::observed::Observed;
 pub use self::outage::FailOpen;
 
 #[cfg(feature = "test-util")]
@@ -159,9 +157,20 @@ pub struct Balance {
     pub exhausted_at: Option<Timestamp>,
 }
 
-/// Checks funds for work, per the billing design.
-///
-/// Neither method writes: logging a line is what charges it.
+/// A request to pre-authorize funds at attempt start using credit tranches or holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReserveAsk {
+    /// The attempt or work unit being authorized.
+    pub work: WorkKey,
+    /// Who pays.
+    pub payer: Account,
+    /// Floor cost required to admit the attempt.
+    pub floor: Nanos,
+    /// Whose provider key covers token spend (`SelfManaged` skips holds/tranches).
+    pub posture: Posture,
+}
+
+/// Checks funds and pre-authorizes spend for work, per the billing design.
 #[async_trait::async_trait]
 pub trait Biller: Send + Sync + std::fmt::Debug {
     /// Whether `ask.payer`'s balance can fund `ask.next`.
@@ -170,9 +179,60 @@ pub trait Biller: Send + Sync + std::fmt::Debug {
     /// The biller could not answer. [`FailOpen`] admits the work then.
     async fn check(&self, ask: &Ask) -> Result<Funds>;
 
-    /// `payer`'s balance.
+    /// `payer`'s spendable balance (`balance_nanos - reserved_nanos`).
     ///
     /// # Errors
     /// The biller could not answer, or the payer has no balance at all.
     async fn balance(&self, payer: &Account) -> Result<Balance>;
+
+    /// Pre-authorize an attempt at run start using an in-memory credit tranche
+    /// or per-attempt `billing.credit_holds` row. Fails closed on DB outage.
+    ///
+    /// # Errors
+    /// Propagates datastore or missing-wallet errors.
+    async fn reserve(&self, ask: &ReserveAsk) -> Result<Funds> {
+        if ask.posture == Posture::SelfManaged {
+            return Ok(Funds::Covered);
+        }
+        self.check(&Ask {
+            work: ask.work.clone(),
+            payer: ask.payer.clone(),
+            next: ask.floor,
+        })
+        .await
+    }
+
+    /// Deducts mid-run `Up::UsageReport` spend from a replica's active credit
+    /// tranche (replenishing only when exhausted/expired) and verifies headroom
+    /// for continuing the attempt.
+    ///
+    /// # Errors
+    /// Propagates datastore or missing-wallet errors.
+    async fn deduct(&self, payer: &Account, _spent: Nanos, headroom: Nanos) -> Result<Funds> {
+        self.check(&Ask {
+            work: WorkKey::FleetRun(payer.workspace.clone()),
+            payer: payer.clone(),
+            next: headroom,
+        })
+        .await
+    }
+
+    /// Marks any low-balance `billing.credit_holds` row for `attempt_id` ready
+    /// for release when the async settler drains its usage events (or releases
+    /// it immediately if `has_usage` is false).
+    ///
+    /// # Errors
+    /// Propagates datastore errors.
+    async fn mark_attempt_settled(&self, _attempt_id: &Uuid7, _has_usage: bool) -> Result<()> {
+        Ok(())
+    }
+
+    /// Explicitly releases all unused tranche capacity held by this replica
+    /// during graceful shutdown drain.
+    ///
+    /// # Errors
+    /// Propagates datastore errors.
+    async fn release_all_tranches(&self) -> Result<u64> {
+        Ok(0)
+    }
 }

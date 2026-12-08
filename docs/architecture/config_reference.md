@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-08
+verified: 2026-12-09
 product_version: 0.99.0
 executable: false
 ---
@@ -157,10 +157,10 @@ Each key overrides `[database]` and the environment for that role only.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `run.ttl_seconds` | 38 | A run's lease lapses on a slow link; shorter finds a dead runner sooner |
-| `health.heartbeat_interval_seconds` | 10 | Runners should report more or less often |
-| `health.offline_after_seconds` | unset: 3 × `ttl_seconds` (114) | Runners are marked offline too fast or too slow |
-| `health.healthy_before_uncordon_seconds` | 30 | A recovered runner should get work sooner or later |
+| `run.ttl_seconds` | 45 | A host connection's lease lapses on a slow link; shorter finds a dead runner sooner (`15 s < 45 s - 9 s`) |
+| `health.heartbeat_interval_seconds` | 15 | Host-lease heartbeats (`Up::LeaseHeartbeat`) should fire more or less often |
+| `health.offline_after_seconds` | unset: 3 × `ttl_seconds` (135) | Runners are marked offline too fast or too slow |
+| `health.healthy_before_uncordon_seconds` | 45 | A recovered runner should get work sooner or later |
 | `sandboxes.max_idle_park_seconds` | 600 | Frozen sandboxes hold host resources too long, or follow-ups miss a warm sandbox |
 
 #### `[runner.recovery]` and `[runner.scheduling]`
@@ -176,9 +176,10 @@ Each key overrides `[database]` and the environment for that role only.
 |---|---|---|
 | `max_message_mib` | 32 | You want runners to frame smaller messages; it cannot go above 32 |
 | `max_control_message_mib` | 2 | You want runners to frame smaller control messages; it cannot go above 2 |
-| `turns_per_assignment_pass` | 64 | Turns wait while runners sit idle, or each pass reads slowly |
-| `fallback_renewals_in_flight` | 8 | Per-run fallback renewals time out inside a renewal frame under durable-task load |
+| `turns_per_assignment_pass` | 64 | Ready lanes wait while runners sit idle, or each pass claims slowly |
 | `max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
+
+Retired keys refused at boot: `[runners] fallback_renewals_in_flight` (replaced by single-write host-connection leases) and per-run renewal `FUNDS_CHECK_TICKS` (replaced by credit tranches).
 
 The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
 
@@ -217,7 +218,14 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `billing.price_book_cache_count` | 1,024 | You meter more models than the cache holds |
+| `price_book_cache_count` | 1,024 | You meter more models than the cache holds |
+| `tranche_high_threshold_nanodollars` | 100,000,000,000 ($100) | Accounts should switch into high-tier tranches at a higher or lower available balance |
+| `tranche_high_size_nanodollars` | 5,000,000,000 ($5) | High-balance replicas should lease larger (fewer wallet locks) or smaller (tighter worst-case unsettled bound) tranches |
+| `tranche_mid_threshold_nanodollars` | 10,000,000,000 ($10) | Accounts should switch from per-attempt holds into mid-tier tranches at a different balance |
+| `tranche_mid_size_nanodollars` | 1,000,000,000 ($1) | Mid-balance replicas should lease larger or smaller tranches |
+| `credit_hold_size_nanodollars` | 250,000,000 ($0.25) | Low-balance (< $10) accounts should reserve more or less per active attempt |
+| `tranche_ttl_seconds` | 30 | A crashed replica's unused tranche reserve should expire faster or slower |
+| `settler_interval_ms` | 2,000 | Asynchronous settlement of `billing.usage_settlement_queue` into `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets` should run more or less often (minimum 50 ms) |
 
 #### `[durable_tasks]` and `[durable_tasks.checkpoints]`
 
@@ -486,7 +494,8 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |
 | daemon | `max_message_mib` over 32; `max_control_message_mib` over 2 | the runner frame sizes |
 | daemon | `ttl_seconds` outside 29 to 3,600, or an uncordon time outside the heartbeat and offline times | a lease must outlive several heartbeats |
-| daemon | a heartbeat above the least of 24 seconds, `ttl_seconds` − 28, `ttl_seconds` / 3 − 1 and half the offline time − 1 | each heartbeat is also the run's renewal round |
+| daemon | a heartbeat above the least of 24 seconds, `ttl_seconds` − 28, `ttl_seconds` − 10 (self-fence margin) and half the offline time − 1 | each `Up::LeaseHeartbeat` renews the host connection lease ahead of self-fence |
+| daemon | `[billing]` `tranche_high_threshold_nanodollars` at or below `tranche_mid_threshold_nanodollars`, tranche size above its threshold, or `settler_interval_ms` under 50 | tranche tiers must stay ordered and settlement bounded |
 | daemon | `max_udp_payload_bytes` outside 1,200 to 65,507; a control buffer under 12 MiB; a data buffer under 64 MiB | the network path and the largest frame |
 | daemon | `lock_max_attempts` over 1,000, or attempts × `lock_retry_interval_ms` over 300,000 | a migration wait must end |
 | daemon | `[outbound.retries]` over 10 attempts or a backoff over 30,000 ms | retries delay the answers queued behind them |

@@ -35,6 +35,23 @@ struct SeededTask<'a> {
     commit: Option<&'a str>,
 }
 
+async fn seed_task_lane(tx: &mut sqlx::PgConnection, task: &Uuid7, spec: &SeededTask<'_>) {
+    sqlx::query(
+        "INSERT INTO exec.lanes \
+         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+          fencing_token, run_expires_at, created_at, updated_at) \
+         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(task)
+    .bind(spec.fleet)
+    .bind(spec.workspace)
+    .bind(spec.tenant)
+    .execute(tx)
+    .await
+    .expect("durable task lane");
+}
+
 async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
     let task = mint_id();
     let item = mint_id();
@@ -56,6 +73,7 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
     .execute(&mut *tx)
     .await
     .expect("task item");
+    seed_task_lane(&mut tx, &task, spec).await;
     sqlx::query(
         "INSERT INTO fleet.durable_tasks \
          (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title, \
@@ -114,11 +132,11 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
         .expect("confirmed publication");
     }
     sqlx::query(
-        "INSERT INTO thread.turns \
-         (id, thread_id, workspace_id, durable_task_id, actor, kind, status, request_json, \
-          answer_text, opened_at, settled_at, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 'continuation', $6, '{\"message\":\"continue\"}'::jsonb, \
-          $7, now(), now(), now(), now())",
+        "INSERT INTO exec.messages \
+         (id, lane_id, fleet_id, workspace_id, durable_task_id, actor, kind, status, request_json, \
+          answer_text, opened_at, settled_at, created_at) \
+         VALUES ($1, $4, $2, $3, $4, $5, 'continuation', $6, '{\"message\":\"continue\"}'::jsonb, \
+          $7, now(), now(), now())",
     )
     .bind(&run_turn)
     .bind(spec.fleet)

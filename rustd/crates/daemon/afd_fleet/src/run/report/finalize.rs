@@ -47,6 +47,18 @@ impl RunService {
                 notice,
                 folds,
             } => {
+                if let Err(error) = self
+                    .biller
+                    .mark_attempt_settled(run_id, charged.as_i64() > 0)
+                    .await
+                {
+                    let reason = error.to_string();
+                    tracing::warn!(
+                        event = "billing_hold_settle_mark_failed",
+                        run_id = run_id.as_str(),
+                        reason,
+                    );
+                }
                 if let Some(plan) = durable_task_plan {
                     plan.announce().await;
                 }

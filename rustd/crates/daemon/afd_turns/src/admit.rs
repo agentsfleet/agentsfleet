@@ -134,14 +134,15 @@ impl Turns {
     ) -> Result<Admitted> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
-        // An unrepeatable producer carries NULL `producer_key` (`M265_002` TS6.4):
-        // Postgres treats NULLs as distinct under `UNIQUE (producer, producer_key)`, so
+        // An unrepeatable producer carries NULL `producer_key`: Postgres treats
+        // NULLs as distinct under `UNIQUE (lane_id, producer, producer_key)`, so
         // concurrent unkeyed sends never collide and skip the dedupe lookup cleanly.
         let key = turn.key.as_option();
         let digest = turn.payload_digest();
         let gates = Gates {
             estimate: self.deployment_estimate(now).await,
             runnable,
+            lane: None,
         };
         let ledger = self
             .commit(&row_id, &turn, key, &digest, gates, model)
@@ -185,6 +186,7 @@ impl Turns {
         let gates = Gates {
             estimate,
             runnable: Some(FleetStatus::Active),
+            lane: None,
         };
         let ledger = self
             .insert_on(&mut transaction, &row_id, &turn, key, &digest, gates)
@@ -242,7 +244,7 @@ impl Turns {
         turn: &IncomingTurn<'_>,
         key: Option<&str>,
         digest: &str,
-        gates: Gates,
+        gates: Gates<'_>,
         model: Option<&dyn ImageModelLookup>,
     ) -> Result<Ledger> {
         let mut connection = self.database.acquire().await?;

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::StreamKind;
 use crate::fold::FoldResponse;
-use crate::report::{RenewResponse, ReportResponse};
+use crate::report::ReportResponse;
 use crate::run::TaggedRun;
 use crate::runner::HeartbeatResponse;
 
@@ -33,16 +33,27 @@ pub enum Answer<'a, T> {
     },
 }
 
-/// An independent answer for each run in a renewal batch.
+/// Authoritative host-connection lease reply carrying the extended deadline,
+/// cancelled attempts, and current host policy.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RenewalAnswer<'a> {
-    /// Run to which this answer and usage acknowledgement apply.
+pub struct LeaseAckResponse<'a> {
+    /// New host-connection lease deadline on the daemon clock.
+    #[serde(with = "crate::instant")]
+    pub lease_expires_at: jiff::Timestamp,
+    /// Active attempts the daemon has cancelled or superseded on this host.
+    #[serde(default, borrow)]
+    pub cancel_attempts: Vec<Cow<'a, str>>,
+    /// Complete host policy, capability verdict, and parked-sandbox releases.
     #[serde(borrow)]
-    pub run_id: Cow<'a, str>,
-    /// Complete renewal response or refusal.
-    #[serde(borrow)]
-    pub answer: Answer<'a, RenewResponse>,
+    pub policy: HeartbeatResponse<'a>,
+}
+
+/// Idempotent acknowledgement of mid-run model usage lines for one attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageAckResponse {
+    /// Highest provider-request sequence durably recorded for this attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded_through: Option<u32>,
 }
 
 /// Every daemon message on the runner session.
@@ -67,8 +78,11 @@ pub enum Down<'a> {
         /// Authoritative connection owner for secondary-kind binding.
         #[serde(borrow)]
         connection_id: Cow<'a, str>,
-        /// Interval the runner must use for liveness reports.
+        /// Interval the runner must use for host lease heartbeats.
         heartbeat_interval_ms: u32,
+        /// Authoritative initial host-connection lease deadline.
+        #[serde(with = "crate::instant")]
+        lease_expires_at: jiff::Timestamp,
         /// Largest frame on the work, reports and progress streams.
         ///
         /// Absent from a daemon that predates it; a runner then keeps
@@ -92,26 +106,29 @@ pub enum Down<'a> {
         #[serde(borrow)]
         run: TaggedRun<'a>,
     },
-    /// Current policy, capability verdict and parked-sandbox releases.
-    Heartbeat {
-        /// Identifier of the heartbeat request.
+    /// Host lease acknowledgement with updated deadline, cancelled attempts, and policy.
+    LeaseAck {
+        /// Identifier of the lease heartbeat request.
         request_id: NonZeroU64,
-        /// Existing complete heartbeat response or refusal.
+        /// Extended host lease + policy response, or classified refusal.
         #[serde(borrow)]
-        answer: Answer<'a, HeartbeatResponse<'a>>,
+        answer: Answer<'a, LeaseAckResponse<'a>>,
     },
     /// Application responsiveness acknowledgement.
     Pong {
         /// Identifier of the ping request.
         request_id: NonZeroU64,
     },
-    /// One complete answer for every entry in the renewal batch.
-    Renewed {
-        /// Identifier of the renewal batch.
+    /// Idempotent acknowledgement for one mid-run `Up::UsageReport`.
+    UsageAck {
+        /// Identifier of the usage report request.
         request_id: NonZeroU64,
-        /// Run-specific deadlines, usage acknowledgements or refusals.
+        /// Attempt whose usage lines were acknowledged.
         #[serde(borrow)]
-        runs: Vec<RenewalAnswer<'a>>,
+        attempt_id: Cow<'a, str>,
+        /// Recorded cursor or classified refusal.
+        #[serde(borrow)]
+        answer: Answer<'a, UsageAckResponse>,
     },
     /// The report settled, repeated its saved result, or was refused.
     ReportAck {
@@ -172,11 +189,11 @@ pub enum Down<'a> {
         #[serde(borrow)]
         answer: Answer<'a, crate::run::TurnCheckpointResponse>,
     },
-    /// A foldable message arrived for a live chat run; the runner may fetch folds.
-    FoldWaits {
-        /// Live run whose inbox has waiting input.
+    /// A foldable message arrived for a live lane; the runner may fetch folds.
+    InboxReady {
+        /// Live lane whose inbox has waiting input.
         #[serde(borrow)]
-        run_id: Cow<'a, str>,
+        lane_id: Cow<'a, str>,
     },
     /// Stop the named running run.
     Cancel {
@@ -208,10 +225,10 @@ impl Down<'_> {
             Self::Welcome { .. }
             | Self::Prepared { .. }
             | Self::Policy { .. }
-            | Self::Heartbeat { .. }
+            | Self::LeaseAck { .. }
             | Self::Pong { .. }
-            | Self::Renewed { .. }
-            | Self::FoldWaits { .. }
+            | Self::UsageAck { .. }
+            | Self::InboxReady { .. }
             | Self::Cancel { .. }
             | Self::GoAway { .. } => StreamKind::Control,
         }
@@ -223,9 +240,9 @@ impl Down<'_> {
         match self {
             Self::Welcome { request_id, .. }
             | Self::Prepared { request_id, .. }
-            | Self::Heartbeat { request_id, .. }
+            | Self::LeaseAck { request_id, .. }
             | Self::Pong { request_id }
-            | Self::Renewed { request_id, .. }
+            | Self::UsageAck { request_id, .. }
             | Self::ReportAck { request_id, .. }
             | Self::TurnCheckpoint { request_id, .. }
             | Self::ContextLoaded { request_id, .. }
@@ -233,7 +250,7 @@ impl Down<'_> {
             | Self::Folded { request_id, .. } => Some(*request_id),
             Self::Run { .. }
             | Self::Policy { .. }
-            | Self::FoldWaits { .. }
+            | Self::InboxReady { .. }
             | Self::Cancel { .. }
             | Self::GoAway { .. } => None,
         }

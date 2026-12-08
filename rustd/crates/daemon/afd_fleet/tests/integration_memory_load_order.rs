@@ -26,14 +26,14 @@ const CLOCK_SKEW: std::time::Duration = std::time::Duration::from_secs(1);
 /// Copies the held run as its successor — the fleet's next token, stamped
 /// [`CLOCK_SKEW`] before the held run — and moves the live sequence to it.
 const INSERT_EARLIER_SUCCESSOR: &str = "\
-INSERT INTO thread.runs \
-  (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+INSERT INTO exec.attempts \
+  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
    posture, provider, model, last_metered_at, fencing_token, \
    run_expires_at, status, created_at, updated_at) \
-SELECT $2, runner_id, fleet_id, workspace_id, tenant_id, turn_id, \
+SELECT $2, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, \
    turn_created_at, posture, provider, model, last_metered_at, \
    fencing_token + 1, run_expires_at, status, created_at - $3::interval, updated_at \
-FROM thread.runs WHERE id = $1 \
+FROM exec.attempts WHERE id = $1 \
 RETURNING fencing_token";
 
 #[tokio::test]
@@ -85,9 +85,10 @@ async fn issue_earlier_successor(run: &report_seed::Held) -> af_core::id::Uuid7 
         token > run.fence.as_i64(),
         "the successor must outrank the held run, or this test proves nothing"
     );
-    sqlx::query("UPDATE thread.threads SET fencing_token = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.lanes SET fencing_token = $2, active_attempt_id = $3 WHERE id = $1")
         .bind(&run.fleet)
         .bind(token)
+        .bind(&successor)
         .execute(&mut *connection)
         .await
         .expect("the live sequence moves to the successor");

@@ -29,7 +29,7 @@ use crate::support::Fixtures;
 const SKIPPED_WITHIN: Duration = Duration::from_secs(10);
 
 /// Which runner the thread names now.
-const HOLDER: &str = "SELECT last_runner_id FROM thread.threads WHERE fleet_id = $1";
+const HOLDER: &str = "SELECT last_runner_id FROM exec.lanes WHERE fleet_id = $1";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_an_assignment_behind_a_live_assignment_skips_and_takes_nothing() {

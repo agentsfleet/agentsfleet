@@ -20,7 +20,7 @@ fn edit_post(fence: u64, turn: &str) -> String {
 }
 
 // Value: protects=a turn's item history survives its runner's and then its run's deletion;
-// fails_when=`thread.runs.runner_id` cascades again, the items foreign key cascades, or the
+// fails_when=`exec.attempts.runner_id` cascades again, the items foreign key cascades, or the
 // detail read requires the run row; why_new=a runner's deletion erased its run history;
 // seam=the runner row's deletion, the run row's deletion and the item detail read over live
 // Postgres.
@@ -43,17 +43,17 @@ async fn deleting_a_settled_run_keeps_its_items_and_their_detail() {
         .acquire()
         .await
         .expect("a connection");
-    let settled = sqlx::query("UPDATE thread.runs SET status = $2 WHERE id = $1")
+    let settled = sqlx::query("UPDATE exec.attempts SET status = $2 WHERE id = $1")
         .bind(&run)
         .bind(afd_state::sql::RUN_STATUS_REPORTED)
         .execute(&mut *connection)
         .await
         .expect("the run settles");
     assert_eq!(settled.rows_affected(), 1);
-    // `thread.runs.runner_id` is set NULL: the runner's deletion keeps its runs as history.
+    // `exec.attempts.runner_id` is set NULL: the runner's deletion keeps its runs as history.
     held.fixtures.delete_runner(&held.runner).await;
     let runners: Vec<Option<Uuid7>> =
-        sqlx::query_scalar("SELECT runner_id FROM thread.runs WHERE id = $1")
+        sqlx::query_scalar("SELECT runner_id FROM exec.attempts WHERE id = $1")
             .bind(&run)
             .fetch_all(&mut *connection)
             .await
@@ -76,7 +76,7 @@ async fn deleting_a_settled_run_keeps_its_items_and_their_detail() {
         "the item still reads through its run"
     );
 
-    let deleted = sqlx::query("DELETE FROM thread.runs WHERE id = $1")
+    let deleted = sqlx::query("DELETE FROM exec.attempts WHERE id = $1")
         .bind(&run)
         .execute(&mut *connection)
         .await

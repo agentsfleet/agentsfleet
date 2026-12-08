@@ -12,7 +12,8 @@ use afd_db::{Db, config::DbRole, test_util::TestDatabase};
 use afd_fleet::run::{Billed, Kind, Runs};
 
 const ORIGINAL: &str = "\
-SELECT e.id, l.status FROM thread.runs l JOIN thread.turns e ON e.id = l.turn_id
+SELECT e.id, l.status FROM exec.attempts l
+JOIN (SELECT id FROM exec.inbox UNION ALL SELECT id FROM exec.messages) e ON e.id = l.turn_id
 WHERE l.id = $1";
 
 pub(super) struct Replica {
@@ -49,7 +50,7 @@ impl Replica {
             Kind::Reassigned,
             "the expired holder's event is taken back, never pulled fresh and billed twice"
         );
-        let tenant: Uuid7 = sqlx::query_scalar("SELECT tenant_id FROM thread.runs WHERE id = $1")
+        let tenant: Uuid7 = sqlx::query_scalar("SELECT tenant_id FROM exec.attempts WHERE id = $1")
             .bind(&running.run)
             .fetch_one(&mut *running.fixtures.database.acquire().await.expect("read"))
             .await

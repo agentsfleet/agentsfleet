@@ -152,7 +152,7 @@ impl Case {
     }
 
     pub(super) async fn assign(&self, source: &Uuid7) {
-        sqlx::query("UPDATE thread.turns SET input_run_id=$2,input_fence=$3 WHERE id=$1")
+        sqlx::query("UPDATE exec.inbox SET input_run_id=$2,input_fence=$3 WHERE id=$1")
             .bind(source)
             .bind(&self.held.run_key)
             .bind(self.held.fence.as_i64())
@@ -183,7 +183,7 @@ impl Case {
     }
 
     pub(super) async fn counts(&self) -> (i64, i64, i64) {
-        sqlx::query_as("SELECT (SELECT count(*) FROM fleet.durable_tasks WHERE fleet_id=$1), (SELECT count(*) FROM fleet.durable_task_items WHERE fleet_id=$1), (SELECT count(*) FROM thread.turns WHERE thread_id=$1)")
+        sqlx::query_as("SELECT (SELECT count(*) FROM fleet.durable_tasks WHERE fleet_id=$1), (SELECT count(*) FROM fleet.durable_task_items WHERE fleet_id=$1), ((SELECT count(*) FROM exec.inbox WHERE fleet_id=$1) + (SELECT count(*) FROM exec.messages WHERE fleet_id=$1))")
             .bind(&self.scope.fleet_id)
             .fetch_one(&mut *self.held.fixtures.database.acquire().await.expect("count connection"))
             .await.expect("all residual state is readable")

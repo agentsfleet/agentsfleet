@@ -169,18 +169,22 @@ async fn wrong_source(
 }
 
 async fn turn(fixture: &Decisions<'_>, source: &Uuid7) -> Value {
-    sqlx::query_scalar("SELECT to_jsonb(a) FROM thread.turns a WHERE id=$1")
-        .bind(source)
-        .fetch_one(
-            &mut *fixture
-                .case
-                .held
-                .fixtures
-                .database
-                .acquire()
-                .await
-                .expect("source observer"),
-        )
-        .await
-        .expect("complete original turn")
+    sqlx::query_scalar(
+        "SELECT to_jsonb(a) FROM exec.inbox a WHERE id=$1 \
+         UNION ALL \
+         SELECT to_jsonb(a) FROM exec.messages a WHERE id=$1",
+    )
+    .bind(source)
+    .fetch_one(
+        &mut *fixture
+            .case
+            .held
+            .fixtures
+            .database
+            .acquire()
+            .await
+            .expect("source observer"),
+    )
+    .await
+    .expect("complete original turn")
 }

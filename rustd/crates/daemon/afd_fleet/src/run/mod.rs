@@ -85,7 +85,7 @@ pub use self::installed::Installed;
 pub use self::issue::{Billed, Issued, Refused};
 pub use self::limits::{RunLimits, TurnCheckpointLimits};
 pub use self::pull::RunService;
-pub use self::renew::{Renewed, Renewing};
+pub use self::renew::Renewing;
 pub use self::scope::MintScope;
 pub use self::settle::Reported;
 pub use self::standing::Standing;

@@ -84,7 +84,8 @@ async fn test_an_assignment_never_replaces_a_later_fences_stamp() -> Checked {
     Ok(())
 }
 
-/// Only the runner holding the run, under its current fence, is assigned any.
+/// Only the runner holding the run, under its current fence, is assigned any;
+/// a mismatched fence is refused with HTTP 409 without touching the inbox.
 #[tokio::test]
 async fn test_another_runner_or_a_superseded_fence_is_assigned_nothing() -> Checked {
     let held = held().await;
@@ -92,10 +93,15 @@ async fn test_another_runner_or_a_superseded_fence_is_assigned_nothing() -> Chec
     let sent = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
     let fence = held.fence.as_u64();
     assert_eq!(assign(&held, &held.spare, fence, 0).await?, Vec::new());
-    assert_eq!(
-        assign(&held, &held.runner, fence + 1, 0).await?,
-        Vec::new(),
-        "a fence the thread never issued is assigned nothing"
+    let wrong_fence = held
+        .runs
+        .assign_folds(&held.runner, &held.issued.run_id, fence + 1, 0)
+        .await;
+    assert!(
+        wrong_fence
+            .as_ref()
+            .is_err_and(|err| err.code() == af_core::error_code::RUN_STALE_FENCING_TOKEN),
+        "a fence the lane never issued is refused 409: {wrong_fence:?}"
     );
     assert_eq!(
         assign(&held, &held.runner, fence, 0).await?,
@@ -130,14 +136,14 @@ async fn test_an_internal_setup_event_is_not_a_turn_head() -> Checked {
     // Moves the run to a history-only copy of its event: a turn written opened and
     // settled at birth, with no producer.
     let changed = sqlx::query(
-        "WITH moved AS (INSERT INTO thread.turns \
-           (id, thread_id, workspace_id, actor, kind, status, request_json, \
-            opened_at, settled_at, created_at, updated_at) \
-         SELECT $2, e.thread_id, e.workspace_id, e.actor, e.kind, e.status, e.request_json, \
-                now(), now(), now(), now() \
-         FROM thread.runs l JOIN thread.turns e ON e.id = l.turn_id \
+        "WITH moved AS (INSERT INTO exec.messages \
+           (id, lane_id, fleet_id, workspace_id, actor, kind, status, request_json, \
+            opened_at, settled_at, created_at) \
+         SELECT $2, e.lane_id, e.fleet_id, e.workspace_id, e.actor, e.kind, e.status, e.request_json, \
+                now(), now(), now() \
+         FROM exec.attempts l JOIN exec.inbox e ON e.id = l.turn_id \
          WHERE l.id = $1 RETURNING id) \
-         UPDATE thread.runs SET turn_id = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM moved)",
+         UPDATE exec.attempts SET turn_id = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM moved)",
     )
     .bind(&held.run_key)
     .bind(afd_db::test_util::mint_id())

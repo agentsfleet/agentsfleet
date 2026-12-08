@@ -27,7 +27,7 @@ const SEEDED_SPEND: i64 = 14;
 
 /// The instant every seeded line is written at.
 ///
-/// `billing.usage_lines` is append-only, so a tie is seeded, never stamped
+/// `billing.usage_events` is append-only, so a tie is seeded, never stamped
 /// after: one instant makes a charge page order by UUID alone.
 const LINE_WRITTEN_AT: f64 = 101.0;
 
@@ -258,7 +258,7 @@ impl Fixture {
         for (index, id) in self.ledger_rows.iter().enumerate() {
             let instant = 100_f64 + f64::from(u32::try_from(index).unwrap_or_default());
             sqlx::query(
-                "INSERT INTO billing.usage_lines \
+                "INSERT INTO billing.usage_events \
                    (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, \
                     turn_id, provider, model, posture, requested_at, input_token_count, \
                     cached_input_token_count, cache_write_token_count, \
@@ -280,6 +280,10 @@ impl Fixture {
             .await
             .expect("the charge row seeds");
         }
+        drop(connection);
+        afd_billing::settler::settle_all(&self.database, af_core::clock::now())
+            .await
+            .expect("seeded charge rows settle");
     }
 
     async fn remove_wallet(&self) {
@@ -293,7 +297,7 @@ impl Fixture {
 
     async fn cleanup(self) {
         let mut connection = self.migrator.acquire().await.expect("a seeding connection");
-        sqlx::query("DELETE FROM billing.usage_lines WHERE tenant_id = $1")
+        sqlx::query("DELETE FROM billing.usage_events WHERE tenant_id = $1")
             .bind(&self.tenant)
             .execute(&mut *connection)
             .await

@@ -60,6 +60,7 @@ async fn a_configured_clock_changes_new_grants_and_preserves_existing_deadlines(
     let original = run_deadline(&case).await?;
     let settings = garde::Unvalidated::new(RunSettings {
         ttl_seconds: 40,
+        heartbeat_interval_seconds: 10,
         ..RunSettings::default()
     })
     .validate()?;
@@ -76,11 +77,10 @@ async fn a_configured_clock_changes_new_grants_and_preserves_existing_deadlines(
 }
 
 async fn assert_preserved(case: &Case, saved: &af_wire::run::TurnResume) -> Checked {
-    let fence: i64 =
-        sqlx::query_scalar("SELECT fencing_token FROM thread.threads WHERE fleet_id=$1")
-            .bind(&case.acquired.fleet_id)
-            .fetch_one(&mut *case.fixtures.database.acquire().await?)
-            .await?;
+    let fence: i64 = sqlx::query_scalar("SELECT fencing_token FROM exec.lanes WHERE id=$1")
+        .bind(&case.acquired.fleet_id)
+        .fetch_one(&mut *case.fixtures.database.acquire().await?)
+        .await?;
     assert_eq!(u64::try_from(fence)?, case.acquired.fence.as_u64());
     assert_eq!(
         case.counts().await?.3.map(|id| id.to_string()).as_deref(),
@@ -107,7 +107,7 @@ async fn assert_preserved(case: &Case, saved: &af_wire::run::TurnResume) -> Chec
 
 async fn run_deadline(case: &Case) -> Checked<jiff::Timestamp> {
     let stamp: jiff_sqlx::Timestamp =
-        sqlx::query_scalar("SELECT run_expires_at FROM thread.runs WHERE id=$1")
+        sqlx::query_scalar("SELECT run_expires_at FROM exec.attempts WHERE id=$1")
             .bind(&case.issued.run_id)
             .fetch_one(&mut *case.fixtures.database.acquire().await?)
             .await?;
@@ -124,12 +124,16 @@ async fn database_time(case: &Case) -> Checked<jiff::Timestamp> {
 async fn expire(case: &Case) -> Checked {
     let mut connection = case.fixtures.database.acquire().await?;
     sqlx::query(
-        "UPDATE thread.runs SET run_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+        "UPDATE exec.attempts SET run_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
     )
     .bind(&case.issued.run_id)
     .execute(&mut *connection)
     .await?;
-    sqlx::query("UPDATE thread.threads SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
-        .bind(&case.acquired.fleet_id).execute(&mut *connection).await?;
+    sqlx::query(
+        "UPDATE exec.lanes SET run_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+    )
+    .bind(&case.acquired.fleet_id)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }

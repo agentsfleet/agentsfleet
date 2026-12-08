@@ -170,11 +170,14 @@ async fn many_daemons_receiving_one_retry_together_append_once() {
 /// The turns this lane's fleet holds.
 async fn turns(lane: &CronLane) -> i64 {
     let mut connection = lane.connection().await;
-    sqlx::query_scalar("SELECT count(*) FROM thread.turns WHERE thread_id = $1")
-        .bind(lane.fleet_id())
-        .fetch_one(&mut *connection)
-        .await
-        .expect("counting this fleet's turns")
+    sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1) \
+              + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1)",
+    )
+    .bind(lane.fleet_id())
+    .fetch_one(&mut *connection)
+    .await
+    .expect("counting this fleet's turns")
 }
 
 /// The claim is scoped by SCHEDULE as well as by fleet.

@@ -80,11 +80,18 @@ pub(super) fn keep(
     stop: &CancellationToken,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     runs.iter().zip(meters).map(|(run, meter)| {
-        let (session, id, expires, meter, stop) = (Arc::clone(session), run.run.clone(), run.expires, Arc::clone(meter), stop.clone());
+        let (session, id, fence, expires, meter, stop) = (
+            Arc::clone(session),
+            run.run.clone(),
+            run.fence,
+            run.expires,
+            Arc::clone(meter),
+            stop.clone(),
+        );
         tokio::spawn(async move {
             tokio::select! {
                 () = stop.cancelled() => {},
-                reason = session.keep_usage(&id, expires, &meter) => panic!("usage owner ended before settlement: {reason:?}"),
+                reason = session.keep_usage(&id, fence, expires, &meter) => panic!("usage owner ended before settlement: {reason:?}"),
             }
         })
     }).collect()

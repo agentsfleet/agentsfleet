@@ -316,7 +316,9 @@ async fn an_effect_item_insert_does_not_wait_on_a_renewal() {
     let mut renewing = sqlx::Connection::begin(&mut *renewer)
         .await
         .expect("the renewal's transaction");
-    let cancelled: Option<bool> = sqlx::query_scalar(afd_fleet::run::sql::shared::LOCK_CANCELLED)
+    let cancelled: Option<bool> = sqlx::query_scalar(
+        "SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id = $1 AND runner_id = $2 FOR NO KEY UPDATE",
+    )
         .bind(&held.issued.run_id)
         .bind(&held.runner)
         .fetch_optional(&mut *renewing)

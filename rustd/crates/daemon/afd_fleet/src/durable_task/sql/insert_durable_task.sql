@@ -1,11 +1,19 @@
--- One new task, `ready`; no per-fleet unfinished cap applies.
+-- One new task, `ready`, with its dedicated `exec.lanes` task row; no per-fleet unfinished cap applies.
 --
 -- $1 id · $2 fleet · $3 workspace · $4 tenant · $5 originating item · $6 title · $7 objective ·
 -- $8 questions · $9 goal digest · $10 target · $11 status · $12 model nanos · $13 running nanos ·
 -- $14 runs · $15 publications · $16 decision calls · $17 reply provider · $18 reply address ·
--- $19 wall seconds
+-- $19 wall seconds · $20 lane_type (`task`) · $21 lane_status (`idle`)
 WITH instant AS MATERIALIZED (
     SELECT date_trunc('milliseconds', clock_timestamp()) AS admitted_at
+), task_lane AS (
+    INSERT INTO exec.lanes
+      (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status,
+       fencing_token, run_expires_at, ready_at, created_at, updated_at)
+    SELECT $1, $3, $2, $4, $2, $20, $21, 0, '-infinity'::timestamptz, NULL,
+           instant.admitted_at, instant.admitted_at
+    FROM instant
+    ON CONFLICT (id) DO NOTHING
 )
 INSERT INTO fleet.durable_tasks
   (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id,

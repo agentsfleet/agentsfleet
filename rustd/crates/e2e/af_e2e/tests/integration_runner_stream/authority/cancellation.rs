@@ -48,8 +48,10 @@ async fn a_lost_cancel_refuses_its_run_and_renews_its_sibling_in_one_batch() -> 
         assert_eq!(live.event, sibling);
         lost_archive(&fixture).await?;
         assert_marked(&fixture, cancelled).await?;
-        let answers = signals::renew(&mut native, &[cancelled, live], 4).await;
-        assert_mixed(&answers, cancelled, live)?;
+        let lease_ack = signals::lease_heartbeat(&mut native, &[cancelled, live], 4).await;
+        let cancelled_ack = signals::renew(&mut native, cancelled, 5).await;
+        let live_ack = signals::renew(&mut native, live, 6).await;
+        assert_mixed(&lease_ack, &cancelled_ack, &live_ack, cancelled)?;
         signals::report(&fixture.scene, &mut native, cancelled, true).await?;
         signals::report(&fixture.scene, &mut native, live, false).await?;
         native.close().await;
@@ -102,7 +104,7 @@ async fn lost_archive(fixture: &Fixture) -> TestResult {
 
 async fn assert_marked(fixture: &Fixture, held: &signals::Held) -> TestResult {
     let marked: bool =
-        sqlx::query_scalar("SELECT cancel_requested_at IS NOT NULL FROM thread.runs WHERE id=$1")
+        sqlx::query_scalar("SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id=$1")
             .bind(Uuid7::parse(&held.run)?)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?;
@@ -114,39 +116,29 @@ async fn assert_marked(fixture: &Fixture, held: &signals::Held) -> TestResult {
 }
 
 fn assert_mixed(
-    answers: &serde_json::Value,
+    lease_ack: &serde_json::Value,
+    cancelled_ack: &serde_json::Value,
+    live_ack: &serde_json::Value,
     cancelled: &signals::Held,
-    live: &signals::Held,
 ) -> TestResult {
-    let runs = wire::pointer(answers, "/runs")
-        .as_array()
-        .ok_or("renewal answers missing")?;
-    assert_eq!(runs.len(), 2);
-    let rejected = answer_for(runs, cancelled)?;
-    assert_eq!(
-        wire::pointer(rejected, "/answer/error_code"),
-        af_core::error_code::RUN_CANCELLED.as_str()
-    );
-    assert_eq!(wire::pointer(rejected, "/answer/retryable"), false);
-    let accepted = answer_for(runs, live)?;
-    assert_eq!(wire::pointer(accepted, "/answer/status"), "ok");
-    let expires: jiff::Timestamp = wire::pointer(accepted, "/answer/response/run_expires_at")
+    assert_eq!(wire::pointer(lease_ack, "/answer/status"), "ok");
+    let expires: jiff::Timestamp = wire::pointer(lease_ack, "/answer/response/lease_expires_at")
         .as_str()
-        .ok_or("sibling deadline missing")?
+        .ok_or("host lease deadline missing")?
         .parse()?;
     assert!(
         expires > clock::now(),
-        "the unmarked sibling retains live authority"
+        "the host lease deadline advances for live work"
     );
+    let cancel_attempts = wire::pointer(lease_ack, "/answer/response/cancel_attempts")
+        .as_array()
+        .ok_or("cancel_attempts missing")?;
+    assert_eq!(cancel_attempts, &[json!(cancelled.run)]);
+    assert_eq!(
+        wire::pointer(cancelled_ack, "/answer/error_code"),
+        af_core::error_code::RUN_CANCELLED.as_str()
+    );
+    assert_eq!(wire::pointer(cancelled_ack, "/answer/retryable"), false);
+    assert_eq!(wire::pointer(live_ack, "/answer/status"), "ok");
     Ok(())
-}
-
-fn answer_for<'a>(
-    runs: &'a [serde_json::Value],
-    held: &signals::Held,
-) -> TestResult<&'a serde_json::Value> {
-    Ok(runs
-        .iter()
-        .find(|row| wire::pointer(row, "/run_id") == held.run.as_str())
-        .ok_or("run answer missing")?)
 }

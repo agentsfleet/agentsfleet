@@ -22,7 +22,7 @@ const NOW: &str = "2026-10-25T12:01:00Z";
 /// they are attributed to. A line's references are opaque, so none needs a
 /// row. A model line carries no run time, as production's never does.
 const INSERT_LINES: &str = "\
-INSERT INTO billing.usage_lines (
+INSERT INTO billing.usage_events (
     id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
     provider, model, posture, requested_at, input_token_count, cached_input_token_count,
     cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count,
@@ -298,11 +298,14 @@ async fn seed_as(members: &Members, person: &Person, lines: Lines<'_>) {
         .execute(&mut *members.database.acquire().await.expect("a connection"))
         .await
         .expect("report lines seed");
+    afd_billing::settler::settle_all(&members.database, now())
+        .await
+        .expect("report lines settle");
 }
 
 /// The person's logged lines and their money.
 async fn assert_ledger(members: &Members, person: &Person, expected: (i64, i64)) {
-    let stored: (i64, i64) = sqlx::query_as("SELECT COUNT(*)::bigint, COALESCE(SUM(charged_nanos),0)::bigint FROM billing.usage_lines WHERE tenant_id=$1")
+    let stored: (i64, i64) = sqlx::query_as("SELECT COUNT(*)::bigint, COALESCE(SUM(charged_nanos),0)::bigint FROM billing.usage_events WHERE tenant_id=$1")
         .bind(&person.tenant).fetch_one(&mut *members.database.acquire().await.expect("a connection"))
         .await.expect("ledger remains readable");
     assert_eq!(stored, expected);

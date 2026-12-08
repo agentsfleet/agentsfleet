@@ -183,8 +183,14 @@ impl Crew {
             .await
             .expect("a connection");
         let rows: Vec<Columns> = sqlx::query_as(
-            "SELECT id, producer, actor, kind, request_json::text, reply_provider, reply_address \
-             FROM thread.turns WHERE thread_id = $1 AND producer IS NOT NULL ORDER BY sequence",
+            "SELECT id, producer, actor, kind, request_json, reply_provider, reply_address \
+             FROM ( \
+               SELECT id, sequence, producer, actor, kind, request_json::text, reply_provider, reply_address \
+               FROM exec.inbox WHERE fleet_id = $1 AND producer IS NOT NULL \
+               UNION ALL \
+               SELECT id, sequence, producer, actor, kind, request_json::text, reply_provider, reply_address \
+               FROM exec.messages WHERE fleet_id = $1 AND producer IS NOT NULL \
+             ) t ORDER BY sequence",
         )
         .bind(fleet)
         .fetch_all(&mut *connection)
@@ -236,10 +242,10 @@ impl Crew {
             .await
             .expect("a connection");
         sqlx::query(
-            "INSERT INTO thread.turns (thread_id, workspace_id, id, actor, kind, status, \
-             request_json, answer_text, opened_at, settled_at, created_at, updated_at) \
-             VALUES ($1, $2, $3, 'steer:fixture', 'chat', 'processed', '{\"message\":\"asked\"}'::jsonb, \
-             $4, now(), now(), now(), now())",
+            "INSERT INTO exec.messages (lane_id, fleet_id, workspace_id, id, actor, kind, status, \
+             request_json, answer_text, opened_at, settled_at, created_at) \
+             VALUES ($1, $1, $2, $3, 'steer:fixture', 'chat', 'processed', '{\"message\":\"asked\"}'::jsonb, \
+             $4, now(), now(), now())",
         )
         .bind(fleet)
         .bind(&self.run().workspace)

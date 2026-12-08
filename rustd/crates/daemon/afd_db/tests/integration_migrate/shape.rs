@@ -7,12 +7,13 @@
 
 use super::*;
 
-/// The nine owned schemas. `audit` holds only sqlx's ledger.
-const OWNED_SCHEMAS: [&str; 9] = [
+/// The ten owned schemas. `audit` holds only sqlx's ledger.
+const OWNED_SCHEMAS: [&str; 10] = [
     "identity",
     "fleet",
     "runner",
     "thread",
+    "exec",
     "connector",
     "model",
     "billing",
@@ -106,16 +107,16 @@ async fn draft_or_revision_columns(
         .unwrap()
 }
 
-/// Whether `thread.threads.fleet_id` admits NULL.
+/// Whether `exec.lanes.fleet_id` admits NULL.
 const THREAD_FLEET_NULLABLE: &str = "\
 SELECT is_nullable FROM information_schema.columns
- WHERE table_schema = 'thread' AND table_name = 'threads' AND column_name = 'fleet_id'";
+ WHERE table_schema = 'exec' AND table_name = 'lanes' AND column_name = 'fleet_id'";
 
-/// Every CHECK `thread.threads` carries, as Postgres renders it.
+/// Every CHECK `exec.lanes` carries, as Postgres renders it.
 const THREAD_CHECKS: &str = "\
 SELECT pg_get_constraintdef(con.oid)
   FROM pg_constraint con
- WHERE con.conrelid = 'thread.threads'::regclass AND con.contype = 'c'";
+ WHERE con.conrelid = 'exec.lanes'::regclass AND con.contype = 'c'";
 
 /// No draft or revision survives migration: no `setup` schema, no
 /// `fleet.revisions`, no column naming either, and a thread belongs to exactly
@@ -149,7 +150,7 @@ async fn the_schema_names_no_draft_or_revision() {
     );
     let named = draft_or_revision_columns(
         &mut connection,
-        &["fleet", "thread"],
+        &["fleet", "thread", "exec"],
         &["runner.checkpoints"],
     )
     .await;

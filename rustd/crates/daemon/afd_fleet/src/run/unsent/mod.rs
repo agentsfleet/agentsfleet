@@ -49,6 +49,7 @@ impl Runs {
             .bind(runner_id)
             .bind(fence)
             .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(af_core::lane::status::IDLE)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_RELEASE_UNSENT))?;

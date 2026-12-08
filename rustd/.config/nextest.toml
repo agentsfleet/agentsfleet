@@ -65,12 +65,14 @@ failure-output = "immediate-final"
 filter = '''
 (package(af_e2e) & not binary(layers))
 | (package(agentsfleetd) & (binary(/^integration_/) | test(/(^|::)integration_/)))
+| binary_id(afd_billing::integration_credit_tranches)
 | binary_id(afd_credential::integration_rotation)
 | binary_id(afd_cron::integration_health)
 | binary_id(afd_cron::integration_timers)
+| binary_id(afd_gateway::integration_skip_locked_lanes)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)
-| test(/^integration_ledger_queue::(lost_rings|ordering)::/)
+| test(/^integration_ledger_queue::(contention|lost_rings|ordering)::/)
 | test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
 | test(/^integration_steer_races::/)
 '''

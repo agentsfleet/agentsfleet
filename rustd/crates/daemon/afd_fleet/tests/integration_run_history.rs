@@ -94,36 +94,41 @@ impl Threads {
             event_type: TurnKind::Chat.as_str(),
             status,
         };
+        let request = serde_json::json!({ "message": message }).to_string();
+        let mut seed = TurnSeed::new(fleet, &self.workspace, turn_id, kind)
+            .request_json(&request)
+            .at(at);
+        if let Some(answer) = answer {
+            seed = seed.answer_text(answer);
+        }
+        seed.insert(&mut *connection)
+            .await
+            .expect("seeding a fleet event");
+    }
+
+    /// Seeds one failed event row with `label` recorded as its failure reason.
+    async fn failed_event(
+        &self,
+        database: &Db,
+        fleet: &Uuid7,
+        turn_id: &Uuid7,
+        at: Timestamp,
+        (message, status, label): (&str, &str, &str),
+    ) {
+        let mut connection = database.acquire().await.expect("a connection");
+        let kind = TurnFacts {
+            actor: "steer:api",
+            event_type: TurnKind::Chat.as_str(),
+            status,
+        };
+        let request = serde_json::json!({ "message": message }).to_string();
         TurnSeed::new(fleet, &self.workspace, turn_id, kind)
+            .request_json(&request)
+            .failure_reason(label)
             .at(at)
             .insert(&mut *connection)
             .await
-            .expect("seeding a fleet event");
-        sqlx::query(
-            "UPDATE thread.turns SET request_json = $2::jsonb, answer_text = $3 \
-             WHERE id = $1",
-        )
-        .bind(turn_id)
-        .bind(serde_json::json!({ "message": message }).to_string())
-        .bind(answer)
-        .execute(&mut *connection)
-        .await
-        .expect("the seeded event carries its turn");
-    }
-
-    /// Records `label` as the failure `fleet`'s event `turn_id` ended on.
-    async fn label(&self, database: &Db, fleet: &Uuid7, turn_id: &Uuid7, label: &str) {
-        let mut connection = database.acquire().await.expect("a connection");
-        sqlx::query(
-            "UPDATE thread.turns SET failure_reason = $3
-             WHERE thread_id = $1 AND id = $2",
-        )
-        .bind(fleet)
-        .bind(turn_id)
-        .bind(label)
-        .execute(&mut *connection)
-        .await
-        .expect("labelling a failed event");
+            .expect("seeding a failed fleet event");
     }
 
     /// The turns a chat run on `fleet`'s event at `at` carries.
@@ -309,15 +314,14 @@ async fn test_history_read_carries_a_failed_turn() {
     let fleet = threads.fleet.clone();
     let failed_run = mint_id();
     threads
-        .event(
+        .failed_event(
             database,
             &fleet,
             &failed_run,
             seeded_at(1),
-            ("run the suite", status::FLEET_ERROR, None),
+            ("run the suite", status::FLEET_ERROR, LABEL),
         )
         .await;
-    threads.label(database, &fleet, &failed_run, LABEL).await;
 
     // The read's own event, which has no row yet.
     let turns = threads

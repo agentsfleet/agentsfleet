@@ -135,10 +135,14 @@ impl RunCache {
     }
 
     /// Late acknowledgements cannot shorten a newer confirmed deadline.
-    pub(super) fn renew(&self, run: &Uuid7, expires_at: Timestamp) {
-        self.update(run, |record| {
-            record.expires_at = record.expires_at.max(expires_at);
-        });
+    pub(super) fn extend_all(&self, expires_at: Timestamp) {
+        let mut state = self.0.write();
+        for record in state.records.values_mut() {
+            if !record.cancelled {
+                record.expires_at = record.expires_at.max(expires_at);
+            }
+        }
+        state.revision = state.revision.wrapping_add(1);
     }
 
     /// Removing the record advances the revision so an older refresh cannot recreate it.
@@ -153,8 +157,8 @@ impl RunCache {
         self.update(run, |record| record.cancelled = true);
     }
 
-    /// Uncancelled chat runs currently held for any fleet in `fleets`.
-    pub(crate) fn chat_runs_for(&self, fleets: &std::collections::HashSet<Uuid7>) -> Vec<Uuid7> {
+    /// Uncancelled chat lanes currently held for any fleet in `fleets`.
+    pub(crate) fn chat_lanes_for(&self, fleets: &std::collections::HashSet<Uuid7>) -> Vec<Uuid7> {
         if fleets.is_empty() {
             return Vec::new();
         }
@@ -162,26 +166,27 @@ impl RunCache {
             .read()
             .records
             .values()
-            .filter(|record| {
-                !record.cancelled
-                    && !record.durable_task
-                    && record
-                        .target
-                        .as_ref()
-                        .is_some_and(|target| fleets.contains(&target.fleet_id))
+            .filter_map(|record| {
+                (!record.cancelled && !record.durable_task)
+                    .then(|| record.target.as_ref().map(|target| &target.fleet_id))
+                    .flatten()
+                    .filter(|fleet| fleets.contains(*fleet))
+                    .cloned()
             })
-            .map(|record| record.id.clone())
             .collect()
     }
 
-    /// Every uncancelled chat run currently held on this host.
-    pub(crate) fn live_chat_runs(&self) -> Vec<Uuid7> {
+    /// Every uncancelled chat lane currently held on this host.
+    pub(crate) fn live_chat_lanes(&self) -> Vec<Uuid7> {
         self.0
             .read()
             .records
             .values()
-            .filter(|record| !record.cancelled && !record.durable_task)
-            .map(|record| record.id.clone())
+            .filter_map(|record| {
+                (!record.cancelled && !record.durable_task)
+                    .then(|| record.target.as_ref().map(|target| target.fleet_id.clone()))
+                    .flatten()
+            })
             .collect()
     }
 

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use af_core::timing::{
-    DAY, MAX_RUN_SECONDS, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT,
-    STREAM_RECOVERY_BUDGET,
+    DAY, LEASE_SELF_FENCE_MARGIN, MAX_RUN_SECONDS, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT,
+    STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
 };
 use garde::Validate;
 use serde::Deserialize;
@@ -39,8 +39,8 @@ pub struct RunSettings {
     #[garde(range(min = MIN_RUN_SECONDS, max = MAX_RUN_SECONDS))]
     pub ttl_seconds: u64,
     /// The daemon advertises this cadence and uses it for connection silence. The
-    /// runner's renewal round rides it, so it is also bounded by the run's expiry, and by
-    /// three rounds, the funds-check cadence, inside one expiry.
+    /// host lease heartbeat rides it, so it stays strictly below the self-fence window,
+    /// the expiry margin, and the transport idle timeout.
     #[garde(range(min = MIN_HEARTBEAT_SECONDS, max = self.heartbeat_ceiling()))]
     pub heartbeat_interval_seconds: u64,
     /// Omission retains three run lifetimes; an explicit threshold is at most
@@ -61,13 +61,15 @@ impl RunSettings {
             .unwrap_or_else(|| self.ttl_seconds.saturating_mul(3))
     }
 
-    /// The least of the offline bound, the idle bound, the expiry's margin and three
-    /// rounds inside one expiry.
+    /// The least of the offline bound, the idle bound, the self-fence window, and the expiry margin.
     fn heartbeat_ceiling(self) -> u64 {
         (self.offline_seconds().saturating_sub(1) / 2)
             .min(IDLE_HEARTBEAT_SECONDS)
             .min(self.ttl_seconds.saturating_sub(RENEWAL_MARGIN_SECONDS))
-            .min(self.ttl_seconds.saturating_sub(1) / super::FUNDS_CHECK_TICKS)
+            .min(
+                self.ttl_seconds
+                    .saturating_sub(LEASE_SELF_FENCE_MARGIN.as_secs() + 1),
+            )
     }
 }
 
@@ -169,17 +171,15 @@ mod tests {
         settings.validate().map_err(|report| report.to_string())
     }
 
-    /// The round rides the heartbeat, so a heartbeat the run's expiry cannot carry
-    /// is refused at boot by name: past the expiry's margin, past the transport's
-    /// idle bound, or past three rounds inside one expiry.
+    /// A heartbeat the host lease clock cannot carry is refused at boot by name:
+    /// past the expiry margin or past the transport's idle bound.
     #[test]
     fn a_heartbeat_the_run_clock_cannot_carry_is_refused_at_boot() {
         for (ttl, heartbeat, accepted) in [
-            (38, 10, true),
-            (38, 11, false), // the expiry's margin: 38 - 28
-            (73, 24, true),
-            (76, 25, false), // the transport's idle bound: 24
-            (72, 24, false), // three rounds inside one expiry: (72 - 1) / 3 = 23
+            (45, 15, true),
+            (45, 18, false), // past the expiry margin: 45 - 28 = 17
+            (52, 24, true),
+            (76, 25, false), // past the transport's idle bound: 24
         ] {
             let verdict = boots(ttl, heartbeat);
             assert_eq!(

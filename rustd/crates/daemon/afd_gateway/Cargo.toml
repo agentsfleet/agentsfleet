@@ -25,6 +25,7 @@ af_stream.workspace = true
 af_validate.workspace = true
 af_wire.workspace = true
 afd_auth.workspace = true
+afd_billing.workspace = true
 afd_bus.workspace = true
 afd_cron.workspace = true
 afd_db.workspace = true
@@ -59,7 +60,6 @@ tracing.workspace = true
 af_core = { workspace = true, features = ["sqlx", "test-util"] }
 # The services a gateway composes, for a gateway built the way boot builds it.
 afd_approval.workspace = true
-afd_billing.workspace = true
 afd_credential.workspace = true
 afd_identity.workspace = true
 afd_memory.workspace = true

@@ -190,11 +190,17 @@ fn durable_task_products() -> [(&'static str, usize); 2] {
     ]
 }
 
-fn billing_products() -> [(&'static str, usize); 1] {
-    [(
-        billing::BILLING_FUNDS_CHECK_TOTAL.wire_name(),
-        billing_labels::WorkType::ALL.len() * billing_labels::FundsOutcome::ALL.len(),
-    )]
+fn billing_products() -> [(&'static str, usize); 2] {
+    [
+        (
+            billing::BILLING_TRANCHE_REPLENISHMENTS_TOTAL.wire_name(),
+            billing_labels::TrancheTier::ALL.len() * billing_labels::TrancheOutcome::ALL.len(),
+        ),
+        (
+            billing::BILLING_SETTLER_LAG_SECONDS.wire_name(),
+            billing_labels::SettlerBatchBucket::ALL.len(),
+        ),
+    ]
 }
 
 fn http_products() -> [(&'static str, usize); 2] {
@@ -210,8 +216,13 @@ fn http_products() -> [(&'static str, usize); 2] {
     ]
 }
 
-fn fleet_products() -> [(&'static str, usize); 9] {
+fn fleet_products() -> [(&'static str, usize); 10] {
     [
+        (
+            fleet::CONNECTION_REAPS_TOTAL.wire_name(),
+            fleet_labels::ConnectionReapOutcome::ALL.len()
+                * fleet_labels::AttemptsBucket::ALL.len(),
+        ),
         (
             fleet::RUNNER_CORDON_CHANGES_TOTAL.wire_name(),
             fleet_labels::CordonChange::ALL.len(),

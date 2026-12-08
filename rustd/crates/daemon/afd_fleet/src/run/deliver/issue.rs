@@ -41,7 +41,7 @@ impl RunService {
     {
         let issued = match self
             .runs
-            .issue(
+            .issue_with_id(
                 runner,
                 &checked.acquired,
                 Billed {
@@ -50,6 +50,7 @@ impl RunService {
                     provider: &checked.billed.provider,
                     model: &checked.billed.model,
                 },
+                checked.attempt_id.clone(),
                 now,
             )
             .await?
@@ -62,9 +63,6 @@ impl RunService {
                 .publish_restarted(&checked.acquired, &issued)
                 .await;
         }
-        self.runs
-            .latest()
-            .observe(checked.acquired.opened.catalogue_version);
         af_observability::producers::fleet::runner::run_taken(runner.as_str());
         super::log_issued(
             runner,

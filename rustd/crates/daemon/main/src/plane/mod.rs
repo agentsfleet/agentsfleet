@@ -93,6 +93,18 @@ impl ServingPlane {
         &self.runs
     }
 
+    /// The credit-tranche biller drained on daemon shutdown.
+    #[must_use]
+    pub fn biller(&self) -> Arc<dyn afd_billing::biller::Biller> {
+        Arc::clone(&self.runs.biller)
+    }
+
+    /// The runner registry shared by the runner plane and host-connection lease reaper.
+    #[must_use]
+    pub const fn runners(&self) -> &Runners {
+        &self.runners
+    }
+
     /// The approval inbox whose expired gates the timer dispatcher sweeps.
     #[must_use]
     pub const fn approvals(&self) -> &afd_approval::Inbox {
@@ -275,24 +287,19 @@ fn run_plane(
         durable_task_reports: None,
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(keys),
         runs: Runs::new(database.clone(), bus, Entropy::new()),
-        // The same surface the activity group's `grants` holds, over the
-        // same table: a delivery that finds no grant asks through the crate
-        // that owns the row rather than writing one.
+        // The same surface the activity group's `grants` holds, over the same table.
         grants: IntegrationGrants::new(database.clone(), Entropy::new()),
         accounts: Accounts::new(database.clone()),
         biller,
         memories: Memories::new(database.clone(), Entropy::new()).with_activity_notices(notices),
         providers,
-        // The thread a chat run reads its earlier turns and their tool
-        // calls from.
         thread: Arc::new(Conversations::new(database)),
         vault,
         broker,
     }
 }
 
-/// What seals stored state: the vault's master key, and the checkpoint cipher
-/// `[checkpoint] cipher` names.
+/// What seals stored state: the vault's master key and checkpoint cipher.
 struct Sealing {
     kek: Arc<af_crypto::secret::Kek>,
     cipher: af_wire::durable_task::CheckpointCipher,
@@ -304,11 +311,7 @@ impl Dependencies for ServingPlane {
     }
 }
 
-/// The plane, ready to hand to the router.
-///
-/// `Arc` because axum clones the state per request and every field behind it is
-/// a handle: cloning the plane itself would clone a pool handle, an entropy
-/// selector and two registries per request, which is work with no product.
+/// The plane, ready to hand to the router (`Arc` avoids cloning registries per request).
 pub type Shared = Arc<ServingPlane>;
 
 #[cfg(test)]
@@ -323,26 +326,29 @@ fn durable_task_plane(
     client: reqwest::Client,
     policy: afd_fleet::durable_task::policy::DurableTaskPolicy,
 ) -> afd_fleet::durable_task::DurableTasks {
+    use afd_fleet::durable_task::{
+        DurableTaskDependencies, DurableTasks, Github, storage::R2CheckpointStore,
+    };
     let storage = storage_config
         .zip(admin_workspace.clone())
-        .map(|(config, admin)| {
-            afd_fleet::durable_task::storage::R2CheckpointStore::new(
-                config,
+        .map(|(cfg, admin)| {
+            R2CheckpointStore::new(
+                cfg,
                 admin,
                 runs.turn_checkpoints.keys().clone(),
                 client.clone(),
             )
         });
     runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
-    let tasks = afd_fleet::durable_task::DurableTasks::new(
+    let tasks = DurableTasks::new(
         runs.runs.clone(),
         turns,
-        afd_fleet::durable_task::DurableTaskDependencies {
+        DurableTaskDependencies {
             policy,
             admin_workspace,
             storage,
-            github: Some(afd_fleet::durable_task::Github::new(runs.clone(), client)),
-            ..afd_fleet::durable_task::DurableTaskDependencies::from(&*runs)
+            github: Some(Github::new(runs.clone(), client)),
+            ..DurableTaskDependencies::from(&*runs)
         },
     );
     runs.durable_task_reports = Some(Arc::new(tasks.clone()));

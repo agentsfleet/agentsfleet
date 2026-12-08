@@ -113,7 +113,10 @@ async fn recover(fixture: &Decisions<'_>, balance: i64) {
     replay.replayed = true;
     assert_eq!(fixture.record(&request.call_id, receipt).await, replay);
     assert_eq!(fixture.counts().await, (1, 1, 1));
-    // The known receipt's line debited the wallet as it was logged, once.
+    afd_billing::settler::settle_all(&case.held.fixtures.database, af_core::clock::now())
+        .await
+        .expect("settler drains decision charge");
+    // The known receipt's line debits the wallet once when settled.
     assert_eq!(
         case.held.fixtures.balance(&case.held.tenant).await,
         Some(balance - 3)
@@ -128,7 +131,7 @@ async fn recover(fixture: &Decisions<'_>, balance: i64) {
 }
 
 async fn wallet_snapshot(fixture: &Decisions<'_>) -> (Value, Value) {
-    sqlx::query_as("SELECT to_jsonb(w),COALESCE((SELECT jsonb_agg(to_jsonb(u) ORDER BY u.seq) FROM billing.usage_lines u WHERE u.run_id=$2),'[]'::jsonb) FROM billing.wallets w WHERE w.tenant_id=$1")
+    sqlx::query_as("SELECT to_jsonb(w),COALESCE((SELECT jsonb_agg(to_jsonb(u) ORDER BY u.seq) FROM billing.usage_events u WHERE u.run_id=$2),'[]'::jsonb) FROM billing.wallets w WHERE w.tenant_id=$1")
         .bind(&fixture.case.held.tenant).bind(&fixture.case.held.run_key)
         .fetch_one(&mut *fixture.case.held.fixtures.database.acquire().await.expect("native financial observer"))
         .await.expect("entire wallet and original usage ledger")

@@ -308,7 +308,10 @@ async fn wake(
     };
     super::super::continuation::retire(&mut transaction, id).await?;
     TimerStore::cancel_for_task_by_type(&mut transaction, id, TimerType::WaitRecheck).await?;
-    let admitted = tasks.turns.stage(&mut transaction, prepared).await?;
+    let admitted = tasks
+        .turns
+        .stage_for_lane(&mut transaction, prepared, id)
+        .await?;
     if admitted.replayed {
         // This delivery woke the task once already: roll the wake back and
         // hand the healthy connection back to the pool.
@@ -319,6 +322,8 @@ async fn wake(
     sqlx::query(sql::BIND_TURN)
         .bind(id)
         .bind(&admitted.stored.id)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
         .execute(&mut *transaction)
         .await
         .map_err(query(CONTEXT))?;

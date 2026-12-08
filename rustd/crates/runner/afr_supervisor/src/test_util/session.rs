@@ -11,9 +11,8 @@ use crate::{
 use af_core::id::Uuid7;
 use af_stream::OwnedFrame;
 use af_wire::{
-    activity::ActivityRequest,
-    report::{RenewRequest, RenewResponse},
-    runner::HeartbeatRequest,
+    activity::ActivityRequest, protocol::UsageAckResponse, runner::HeartbeatRequest,
+    usage::RequestLines,
 };
 use parking_lot::Mutex;
 use std::{collections::HashMap, sync::Arc};
@@ -116,24 +115,34 @@ impl Session {
         Ok(response)
     }
 
-    /// Renew one run through the production batch computation.
+    /// Send one mid-run `Up::UsageReport` frame for an active attempt.
     ///
     /// # Errors
-    /// Preserves native failures and the run's domain refusal.
-    pub async fn renew(&self, run: &Uuid7, request: &RenewRequest) -> Result<RenewResponse> {
-        self.plane.renew(run, request).await
+    /// Preserves native failures and the attempt's domain refusal.
+    pub async fn usage_report(
+        &self,
+        attempt_id: &Uuid7,
+        fencing_token: u64,
+        seq: u32,
+        lines: RequestLines,
+    ) -> Result<UsageAckResponse> {
+        self.plane
+            .usage_report(attempt_id, fencing_token, seq, lines)
+            .await
     }
 
-    /// Keep a real run meter registered with the host renewal ticker until cancellation.
+    /// Keep a real run meter streaming usage and watching host-lease expiry until cancellation.
     pub async fn keep_usage(
         &self,
         run: &Uuid7,
+        fencing_token: u64,
         expires: jiff::Timestamp,
         meter: &Arc<afr_agent::Meter>,
     ) -> af_wire::report::FailureClass {
         crate::renew::Renewal::new(
             &self.plane,
             run,
+            fencing_token,
             expires,
             &af_core::clock::SystemClock,
             meter,

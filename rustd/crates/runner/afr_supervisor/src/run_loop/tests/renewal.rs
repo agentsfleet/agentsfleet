@@ -25,18 +25,18 @@ async fn renewal_keeps_the_run_through_a_slow_settle_and_stops_once_answered() {
     );
     tokio::time::sleep(ROUND * 4).await;
     assert!(
-        rig.calls().iter().all(|call| call.verb != Verb::Renew),
-        "no renewal after acknowledgement"
+        rig.calls().iter().all(|call| call.verb != Verb::Heartbeat),
+        "no host lease beat after acknowledgement"
     );
-    let renewals: Vec<_> = calls
+    let heartbeats: Vec<_> = calls
         .iter()
         .enumerate()
-        .filter(|(_, call)| call.verb == Verb::Renew)
+        .filter(|(_, call)| call.verb == Verb::Heartbeat)
         .map(|(at, _)| at)
         .collect();
     assert!(
-        renewals.len() >= 2,
-        "the push outlasted two ticks: {renewals:?}"
+        heartbeats.len() >= 2,
+        "the push outlasted two ticks: {heartbeats:?}"
     );
     assert!(position(&calls, Verb::Report).is_some());
 }
@@ -95,7 +95,7 @@ async fn a_run_cut_before_it_answered_bills_the_meter_at_renewal_and_in_its_repo
     let renewal = position(&calls, Verb::Renew).unwrap();
     let renewed: serde_json::Value =
         serde_json::from_slice(calls[renewal].body.as_ref().unwrap()).unwrap();
-    let sent = &renewed["request"][REQUESTS][0];
+    let sent = &renewed["lines"][0];
     assert_eq!(
         sent[INPUT_TOKENS], 3,
         "the renewal carried the meter's line"
@@ -154,9 +154,9 @@ async fn a_renewal_refused_before_the_fleet_is_free_never_starts_the_run() {
 
 /// The renewal answer a Stop's cancel mark earns.
 fn renewal_cancelled(call: &Call) -> Option<Answer> {
-    (call.verb == Verb::Renew).then(|| {
+    matches!(call.verb, Verb::Heartbeat | Verb::Renew).then(|| {
         Answer::Fail(error::refused(
-            Verb::Renew,
+            call.verb,
             409,
             Some(af_core::error_code::RUN_CANCELLED),
         ))

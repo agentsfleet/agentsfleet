@@ -97,11 +97,11 @@ async fn expire_while_blocked(
         }
         tokio::task::yield_now().await;
     }
-    sqlx::query("UPDATE thread.threads SET run_expires_at=date_trunc('milliseconds', clock_timestamp())+$2::interval WHERE fleet_id=$1")
+    sqlx::query("UPDATE exec.lanes SET run_expires_at=date_trunc('milliseconds', clock_timestamp())+$2::interval WHERE fleet_id=$1")
         .bind(fleet).bind(EXPIRY_GRACE).execute(&mut *probe).await.expect("expire after the issue-time capacity read");
     loop {
         let expired: bool = sqlx::query_scalar(
-            "SELECT run_expires_at <= clock_timestamp() FROM thread.threads WHERE fleet_id=$1",
+            "SELECT run_expires_at <= clock_timestamp() FROM exec.lanes WHERE fleet_id=$1",
         )
         .bind(fleet)
         .fetch_one(&mut *probe)
@@ -124,7 +124,7 @@ async fn assert_no_issuance(fixtures: &Fixtures, runner: &Uuid7) {
         .await
         .expect("read issuance effects");
     let found: Issuance = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM thread.runs WHERE runner_id=$1) AS runs, \
+        "SELECT (SELECT count(*) FROM exec.attempts WHERE runner_id=$1) AS runs, \
          (SELECT count(*) FROM runner.history WHERE runner_id=$1 AND event_type=$2) AS acquired_events")
         .bind(runner).bind(afd_runner::sql::event_type::RUN_ACQUIRED)
         .fetch_one(&mut *connection).await.expect("all native issuance effects");

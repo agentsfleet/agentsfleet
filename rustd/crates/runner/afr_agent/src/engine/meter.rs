@@ -22,6 +22,7 @@ pub struct Meter {
     totals: Totals,
     lines: Mutex<Lines>,
     clock: Arc<dyn Clock>,
+    changed: tokio::sync::Notify,
 }
 
 /// A run's running totals, one atomic per count.
@@ -82,6 +83,7 @@ impl Meter {
             totals: Totals::default(),
             lines: Mutex::new(Lines::default()),
             clock,
+            changed: tokio::sync::Notify::new(),
         }
     }
 
@@ -106,6 +108,13 @@ impl Meter {
             cache_write_1h_tokens: narrow(usage.cache_write_1h),
             output_tokens: narrow(usage.output),
         });
+        drop(lines);
+        self.changed.notify_one();
+    }
+
+    /// Resolves when a new provider request line is added to the meter.
+    pub fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.changed.notified()
     }
 
     /// Everything the run has spent so far.

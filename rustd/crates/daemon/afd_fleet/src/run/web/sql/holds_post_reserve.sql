@@ -1,4 +1,4 @@
--- Post-reservation clock proof (M265_002 T9): the fleet, thread and run rows
+-- Post-reservation clock proof: the fleet, thread and run rows
 -- are already share-locked in this transaction; verify neither deadline lapsed
 -- while waiting on a competing web-call counter lock.
 --
@@ -8,10 +8,29 @@ WITH instant AS MATERIALIZED (
 )
 SELECT EXISTS (
     SELECT 1
-    FROM thread.runs l
-    JOIN thread.threads t ON t.id = $4
+    FROM exec.attempts l
+    JOIN exec.lanes t ON t.id = $4
+    LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
+    LEFT JOIN runner.connections tc ON tc.id = t.active_conn_id
     CROSS JOIN instant i
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
-      AND l.fencing_token = $5 AND l.run_expires_at > i.checked_at
-      AND t.last_runner_id = $2 AND t.fencing_token = $5 AND t.run_expires_at > i.checked_at
+      AND l.fencing_token = $5
+      AND (CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN lc.closed_at IS NULL THEN LEAST(
+                 lc.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+             )
+             ELSE LEAST(
+                 lc.closed_at,
+                 lc.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+             )
+           END) > i.checked_at
+      AND t.last_runner_id = $2 AND t.fencing_token = $5
+      AND (CASE
+             WHEN t.active_conn_id IS NULL THEN t.run_expires_at
+             WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
+             ELSE LEAST(tc.closed_at, tc.lease_expires_at)
+           END) > i.checked_at
 )

@@ -18,6 +18,7 @@ CREATE TABLE thread.items (
     id                   UUID PRIMARY KEY,
     workspace_id         UUID    NOT NULL,
     fleet_id             UUID    NOT NULL,
+    lane_id              UUID    NOT NULL,
     run_id               UUID,
     turn_id              UUID    NOT NULL,
     fencing_token        BIGINT  NOT NULL,
@@ -36,17 +37,19 @@ CREATE TABLE thread.items (
     sources              JSONB,
     created_at           TIMESTAMPTZ(3)  NOT NULL,
     updated_at           TIMESTAMPTZ(3)  NOT NULL,
-    -- An item outlives its run: the run's deletion leaves the item, naming no run.
+    -- An item outlives its attempt: the attempt's deletion leaves the item, naming no run.
     CONSTRAINT fk_items_run_id FOREIGN KEY (run_id)
-        REFERENCES thread.runs (id) ON DELETE SET NULL,
-    -- It goes with the turn it names.
-    CONSTRAINT fk_items_turn_id FOREIGN KEY (turn_id)
-        REFERENCES thread.turns (id) ON DELETE CASCADE,
+        REFERENCES exec.attempts (id) ON DELETE SET NULL,
+    -- Cascades when its execution lane is purged; survives `exec.inbox` -> `exec.messages` settlement.
+    CONSTRAINT fk_items_lane_id FOREIGN KEY (lane_id)
+        REFERENCES exec.lanes (id) ON DELETE CASCADE,
     -- A retried post rewrites the rows it already wrote and adds none. NULLs are distinct,
-    -- so the key holds while the run exists, which is while posts can arrive.
+    -- so the key holds while the attempt exists, which is while posts can arrive.
     CONSTRAINT uq_items_run_id_sequence
         UNIQUE (run_id, sequence)
 );
+
+CREATE INDEX idx_items_lane_id ON thread.items (lane_id);
 
 CREATE INDEX idx_items_turn_id ON thread.items (turn_id);
 

@@ -9,7 +9,6 @@ pub mod context;
 pub mod effect;
 pub mod fleet;
 pub mod history;
-pub mod meter;
 pub mod renew;
 pub mod report;
 pub mod report_statement;

@@ -1,7 +1,7 @@
 //! For the run verbs: a run that lapses while a verb waits on
 //! its row lock no longer holds once the verb has the lock.
 //!
-//! Two verbs read `thread.runs` under a lock: the write fence a schedule
+//! Two verbs read `exec.attempts` under a lock: the write fence a schedule
 //! write proves itself with (`FOR SHARE`) and the tool-call records
 //! (`FOR NO KEY UPDATE`). The interim message reads its run unlocked and
 //! writes nothing to it, so it has no wait to lapse in. The
@@ -33,15 +33,15 @@ use crate::support::Fixtures;
 const LAPSES_IN: Duration = Duration::from_millis(500);
 
 /// Moves the run's deadline to `$2` past database time.
-const RUN_LAPSES: &str = "UPDATE thread.runs \
+const RUN_LAPSES: &str = "UPDATE exec.attempts \
 SET run_expires_at = date_trunc('milliseconds', clock_timestamp()) + $2::interval \
 WHERE id = $1";
 
 /// Takes the run row's lock and writes nothing.
-const LOCK_RUN: &str = "SELECT pg_backend_pid() FROM thread.runs WHERE id = $1 FOR UPDATE";
+const LOCK_RUN: &str = "SELECT pg_backend_pid() FROM exec.attempts WHERE id = $1 FOR UPDATE";
 
 /// Whether the run is still live on database time.
-const RUN_LIVE: &str = "SELECT run_expires_at > clock_timestamp() FROM thread.runs WHERE id = $1";
+const RUN_LIVE: &str = "SELECT run_expires_at > clock_timestamp() FROM exec.attempts WHERE id = $1";
 
 /// Whether any backend is waiting on `$1`'s locks.
 const BLOCKING: &str =
@@ -213,7 +213,9 @@ async fn a_tool_record_post_still_waits_on_a_renewal() {
         .await
         .expect("a connection");
     let mut renewing = renewer.begin().await.expect("the renewal's transaction");
-    let cancelled: Option<bool> = sqlx::query_scalar(afd_fleet::run::sql::shared::LOCK_CANCELLED)
+    let cancelled: Option<bool> = sqlx::query_scalar(
+        "SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id = $1 AND runner_id = $2 FOR NO KEY UPDATE",
+    )
         .bind(run)
         .bind(&held.runner)
         .fetch_optional(&mut *renewing)

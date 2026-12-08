@@ -84,9 +84,12 @@ async fn task_run_folds_nothing(case: &Case, bound: &afd_fleet::durable_task::Du
 /// The unsettled, unparked, task-bound messages after the run's own.
 async fn waiting_durable_task_bound(case: &Case) -> i64 {
     sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns a WHERE a.thread_id = $1 \
-         AND a.durable_task_id IS NOT NULL AND a.settled_at IS NULL \
-         AND a.sequence > (SELECT sequence FROM thread.turns WHERE id = $2)",
+        "SELECT count(*) FROM exec.inbox a WHERE a.fleet_id = $1 \
+         AND a.durable_task_id IS NOT NULL \
+         AND a.sequence > COALESCE( \
+             (SELECT sequence FROM exec.inbox WHERE id = $2), \
+             (SELECT sequence FROM exec.messages WHERE id = $2) \
+         )",
     )
     .bind(&case.scope.fleet_id)
     .bind(&case.held.turn_id)

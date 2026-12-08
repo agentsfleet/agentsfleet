@@ -35,11 +35,13 @@ impl Hello {
         match message {
             Up::Hello {
                 request_id,
+                connection_id,
                 running,
                 credits,
                 unconfirmed_connection_id,
             } => Ok(Self {
                 request_id,
+                connection_id: connection_id.as_deref().map(Uuid7::parse).transpose()?,
                 credits,
                 running: running
                     .iter()
@@ -93,6 +95,7 @@ impl ControlOpening {
     /// Reading hello and proposing ownership share one absolute opening deadline.
     pub(super) async fn prepare(mut self) -> Result<ConnectionOpening> {
         let hello = self.read_hello().await?;
+        let previous = hello.connection_id.as_ref().or(self.previous.as_ref());
         let prepared = within(
             &self.context.native.stop,
             self.deadline,
@@ -106,7 +109,7 @@ impl ControlOpening {
                         .prepare_connection(
                             self.runner.id(),
                             self.digest,
-                            self.previous.as_ref(),
+                            previous,
                             hello.unconfirmed.as_ref(),
                             self.gateway.inner.dependencies.wall_clock.now(),
                         )

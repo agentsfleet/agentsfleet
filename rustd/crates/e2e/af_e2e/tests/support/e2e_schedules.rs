@@ -237,7 +237,7 @@ impl Assigned {
     /// Moves the fleet's live sequence past this run's, as a reassignment does.
     pub(crate) async fn supersede(&self) {
         self.on_fleet(
-            "UPDATE thread.threads SET fencing_token = fencing_token + 1 WHERE fleet_id = $1",
+            "UPDATE exec.lanes SET fencing_token = fencing_token + 1 WHERE fleet_id = $1",
         )
         .await;
     }
@@ -247,8 +247,8 @@ impl Assigned {
     pub(crate) async fn run_woken_by_schedule(&self) {
         let mut connection = self.connection().await;
         sqlx::query(
-            "UPDATE thread.turns SET actor = $2 \
-             WHERE id = (SELECT turn_id FROM thread.runs WHERE id = $1)",
+            "UPDATE exec.inbox SET actor = $2 \
+             WHERE id = (SELECT turn_id FROM exec.attempts WHERE id = $1)",
         )
         .bind(&self.run_id)
         .bind(format!(
@@ -263,8 +263,10 @@ impl Assigned {
     pub(crate) async fn admitted(&self, schedule: &str) -> i64 {
         let mut connection = self.connection().await;
         sqlx::query_scalar(
-            "SELECT count(*) FROM thread.turns \
-             WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL",
+            "SELECT (SELECT count(*) FROM exec.inbox \
+                      WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL) \
+                  + (SELECT count(*) FROM exec.messages \
+                      WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL)",
         )
         .bind(&self.scene.workspace)
         .bind(format!("{ACTOR_PREFIX}{schedule}"))

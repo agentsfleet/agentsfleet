@@ -1,8 +1,8 @@
--- Single-statement parent-first ownership guard for ordinary turn checkpoints (`M265_002` S4):
--- workspace -> fleet -> host -> thread -> run -> turn -> post-lock clock.
+-- Single-statement parent-first ownership guard for ordinary turn checkpoints:
+-- workspace -> fleet -> host -> lane -> attempt -> turn -> post-lock clock.
 WITH scope AS MATERIALIZED (
     SELECT l.fleet_id, l.workspace_id
-    FROM thread.runs l
+    FROM exec.attempts l
     WHERE l.id = $1 AND l.runner_id = $2
 ), workspace AS MATERIALIZED (
     SELECT w.id
@@ -22,42 +22,76 @@ WITH scope AS MATERIALIZED (
     CROSS JOIN fleet
     WHERE r.id = $2
     FOR KEY SHARE OF r
-), thread AS MATERIALIZED (
-    SELECT s.id, s.fencing_token, s.run_expires_at, s.last_runner_id
-    FROM thread.threads s
-    JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+), lane AS MATERIALIZED (
+    SELECT s.id, s.fencing_token,
+           CASE
+             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN c.closed_at IS NULL THEN c.lease_expires_at
+             ELSE LEAST(c.closed_at, c.lease_expires_at)
+           END AS run_expires_at,
+           s.last_runner_id, s.active_attempt_id AS live_attempt_id
+    FROM exec.lanes s
+    JOIN exec.attempts l ON s.id = l.lane_id
     JOIN host h ON h.id = l.runner_id
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR NO KEY UPDATE OF s
 ), held AS MATERIALIZED (
     SELECT l.id, l.runner_id, l.fleet_id, l.workspace_id, l.turn_id,
-           l.fencing_token AS fence, l.run_expires_at, l.model, l.provider,
+           l.fencing_token AS fence,
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN LEAST(
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+             ELSE LEAST(
+                 c.closed_at,
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+           END AS run_expires_at,
+           l.model, l.provider,
+           (l.status = $3) AS run_active,
            t.fencing_token AS thread_fence, t.run_expires_at AS thread_expires_at,
+           t.last_runner_id, t.live_attempt_id,
            f.status AS fleet_status, h.host_ok
-    FROM thread.runs l
-    JOIN thread t ON t.id = COALESCE(l.durable_task_id, l.fleet_id) AND t.last_runner_id = l.runner_id
+    FROM exec.attempts l
+    JOIN lane t ON t.id = l.lane_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     JOIN host h ON h.id = l.runner_id
-    WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
+    WHERE l.id = $1 AND l.runner_id = $2
       AND l.durable_task_id IS NULL AND l.durable_task_generation IS NULL
     FOR UPDATE OF l
-), turn AS MATERIALIZED (
+), inbox_turn AS MATERIALIZED (
     SELECT e.id AS held_turn_id, e.run_fence, e.durable_task_id,
-           e.durable_task_generation, e.settled_at IS NOT NULL AS settled
-    FROM thread.turns e
+           e.durable_task_generation, FALSE AS settled
+    FROM exec.inbox e
     JOIN held h
-      ON e.id = h.turn_id AND e.thread_id = h.fleet_id AND e.workspace_id = h.workspace_id
+      ON e.id = h.turn_id AND e.fleet_id = h.fleet_id AND e.workspace_id = h.workspace_id
     WHERE e.producer IS NOT NULL
     FOR UPDATE OF e
+), turn AS MATERIALIZED (
+    SELECT * FROM inbox_turn
+    UNION ALL
+    SELECT m.id AS held_turn_id, m.run_fence, m.durable_task_id,
+           m.durable_task_generation, TRUE AS settled
+    FROM exec.messages m
+    JOIN held h
+      ON m.id = h.turn_id AND m.fleet_id = h.fleet_id AND m.workspace_id = h.workspace_id
+    WHERE m.producer IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM inbox_turn)
 ), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
     FROM held
     LEFT JOIN LATERAL (SELECT count(*) FROM turn) _locked ON true
 )
 SELECT h.id, h.fleet_id, h.workspace_id,
-       thread.root_asking_turn(h.fleet_id, h.turn_id, $4) AS turn_id,
+       exec.root_asking_turn(h.fleet_id, h.turn_id, $4) AS turn_id,
        h.turn_id AS run_turn_id,
        h.fence, h.run_expires_at, h.thread_fence, h.thread_expires_at,
+       h.run_active, h.last_runner_id, h.live_attempt_id,
        h.fleet_status, h.model, h.provider, h.host_ok,
        t.held_turn_id, t.run_fence, t.durable_task_id, t.durable_task_generation,
        COALESCE(t.settled, false) AS settled,

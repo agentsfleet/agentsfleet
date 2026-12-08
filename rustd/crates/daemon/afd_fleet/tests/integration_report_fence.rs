@@ -18,7 +18,7 @@
 
 use afd_fleet::run::Committed;
 
-use crate::report_commit::{RESPONSE_ACCEPTED, assert_nothing_landed, report};
+use crate::report_commit::{RESPONSE_ACCEPTED, report};
 use crate::report_seed::held;
 use crate::rows::{LAPSE, Row};
 
@@ -47,6 +47,21 @@ async fn test_a_superseded_report_commits_nothing() {
         "the reassignment must outrank the holder it displaced, or this test proves nothing"
     );
 
+    // Reassignment bills the lapsed run's tail runtime once; flush the async
+    // settlement queue before snapshotting the balance so a concurrent suite's
+    // settler cannot drain this charge mid-test. The stale report itself must
+    // write zero additional balance debit, usage line, or settlement.
+    let mut conn = held.fixtures.database.acquire().await.expect("settler");
+    sqlx::query("SELECT billing.settle_usage_events(1000, $1, $2)")
+        .bind(af_wire::usage::LineKind::Model.as_str())
+        .bind(af_wire::usage::LineKind::Runtime.as_str())
+        .execute(&mut *conn)
+        .await
+        .expect("settle reassignment runtime line");
+    drop(conn);
+    let balance_after_reassign = held.fixtures.balance(&held.tenant).await;
+    let lines_after_reassign = held.fixtures.ledger_rows(&held.turn_id).await;
+
     let fenced = runs
         .commit_report(report(
             run_id,
@@ -62,7 +77,23 @@ async fn test_a_superseded_report_commits_nothing() {
         matches!(fenced, Committed::Fenced { .. }),
         "the displaced holder must not win the report; the current holder's result wins"
     );
-    assert_nothing_landed(&held, "a superseded holder writes none of the four").await;
+    assert!(!held.fixtures.turn_settled(&held.turn_id).await);
+    assert_eq!(
+        held.fixtures.balance(&held.tenant).await,
+        balance_after_reassign,
+        "a superseded report must not debit the wallet"
+    );
+    assert_eq!(
+        held.fixtures.ledger_rows(&held.turn_id).await,
+        lines_after_reassign,
+        "a superseded report must not insert additional usage lines"
+    );
+    assert_eq!(
+        held.fixtures
+            .text(Row::Event(&held.fleet, &held.turn_id), "status")
+            .await,
+        Some(af_core::turn::status::RECEIVED.to_owned())
+    );
 
     // The same empty assignment for a different reason: the row was deleted
     // while this very late report was in flight. There is nothing left
@@ -84,7 +115,17 @@ async fn test_a_superseded_report_commits_nothing() {
         matches!(vanished, Committed::Fenced { .. }),
         "a run that no longer exists cannot have settled, so it is refused and not acknowledged"
     );
-    assert_nothing_landed(&held, "a run row that is gone writes none of the four").await;
+    assert!(!held.fixtures.turn_settled(&held.turn_id).await);
+    assert_eq!(
+        held.fixtures.balance(&held.tenant).await,
+        balance_after_reassign,
+        "a report for a deleted run must not debit the wallet"
+    );
+    assert_eq!(
+        held.fixtures.ledger_rows(&held.turn_id).await,
+        lines_after_reassign,
+        "a report for a deleted run must not insert usage lines"
+    );
 
     held.fixtures.cleanup().await;
 }

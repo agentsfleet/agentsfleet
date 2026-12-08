@@ -8,10 +8,7 @@ use http::{
     Request,
     header::{AUTHORIZATION, HeaderValue},
 };
-use tokio::{
-    io::{AsyncReadExt as _, DuplexStream},
-    time::Instant,
-};
+use tokio::{io::DuplexStream, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -28,35 +25,6 @@ use crate::{
 /// turn, carrying the fleet's name and no installed instructions.
 const SPOKEN: &str = protocol::VERSION;
 
-/// The most of a refused opening's body read for its problem code: the
-/// protocol's control-frame ceiling, since no welcome has announced one yet
-/// and a problem document is the daemon's answer on the control stream.
-const REFUSAL_BODY_BYTES: u64 = protocol::CONTROL_MESSAGE_BYTES_MAX as u64;
-
-/// The event a busy daemon's refusal logs when its body could not be read.
-const EVENT_BODY_UNREAD: &str = "runner_open_body_unread";
-
-/// Logs a busy daemon's refusal whose body was not read to its end, so the
-/// missing code is explained: `timed_out` when the deadline fell first.
-fn log_body_unread(
-    unavailable: &crate::Error,
-    status: http::StatusCode,
-    kind: StreamKind,
-    timed_out: bool,
-) {
-    // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let error_code = unavailable.code();
-    let http_status = status.as_u16();
-    let stream = kind.as_str();
-    tracing::warn!(
-        event = EVENT_BODY_UNREAD,
-        %error_code,
-        http_status,
-        stream,
-        timed_out
-    );
-}
-
 /// Kept: a zero interval in a welcome would fire the runner's rounds back to back.
 pub(crate) const MIN_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -67,6 +35,10 @@ pub(crate) struct Pipe {
 
 pub(crate) struct Connected {
     pub(crate) connection: Connection,
+    /// Authoritative host-connection identifier confirmed in welcome.
+    pub(crate) connection_id: af_core::id::Uuid7,
+    /// Initial host-connection lease deadline confirmed in welcome.
+    pub(crate) lease_expires_at: jiff::Timestamp,
     /// The frame ceilings the daemon's welcome announced.
     pub(crate) ceilings: Ceilings,
     /// The heartbeat interval the daemon's welcome announced: the period of the runner's
@@ -100,8 +72,13 @@ impl Opening<'_> {
             .await?;
         let result = self.attach(&mut connection, resume).await;
         match result {
-            Ok(((control, work, reports, progress), (ceilings, interval))) => Ok(Connected {
+            Ok((
+                (control, work, reports, progress),
+                (connection_id, lease_expires_at, ceilings, interval),
+            )) => Ok(Connected {
                 connection,
+                connection_id,
+                lease_expires_at,
                 ceilings,
                 interval,
                 control,
@@ -125,7 +102,10 @@ impl Opening<'_> {
         &self,
         connection: &mut Connection,
         resume: &mut Resume,
-    ) -> Result<((Pipe, Pipe, Pipe, Pipe), (Ceilings, Duration))> {
+    ) -> Result<(
+        (Pipe, Pipe, Pipe, Pipe),
+        (af_core::id::Uuid7, jiff::Timestamp, Ceilings, Duration),
+    )> {
         let streams = Self {
             deadline: self
                 .deadline
@@ -139,9 +119,13 @@ impl Opening<'_> {
         &self,
         connection: &mut Connection,
         resume: &mut Resume,
-    ) -> Result<((Pipe, Pipe, Pipe, Pipe), (Ceilings, Duration))> {
+    ) -> Result<(
+        (Pipe, Pipe, Pipe, Pipe),
+        (af_core::id::Uuid7, jiff::Timestamp, Ceilings, Duration),
+    )> {
         let mut control = self.hello(connection, resume).await?;
-        let (owner, ceilings, interval) = self.confirm(&mut control, resume).await?;
+        let (owner, lease_expires_at, ceilings, interval) =
+            self.confirm(&mut control, resume).await?;
         control.reader.limit(ceilings.of(StreamKind::Control));
         let mut secondary = async |kind| {
             let mut pipe = self.secondary(connection, kind, &owner).await?;
@@ -151,7 +135,10 @@ impl Opening<'_> {
         let work = secondary(StreamKind::Work).await?;
         let reports = secondary(StreamKind::Reports).await?;
         let progress = secondary(StreamKind::Progress).await?;
-        Ok(((control, work, reports, progress), (ceilings, interval)))
+        Ok((
+            (control, work, reports, progress),
+            (owner, lease_expires_at, ceilings, interval),
+        ))
     }
 
     fn request(
@@ -180,6 +167,7 @@ impl Opening<'_> {
         let running = self.running.snapshot();
         let hello: Up<'_> = Up::Hello {
             request_id: NonZeroU64::MIN,
+            connection_id: resume.previous().map(|id| id.as_str().into()),
             running: running.iter().map(|id| id.as_str().into()).collect(),
             credits: 0,
             unconfirmed_connection_id: resume.unconfirmed().map(|id| id.as_str().into()),
@@ -230,7 +218,7 @@ impl Opening<'_> {
         &self,
         control: &mut Pipe,
         resume: &mut Resume,
-    ) -> Result<(af_core::id::Uuid7, Ceilings, Duration)> {
+    ) -> Result<(af_core::id::Uuid7, jiff::Timestamp, Ceilings, Duration)> {
         let proposed = resume
             .unconfirmed()
             .ok_or(ErrorKind::StreamProtocol)?
@@ -255,6 +243,7 @@ impl Opening<'_> {
             request_id,
             connection_id,
             heartbeat_interval_ms,
+            lease_expires_at,
             max_message_bytes,
             max_control_message_bytes,
         } = frame.decode::<Down<'_>>()?
@@ -268,6 +257,7 @@ impl Opening<'_> {
         *resume = Resume::Confirmed(proposed.clone());
         Ok((
             proposed,
+            lease_expires_at,
             Ceilings::announced(max_message_bytes, max_control_message_bytes),
             Duration::from_millis(u64::from(heartbeat_interval_ms)).max(MIN_HEARTBEAT_INTERVAL),
         ))
@@ -293,34 +283,8 @@ impl Opening<'_> {
         response: http::Response<af_stream::Incoming>,
         kind: StreamKind,
     ) -> Result<Reader<IncomingReader>> {
-        let status = response.status();
-        if !status.is_success() {
-            let mut body = Vec::new();
-            let read = tokio::time::timeout_at(
-                self.deadline,
-                response
-                    .into_body()
-                    .reader()
-                    .take(REFUSAL_BODY_BYTES)
-                    .read_to_end(&mut body),
-            )
-            .await;
-            // A busy daemon stays retryable even when its body is cut short;
-            // the partial body then names no code.
-            if status.is_server_error() || status == http::StatusCode::TOO_MANY_REQUESTS {
-                let unavailable =
-                    error::unavailable_with_body(crate::client::Verb::Open, status.as_u16(), &body);
-                if !matches!(read, Ok(Ok(_))) {
-                    log_body_unread(&unavailable, status, kind, read.is_err());
-                }
-                return Err(unavailable);
-            }
-            read??;
-            return Err(error::refused_with_body(
-                crate::client::Verb::Open,
-                status.as_u16(),
-                &body,
-            ));
+        if !response.status().is_success() {
+            match super::refusal::read_opening_refusal(response, kind, self.deadline).await? {}
         }
         if response
             .headers()

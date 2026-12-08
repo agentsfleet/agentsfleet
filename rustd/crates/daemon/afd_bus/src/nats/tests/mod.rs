@@ -39,6 +39,7 @@ const ID: &str = "0195b4ba-8d3a-7f13-8abc-2b3e1e0bb011";
 fn each_subject_spells_its_thread_noun() -> TestResult {
     let id = Uuid7::parse(ID)?;
     let spelled = [
+        Subject::LaneReady,
         Subject::ThreadWake(id.clone()),
         Subject::ThreadItems(id.clone()),
         Subject::RunnerCommand(id.clone()),
@@ -52,6 +53,7 @@ fn each_subject_spells_its_thread_noun() -> TestResult {
     assert_eq!(
         spelled,
         [
+            ("af.lane.ready".to_owned(), "lane_ready"),
             (format!("af.thread.{ID}.wake"), "thread_wake"),
             (format!("af.thread.{ID}.items"), "thread_items"),
             (format!("af.runner.{ID}.cmd"), "runner_command"),

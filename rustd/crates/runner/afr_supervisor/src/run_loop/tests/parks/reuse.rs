@@ -136,7 +136,7 @@ async fn test_processed_run_parks_its_sandbox() {
     assert_eq!(reports.load(Ordering::SeqCst), 3);
     tokio::time::sleep(ROUND * 2).await;
     assert!(
-        rig.calls().iter().all(|call| call.verb != Verb::Renew),
+        rig.calls().iter().all(|call| call.verb != Verb::Heartbeat),
         "a park never renews after acknowledgement"
     );
     let report = reported(&calls);
@@ -151,13 +151,13 @@ async fn test_processed_run_parks_its_sandbox() {
         (1, 1, 0, 0),
         "parked and kept, not destroyed"
     );
-    let renewals: Vec<usize> = calls
+    let heartbeats: Vec<usize> = calls
         .iter()
         .enumerate()
-        .filter(|(_, call)| call.verb == Verb::Renew)
+        .filter(|(_, call)| call.verb == Verb::Heartbeat)
         .map(|(at, _)| at)
         .collect();
-    assert!(!renewals.is_empty(), "the run outlived a renewal tick");
+    assert!(!heartbeats.is_empty(), "the run outlived a lease tick");
     assert!(position(&calls, Verb::Report).is_some());
 }
 
@@ -211,7 +211,8 @@ async fn test_failed_run_never_parks() {
 #[tokio::test(start_paused = true)]
 async fn test_an_interrupted_run_never_parks() {
     let renewal_lost = |call: &Call| {
-        (call.verb == Verb::Renew).then(|| Answer::Fail(error::refused(Verb::Renew, 409, None)))
+        matches!(call.verb, Verb::Heartbeat | Verb::Renew)
+            .then(|| Answer::Fail(error::refused(call.verb, 409, None)))
     };
     let (mut rig, counted) = parking_rig(renewal_lost, FakeEngine::default(), Behaviour::Hang);
 

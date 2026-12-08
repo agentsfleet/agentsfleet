@@ -84,33 +84,6 @@ pub enum FailureClass {
     FrameTooLarge,
 }
 
-/// One run's native renewal acknowledgement.
-///
-/// The authoritative new kill deadline. A non-`200` means stop renewing and kill
-/// the child — the run is over.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RenewResponse {
-    /// The new deadline.
-    #[serde(with = "crate::instant")]
-    pub run_expires_at: jiff::Timestamp,
-    /// Highest usage record saved. Discard records through this number and resend later ones.
-    /// An unreadable body saves no records, even when renewal succeeds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recorded_through: Option<u32>,
-}
-
-/// Usage since the last confirmed renewal, one record per provider request. Repeating records
-/// does not add charges. The server measures runtime separately.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, garde::Validate)]
-#[serde(deny_unknown_fields)]
-pub struct RenewRequest {
-    /// One line per provider request, possibly none.
-    #[garde(dive)]
-    pub requests: crate::usage::RequestLines,
-}
-
 /// Latency the runner observed for one run.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

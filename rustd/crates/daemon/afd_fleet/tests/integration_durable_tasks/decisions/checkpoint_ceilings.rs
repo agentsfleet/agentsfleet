@@ -37,7 +37,7 @@ fn chunk(label: &str, size: u64) -> CheckpointPlaintext {
 /// The size notices of the task's fleet, oldest first.
 async fn notices(case: &Case) -> Vec<serde_json::Value> {
     let rows: Vec<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
-        "SELECT request_json FROM thread.turns WHERE thread_id = $1 AND kind = 'activity'
+        "SELECT request_json FROM exec.messages WHERE fleet_id = $1 AND kind = 'activity'
          AND request_json ->> 'kind' IN ('save_refused_for_size', 'save_resumed')
          ORDER BY created_at, id",
     )

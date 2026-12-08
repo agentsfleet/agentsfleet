@@ -24,7 +24,7 @@ use afd_runner::Runners;
 const ACTOR: &str = "user_operator";
 
 /// How many runs still name a runner.
-const COUNT_RUNS: &str = "SELECT count(*) FROM thread.runs WHERE runner_id = $1";
+const COUNT_RUNS: &str = "SELECT count(*) FROM exec.attempts WHERE runner_id = $1";
 
 /// The worker ceiling an edit assigns, past the one enrolment stores.
 const EDITED_WORKERS: u32 = 3;
@@ -242,13 +242,13 @@ async fn test_retiring_a_runner_keeps_its_settled_runs() {
         .expect("the retired runner's runs read");
     assert_eq!(left, 0, "no run names the retired runner");
     let kept: Vec<Option<Uuid7>> =
-        sqlx::query_scalar("SELECT runner_id FROM thread.runs WHERE id = $1")
+        sqlx::query_scalar("SELECT runner_id FROM exec.attempts WHERE id = $1")
             .bind(&run)
             .fetch_all(&mut *connection)
             .await
             .expect("the settled run reads");
     assert_eq!(kept, vec![None], "the settled run stays, naming no runner");
-    sqlx::query("DELETE FROM thread.runs WHERE id = $1")
+    sqlx::query("DELETE FROM exec.attempts WHERE id = $1")
         .bind(&run)
         .execute(&mut *connection)
         .await
@@ -365,11 +365,11 @@ async fn a_runner_page_and_its_total_read_one_moment_while_runners_register() {
     };
     register().await.expect("the first runner registers");
 
-    // The page's rows join `thread.runs` and its total does not, so holding
+    // The page's rows join `exec.attempts` and its total does not, so holding
     // that table parks the page after its total and before its rows.
     let mut holder = owner.acquire().await.expect("a holding connection");
     let mut hold = sqlx::Acquire::begin(&mut *holder).await.expect("a hold");
-    sqlx::query("LOCK TABLE thread.runs IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE exec.attempts IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *hold)
         .await
         .expect("the lock");
@@ -379,7 +379,7 @@ async fn a_runner_page_and_its_total_read_one_moment_while_runners_register() {
         async move { runners.tenant(&tenant).list_runners(None, 200).await }
     });
     let waiting = "SELECT count(*) FROM pg_locks \
-                   WHERE NOT granted AND relation = 'thread.runs'::regclass";
+                   WHERE NOT granted AND relation = 'exec.attempts'::regclass";
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let parked: i64 = sqlx::query_scalar(waiting)

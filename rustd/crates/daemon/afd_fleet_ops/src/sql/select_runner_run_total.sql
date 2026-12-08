@@ -1,6 +1,6 @@
 SELECT (
     SELECT count(*)
-    FROM thread.runs l
+    FROM exec.attempts l
     LEFT JOIN fleet.fleets f ON f.id = l.fleet_id
     WHERE l.runner_id = r.id
       AND (l.workspace_id = $2 OR $2 IS NULL)

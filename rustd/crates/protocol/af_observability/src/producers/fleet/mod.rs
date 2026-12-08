@@ -19,7 +19,9 @@ use std::sync::Arc;
 use crate::error::Result;
 use crate::metrics::declared::fleet as declared;
 use crate::metrics::instrument::Instruments;
-use crate::metrics::label::fleet::{DeliveryStage, ReadyWake, RunStart, SignupFailure};
+use crate::metrics::label::fleet::{
+    AttemptsBucket, ConnectionReapOutcome, DeliveryStage, ReadyWake, RunStart, SignupFailure,
+};
 use crate::producers::installed;
 use crate::runner::RunnerMetrics;
 use crate::semconv;
@@ -38,7 +40,6 @@ pub struct Handles {
     signup_bootstrapped: Counter<u64>,
     signup_replayed: Counter<u64>,
     signup_failed: Counter<u64>,
-    run_polls: Counter<u64>,
     web_calls: Counter<u64>,
     run_candidates: Counter<u64>,
     history_bytes: Histogram<f64>,
@@ -50,6 +51,7 @@ pub struct Handles {
     run_folds: Counter<u64>,
     runs_started: Counter<u64>,
     cordon_changes: Counter<u64>,
+    connection_reaps: Counter<u64>,
     delivery_stage: Histogram<f64>,
     ready_wake_failures: Counter<u64>,
     report_answers: Counter<u64>,
@@ -82,7 +84,6 @@ impl Handles {
             signup_replayed: instruments.counter_u64(&declared::SIGNUP_REPLAYED_TOTAL)?,
             signup_failed: instruments.counter_u64(&declared::SIGNUP_FAILED_TOTAL)?,
             web_calls: instruments.counter_u64(&declared::WEB_CALLS_TOTAL)?,
-            run_polls: instruments.counter_u64(&declared::RUN_POLLS_TOTAL)?,
             run_candidates: instruments
                 .counter_u64(&declared::RUN_POLL_CANDIDATES_SCANNED_TOTAL)?,
             history_bytes: instruments.histogram_f64(&declared::RUN_HISTORY_BYTES)?,
@@ -95,6 +96,7 @@ impl Handles {
             run_folds: instruments.counter_u64(&declared::RUN_FOLDS_TOTAL)?,
             runs_started: instruments.counter_u64(&declared::FLEET_RUNS_STARTED_TOTAL)?,
             cordon_changes: instruments.counter_u64(&declared::RUNNER_CORDON_CHANGES_TOTAL)?,
+            connection_reaps: instruments.counter_u64(&declared::CONNECTION_REAPS_TOTAL)?,
             delivery_stage: instruments.histogram_f64(&declared::FLEET_DELIVERY_STAGE_SECONDS)?,
             ready_wake_failures: instruments
                 .counter_u64(&declared::FLEET_READY_WAKE_FAILURES_TOTAL)?,
@@ -155,15 +157,9 @@ pub fn signup_failed(reason: SignupFailure) {
     }
 }
 
-/// Records one finished run poll and the fleets it examined.
-///
-/// Both counters move together, on every exit path, because candidates per
-/// poll is the number worth reading. Statement cost is not counted here: a
-/// poll's statements run in several crates, so the bench reads them from
-/// `pg_stat_statements` instead.
+/// Records the candidate lanes examined during one assignment pass.
 pub fn run_polled(candidates_scanned: u64) {
     if let Some(producers) = installed() {
-        producers.fleet.run_polls.add(1, &[]);
         producers.fleet.run_candidates.add(candidates_scanned, &[]);
     }
 }
@@ -211,5 +207,21 @@ pub fn report_answered(answer: crate::metrics::label::fleet::ReportAnswer) {
             .fleet
             .report_answers
             .add(1, &[KeyValue::new(semconv::LABEL_OUTCOME, answer.as_str())]);
+    }
+}
+
+/// Counts one bulk-reaped host connection by outcome and affected attempt bucket.
+pub fn connection_reaped(outcome: ConnectionReapOutcome, attempts: usize) {
+    if let Some(producers) = installed() {
+        producers.fleet.connection_reaps.add(
+            1,
+            &[
+                KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str()),
+                KeyValue::new(
+                    semconv::LABEL_ATTEMPTS_BUCKET,
+                    AttemptsBucket::from_count(attempts).as_str(),
+                ),
+            ],
+        );
     }
 }

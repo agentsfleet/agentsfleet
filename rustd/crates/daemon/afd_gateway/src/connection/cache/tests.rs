@@ -41,7 +41,7 @@ fn an_old_refresh_cannot_shorten_a_confirmed_renewal() -> Result<()> {
     cache.insert(assigned.clone(), Timestamp::UNIX_EPOCH)?;
     let revision = cache.0.read().revision;
     let snapshot = RunSnapshot::from_records([RunRecord::from(assigned)]);
-    cache.renew(&id, Timestamp::MAX);
+    cache.extend_all(Timestamp::MAX);
     cache.apply(snapshot, revision, &[]);
     assert_eq!(
         cache
@@ -65,7 +65,7 @@ fn a_durable_cancel_still_applies_when_another_update_wins_the_refresh() -> Resu
     let mut record = RunRecord::from(assigned);
     record.cancelled = true;
     let snapshot = RunSnapshot::from_records([record]);
-    cache.renew(&id, Timestamp::MAX);
+    cache.extend_all(Timestamp::MAX);
     cache.apply(snapshot, revision, std::slice::from_ref(&id));
     assert_eq!(
         cache

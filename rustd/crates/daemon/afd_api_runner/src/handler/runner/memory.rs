@@ -4,7 +4,7 @@
 //!
 //! Every memory call names the run holding its row; the control plane derives
 //! the fleet from the run row and proves the calling run's fence on its own
-//! `thread.threads` row (`COALESCE(durable_task_id, fleet_id)`).
+//! `exec.lanes` row (`lane_id`).
 //!
 //! # Two verbs, one path, different authorization
 //!

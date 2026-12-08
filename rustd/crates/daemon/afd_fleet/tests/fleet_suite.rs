@@ -67,18 +67,6 @@ mod integration_money_gates;
 #[path = "integration_money_gates_debt.rs"]
 mod integration_money_gates_debt;
 mod integration_parked_sandbox;
-#[path = "integration_renew_batch.rs"]
-mod integration_renew_batch;
-#[path = "integration_renew_caches.rs"]
-mod integration_renew_caches;
-#[path = "integration_renew_clamp.rs"]
-mod integration_renew_clamp;
-#[path = "integration_renew_coverage/mod.rs"]
-mod integration_renew_coverage;
-#[path = "integration_renew_lock_order.rs"]
-mod integration_renew_lock_order;
-#[path = "integration_renew_refusals.rs"]
-mod integration_renew_refusals;
 #[path = "integration_reply_destination.rs"]
 mod integration_reply_destination;
 #[path = "integration_report_commit.rs"]
@@ -94,8 +82,6 @@ mod integration_report_owes_destination;
 mod integration_report_pricing;
 #[path = "integration_report_question.rs"]
 mod integration_report_question;
-#[path = "integration_report_renewal_lock.rs"]
-mod integration_report_renewal_lock;
 #[path = "integration_report_statement.rs"]
 mod integration_report_statement;
 #[path = "integration_report_uncached.rs"]
@@ -155,6 +141,8 @@ mod integration_runner_tenant;
 mod integration_runner_views;
 #[path = "integration_runner_views_malformed.rs"]
 mod integration_runner_views_malformed;
+#[path = "integration_rw_checkpoint_locks.rs"]
+mod integration_rw_checkpoint_locks;
 mod integration_statements;
 #[path = "integration_steer_admitted_stamp.rs"]
 mod integration_steer_admitted_stamp;
@@ -163,6 +151,8 @@ mod integration_tenant_placement;
 mod integration_terminal_redelivery;
 #[path = "integration_unanswered_notice.rs"]
 mod integration_unanswered_notice;
+#[path = "integration_usage_report.rs"]
+mod integration_usage_report;
 #[path = "integration_wall_counters.rs"]
 mod integration_wall_counters;
 #[path = "verdict_matrix.rs"]

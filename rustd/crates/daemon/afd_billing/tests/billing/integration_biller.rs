@@ -72,7 +72,7 @@ async fn a_logged_line_debits_its_wallet_once() {
     let next = settlement(&lane, &payer, &work, vec![rated(0), rated(1)]);
     assert_eq!(log(&lane, &next).await, LINE, "only the new line is new");
     let rows: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM billing.usage_lines WHERE run_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM billing.usage_events WHERE run_id = $1")
             .bind(work.id())
             .fetch_one(&mut *lane.pool.acquire().await.expect("the lane answers"))
             .await

@@ -4,11 +4,10 @@
 //!
 //! # Where the fleet keeps a fused statement instead
 //!
-//! The fleet's assignment, issue, renewals and report each run ONE statement that
+//! The fleet's assignment, issue, and report each run ONE statement that
 //! does this bookkeeping beside the fleet's own rows
 //! (`../run/assign_turn_head.sql`, `../run/insert_run_with_turn.sql`,
-//! `../renew_batch.sql`, `../meter_run.sql`, `../commit_report.sql`), so a
-//! fleet chat pays one round trip for each.
+//! `../commit_report.sql`), so a fleet chat pays one round trip for each.
 
 /// Assigns a fleet's thread, bumping the monotonic fence.
 ///
@@ -16,9 +15,9 @@
 /// runner stays live, `$5` the runner status that may run.
 ///
 /// Answers no row when a live runner still holds the thread: that absence is
-/// the taken verdict, not an error. While `park_expires_at` is in the future
+/// the taken verdict, not an error. While `runner.parks.expires_at` is in the future
 /// and its keeper can still run, only the keeper wins, and the keeper's own
-/// assignment keeps the park. `prior` reads the thread before the statement changes
+/// assignment keeps the park. `prior` reads the park before the statement changes
 /// it, so the caller can tell an assignment on a parked thread from one on an unparked
 /// thread. One `clock_timestamp()` reading decides every deadline.
 ///
@@ -48,13 +47,6 @@ pub const RELEASE_THREAD: &str = include_str!("release_thread.sql");
 /// keeps its hint: the hint names the keeper, and the park steers the owner's
 /// next work there.
 pub const RELEASE_RUNLESS_THREAD: &str = include_str!("release_runless_thread.sql");
-
-/// Locks a run's thread and then the run, and answers whether its Kill mark
-/// is set. `$1` run, `$2` runner.
-///
-/// Thread then run is every renewal's lock order, held until the renewal
-/// commits or is refused; a run that is not this runner's answers no row.
-pub const LOCK_CANCELLED: &str = include_str!("lock_cancelled.sql");
 
 /// The park a settled run's report recorded, while it is still live.
 ///

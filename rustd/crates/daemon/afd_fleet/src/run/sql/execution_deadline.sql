@@ -1,3 +1,3 @@
 SELECT durable_task_execution_deadline_at AS execution_deadline
-FROM thread.runs
+FROM exec.attempts
 WHERE id = $1

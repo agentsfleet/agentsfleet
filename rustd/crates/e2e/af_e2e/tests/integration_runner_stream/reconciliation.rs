@@ -121,20 +121,26 @@ async fn reconcile(transport: Transport) -> Proof {
     let [(omitted_fleet, omitted_event), (_, marked_event)] = &case.siblings;
     let omitted = case.run(omitted_event)?;
     let marked = case.run(marked_event)?;
-    sqlx::query("UPDATE thread.runs SET cancel_requested_at=statement_timestamp() WHERE id=$1")
+    sqlx::query("UPDATE exec.attempts SET cancel_requested_at=statement_timestamp() WHERE id=$1")
         .bind(&marked.id)
         .execute(&mut *case.scene.booted.database.acquire().await?)
         .await?;
+    let prev_conn: Uuid7 =
+        sqlx::query_scalar("SELECT connection_id FROM runner.runners WHERE id = $1")
+            .bind(&case.scene.runner_id)
+            .fetch_one(&mut *case.scene.booted.database.acquire().await?)
+            .await?;
     let missing = afd_db::test_util::mint_id();
-    let mut current = Native::connect_running(
+    let mut current = Native::connect_resuming(
         case.scene.booted.runner_stream_address,
         &case.scene.token,
         transport,
         &[listed.id.clone(), missing.clone(), marked.id.clone()],
+        prev_conn.as_str(),
     )
     .await;
     assert_cancelled(&current, &missing, &marked.id);
-    assert_retained_renews(&mut current, &listed.id).await;
+    assert_retained_renews(&mut current, &listed.id, listed.fence).await;
     current.ready().await;
     if tokio::time::timeout(Duration::from_millis(250), current.next(StreamKind::Work))
         .await
@@ -178,24 +184,30 @@ fn assert_cancelled(native: &Native, missing: &Uuid7, marked: &Uuid7) {
     );
 }
 
-async fn assert_retained_renews(native: &mut Native, run: &Uuid7) {
+async fn assert_retained_renews(native: &mut Native, run: &Uuid7, fence: u64) {
     native
         .send(
             StreamKind::Control,
-            &json!({"type":"renew_batch", "request_id":7,
-        "runs":[{"run_id":run,"request":{"requests":[]}}]}),
+            &json!({
+                "type":"usage_report",
+                "request_id":7,
+                "attempt_id":run,
+                "fencing_token":fence,
+                "seq":0,
+                "lines":[]
+            }),
         )
         .await;
-    let reply = native.expect(StreamKind::Control, "renewed").await;
-    assert_eq!(wire::pointer(&reply, "/runs/0/run_id"), run.as_str());
-    assert_eq!(wire::pointer(&reply, "/runs/0/answer/status"), "ok");
+    let reply = native.expect(StreamKind::Control, "usage_ack").await;
+    assert_eq!(wire::pointer(&reply, "/attempt_id"), run.as_str());
+    assert_eq!(wire::pointer(&reply, "/answer/status"), "ok");
 }
 
 async fn expire(scene: &Scenario, fleet: &Uuid7, run: &Uuid7) -> Proof {
     let mut connection = scene.booted.database.acquire().await?;
-    sqlx::query("UPDATE thread.runs SET run_expires_at=statement_timestamp()-interval '1 second' WHERE id=$1")
+    sqlx::query("UPDATE exec.attempts SET active_conn_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE id=$1")
         .bind(run).execute(&mut *connection).await?;
-    sqlx::query("UPDATE thread.threads SET run_expires_at=statement_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE exec.lanes SET active_conn_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(fleet).execute(&mut *connection).await?;
     Ok(())
 }

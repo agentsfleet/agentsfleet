@@ -73,7 +73,7 @@ async fn one_hundred_contending_runners_publish_one_committed_restart() -> Check
     assert_eq!(frame["turn_id"], event.as_str());
     assert_eq!(frame["fencing_token"], selected.fence.as_i64().to_string());
     let created: jiff_sqlx::Timestamp = sqlx::query_scalar(
-        "SELECT created_at FROM thread.runs WHERE fleet_id=$1 AND fencing_token=$2",
+        "SELECT created_at FROM exec.attempts WHERE fleet_id=$1 AND fencing_token=$2",
     )
     .bind(chat.fleet())
     .bind(selected.fence.as_i64())
@@ -125,16 +125,16 @@ async fn an_issue_refused_after_reservation_publishes_no_restart() -> Checked {
 
 async fn expire(chat: &Chat) -> Checked {
     let mut connection = chat.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE thread.runs SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE exec.attempts SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(chat.fleet()).execute(&mut *connection).await?;
-    sqlx::query("UPDATE thread.threads SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE exec.lanes SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(chat.fleet()).execute(&mut *connection).await?;
     Ok(())
 }
 
 async fn issued(chat: &Chat) -> Checked<i64> {
     Ok(
-        sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE fleet_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE fleet_id=$1")
             .bind(chat.fleet())
             .fetch_one(&mut *chat.fixtures.database.acquire().await?)
             .await?,

@@ -1,5 +1,6 @@
 //! A connection proves its credential and ownership again at every grant boundary.
 
+mod lease;
 mod sql;
 
 use std::fmt;
@@ -64,7 +65,22 @@ pub struct Prepared {
     runner: Uuid7,
     previous: Option<Uuid7>,
     connection: Uuid7,
+    reused: bool,
     digest: Digest,
+}
+
+/// Confirmed connection authority together with its initial host lease expiry and any
+/// prior connections closed by a clean restart.
+#[derive(Debug, Clone)]
+pub struct Confirmed {
+    /// Committed database-backed owner proof.
+    pub authority: Authority,
+    /// Authoritative initial host-connection lease deadline.
+    pub lease_expires_at: Timestamp,
+    /// Whether this opening reused the runner's open `runner.connections` row in place.
+    pub reused: bool,
+    /// Earlier open connections closed by this opening whose active attempts must be reaped.
+    pub superseded_connections: Vec<Uuid7>,
 }
 
 impl fmt::Debug for Prepared {
@@ -89,15 +105,26 @@ impl Prepared {
     pub const fn previous(&self) -> Option<&Uuid7> {
         self.previous.as_ref()
     }
+
+    /// Whether confirmation reuses the existing open `runner.connections` row in place.
+    #[must_use]
+    pub const fn is_reused(&self) -> bool {
+        self.reused
+    }
 }
 
 #[derive(sqlx::FromRow)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "sqlx FromRow mirrors the SQL predicate projection columns"
+)]
 struct Preparatory {
     connection_id: Option<Uuid7>,
     credential_matches: bool,
     active: bool,
     status: String,
     can_resume: bool,
+    can_reuse_connection: bool,
 }
 
 impl fmt::Debug for Authority {
@@ -227,12 +254,23 @@ impl Runners {
             Some(Preparatory {
                 can_resume: false, ..
             }) => Decision::Refused(Refusal::Superseded),
-            Some(row) => Decision::Allowed(Prepared {
-                runner: runner.clone(),
-                previous: row.connection_id,
-                connection: self.entropy().uuid7(now)?,
-                digest,
-            }),
+            Some(row) => {
+                let reused = row.can_reuse_connection;
+                let connection = if reused {
+                    row.connection_id
+                        .clone()
+                        .unwrap_or(self.entropy().uuid7(now)?)
+                } else {
+                    self.entropy().uuid7(now)?
+                };
+                Decision::Allowed(Prepared {
+                    runner: runner.clone(),
+                    previous: row.connection_id,
+                    connection,
+                    reused,
+                    digest,
+                })
+            }
         })
     }
 
@@ -242,23 +280,9 @@ impl Runners {
     /// # Errors
     /// Preserves database failures; durable refusals remain classified decisions.
     pub async fn confirm_connection(&self, prepared: Prepared) -> Result<Decision<Authority>> {
-        let row = sqlx::query_as::<_, Checked>(sql::ACQUIRE)
-            .bind(&prepared.runner)
-            .bind(prepared.digest.as_str())
-            .bind(&prepared.connection)
-            .bind(crate::sql::RUNNER_STATUS_ACTIVE)
-            .bind(prepared.previous.as_ref())
-            .fetch_optional(&mut *self.pool().acquire().await?)
-            .await
-            .map_err(query(sql::CONTEXT))?;
-        Ok(match row.map(Checked::decision) {
-            Some(Decision::Allowed(())) => Decision::Allowed(Authority {
-                runner: prepared.runner,
-                connection: prepared.connection,
-                digest: prepared.digest,
-            }),
-            Some(Decision::Refused(refusal)) => Decision::Refused(refusal),
-            None => Decision::Refused(Refusal::Credential),
+        Ok(match self.confirm_lease(prepared, 0).await? {
+            Decision::Allowed(confirmed) => Decision::Allowed(confirmed.authority),
+            Decision::Refused(refusal) => Decision::Refused(refusal),
         })
     }
 

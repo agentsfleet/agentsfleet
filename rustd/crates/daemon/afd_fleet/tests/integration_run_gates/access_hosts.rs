@@ -91,7 +91,9 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
         Requested::Covered { .. }
     ));
     let message: String = sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM thread.turns WHERE resumes_turn_id = $1",
+        "SELECT request_json->>'message' FROM exec.inbox WHERE resumes_turn_id = $1 \
+         UNION ALL \
+         SELECT request_json->>'message' FROM exec.messages WHERE resumes_turn_id = $1",
     )
     .bind(&live.ready.turn_id)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("connection"))
@@ -108,7 +110,8 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
         )
         .await;
     let receipts: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE thread_id = $1 AND request_json->>'service' = $2",
+        "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND request_json->>'service' = $2) \
+              + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND request_json->>'service' = $2)",
     )
     .bind(&live.ready.fleet)
     .bind(HOST)

@@ -36,12 +36,12 @@ use jiff_sqlx::ToSqlx as _;
 use sqlx::{AssertSqlSafe, PgConnection, Row as _};
 
 /// The index under test.
-const PARKED_INDEX: &str = "idx_threads_last_runner_id_parked";
+const PARKED_INDEX: &str = "idx_runner_parks_runner_id";
 
 /// The spreads the plan is asked against, as `(runners, threads per runner, one
-/// thread in this many parked)`: a small fleet and a larger one, because the
-/// choice between an index and a scan turns on how many rows are expected.
-const SPREADS: [(i32, i32, i32); 2] = [(8, 125, 20), (40, 250, 50)];
+/// thread in this many parked)`: `runner.parks` stores only parked sandboxes (never
+/// unparked threads), so spreads populate multi-page parked tables across 40 and 80 runners.
+const SPREADS: [(i32, i32, i32); 2] = [(40, 250, 10), (80, 250, 10)];
 
 /// The instant every seeded row is stamped at.
 const SEEDED_AT: Timestamp = Timestamp::constant(1_700_000_000, 0);
@@ -73,20 +73,27 @@ WITH workspace AS (
     SELECT uuidv7(), workspace.id, $1, 'park-plan-' || f, 'active', NULL, $6, false, '{}',
            false, false, 1, $2, $2
       FROM workspace, generate_series(1, $3 * $4) f
-    RETURNING id
+    RETURNING id, workspace_id, tenant_id
 ), threads AS (
-    SELECT id, row_number() OVER (ORDER BY id) - 1 AS n FROM fleets
+    SELECT id, workspace_id, tenant_id, row_number() OVER (ORDER BY id) - 1 AS n FROM fleets
+), inserted_threads AS (
+    INSERT INTO exec.lanes
+      (id, workspace_id, fleet_id, tenant_id, lane_type, status, last_runner_id,
+       fencing_token, run_expires_at, created_at, updated_at)
+    SELECT threads.id, threads.workspace_id, threads.id, threads.tenant_id, 'chat', 'idle',
+           ranked.id, 1, $2, $2, $2
+      FROM threads JOIN ranked ON ranked.rank = threads.n % $3
+    RETURNING id, last_runner_id
 )
-INSERT INTO thread.threads
-  (id, fleet_id, last_runner_id, fencing_token, run_expires_at, park_expires_at,
-   created_at, updated_at)
-SELECT threads.id, threads.id, ranked.id, 1, $2,
-       CASE WHEN threads.n % $5 = 0 THEN $2 + interval '1 millisecond' END,
-       $2, $2
-  FROM threads JOIN ranked ON ranked.rank = threads.n % $3";
+INSERT INTO runner.parks
+  (lane_id, runner_id, expires_at, created_at, updated_at)
+SELECT t.id, t.last_runner_id, $2 + interval '1 millisecond', $2, $2
+  FROM inserted_threads t
+  JOIN threads th ON th.id = t.id
+ WHERE th.n % $5 = 0";
 
 /// Refreshes the statistics the plan is costed from.
-const ANALYZE_THREADS: &str = "ANALYZE thread.threads";
+const ANALYZE_THREADS: &str = "ANALYZE runner.parks";
 
 /// Plans every prepared statement once for all binds, as a cached plan does.
 const FORCE_GENERIC: &str = "SET LOCAL plan_cache_mode = force_generic_plan";

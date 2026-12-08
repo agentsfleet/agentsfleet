@@ -1,12 +1,25 @@
 WITH locked AS MATERIALIZED (
     SELECT l.id AS run_id, l.durable_task_id, l.durable_task_started_at,
-           l.durable_task_runtime_accounted_at, l.last_metered_at, l.run_expires_at,
+           l.durable_task_runtime_accounted_at, l.last_metered_at,
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN LEAST(
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+             ELSE LEAST(
+                 c.closed_at,
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+           END AS run_expires_at,
            t.id AS task_id, t.fleet_id, t.workspace_id, t.title, t.reply_provider, t.reply_address,
            t.used_model_nanos, t.max_model_nanos,
            t.used_running_nanos, t.max_running_nanos, t.terminal_at, t.expires_at
-    FROM thread.runs l
+    FROM exec.attempts l
     JOIN fleet.durable_tasks t
       ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     WHERE l.id = $1 AND l.durable_task_id IS NOT NULL
     FOR UPDATE OF t
 ), measured AS MATERIALIZED (
@@ -17,8 +30,9 @@ WITH locked AS MATERIALIZED (
     FROM locked k
     WHERE k.durable_task_started_at IS NOT NULL
 ), cursor AS (
-    UPDATE thread.runs l SET durable_task_runtime_accounted_at = m.until, updated_at = now()
-    FROM measured m WHERE l.id = m.run_id
+    UPDATE exec.attempts l SET durable_task_runtime_accounted_at = m.until, updated_at = now()
+    FROM measured m
+    WHERE l.id = m.run_id AND m.until > l.durable_task_runtime_accounted_at
     RETURNING l.id
 ), totals AS MATERIALIZED (
     SELECT k.task_id AS id, m.checked_at,
@@ -31,7 +45,7 @@ WITH locked AS MATERIALIZED (
            ) AS stop
     FROM locked k
     JOIN measured m ON m.task_id = k.task_id
-    WHERE EXISTS (SELECT 1 FROM cursor)
+    WHERE (SELECT count(*) FROM cursor) >= 0
 ), updated AS (
     UPDATE fleet.durable_tasks t
     SET used_model_nanos = totals.model_nanos,

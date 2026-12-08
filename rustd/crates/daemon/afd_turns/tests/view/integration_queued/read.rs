@@ -70,7 +70,6 @@ async fn test_thread_read_dedupes_assigned_steer() {
 async fn durable_task_history_preserves_records_and_truncation_in_detail_and_thread() {
     let lane = TurnsLane::open().await;
     let event = afd_db::test_util::mint_id();
-    lane.seed_event(&event, jiff::Timestamp::now()).await;
     let items = serde_json::json!([{
         "kind": "durable_task_decision_started",
         "progress": {
@@ -81,10 +80,14 @@ async fn durable_task_history_preserves_records_and_truncation_in_detail_and_thr
     }]);
     let mut connection = lane.connection().await;
     sqlx::query(
-        "UPDATE thread.turns SET durable_task_activity = $3, durable_task_activity_sequence = 2 \
-                 WHERE thread_id = $1 AND id = $2",
+        "INSERT INTO exec.messages \
+           (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, \
+            opened_at, settled_at, durable_task_activity, durable_task_activity_sequence, created_at) \
+         VALUES ($1, $1, $2, $3, 'steer:api', 'chat', 'completed', '{}'::jsonb, \
+                 now(), now(), $4, 2, now())",
     )
     .bind(&lane.fleet)
+    .bind(&lane.workspace)
     .bind(&event)
     .bind(&items)
     .execute(&mut *connection)

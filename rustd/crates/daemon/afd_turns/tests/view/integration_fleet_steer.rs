@@ -30,7 +30,7 @@ impl Precondition for Verdict {
 /// How many admitted turns the lane's fleet holds.
 async fn rows(lane: &TurnsLane) -> i64 {
     sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE producer IS NOT NULL AND thread_id = $1",
+        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.connection().await)

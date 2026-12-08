@@ -155,6 +155,7 @@ fn assert_supervises_every_task(supervisor: &Supervisor) {
             agentsfleetd::inventory::BUS_SHUTDOWN,
             agentsfleetd::inventory::OUTBOUND_WORKER,
             agentsfleetd::inventory::TIMER_DISPATCHER,
+            agentsfleetd::inventory::BILLING_SETTLER,
             agentsfleetd::inventory::CHECKPOINT_MAINTENANCE,
             "runner_stream_scheduler",
             "runner_stream_listener",

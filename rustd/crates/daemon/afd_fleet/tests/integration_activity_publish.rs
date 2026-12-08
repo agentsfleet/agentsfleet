@@ -282,7 +282,7 @@ async fn backdate_run(run: &report_seed::Held) {
         .await
         .expect("database connection");
     sqlx::query(
-        "UPDATE thread.runs
+        "UPDATE exec.attempts
          SET created_at = clock_timestamp() - $2::interval,
              turn_created_at = clock_timestamp() - $3::interval,
              run_expires_at = clock_timestamp() + $4::interval

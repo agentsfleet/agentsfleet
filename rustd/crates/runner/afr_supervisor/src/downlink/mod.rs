@@ -9,6 +9,7 @@ pub(crate) mod policy;
 #[cfg(test)]
 mod pressure_tests;
 pub(crate) mod reconnect;
+mod refusal;
 pub(crate) mod running;
 
 use std::{collections::HashSet, sync::Arc};
@@ -215,6 +216,7 @@ impl Downlink {
         let (queues, receivers) = Queues::new();
         let requests = pending::Requests::new();
         let sender = Arc::new(SessionSender {
+            connection_id: connected.connection_id.clone(),
             requests: Arc::clone(&requests),
             queues,
             budget,
@@ -222,6 +224,9 @@ impl Downlink {
             interval: connected.interval,
             stop: stop.clone(),
         });
+        self.handle
+            .renewing
+            .extend_host_lease(connected.lease_expires_at);
         let (frames_tx, mut frames) = mpsc::channel(16);
         let (control_tx, mut control_frames) = mpsc::channel(16);
         let mut workers = JoinSet::new();

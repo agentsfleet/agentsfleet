@@ -43,6 +43,30 @@ impl Turns {
         connection: &mut PgConnection,
         prepared: PreparedTurn<'_>,
     ) -> Result<Admitted> {
+        self.stage_on(connection, prepared, None).await
+    }
+
+    /// Records the prepared turn directly onto `lane_id` on the caller's
+    /// transaction without touching the fleet's chat lane.
+    ///
+    /// # Errors
+    /// Preserves a failed statement, a fleet outside the caller's workspace,
+    /// or the deployment ceiling's refusal.
+    pub async fn stage_for_lane(
+        &self,
+        connection: &mut PgConnection,
+        prepared: PreparedTurn<'_>,
+        lane_id: &Uuid7,
+    ) -> Result<Admitted> {
+        self.stage_on(connection, prepared, Some(lane_id)).await
+    }
+
+    async fn stage_on(
+        &self,
+        connection: &mut PgConnection,
+        prepared: PreparedTurn<'_>,
+        lane: Option<&Uuid7>,
+    ) -> Result<Admitted> {
         let key = prepared.turn.key.as_option();
         let ledger = self
             .insert_on(
@@ -54,6 +78,7 @@ impl Turns {
                 insert::Gates {
                     estimate: prepared.estimate,
                     runnable: None,
+                    lane,
                 },
             )
             .await?;
@@ -70,9 +95,8 @@ impl Turns {
     }
 
     /// Stages an internal turn on `connection` without sampling the deployment
-    /// backlog ceiling or locking `fleet.fleets` (`FOR NO KEY UPDATE`), avoiding
-    /// lock-order inversions for callers that already hold `thread.runs` or
-    /// `fleet.durable_tasks`.
+    /// backlog ceiling or locking `fleet.fleets`, avoiding lock-order inversions
+    /// for callers that already hold `exec.attempts` or `fleet.durable_tasks`.
     ///
     /// A supplied answer records an already settled notification, excluded from
     /// both assignment and folding. Returns the new turn id, or `None` when the
@@ -86,43 +110,84 @@ impl Turns {
         turn: IncomingTurn<'_>,
         answer: Option<&str>,
     ) -> Result<Option<Uuid7>> {
-        let now = clock::now();
-        let row_id = self.entropy.uuid7(now)?;
+        let row_id = self.entropy.uuid7(clock::now())?;
+        let (inserted, _id) = self
+            .stage_internal_on(connection, &row_id, turn, answer, None)
+            .await?;
+        Ok(inserted)
+    }
+
+    /// Stages a pre-prepared internal turn directly onto `lane_id` on
+    /// `connection` without sampling `max_queued_turns` or locking
+    /// `fleet.fleets`, returning the inserted or replayed turn identifier.
+    ///
+    /// # Errors
+    /// Preserves datastore failures.
+    pub async fn stage_prepared_for_lane_without_fleet_lock(
+        &self,
+        connection: &mut PgConnection,
+        prepared: PreparedTurn<'_>,
+        lane_id: &Uuid7,
+    ) -> Result<Uuid7> {
+        let (_inserted, resolved_id) = self
+            .stage_internal_on(
+                connection,
+                &prepared.row_id,
+                prepared.turn,
+                None,
+                Some(lane_id),
+            )
+            .await?;
+        Ok(resolved_id)
+    }
+
+    async fn stage_internal_on(
+        &self,
+        connection: &mut PgConnection,
+        row_id: &Uuid7,
+        turn: IncomingTurn<'_>,
+        answer: Option<&str>,
+        lane_id: Option<&Uuid7>,
+    ) -> Result<(Option<Uuid7>, Uuid7)> {
         let key = turn.key.as_option();
         let digest = turn.payload_digest();
         let reply = crate::admit::ReplyBinds::from(turn.reply);
-        let row: (Option<Uuid7>, i64, i64) = sqlx::query_as(crate::sql::STAGE_WITHOUT_FLEET_LOCK)
-            .bind(&row_id)
-            .bind(turn.fleet)
-            .bind(turn.workspace)
-            .bind(turn.producer.as_str())
-            .bind(key)
-            .bind(&digest)
-            .bind(turn.actor)
-            .bind(turn.event_type.as_str())
-            .bind(if answer.is_some() {
-                af_core::turn::status::PROCESSED
-            } else {
-                af_core::turn::status::QUEUED
-            })
-            .bind(turn.request_json)
-            .bind(reply.connector)
-            .bind(reply.address)
-            .bind(answer)
-            .bind(turn.sender_id)
-            .bind(af_core::timer::cancel_condition::ANY)
-            .bind(af_core::timer::cancel_condition::SENDER)
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(crate::error::query(
-                "stage internal turn without fleet lock",
-            ))?;
-        let (inserted, cancelled_any, cancelled_sender) = row;
+        let status = if answer.is_some() {
+            af_core::turn::status::PROCESSED
+        } else {
+            af_core::turn::status::QUEUED
+        };
+        let row: (Option<Uuid7>, Option<Uuid7>, i64, i64) =
+            sqlx::query_as(crate::sql::STAGE_WITHOUT_FLEET_LOCK)
+                .bind(row_id)
+                .bind(turn.fleet)
+                .bind(turn.workspace)
+                .bind(turn.producer.as_str())
+                .bind(key)
+                .bind(&digest)
+                .bind(turn.actor)
+                .bind(turn.event_type.as_str())
+                .bind(status)
+                .bind(turn.request_json)
+                .bind(reply.connector)
+                .bind(reply.address)
+                .bind(answer)
+                .bind(turn.sender_id)
+                .bind(af_core::timer::cancel_condition::ANY)
+                .bind(af_core::timer::cancel_condition::SENDER)
+                .bind(lane_id)
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(crate::error::query(
+                    "stage internal turn without fleet lock",
+                ))?;
+        let (inserted, resolved, cancelled_any, cancelled_sender) = row;
         if inserted.is_some() && answer.is_none() {
             self.ceiling.admitted();
             crate::admit::CancelledTimers::from_counts(cancelled_any, cancelled_sender)
                 .log(turn.fleet);
         }
-        Ok(inserted)
+        let resolved_id = resolved.unwrap_or_else(|| row_id.clone());
+        Ok((inserted, resolved_id))
     }
 }

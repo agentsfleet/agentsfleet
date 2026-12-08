@@ -18,11 +18,11 @@ use crate::{Result, error::ErrorKind};
 /// A caller accepts exactly one response variant and, where present, one run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Expected {
-    Heartbeat,
+    LeaseAck,
     /// The answer to the test-only `Ping`: the runner sends no ping in production.
     #[cfg(test)]
     Pong,
-    Renewed(Vec<af_core::id::Uuid7>),
+    UsageAck(af_core::id::Uuid7),
     Report(af_core::id::Uuid7),
     Folds(af_core::id::Uuid7),
     ContextLoad(af_core::id::Uuid7),
@@ -158,21 +158,17 @@ impl Expected {
                         af_wire::protocol::Answer::Refused { .. } => true,
                     }
             }
-            (Self::Heartbeat, Down::Heartbeat { .. }) => true,
+            (Self::LeaseAck, Down::LeaseAck { .. }) => true,
             #[cfg(test)]
             (Self::Pong, Down::Pong { .. }) => true,
+            (Self::UsageAck(expected), Down::UsageAck { attempt_id, .. }) => {
+                expected.as_str() == attempt_id
+            }
             (Self::Report(expected), Down::ReportAck { run_id, .. })
             | (Self::Folds(expected), Down::Folded { run_id, .. })
             | (Self::ContextLoad(expected), Down::ContextLoaded { run_id, .. })
             | (Self::ContextSave(expected), Down::ContextSaved { run_id, .. }) => {
                 expected.as_str() == run_id
-            }
-            (Self::Renewed(expected), Down::Renewed { runs, .. }) => {
-                let ids: std::collections::HashSet<_> =
-                    runs.iter().map(|entry| entry.run_id.as_ref()).collect();
-                ids.len() == runs.len()
-                    && ids.len() == expected.len()
-                    && expected.iter().all(|run| ids.contains(run.as_str()))
             }
             _ => false,
         }

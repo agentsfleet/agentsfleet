@@ -11,9 +11,9 @@ use crate::{Result, error::ErrorKind};
 mod context;
 mod heartbeat;
 mod progress;
-mod renewal;
 mod report;
 mod turn_checkpoint;
+mod usage;
 
 #[cfg(all(test, feature = "test-util"))]
 #[path = "integration_dispatch.rs"]
@@ -76,11 +76,34 @@ impl ConnectionServices {
     async fn handle(&self, message: Request<'_>) -> Result<()> {
         match message {
             Up::Ping { request_id } => self.send(&Message::Pong { request_id }).await?,
-            Up::Heartbeat {
+            Up::LeaseHeartbeat {
                 request_id,
-                request,
-            } => self.heartbeat(request_id, request).await?,
-            Up::RenewBatch { request_id, runs } => self.renew(request_id, runs).await?,
+                connection_id,
+                host_facts,
+                active_attempts,
+                parked,
+                closing,
+            } => {
+                self.lease_heartbeat(
+                    request_id,
+                    connection_id.as_ref(),
+                    host_facts,
+                    active_attempts,
+                    parked,
+                    closing,
+                )
+                .await?;
+            }
+            Up::UsageReport {
+                request_id,
+                attempt_id,
+                fencing_token,
+                seq,
+                lines,
+            } => {
+                self.usage_report(request_id, attempt_id, fencing_token, seq, lines)
+                    .await?;
+            }
             Up::Report {
                 request_id,
                 request,
@@ -129,8 +152,8 @@ impl ConnectionServices {
 fn operation(message: &Request<'_>) -> &'static str {
     match message {
         Up::Ping { .. } => "ping",
-        Up::Heartbeat { .. } => "heartbeat",
-        Up::RenewBatch { .. } => "renewal",
+        Up::LeaseHeartbeat { .. } => "lease_heartbeat",
+        Up::UsageReport { .. } => "usage_report",
         Up::Report { .. } => "report",
         Up::Folds { .. } => "folds",
         Up::TurnCheckpoint { .. } => "turn_checkpoint",

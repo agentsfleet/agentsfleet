@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-08
+verified: 2026-12-09
 product_version: 0.99.0
 executable: false
 ---
@@ -16,12 +16,12 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 
 | Fact | Store | Copies, and how they are repaired |
 |---|---|---|
-| A message accepted, in order | `thread.turns` | The runner's pending input, re-read before each model call |
-| A run assigned, and its fence | `thread.threads`, `thread.runs` | The runner connection, rebuilt from Postgres on reconnect |
-| A message folded into a live run | `thread.turns.input_run_id`, `input_fence` | None |
-| A run deadline | `thread.runs.run_expires_at` | None |
+| A message accepted, in order | `exec.inbox` (pruned on settle into `exec.messages`) | The runner's pending input, re-read on `Down::InboxReady` or before each model call |
+| A run assigned, and its fence | `exec.lanes`, `exec.attempts`, `runner.parks` | The runner connection, rebuilt from Postgres on reconnect |
+| A message folded into a live run | `exec.inbox.input_run_id`, `input_fence` | None |
+| A host-connection lease deadline | `runner.connections.lease_expires_at` | None |
 | Scheduled crons, agent sleep timers, and liveness sweeps | `thread.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
-| Usage and money | `billing.usage_lines`, written by the report | None |
+| Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds`, `billing.wallets` | Settled asynchronously every 2 s by `billing.settle_usage_events` |
 | An outbound reply owed | `thread.deliveries` | None; a NATS ping only wakes a worker |
 | A device login, an OAuth nonce | `identity.device_sessions`, `connector.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approval_gates` | None |
@@ -31,7 +31,7 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 
 A lost bus node must cost latency, never accepted work or an owed reply.
 Keeping every fact in Postgres makes that true.
-A viewer backfills from `thread.turns`, and a worker claims from `thread.deliveries`.
+A viewer backfills from `exec.inbox` and `exec.messages`, and a worker claims from `thread.deliveries`.
 
 ## How it behaves
 
@@ -61,15 +61,14 @@ The daemon reaches NATS in plaintext `nats://` over Fly's private network, which
 
 The Rust client is `async-nats` 0.53.0 without default features, so its JetStream module does not compile (`rustd/Cargo.toml`).
 
-### The turns ledger is the queue
+### The hot inbox and ready-lane queue
 
-The queue is the unsettled rows of `thread.turns`; there is no separate queue table.
-Intake writes a turn with one statement, `afd_turns/src/sql/admit_one.sql`.
-That statement holds the fleet row `FOR NO KEY UPDATE` until commit, so one fleet's turns commit in sequence order.
+Unsettled inputs live in `exec.inbox`, keeping the working queue tiny while settled history appends into `exec.messages`.
+Intake writes a row with `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets`, rejects mismatched `payload_digest` replays with HTTP 409, cancels matching `thread.timers`, sets `exec.lanes.ready_at` when idle (or pushes `Down::InboxReady` when active), and broadcasts `Subject::LaneReady` (`af.lane.ready`).
 
-The turn commits before any wake is published, so a failed publish loses no accepted work.
-A wake, a detected bus gap or a runner reporting free capacity starts an assignment pass that reads Postgres.
-No timer reads Postgres for waiting work; a silently lost wake leaves the turn queued until the next event.
+The row commits before any wake is published, so a failed publish loses no accepted work.
+Every replica with matching idle runner capacity wakes on broadcast `Subject::LaneReady`, a detected bus gap, or a runner reporting free credits, and claims disjoint rows from `idx_lanes_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED` (avoiding cross-replica drop hazards of queue groups when runner tags vary).
+No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
 
 No per-fleet cap exists.
 A deployment ceiling, `[turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
@@ -109,7 +108,7 @@ Each subject has a Postgres backstop, or none is needed.
 | Subject | A lost message costs | Backstop |
 |---|---|---|
 | `af.thread.<id>.items` | Frames missing on screen | A gap, then a backfill from Postgres |
-| `af.thread.<id>.wake` | Work waits for the next wake, a credit increase or a reconnect | The turn stays in `thread.turns` |
+| `af.lane.ready` (`Subject::LaneReady`) | Work waits for the next wake, a credit increase or a reconnect | The lane stays marked with `exec.lanes.ready_at IS NOT NULL` and its turn stays in `exec.inbox` |
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `thread.deliveries` |
 | `af.timers.wake` | A newly inserted timer waits up to the 30 s `MIN(fire_at)` sleep cap | The row stays in `thread.timers` and claims on the next adaptive read |

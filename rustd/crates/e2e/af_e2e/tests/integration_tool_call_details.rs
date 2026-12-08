@@ -83,7 +83,7 @@ pub(crate) async fn rows(scene: &Scenario) -> i64 {
     scalar(
         scene,
         "SELECT count(*) FROM thread.items t \
-         JOIN thread.turns e ON e.id = t.turn_id \
+         JOIN (SELECT id FROM exec.inbox UNION ALL SELECT id FROM exec.messages) e ON e.id = t.turn_id \
          WHERE t.fleet_id = $1 AND e.id = $2",
         None,
     )
@@ -95,7 +95,7 @@ pub(crate) async fn rows_at(scene: &Scenario, fence: u64) -> i64 {
     scalar(
         scene,
         "SELECT count(*) FROM thread.items t \
-         JOIN thread.turns e ON e.id = t.turn_id \
+         JOIN (SELECT id FROM exec.inbox UNION ALL SELECT id FROM exec.messages) e ON e.id = t.turn_id \
          WHERE t.fleet_id = $1 AND e.id = $2 AND t.fencing_token = $3",
         Some(fence),
     )
@@ -157,7 +157,7 @@ async fn test_stale_fence_tool_call_details_refused() {
     let (scene, http, run_id, fence) = held(&mut supervisor).await;
     execute(
         &scene,
-        "UPDATE thread.threads SET fencing_token = fencing_token + 1 \
+        "UPDATE exec.lanes SET fencing_token = fencing_token + 1 \
          WHERE fleet_id = $1 AND $2 IS NOT NULL",
     )
     .await;

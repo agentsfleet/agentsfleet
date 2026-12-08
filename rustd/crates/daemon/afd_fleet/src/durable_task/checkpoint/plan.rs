@@ -83,7 +83,13 @@ pub(in crate::durable_task) async fn create(
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
     parent(&mut tx, input, &owned, &task).await?;
-    super::lock_storage(&mut tx, &owned.current.workspace_id).await?;
+    let lock_scope = match &scope_target {
+        Target::Repository { repository, .. } => {
+            format!("{}:{repository}", owned.current.workspace_id)
+        }
+        Target::ApiOnly { .. } => task.as_str().to_owned(),
+    };
+    super::lock_lane_storage(&mut tx, &owned.current.workspace_id, &lock_scope).await?;
     sqlx::query(include_str!("sql/abandon_capture.sql"))
         .bind(&task)
         .bind(run.run_id)

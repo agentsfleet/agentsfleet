@@ -87,17 +87,43 @@ async fn held_fleet_on_the_platform_model_waits_for_its_hold() {
     assert!(issue(&fixtures, &runs, &t_runner, &first, &t.tenant, SELF_MANAGED).await);
     execute(
         &fixtures,
-        "UPDATE thread.turns SET settled_at = clock_timestamp() WHERE id = $1",
+        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO exec.messages \
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+            durable_task_activity_sequence, opening_counted, created_at) \
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                producer, producer_key, payload_digest, request_json, reply_provider, \
+                reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
+                durable_task_generation, durable_task_activity, durable_task_activity_sequence, \
+                (opened_at IS NOT NULL), created_at FROM moved",
         &first.turn_id,
     )
     .await;
     execute(
         &fixtures,
-        "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second', \
-         park_expires_at = clock_timestamp() + interval '10 minutes' WHERE fleet_id = $1",
+        "UPDATE exec.lanes \
+         SET run_expires_at = clock_timestamp() - interval '1 second', \
+             active_attempt_id = NULL, active_conn_id = NULL, status = 'idle', \
+             ready_at = (SELECT MIN(created_at) FROM exec.inbox WHERE lane_id = exec.lanes.id) \
+         WHERE fleet_id = $1",
         &fleet,
     )
     .await;
+    sqlx::query(
+        "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+         VALUES ($1, $2, clock_timestamp() + interval '10 minutes', now(), now()) \
+         ON CONFLICT (lane_id) DO UPDATE \
+         SET runner_id = EXCLUDED.runner_id, expires_at = EXCLUDED.expires_at, updated_at = now()",
+    )
+    .bind(&fleet)
+    .bind(&t_runner)
+    .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("seed tenant park");
 
     fixtures.set_model(&fleet, None).await;
     crate::queue::enqueue(
@@ -122,8 +148,8 @@ async fn held_fleet_on_the_platform_model_waits_for_its_hold() {
 
     execute(
         &fixtures,
-        "UPDATE thread.threads SET park_expires_at = clock_timestamp() - interval '1 second' \
-         WHERE fleet_id = $1",
+        "UPDATE runner.parks SET expires_at = clock_timestamp() - interval '1 second' \
+         WHERE lane_id = $1",
         &fleet,
     )
     .await;

@@ -37,6 +37,7 @@ pub mod nanos;
 pub mod price;
 pub mod rates;
 pub mod report;
+pub mod settler;
 pub mod sql;
 // The TENANT's read side of the same schema: a wallet snapshot and the paged
 // charge ledger a person reads in the console. It sat in `afd_tenant` while
@@ -44,6 +45,7 @@ pub mod sql;
 // would have had to link the api-key and login plane to serve a balance.
 pub mod store;
 pub mod tenant;
+pub mod tranche;
 pub mod wallet;
 
 pub use self::error::{Error, Result};
@@ -52,4 +54,5 @@ pub use self::nanos::{
 };
 pub use self::rates::Posture;
 pub use self::store::Accounts;
+pub use self::tranche::{TrancheBiller, TrancheConfig};
 pub use self::wallet::Wallet;

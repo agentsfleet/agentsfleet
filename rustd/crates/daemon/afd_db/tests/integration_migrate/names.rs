@@ -23,9 +23,17 @@ SELECT src.relname::text, src_col.attname::text, dst.relname::text, dst_col.attn
  WHERE con.contype = 'f'";
 
 /// Pointers whose role name is not their table's name, each stated in its slot.
-const ROLE_NAMED: [(&str, &str); 1] = [
+const ROLE_NAMED: [(&str, &str); 5] = [
     // An approval tied to a grant: the gate names the grant it answers.
     ("grant_id", "integration_grants"),
+    // Active host-connection lease pointer on `exec.attempts` and `exec.lanes`.
+    ("active_conn_id", "connections"),
+    // Compaction and timer thread pointers bound onto unified `exec.lanes`.
+    ("thread_id", "lanes"),
+    // Tool item and web-call attempt pointers bound onto `exec.attempts`.
+    ("run_id", "attempts"),
+    // Settlement queue key naming its row in `billing.usage_events`.
+    ("event_id", "usage_events"),
 ];
 
 /// The singular a pointer column is named for: `deliveries` → `delivery`.
@@ -97,6 +105,10 @@ fn key_names_match(
             || (table == "durable_task_inputs"
                 && column == "id"
                 && target == "durable_task_items")
+            // Shared primary key: each durable task is bound 1:1 onto its `exec.lanes` row.
+            || (table == "durable_tasks"
+                && column == "id"
+                && target == "lanes")
     } else {
         arity > 1
             && (column == target_column
@@ -105,19 +117,11 @@ fn key_names_match(
                         && column == "id"
                         && target == "checkpoints"
                         && target_column == "durable_task_id")
-                    // A turn's recovery head proves the checkpoint is the turn's own.
-                    || (table == "turns"
-                        && column == "id"
-                        && target == "checkpoints"
-                        && target_column == "turn_id")
                     // A model's decision revision pointer proves the revision is the model's own.
                     || (table == "platform_models"
                         && column == "id"
                         && target == "decision_revisions"
-                        && target_column == "platform_model_id")
-                    // A fleet's thread is keyed by the fleet's id, so a turn
-                    // scopes its task by `thread_id`.
-                    || (table == "turns" && column == "thread_id" && target_column == "fleet_id"))
+                        && target_column == "platform_model_id"))
     }
 }
 
@@ -178,20 +182,6 @@ fn composite_scope_columns_preserve_target_identity() {
         "decision_revisions",
         "platform_model_id",
         2
-    ));
-    assert!(key_names_match(
-        "turns",
-        "thread_id",
-        "durable_tasks",
-        "fleet_id",
-        3
-    ));
-    assert!(!key_names_match(
-        "turns",
-        "thread_id",
-        "durable_tasks",
-        "fleet_id",
-        1
     ));
     assert!(!key_names_match("members", "email", "users", "email", 1));
     assert!(!key_names_match(

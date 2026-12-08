@@ -11,7 +11,7 @@
 -- call number, vendor and operation, statements address it by that key or
 -- its effect key, and no table references it.
 CREATE TABLE thread.run_web_calls (
-    run_id      UUID NOT NULL REFERENCES thread.runs(id) ON DELETE CASCADE,
+    run_id      UUID NOT NULL REFERENCES exec.attempts(id) ON DELETE CASCADE,
     call_number BIGINT NOT NULL CHECK (call_number > 0),
     vendor      TEXT NOT NULL,
     operation   TEXT NOT NULL,

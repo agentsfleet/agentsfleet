@@ -48,8 +48,8 @@ pub use self::daemon::{Daemon, Outcome, StopCause};
 pub use self::error::{BootFailure, Fault, MigrateFailure, Refusal};
 pub use self::identity::{Capabilities, Sessions};
 pub use self::inventory::{
-    ANALYTICS_FLUSH, BACKGROUND_TASKS, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE, OTLP_EXPORT,
-    OUTBOUND_WORKER, TIMER_DISPATCHER,
+    ANALYTICS_FLUSH, BACKGROUND_TASKS, BILLING_SETTLER, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE,
+    OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
 };
 pub use self::migrate::migrate;
 pub use self::plane::{Authenticator, ServingPlane, Shared};

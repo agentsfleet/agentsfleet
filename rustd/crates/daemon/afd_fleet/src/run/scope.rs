@@ -52,6 +52,19 @@ pub struct MintScope {
     pub(crate) integrations: Vec<String>,
 }
 
+/// Row returned by `select_run_scope_for_mint.sql`.
+#[derive(sqlx::FromRow)]
+struct MintScopeRow {
+    workspace_id: Uuid7,
+    fleet_id: Uuid7,
+    turn_id: Uuid7,
+    tasked: bool,
+    run_fence: i64,
+    live_fence: i64,
+    attempt_matches: bool,
+    live: bool,
+}
+
 impl Runs {
     /// The scope `run_id` authorises, for the runner and `fencing_token` presenting it.
     ///
@@ -72,27 +85,27 @@ impl Runs {
         fencing_token: u64,
     ) -> Result<Option<MintScope>> {
         let mut connection = self.pool().acquire().await?;
-        let found: Option<(Uuid7, Uuid7, Uuid7, bool, i64, i64, bool)> =
-            sqlx::query_as(sql::run::SELECT_RUN_SCOPE_FOR_MINT)
-                .bind(run_id)
-                .bind(runner_id)
-                .bind(sql::RUN_STATUS_ACTIVE)
-                .fetch_optional(&mut *connection)
-                .await
-                .map_err(query(CONTEXT_SCOPE))?;
-        let Some((workspace_id, fleet_id, turn_id, tasked, run_fence, live_fence, live)) = found
-        else {
+        let found: Option<MintScopeRow> = sqlx::query_as(sql::run::SELECT_RUN_SCOPE_FOR_MINT)
+            .bind(run_id)
+            .bind(runner_id)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_SCOPE))?;
+        let Some(row) = found else {
             return Ok(None);
         };
         let Ok(presented) = i64::try_from(fencing_token) else {
             return Err(crate::error::stale_fence());
         };
-        if presented != run_fence || live_fence > presented {
+        if presented != row.run_fence || row.live_fence > presented || !row.attempt_matches {
             return Err(crate::error::stale_fence());
         }
-        if !live {
+        if !row.live {
             return Ok(None);
         }
+        let (workspace_id, fleet_id, turn_id, tasked) =
+            (row.workspace_id, row.fleet_id, row.turn_id, row.tasked);
         let approved = Approved::read_on(&mut connection, &fleet_id).await?;
         let integrations = approved
             .names()

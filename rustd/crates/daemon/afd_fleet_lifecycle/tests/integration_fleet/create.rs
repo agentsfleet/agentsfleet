@@ -45,7 +45,7 @@ async fn a_first_message_creates_an_active_fleet_with_its_turn() {
     assert!(!created.replayed);
     assert_eq!(created.fleet.status, "active");
     assert_eq!(created.fleet.model_ref, f.model.to_string());
-    let thread: Uuid7 = sqlx::query_scalar("SELECT id FROM thread.threads WHERE fleet_id = $1")
+    let thread: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.lanes WHERE fleet_id = $1")
         .bind(&created.fleet.id)
         .fetch_one(&mut *f.connection().await)
         .await

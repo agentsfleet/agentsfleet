@@ -32,7 +32,7 @@ async fn assign(answer: impl Fn(&Call) -> Answer + Send + Sync + 'static) -> Ass
     let (plane, mut calls) = plane(answer);
     let run = Uuid7::parse(RUN_ID).unwrap();
     let _registration = plane.stream.running.assign(run.clone(), false).unwrap();
-    plane.stream.running.mark_fold_waits(&run);
+    plane.stream.running.mark_inbox_ready(&run);
     let host = Host::new();
     let verbs = FencedVerbs::new(
         &plane,
@@ -228,7 +228,7 @@ async fn a_fold_waits_signal_triggers_one_intermediate_poll_and_final_always_ask
         &host.decisions,
     );
 
-    plane.stream.running.mark_fold_waits(&run);
+    plane.stream.running.mark_inbox_ready(&run);
     let woken = verbs.assign(AFTER).await;
     assert_eq!(woken.len(), 1);
     assert_eq!(drain(&mut calls).len(), 1);

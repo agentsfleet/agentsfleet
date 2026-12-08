@@ -34,7 +34,14 @@ const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 ///   for every parked fleet and triggers `wake.recheck()` immediately.
 pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
     let dependencies = &gateway.inner.dependencies;
-    let first_expiry = cache.first_lapse(dependencies.wall_clock.now());
+    let conn_lease_expiry = *handle.lease_expires_at.lock();
+    let first_expiry = match (
+        cache.first_lapse(dependencies.wall_clock.now()),
+        conn_lease_expiry,
+    ) {
+        (Some(run_expiry), Some(conn_expiry)) => Some(run_expiry.min(conn_expiry)),
+        (run_expiry, conn_expiry) => run_expiry.or(conn_expiry),
+    };
     let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
     let superseded = handle.is_superseded();
     let draining_connection = handle.drain.is_cancelled();
@@ -137,8 +144,8 @@ pub(crate) async fn visit(gateway: &Gateway, runner: &Uuid7) -> Result<()> {
         .await?;
     if outcome.recorded_offline {
         for fleet_id in &outcome.parked_fleets {
-            let subject = afd_bus::Subject::ThreadWake(fleet_id.clone());
-            let result = dependencies.bus.publish(&subject, "").await;
+            let subject = afd_bus::Subject::LaneReady;
+            let result = dependencies.bus.publish(&subject, fleet_id.as_str()).await;
             afd_bus::observe_notification(&subject, result);
         }
         dependencies.wake.recheck();

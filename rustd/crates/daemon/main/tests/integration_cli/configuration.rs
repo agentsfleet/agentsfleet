@@ -12,7 +12,7 @@ fn a_selected_file_drives_the_serving_daemon() {
     let mut file = tempfile::NamedTempFile::new().expect("application file");
     writeln!(
         file,
-        "[server]\nport = {port}\n[runner.run]\nttl_seconds = 40\n\
+        "[server]\nport = {port}\n[runner.run]\nttl_seconds = 45\n\
          [runner.recovery]\nresume_from_checkpoint = false\n\
          [runner.scheduling]\nmax_concurrent_recovery_assignments = 4"
     )

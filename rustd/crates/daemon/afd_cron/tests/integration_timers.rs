@@ -80,7 +80,8 @@ impl TimerFixture {
     async fn turn_count(&self) -> i64 {
         let mut conn = self.database.acquire().await.expect("pooled connection");
         sqlx::query_scalar(
-            "SELECT count(*) FROM thread.turns WHERE thread_id = $1 AND producer IS NOT NULL",
+            "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND producer IS NOT NULL) \
+                  + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND producer IS NOT NULL)",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *conn)
@@ -412,6 +413,20 @@ async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
     .execute(&mut *tx)
     .await
     .expect("seed durable task item");
+    sqlx::query(
+        "INSERT INTO exec.lanes \
+         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+          fencing_token, run_expires_at, created_at, updated_at) \
+         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&task_id)
+    .bind(&fixture.fleet)
+    .bind(&fixture.workspace)
+    .bind(&fixture.tenant)
+    .execute(&mut *tx)
+    .await
+    .expect("seed durable task lane");
     sqlx::query(
         "INSERT INTO fleet.durable_tasks \
          (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, \

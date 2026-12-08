@@ -160,7 +160,7 @@ async fn receive(
             .expect("restrict live fleet");
     }
     if reply.move_fence {
-        sqlx::query("UPDATE thread.threads SET fencing_token=fencing_token+1 WHERE fleet_id=$1")
+        sqlx::query("UPDATE exec.lanes SET fencing_token=fencing_token+1 WHERE fleet_id=$1")
             .bind(&script.fleet)
             .execute(&mut *connection)
             .await

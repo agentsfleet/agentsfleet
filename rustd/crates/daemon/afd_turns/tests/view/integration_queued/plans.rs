@@ -19,10 +19,14 @@ async fn test_queued_read_plans_on_the_undelivered_index() {
         .execute(&mut *connection)
         .await
         .expect("the ledger history inserts");
-    sqlx::query("ANALYZE thread.turns")
+    sqlx::query("ANALYZE exec.messages")
         .execute(&mut *connection)
         .await
         .expect("statistics refresh");
+    sqlx::query("ANALYZE exec.inbox")
+        .execute(&mut *connection)
+        .await
+        .expect("inbox statistics refresh");
 
     for (label, text) in QUEUED_READ_TEXTS {
         let plan = explain_generic(&mut connection, text).await;
@@ -33,7 +37,7 @@ async fn test_queued_read_plans_on_the_undelivered_index() {
         assert!(
             plan.lines()
                 .any(|line| line.trim_start().starts_with("Index Cond:")
-                    && line.contains("thread_id")),
+                    && line.contains("fleet_id")),
             "{label}: the fleet bounds the scan: {plan}"
         );
         assert!(!plan.contains("Seq Scan"), "{label}: {plan}");
@@ -79,7 +83,7 @@ fn assert_sorts(value: &serde_json::Value) {
 
 fn unbounded_scan(value: &serde_json::Value, bounded: bool) -> bool {
     let bounded = bounded || value["Node Type"] == "Limit";
-    if matches!(value["Relation Name"].as_str(), Some("turns")) {
+    if matches!(value["Relation Name"].as_str(), Some("messages")) {
         return !bounded;
     }
     value["Plans"]

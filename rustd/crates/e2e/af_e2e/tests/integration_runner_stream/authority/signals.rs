@@ -16,7 +16,6 @@ pub(super) struct Held {
     pub(super) fence: u64,
     pub(super) event: Uuid7,
     pub(super) fleet: Uuid7,
-    pub(super) expires: jiff::Timestamp,
 }
 
 pub(super) async fn assign(native: &mut Native) -> TestResult<Held> {
@@ -36,29 +35,51 @@ pub(super) async fn assign(native: &mut Native) -> TestResult<Held> {
                 .as_str()
                 .ok_or("event id missing")?,
         )?,
-        expires: wire::pointer(run, "/run_expires_at")
-            .as_str()
-            .ok_or("expiry missing")?
-            .parse()?,
     })
 }
 
-pub(super) async fn renew(native: &mut Native, held: &[&Held], request_id: u64) -> Value {
-    let runs: Vec<_> = held
-        .iter()
-        .map(|run| json!({"run_id":run.run,"request":{"requests":[]}}))
-        .collect();
+pub(super) async fn renew(native: &mut Native, held: &Held, request_id: u64) -> Value {
     native
         .send(
             StreamKind::Control,
             &json!({
-                "type":"renew_batch", "request_id":request_id, "runs":runs,
+                "type":"usage_report",
+                "request_id":request_id,
+                "attempt_id":held.run,
+                "fencing_token":held.fence,
+                "seq":0,
+                "lines":[]
             }),
         )
         .await;
-    let renewed = native.expect(StreamKind::Control, "renewed").await;
-    assert_eq!(wire::pointer(&renewed, "/request_id"), request_id);
-    renewed
+    let ack = native.expect(StreamKind::Control, "usage_ack").await;
+    assert_eq!(wire::pointer(&ack, "/request_id"), request_id);
+    ack
+}
+
+pub(super) async fn lease_heartbeat(
+    native: &mut Native,
+    active: &[&Held],
+    request_id: u64,
+) -> Value {
+    let attempts: Vec<&str> = active.iter().map(|held| held.run.as_str()).collect();
+    native
+        .send(
+            StreamKind::Control,
+            &json!({
+                "type":"lease_heartbeat",
+                "request_id":request_id,
+                "connection_id":native.owner,
+                "host_facts":wire::capable_beat(),
+                "active_attempts":attempts,
+                "parked":[],
+                "closing":false
+            }),
+        )
+        .await;
+    let ack = native.expect(StreamKind::Control, "lease_ack").await;
+    assert_eq!(wire::pointer(&ack, "/request_id"), request_id);
+    ack
 }
 
 pub(super) async fn cancelled(native: &mut Native, held: &Held) -> TestResult {
@@ -108,8 +129,8 @@ pub(super) async fn report(
 
 async fn assert_settled(scene: &Scenario, held: &Held, cancelled: bool) -> TestResult {
     let saved: (String, Option<String>) = sqlx::query_as(
-        "SELECT status,failure_reason FROM thread.turns \
-         WHERE id=$1 AND thread_id=$2 AND opened_at IS NOT NULL",
+        "SELECT status,failure_reason FROM exec.messages \
+         WHERE id=$1 AND fleet_id=$2 AND opened_at IS NOT NULL",
     )
     .bind(&held.event)
     .bind(&held.fleet)

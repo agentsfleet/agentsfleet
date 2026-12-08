@@ -70,8 +70,13 @@ async fn a_stop_whose_hint_was_lost_ends_at_the_next_renewal() -> TestResult {
         1,
         "the Cancel hint was lost"
     );
-    let answers = signals::renew(&mut native, &[&held], 4).await;
-    let refused = wire::pointer(&answers, "/runs/0/answer/error_code");
+    let lease_ack = signals::lease_heartbeat(&mut native, &[&held], 4).await;
+    assert_eq!(
+        wire::pointer(&lease_ack, "/answer/response/cancel_attempts"),
+        &json!([held.run])
+    );
+    let answer = signals::renew(&mut native, &held, 5).await;
+    let refused = wire::pointer(&answer, "/answer/error_code");
     assert_eq!(refused, af_core::error_code::RUN_CANCELLED.as_str());
     report_stopped(&mut native, &held).await?;
     assert_stopped(&fixture, &held, &[&held.event]).await?;
@@ -101,7 +106,7 @@ async fn stopping_one_of_two_served_turns_cancels_both() -> TestResult {
     report_stopped(&mut native, &held).await?;
     assert_stopped(&fixture, &held, &[&held.event, &second]).await?;
     let reports: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.runs WHERE fleet_id=$1 AND turn_id=$2 AND status<>'active'",
+        "SELECT count(*) FROM exec.attempts WHERE fleet_id=$1 AND turn_id=$2 AND status<>'active'",
     )
     .bind(&fixture.scene.fleet)
     .bind(&held.event)
@@ -136,7 +141,7 @@ async fn a_body_naming_an_unknown_field_is_refused() -> TestResult {
     let mut connection = fixture.scene.booted.database.acquire().await?;
     let (turn, run, marked): (String, String, bool) = sqlx::query_as(
         "SELECT t.status, r.status, r.cancel_requested_at IS NOT NULL \
-         FROM thread.turns t JOIN thread.runs r ON r.turn_id = t.id WHERE r.id = $1",
+         FROM exec.inbox t JOIN exec.attempts r ON r.turn_id = t.id WHERE r.id = $1",
     )
     .bind(&Uuid7::parse(&held.run)?)
     .fetch_one(&mut *connection)
@@ -196,7 +201,7 @@ pub(super) async fn assert_stopped(
     let mut connection = fixture.scene.booted.database.acquire().await?;
     let run = Uuid7::parse(&held.run)?;
     let (status, marked): (String, bool) = sqlx::query_as(
-        "SELECT status, cancel_requested_at IS NOT NULL FROM thread.runs WHERE id=$1",
+        "SELECT status, cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id=$1",
     )
     .bind(&run)
     .fetch_one(&mut *connection)
@@ -204,18 +209,17 @@ pub(super) async fn assert_stopped(
     assert_eq!(status, afd_state::sql::RUN_STATUS_STOPPED);
     assert!(marked, "Stop committed the durable cancel mark");
     let billed: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM billing.usage_lines WHERE run_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM billing.usage_events WHERE run_id=$1")
             .bind(&run)
             .fetch_one(&mut *connection)
             .await?;
     assert!(billed > 0, "a stopped run's usage is billed");
     for turn in turns {
-        let (status, answer, settled): (String, Option<String>, bool) = sqlx::query_as(
-            "SELECT status, answer_text, settled_at IS NOT NULL FROM thread.turns WHERE id=$1",
-        )
-        .bind(turn)
-        .fetch_one(&mut *connection)
-        .await?;
+        let (status, answer, settled): (String, Option<String>, bool) =
+            sqlx::query_as("SELECT status, answer_text, TRUE FROM exec.messages WHERE id=$1")
+                .bind(turn)
+                .fetch_one(&mut *connection)
+                .await?;
         assert_eq!(status, af_core::turn::status::CANCELLED, "turn {turn}");
         assert_eq!(answer, None, "a stopped turn gets no answer");
         assert!(

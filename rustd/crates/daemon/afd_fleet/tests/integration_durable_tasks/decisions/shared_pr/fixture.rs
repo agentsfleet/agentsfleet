@@ -116,13 +116,13 @@ pub(super) async fn seed_checkpoint(case: &Case, task_id: &Uuid7, commit_oid: &s
     sqlx::query(
         "WITH ins AS ( \
             INSERT INTO runner.checkpoints ( \
-                id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+                id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
                 format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
                 logical_bytes, entry_count, manifest_root, history_digest, durable_task_generation, \
                 stop_generation, mode, repository, commit_oid, covered_input_sequence, effect_watermark, \
                 expires_at, ready_at, created_at, updated_at \
             ) VALUES ( \
-                $1, $2, $3, $4, 1, $5, 1, 1, 'xchacha20poly1305', repeat('a', 64), ARRAY[$6::uuid], 0, 0, 0, 0, \
+                $1, $2, $2, $3, $4, 1, $5, 1, 1, 'xchacha20poly1305', repeat('a', 64), ARRAY[$6::uuid], 0, 0, 0, 0, \
                 repeat('b', 64), repeat('c', 64), 1, 0, 'incremental', 'github:101', $7, 1, 0, \
                 now() + interval '1 hour', now(), now(), now() \
             ) RETURNING id \

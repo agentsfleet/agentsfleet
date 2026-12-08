@@ -186,7 +186,7 @@ async fn processed(scene: &Scenario) -> Checked {
         loop {
             let mut connection = scene.booted.database.acquire().await?;
             let done: Option<Uuid7> =
-                sqlx::query_scalar("SELECT id FROM thread.turns WHERE id=$1 AND status=$2")
+                sqlx::query_scalar("SELECT id FROM exec.messages WHERE id=$1 AND status=$2")
                     .bind(&scene.turn_id)
                     .bind(af_core::turn::status::PROCESSED)
                     .fetch_optional(&mut *connection)

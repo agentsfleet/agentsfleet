@@ -12,7 +12,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState};
-use sqlx::{Connection as _, PgConnection};
+use sqlx::PgConnection;
 
 /// Outcome of settling a task run's semantic disposition.
 #[derive(Debug, Default)]
@@ -311,31 +311,19 @@ async fn continue_ready(
     turn: afd_turns::PreparedTurn<'_>,
     reason: Option<&str>,
 ) -> Result<SettledTask> {
-    let mut savepoint = connection
-        .begin()
-        .await
-        .map_err(query("begin task continuation savepoint"))?;
-    let admitted = match plan.tasks.turns.stage(&mut savepoint, turn).await {
-        Ok(admitted) => admitted,
-        Err(fault) if fault.is_over_capacity() => {
-            savepoint.rollback().await.map_err(query(
-                "roll back refused continuation without discarding measured usage",
-            ))?;
-            tracing::warn!(event = "dt_continuation_refused", durable_task_id = current.durable_task_id.as_str(), error_code = %fault.code());
-            return stop_blocked(connection, current, "continuation_unavailable").await;
-        }
-        Err(fault) => return Err(fault.into()),
-    };
-    transition(&mut savepoint, current, DurableTaskState::Ready, reason).await?;
+    let turn_id = plan
+        .tasks
+        .turns
+        .stage_prepared_for_lane_without_fleet_lock(connection, turn, &current.durable_task_id)
+        .await?;
+    transition(connection, current, DurableTaskState::Ready, reason).await?;
     sqlx::query(crate::durable_task::sql::BIND_TURN)
         .bind(&current.durable_task_id)
-        .bind(&admitted.stored.id)
-        .execute(&mut *savepoint)
+        .bind(&turn_id)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
+        .execute(&mut *connection)
         .await
-        .map_err(query("bind continuation before report releases its thread"))?;
-    savepoint
-        .commit()
-        .await
-        .map_err(query("commit staged task continuation"))?;
+        .map_err(query("bind continuation before report releases its lane"))?;
     Ok(SettledTask::default())
 }

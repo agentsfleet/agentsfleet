@@ -9,7 +9,7 @@ use af_core::{
 };
 use afd_runner::timing::HEARTBEAT_INTERVAL;
 
-const LINES: &str = "SELECT run_id, seq, input_token_count, output_token_count, charged_nanos, kind FROM billing.usage_lines WHERE run_id = ANY($1) ORDER BY run_id, kind, seq";
+const LINES: &str = "SELECT run_id, seq, input_token_count, output_token_count, charged_nanos, kind FROM billing.usage_events WHERE run_id = ANY($1) ORDER BY run_id, kind, seq";
 type Line = (Uuid7, i64, i64, i64, i64, String);
 
 /// Whether `row` is one of the runner's model calls, by its stored kind.
@@ -96,6 +96,33 @@ pub(super) async fn settled(scene: &Scenario, held: &[Held; 2], expected: [usize
     .expect("replayed renewals and final reports log every usage line");
     provider_rows(&rows, held, expected);
     let total: i64 = rows.iter().map(|row| row.4).sum();
+    // Wait for the live daemon's 2-second async billing settler to drain this tenant's queue.
+    tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        loop {
+            let pending: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM billing.usage_settlement_queue q \
+                                 JOIN billing.usage_events e ON e.id = q.event_id \
+                                WHERE e.tenant_id = $1)",
+            )
+            .bind(&scene.tenant)
+            .fetch_one(
+                &mut *scene
+                    .booted
+                    .database
+                    .acquire()
+                    .await
+                    .expect("usage replay queue observer"),
+            )
+            .await
+            .expect("check pending settlement queue");
+            if !pending {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("live async billing settler drains tenant usage within 6s");
     let balance: i64 =
         sqlx::query_scalar("SELECT balance_nanos FROM billing.wallets WHERE tenant_id=$1")
             .bind(&scene.tenant)

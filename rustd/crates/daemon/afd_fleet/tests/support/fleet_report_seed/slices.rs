@@ -16,8 +16,8 @@ impl Held {
             .await
             .expect("a pooled connection");
         let live: i64 = sqlx::query_scalar(
-            "UPDATE thread.threads SET fencing_token = fencing_token + 1
-             WHERE fleet_id = $1 RETURNING fencing_token",
+            "UPDATE exec.lanes SET fencing_token = fencing_token + 1
+             WHERE id = $1 RETURNING fencing_token",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *connection)

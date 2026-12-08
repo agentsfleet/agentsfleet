@@ -225,9 +225,14 @@ pub const LABEL_CACHE: &str = "cache";
 /// Which committed automatic quarantine transition a runner count records.
 pub const LABEL_CHANGE: &str = "change";
 
-/// Which product's work a billing count is about: a fleet run or a setup
-/// chat attempt.
-pub const LABEL_WORK_TYPE: &str = "work_type";
+/// Coarse bucket for the number of attempts affected by a host-connection reap.
+pub const LABEL_ATTEMPTS_BUCKET: &str = "attempts_bucket";
+
+/// Account credit-tranche tier for a billing replenishment event.
+pub const LABEL_TIER: &str = "tier";
+
+/// Coarse batch-size bucket for asynchronous billing settlement commits.
+pub const LABEL_BATCH_SIZE_BUCKET: &str = "batch_size_bucket";
 
 /// Every label key the census's own columns name.
 ///
@@ -260,12 +265,14 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_SURFACE,
     LABEL_STAGE,
     LABEL_KIND,
-    LABEL_WORK_TYPE,
+    LABEL_TIER,
+    LABEL_BATCH_SIZE_BUCKET,
     ATTR_PROVIDER_NAME,
     LABEL_CACHE,
     LABEL_CHANGE,
     LABEL_TIMER_TYPE,
     LABEL_EXACT_TIMING,
+    LABEL_ATTEMPTS_BUCKET,
 ];
 
 /// Role of a database connection pool.

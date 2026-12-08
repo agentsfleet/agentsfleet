@@ -147,7 +147,7 @@ mod tests {
     fn the_loaded_configuration_is_announced_with_its_resolved_budgets()
     -> Result<(), Box<dyn std::error::Error>> {
         let environment = MapEnv::from_pairs([
-            ("AGENTSFLEET_RUN_TTL_SECONDS", "40"),
+            ("AGENTSFLEET_RUN_TTL_SECONDS", "45"),
             ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "true"),
             ("AGENTSFLEET_RECOVERY_CONCURRENT_ASSIGNMENTS", "3"),
             ("AGENTSFLEET_MAX_IN_FLIGHT_REQUESTS", "17"),
@@ -156,7 +156,7 @@ mod tests {
         let capture = Capture::install();
         settings.announce();
         let event = capture.only("daemon_configuration_loaded");
-        assert_eq!(event.field("run_ttl_seconds"), Some("40"));
+        assert_eq!(event.field("run_ttl_seconds"), Some("45"));
         assert_eq!(event.field("resume_from_checkpoint"), Some("true"));
         assert_eq!(event.field("max_concurrent_assignments"), Some("3"));
         assert_eq!(event.field("max_in_flight_requests"), Some("17"));
