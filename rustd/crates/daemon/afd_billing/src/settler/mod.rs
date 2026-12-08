@@ -1,6 +1,8 @@
-//! Asynchronous batched billing settler draining `billing.usage_settlement_queue`,
-//! updating `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets`,
-//! and reclaiming expired credit tranches and settled holds.
+//! Asynchronous batched billing settler.
+//!
+//! Drains `billing.usage_settlement_queue`, updates `billing.usage_daily`,
+//! `fleet.activity_counters`, and `billing.wallets`, and reclaims expired credit
+//! tranches and settled holds.
 
 use std::sync::Arc;
 use std::time::Duration;

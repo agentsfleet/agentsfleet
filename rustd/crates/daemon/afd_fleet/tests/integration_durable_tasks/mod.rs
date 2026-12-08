@@ -8,6 +8,7 @@ mod controls;
 pub(crate) mod decisions;
 mod exhaustion;
 mod fixture;
+mod flat_continuation;
 mod fold_barrier;
 mod gained_durable_task;
 mod input_answers;

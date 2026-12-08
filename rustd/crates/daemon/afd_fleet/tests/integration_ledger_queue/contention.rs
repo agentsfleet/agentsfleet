@@ -25,7 +25,7 @@ const PAUSE_ASSIGNMENTS: &str = "CREATE FUNCTION fleet.pause_assignment() RETURN
       FROM pg_database WHERE datname = current_database();
       RETURN NEW;
     END $$;
-    CREATE TRIGGER pause_assignment BEFORE INSERT ON exec.lanes
+    CREATE TRIGGER pause_assignment BEFORE UPDATE ON exec.lanes
     FOR EACH ROW EXECUTE FUNCTION fleet.pause_assignment()";
 const HOLD_ASSIGNMENTS: &str = "SELECT pg_backend_pid() FROM pg_database,
     LATERAL pg_advisory_xact_lock(oid::bigint) WHERE datname = current_database()";

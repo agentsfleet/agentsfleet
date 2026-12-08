@@ -33,6 +33,8 @@ CREATE TABLE fleet.durable_tasks (
     terminal_at             TIMESTAMPTZ(3),
     created_at              TIMESTAMPTZ(3) NOT NULL,
     updated_at              TIMESTAMPTZ(3) NOT NULL,
+    CONSTRAINT fk_durable_tasks_lane FOREIGN KEY (id)
+        REFERENCES exec.lanes (id) ON DELETE CASCADE,
     CONSTRAINT fk_durable_tasks_fleet_scope FOREIGN KEY (fleet_id, workspace_id, tenant_id)
         REFERENCES fleet.fleets (id, workspace_id, tenant_id) ON DELETE CASCADE,
     CONSTRAINT fk_durable_tasks_item FOREIGN KEY (originating_durable_task_item_id, fleet_id, workspace_id)

@@ -262,19 +262,19 @@ impl Biller for TrancheBiller {
     }
 
     async fn deduct(&self, payer: &Account, spent: Nanos, headroom: Nanos) -> Result<Funds> {
-        let spend = spent.as_i64().max(0);
+        let charged = spent.as_i64().max(0);
         let head = headroom.as_i64().max(0);
         let now = clock::now();
-        if self.try_consume_local(&payer.tenant, spend, head, now) {
+        if self.try_consume_local(&payer.tenant, charged, head, now) {
             return Ok(Funds::Covered);
         }
         let guard = self.tenant_lock(&payer.tenant);
         let _locked = guard.lock().await;
-        if self.try_consume_local(&payer.tenant, spend, head, now) {
+        if self.try_consume_local(&payer.tenant, charged, head, now) {
             return Ok(Funds::Covered);
         }
         let absorbed = self.retire_local(&payer.tenant).await?;
-        let uncovered_spend = spend.saturating_sub(absorbed);
+        let uncovered_spend = charged.saturating_sub(absorbed);
         let leased = self.lease_tranche(&payer.tenant, now).await?;
         if leased.leased {
             if let Some(local) = self.tranches.lock().get_mut(&payer.tenant) {

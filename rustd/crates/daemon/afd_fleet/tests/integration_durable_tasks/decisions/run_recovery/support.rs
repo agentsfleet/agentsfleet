@@ -91,7 +91,7 @@ pub(in super::super) async fn assign(case: &Case) -> Acquired {
 }
 
 pub(super) async fn assert_issued(case: &Case, task: &Uuid7, run: &Uuid7, fence: i64) {
-    let row: (Uuid7, i64, i64, i64, bool, bool, i32) = sqlx::query_as("SELECT l.durable_task_id,l.durable_task_generation,l.durable_task_stop_generation,l.fencing_token,l.run_expires_at<=l.durable_task_execution_deadline_at AND l.run_expires_at=(SELECT s.run_expires_at FROM exec.lanes s WHERE s.id=COALESCE(l.durable_task_id,l.fleet_id)),l.durable_task_execution_deadline_at<=t.expires_at AND l.durable_task_execution_deadline_at<=l.durable_task_started_at+interval '600 seconds',t.used_runs FROM exec.attempts l JOIN fleet.durable_tasks t ON t.id=l.durable_task_id WHERE l.id=$1")
+    let row: (Uuid7, i64, i64, i64, bool, bool, i32) = sqlx::query_as("SELECT l.durable_task_id,l.durable_task_generation,l.durable_task_stop_generation,l.fencing_token,l.run_expires_at<=l.durable_task_execution_deadline_at AND l.run_expires_at=(SELECT s.run_expires_at FROM exec.lanes s WHERE s.id=l.lane_id),l.durable_task_execution_deadline_at<=t.expires_at AND l.durable_task_execution_deadline_at<=l.durable_task_started_at+interval '600 seconds',t.used_runs FROM exec.attempts l JOIN fleet.durable_tasks t ON t.id=l.durable_task_id WHERE l.id=$1")
         .bind(run).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("issued ownership observer")).await.expect("ordinary run owns exact task");
     assert_eq!(row, (task.clone(), 1, 0, fence, true, true, 2));
     let rows: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM exec.attempts WHERE fleet_id=$1),(SELECT count(*) FROM exec.attempts WHERE fleet_id=$1 AND status='active')")

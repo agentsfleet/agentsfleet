@@ -126,11 +126,18 @@ impl RunService {
     /// Frees the assignment through the one best-effort release every
     /// run-less ending shares, and answers whether it did.
     async fn let_go(&self, held: &Held) -> bool {
-        if held.hold_reserved {
-            let _ = self
+        if held.hold_reserved
+            && let Err(error) = self
                 .biller
                 .mark_attempt_settled(&held.attempt_id, false)
-                .await;
+                .await
+        {
+            let reason = error.to_string();
+            tracing::warn!(
+                event = "billing_hold_release_failed",
+                attempt_id = held.attempt_id.as_str(),
+                reason
+            );
         }
         self.runs.let_go(held.thread_row_id(), held.fence).await
     }

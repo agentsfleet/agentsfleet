@@ -147,7 +147,7 @@ impl Runs {
     pub(crate) fn active_connection(&self) -> Option<&af_core::id::Uuid7> {
         self.authority
             .as_ref()
-            .map(|authority| authority.connection())
+            .map(afd_runner::capacity::authority::Authority::connection)
     }
 
     /// The connection's proof for `runner`: its credential digest and

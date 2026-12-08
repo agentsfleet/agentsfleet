@@ -114,6 +114,10 @@ impl Prepared {
 }
 
 #[derive(sqlx::FromRow)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "sqlx FromRow mirrors the SQL predicate projection columns"
+)]
 struct Preparatory {
     connection_id: Option<Uuid7>,
     credential_matches: bool,

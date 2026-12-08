@@ -80,7 +80,8 @@ async fn admit_under_fleet_lock(lane: &TurnsLane, steer: &Steer) -> Vec<Uuid7> {
         assert!(!steered.replayed(), "fresh admission must not be replay");
         ids.push(Uuid7::parse(&steered.turn_id).expect("turn id"));
     }
-    assert_replay_under_lock(lane, steer, &ids[0]).await;
+    let first_id = ids.first().expect("first admitted turn");
+    assert_replay_under_lock(lane, steer, first_id).await;
     tx.rollback().await.expect("release fleet lock");
     ids
 }
@@ -166,8 +167,9 @@ async fn verify_history_keyset_and_immutability(lane: &TurnsLane, ids: &[Uuid7])
         "keyset pages serve all settled turns once"
     );
 
+    let first_id = ids.first().expect("first settled turn");
     let mutated = sqlx::query("UPDATE exec.messages SET answer_text = 'tampered' WHERE id = $1")
-        .bind(&ids[0])
+        .bind(first_id)
         .execute(&mut *conn)
         .await;
     assert!(
@@ -196,7 +198,8 @@ async fn integration_inbox_admit_digest_conflict_and_settle_to_messages() {
         .await
         .expect("identical replay after settlement still dedups from exec.messages");
     assert!(post_settle_replay.replayed());
-    assert_eq!(post_settle_replay.turn_id.as_str(), ids[0].as_str());
+    let first_id = ids.first().expect("first admitted turn");
+    assert_eq!(post_settle_replay.turn_id.as_str(), first_id.as_str());
 
     let post_settle_conflict = steer
         .append(

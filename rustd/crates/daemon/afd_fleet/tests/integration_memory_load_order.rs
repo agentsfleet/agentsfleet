@@ -85,9 +85,10 @@ async fn issue_earlier_successor(run: &report_seed::Held) -> af_core::id::Uuid7 
         token > run.fence.as_i64(),
         "the successor must outrank the held run, or this test proves nothing"
     );
-    sqlx::query("UPDATE exec.lanes SET fencing_token = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.lanes SET fencing_token = $2, active_attempt_id = $3 WHERE id = $1")
         .bind(&run.fleet)
         .bind(token)
+        .bind(&successor)
         .execute(&mut *connection)
         .await
         .expect("the live sequence moves to the successor");

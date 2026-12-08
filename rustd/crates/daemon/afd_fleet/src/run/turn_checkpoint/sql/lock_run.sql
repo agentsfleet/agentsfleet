@@ -29,7 +29,7 @@ WITH scope AS MATERIALIZED (
              WHEN c.closed_at IS NULL THEN c.lease_expires_at
              ELSE LEAST(c.closed_at, c.lease_expires_at)
            END AS run_expires_at,
-           s.last_runner_id
+           s.last_runner_id, s.active_attempt_id AS live_attempt_id
     FROM exec.lanes s
     JOIN exec.attempts l ON s.id = l.lane_id
     JOIN host h ON h.id = l.runner_id
@@ -52,14 +52,16 @@ WITH scope AS MATERIALIZED (
              )
            END AS run_expires_at,
            l.model, l.provider,
+           (l.status = $3) AS run_active,
            t.fencing_token AS thread_fence, t.run_expires_at AS thread_expires_at,
+           t.last_runner_id, t.live_attempt_id,
            f.status AS fleet_status, h.host_ok
     FROM exec.attempts l
-    JOIN lane t ON t.id = l.lane_id AND t.last_runner_id = l.runner_id
+    JOIN lane t ON t.id = l.lane_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     JOIN host h ON h.id = l.runner_id
     LEFT JOIN runner.connections c ON c.id = l.active_conn_id
-    WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
+    WHERE l.id = $1 AND l.runner_id = $2
       AND l.durable_task_id IS NULL AND l.durable_task_generation IS NULL
     FOR UPDATE OF l
 ), inbox_turn AS MATERIALIZED (
@@ -89,6 +91,7 @@ SELECT h.id, h.fleet_id, h.workspace_id,
        exec.root_asking_turn(h.fleet_id, h.turn_id, $4) AS turn_id,
        h.turn_id AS run_turn_id,
        h.fence, h.run_expires_at, h.thread_fence, h.thread_expires_at,
+       h.run_active, h.last_runner_id, h.live_attempt_id,
        h.fleet_status, h.model, h.provider, h.host_ok,
        t.held_turn_id, t.run_fence, t.durable_task_id, t.durable_task_generation,
        COALESCE(t.settled, false) AS settled,

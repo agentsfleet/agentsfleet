@@ -14,6 +14,7 @@ mod folded;
 mod garbage;
 mod key_faults;
 mod key_fixture;
+mod lane_mutations_fence;
 mod lifecycle;
 mod manifest;
 mod no_read_back;

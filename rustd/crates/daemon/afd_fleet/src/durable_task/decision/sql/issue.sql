@@ -42,6 +42,7 @@ WITH workspace AS MATERIALIZED (
   JOIN fleet ON fleet.id = s.fleet_id
   LEFT JOIN runner.connections c ON c.id = s.active_conn_id
   WHERE s.id = COALESCE($34::uuid, $5) AND s.last_runner_id = $2 AND s.fencing_token = $10
+    AND (s.active_attempt_id IS NULL OR s.active_attempt_id = $3)
   FOR SHARE OF s
 ), run AS MATERIALIZED (
   SELECT l.id, l.turn_id,

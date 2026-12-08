@@ -3,7 +3,7 @@
 -- checkpoint_sequence). Allocation receipts live in `thread.replay_receipts`.
 CREATE TABLE runner.checkpoints (
     id UUID PRIMARY KEY,
-    lane_id UUID REFERENCES exec.lanes (id) ON DELETE CASCADE,
+    lane_id UUID NOT NULL REFERENCES exec.lanes (id) ON DELETE CASCADE,
     turn_id UUID,
     durable_task_id UUID,
     -- No standalone FK to `fleet.fleets`: turn rows cascade through `turn_id` and task rows
@@ -64,7 +64,6 @@ CREATE TABLE runner.checkpoints (
     CONSTRAINT uq_checkpoints_id_durable_task_id UNIQUE (id, durable_task_id),
     -- Workspace first: scope reads walk it, and `(id, workspace_id)` foreign keys resolve through it.
     CONSTRAINT uq_checkpoints_workspace_id_id UNIQUE (workspace_id, id),
-    CONSTRAINT ck_checkpoints_one_owner CHECK (num_nonnulls(turn_id, durable_task_id) = 1),
     CONSTRAINT ck_checkpoints_durable_task_columns CHECK (
         num_nulls(durable_task_id, durable_task_generation,
             stop_generation, mode, covered_input_sequence, effect_watermark) IN (0, 6)
@@ -90,7 +89,7 @@ CREATE TABLE runner.checkpoints (
     CONSTRAINT ck_checkpoints_disposition CHECK (ready_at IS NULL OR abandoned_at IS NULL)
 );
 
--- One owner per row (`ck_checkpoints_one_owner`): each owner's keys hold only its rows, and one capture is in flight.
+-- One owner per row: each owner's keys hold only its rows, and one capture is in flight.
 CREATE UNIQUE INDEX uq_checkpoints_turn_id_generation ON runner.checkpoints (turn_id, generation) WHERE turn_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_generation ON runner.checkpoints (durable_task_id, generation)
     WHERE durable_task_id IS NOT NULL;
@@ -98,7 +97,7 @@ CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_i
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND turn_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id)
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND durable_task_id IS NOT NULL;
-CREATE INDEX idx_checkpoints_lane_id ON runner.checkpoints (lane_id) WHERE lane_id IS NOT NULL;
+CREATE INDEX idx_checkpoints_lane_id ON runner.checkpoints (lane_id);
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
 

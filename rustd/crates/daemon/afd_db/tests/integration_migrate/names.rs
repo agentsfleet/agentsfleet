@@ -105,6 +105,10 @@ fn key_names_match(
             || (table == "durable_task_inputs"
                 && column == "id"
                 && target == "durable_task_items")
+            // Shared primary key: each durable task is bound 1:1 onto its `exec.lanes` row.
+            || (table == "durable_tasks"
+                && column == "id"
+                && target == "lanes")
     } else {
         arity > 1
             && (column == target_column

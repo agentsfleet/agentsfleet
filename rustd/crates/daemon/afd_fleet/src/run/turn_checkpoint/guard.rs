@@ -34,6 +34,9 @@ struct LockedGuardRow {
     run_turn_id: Uuid7,
     fence: i64,
     thread_fence: i64,
+    run_active: bool,
+    last_runner_id: Option<Uuid7>,
+    live_attempt_id: Option<Uuid7>,
     fleet_status: String,
     model: String,
     provider: String,
@@ -86,8 +89,15 @@ impl<'a> TurnRunGuard<'a> {
         if !row.host_ok {
             return Err(run_lost());
         }
-        if !exact_fence(row.fence, row.thread_fence, presented.fencing_token) {
+        let attempt_matches = row
+            .live_attempt_id
+            .as_ref()
+            .is_none_or(|live| live == &row.id);
+        if !exact_fence(row.fence, row.thread_fence, presented.fencing_token) || !attempt_matches {
             return Err(stale_fence());
+        }
+        if !row.run_active || row.last_runner_id.as_ref() != Some(presented.runner_id) {
+            return Err(run_lost());
         }
         if row.fleet_status != sql::FLEET_STATUS_ACTIVE {
             return Err(run_cancelled());

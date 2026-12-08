@@ -98,6 +98,9 @@ impl RunService {
         let Some(run) = loaded? else {
             return Err(run_not_found());
         };
+        if request.fencing_token != run.fence.as_u64() {
+            return Err(crate::error::stale_fence());
+        }
         clock.identify(run.turn_id.as_str(), run.fleet_id.as_str());
 
         let run_key = run_id.clone();

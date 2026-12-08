@@ -215,12 +215,12 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     sqlx::query(
         "INSERT INTO runner.checkpoints \
-            (id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+            (id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
              format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
              logical_bytes, entry_count, manifest_root, durable_task_generation, stop_generation, \
              mode, repository, covered_input_sequence, effect_watermark, expires_at, ready_at, \
              created_at, updated_at) \
-         VALUES ($1, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
+         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
              0, 0, 'root', 1, 0, 'overlay', '', 0, 0, clock_timestamp() + interval '1 hour', \
              clock_timestamp(), now(), now())",
     )

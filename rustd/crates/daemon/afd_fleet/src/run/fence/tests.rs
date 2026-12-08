@@ -13,7 +13,7 @@ const LIVE: i64 = 6;
 
 /// A fence that is known to be well formed.
 fn fence(own: i64, live_seq: i64) -> Fence {
-    Fence::new(own, live_seq).expect("both columns are sequences")
+    Fence::new(own, live_seq, true).expect("both columns are sequences")
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn a_superseded_run_holds_with_no_token() {
 #[test]
 fn a_negative_column_is_a_corrupt_sequence() {
     for (own, live_seq) in [(-1, LIVE), (LIVE, -1)] {
-        let refused = Fence::new(own, live_seq).expect_err("no sequence is negative");
+        let refused = Fence::new(own, live_seq, true).expect_err("no sequence is negative");
         assert_eq!(
             refused.code(),
             error_code::INTERNAL_DB_QUERY,

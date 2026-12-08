@@ -1,4 +1,5 @@
-SELECT l.fleet_id, l.fencing_token AS own, a.fencing_token AS live_seq
+SELECT l.fleet_id, l.fencing_token AS own, a.fencing_token AS live_seq,
+       (a.active_attempt_id IS NULL OR a.active_attempt_id = l.id) AS attempt_matches
 FROM exec.attempts l
 JOIN exec.lanes a ON a.id = l.lane_id
 LEFT JOIN runner.connections c ON c.id = l.active_conn_id

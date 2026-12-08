@@ -8,6 +8,7 @@ SELECT l.workspace_id, l.fleet_id, l.turn_id,
        l.durable_task_id IS NOT NULL AS tasked,
        l.fencing_token AS run_fence,
        COALESCE(a.fencing_token, l.fencing_token) AS live_fence,
+       (a.active_attempt_id IS NULL OR a.active_attempt_id = l.id) AS attempt_matches,
        (l.status = $3 AND l.cancel_requested_at IS NULL
         AND (CASE
                WHEN l.active_conn_id IS NULL THEN l.run_expires_at

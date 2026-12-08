@@ -34,6 +34,10 @@ pub struct ConnectionReapSummary {
 }
 
 #[derive(sqlx::FromRow)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "sqlx FromRow mirrors SQL column names in reap_expired.sql"
+)]
 struct ReapRow {
     conn_id: Uuid7,
     runner_id: Uuid7,

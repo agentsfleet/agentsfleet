@@ -67,6 +67,10 @@ impl Gate {
     /// spells that `absorb(&fault).ok_or(fault)`: one expression, and if the
     /// posture is ever changed to `Start` the gate propagates the error instead
     /// of silently starting — which is the right way for that edit to fail.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "retains Option<Declined> return shape so future OnFault variants remain checked"
+    )]
     pub(super) fn absorb(self, fault: &impl Coded) -> Option<Declined> {
         // Hoisted: the `log` bridge duplicates field expressions and llvm-cov
         // scores the dead copy.

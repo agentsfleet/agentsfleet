@@ -21,7 +21,7 @@ WITH scope AS MATERIALIZED (
     AND ($46::text IS NULL OR (r.token_hash = $46 AND r.connection_id IS NOT DISTINCT FROM $47::uuid))
   FOR SHARE OF r
 ), locked_lane AS MATERIALIZED (
-  SELECT s.id, s.fleet_id, s.fencing_token,
+  SELECT s.id, s.fleet_id, s.fencing_token, s.active_attempt_id,
          CASE
            WHEN s.active_conn_id IS NULL THEN s.run_expires_at
            WHEN c.closed_at IS NULL THEN c.lease_expires_at
@@ -52,6 +52,7 @@ WITH scope AS MATERIALIZED (
          END AS run_expires_at,
          l.last_metered_at,
          l.posture, l.provider, l.model, l.durable_task_id, a.fencing_token AS live_fence,
+         a.active_attempt_id AS live_attempt_id,
          a.thread_expires_at, a.park_authorized
   FROM exec.attempts l
   JOIN locked_lane a ON a.id = l.lane_id
@@ -67,6 +68,7 @@ WITH scope AS MATERIALIZED (
   FROM probe p
   CROSS JOIN instant i
   WHERE p.fencing_token >= p.live_fence
+    AND (p.live_attempt_id IS NULL OR p.live_attempt_id = p.id)
     AND p.posture = $9 AND p.provider = $10 AND p.model = $11
     AND ($12::bigint IS NULL OR (SELECT number FROM catalogue) = $12::bigint)
     AND (
@@ -268,7 +270,8 @@ SELECT
         AS run_status,
     p.posture AS held_posture, p.provider AS held_provider, p.model AS held_model,
     (SELECT number FROM catalogue) AS catalogue_version,
-    p.fencing_token >= p.live_fence AS fence_holds,
+    (p.fencing_token >= p.live_fence
+     AND (p.live_attempt_id IS NULL OR p.live_attempt_id = p.id)) AS fence_holds,
     p.durable_task_id IS NOT NULL AS has_durable_task,
     (SELECT reply_provider FROM settled) AS reply_provider,
     (SELECT id FROM owed) AS owed_id,

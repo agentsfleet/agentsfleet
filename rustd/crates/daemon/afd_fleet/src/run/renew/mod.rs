@@ -41,8 +41,10 @@ pub struct Renewing {
     pub status: String,
     /// Fencing token minted on this run row.
     pub run_fence: i64,
-    /// Current live fencing token on the owning thread row.
+    /// Current live fencing token on the owning lane row.
     pub live_fence: i64,
+    /// Currently active attempt recorded on the owning lane row.
+    pub live_attempt_id: Option<Uuid7>,
     /// Whether the run's effective host-connection or run lease is still live.
     pub lease_live: bool,
     /// Whether this run owns a durable task.
@@ -111,6 +113,7 @@ struct RunForRenew {
     status: String,
     run_fence: i64,
     live_fence: i64,
+    live_attempt_id: Option<Uuid7>,
     lease_live: bool,
     is_durable_task: bool,
     host_connection_id: Option<Uuid7>,
@@ -130,6 +133,7 @@ impl From<RunForRenew> for Renewing {
             status: row.status,
             run_fence: row.run_fence,
             live_fence: row.live_fence,
+            live_attempt_id: row.live_attempt_id,
             lease_live: row.lease_live,
             is_durable_task: row.is_durable_task,
             host_connection_id: row.host_connection_id,
@@ -159,7 +163,14 @@ impl RunService {
             return Err(run_not_found());
         };
         let presented_fence = i64::try_from(fencing_token).ok();
-        if presented_fence != Some(run.run_fence) || run.run_fence < run.live_fence {
+        let attempt_matches = run
+            .live_attempt_id
+            .as_ref()
+            .is_none_or(|live| live == attempt_id);
+        if presented_fence != Some(run.run_fence)
+            || run.run_fence < run.live_fence
+            || !attempt_matches
+        {
             return Err(stale_fence());
         }
         let posture = Pricing::posture_of(&run.posture)?;

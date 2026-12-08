@@ -84,7 +84,8 @@ async fn test_an_assignment_never_replaces_a_later_fences_stamp() -> Checked {
     Ok(())
 }
 
-/// Only the runner holding the run, under its current fence, is assigned any.
+/// Only the runner holding the run, under its current fence, is assigned any;
+/// a mismatched fence is refused with HTTP 409 without touching the inbox.
 #[tokio::test]
 async fn test_another_runner_or_a_superseded_fence_is_assigned_nothing() -> Checked {
     let held = held().await;
@@ -92,10 +93,15 @@ async fn test_another_runner_or_a_superseded_fence_is_assigned_nothing() -> Chec
     let sent = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
     let fence = held.fence.as_u64();
     assert_eq!(assign(&held, &held.spare, fence, 0).await?, Vec::new());
-    assert_eq!(
-        assign(&held, &held.runner, fence + 1, 0).await?,
-        Vec::new(),
-        "a fence the thread never issued is assigned nothing"
+    let wrong_fence = held
+        .runs
+        .assign_folds(&held.runner, &held.issued.run_id, fence + 1, 0)
+        .await;
+    assert!(
+        wrong_fence
+            .as_ref()
+            .is_err_and(|err| err.code() == af_core::error_code::RUN_STALE_FENCING_TOKEN),
+        "a fence the lane never issued is refused 409: {wrong_fence:?}"
     );
     assert_eq!(
         assign(&held, &held.runner, fence, 0).await?,

@@ -1,8 +1,8 @@
 //! Proving a runner holds a live run on its thread row, and what token it holds.
 //!
 //! Every memory verb names its run; the statement derives the fleet from the
-//! run and reads the live fencing sequence from the run's own `thread.threads`
-//! row (`COALESCE(durable_task_id, fleet_id)`).
+//! run and reads the live fencing sequence from the run's own `exec.lanes`
+//! row (`lane_id`).
 //!
 //! # The token is `u64`, and the column is not
 //!
@@ -41,29 +41,35 @@ pub(crate) struct Fence {
     own: i64,
     /// The row's live sequence.
     live_seq: i64,
+    /// Whether the lane's active attempt matches this run (or is unset).
+    attempt_matches: bool,
 }
 
 impl Fence {
-    /// The two columns a fence read answers, refused when either cannot be a
-    /// sequence: a negative live sequence has no safe reading (see
-    /// [`sequence_corrupt`]), and a negative token is no run's.
-    fn new(own: i64, live_seq: i64) -> Result<Self> {
+    /// The columns a fence read answers, refused when either sequence is negative:
+    /// a negative live sequence has no safe reading (see [`sequence_corrupt`]),
+    /// and a negative token is no run's.
+    fn new(own: i64, live_seq: i64, attempt_matches: bool) -> Result<Self> {
         if own < 0 || live_seq < 0 {
             return Err(sequence_corrupt());
         }
-        Ok(Self { own, live_seq })
+        Ok(Self {
+            own,
+            live_seq,
+            attempt_matches,
+        })
     }
 
     /// Whether no reassignment has moved the row past this run: the first half
     /// of the rule [`Self::holds`] applies, from the same function.
     pub(crate) const fn current(self) -> bool {
-        fence_current(self.own, self.live_seq)
+        self.attempt_matches && fence_current(self.own, self.live_seq)
     }
 
     /// Whether this run still holds its row and `presented` is its own
     /// token: the rule report and renew apply, through the same function.
     pub(crate) fn holds(self, presented: u64) -> bool {
-        fence_holds(self.own, self.live_seq, presented)
+        self.attempt_matches && fence_holds(self.own, self.live_seq, presented)
     }
 
     /// The run's own token, for the line a refusal logs.
@@ -104,7 +110,10 @@ impl Runs {
             return Ok(None);
         };
         let read = LiveFence::from_row(&row).map_err(query(CONTEXT_FENCE))?;
-        Ok(Some((read.fleet_id, Fence::new(read.own, read.live_seq)?)))
+        Ok(Some((
+            read.fleet_id,
+            Fence::new(read.own, read.live_seq, read.attempt_matches)?,
+        )))
     }
 }
 
@@ -114,6 +123,7 @@ struct LiveFence {
     fleet_id: Uuid7,
     own: i64,
     live_seq: i64,
+    attempt_matches: bool,
 }
 
 #[cfg(test)]

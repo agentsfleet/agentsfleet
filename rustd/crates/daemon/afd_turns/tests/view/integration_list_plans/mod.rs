@@ -180,7 +180,7 @@ fn labelled<'plan>(plan: &'plan str, label: &str) -> Vec<&'plan str> {
 }
 
 /// Lines of `plan` belonging to scans over cold `exec.messages` (stopping at
-/// the hot `exec.inbox` branch or SubPlan section, since `exec.inbox` holds at
+/// the hot `exec.inbox` branch or `SubPlan` section, since `exec.inbox` holds at
 /// most one opened row per active fleet and intentionally avoids secondary
 /// history indexes to keep intake fast).
 fn messages_branch(plan: &str) -> String {
