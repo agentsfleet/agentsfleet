@@ -13,19 +13,23 @@ const TERMINAL = ["done", "cancelled", "exhausted"];
 const STALE = "The task changed while you were editing its checks. Review your edits and save again.";
 
 export function DurableTaskStatements(props: Props) {
-  const editable = !props.readOnly && !TERMINAL.includes(props.detail.context.state);
+  const [saved, setSaved] = useState<DurableTaskDetail | null>(null);
+  // The PATCH returns the new generation before the sidebar's next read can arrive.
+  const detail = saved?.context.durable_task_id === props.detail.context.durable_task_id
+    && saved.context.generation > props.detail.context.generation ? saved : props.detail;
+  const editable = !props.readOnly && !TERMINAL.includes(detail.context.state);
   return <Section className="block space-y-xs">
     <h3 className="text-label font-semibold leading-label text-text-dim">Completion checks</h3>
     <List variant="plain" className="space-y-md">
-      {props.detail.context.questions.map((statement, index) => <ListItem key={statement.name}>
-        {editable ? <EditableCheck {...props} statement={statement} number={index + 1} /> :
+      {detail.context.questions.map((statement, index) => <ListItem key={statement.name}>
+        {editable ? <EditableCheck {...props} detail={detail} onSaved={setSaved} statement={statement} number={index + 1} /> :
           <TaskStatement number={index + 1} statement={statement} />}
       </ListItem>)}
     </List>
   </Section>;
 }
 
-function EditableCheck({workspaceId, fleetId, detail, enabled, onChanged, statement, number}: Props & {statement: DurableTaskStatement; number: number}) {
+function EditableCheck({workspaceId, fleetId, detail, enabled, onChanged, onSaved, statement, number}: Props & {onSaved: (value: DurableTaskDetail) => void; statement: DurableTaskStatement; number: number}) {
   const help = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
@@ -69,7 +73,7 @@ function EditableCheck({workspaceId, fleetId, detail, enabled, onChanged, statem
     if (pending.signal.aborted) return;
     if (result.kind === "confirmed") {
       restoreFocus.current = keyboard && document.activeElement === field.current;
-      setDraft(null); setStatus("saved"); onChanged();
+      onSaved(result.value); setDraft(null); setStatus("saved"); onChanged();
     } else if (result.reason === "changed") {
       setStatus("stale"); onChanged();
     } else {

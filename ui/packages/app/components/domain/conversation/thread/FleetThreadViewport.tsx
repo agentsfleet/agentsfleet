@@ -13,6 +13,7 @@ import { ChatThread } from "../../shared/chat/ChatThread";
 import { WakeupStrip } from "../../schedules/WakeupStrip";
 import { ChangesStrip } from "../summary/ChangesStrip";
 import { FleetConversationApproval } from "./FleetConversationApproval";
+import { FleetQuestionPresentation } from "../../approvals/FleetQuestionPresentation";
 import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
 
 const PANEL_TITLE = "Chat";
@@ -90,8 +91,10 @@ function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed
       {isIdleEmpty ? (
         <p className="px-sm py-lg text-sm text-muted-foreground">{EMPTY_HINT}</p>
       ) : null}
-      <ThreadPrimitive.Messages>{renderFleetMessage}</ThreadPrimitive.Messages>
-      <FleetConversationApproval bindQuestion={bindQuestion} />
+      <FleetQuestionPresentation>
+        <ThreadPrimitive.Messages>{renderFleetMessage}</ThreadPrimitive.Messages>
+        <FleetConversationApproval bindQuestion={bindQuestion} />
+      </FleetQuestionPresentation>
     </div>
   );
 }

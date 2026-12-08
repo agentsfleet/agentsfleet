@@ -60,6 +60,15 @@ const MESSAGES: ThreadMessageLike[] = [
       },
     },
   },
+  {
+    id: "question-turn:reply",
+    status: {type: "complete", reason: "stop"},
+    role: "assistant",
+    content: [
+      {type: "tool-call", toolCallId: "ask", toolName: "ask_user", args: {question: "Should lint-fixer upgrade eslint to v9 or pin v8?"}},
+      {type: "text", text: "Should lint-fixer upgrade eslint to v9 or pin v8?"},
+    ],
+  },
 ];
 
 /** Fixture conversation with two task runs and an inline question card. */

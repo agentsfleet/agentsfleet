@@ -96,7 +96,7 @@ An archived fleet takes no new run, its pending cards are cancelled and its hist
 
 ### Intake
 
-Eight producers write turns. Each commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
+Eight producers write turns. A producer that queues work commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
 
 | Producer | Route | Actor | Dedup key | Reply destination |
 |---|---|---|---|---|
@@ -107,12 +107,14 @@ Eight producers write turns. Each commits its row, then attempts a wake on `af.t
 | `schedule_fire` | `POST /v1/ingress/qstash/schedules` | `cron:<schedule_id>` | `{fleet}:{schedule}:{message_id}`; a `once` schedule uses a fixed word in place of the message ID | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
-| `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, question) | `durable_task:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
+| `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
 | `slack_mention` | `POST /v1/connectors/slack/events` | `slack:<team_id>:<user>` | `<team_id>:<event_id>` | The Slack thread |
 
 The `event_id` of a webhook is the signed body's SHA-256, or the Svix delivery ID for `svix-v1`.
 A person's message answers 202 with `{turn_id, disposition}`: `started`, `folded` (with `folded_into_turn_id`) or `queued`.
 A fleet's steer computes no disposition and never folds.
+
+When a task raises a question, its original turn owns the answer. The daemon records the stop notification as settled and queues any connector delivery in the same transaction. Replaying the report leaves the existing question and delivery intact.
 
 Each turn's row ID is its identity across every reassignment and retry.
 The actor is metadata for the fleet's instructions and the history filter. The run loop never branches on it.

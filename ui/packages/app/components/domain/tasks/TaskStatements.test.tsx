@@ -73,6 +73,26 @@ describe("a task's completion statements", () => {
     return {onChanged, view};
   }
 
+  it("reopens the server-confirmed wording and version before a slower sidebar read returns", async () => {
+    const [original] = ready.context.questions;
+    if (!original) throw new Error("expected a completion check");
+    const updated = {...original, question: {...original.question, instructions: MINE}};
+    const saved = {...ready, context: {...ready.context, generation: 2, questions: [updated]}};
+    const {onChanged} = statements();
+    patch = () => Response.json(saved, {headers: {etag: TAG}});
+    edit(MINE);
+    fireEvent.keyDown(screen.getByRole("textbox"), {key: "Enter"});
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", {name: `Edit completion check 1: ${MINE}`}));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(MINE);
+    fireEvent.change(screen.getByRole("textbox"), {target: {value: original.question.instructions}});
+    fireEvent.keyDown(screen.getByRole("textbox"), {key: "Enter"});
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(calls.filter(row => row.method === "PATCH").map(row => row.body)).toEqual([
+      expect.objectContaining({expected_generation: 1}), expect.objectContaining({expected_generation: 2}),
+    ]);
+  });
+
   it("reads each statement with what yes and no mean", () => {
     statements();
     const [statement] = detail().context.questions;

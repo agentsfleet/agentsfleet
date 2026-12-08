@@ -18,9 +18,9 @@ const GROUP = {REASONING: "group-reasoning", TOOL: "group-tool"} as const;
 const REPLY_GROUP_BY = groupPartByType({reasoning: [GROUP.REASONING], "tool-call": [GROUP.TOOL]});
 type ReplyRenderInfo = MessagePrimitive.GroupedParts.RenderInfo<(typeof GROUP)[keyof typeof GROUP]>;
 
-export function FleetReplyParts(reply: ReplyContext) {
+export function FleetReplyParts({showQuestionInGate, ...reply}: ReplyContext & {showQuestionInGate?: boolean}) {
   const progress = readRunProgress(reply.content);
-  return <MessagePrimitive.GroupedParts groupBy={REPLY_GROUP_BY}>{info => renderReplyPart(info, reply, progress)}</MessagePrimitive.GroupedParts>;
+  return <MessagePrimitive.GroupedParts groupBy={REPLY_GROUP_BY}>{info => showQuestionInGate && info.part.type === "text" ? null : renderReplyPart(info, reply, progress)}</MessagePrimitive.GroupedParts>;
 }
 
 /** The native pipeline resolves registered tool UI and owns part identity. */

@@ -1,5 +1,7 @@
 "use client";
 
+import { useContext } from "react";
+import { QuestionEchoMessage } from "../../approvals/FleetQuestionPresentation";
 import type { MessageState } from "@assistant-ui/react";
 import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
 import { FleetReplyFailure } from "./FleetReplyFailure";
@@ -38,6 +40,7 @@ export function FleetReply({
   senderLabel: string;
   status: string;
 }) {
+  const showQuestionInGate = useContext(QuestionEchoMessage) === message.id;
   const errored = status === STATUS_AGENT_ERROR;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);
@@ -62,7 +65,7 @@ export function FleetReply({
   useSettleAnnouncement(!running && !recovering, sender, answer.length > 0 ? answer : messageOutcome(message));
   const body = <>
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
-    <FleetReplyParts running={running} queued={queued} turnId={turnId}
+    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} turnId={turnId}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} contextProgress={context} plainText={message.metadata.custom.previewUpload === true} />
     {running ? <ContextProgressStatus value={context} /> : null}

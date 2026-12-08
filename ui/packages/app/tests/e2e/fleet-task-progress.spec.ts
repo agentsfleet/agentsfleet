@@ -22,7 +22,7 @@ test("task replies keep their labels inline and expose the question card", async
   await expect(second.getByTestId("task-run-state")).toHaveText("Waiting");
   await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
 
-  // Inline question card rendered in the conversation.
+  await expect(page.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?", {exact: true})).toHaveCount(1);
   await expect(
     page.getByRole("region", {name: "Question for you"}).getByText("Should lint-fixer upgrade eslint to v9 or pin v8?"),
   ).toBeVisible();
