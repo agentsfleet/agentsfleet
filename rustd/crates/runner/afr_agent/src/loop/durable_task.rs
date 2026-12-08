@@ -106,6 +106,35 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
 }
 
 impl Harness<'_, '_> {
+    /// A restored driver returns its saved question before it reaches the model
+    /// or the regular input hook. Read the task's accepted inputs before that
+    /// exit. Only `ask_user` can take a steer as its answer; access requests
+    /// continue through their own decision path.
+    pub(super) async fn take_waiting_task_input(&mut self) -> bool {
+        let Some(waiting) = self.driver.waiting().filter(|_| self.task.is_some()) else {
+            return true;
+        };
+        let call = self.transcript.messages().iter().rev().find_map(|message| {
+            if let guffbolt::Message::Assistant { calls, .. } = message {
+                calls.iter().find(|call| call.id == waiting.call_id)
+            } else {
+                None
+            }
+        });
+        if call.is_none_or(|call| call.name != afr_tools::catalog::ASK_USER.name()) {
+            return true;
+        }
+        let Some(budget) = self.durable_task_execution_budget() else {
+            return false;
+        };
+        let stop = self.stop.clone();
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => false,
+            result = tokio::time::timeout(budget, self.incorporate_durable_task_inputs()) => matches!(result, Ok(Ok(()))),
+        }
+    }
+
     /// Judges the group just run from `evidence`; a run the check ends replies
     /// with what the model `said`, if anything, and the check's own words.
     pub(super) async fn assess_durable_task(
@@ -164,12 +193,15 @@ impl Harness<'_, '_> {
                 if input.sequence != self.incorporated_input_sequence.saturating_add(1) {
                     return Err(crate::decision::unavailable());
                 }
-                let text = serde_json::json!({ "accepted_durable_task_input": input });
-                self.transcript.push(guffbolt::Message::User(
-                    self.shared.scrub.clean(text.to_string()).into_inner(),
-                ));
-                // Durable application follows incorporation. A replacement reconstructs
-                // already applied meaning from the same immutable native receipt.
+                let answers_question = self.driver.waiting().is_some();
+                if !answers_question {
+                    let text = serde_json::json!({ "accepted_durable_task_input": input });
+                    self.transcript.push(guffbolt::Message::User(
+                        self.shared.scrub.clean(text.to_string()).into_inner(),
+                    ));
+                }
+                // A replacement reconstructs already applied meaning from the same
+                // immutable native receipt.
                 if !input.applied {
                     record_input(
                         verbs,
@@ -179,6 +211,11 @@ impl Harness<'_, '_> {
                         None,
                     )
                     .await?;
+                }
+                if answers_question {
+                    // Keep the saved question pending if its application was refused.
+                    let answer = self.shared.scrub.text(&input.accepted_text).into_owned();
+                    let _answered = self.driver.resume(&mut self.transcript, answer);
                 }
                 self.incorporated_input_sequence = input.sequence;
                 if input.response_text.is_none() {

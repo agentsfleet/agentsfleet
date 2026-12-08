@@ -100,7 +100,7 @@
       "name": "update_plan",
       "label": "Updated plan",
       "arguments": {"plan": [{"step": "Compare digests", "status": "completed"}, {"step": "Run the check", "status": "in_progress"}, {"step": "Review changes", "status": "pending"}]},
-      "output": ["Done · Compare digests", "In progress · Run the check", "Pending · Review changes"]
+      "output": ["[completed] Compare digests", "[in_progress] Run the check", "[pending] Review changes"]
     },
     {
       "name": "ask_user",
@@ -154,7 +154,7 @@
       "name": "cron_remove",
       "label": "Removed schedule",
       "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
-      "output": ["Check Linkwarden pull request #11."]
+      "output": ["done"]
     },
     {
       "name": "trigger_add",
@@ -202,43 +202,43 @@
       "name": "spawn_agent",
       "label": "Started helper",
       "arguments": {"message": "Compare the restored file digests."},
-      "output": ["Agent 1 · Comparing digests"]
+      "output": ["{\"agent_id\":1}"]
     },
     {
       "name": "send_input",
       "label": "Sent helper input",
       "arguments": {"target": 1, "message": "Include untracked files."},
-      "output": ["Agent 1 · Include untracked files."]
+      "output": ["{\"accepted\":true}"]
     },
     {
       "name": "followup_task",
       "label": "Started helper follow-up",
       "arguments": {"target": 1, "message": "Summarize the differences."},
-      "output": ["Agent 1 · Summarize the differences."]
+      "output": ["{\"accepted\":true}"]
     },
     {
       "name": "wait_agent",
       "label": "Read helper result",
       "arguments": {"target": 1, "timeout_ms": 1000},
-      "output": ["Agent 1 · The digests match."]
+      "output": ["{\"status\":\"done\",\"answer\":\"The digests match.\\nUntracked files were included.\"}"]
     },
     {
       "name": "list_agents",
       "label": "Listed helpers",
       "arguments": {},
-      "output": ["Agent 1 · Done"]
+      "output": ["[{\"agent_id\":1,\"status\":\"done\",\"depth\":1,\"calls\":2}]"]
     },
     {
       "name": "interrupt_agent",
       "label": "Interrupted helper",
       "arguments": {"target": 1},
-      "output": ["Agent 1 · Stopped the current turn."]
+      "output": ["{\"previous_status\":\"done\"}"]
     },
     {
       "name": "close_agent",
       "label": "Closed helper",
       "arguments": {"target": 1},
-      "output": ["Agent 1 · Released its seat."]
+      "output": ["{\"previous_status\":\"done\"}"]
     },
     {
       "name": "task_start",
@@ -248,8 +248,8 @@
     },
     {
       "name": "task_input",
-      "label": "Gave task input",
-      "arguments": {"durable_task_id": "019f0000-0000-7000-8000-000000000001"},
+      "label": "Steered background task",
+      "arguments": {"durable_task_id": "019f0000-0000-7000-8000-000000000001", "text": "Include untracked files in the check."},
       "output": ["Verify the Linkwarden title check", "The next attempt will read this input."]
     },
     {

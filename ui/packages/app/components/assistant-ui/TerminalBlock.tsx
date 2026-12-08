@@ -40,19 +40,18 @@ export function TerminalBlock({
         failed && "text-destructive", state === "interrupted" && "text-warning")}>
         {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
       </span> : null} header={<>
-        <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command</span>
+        <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command output</span>
         {done ? !fullOutput && lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null
           : <><Spinner aria-hidden="true" /><span>Running</span></>}
     </>}>
-      <div className="flex min-h-0 flex-col gap-xs bg-surface-deep px-lg py-md text-muted-foreground">
+      <div className="flex min-h-0 flex-col gap-sm bg-surface-deep p-lg leading-[1.65] text-muted-foreground">
         {command ? <code className="max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}
-        {fullOutput ? null : <div className="flex flex-col gap-1">
+        {fullOutput ? null : <div className="flex flex-col">
           {lines.map((line, index) => (
             <div
               key={`${index}-${line}`}
               className={cn(
                 "fade-in animate-in fill-mode-both [overflow-wrap:anywhere] whitespace-pre-wrap duration-300 motion-reduce:animate-none",
-                index === lines.length - 1 && "text-foreground/90",
               )}
             >
               {parseAnsi(line).map((segment, segmentIndex) => (

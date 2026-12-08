@@ -20,7 +20,7 @@ use super::super::{
 use super::{
     fixture::Decisions,
     goal_evidence::{accepted, decided, goal, report},
-    stop_reports::{report_turns_for, run_report},
+    stop_reports::{report_turns_for, run_report, start_one_task},
 };
 
 const SLACK_ADDRESS: &str = "C0123456789:1733500000.000100";
@@ -219,4 +219,50 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         fixture.model.finish().await.expect("model cleanup");
     })
     .await;
+}
+
+#[tokio::test]
+async fn integration_task_question_keeps_its_original_card_and_delivers_once_without_a_chat_run() {
+    exercise(async |case| {
+        let pool = &case.held.fixtures.database;
+        let mut db = pool.acquire().await.expect("database");
+        sqlx::query("UPDATE thread.turns SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
+            .bind(&case.held.turn_id).bind(SLACK_ADDRESS).execute(&mut *db).await.expect("set origin thread");
+        let task = start_one_task(case, "slack-question").await;
+        case.attach(&task).await;
+        // A continuation has no outbound destination. The bound task retained the source's.
+        sqlx::query("UPDATE thread.turns SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
+            .bind(&case.held.turn_id).execute(&mut *db).await.expect("continuation has no destination");
+
+        // A human message beside this notification must remain eligible to run or fold.
+        let person = case.turns.admit(IncomingTurn {
+            producer: Producer::Steer, key: Key::Unrepeatable, fleet: &case.scope.fleet_id,
+            workspace: &case.scope.workspace_id, actor: "steer:operator", event_type: af_wire::turn::TurnKind::Chat,
+            request_json: r#"{"message":"Check the other title"}"#, reply: Reply::None,
+        }).await.expect("admit independent steer");
+
+        let mut waiting = request(case, None);
+        waiting.outcome = Outcome::Waiting;
+        waiting.response_text = Cow::Borrowed("Which title should I keep?");
+        run_report(case, &case.tasks, &waiting).await;
+        run_report(case, &case.tasks, &waiting).await;
+
+        let reports = report_turns_for(case, &task).await;
+        let [report] = <&[_; 1]>::try_from(reports.as_slice()).expect("one report for the task generation");
+        let state: (String, bool, bool) = sqlx::query_as(
+            "SELECT status, settled_at IS NOT NULL, opened_at IS NULL FROM thread.turns WHERE id=$1",
+        ).bind(&report.0).fetch_one(&mut *db).await.expect("read notification");
+        assert_eq!(state, ("processed".into(), true, true));
+        let cards: Vec<(Uuid7, String)> = sqlx::query_as(
+            "SELECT turn_id, proposed_action FROM fleet.approval_gates WHERE fleet_id=$1 AND gate_type='question' AND status='pending'",
+        ).bind(&case.scope.fleet_id).fetch_all(&mut *db).await.expect("read answerable cards");
+        assert_eq!(cards, vec![(case.held.turn_id.clone(), waiting.response_text.to_string())]);
+        let deliveries: Vec<(Uuid7, String, String)> = sqlx::query_as(
+            "SELECT turn_id, destination, answer FROM thread.deliveries WHERE fleet_id=$1",
+        ).bind(&case.scope.fleet_id).fetch_all(&mut *db).await.expect("read outbound");
+        assert_eq!(deliveries, vec![(report.0.clone(), SLACK_ADDRESS.into(), waiting.response_text.to_string())]);
+        let queued: bool = sqlx::query_scalar("SELECT settled_at IS NULL AND input_run_id IS NULL FROM thread.turns WHERE id=$1")
+            .bind(&person.stored.id).fetch_one(&mut *db).await.expect("read user steer");
+        assert!(queued);
+    }).await;
 }

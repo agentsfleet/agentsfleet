@@ -20,12 +20,13 @@ export async function readTurnDetailRoute(
   workspaceId: string,
   fleetId: string,
   turnId: string,
+  owner?: AbortSignal,
 ): Promise<ActionResult<TurnDetail>> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TURN_DETAIL_TIMEOUT_MS);
   try {
     const res = await fetch(fleetTurnDetailUrl(workspaceId, fleetId, turnId), {
-      signal: controller.signal,
+      signal: owner ? AbortSignal.any([controller.signal, owner]) : controller.signal,
       // The session check answers a signed-out read with a redirect to
       // sign-in. Followed, the sign-in page fails to parse with no status, and
       // recovery would poll it at the transient cadence forever; as a 401 it

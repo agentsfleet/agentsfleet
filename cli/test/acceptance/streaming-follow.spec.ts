@@ -180,7 +180,8 @@ function startPhasedStub() {
       send(FRAME.chunk, { turn_id: TURN_ID, fencing_token: "1", text_kind: "answer", text: null });
       send(FRAME.chunk, { turn_id: UNRELATED_TURN_ID, fencing_token: "1", text_kind: "answer", text: UNRELATED_CHUNK });
       send(FRAME.complete, { turn_id: UNRELATED_TURN_ID, status: STATUS_FLEET_ERROR });
-      send(FRAME.chunk, { turn_id: TURN_ID, fencing_token: "1", text_kind: "answer", text: LIVE_CHUNK });
+      send(FRAME.chunk, { turn_id: TURN_ID, fencing_token: "1", text_kind: "answer", text: LIVE_CHUNK.slice(0, 7) });
+      send(FRAME.chunk, { turn_id: TURN_ID, fencing_token: "1", text_kind: "answer", text: LIVE_CHUNK.slice(7) });
       return jsonResponse({ turn_id: TURN_ID }, HTTP_ACCEPTED);
     }
     if (kind === "detail") {
@@ -225,11 +226,12 @@ async function runPhasedSteer() {
     expect(stdout).not.toContain(STATUS_PROCESSED);
     expect(stdout).not.toContain(UNRELATED_CHUNK);
     expect(server.counts).toEqual({ messages: 1, streams: 1, polls: 0, readbacks: 0 });
-    server.send(FRAME.complete, { turn_id: TURN_ID, status: STATUS_PROCESSED });
+    server.send(FRAME.complete, { turn_id: TURN_ID, status: STATUS_PROCESSED, final_reply: LIVE_CHUNK });
     server.send(FRAME.complete, { turn_id: TURN_ID, status: STATUS_PROCESSED });
     expect(await exited).toBe(0);
     expect(stdout.split(`${TURN_ID} ${STATUS_PROCESSED}`)).toHaveLength(2);
     expect(stdout.split(LIVE_CHUNK)).toHaveLength(2);
+    expect(stdout).toContain(`Final reply:\n${LIVE_CHUNK}`);
     expect(server.counts).toEqual({ messages: 1, streams: 1, polls: 0, readbacks: 1 });
   } finally {
     clearTimeout(timer);
@@ -260,6 +262,9 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(result.stdout).toContain("[tool] shell succeeded 264ms\n1.4.5\nExit 0");
     expect(result.stdout).not.toContain('"command": "bun --version"');
     expect(result.stdout).not.toContain("\n{}\n");
+    expect(result.stdout).toContain("Plan · 1/3 complete");
+    expect(result.stdout).toContain("The digests match.\n  Untracked files were included.");
+    expect(result.stdout).not.toContain('"agent_id":');
     for (const output of ["github is already approved", "rc=6", "Exit 1", "Process running with session ID 67",
       "1 test passed", "CAUSE.md", "The pull request head changed during validation"]) {
       expect(result.stdout).toContain(output);

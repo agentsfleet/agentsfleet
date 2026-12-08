@@ -8,6 +8,8 @@ import { ACTIVITY_TRACE_PART } from "./fleet-activity-trace";
 import { FleetActivityTrace } from "./FleetActivityTrace";
 import { FleetThought } from "./FleetThought";
 import { FleetToolGroup } from "../tools/FleetToolGroup";
+import { readRunProgress } from "../tools/presentation/run-progress";
+import { FleetRunProgress } from "../tools/FleetRunProgress";
 import { FleetRegisteredTool } from "../tools/FleetToolRegistry";
 import { readDefaultReplyContent } from "./fleet-reply-content";
 import { STATUS_RUNNING } from "./fleetReplyMessage";
@@ -16,17 +18,19 @@ const GROUP = {REASONING: "group-reasoning", TOOL: "group-tool"} as const;
 const REPLY_GROUP_BY = groupPartByType({reasoning: [GROUP.REASONING], "tool-call": [GROUP.TOOL]});
 type ReplyRenderInfo = MessagePrimitive.GroupedParts.RenderInfo<(typeof GROUP)[keyof typeof GROUP]>;
 
-export function FleetReplyParts(reply: ReplyContext) {
-  return <MessagePrimitive.GroupedParts groupBy={REPLY_GROUP_BY}>{info => renderReplyPart(info, reply)}</MessagePrimitive.GroupedParts>;
+export function FleetReplyParts({showQuestionInGate, ...reply}: ReplyContext & {showQuestionInGate?: boolean}) {
+  const progress = readRunProgress(reply.content);
+  return <MessagePrimitive.GroupedParts groupBy={REPLY_GROUP_BY}>{info => showQuestionInGate && info.part.type === "text" ? null : renderReplyPart(info, reply, progress)}</MessagePrimitive.GroupedParts>;
 }
 
 /** The native pipeline resolves registered tool UI and owns part identity. */
-export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyContext): ReactNode {
+export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyContext, progress?: ReturnType<typeof readRunProgress>): ReactNode {
   switch (part.type) {
     case GROUP.REASONING: return <FleetThought live={part.status.type === STATUS_RUNNING} reasoning={reply.reasoning}
       startedAtMs={reply.span.startedAtMs} endedAtMs={reply.span.endedAtMs}>{children}</FleetThought>;
-    case GROUP.TOOL: return <FleetToolGroup content={reply.content} indices={part.indices}
-      running={reply.running} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup>;
+    case GROUP.TOOL: return <>{progress && <FleetRunProgress turnId={reply.turnId} progress={progress} indices={part.indices} running={reply.running} />}
+      <FleetToolGroup content={reply.content} indices={part.indices}
+      running={reply.running} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
     case "reasoning": return <p className="whitespace-pre-wrap text-body-sm leading-prose text-text-dim">{part.text}</p>;
     case "tool-call": return part.toolUI ?? <FleetRegisteredTool {...part} />;
     case "text": return <ReplyText streaming={reply.running} plainText={reply.plainText} />;

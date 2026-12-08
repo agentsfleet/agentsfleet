@@ -13,7 +13,7 @@ import type { WritableStreamLike } from "../output/capability.ts";
 import type { StyleOpts } from "../output/palette.ts";
 import { Effect, Layer, Context, type Scope } from "effect";
 import { CliConfig } from "./config.ts";
-import { startProgress } from "../output/progress.ts";
+import { clearProgress, startProgress } from "../output/progress.ts";
 import { ColorMode, detectColorMode, isTty } from "../output/capability.ts";
 import { BLOCK_SEVERITY, writeErrorBlock, type ErrorBlock } from "../output/error-block.ts";
 import {
@@ -84,6 +84,7 @@ export interface OutputShape {
   readonly screen?: { readonly stream: WritableStreamLike; readonly style: StyleOpts };
   readonly intro: (msg: string) => Effect.Effect<void>;
   readonly info: (msg: string) => Effect.Effect<void>;
+  readonly write?: (text: string) => Effect.Effect<void>;
   readonly progress: (label: string) => Effect.Effect<void, never, Scope.Scope>;
   /**
    * One result, in whichever register is active.
@@ -156,7 +157,8 @@ export const makeStdioOutput = ({ stdout, stderr, format, env }: OutputConfig): 
     ...(isTty(stdout) && env?.TERM !== "dumb"
       ? {screen: {stream: stdout, style: stdoutStyle}} : {}),
     intro: (msg) => Effect.sync(() => writeLine(stdout, `\n${msg}`)),
-    info: (msg) => Effect.sync(() => writeLine(stdout, msg)),
+    info: (msg) => Effect.sync(() => { clearProgress(stderr); writeLine(stdout, msg); }),
+    write: (text) => Effect.sync(() => { clearProgress(stderr); stdout.write(text); }),
     progress: (label) => startProgress(stderr, label, format === OUTPUT_FORMAT.text && isTty(stdout), env),
     // The one call that answers both registers. In json the payload IS the
     // answer, so the human sentence is dropped rather than wrapped — a script

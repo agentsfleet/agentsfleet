@@ -67,6 +67,7 @@ export const removeMemberAction = refuse;
 export const revokeInviteAction = refuse;
 export const sendInviteEmailAction = refuse;
 export const createInviteAction = refuse;
+export const acceptInviteAction = refuse;
 export const deleteSecretAction = refuse;
 export const createApiKeyAction = refuse;
 export const listApiKeysAction = refuse;

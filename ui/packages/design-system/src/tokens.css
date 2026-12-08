@@ -68,6 +68,7 @@
   --error-surface: color-mix(in srgb, var(--error) 10%, var(--surface-1));
   --error-border: color-mix(in srgb, var(--error) 45%, var(--border));
   --info: #93c5fd;
+  --signal-violet: #b7a1f3;
   --evidence: #fbbf24;
 
   --r-brand: 18.75%;
@@ -206,6 +207,7 @@
   --warn: #754c00;
   --error: #a82d36;
   --info: #2455ac;
+  --signal-violet: #6748ad;
   --evidence: #815800;
 
   --on-pulse: #ffffff;

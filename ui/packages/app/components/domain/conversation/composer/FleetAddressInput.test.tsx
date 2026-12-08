@@ -19,12 +19,12 @@ const options = [
 const read = vi.fn();
 const page = (items = options, cursor: string | null = null) => response({items, next_cursor: cursor, total: null});
 
-function Harness({disabled = false, inline = false, onNew = async () => {}}: {disabled?: boolean; inline?: boolean; onNew?: (message: AppendMessage) => Promise<void>}) {
+function Harness({disabled = false, inline = false, answeringQuestion = false, onNew = async () => {}}: {disabled?: boolean; inline?: boolean; answeringQuestion?: boolean; onNew?: (message: AppendMessage) => Promise<void>}) {
   const runtime = useExternalStoreRuntime({messages: [], convertMessage: (message: ThreadMessageLike) => message, onNew});
   const ref = useRef<HTMLTextAreaElement>(null);
   return <AssistantRuntimeProvider runtime={runtime}><ComposerPrimitive.Root>
     <FleetMentionButton input={ref} disabled={disabled} inline={inline} />
-    <FleetAddressInput inline={inline} inputRef={ref} placeholder="Message" disabled={disabled} />
+    <FleetAddressInput inline={inline} answeringQuestion={answeringQuestion} inputRef={ref} placeholder="Message" disabled={disabled} />
   </ComposerPrimitive.Root></AssistantRuntimeProvider>;
 }
 function enter(text: string) {
@@ -40,6 +40,19 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
 });
 afterEach(() => {cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
+
+it("sends a literal @ answer with Enter and keeps the field mounted when question mode changes", async () => {
+  const send = vi.fn<(message: AppendMessage) => Promise<void>>(async () => {});
+  const view = render(<Harness onNew={send} />);
+  const input = enter("@bo");
+  await screen.findByRole("listbox");
+  view.rerender(<Harness onNew={send} answeringQuestion />);
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(input.getAttribute("aria-autocomplete")).toBeNull();
+  expect(document.activeElement).toBe(input);
+  fireEvent.keyDown(input, {key: "Enter"});
+  await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({content: [{type: "text", text: "@bo"}]})));
+});
 
 it("filters active workspace fleets locally and selects using arrow keys", async () => {
   render(<Harness />);

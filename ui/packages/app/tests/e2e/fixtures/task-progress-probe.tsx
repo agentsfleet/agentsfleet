@@ -6,6 +6,8 @@ import { SenderLabelProvider } from "@/components/domain/activity/messages/Fleet
 import { RENDER_KIND, RENDER_KIND_KEY } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { FleetThreadViewport } from "@/components/domain/conversation/thread/FleetThreadViewport";
 import { CONNECTION_STATUS } from "@/components/domain/conversation/stream/useFleetTurnStream";
+import { DurableTaskPanel } from "@/components/domain/tasks/TaskPanel";
+import { FleetConversationLayout } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { FleetDurableTaskProvider } from "@/components/domain/tasks/FleetTaskProvider";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
@@ -60,6 +62,15 @@ const MESSAGES: ThreadMessageLike[] = [
       },
     },
   },
+  {
+    id: "question-turn:reply",
+    status: {type: "complete", reason: "stop"},
+    role: "assistant",
+    content: [
+      {type: "tool-call", toolCallId: "ask", toolName: "ask_user", args: {question: "Should lint-fixer upgrade eslint to v9 or pin v8?"}},
+      {type: "text", text: "Should lint-fixer upgrade eslint to v9 or pin v8?"},
+    ],
+  },
 ];
 
 /** Fixture conversation with two task runs and an inline question card. */
@@ -85,6 +96,7 @@ export function TaskProgressFixture() {
                 revision={0}
                 approvals={{ count: 1, href: "#fleet-approvals" }}
               >
+                <FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} approvalsInChat />}>
                 <FleetThreadViewport
                   turnsCount={MESSAGES.length}
                   connectionStatus={CONNECTION_STATUS.LIVE}
@@ -96,6 +108,7 @@ export function TaskProgressFixture() {
                   onDraft={() => {}}
                   modelLabel="Selected coding model"
                 />
+                </FleetConversationLayout>
               </FleetDurableTaskProvider>
             </SenderLabelProvider>
           </AssistantRuntimeProvider>

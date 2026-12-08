@@ -1,8 +1,8 @@
-import { InvitesView } from "./components/InvitesView";
-import { loadWaitingInvites } from "./load";
+import { redirect } from "next/navigation";
+import { teamInvitationsPath } from "../settings/members/copy";
 
 export const dynamic = "force-dynamic";
 
-export default async function InvitesPage() {
-  return <InvitesView waiting={await loadWaitingInvites()} linkedId={null} />;
+export default function InvitesPage() {
+  redirect(teamInvitationsPath());
 }

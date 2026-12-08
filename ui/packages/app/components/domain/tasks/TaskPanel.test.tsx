@@ -80,8 +80,8 @@ it("keeps the other tasks closed when an expanded task leaves current work", asy
   expect(screen.getByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
   tasks = [next];
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  expect(await screen.findByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
-  expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("button", {name: /PR #123 repair/})).toBeNull());
+  expect(screen.getByRole("button", {name: /PR #124 repair/, expanded: false})).toBeTruthy();
 });
 
 it("retains confirmed work during a failed read, then clears it on access loss", async () => {
@@ -226,7 +226,7 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
   });
   vi.stubGlobal("fetch", network);
   render(<DurableTaskPanel {...SCOPE} />);
-  const taskList = await screen.findByRole("region", {name: "Background Tasks"});
+  const taskList = await screen.findByRole("region", {name: "Durable tasks"});
   const titles = within(taskList).getAllByRole("button", {name: /PR #\d+ repair/}).map(button => button.textContent);
   expect(titles).toEqual([expect.stringMatching(/PR #124 repair.*Blocked/),
     expect.stringMatching(/PR #125 repair.*Attempts exhausted/), expect.stringMatching(/PR #123 repair.*Paused/)]);
@@ -242,19 +242,20 @@ it("puts a blocked task’s next step and controls behind its single row", async
   const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(detail(task)));
   vi.stubGlobal("fetch", network);
   render(<DurableTaskPanel {...SCOPE} />);
-  const taskList = await screen.findByRole("region", {name: "Background Tasks"});
+  const taskList = await screen.findByRole("region", {name: "Durable tasks"});
   const row = within(taskList).getByRole("button", {name: /PR #123 repair.*Blocked/});
   expect(row.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText(/Check the conversation/)).toBeNull();
-  expect(screen.queryByRole("button", {name: "Resume"})).toBeNull();
+  expect(await within(taskList).findByRole("button", {name: "Resume"})).toBeTruthy();
   await userEvent.click(row);
   const details = within(screen.getByLabelText("PR #123 repair details"));
   expect(await details.findByText(/Check the conversation/)).toBeTruthy();
   expect(details.getByText("Completion checks")).toBeTruthy();
   expect(details.getByText("2 of 12")).toBeTruthy();
   expect(details.getByText("None saved")).toBeTruthy();
-  expect(details.getByRole("button", {name: "Resume"})).toBeTruthy();
-  expect(details.getByRole("button", {name: "Edit completion checks"})).toBeTruthy();
+  expect(row.parentElement?.parentElement?.querySelector('button[aria-label="Cancel"]')).toBeTruthy();
+  await userEvent.click(details.getByText("Goal and checks"));
+  expect(details.getByRole("button", {name: /^Edit completion check 1/})).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
 });
 
@@ -269,6 +270,7 @@ it("keeps a multi-line goal out of the row and its full instructions in the disc
   expect(row.textContent).not.toContain(objective);
   expect(row.getAttribute("aria-expanded")).toBe("false");
   await userEvent.click(row);
+  await userEvent.click(await screen.findByText("Goal and checks"));
   expect(screen.getByRole("heading", {name: "Goal"}).nextElementSibling?.textContent).toBe(objective);
 });
 

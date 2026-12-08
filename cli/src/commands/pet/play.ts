@@ -39,7 +39,8 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   if (!layout || columns === undefined || rows === undefined) return "small";
   if (owner.aborted) return "interrupted";
   const finished = Promise.withResolvers<Outcome>();
-  const display = orbitDisplay(screen, layout, rows, columns, style);
+  const motion = !(style?.env ?? process.env)[REDUCED_MOTION_ENV];
+  const display = orbitDisplay(screen, layout, rows, columns, style, motion);
   const draw = (frame: () => string) => {
     try {
       if (display.resized()) finished.resolve("resized");
@@ -50,7 +51,6 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const audio = orbitAudio(screen);
-  const motion = !(style?.env ?? process.env)[REDUCED_MOTION_ENV];
   const game = orbitControls(draw, finished.resolve, audio, motion, display.render);
   const tick = () => {
     if (display.resized()) {
@@ -88,7 +88,7 @@ export async function playOrbit(input: RawInput, screen: WritableStreamLike, own
   }
 }
 
-function orbitDisplay(screen: WritableStreamLike, layout: OrbitLayout, rows: number, columns: number, style: StyleOpts | undefined) {
+function orbitDisplay(screen: WritableStreamLike, layout: OrbitLayout, rows: number, columns: number, style: StyleOpts | undefined, motion: boolean) {
   // Graphics fit available cells without the text court's integer scaling.
   const graphicsLayout = {...layout, columns: columns - 1, rows, top: 1, left: 1};
   let graphics: ReturnType<typeof createKittyOrbitRenderer> | undefined;
@@ -96,8 +96,8 @@ function orbitDisplay(screen: WritableStreamLike, layout: OrbitLayout, rows: num
   return {
     resized: () => columns !== screen.columns || rows !== screen.rows,
     render: (state: Orbit, sound: boolean, launch: OrbitLaunchFrame | undefined) =>
-      graphics?.render(state, graphicsLayout, style, sound, launch)
-        ?? terminal.drawRows(orbitFrame(state, style, sound, layout.scale, launch), layout.top, layout.left),
+      graphics?.render(state, graphicsLayout, style, sound, launch, motion)
+        ?? terminal.drawRows(orbitFrame(state, style, sound, layout.scale, launch, motion), layout.top, layout.left),
     open(selected: typeof graphics, frame: () => string) {
       graphics = selected;
       // Resolve the palette's basic-color notice before switching screens.

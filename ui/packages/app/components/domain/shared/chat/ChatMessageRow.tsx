@@ -17,7 +17,7 @@ export function ChatMessageRow({operator, messageRole, dimmed, failed, ...turn}:
   return (
     <div className="w-full motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-stream"
       data-role={messageRole} data-optimistic={dimmed || undefined} data-failed={failed || undefined}>
-      <div className={cn("flex w-full pb-lg pt-md sm:pb-2xl", operator ? "justify-end" : "justify-start")}>
+      <div className={cn("flex w-full pb-2xl", operator ? "justify-end summary:pb-3xl" : "justify-start")}>
         {operator ? <OperatorTurn {...turn} /> : <AssistantTurn {...turn} />}
       </div>
     </div>
@@ -26,7 +26,7 @@ export function ChatMessageRow({operator, messageRole, dimmed, failed, ...turn}:
 
 function AssistantTurn({sender, timestamp, annotation, children, footer}: TurnProps) {
   return (
-    <div className="flex min-w-0 w-full flex-col items-start gap-2.5">
+    <div className="flex min-w-0 w-full flex-col items-start gap-lg">
       <SenderLine sender={sender} timestamp={timestamp} annotation={annotation} />
       <MessageContent sender={sender}>{children}</MessageContent>
       {footer}
@@ -36,8 +36,8 @@ function AssistantTurn({sender, timestamp, annotation, children, footer}: TurnPr
 
 function OperatorTurn({sender, timestamp, annotation, children, footer, showSender}: TurnProps) {
   return (
-    <div className="flex w-fit min-w-0 max-w-full flex-col items-end gap-md sm:max-w-9/10">
-      <div className="min-w-0 max-w-full rounded-lg rounded-br-[6px] border border-border bg-muted px-5 py-lg">
+    <div className="flex w-fit min-w-0 max-w-full flex-col items-end gap-md summary:max-w-9/10">
+      <div className="min-w-0 max-w-full rounded-lg rounded-br-[6px] border border-border bg-muted px-5 py-xl">
         <MessageContent sender={sender}>{children}</MessageContent>
       </div>
       <MessageMetadata sender={sender} timestamp={timestamp} annotation={annotation} showSender={showSender} />
@@ -56,7 +56,7 @@ function MessageContent({sender, children}: {sender: string; children: ReactNode
 
 function SenderLine({sender, timestamp, annotation}: MessageIdentity) {
   return (
-    <div className="flex min-h-5 w-full min-w-0 items-center gap-sm" data-testid="chat-message-header">
+    <div className="flex w-full min-w-0 items-center gap-md" data-testid="chat-message-header">
       <span aria-hidden="true" data-testid="fleet-message-sender" className="inline-flex min-w-0 items-center gap-md text-eyebrow leading-eyebrow text-muted-foreground">
         <BrandMark viewBox="-4 -4 32 32" className="size-4.5 shrink-0 rounded-brand bg-brand-tile text-brand-ray" /><span className="truncate font-semibold">{sender}</span>
       </span>
@@ -77,5 +77,5 @@ function MessageMetadata({sender, timestamp, annotation, showSender}: MessageIde
 
 function MessageTime({children}: {children?: ReactNode}) {
   if (!children) return null;
-  return <span className="inline-flex items-center gap-sm text-eyebrow text-text-dim"><span aria-hidden="true">·</span>{children}</span>;
+  return <span className="inline-flex items-center gap-sm text-eyebrow leading-eyebrow text-text-dim"><span aria-hidden="true">·</span>{children}</span>;
 }

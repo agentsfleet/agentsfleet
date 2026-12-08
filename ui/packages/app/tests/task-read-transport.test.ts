@@ -14,7 +14,7 @@ describe("task reads at the browser HTTP boundary", () => {
     const network = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({items: [task], next_cursor: null}))
       .mockResolvedValueOnce(Response.json(expected))
-      .mockResolvedValueOnce(Response.json({items: [task], next_cursor: "more"}))
+      .mockResolvedValueOnce(Response.json({items: [task], next_cursor: 42}))
       .mockResolvedValueOnce(Response.json({...expected, context: {...expected.context, questions: []}}))
       .mockResolvedValueOnce(Response.json({...expected, context: {...expected.context, usage: {...expected.context.usage, model_nanos: 12000000}}}));
     vi.stubGlobal("fetch", network);
@@ -117,4 +117,34 @@ describe("task reads at the browser HTTP boundary", () => {
       expect(results.every(result => result.status === "fulfilled")).toBe(true);
     }
   });
+});
+
+it("reads all current task pages in order with the newest version of each task", async () => {
+  const first = summary(), second = summary(DURABLE_TASK_IDS[1]);
+  const newer = {...first, resource_version: 2, status: "blocked" as const};
+  const network = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({items: [first], next_cursor: "first/id"}))
+    .mockResolvedValueOnce(Response.json({items: [newer, second], next_cursor: "earlier:id"}))
+    .mockResolvedValueOnce(Response.json({items: [first], next_cursor: null}));
+  vi.stubGlobal("fetch", network);
+  expect(await readDurableTasks("w", "f", new AbortController().signal)).toEqual({kind: "ready", value: {items: [newer, second], next_cursor: null}});
+  expect(network.mock.calls.map(([url]) => url)).toEqual([
+    "/live/v1/workspaces/w/fleets/f/durable_tasks?limit=100",
+    "/live/v1/workspaces/w/fleets/f/durable_tasks?limit=100&starting_after=first%2Fid",
+    "/live/v1/workspaces/w/fleets/f/durable_tasks?limit=100&starting_after=earlier%3Aid",
+  ]);
+});
+
+it("withholds partial work when a later page repeats, loses access, or is cancelled", async () => {
+  const signal = new AbortController();
+  const first = () => Response.json({items: [summary()], next_cursor: "more"});
+  const network = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(first()).mockResolvedValueOnce(first())
+    .mockResolvedValueOnce(first()).mockResolvedValueOnce(new Response(null, {status: 403}))
+    .mockImplementationOnce(async () => {signal.abort(); return first();});
+  vi.stubGlobal("fetch", network);
+  for (const reason of ["invalid", "access", "unreachable"]) {
+    expect(await readDurableTasks("w", "f", signal.signal)).toEqual({kind: "failed", reason});
+  }
+  expect(network).toHaveBeenCalledTimes(5);
 });

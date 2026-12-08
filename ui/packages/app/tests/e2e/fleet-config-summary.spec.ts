@@ -1,5 +1,7 @@
 import {expect} from "@playwright/test";
 import {test} from "./fixtures/chat-probe";
+import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
+import {newFleetTurn} from "./fixtures/new-fleet-data";
 import {FLEET_ID} from "@/tests/helpers/fleet-fixtures";
 
 test("configuration rows keep long text and controls reachable with reduced motion", async ({page, chatProbe, isMobile}) => {
@@ -44,4 +46,51 @@ test("configuration rows keep long text and controls reachable with reduced moti
   expect(await full.evaluate(node => node.scrollWidth <= node.clientWidth && node.clientHeight > parseFloat(getComputedStyle(node).lineHeight))).toBe(true);
   await expect(remove).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+});
+
+test("configuration starts with the first visible heading after work finishes loading", async ({page, chatProbe, isMobile}, info) => {
+  await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1000, height: 360});
+  const taskPage = Promise.withResolvers<void>();
+  const reply = newFleetTurn(SCHEDULE_TURN, "Review the title.");
+  await page.route(`**/fleets/${FLEET_ID}/messages?*`, route => route.fulfill({json: {
+    items: [{...reply, fleet_id: FLEET_ID, response_text: Array(24).fill(reply.response_text).join("\n\n")}],
+    total: 1, next_cursor: null,
+  }}));
+  await page.route(`**/fleets/${FLEET_ID}/durable_tasks?*`, async route => {
+    await taskPage.promise;
+    await route.fulfill({json: {items: [], next_cursor: null}});
+  });
+  await page.goto(`${chatProbe}?research=1`);
+  const rail = page.getByRole("complementary", {name: "Summary", exact: true});
+  const work = rail.getByRole("region", {name: "Current work"});
+  const wakes = rail.getByRole("region", {name: "Wakes on"});
+  await expect(work.getByText("Reading current work…")).toBeAttached();
+  await expect(wakes).toHaveCSS("border-top-width", "1px");
+  taskPage.resolve();
+
+  for (const state of ["settled", "reopened"]) {
+    if (state === "reopened") await page.reload();
+    await expect(work).toBeEmpty();
+    await expect(rail.getByRole("heading")).toHaveText(["Wakes on", "Can access", "Remembers", "Network"]);
+    await expect(wakes).toHaveCSS("border-top-width", "0px");
+    await expect(wakes).toHaveCSS("padding-top", "0px");
+    for (const name of ["Can access", "Remembers", "Network"]) {
+      await expect(rail.getByRole("region", {name, exact: true})).toHaveCSS("border-top-width", "1px");
+    }
+    const scroller = isMobile ? page.locator(".fleet-thread-viewport") : rail;
+    await scroller.hover();
+    await page.mouse.wheel(0, 1600);
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await page.mouse.wheel(0, -10000);
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
+    const heading = wakes.getByRole("heading");
+    await expect(heading).toBeInViewport({ratio: 1});
+    expect(await heading.evaluate(el => {
+      const sidebar = el.closest("aside")!;
+      const style = getComputedStyle(sidebar);
+      return Math.round(el.getBoundingClientRect().top - sidebar.getBoundingClientRect().top
+        - parseFloat(style.paddingTop) - parseFloat(style.borderTopWidth));
+    })).toBe(0);
+  }
+  await page.screenshot({path: info.outputPath("config-only-summary.png"), animations: "disabled", scale: "css"});
 });

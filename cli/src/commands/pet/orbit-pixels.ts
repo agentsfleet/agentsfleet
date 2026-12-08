@@ -123,6 +123,28 @@ function drawMasonry(pixels: Buffer): void {
   rect(pixels, SIDE, CAP, orbitCourt.width * CELL_WIDTH, orbitCourt.height * CELL_HEIGHT, COLORS.court);
 }
 
+function drawSky(pixels: Buffer): void {
+  const width = orbitCourt.width * CELL_WIDTH;
+  for (let row = 0; row < 78; row++) {
+    const strength = 1 - row / 78;
+    rect(pixels, SIDE, CAP + row, width, 1, glow([32, 28, 54], strength));
+  }
+  for (let i = 0; i < 41; i++) {
+    rect(pixels, SIDE + 3 + (i * 73) % (width - 6), CAP + 3 + (i * i * 7 + i * 13) % 72, 1, 1, [64, 72, 94]);
+  }
+  const x = SIDE + 28;
+  const y = CAP + 22;
+  for (let dy = -8; dy <= 8; dy++) {
+    const half = Math.floor(Math.sqrt(64 - dy * dy));
+    rect(pixels, x - half, y + dy, 2 * half + 1, 1, dy < -2 ? [66, 66, 94] : [49, 51, 75]);
+  }
+  for (let dx = -15; dx <= 15; dx++) {
+    const ringY = y - Math.round(dx * 0.3);
+    if (Math.abs(dx) > 7) rect(pixels, x + dx, ringY - 1, 1, 1, [65, 62, 87]);
+    rect(pixels, x + dx, ringY + 1, 1, 1, [92, 82, 110]);
+  }
+}
+
 function drawPaddle(pixels: Buffer, collisionLeft: number, y: number): void {
   const edgeInset = 2;
   const x = collisionLeft + edgeInset;
@@ -136,12 +158,22 @@ function drawPaddle(pixels: Buffer, collisionLeft: number, y: number): void {
 
 const backdrop = Buffer.alloc(ORBIT_PIXEL_WIDTH * ORBIT_PIXEL_HEIGHT * RGB_CHANNELS);
 drawMasonry(backdrop);
+drawSky(backdrop);
 
-export function renderOrbitPixels(state: Orbit, launch?: OrbitLaunchFrame): Buffer {
+export function renderOrbitPixels(state: Orbit, launch?: OrbitLaunchFrame, motion = true): Buffer {
   const pixels = Buffer.from(backdrop);
   if (launch !== undefined) drawLaunch(pixels, launch);
   const xAt = (column: number) => SIDE + Math.round((column + 0.5) * CELL_WIDTH);
   const yAt = (row: number) => CAP + row * CELL_HEIGHT + CELL_HEIGHT / 2;
+  if (motion && state.pickup && state.pickup.ticks < 3) {
+    const distance = 4 + 2 * state.pickup.ticks;
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      const x = xAt(state.pickup.x) + Math.round(distance * Math.cos(angle));
+      const y = yAt(state.pickup.y) + Math.round(distance * Math.sin(angle));
+      rect(pixels, x, y, 1, 1, i % 2 ? COLORS.star : COLORS.glint);
+    }
+  }
   const star = orbitStar(state);
   const starX = xAt(star.x);
   const starY = yAt(star.y);
@@ -162,7 +194,16 @@ export function renderOrbitPixels(state: Orbit, launch?: OrbitLaunchFrame): Buff
     ballY = state.ballY === orbitCourt.paddleRow ? paddleY - 2 : ORBIT_FLOOR - 2;
     rect(pixels, ballX, ballY - 6, 1, 3, COLORS.copperRim);
   }
-  if (state.impact) {
+  if (motion && state.previousBall) {
+    const fromX = xAt(state.previousBall.x);
+    const fromY = yAt(state.previousBall.y);
+    for (const fraction of [0.4, 0.7]) {
+      const x = Math.round(fromX + (ballX - fromX) * fraction);
+      const y = Math.round(fromY + (ballY - fromY) * fraction);
+      rect(pixels, x, y, 1, 1, glow(fallingPast ? COLORS.miss : COLORS.ball, fraction));
+    }
+  }
+  if (motion && state.impact) {
     const contactY = state.impact.kind === "ceiling" ? CAP - 2 : paddleY - 1;
     rect(pixels, ballX - 4, contactY, 9, 1, COLORS.star);
     rect(pixels, ballX - 5, ballY, 1, 1, COLORS.glint);

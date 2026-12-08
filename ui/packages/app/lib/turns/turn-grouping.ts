@@ -9,6 +9,7 @@
 // case: when a matching delivery lands, the next render simply sees a longer
 // run and the group's count grows.
 
+import { sameCalendarDay } from "@agentsfleet/design-system";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { turnSaveNotices } from "./turn-save-notices";
 
@@ -62,7 +63,8 @@ function sameRun(a: FleetTurn, b: FleetTurn): boolean {
   return a.actor === b.actor
     && a.text === b.text
     && a.status === b.status
-    && a.outcome === b.outcome;
+    && a.outcome === b.outcome
+    && sameCalendarDay(a.createdAt, b.createdAt);
 }
 
 /**

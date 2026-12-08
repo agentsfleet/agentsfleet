@@ -99,6 +99,7 @@ async function loadChatView(
       lists={<><FleetListSections /><FleetNetworkSection /></>}
       modelLabel={runtimeModelLabel(models, fleet.model_ref)}
       initial={turns}
+      historyCursor={threadResult?.next_cursor ?? null}
       initialSummary={initialSummary}
       approvalsHref={approvalsHref}
       viewer={viewer}

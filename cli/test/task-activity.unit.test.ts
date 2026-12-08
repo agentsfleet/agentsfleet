@@ -36,7 +36,8 @@ test("an edit's arguments are never diffed into a preview", () => {
   printer.frame("tool_call_completed", {name: "file_edit", status: "succeeded", call_id: "1",
     args_redacted: {path: "x", edits: [{old_text: "before", new_text: "after"}]}});
   expect(lines[0]).not.toContain("- before");
-  expect(lines[0]).toContain('"old_text": "before"');
+  expect(lines[0]).not.toContain("old_text");
+  expect(lines[0]).toContain("path · x");
   printer.history({calls: [{call_id: "9:2", name: "file_edit", arguments: {path: "x"}, status: "succeeded", duration_ms: 3,
     changes: [{path: "x", added: 2, removed: 1}]}]});
   expect(lines[1]).toContain("x +2 −1");
@@ -97,8 +98,8 @@ test("saved tool history fills missed completions and preserves one line for a s
   printer.history(trace);
   expect(lines).toEqual([
     "[tool] shell succeeded 18ms\nchecked\nExit 0",
-    '[tool] file_read succeeded\n{\n  "path": "CAUSE.md"\n}\nchecked',
-    '[tool] file_read succeeded\n{\n  "path": "CAUSE.md"\n}\nchecked',
+    "[tool] file_read succeeded\n  path · CAUSE.md\nchecked",
+    "[tool] file_read succeeded\n  path · CAUSE.md\nchecked",
   ]);
 });
 
@@ -139,7 +140,7 @@ test("values past the retired caps print, and the safe-integer check stays", () 
   expect(lines).toHaveLength(1);
 });
 
-test("long tool streams retain bounded replay history without losing new command outcomes", () => {
+test("long tool streams suppress repeated completions until the attempt resets", () => {
   const lines: string[] = [];
   const printer = new ToolActivityPrinter(line => lines.push(line));
   const call = (index: number) => ({call_id: `call-${index}`, name: "shell", status: "failed", exit_code: 2});
@@ -148,6 +149,8 @@ test("long tool streams retain bounded replay history without losing new command
   printer.history({calls: [call(0), call(600)]});
   expect(lines).toHaveLength(601);
   printer.frame("tool_call_completed", call(0));
+  expect(lines).toHaveLength(601);
+  printer.frame("tool_call_completed", call(601));
   expect(lines).toHaveLength(602);
   expect(lines.at(-1)).toContain("Exit 2");
   printer.reset();

@@ -69,6 +69,12 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
     }
   }
   if (view.state === "error") {
+    const attention = page.getByRole("region", {name: "Needs attention", exact: true});
+    await attention.locator("summary").press("Enter");
+    const recover = attention.getByRole("link", {name: "Review in conversation"});
+    await recover.press("Enter");
+    await expect(alert.locator("..")).toBeFocused();
+    await expect(alert).toBeInViewport();
     const details = alert.getByRole("button", {name: "View details"});
     await details.focus(); await details.press("Enter");
     await expect(alert.getByText("Reason: transport_loss")).toBeVisible();

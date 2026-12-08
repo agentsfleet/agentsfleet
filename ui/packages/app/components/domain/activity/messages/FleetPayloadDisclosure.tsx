@@ -17,12 +17,13 @@ const PAYLOAD_VALUE = "payload";
 
 type FleetPayloadDisclosureProps = {
   json: string;
+  label?: string;
   /** Render the payload body directly inside a parent Details disclosure. */
   inline?: boolean;
 };
 
 /** Shows exactly the payload copied to the clipboard, including pretty JSON. */
-export function FleetPayloadDisclosure({ json, inline = false }: FleetPayloadDisclosureProps) {
+export function FleetPayloadDisclosure({ json, inline = false, label = PAYLOAD_TITLE }: FleetPayloadDisclosureProps) {
   const [isOpen, setIsOpen] = useState(false);
   if (inline) return <PayloadContent payload={formatPayload(json)} />;
   const payload = isOpen ? formatPayload(json) : null;
@@ -35,8 +36,8 @@ export function FleetPayloadDisclosure({ json, inline = false }: FleetPayloadDis
       className="mt-md"
     >
       <AccordionItem value={PAYLOAD_VALUE} className="border-0">
-        <AccordionTrigger className="py-xs text-label text-muted-foreground hover:no-underline">
-          {PAYLOAD_TITLE}
+        <AccordionTrigger className="min-h-11 p-md text-label sm:min-h-9 text-muted-foreground hover:no-underline">
+          {label}
         </AccordionTrigger>
         <AccordionContent>
           {payload ? <PayloadContent payload={payload} /> : null}

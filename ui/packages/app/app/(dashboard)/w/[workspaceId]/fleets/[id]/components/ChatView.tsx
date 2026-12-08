@@ -20,6 +20,7 @@ type Props = {
   senderLabel: string;
   /** The thread turns the server rendered — the stream takes over from here. */
   initial: TurnDetail[];
+  historyCursor?: string | null;
   /** The status line's figures as the server rendered them. */
   initialSummary: FleetRunSummary;
   approvalsHref: string;
@@ -36,6 +37,7 @@ export function ChatView({
   fleetId,
   senderLabel,
   initial,
+  historyCursor,
   initialSummary,
   approvalsHref,
   viewer,
@@ -57,6 +59,7 @@ export function ChatView({
         fleetId={fleetId}
         senderLabel={name}
         initial={initial}
+        historyCursor={historyCursor}
         viewer={viewer}
         senderNames={senderNames}
       />

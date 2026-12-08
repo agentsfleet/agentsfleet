@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   CopyButton,
   Spinner,
   TerminalPanel,
 } from "@agentsfleet/design-system";
 
-import { TOOL_CALL_READ, readToolCall, type ToolCallFull, type ToolCallRead } from "@/lib/streaming/fleet-tool-call-reader";
+import { TOOL_CALL_READ, type ToolCallFull, type ToolCallRead } from "@/lib/streaming/fleet-tool-call-reader";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import type { FleetScope } from "../../conversation/stream/FleetScope";
 import { ChangedFiles, DiffRows } from "./FleetToolCallBody";
@@ -16,6 +16,11 @@ import { fullDiff } from "./copy/tool-call-copy";
 import { outputLines } from "./presentation/tool-call-text";
 import { FleetOutputLine, type NumberedRow } from "./FleetOutputLine";
 import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
+import { useToolCallRead } from "./use-tool-call-read";
+import { subagentOutput } from "./SubagentOutput";
+import { PlanChecklist } from "./FleetToolInputElements";
+import { readPlan } from "./copy/tool-call-copy-runner";
+import { TOOL_NAME } from "./presentation/tool-call-shape";
 
 // "Show all": one call read in full, its output with line numbers, its edit as
 // a whole diff, and its arguments. When the runner kept no full output, the
@@ -49,19 +54,6 @@ export function FleetToolOutput({ scope, turnId, callId, name, outcome, embedded
   </section>;
 }
 
-function useToolCallRead({ workspaceId, fleetId }: FleetScope, turnId: string, callId: string): ToolCallRead | null {
-  const key = JSON.stringify([workspaceId, fleetId, turnId, callId]);
-  const [read, setRead] = useState<{key: string; result: ToolCallRead} | null>(null);
-  useEffect(() => {
-    const inflight = new AbortController();
-    void readToolCall({ workspaceId, fleetId, turnId, callId }, inflight.signal).then((result) => {
-      if (!inflight.signal.aborted) setRead({key, result});
-    });
-    return () => inflight.abort();
-  }, [key, workspaceId, fleetId, turnId, callId]);
-  return read?.key === key ? read.result : null;
-}
-
 function ReadBody({ read, name, outcome, embedded }: { read: ToolCallRead | null; name: string; outcome: ToolResult | undefined; embedded: boolean }) {
   if (read === null) return <Spinner className={`${NOTE_CLASS} gap-xs`} label={LOADING_LABEL} aria-busy={false} />;
   if (read.kind === TOOL_CALL_READ.FULL) return <FullCall call={read.call} name={name} embedded={embedded} />;
@@ -77,10 +69,18 @@ function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; 
   const diff = useMemo(() => fullDiff(name, call.args), [name, call.args]);
   const changed = call.changes.length === 0 ? null : <ChangedFiles changes={call.changes} />;
   const rows = useMemo(() => outputLines(call.output).map((text, index) => ({ number: index + 1, text })), [call.output]);
+  const report = call.outputTruncated ? null : subagentOutput(name, call.output, call.args);
+  const plan = name === TOOL_NAME.UPDATE_PLAN && call.args && !call.argsTruncated ? readPlan(call.args) : undefined;
+  let output = <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />;
+  if (plan?.steps.length) output = <PlanChecklist {...plan} showStatus />;
+  if (report) output = <>
+    <div className="space-y-xs text-body-sm">{report}</div>
+    <FleetPayloadDisclosure json={call.output} label="Recorded output" />
+  </>;
   return (
     <>
       {diff === null ? changed : <div className="font-mono text-label leading-mono"><DiffRows rows={diff} changes={call.changes} /></div>}
-      <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />
+      {output}
       {call.outputTruncated ? <p className={NOTE_CLASS}>{OUTPUT_CUT_NOTE}</p> : null}
       {call.argsTruncated ? <p className={NOTE_CLASS}>{ARGS_NOT_KEPT_NOTE}</p> : null}
       {call.args === undefined ? null : <FleetPayloadDisclosure json={JSON.stringify(call.args)} />}

@@ -46,7 +46,7 @@ it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])("uses the ge
   const cell = container.querySelector('[data-tool]');
   expect(cell?.getAttribute("data-state")).toBe("interrupted");
   expect(cell?.textContent).toContain(name);
-  expect(screen.getByText("Input")).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Recorded input"})).toBeTruthy();
   expect(screen.getByText("run interrupted")).toBeTruthy();
   expect(cell?.textContent).not.toContain("Success");
 });
@@ -141,7 +141,7 @@ it("shows only extra input fields alongside a command panel", () => {
     {name: "exec_command", args: {cmd: "check-suites\ncheck-types\ncheck-format\ncheck-build", yield_time_ms: 1200}, exitCode: 0},
     {name: "cron_list", args: {}, outputHead: "No schedules"},
   ]);
-  expect(screen.getByText("Additional input")).toBeTruthy();
+  expect(screen.getByText("Command options")).toBeTruthy();
   expect(screen.getByLabelText("Command result").querySelector("code")?.textContent).toBe("check-suites\ncheck-types\ncheck-format\ncheck-build");
   expect(screen.getByText(/"yield_time_ms": 1200/).textContent).not.toContain("check-suites");
   expect(screen.queryByRole("heading", {name: "Input"})).toBeNull();
@@ -152,6 +152,70 @@ it("does not turn a malformed command argument into a command", () => {
   renderTools([{name: "exec_command", args: {cmd: 0}, exitCode: 2, outputHead: "Invalid command"}]);
   expect(screen.getByLabelText("Command result").querySelector("code")).toBeNull();
   expect(screen.getByText(/"cmd": 0/)).toBeTruthy();
+});
+
+it("keeps a failed progress-post receipt beside the fleet's completed reply", () => {
+  const {container} = renderTools([{name: "message", args: {text: "Checks complete"}, status: TOOL_CALL_STATUS.FAILED,
+    outputHead: "[UZ-RUN-019] message_no_channel"}]);
+  const cell = container.querySelector('[data-tool="message"]')!;
+  expect(cell.getAttribute("data-state")).toBe("failed");
+  expect(cell.textContent).toContain("Failed: posting progress");
+  expect(cell.textContent).toContain("[UZ-RUN-019] message_no_channel");
+  expect(screen.getByText("Recorded results.")).toBeTruthy();
+});
+
+it("distinguishes a successful PTY poll from the process outcome", () => {
+  const {container} = renderTools([
+    {name: "write_stdin", args: {session_id: 7, chars: ""}, outputHead: "Testing\nProcess running with session ID 7"},
+    {name: "write_stdin", args: {session_id: 7, chars: ""}, outputHead: "Test failed", exitCode: 9},
+    {name: "write_stdin", args: {session_id: 8, chars: "y"}, outputHead: "Finished", exitCode: 0},
+  ]);
+  const cells = Array.from(container.querySelectorAll("li[data-tool]"));
+  expect(cells.map(cell => cell.getAttribute("data-state"))).toEqual(["settled", "failed", "succeeded"]);
+  expect(cells.map(cell => cell.querySelector("[data-command-outcome]")?.textContent)).toEqual([
+    "Process running when recorded · session 7", "Failed (exit 9)", "exit 0",
+  ]);
+  expect(cells[1]?.textContent).toContain("Read session output session 7");
+  expect(cells[2]?.textContent).toContain("Sent session input session 8");
+});
+
+it("uses the recorded scheduler status and leaves its raw response available", () => {
+  const schedule = {schedule_id: "wake", fleet_id: "fleet", sync: "syncing", status: "deleting",
+    message: "Review issue 7", description: "Every Monday", cron: "0 9 * * 1", timezone: "UTC",
+    run_state: "next_run_unavailable", next_run_at: null};
+  const {container} = renderTools([
+    {name: "cron_remove", args: {schedule_id: "wake"}, outputHead: JSON.stringify(schedule)},
+    {name: "cron_add", args: {message: "Review issue 7"}, outputHead: JSON.stringify({...schedule, status: "active", sync: "failed", last_error: "Registration refused"})},
+    {name: "cron_remove", args: {schedule_id: "earlier"}, outputHead: "done"},
+    {name: "cron_remove", args: {schedule_id: "clipped"}, outputHead: '{"status":"deleting",', outputTail: '...}'},
+  ]);
+  const cells = Array.from(container.querySelectorAll("li[data-tool]"));
+  expect(cells.map(cell => cell.querySelector("[data-command-heading]")?.textContent)).toEqual([
+    "Schedule · Removal requested Review issue 7 Success", "Schedule · Registration failed Review issue 7 Success",
+    "Removed schedule earlier Success", "Requested schedule removal clipped Success",
+  ]);
+  const pending = within(cells[0]! as HTMLElement);
+  expect(pending.getByText("Every Monday")).toBeTruthy();
+  expect(screen.getByText("Registration refused")).toBeTruthy();
+  expect(pending.queryByText(/"schedule_id":/)).toBeNull();
+  fireEvent.click(pending.getByRole("button", {name: "Recorded output"}));
+  expect(pending.getByText(/"schedule_id":/).textContent).toContain('"status": "deleting"');
+});
+
+it("uses only a successful web tool's recorded sources for links in the tool result", () => {
+  const sources = [{title: "Guide", url: "https://example.org/guide"}, {url: "https://example.org/?key=private"}, {url: "javascript:void(0)"}];
+  const {container} = renderTools([
+    {name: "web_search", args: {query: "guide"}, sources},
+    {name: "web_fetch", args: {url: sources[0]!.url}, sources: [], outputHead: "Kept text"},
+    {name: "web_fetch", sources: [{url: "https://example.org/body"}], outputHead: "Fetched text"},
+    {name: "web_search", status: TOOL_CALL_STATUS.FAILED, sources},
+    {name: "shell", sources, outputHead: "https://example.org/payload"},
+  ]);
+  const links = Array.from(container.querySelectorAll("li[data-tool] a"));
+  expect(links.map(link => [link.textContent, link.getAttribute("href")])).toEqual([["Guide", sources[0]!.url], ["https://example.org/body", "https://example.org/body"]]);
+  expect(container.querySelector("li[data-tool]")?.textContent).not.toContain("(no output)");
+  expect(container.querySelectorAll("li[data-tool]")[2]?.textContent).toContain("Fetched text");
+  expect(container.querySelector("li[data-tool]")?.textContent).not.toContain("key=private");
 });
 
 function renderTools(tools: (Partial<FleetToolCall> & {name: string})[], status: FleetTurnStatus = "processed") {

@@ -29,7 +29,6 @@ vi.mock("@/components/layout/ShellFrame", () => ({
 
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import DashboardLayout from "@/app/(dashboard)/layout";
-import { loadWaitingInvites } from "@/app/(dashboard)/invites/load";
 
 const WAITING = [{ id: "inv_1", account: { tenant_id: "t_john", owner_name: "John" }, expires_at: "1970-01-01T00:00:00.001Z" }];
 
@@ -65,14 +64,6 @@ describe("dashboard layout invites", () => {
     expect(shellProps(tree as ReactElement).waitingInvites).toEqual([]);
   });
 
-  // React's `cache()` answers the second read of one request from the first,
-  // so both must go through the same cached function.
-  it("should read the waiting invites through the one per-request cache the Invites page reads too", async () => {
-    listWaitingInvitesCached.mockResolvedValue(WAITING);
-    await DashboardLayout({ children: null });
-    await expect(loadWaitingInvites()).resolves.toEqual(WAITING);
-    expect(listWaitingInvitesCached.mock.calls).toEqual([[TOKEN], [TOKEN]]);
-  });
 });
 
 describe("dashboard layout tooltip provider", () => {

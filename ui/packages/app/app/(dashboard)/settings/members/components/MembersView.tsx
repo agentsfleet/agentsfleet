@@ -4,19 +4,22 @@ import { type TransitionStartFunction, useDeferredValue, useEffect, useRef, useS
 import { Alert, Badge, PageHeader, PageLayout, PageTitle, Section } from "@agentsfleet/design-system";
 import { CollectionToolbar } from "@/components/domain/shared/navigation/CollectionToolbar";
 import { UsersIcon } from "@phosphor-icons/react/ssr";
-import type { InviteSummary } from "@/lib/api/invites";
+import type { InviteSummary, WaitingInvite } from "@/lib/api/invites";
 import type { MemberSummary } from "@/lib/api/tenant-members";
+import { accountLabel } from "@/components/layout/workspace-groups";
 import { presentErrorString } from "@/lib/errors";
 import InviteDialogDynamic from "@/components/domain/shared/dialogs/InviteDialogDynamic";
-import { loadTeamAction, removeMemberAction, revokeInviteAction, sendInviteEmailAction } from "../actions";
-import { MEMBERS_DESCRIPTION, MEMBERS_TITLE } from "../copy";
+import { acceptInviteAction, loadTeamAction, removeMemberAction, revokeInviteAction, sendInviteEmailAction } from "../actions";
+import { MEMBERS_DESCRIPTION, MEMBERS_TITLE, teamInvitationsPath } from "../copy";
 import { CONFIRM_KIND, TeamConfirm, memberName, type ConfirmTarget, type ConfirmTargetActive } from "./TeamConfirm";
-import { TEAM_CAPTION, TeamTable } from "./TeamTable";
+import { TEAM_CAPTION, TeamTable, type IncomingInvitation } from "./TeamTable";
 
 type Props = {
   initialMembers: MemberSummary[];
   initialInvites: InviteSummary[];
   viewerUserId: string;
+  waiting?: WaitingInvite[];
+  linkedInvite?: string;
 };
 
 // The two lists, re-read from the backend after every change so the page
@@ -118,6 +121,50 @@ function useFocusAfterRemoval() {
   return { regionRef, onRemoved: () => setRemovals((count) => count + 1) };
 }
 
+function useIncomingInvitations(waiting: Props["waiting"], linkedInvite: Props["linkedInvite"]) {
+  const [accepted, setAccepted] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [accepting, setAccepting] = useState<string | null>(null);
+  const request = useRef(false);
+  const noticeRef = useRef<HTMLOutputElement>(null);
+  useEffect(() => {if (message) noticeRef.current?.focus();}, [message]);
+  const incoming: IncomingInvitation[] = (waiting ?? []).filter(invite => !accepted.includes(invite.id))
+    .map(invite => ({id: invite.id, account: accountLabel(invite.account.owner_name), expiresAt: invite.expires_at}));
+  if (linkedInvite && !accepted.includes(linkedInvite)) {
+    const index = incoming.findIndex(invite => invite.id === linkedInvite);
+    if (index < 0) incoming.unshift({id: linkedInvite, account: "Invitation link"});
+    else if (index > 0) incoming.unshift(...incoming.splice(index, 1));
+  }
+
+  async function accept(invite: IncomingInvitation) {
+    if (request.current) return;
+    request.current = true;
+    setAccepting(invite.id);
+    setMessage("");
+    setError("");
+    try {
+      const result = await acceptInviteAction(invite.id);
+      if (!result.ok) {
+        setError(presentErrorString({errorCode: result.errorCode, message: result.error, action: "accept the invite"}));
+        return;
+      }
+      setAccepted(ids => [...ids, invite.id]);
+      if (linkedInvite === invite.id) window.history.replaceState(null, "", teamInvitationsPath());
+      const count = result.data.workspace_ids.length;
+      setMessage(count ? `Invitation accepted. ${count} ${count === 1 ? "workspace is" : "workspaces are"} available in the workspace switcher.` : "Invitation accepted.");
+    } catch {
+      setError("Couldn’t confirm acceptance. Try again.");
+    } finally {
+      setAccepting(null);
+      request.current = false;
+    }
+  }
+
+  return {incoming, accepting, accept, notice: error ? <Alert variant="destructive">{error}</Alert> :
+    message ? <output ref={noticeRef} tabIndex={-1} className="block text-label text-success">{message}</output> : null};
+}
+
 export function MembersView(props: Props) {
   const { regionRef, onRemoved } = useFocusAfterRemoval();
   const team = useTeam(props, onRemoved);
@@ -125,6 +172,7 @@ export function MembersView(props: Props) {
   const query = useDeferredValue(search.trim().toLowerCase());
   const members = team.members.filter(member => `${memberName(member)} ${member.email}`.toLowerCase().includes(query));
   const invites = team.invites.filter(invite => invite.email.toLowerCase().includes(query));
+  const received = useIncomingInvitations(props.waiting, props.linkedInvite);
   const ownerName = team.members.find(member => member.user_id === props.viewerUserId && member.role === "owner")?.display_name;
   return (
     <PageLayout className="gap-2xl">
@@ -142,11 +190,15 @@ export function MembersView(props: Props) {
         <TeamTable
           viewerUserId={props.viewerUserId}
           memberCount={team.members.length}
-          inviteCount={team.invites.length}
+          inviteCount={team.invites.length + received.incoming.length}
           searching={query !== ""}
           members={members}
           invites={invites}
           pending={team.pending}
+          incoming={received.incoming.filter(invite => invite.account.toLowerCase().includes(query))}
+          accepting={received.accepting}
+          onAccept={invite => void received.accept(invite)}
+          acceptance={received.notice}
           onRemove={(member) => team.setTarget({ kind: CONFIRM_KIND.remove, member })}
           onRevoke={(invite) => team.setTarget({ kind: CONFIRM_KIND.revoke, invite })}
           onResend={team.resend}
